@@ -1,7 +1,13 @@
 import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { initEccLib, networks, payments } from 'bitcoinjs-lib'
+import {
+  address as bitcoinAddress,
+  initEccLib,
+  networks,
+  payments,
+  Transaction
+} from 'bitcoinjs-lib'
 
 import { parseTransactionId } from '../../../../src/core/transactions/domain/index.ts'
 import { BitcoinTransferPreparationCoordinator } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
@@ -11,6 +17,19 @@ initEccLib(secp256k1)
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 const transactionId = parseTransactionId('transaction:bitcoin:preparation')
+
+// SegWit v0 inputs are signed against their full previous transaction. Funding transactions are
+// deterministic, so a UTXO and an input reservation can name the same outpoint.
+const fundingTransactions = new Map()
+
+function fundingTransactionId(address, valueSats, salt) {
+  const funding = new Transaction()
+  funding.version = 2
+  funding.addInput(Buffer.alloc(32, salt), 0xffffffff)
+  funding.addOutput(bitcoinAddress.toOutputScript(address, networks.bitcoin), valueSats)
+  fundingTransactions.set(funding.getId(), funding)
+  return funding.getId()
+}
 
 function keyMaterial(digit, change, addressIndex) {
   const privateKey = Buffer.alloc(32)
@@ -87,7 +106,7 @@ function context() {
     observations: [
       observation(sender.derived, true, [
         {
-          transactionId: 'a'.repeat(64),
+          transactionId: fundingTransactionId(sender.address, 100000, 1),
           outputIndex: 0,
           valueRaw: '100000',
           status: {
@@ -109,6 +128,7 @@ function context() {
 function harness(options = {}) {
   const current = context()
   const calls = []
+  const previousTransactionRequests = []
   const inputReservations = {
     list: async () => options.inputReservations ?? [],
     reserve: async input => {
@@ -148,6 +168,12 @@ function harness(options = {}) {
     rpc: {
       assertExpectedChain: async () => calls.push(['assert-chain']),
       getTipHeight: async () => 1_000,
+      getRawTransaction: async requested => {
+        previousTransactionRequests.push(requested)
+        const funding = fundingTransactions.get(requested)
+        if (!funding) throw new Error('Unknown previous transaction')
+        return funding.toHex()
+      },
       getFeeEstimates: async () => {
         if (options.feeEstimatesThrow) throw new Error('fee estimates must not be requested')
         return { 6: 2 }
@@ -158,7 +184,7 @@ function harness(options = {}) {
     now: () => 3_000,
     selectChangeOutputPosition: () => options.changeOutputPosition ?? 'last'
   })
-  return { ...current, calls, coordinator }
+  return { ...current, calls, previousTransactionRequests, coordinator }
 }
 
 function prepareInput(testHarness, amount = { mode: 'exact', valueSats: '50000' }) {
@@ -202,6 +228,10 @@ test('prepares a fee-bound PSBT from the active address and returns change to it
     'assert-chain',
     'reserve-inputs'
   ])
+  // The SegWit v0 input is signed against its full previous transaction.
+  expect(testHarness.previousTransactionRequests).toEqual([
+    plan.selection.selectedUtxos[0].transactionId
+  ])
   expect(() => parsePreparedBitcoinPsbt(plan.prepared)).not.toThrow()
 })
 
@@ -234,7 +264,7 @@ test('spends Ledger receive children together and reserves a change child on the
         activity: { confirmedTransactionCount: 1, mempoolTransactionCount: 0, used: true },
         utxos: [
           {
-            transactionId: 'c'.repeat(64),
+            transactionId: fundingTransactionId(second.address, 100000, 2),
             outputIndex: 0,
             valueRaw: '100000',
             status: {
@@ -288,10 +318,14 @@ test('spends Ledger receive children together and reserves a change child on the
     chainAccount: discovery.chainAccount,
     ledgerAccount: true
   })
-  expect(plan.selection.selectedUtxos.map(utxo => utxo.derivationPath)).toEqual([
+  // Selection orders inputs by outpoint, so compare the spent children as a set.
+  expect(plan.selection.selectedUtxos.map(utxo => utxo.derivationPath).sort()).toEqual([
     `${root}/0/0`,
     `${root}/0/1`
   ])
+  expect([...testHarness.previousTransactionRequests].sort()).toEqual(
+    plan.selection.selectedUtxos.map(utxo => utxo.transactionId).sort()
+  )
   expect(plan.changeReservation).toBe(reservedChange)
   expect(plan.prepared.changeAddress).toBe(change.address)
   expect(changeCalls).toHaveLength(1)
@@ -340,7 +374,9 @@ test('excludes inputs reserved by another transaction before coin selection', as
         addressType: 'p2wpkh',
         transactionId: 'transaction:bitcoin:other',
         state: 'committed',
-        outpoints: [{ transactionId: 'a'.repeat(64), outputIndex: 0 }],
+        outpoints: [
+          { transactionId: fundingTransactionId(current.sender.address, 100000, 1), outputIndex: 0 }
+        ],
         createdAt: 2_500,
         updatedAt: 2_500
       }

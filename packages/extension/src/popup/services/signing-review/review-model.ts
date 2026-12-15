@@ -171,6 +171,11 @@ const ISSUE_COPY: Readonly<
     title: 'Unlimited token approval',
     description: 'The allowance is the maximum uint256 value and does not expire automatically.'
   },
+  'authority-change': {
+    title: 'Token authority change',
+    description:
+      'This gives control of a token account or mint to another address, or removes that control permanently.'
+  },
   'opaque-message': {
     title: 'Opaque signed content',
     description: 'The content is not plain UTF-8 text. Verify its digest and source carefully.'
@@ -183,6 +188,7 @@ const ISSUE_PRIORITY: Readonly<Record<SigningReviewIssue['code'], number>> = Obj
   'simulation-failed': 0,
   'unrecognized-action': 0,
   'unlimited-token-approval': 0,
+  'authority-change': 0,
   'token-approval': 1,
   'owner-signer-mismatch': 2,
   'active-permission': 3,

@@ -242,11 +242,13 @@ import {
   getPrivateWithdrawAsset,
   isPrivateQuotePurpose,
   isPrivateWithdrawPurpose,
+  isRheaSwapWalletAssetToken,
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest,
   resolveNewRheaQuoteFundingSource,
   toRheaSwapProtocolRequest,
-  type RheaSwapQuoteScope
+  type RheaSwapQuoteScope,
+  type RheaSwapToken
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import {
   isRheaIntentsRoute,
@@ -306,6 +308,7 @@ import type { ConfidentialFundingCoordinator } from './confidential-funding-coor
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
 import { markNativeZecIntentsSwapTerminal } from './native-zec-intents-swap'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeWorkbenchConnectionStore } from './workbench-connections'
 import { createEvmWalletRuntimeError, supportsEvmPrivateExecution } from '@/core/chains/evm'
 import {
   applyTokenDisplayPolicy,
@@ -357,13 +360,27 @@ import {
   type SolanaDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
 import { createBackgroundSolanaDAppHandler } from './solana-dapp'
+import { createBackgroundWorkbenchDAppHandler } from './workbench-dapp'
+import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
+import {
+  createBackgroundTaskFundingLoopService,
+  routeTaskFundingMessage,
+  TASK_FUNDING_LOOP_ALARM
+} from './task-funding'
+import type { TaskFundingLoopService } from './task-funding-loop'
+import { loadActiveTaskPeaScope, TaskAuthorizationManager } from './task-authorizations'
 import { createBackgroundNearDAppHandler } from './near-dapp'
 import {
   BackgroundMultichainSessionDAppHandler,
   toCaip25ErrorShape
 } from './multichain-session-dapp-handler'
 import { readFirstPartyDAppSessionSnapshot } from './first-party-dapp-session'
-import { caip25SessionAllowsMethod, type Caip25RuntimeMethod } from '@/core/dapp/caip25'
+import {
+  Caip25ProviderError,
+  caip25SessionAllowsMethod,
+  type Caip25RuntimeMethod
+} from '@/core/dapp/caip25'
+import { isWorkbenchRuntimeMethod } from '@/core/dapp/workbench'
 import {
   resolveNearRuntimeNetworkConfig,
   resolveSolanaRuntimeNetworkConfig
@@ -576,6 +593,9 @@ async function readActiveWalletScope() {
     .activeAccount
   return active ? { ...active, network: DEFAULT_NETWORK } : null
 }
+const taskAuthorizations = new TaskAuthorizationManager({
+  loadScope: () => loadActiveTaskPeaScope(walletStorageRepository)
+})
 const activityNotifications = new ActivityNotifications({
   activeScope: readActiveWalletScope,
   hasUnlockSession: () =>
@@ -948,6 +968,8 @@ let evmDAppHandler!: ReturnType<typeof createBackgroundEvmDAppHandler>
 let evmDAppOrigins: EvmDAppOriginRuntime
 let bitcoinDAppHandler!: ReturnType<typeof createBackgroundBitcoinDAppHandler>
 let solanaDAppHandler: ReturnType<typeof createBackgroundSolanaDAppHandler> | null = null
+let workbenchDAppHandler: ReturnType<typeof createBackgroundWorkbenchDAppHandler> | null = null
+let taskFundingLoopService: TaskFundingLoopService | null = null
 let nearDAppHandler: ReturnType<typeof createBackgroundNearDAppHandler> | null = null
 let multichainSessionDAppHandler: BackgroundMultichainSessionDAppHandler | null = null
 const chainEndpointSettingsCoordinator = new ChainEndpointSettingsCoordinator()
@@ -1672,6 +1694,32 @@ async function reloadMultichainRuntime(
   })
   bitcoinDAppHandler = createBackgroundBitcoinDAppHandler(bitcoinTransferController, bitcoinRpcUrl)
   solanaDAppHandler = solanaOperationsEnabled ? createBackgroundSolanaDAppHandler(settings) : null
+  workbenchDAppHandler = taskFeaturesEnabled
+    ? createBackgroundWorkbenchDAppHandler(
+        settings,
+        () => taskFundingLoopService,
+        () => promptUnlock({ restoreZcashRuntime: false }),
+        solanaOperationsEnabled
+      )
+    : null
+  // Task funding moves Shield funds, which exist only on Mainnet.
+  taskFundingLoopService =
+    taskFeaturesEnabled && DEFAULT_NETWORK === 'mainnet'
+      ? createBackgroundTaskFundingLoopService({
+          endpointSettings: settings,
+          getShield: () => confidentialFundingCoordinator,
+          getProtocolTokens: () => intentsFullCatalogTokens,
+          refreshProtocolAssets: refreshIntentsProtocolAssets
+        })
+      : null
+  if (!isRuntimeReconfiguration) {
+    void taskFundingLoopService?.tick().catch(error => {
+      console.warn(
+        '[Task Funding] Startup recovery failed:',
+        error instanceof Error ? error.name : 'UnknownError'
+      )
+    })
+  }
   nearDAppHandler = nearOperationsEnabled ? createBackgroundNearDAppHandler(settings) : null
   const solanaScope = solanaOperationsEnabled
     ? resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
@@ -1809,7 +1857,7 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
   }
   if (intentsProtocolAssetRefresh) return intentsProtocolAssetRefresh
 
-  const applyCatalog = async (fullCatalog: readonly SwapToken[]) => {
+  const applyCatalog = async (fullCatalog: readonly RheaSwapToken[]) => {
     if (fullCatalog.length === 0) throw new Error('Intents token catalog is unavailable')
     if (!force && fullCatalog === intentsFullCatalogTokens && intentsProtocolCatalogKey) return
     const key = JSON.stringify(
@@ -1826,8 +1874,9 @@ function refreshIntentsProtocolAssets(force = false): Promise<void> {
     )
     intentsFullCatalogTokens = fullCatalog
     if (key === intentsProtocolCatalogKey && !force) return
-    const walletTokens = fullCatalog.filter(token =>
-      resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
+    const walletTokens = fullCatalog.filter(
+      token =>
+        isRheaSwapWalletAssetToken(token) && resolveIntentsWalletAsset(token, DEFAULT_NETWORK)
     )
     if (walletTokens.length > 0) {
       const catalog = createIntentsWalletAssetCatalog(walletTokens, DEFAULT_NETWORK)
@@ -2132,6 +2181,7 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
       ])
       await dappManager.clearConnections()
       await confidentialFundingStore.clearShieldSiteGrants()
+      await new ChromeWorkbenchConnectionStore().clear()
       await performWalletLockState()
       networkRestartRequired = true
       await persistNetworkMode(target)
@@ -2839,6 +2889,14 @@ chrome.alarms.onAlarm.addListener(alarm => {
           console.warn('[Confidential Funding Monitor] Poll failed:', error)
         })
       }
+      if (alarm.name === TASK_FUNDING_LOOP_ALARM) {
+        void taskFundingLoopService?.tick().catch(error => {
+          console.warn(
+            '[Task Funding] Poll failed:',
+            error instanceof Error ? error.name : 'UnknownError'
+          )
+        })
+      }
       if (alarm.name === BALANCE_SYNC_ALARM) {
         void handlePeriodicBalanceSyncAlarm()
       }
@@ -3161,6 +3219,20 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             requestExternalApproval: (approvalOrigin, action, summary, options) =>
               dappHandler.requestExternalApproval(approvalOrigin, action, summary, options)
           })
+        } else if (chainId === 'multichain' && isWorkbenchRuntimeMethod(request.method)) {
+          if (!workbenchDAppHandler) {
+            throw new Caip25ProviderError(
+              4200,
+              'The Noir workbench methods are unavailable in this wallet build.'
+            )
+          }
+          result = await workbenchDAppHandler.request(
+            {
+              method: request.method,
+              ...(request.params === undefined ? {} : { params: request.params })
+            },
+            origin
+          )
         } else if (chainId === 'multichain') {
           if (!multichainSessionDAppHandler) {
             throw new Error('Multichain session runtime is unavailable')
@@ -3652,6 +3724,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (
     message.type === 'DAPP_APPROVAL_RESULT' ||
+    message.type === 'DAPP_APPROVAL_SUBMIT' ||
     message.type === 'REFRESH_SHIELD_DEPOSIT_FEE' ||
     message.type === 'DAPP_NETWORK_FEE_TIER_CHANGE' ||
     message.type === 'DAPP_EVM_FEE_SELECTION_CHANGE' ||
@@ -4729,6 +4802,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (routeTaskFundingMessage(message, sender, sendResponse, () => taskFundingLoopService)) {
+    return true
+  }
+
   if (
     message.type === 'ESTIMATE_EVM_TRANSFER_FEE' ||
     message.type === 'ESTIMATE_EVM_CONTRACT_CALL_FEE' ||
@@ -5273,9 +5350,37 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (message.type === 'DISCONNECT_DAPP') {
     accountContextTransition
-      .runActiveOperation(() => dappHandler.revokeAllPermissions(message.origin))
+      .runActiveOperation(async () => {
+        // Task authorizations go first: if that fails, the site stays listed for a retry.
+        await taskAuthorizations.revokeOrigin(message.origin)
+        await dappHandler.revokeAllPermissions(message.origin)
+      })
       .then(() => sendResponse({ success: true }))
       .catch(error => sendResponse({ error: error.message }))
+    return true
+  }
+
+  if (message.type === 'GET_TASK_AUTHORIZATIONS') {
+    taskAuthorizations
+      .list()
+      .then(list => sendResponse({ list }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Task authorizations are unavailable'
+        })
+      )
+    return true
+  }
+
+  if (message.type === 'REVOKE_TASK_AUTHORIZATION') {
+    accountContextTransition
+      .runActiveOperation(() => taskAuthorizations.revoke(message.accountKey, message.taskSequence))
+      .then(() => sendResponse({ success: true }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Task authorization was not revoked'
+        })
+      )
     return true
   }
 

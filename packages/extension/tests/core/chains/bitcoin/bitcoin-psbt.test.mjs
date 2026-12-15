@@ -49,8 +49,42 @@ function profile(addressType) {
         : { purpose: 86, addressScheme: 'bitcoin-p2tr', derivationScheme: 'bip86' }
 }
 
+// Non-Taproot inputs are signed against their full previous transaction, so UTXOs without an
+// explicit outpoint get a funding transaction that build() hands to the builder.
+const autoFunding = new Map()
+
+function autoFundedOutpoint(key, valueSats, outputIndex) {
+  const funding = new Transaction()
+  funding.version = 2
+  funding.addInput(Buffer.alloc(32, autoFunding.size + 1), 0xffffffff)
+  for (let index = 0; index < outputIndex; index += 1) {
+    funding.addOutput(payments.embed({ data: [Buffer.from('noir')] }).output, 0)
+  }
+  funding.addOutput(address.toOutputScript(key.address, networks.bitcoin), Number(valueSats))
+  autoFunding.set(funding.getId(), funding)
+  return funding.getId()
+}
+
+function build(input) {
+  const transactionIds = [...new Set(input.selection.selectedUtxos.map(utxo => utxo.transactionId))]
+  if (
+    input.previousTransactions !== undefined ||
+    !transactionIds.every(transactionId => autoFunding.has(transactionId))
+  ) {
+    return buildBitcoinPsbt(input)
+  }
+  return buildBitcoinPsbt({
+    ...input,
+    previousTransactions: transactionIds.map(transactionId => ({
+      transactionId,
+      rawTransactionHex: autoFunding.get(transactionId).toHex()
+    }))
+  })
+}
+
 function spendable(key, addressType, valueSats = '100000', outpoint = {}) {
   const { purpose } = profile(addressType)
+  const outputIndex = outpoint.outputIndex ?? 1
   return {
     chainId: MAINNET,
     addressType,
@@ -60,8 +94,10 @@ function spendable(key, addressType, valueSats = '100000', outpoint = {}) {
     address: key.address,
     derivationPath: `m/${purpose}'/0'/0'/0/0`,
     publicKey: `0x${key.publicKey.toString('hex')}`,
-    transactionId: outpoint.transactionId ?? 'ab'.repeat(32),
-    outputIndex: outpoint.outputIndex ?? 1,
+    transactionId:
+      outpoint.transactionId ??
+      (addressType === 'p2tr' ? 'ab'.repeat(32) : autoFundedOutpoint(key, valueSats, outputIndex)),
+    outputIndex,
     valueSats,
     blockHeight: 899_999
   }
@@ -111,7 +147,7 @@ test('builds, validates, and finalizes a BIP-84 PSBT with explicit change key or
     feeRateSatsPerVbyte: 2,
     utxos: [spendable(source, 'p2wpkh')]
   })
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME,
@@ -136,7 +172,10 @@ test('builds, validates, and finalizes a BIP-84 PSBT with explicit change key or
   expect(unsigned.version).toBe(2)
   expect(unsigned.locktime).toBe(LOCK_TIME)
   expect(unsigned.txInputs[0].sequence).toBe(0xfffffffd)
-  expect(unsigned.data.inputs[0].nonWitnessUtxo).toBeUndefined()
+  // SegWit v0 inputs carry the full previous transaction beside the witness UTXO.
+  expect(unsigned.data.inputs[0].nonWitnessUtxo).toEqual(
+    autoFunding.get(selection.selectedUtxos[0].transactionId).toBuffer()
+  )
   expect(unsigned.data.inputs[0].bip32Derivation).toEqual([
     expect.objectContaining({
       path: "m/84'/0'/0'/0/0",
@@ -159,7 +198,7 @@ test('builds, validates, and finalizes a BIP-84 PSBT with explicit change key or
       inputs: [
         {
           index: 0,
-          transactionId: 'ab'.repeat(32),
+          transactionId: selection.selectedUtxos[0].transactionId,
           outputIndex: 1,
           amountSats: '100000',
           sequence: 0xfffffffd,
@@ -233,7 +272,7 @@ test('keeps the selected Ledger account root in inputs and change', () => {
     feeRateSatsPerVbyte: 2,
     utxos: [{ ...spendable(source, 'p2wpkh'), derivationPath: `${root}/0/0` }]
   })
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME,
@@ -251,7 +290,7 @@ test('keeps the selected Ledger account root in inputs and change', () => {
   })
   expect(() => finalizeBitcoinPsbt({ prepared, signedPsbtBase64: psbt.toBase64() })).not.toThrow()
   expect(() =>
-    buildBitcoinPsbt({
+    build({
       selection,
       masterFingerprint: MASTER_FINGERPRINT,
       lockTime: LOCK_TIME,
@@ -272,7 +311,7 @@ test('builds BIP-86 key-path metadata without requiring change', () => {
     feeRateSatsPerVbyte: 2,
     utxos: [spendable(source, 'p2tr')]
   })
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME
@@ -310,7 +349,7 @@ test('builds, signs, and finalizes a BIP-49 nested SegWit PSBT', () => {
     feeRateSatsPerVbyte: 2,
     utxos: [spendable(source, 'p2sh-p2wpkh')]
   })
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME,
@@ -321,7 +360,9 @@ test('builds, signs, and finalizes a BIP-49 nested SegWit PSBT', () => {
     witnessUtxo: { value: 100000 },
     redeemScript: source.payment.redeem.output
   })
-  expect(psbt.data.inputs[0].nonWitnessUtxo).toBeUndefined()
+  expect(psbt.data.inputs[0].nonWitnessUtxo).toEqual(
+    autoFunding.get(selection.selectedUtxos[0].transactionId).toBuffer()
+  )
   expect(psbt.data.outputs[1].redeemScript).toEqual(change.payment.redeem.output)
   psbt.signAllInputs({
     publicKey: source.publicKey,
@@ -349,14 +390,14 @@ test('requires and validates the full previous transaction for BIP-44 P2PKH inpu
     ]
   })
   expect(() =>
-    buildBitcoinPsbt({
+    build({
       selection,
       masterFingerprint: MASTER_FINGERPRINT,
       lockTime: LOCK_TIME
     })
   ).toThrow(expect.objectContaining({ code: 'invalid-intent' }))
 
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME,
@@ -386,14 +427,14 @@ test('rejects mismatched ownership, malformed fingerprints, and missing change r
     utxos: [spendable(source, 'p2wpkh')]
   })
 
+  expect(() => build({ selection, masterFingerprint: '0x0102030A', lockTime: LOCK_TIME })).toThrow(
+    expect.objectContaining({ code: 'invalid-intent' })
+  )
   expect(() =>
-    buildBitcoinPsbt({ selection, masterFingerprint: '0x0102030A', lockTime: LOCK_TIME })
+    build({ selection, masterFingerprint: MASTER_FINGERPRINT, lockTime: LOCK_TIME })
   ).toThrow(expect.objectContaining({ code: 'invalid-intent' }))
   expect(() =>
-    buildBitcoinPsbt({ selection, masterFingerprint: MASTER_FINGERPRINT, lockTime: LOCK_TIME })
-  ).toThrow(expect.objectContaining({ code: 'invalid-intent' }))
-  expect(() =>
-    buildBitcoinPsbt({
+    build({
       selection: {
         ...selection,
         selectedUtxos: [
@@ -406,7 +447,7 @@ test('rejects mismatched ownership, malformed fingerprints, and missing change r
     })
   ).toThrow(expect.objectContaining({ code: 'invalid-intent' }))
   expect(() =>
-    buildBitcoinPsbt({
+    build({
       selection,
       masterFingerprint: MASTER_FINGERPRINT,
       lockTime: LOCK_TIME,
@@ -433,7 +474,7 @@ test('rejects unsigned, signature-tampered, and transaction-tampered PSBTs', () 
     feeRateSatsPerVbyte: 2,
     utxos: [spendable(source, 'p2wpkh')]
   })
-  const prepared = buildBitcoinPsbt({
+  const prepared = build({
     selection,
     masterFingerprint: MASTER_FINGERPRINT,
     lockTime: LOCK_TIME
@@ -441,6 +482,22 @@ test('rejects unsigned, signature-tampered, and transaction-tampered PSBTs', () 
   expect(() => finalizeBitcoinPsbt({ prepared, signedPsbtBase64: prepared.psbtBase64 })).toThrow(
     expect.objectContaining({ code: 'invalid-signed-transaction' })
   )
+
+  // SegWit v0 inputs need their full previous transaction, and both UTXO forms must agree.
+  expect(() =>
+    buildBitcoinPsbt({ selection, masterFingerprint: MASTER_FINGERPRINT, lockTime: LOCK_TIME })
+  ).toThrow(expect.objectContaining({ code: 'invalid-intent' }))
+  const misstated = Psbt.fromBase64(prepared.psbtBase64)
+  misstated.data.inputs[0].witnessUtxo = {
+    ...misstated.data.inputs[0].witnessUtxo,
+    value: misstated.data.inputs[0].witnessUtxo.value + 1
+  }
+  expect(() =>
+    finalizeBitcoinPsbt({
+      prepared: { ...prepared, psbtBase64: misstated.toBase64() },
+      signedPsbtBase64: misstated.toBase64()
+    })
+  ).toThrow(expect.objectContaining({ code: 'invalid-signed-transaction' }))
 
   const signed = Psbt.fromBase64(prepared.psbtBase64)
   signed.signAllInputs({

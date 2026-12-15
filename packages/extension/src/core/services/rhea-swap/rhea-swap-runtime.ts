@@ -6,6 +6,7 @@ import {
   readRheaSwapRouterName,
   RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
+  rheaSwapCatalogTokenKey,
   type RheaSwapCatalogResult,
   type RheaSwapExecutionView,
   type RheaSwapEvmCallView,
@@ -434,8 +435,7 @@ export function parseRheaSwapCatalogResult(value: unknown): RheaSwapCatalogResul
   })
   const tokens = value.tokens.map(parseRheaSwapToken)
   if (
-    new Set(tokens.map(token => `${token.rheaChainId}:${token.rheaAddress}`)).size !==
-      tokens.length ||
+    new Set(tokens.map(rheaSwapCatalogTokenKey)).size !== tokens.length ||
     new Set(failedChainIds).size !== failedChainIds.length
   ) {
     throw new Error('RHEA Swap catalog contains duplicates')

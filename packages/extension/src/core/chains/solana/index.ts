@@ -1,4 +1,4 @@
-export { parseSolanaPublicKey } from './identifiers'
+export { parseSolanaPublicKey, SOLANA_USDC_MINT } from './identifiers'
 export {
   SOLANA_WALLET_RUNTIME_ERROR_CODES,
   createSolanaWalletRuntimeError,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { findAssetPrice } from '@/core/prices'
 import { Tabs, TabsContent } from '../components/ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '../components/common/PageTabs'
 import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
@@ -101,6 +102,13 @@ import {
 } from '@/core/wallet/account-network-selection'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { useTranslation } from '@/i18n'
+import { taskWalletsEnabled, useTaskWallets } from '../hooks/useTaskWallets'
+import {
+  BNB_PRICE_ASSET_ID,
+  summarizeTaskWallets,
+  withTaskWalletsTotal
+} from '../services/task-wallets-presentation'
+import { TaskWalletsHomeRow } from '../components/portfolio/TaskWalletsHomeRow'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
@@ -581,7 +589,16 @@ export function Home({
     setPortfolioValueFor
   ])
 
-  const balanceDisplay = resolveHomeAssetDomainDisplay({
+  const taskWallets = useTaskWallets({
+    enabled: taskWalletsEnabled && Boolean(effectiveWalletId && effectiveAccountId),
+    pollMs: 20_000,
+    scopeKey: modeScopeKey
+  })
+  // Task addresses on BSC hold BNB; the overview only prices SOL.
+  const taskWalletsSummary = summarizeTaskWallets(taskWallets.overview, {
+    bnbUsd: findAssetPrice(assetPrices, BNB_PRICE_ASSET_ID)?.priceUsd ?? null
+  })
+  const portfolioDisplay = resolveHomeAssetDomainDisplay({
     portfolio: multichainPortfolio,
     walletId: effectiveWalletId,
     accountId: effectiveAccountId,
@@ -601,6 +618,13 @@ export function Home({
         )
       : null
   })
+  const balanceDisplay = withTaskWalletsTotal(portfolioDisplay, taskWalletsSummary)
+
+  // Tasks open on the workbench; one it cannot show opens in the wallet.
+  const openTaskWorkbench = (url: string | null) => {
+    if (url === null) navigate.navigate('/task-wallets')
+    else void chrome.tabs.create({ url })
+  }
 
   const handleMultichainActivityClick = async (item: ActivityItem) => {
     setFocusTransactionId(null)
@@ -896,6 +920,14 @@ export function Home({
             onSelect={selectAssetDomain}
           />
         </div>
+
+        {taskWalletsSummary && (
+          <TaskWalletsHomeRow
+            summary={taskWalletsSummary}
+            hidden={balancesHidden}
+            onOpen={openTaskWorkbench}
+          />
+        )}
 
         <ExtensionUpdateBanner />
 

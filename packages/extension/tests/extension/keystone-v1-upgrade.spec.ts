@@ -220,6 +220,10 @@ test('provisions a Ledger Zcash account into Storage V2 through the real backgro
 })
 
 test('adds Zcash to an existing Ledger EVM account at the selected birthday height', async () => {
+  test.skip(
+    !process.env.ENABLED_CHAIN_FEATURE_FLAGS?.split(',').includes('chain.evm'),
+    'Requires a build with EVM Ledger accounts enabled'
+  )
   test.setTimeout(120_000)
   const userDataDir = await mkdtemp(path.join(tmpdir(), 'noir-ledger-add-zcash-'))
   let context: BrowserContext | undefined

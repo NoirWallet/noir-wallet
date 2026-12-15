@@ -93,6 +93,20 @@ export interface RawWalletEngine {
     transactionBase64: string
   ): unknown
   confirmSolanaTransaction(sessionId: number, requestId: number): unknown
+  // Optional because only WASM builds reporting the Solana PEA v2 capabilities export them;
+  // callers check those capabilities before use.
+  preparePeaSolanaTransaction?(
+    sessionId: number,
+    requestJson: string,
+    executionChainId: string,
+    transactionBase64: string
+  ): unknown
+  preparePeaSolanaMessage?(
+    sessionId: number,
+    requestJson: string,
+    executionChainId: string,
+    message: Uint8Array
+  ): unknown
   prepareSolanaMessage(
     sessionId: number,
     chainId: string,
@@ -274,6 +288,14 @@ export interface RawEncryptedVault {
   readonly ciphertext: string
 }
 
+// Argon2id parameters the pinned engine accepts: new vaults use the stronger set, while vaults
+// written by earlier engines keep the set stored with them. Anything else is refused rather than
+// letting a stored vault lower its own key-derivation cost.
+const VAULT_KDF_PARAMETERS = Object.freeze([
+  Object.freeze({ memoryKib: 19 * 1024, iterations: 2, parallelism: 1 }),
+  Object.freeze({ memoryKib: 64 * 1024, iterations: 3, parallelism: 1 })
+])
+
 export function parseRawEncryptedVault(value: unknown): RawEncryptedVault {
   const record = readRecord(value, 'EncryptedVault')
   assertExactKeys(
@@ -293,12 +315,14 @@ export function parseRawEncryptedVault(value: unknown): RawEncryptedVault {
   const memoryKib = readSafeInteger(params.memoryKib, 'EncryptedVault.kdfParams.memoryKib')
   const iterations = readSafeInteger(params.iterations, 'EncryptedVault.kdfParams.iterations')
   const parallelism = readSafeInteger(params.parallelism, 'EncryptedVault.kdfParams.parallelism')
-  // Engine 7a6dfb7 writes 64 MiB and 3 iterations. This engine writes 19 MiB
-  // and 2 iterations, and can still unlock either vault.
-  const pinnedKdf =
-    (memoryKib === 64 * 1024 && iterations === 3 && parallelism === 1) ||
-    (memoryKib === 19 * 1024 && iterations === 2 && parallelism === 1)
-  if (!pinnedKdf) {
+  if (
+    !VAULT_KDF_PARAMETERS.some(
+      known =>
+        known.memoryKib === memoryKib &&
+        known.iterations === iterations &&
+        known.parallelism === parallelism
+    )
+  ) {
     throw new Error('EncryptedVault KDF parameters do not match the pinned ABI')
   }
   return Object.freeze({
@@ -406,22 +430,105 @@ export interface RawPeaExecutionAccount extends RawDerivedPeaAccount {
   readonly accountId: string
 }
 
+export interface RawDerivedTaskPeaAccount extends RawDerivedPeaAccount {
+  readonly appId: string
+}
+
+export interface RawTaskPeaExecutionAccount extends RawPeaExecutionAccount {
+  readonly appId: string
+}
+
+export const MAX_TASK_PEA_LEGS = 20
+// Task PEA appIds are sequential rather than random so seed-only recovery can re-derive every
+// leg by enumerating task sequences; a random identifier lost with local state strands funds.
+const TASK_PEA_APP_ID_PATTERN = /^noir:task:v1:(0|[1-9][0-9]{0,9}):(0|[1-9][0-9]?)$/
+
+export function taskPeaAppId(taskSequence: number, legIndex: number): string {
+  if (!Number.isSafeInteger(taskSequence) || taskSequence < 0 || taskSequence > MAX_BIP32_INDEX) {
+    throw new Error('Task PEA sequence is invalid')
+  }
+  if (!Number.isSafeInteger(legIndex) || legIndex < 0 || legIndex >= MAX_TASK_PEA_LEGS) {
+    throw new Error('Task PEA leg index is invalid')
+  }
+  return `noir:task:v1:${taskSequence}:${legIndex}`
+}
+
+export function parseTaskPeaAppId(value: unknown, label = 'task PEA appId'): string {
+  const appId = readString(value, label, 64)
+  const match = TASK_PEA_APP_ID_PATTERN.exec(appId)
+  const sequence = match ? Number(match[1]) : Number.NaN
+  const legIndex = match ? Number(match[2]) : Number.NaN
+  if (
+    !match ||
+    sequence > MAX_BIP32_INDEX ||
+    legIndex >= MAX_TASK_PEA_LEGS ||
+    taskPeaAppId(sequence, legIndex) !== appId
+  ) {
+    throw new Error(`${label} is invalid`)
+  }
+  return appId
+}
+
+export const SOLANA_PEA_V2_CAPABILITIES = Object.freeze({
+  derive: 'account.pea-v2-solana.derive',
+  transaction: 'solana.pea-v2.transaction.sign',
+  message: 'solana.pea-v2.message.sign'
+} as const)
+
+export interface RawDerivedSolanaTaskPeaAccount {
+  readonly address: string
+  readonly publicKey: string
+  readonly curve: 'ed25519'
+  readonly derivationScheme: 'pea_v2'
+  readonly parent: Readonly<{ readonly accountIndex: number }>
+  readonly appId: string
+  readonly family: 'solana'
+  readonly addressScheme: 'solana'
+}
+
 export function globalPeaRequestJson(addressIndex: number): string {
   return JSON.stringify({ version: 1, parent: { addressIndex } })
 }
 
+export function taskPeaRequestJson(addressIndex: number, appId: string): string {
+  return JSON.stringify({ version: 1, parent: { addressIndex }, appId: parseTaskPeaAppId(appId) })
+}
+
+// PEA v2 derives Solana legs from the account's own Solana key, m/44'/501'/{accountIndex}'/0'.
+// The request omits chainId so one leg keeps the same address on every Solana cluster.
+export function solanaTaskPeaRequestJson(accountIndex: number, appId: string): string {
+  if (!Number.isSafeInteger(accountIndex) || accountIndex < 0 || accountIndex > MAX_BIP32_INDEX) {
+    throw new Error('Solana task PEA accountIndex is invalid')
+  }
+  return JSON.stringify({
+    version: 2,
+    family: 'solana',
+    parent: { accountIndex },
+    appId: parseTaskPeaAppId(appId)
+  })
+}
+
 function parseRawPeaIdentity(
   value: unknown,
-  options: Readonly<{ executionChainId?: string }> = {}
-): RawDerivedPeaAccount | RawPeaExecutionAccount {
+  options: Readonly<{ executionChainId?: string; appId?: string }> = {}
+):
+  | RawDerivedPeaAccount
+  | RawPeaExecutionAccount
+  | RawDerivedTaskPeaAccount
+  | RawTaskPeaExecutionAccount {
   const label = options.executionChainId === undefined ? 'DerivedPeaAccount' : 'PeaExecutionAccount'
   const record = readRecord(value, label)
   assertExactKeys(
     record,
-    ['address', 'publicKey', 'curve', 'derivationScheme', 'parent'],
+    options.appId === undefined
+      ? ['address', 'publicKey', 'curve', 'derivationScheme', 'parent']
+      : ['address', 'publicKey', 'curve', 'derivationScheme', 'parent', 'appId'],
     options.executionChainId === undefined ? [] : ['executionChainId', 'accountId'],
     label
   )
+  if (options.appId !== undefined && record.appId !== options.appId) {
+    throw new Error(`${label} appId does not match its request`)
+  }
   if (
     options.executionChainId !== undefined &&
     (!Object.prototype.hasOwnProperty.call(record, 'executionChainId') ||
@@ -450,7 +557,8 @@ function parseRawPeaIdentity(
       )
     })
   } as const
-  if (options.executionChainId === undefined) return Object.freeze(account)
+  const identity = options.appId === undefined ? account : { ...account, appId: options.appId }
+  if (options.executionChainId === undefined) return Object.freeze(identity)
   const executionChainId = readString(record.executionChainId, `${label}.executionChainId`, 64)
   const accountId = readString(record.accountId, `${label}.accountId`, 256)
   if (
@@ -459,7 +567,7 @@ function parseRawPeaIdentity(
   ) {
     throw new Error(`${label} execution scope is invalid`)
   }
-  return Object.freeze({ ...account, executionChainId, accountId })
+  return Object.freeze({ ...identity, executionChainId, accountId })
 }
 
 export function parseRawGlobalPeaAccount(
@@ -483,6 +591,86 @@ export function parseRawPeaExecutionAccount(
     throw new Error('PEA execution account does not match its request')
   }
   return account
+}
+
+export function parseRawTaskPeaAccount(
+  value: unknown,
+  addressIndex: number,
+  appId: string
+): RawDerivedTaskPeaAccount {
+  const account = parseRawPeaIdentity(value, { appId })
+  if (
+    !('appId' in account) ||
+    'executionChainId' in account ||
+    account.parent.addressIndex !== addressIndex
+  ) {
+    throw new Error('Derived task PEA does not match its request')
+  }
+  return account
+}
+
+export function parseRawTaskPeaExecutionAccount(
+  value: unknown,
+  executionChainId: string,
+  addressIndex: number,
+  appId: string
+): RawTaskPeaExecutionAccount {
+  const account = parseRawPeaIdentity(value, { executionChainId, appId })
+  if (
+    !('appId' in account) ||
+    !('executionChainId' in account) ||
+    account.parent.addressIndex !== addressIndex
+  ) {
+    throw new Error('Task PEA execution account does not match its request')
+  }
+  return account
+}
+
+export function parseRawSolanaTaskPeaAccount(
+  value: unknown,
+  accountIndex: number,
+  appId: string
+): RawDerivedSolanaTaskPeaAccount {
+  const label = 'DerivedSolanaTaskPeaAccount'
+  const record = readRecord(value, label)
+  assertExactKeys(
+    record,
+    [
+      'address',
+      'publicKey',
+      'curve',
+      'derivationScheme',
+      'parent',
+      'appId',
+      'family',
+      'addressScheme'
+    ],
+    [],
+    label
+  )
+  const address = readString(record.address, `${label}.address`, 44)
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address) || record.publicKey !== address) {
+    throw new Error(`${label} identity is invalid`)
+  }
+  const parent = readRecord(record.parent, `${label}.parent`)
+  assertExactKeys(parent, ['accountIndex'], [], `${label}.parent`)
+  if (
+    readSafeInteger(parent.accountIndex, `${label}.parent.accountIndex`, MAX_BIP32_INDEX) !==
+      accountIndex ||
+    record.appId !== appId
+  ) {
+    throw new Error('Derived Solana task PEA does not match its request')
+  }
+  return Object.freeze({
+    address,
+    publicKey: address,
+    curve: readLiteral(record.curve, ['ed25519'], `${label}.curve`),
+    derivationScheme: readLiteral(record.derivationScheme, ['pea_v2'], `${label}.derivationScheme`),
+    parent: Object.freeze({ accountIndex }),
+    appId,
+    family: readLiteral(record.family, ['solana'], `${label}.family`),
+    addressScheme: readLiteral(record.addressScheme, ['solana'], `${label}.addressScheme`)
+  })
 }
 
 export function parseRawEvmAccount(value: unknown): RawDerivedAccount {
@@ -584,6 +772,25 @@ export function assertRawEd25519AccountMatches(
     (imported && accountIndex !== 0)
   ) {
     throw new Error(`Derived ${family} account does not match its request`)
+  }
+}
+
+// PEA v2 Solana prepare responses describe the signer as a single imported-style key, so the
+// worker binds it to the task PEA it derived for the same request before accepting it.
+export function assertRawSolanaPeaSigningAccountMatches(
+  account: RawDerivedEd25519Account,
+  chainId: string,
+  pea: RawDerivedSolanaTaskPeaAccount
+): void {
+  if (
+    account.addressScheme !== 'solana' ||
+    account.derivationScheme !== 'imported' ||
+    account.derivationPath !== 'm' ||
+    account.address !== pea.address ||
+    account.publicKey !== pea.publicKey ||
+    account.accountId !== `${chainId}:${pea.address}`
+  ) {
+    throw new Error('Solana PEA signing account does not match its task PEA')
   }
 }
 

@@ -475,6 +475,95 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
   ).toBeNull()
 })
 
+test('Shield lists a Solana NEAR Confidential holding under its network', () => {
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const solAssetId = `${solanaChainId}/slip44:501`
+  const evmChainId = 'eip155:56'
+  const usdcAssetId = `${evmChainId}/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d`
+  const publicSol = {
+    asset: { id: solAssetId, chainId: solanaChainId, kind: 'native' },
+    metadata: { decimals: 9, symbol: 'SOL', name: 'Solana' },
+    source: 'bundled',
+    balance: { totalRaw: '2000000000', pendingRaw: '0' }
+  }
+  const usdc = {
+    asset: { id: usdcAssetId, chainId: evmChainId, kind: 'token' },
+    metadata: { decimals: 18, symbol: 'USDC', name: 'USD Coin' },
+    source: 'bundled',
+    balance: {
+      totalRaw: '0',
+      mainRaw: '0',
+      privateRaw: '0',
+      privateOnchainRaw: '0',
+      confidentialRaw: '0',
+      pendingRaw: '0'
+    }
+  }
+  const solHolding = {
+    tokenId: 'private-sol',
+    protocolAssetId: 'nep141:sol.omft.near',
+    assetId: solAssetId,
+    chainId: solanaChainId,
+    availableRaw: '99980000',
+    decimals: 9,
+    symbol: 'SOL'
+  }
+  const model = {
+    scope: { keyDomainId: 'wallet-a', accountId: 'account-a' },
+    status: 'ready',
+    assets: [usdc, publicSol],
+    chains: [
+      {
+        chain: { id: evmChainId, family: 'evm', displayName: 'BNB Chain' },
+        status: 'ready',
+        assets: [usdc],
+        errorCodes: []
+      },
+      {
+        chain: { id: solanaChainId, family: 'solana', displayName: 'Solana' },
+        status: 'ready',
+        assets: [publicSol],
+        errorCodes: []
+      }
+    ],
+    confidential: { status: 'ready', assets: [solHolding] }
+  }
+
+  const shield = projectPortfolioForDomain(model, 'shield')
+  const solanaView = shield.chains.find(chain => chain.chain.id === solanaChainId)
+  // The public SOL balance is not a Shield balance, so the chain carries no on-chain rows.
+  expect(solanaView?.assets).toEqual([])
+  expect(shield.assets.map(asset => asset.asset.id)).toEqual([usdcAssetId])
+
+  const display = buildPortfolioDisplay({
+    model: shield,
+    sourceModel: model,
+    network: 'mainnet',
+    domain: 'shield',
+    sourcePrices: null,
+    selectedChainIds: null,
+    enabledFlags: ['chain.evm', 'chain.solana']
+  })
+  expect(display.selectedChainIds).toContain(solanaChainId)
+  expect(
+    display.visibleConfidential.map(({ entry, chain }) => [entry.asset.tokenId, chain?.chain.id])
+  ).toEqual([['private-sol', solanaChainId]])
+  expect(display.sortedChains.map(chain => chain.chain.id)).toContain(solanaChainId)
+
+  const empty = {
+    ...model,
+    confidential: { status: 'ready', assets: [{ ...solHolding, availableRaw: '0' }] }
+  }
+  expect(projectPortfolioForDomain(empty, 'shield').chains.map(chain => chain.chain.id)).toEqual([
+    evmChainId
+  ])
+  expect(
+    projectPortfolioForDomain(model, 'public').chains.find(
+      chain => chain.chain.id === solanaChainId
+    )?.assets[0].balance.totalRaw
+  ).toBe('2000000000')
+})
+
 test('Home domain projection keeps pending balances on their own networks', () => {
   const evmChain = { chain: { id: 'eip155:1', family: 'evm' }, status: 'ready', assets: [] }
   const zcashChain = {

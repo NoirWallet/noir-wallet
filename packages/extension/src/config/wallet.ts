@@ -69,6 +69,23 @@ export const WALLET_CONFIG = {
     }
   },
 
+  /**
+   * A task whose next scheduled step runs this late pauses until the user continues it or returns
+   * it to Shield. Under 2 minutes a healthy wallet would pause itself; past an hour the approved
+   * plan is stale. There is no "never".
+   */
+  TASK_PAUSE_AFTER: {
+    DEFAULT_MS: 5 * 60 * 1000,
+    OPTIONS: [
+      { value: 2 * 60 * 1000, label: '2 minutes' },
+      { value: 5 * 60 * 1000, label: '5 minutes' },
+      { value: 10 * 60 * 1000, label: '10 minutes' },
+      { value: 15 * 60 * 1000, label: '15 minutes' },
+      { value: 30 * 60 * 1000, label: '30 minutes' },
+      { value: 60 * 60 * 1000, label: '1 hour' }
+    ] as const
+  },
+
   /** On-chain transaction confirmation monitor (via self-hosted node RPC) */
   ZCASH_TX_MONITOR: {
     TX_MONITOR_POLL_MS: 20_000,
@@ -139,3 +156,4 @@ export const WALLET_CONFIG = {
 } as const
 
 export type AutoLockMs = (typeof WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS)[number]['value']
+export type TaskPauseAfterMs = (typeof WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS)[number]['value']

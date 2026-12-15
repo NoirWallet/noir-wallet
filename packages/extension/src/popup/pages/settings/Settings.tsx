@@ -6,6 +6,8 @@ import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-
 import { SidebarModeToggle } from '@/popup/components/shell/SidebarModeToggle'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useTranslation } from '@/i18n'
+import { taskWalletsEnabled } from '@/popup/hooks/useTaskWallets'
+import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
 
 export function Settings() {
   const { navigate } = useNavigate()
@@ -23,6 +25,19 @@ export function Settings() {
       icon: 'lucide:link',
       action: () => navigate('/dapp-connections')
     },
+    // Only recovery-phrase accounts derive task addresses.
+    ...(taskWalletsEnabled && activeAccount?.walletSource.kind === 'software'
+      ? [{ label: 'Tasks', icon: 'lucide:layers', action: () => navigate('/task-wallets') }]
+      : []),
+    ...(taskFeaturesEnabled && activeAccount?.walletSource.kind === 'software'
+      ? [
+          {
+            label: 'Task Authorizations',
+            icon: 'lucide:key-round',
+            action: () => navigate('/task-authorizations')
+          }
+        ]
+      : []),
     { label: t('settings.general'), icon: 'lucide:heart', action: () => navigate('/general') },
     {
       label: t('settings.securityPrivacy'),

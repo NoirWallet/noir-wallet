@@ -26,6 +26,7 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import type { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import type { BitcoinMultichainSigningClient } from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
 import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
+import { bitcoinInputsNeedPreviousTransactions } from '@/infrastructure/chains/bitcoin/bitcoin-psbt-builder'
 import { base64ToBytes, bytesToBase64, bytesToHex, hexToBytes } from '@/lib/bytes'
 import type {
   BackgroundBitcoinTransferController,
@@ -98,7 +99,7 @@ export interface BackgroundBitcoinDAppHandlerOptions {
     import('@/infrastructure/chains/bitcoin').BitcoinPortfolioCoordinator,
     'refreshActiveSource'
   >
-  readonly rpc: Pick<BitcoinTransactionRpc, 'broadcastRawTransaction'>
+  readonly rpc: Pick<BitcoinTransactionRpc, 'broadcastRawTransaction' | 'getRawTransaction'>
 }
 
 export interface BitcoinDAppRequest {
@@ -928,6 +929,7 @@ export class BackgroundBitcoinDAppHandler {
       }
     }
     this.assertSoftwareSigningAccount(active)
+    const psbtBase64 = await this.withPreviousTransactions(parsed.psbtHex, active.addressType)
     const prepared = await this.options.signer.prepare(
       active.context.chainAccount.scope.keyDomainId,
       {
@@ -935,7 +937,7 @@ export class BackgroundBitcoinDAppHandler {
         chainId: active.context.chainAccount.scope.chainId,
         addressType: active.addressType,
         accountIndex: active.context.accountIndex,
-        psbt: bytesToBase64(hexToBytes(parsed.psbtHex))
+        psbt: psbtBase64
       }
     )
     if (
@@ -972,6 +974,57 @@ export class BackgroundBitcoinDAppHandler {
         'Noir Wallet signed the owned inputs but could not finalize every PSBT input.'
       )
     }
+  }
+
+  // The signer checks every input of a non-Taproot account against its full previous transaction,
+  // while dApps usually send only witness UTXOs, so the missing transactions come from the chain.
+  // The signer rejects a witness UTXO that disagrees with the fetched transaction.
+  private async withPreviousTransactions(
+    psbtHex: string,
+    addressType: BitcoinSupportedAddressType
+  ): Promise<string> {
+    if (!bitcoinInputsNeedPreviousTransactions(addressType)) {
+      return bytesToBase64(hexToBytes(psbtHex))
+    }
+    const network =
+      this.options.network.networkMode === 'mainnet' ? networks.bitcoin : networks.testnet
+    let psbt: Psbt
+    try {
+      psbt = Psbt.fromHex(psbtHex, { network })
+    } catch {
+      // The signer rejects a malformed PSBT with its own error.
+      return bytesToBase64(hexToBytes(psbtHex))
+    }
+    const missing = new Map<string, number[]>()
+    psbt.data.inputs.forEach((input, index) => {
+      if (input.nonWitnessUtxo) return
+      const transactionId = Buffer.from(psbt.txInputs[index].hash).reverse().toString('hex')
+      missing.set(transactionId, [...(missing.get(transactionId) ?? []), index])
+    })
+    if (missing.size === 0) return psbt.toBase64()
+    let previous: (readonly [string, Buffer])[]
+    try {
+      previous = await Promise.all(
+        [...missing.keys()].map(
+          async transactionId =>
+            [
+              transactionId,
+              Buffer.from(await this.options.rpc.getRawTransaction(transactionId), 'hex')
+            ] as const
+        )
+      )
+    } catch {
+      throw new BitcoinProviderError(
+        -32603,
+        'Noir Wallet could not load the previous transactions this PSBT spends.'
+      )
+    }
+    for (const [transactionId, transaction] of previous) {
+      for (const index of missing.get(transactionId) ?? []) {
+        psbt.updateInput(index, { nonWitnessUtxo: transaction })
+      }
+    }
+    return psbt.toBase64()
   }
 
   private async signPsbts(

@@ -24,6 +24,9 @@ import {
   parseRawPeaExecutionAccount,
   parseRawGlobalPeaAccount,
   parseRawPreparedValue,
+  parseRawTaskPeaAccount,
+  parseRawTaskPeaExecutionAccount,
+  parseTaskPeaAppId,
   parseRawSignedBitcoinMessage,
   parseRawSignedBitcoinPsbt,
   parseRawSignedEvmMessage,
@@ -43,6 +46,7 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawDerivedSolanaTaskPeaAccount,
   type RawPeaExecutionAccount,
   type UnknownRecord
 } from './raw-wallet-engine'
@@ -55,7 +59,9 @@ import {
 import {
   adaptSolanaPreparedSigning,
   adaptSolanaSignedResult,
+  parseSolanaPeaSigningPreparePayload,
   parseSolanaSigningPreparePayload,
+  type SolanaPeaSigningPreparePayload,
   type SolanaSigningPreparePayload
 } from './signing-adapter-solana'
 
@@ -106,11 +112,13 @@ type EvmTransaction =
 
 export type ParsedSigningPreparePayload =
   | SolanaSigningPreparePayload
+  | SolanaPeaSigningPreparePayload
   | NearSigningPreparePayload
   | {
       readonly kind: 'pea-evm-transaction'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly transaction: EvmTransaction
     }
   | {
@@ -123,6 +131,7 @@ export type ParsedSigningPreparePayload =
       readonly kind: 'pea-evm-personal-message'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly message: Uint8Array
     }
   | {
@@ -135,6 +144,7 @@ export type ParsedSigningPreparePayload =
       readonly kind: 'pea-evm-typed-data'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly typedDataJson: string
     }
   | {
@@ -291,10 +301,26 @@ function readCanonicalBase64(value: unknown, label: string, maximum: number): st
   return parsed
 }
 
+// Only PEA payloads may name a task scope; omitting it keeps the Global PEA request unchanged.
+function taskPeaScope(
+  record: Readonly<Record<string, unknown>>,
+  kind: string
+): Readonly<{ appId?: string }> {
+  if (!kind.startsWith('pea-') || record.appId === undefined) return {}
+  return { appId: parseTaskPeaAppId(record.appId, 'appId') }
+}
+
+function peaOptionalKeys(kind: string): readonly string[] {
+  return kind.startsWith('pea-') ? ['appId'] : []
+}
+
 export function parseSigningPreparePayload(value: unknown): ParsedSigningPreparePayload {
   const record = readRecord(value, 'signing.prepare payload')
   if (record.kind === 'solana-transaction' || record.kind === 'solana-message') {
     return parseSolanaSigningPreparePayload(record)
+  }
+  if (record.kind === 'pea-solana-transaction' || record.kind === 'pea-solana-message') {
+    return parseSolanaPeaSigningPreparePayload(record)
   }
   if (record.kind === 'near-transaction' || record.kind === 'near-nep413-message') {
     return parseNearSigningPreparePayload(record)
@@ -314,7 +340,12 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
     'signing.prepare kind'
   )
   if (kind === 'evm-transaction' || kind === 'pea-evm-transaction') {
-    assertExactKeys(record, ['kind', 'chainId', 'addressIndex', 'transaction'], [], 'payload')
+    assertExactKeys(
+      record,
+      ['kind', 'chainId', 'addressIndex', 'transaction'],
+      peaOptionalKeys(kind),
+      'payload'
+    )
     const chainId = parseChainId(record.chainId, 'eip155')
     const transaction = parseEvmTransaction(record.transaction)
     if (transaction.chainId !== chainId.slice('eip155:'.length)) {
@@ -324,24 +355,37 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
       kind,
       chainId,
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
+      ...taskPeaScope(record, kind),
       transaction
     })
   }
   if (kind === 'evm-personal-message' || kind === 'pea-evm-personal-message') {
-    assertExactKeys(record, ['kind', 'chainId', 'addressIndex', 'message'], [], 'payload')
+    assertExactKeys(
+      record,
+      ['kind', 'chainId', 'addressIndex', 'message'],
+      peaOptionalKeys(kind),
+      'payload'
+    )
     return Object.freeze({
       kind,
       chainId: parseChainId(record.chainId, 'eip155'),
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
+      ...taskPeaScope(record, kind),
       message: readMessage(record.message, 'message', 256 * 1024)
     })
   }
   if (kind === 'evm-typed-data' || kind === 'pea-evm-typed-data') {
-    assertExactKeys(record, ['kind', 'chainId', 'addressIndex', 'typedDataJson'], [], 'payload')
+    assertExactKeys(
+      record,
+      ['kind', 'chainId', 'addressIndex', 'typedDataJson'],
+      peaOptionalKeys(kind),
+      'payload'
+    )
     return Object.freeze({
       kind,
       chainId: parseChainId(record.chainId, 'eip155'),
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
+      ...taskPeaScope(record, kind),
       typedDataJson: readString(record.typedDataJson, 'typedDataJson', 256 * 1024)
     })
   }
@@ -455,6 +499,12 @@ function requireRawSummary(value: unknown, keys: readonly string[], label: strin
   return summary
 }
 
+// Every EVM transaction field is a fixed lowercase literal, a decimal or hex, so lowercasing
+// compares hex by value; the engine echoes addresses in checksum case.
+function evmTransactionKey(transaction: EvmTransaction): string {
+  return JSON.stringify(transaction).toLowerCase()
+}
+
 async function adaptEvmTransaction(
   raw: unknown,
   payload: Extract<
@@ -468,13 +518,27 @@ async function adaptEvmTransaction(
   const prepared = parseRawPreparedValue(raw, 'PreparedEvmTransaction')
   assertExactKeys(
     prepared.value,
-    ['requestId', 'account', 'signingHash', 'summary'],
+    ['requestId', 'account', 'signingHash', 'summary', 'transaction'],
     [],
     'PreparedEvmTransaction'
   )
+  // The engine echoes the transaction it cached for signing; it must be the one requested.
+  if (
+    evmTransactionKey(parseEvmTransaction(prepared.value.transaction)) !==
+    evmTransactionKey(parseEvmTransaction(payload.transaction))
+  ) {
+    throw new Error('PreparedEvmTransaction.transaction does not match the request')
+  }
   const account =
     payload.kind === 'pea-evm-transaction'
-      ? parseRawPeaExecutionAccount(prepared.value.account, payload.chainId, payload.addressIndex)
+      ? payload.appId === undefined
+        ? parseRawPeaExecutionAccount(prepared.value.account, payload.chainId, payload.addressIndex)
+        : parseRawTaskPeaExecutionAccount(
+            prepared.value.account,
+            payload.chainId,
+            payload.addressIndex,
+            payload.appId
+          )
       : parseRawEvmAccount(prepared.value.account)
   if (payload.kind === 'evm-transaction') {
     assertRawEvmAccountMatches(
@@ -590,7 +654,9 @@ async function adaptEvmPersonalMessage(
   )
   const account =
     payload.kind === 'pea-evm-personal-message'
-      ? parseRawGlobalPeaAccount(prepared.value.account, payload.addressIndex)
+      ? payload.appId === undefined
+        ? parseRawGlobalPeaAccount(prepared.value.account, payload.addressIndex)
+        : parseRawTaskPeaAccount(prepared.value.account, payload.addressIndex, payload.appId)
       : parseRawEvmAccount(prepared.value.account)
   if (payload.kind === 'evm-personal-message') {
     assertRawEvmAccountMatches(
@@ -770,7 +836,14 @@ async function adaptEvmTypedData(
   )
   const account =
     payload.kind === 'pea-evm-typed-data'
-      ? parseRawPeaExecutionAccount(prepared.value.account, payload.chainId, payload.addressIndex)
+      ? payload.appId === undefined
+        ? parseRawPeaExecutionAccount(prepared.value.account, payload.chainId, payload.addressIndex)
+        : parseRawTaskPeaExecutionAccount(
+            prepared.value.account,
+            payload.chainId,
+            payload.addressIndex,
+            payload.appId
+          )
       : parseRawEvmAccount(prepared.value.account)
   if (payload.kind === 'evm-typed-data') {
     assertRawEvmAccountMatches(
@@ -1104,7 +1177,8 @@ export async function adaptPreparedSigning(
   signingCommandId: SigningCommandId,
   expiresAt: number,
   bitcoinAccount?: RawDerivedBitcoinAccount,
-  imported = false
+  imported = false,
+  solanaPeaAccount?: RawDerivedSolanaTaskPeaAccount
 ): Promise<AdaptedPreparedSigning> {
   switch (payload.kind) {
     case 'evm-transaction':
@@ -1124,6 +1198,17 @@ export async function adaptPreparedSigning(
     case 'solana-transaction':
     case 'solana-message':
       return adaptSolanaPreparedSigning(raw, payload, signingCommandId, expiresAt, imported)
+    case 'pea-solana-transaction':
+    case 'pea-solana-message':
+      if (!solanaPeaAccount) throw new Error('Solana task PEA signer account is missing')
+      return adaptSolanaPreparedSigning(
+        raw,
+        payload,
+        signingCommandId,
+        expiresAt,
+        false,
+        solanaPeaAccount
+      )
     case 'near-transaction':
     case 'near-nep413-message':
       return adaptNearPreparedSigning(raw, payload, signingCommandId, expiresAt, imported)
@@ -1184,6 +1269,8 @@ export function adaptSignedResult(
     }
     case 'solana-transaction':
     case 'solana-message':
+    case 'pea-solana-transaction':
+    case 'pea-solana-message':
       if (account.curve !== 'ed25519') throw new Error('Ed25519 signing account is missing')
       return adaptSolanaSignedResult(kind, raw, account)
     case 'near-transaction':

@@ -1,4 +1,5 @@
 import type { EvmNetworkConfig } from '@/config/networks'
+import { SOLANA_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/dapp/dapp-manager'
@@ -112,7 +113,8 @@ export function createBackgroundShieldFundingRuntime(deps: {
           ])
         }
       }
-    }
+    },
+    { solanaShield: __ENABLED_CHAIN_FEATURE_FLAGS__.includes(SOLANA_CHAIN_FEATURE_FLAG) }
   )
 }
 

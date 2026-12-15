@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url'
 
 const repositoryDirectory = fileURLToPath(new URL('..', import.meta.url))
 const directory = path.join(repositoryDirectory, 'packages/extension/tests/core')
+// The wallet bundles bsc-trade's source, so its tests run with the wallet's core tests.
+const packageTests = ['packages/bsc-trade/tests'].map(relative =>
+  path.join(repositoryDirectory, relative)
+)
 
 function findTests(parent) {
   return readdirSync(parent, { withFileTypes: true }).flatMap(entry => {
@@ -15,7 +19,7 @@ function findTests(parent) {
   })
 }
 
-const allFiles = findTests(directory).sort()
+const allFiles = [directory, ...packageTests].flatMap(findTests).sort()
 const args = process.argv.slice(2)
 const nodeArgs = []
 const selectedFiles = new Set()

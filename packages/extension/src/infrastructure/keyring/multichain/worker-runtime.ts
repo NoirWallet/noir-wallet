@@ -1,3 +1,10 @@
+import { hexToBytes } from '@noble/hashes/utils'
+import {
+  createTaskKeysFile,
+  parseTaskKeysAccounts,
+  TASK_KEYS_NETWORKS,
+  taskKeyAddress
+} from '@noir-wallet/bsc-trade'
 import {
   KeyringError,
   KEYRING_COMMAND_PAYLOAD_LIMITS,
@@ -20,6 +27,7 @@ import {
   type ParsedSigningPreparePayload,
   type PendingSigningKind
 } from './signing-adapter'
+import type { SolanaPeaSigningPreparePayload } from './signing-adapter-solana'
 import {
   assertExactKeys,
   assertRawBitcoinAccountMatches,
@@ -27,6 +35,7 @@ import {
   assertRawEvmAccountMatches,
   globalPeaRequestJson,
   MAX_BIP32_INDEX,
+  MAX_TASK_PEA_LEGS,
   MAX_UINT64,
   parseRawBitcoinAccount,
   parseRawCreatedWallet,
@@ -36,6 +45,12 @@ import {
   parseRawGlobalPeaAccount,
   parseRawExportedPrivateKey,
   parseRawSessionInfo,
+  parseRawSolanaTaskPeaAccount,
+  parseRawTaskPeaAccount,
+  parseTaskPeaAppId,
+  SOLANA_PEA_V2_CAPABILITIES,
+  solanaTaskPeaRequestJson,
+  taskPeaRequestJson,
   RAW_BITCOIN_ADDRESS_TYPES,
   readArray,
   readBoolean,
@@ -49,11 +64,13 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawDerivedSolanaTaskPeaAccount,
   type RawPeaExecutionAccount,
   type RawPrivateKeyChainFamily,
   type RawWalletEngine
 } from './raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
+import { deriveTaskPeaPrivateKey } from './task-pea-key'
 
 const DEFAULT_MAX_PENDING_SIGNING = 64
 const DEFAULT_SIGNING_TTL_MS = 5 * 60_000
@@ -219,10 +236,28 @@ function callRaw<T>(
   }
 }
 
+function peaSigningRequestJson(
+  payload: Readonly<{ readonly addressIndex: number; readonly appId?: string }>
+): string {
+  return payload.appId === undefined
+    ? globalPeaRequestJson(payload.addressIndex)
+    : taskPeaRequestJson(payload.addressIndex, payload.appId)
+}
+
 function parseAccountDerivation(value: unknown):
   | {
       readonly family: 'pea'
       readonly addressIndex: number
+    }
+  | {
+      readonly family: 'task-pea'
+      readonly addressIndex: number
+      readonly appIds: readonly string[]
+    }
+  | {
+      readonly family: 'solana-task-pea'
+      readonly accountIndex: number
+      readonly appIds: readonly string[]
     }
   | {
       readonly family: 'evm'
@@ -261,7 +296,7 @@ function parseAccountDerivation(value: unknown):
   const record = readRecord(value, 'account.derive-public payload')
   const family = readLiteral(
     record.family,
-    ['evm', 'pea', 'bitcoin', 'solana', 'near'],
+    ['evm', 'pea', 'task-pea', 'solana-task-pea', 'bitcoin', 'solana', 'near'],
     'account family'
   )
   if (family === 'evm') {
@@ -309,6 +344,23 @@ function parseAccountDerivation(value: unknown):
       family,
       addressIndex: readSafeInteger(record.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
     })
+  }
+  if (family === 'task-pea' || family === 'solana-task-pea') {
+    const parentKey = family === 'task-pea' ? 'addressIndex' : 'accountIndex'
+    assertExactKeys(record, ['family', parentKey, 'appIds'], [], 'derive payload')
+    const appIds = readArray(
+      record.appIds,
+      'appIds',
+      (appId, index) => parseTaskPeaAppId(appId, `appIds[${index}]`),
+      MAX_TASK_PEA_LEGS
+    )
+    if (appIds.length === 0 || new Set(appIds).size !== appIds.length) {
+      throw new Error('Task PEA appIds must be non-empty and unique')
+    }
+    const parentIndex = readSafeInteger(record[parentKey], parentKey, MAX_BIP32_INDEX)
+    return family === 'task-pea'
+      ? Object.freeze({ family, addressIndex: parentIndex, appIds })
+      : Object.freeze({ family, accountIndex: parentIndex, appIds })
   }
   const batch = !Object.prototype.hasOwnProperty.call(record, 'addressIndex')
   assertExactKeys(
@@ -464,6 +516,8 @@ export class MultichainWorkerRuntime {
         return this.importPrivateKey(command)
       case 'credential.export-private-key':
         return this.exportPrivateKey(command)
+      case 'credential.export-task-keys':
+        return this.exportTaskKeys(command)
       case 'credential.rewrap-private-key':
         return this.rewrapPrivateKey(command)
       case 'credential.unlock':
@@ -646,6 +700,100 @@ export class MultichainWorkerRuntime {
         ),
       parseRawExportedPrivateKey
     )
+  }
+
+  // Exports one task's BSC leg keys as a key file. The engine never exports a PEA key, so the
+  // Worker exports the account's EVM key with the same vault and password check as
+  // export-private-key, derives each leg key from it, and writes only keys whose address is the
+  // engine's own address for that leg. With a file password the file is encrypted here, so
+  // readable keys leave this Worker only when the user chose not to encrypt it.
+  private async exportTaskKeys(command: KeyringCommand) {
+    const binding = requireCredentialBinding(command)
+    const session = this.requireSession(binding)
+    this.requireCapabilities('account.pea-v1.derive', 'credential.export-private-key')
+    const label = 'credential.export-task-keys payload'
+    const request = parseInput(() => {
+      const value = readRecord(command.payload, label)
+      assertExactKeys(
+        value,
+        [
+          'vault',
+          'password',
+          'addressIndex',
+          'network',
+          'taskSequence',
+          'accounts',
+          'filePassword'
+        ],
+        [],
+        label
+      )
+      const addressIndex = readSafeInteger(value.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
+      const taskSequence = readSafeInteger(value.taskSequence, 'taskSequence', MAX_BIP32_INDEX)
+      return Object.freeze({
+        addressIndex,
+        network: readLiteral(value.network, TASK_KEYS_NETWORKS, 'network'),
+        taskSequence,
+        // Legs of this one task only, each once and in leg order.
+        accounts: parseTaskKeysAccounts(value.accounts, taskSequence).map(account =>
+          Object.freeze({ ...account, request: taskPeaRequestJson(addressIndex, account.appId) })
+        )
+      })
+    })
+    const credential = parseInput(() => {
+      const value = readRecord(command.payload, label)
+      return Object.freeze({
+        vault: parseRawEncryptedVault(value.vault),
+        password: parseSecret(value.password),
+        filePassword: value.filePassword === null ? null : parseSecret(value.filePassword)
+      })
+    }, 'INVALID_CREDENTIAL')
+    // Refuse any address the engine does not derive for its leg before touching the account key.
+    const accounts = request.accounts.map(account => {
+      const derived = callRaw(
+        command,
+        () => this.engine.derivePeaAccount(session.rawSessionId, account.request),
+        value => parseRawTaskPeaAccount(value, request.addressIndex, account.appId)
+      )
+      if (derived.address.toLowerCase() !== account.address.toLowerCase()) {
+        throw new KeyringError('SIGNER_MISMATCH')
+      }
+      return Object.freeze({ appId: account.appId, address: derived.address })
+    })
+    const vaultPassword = await bindMultichainVaultPassword(credential.password)
+    const parent = hexToBytes(
+      callRaw(
+        command,
+        () =>
+          this.engine.exportPrivateKey(session.rawSessionId, credential.vault, vaultPassword, {
+            chainId: 'eip155:56',
+            addressIndex: request.addressIndex
+          }),
+        parseRawExportedPrivateKey
+      ).hex.slice(2)
+    )
+    const privateKeys: Uint8Array[] = []
+    try {
+      for (const account of accounts) {
+        const privateKey = deriveTaskPeaPrivateKey(parent, account.appId)
+        privateKeys.push(privateKey)
+        if (taskKeyAddress(privateKey).toLowerCase() !== account.address.toLowerCase()) {
+          throw new KeyringError('INTEGRITY_FAILURE')
+        }
+      }
+      return Object.freeze({
+        file: createTaskKeysFile({
+          network: request.network,
+          taskSequence: request.taskSequence,
+          accounts,
+          privateKeys,
+          password: credential.filePassword
+        })
+      })
+    } finally {
+      parent.fill(0)
+      privateKeys.forEach(privateKey => privateKey.fill(0))
+    }
   }
 
   private async rewrapPrivateKey(command: KeyringCommand) {
@@ -888,6 +1036,29 @@ export class MultichainWorkerRuntime {
         value => parseRawGlobalPeaAccount(value, derivation.addressIndex)
       )
     }
+    if (derivation.family === 'task-pea') {
+      return Object.freeze(
+        derivation.appIds.map(appId =>
+          callRaw(
+            command,
+            () =>
+              this.engine.derivePeaAccount(
+                session.rawSessionId,
+                taskPeaRequestJson(derivation.addressIndex, appId)
+              ),
+            value => parseRawTaskPeaAccount(value, derivation.addressIndex, appId)
+          )
+        )
+      )
+    }
+    if (derivation.family === 'solana-task-pea') {
+      this.requireCapabilities(SOLANA_PEA_V2_CAPABILITIES.derive)
+      return Object.freeze(
+        derivation.appIds.map(appId =>
+          this.deriveSolanaTaskPea(command, session.rawSessionId, derivation.accountIndex, appId)
+        )
+      )
+    }
     if (derivation.batch) {
       const accounts = callRaw(
         command,
@@ -970,11 +1141,17 @@ export class MultichainWorkerRuntime {
     if (this.pending.has(signingCommandId)) throw new KeyringError('SIGNING_COMMAND_CONFLICT')
     const expiresAt = this.now() + this.signingTtlMs
     if (!Number.isSafeInteger(expiresAt)) throw new KeyringError('INTERNAL_ERROR')
+    const solanaPea =
+      payload.kind === 'pea-solana-transaction' || payload.kind === 'pea-solana-message'
+        ? this.prepareSolanaPeaSigning(command, session.rawSessionId, payload)
+        : undefined
 
     let raw: unknown
     let bitcoinAccount: RawDerivedBitcoinAccount | undefined
     try {
-      if (payload.kind === 'evm-transaction') {
+      if (payload.kind === 'pea-solana-transaction' || payload.kind === 'pea-solana-message') {
+        raw = solanaPea?.prepare()
+      } else if (payload.kind === 'evm-transaction') {
         raw = this.engine.prepareEvmTransaction(
           session.rawSessionId,
           payload.chainId,
@@ -984,7 +1161,7 @@ export class MultichainWorkerRuntime {
       } else if (payload.kind === 'pea-evm-transaction') {
         raw = this.engine.preparePeaEvmTransaction(
           session.rawSessionId,
-          globalPeaRequestJson(payload.addressIndex),
+          peaSigningRequestJson(payload),
           payload.chainId,
           payload.transaction
         )
@@ -998,7 +1175,7 @@ export class MultichainWorkerRuntime {
       } else if (payload.kind === 'pea-evm-personal-message') {
         raw = this.engine.preparePeaEvmPersonalMessage(
           session.rawSessionId,
-          globalPeaRequestJson(payload.addressIndex),
+          peaSigningRequestJson(payload),
           payload.message
         )
       } else if (payload.kind === 'evm-typed-data') {
@@ -1011,7 +1188,7 @@ export class MultichainWorkerRuntime {
       } else if (payload.kind === 'pea-evm-typed-data') {
         raw = this.engine.preparePeaEvmTypedData(
           session.rawSessionId,
-          globalPeaRequestJson(payload.addressIndex),
+          peaSigningRequestJson(payload),
           payload.chainId,
           payload.typedDataJson
         )
@@ -1088,7 +1265,8 @@ export class MultichainWorkerRuntime {
         signingCommandId,
         expiresAt,
         bitcoinAccount,
-        session.kind === 'private_key'
+        session.kind === 'private_key',
+        solanaPea?.account
       )
     } catch {
       this.rejectRawRequest(session.rawSessionId, raw)
@@ -1113,6 +1291,78 @@ export class MultichainWorkerRuntime {
       })
     )
     return adapted.prepared
+  }
+
+  // Capability-gated operations fail closed when the loaded WASM build does not report them.
+  private requireCapabilities(...capabilities: readonly string[]): void {
+    if (
+      !capabilities.every(capability => this.runtimeCapabilities.capabilities.includes(capability))
+    ) {
+      throw new KeyringError('UNSUPPORTED_OPERATION')
+    }
+  }
+
+  private deriveSolanaTaskPea(
+    command: KeyringCommand,
+    rawSessionId: number,
+    accountIndex: number,
+    appId: string
+  ): RawDerivedSolanaTaskPeaAccount {
+    return callRaw(
+      command,
+      () =>
+        this.engine.derivePeaAccount(rawSessionId, solanaTaskPeaRequestJson(accountIndex, appId)),
+      value => parseRawSolanaTaskPeaAccount(value, accountIndex, appId)
+    )
+  }
+
+  // The task PEA is derived first so the prepared signer can be checked against it: the PEA
+  // prepare response names the signer only as an imported-style key.
+  private prepareSolanaPeaSigning(
+    command: KeyringCommand,
+    rawSessionId: number,
+    payload: SolanaPeaSigningPreparePayload
+  ): Readonly<{ account: RawDerivedSolanaTaskPeaAccount; prepare: () => unknown }> {
+    const engine = this.engine
+    const requestJson = solanaTaskPeaRequestJson(payload.accountIndex, payload.appId)
+    if (payload.kind === 'pea-solana-transaction') {
+      this.requireCapabilities(
+        SOLANA_PEA_V2_CAPABILITIES.derive,
+        SOLANA_PEA_V2_CAPABILITIES.transaction
+      )
+      if (typeof engine.preparePeaSolanaTransaction !== 'function') {
+        throw new KeyringError('UNSUPPORTED_OPERATION')
+      }
+      return Object.freeze({
+        account: this.deriveSolanaTaskPea(
+          command,
+          rawSessionId,
+          payload.accountIndex,
+          payload.appId
+        ),
+        prepare: () =>
+          engine.preparePeaSolanaTransaction?.(
+            rawSessionId,
+            requestJson,
+            payload.chainId,
+            payload.transaction
+          )
+      })
+    }
+    this.requireCapabilities(SOLANA_PEA_V2_CAPABILITIES.derive, SOLANA_PEA_V2_CAPABILITIES.message)
+    if (typeof engine.preparePeaSolanaMessage !== 'function') {
+      throw new KeyringError('UNSUPPORTED_OPERATION')
+    }
+    return Object.freeze({
+      account: this.deriveSolanaTaskPea(command, rawSessionId, payload.accountIndex, payload.appId),
+      prepare: () =>
+        engine.preparePeaSolanaMessage?.(
+          rawSessionId,
+          requestJson,
+          payload.chainId,
+          payload.message
+        )
+    })
   }
 
   private confirmSigning(command: KeyringCommand) {
@@ -1153,9 +1403,11 @@ export class MultichainWorkerRuntime {
           raw = this.engine.confirmBitcoinMessage(pending.rawSessionId, pending.rawRequestId)
           break
         case 'solana-transaction':
+        case 'pea-solana-transaction':
           raw = this.engine.confirmSolanaTransaction(pending.rawSessionId, pending.rawRequestId)
           break
         case 'solana-message':
+        case 'pea-solana-message':
           raw = this.engine.confirmSolanaMessage(pending.rawSessionId, pending.rawRequestId)
           break
         case 'near-transaction':

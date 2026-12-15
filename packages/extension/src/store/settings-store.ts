@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { WALLET_CONFIG, type AutoLockMs } from '@/config/wallet'
+import { WALLET_CONFIG, type AutoLockMs, type TaskPauseAfterMs } from '@/config/wallet'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { DEFAULT_SIDE_PANEL_MODE } from '@/lib/extension-display-mode'
 import { getResponseErrorMessage } from '@/lib/errors'
@@ -20,7 +20,8 @@ import {
 } from '@/infrastructure/chains/rpc-endpoints'
 import {
   SETTINGS_STORAGE_KEY,
-  resolvePersistedNetworkChainEndpointSettings
+  resolvePersistedNetworkChainEndpointSettings,
+  resolvePersistedTaskPauseAfterMs
 } from '@/lib/wallet-settings-storage'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
@@ -32,6 +33,7 @@ import {
 export { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
 
 export const AUTO_LOCK_OPTIONS = WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS
+export const TASK_PAUSE_AFTER_OPTIONS = WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS
 
 let settingsHydrationPromise: Promise<void> | null = null
 
@@ -116,6 +118,7 @@ interface SettingsStore {
   networkMode: 'mainnet' | 'testnet'
   chainEndpointSettingsByNetwork: Partial<Record<Network, ChainEndpointSettings>>
   autoLockMs: AutoLockMs
+  taskPauseAfterMs: TaskPauseAfterMs
   blockExplorerPreferences: BlockExplorerPreferences
   rpcEndpointPreferences: RpcEndpointPreferences
   chainEndpointSettings: ChainEndpointSettings
@@ -133,6 +136,7 @@ interface SettingsStore {
   isSidePanelModeLoaded: boolean
   isLoaded: boolean
   setAutoLockMs: (ms: AutoLockMs) => void
+  setTaskPauseAfterMs: (ms: TaskPauseAfterMs) => void
   setBlockExplorerPreference: (chain: BlockExplorerChain, explorerId: BlockExplorerId) => void
   setChainEndpointSettings: (settings: ChainEndpointSettings) => void
   setFeeTier: (tier: FeeTier) => void
@@ -151,6 +155,7 @@ export const useSettingsStore = create<SettingsStore>()(
   persist(
     (set, get) => ({
       autoLockMs: WALLET_CONFIG.SECURITY.AUTO_LOCK.DEFAULT_MS,
+      taskPauseAfterMs: WALLET_CONFIG.TASK_PAUSE_AFTER.DEFAULT_MS,
       networkMode: DEFAULT_NETWORK,
       chainEndpointSettingsByNetwork: {},
       blockExplorerPreferences: DEFAULT_BLOCK_EXPLORER_PREFERENCES,
@@ -178,6 +183,10 @@ export const useSettingsStore = create<SettingsStore>()(
 
       setAutoLockMs: ms => {
         set({ autoLockMs: ms })
+      },
+
+      setTaskPauseAfterMs: ms => {
+        set({ taskPauseAfterMs: ms })
       },
 
       setFeeTier: tier => {
@@ -336,6 +345,7 @@ export const useSettingsStore = create<SettingsStore>()(
         return {
           ...current,
           ...value,
+          taskPauseAfterMs: resolvePersistedTaskPauseAfterMs({ state: value }),
           rpcEndpointPreferences: current.rpcEndpointPreferences,
           zeroIndexerEnabled: value.zeroIndexerEnabled !== false,
           balancesHidden:
@@ -369,6 +379,7 @@ export const useSettingsStore = create<SettingsStore>()(
         networkMode: state.networkMode,
         chainEndpointSettingsByNetwork: state.chainEndpointSettingsByNetwork,
         autoLockMs: state.autoLockMs,
+        taskPauseAfterMs: state.taskPauseAfterMs,
         blockExplorerPreferences: state.blockExplorerPreferences,
         chainEndpointSettings: state.chainEndpointSettings,
         zeroIndexerEnabled: state.zeroIndexerEnabled,

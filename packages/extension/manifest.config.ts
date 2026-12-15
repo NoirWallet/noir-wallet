@@ -1,7 +1,12 @@
 import { defineManifest } from '@crxjs/vite-plugin'
+import { execFileSync } from 'node:child_process'
 import packageJson from './package.json'
 import { DAPP_CONTENT_SCRIPT_MATCHES, EXTENSION_SIDE_PANEL_PATH } from './src/config/extension'
-import { resolveDevelopmentExtensionKey } from './scripts/lib/extension-build-config'
+import {
+  isMarkedTestBuild,
+  resolveDevelopmentExtensionKey,
+  testBuildVersionName
+} from './scripts/lib/extension-build-config'
 import {
   ALL_CHAIN_FEATURE_FLAGS,
   EVM_CHAIN_FEATURE_FLAG,
@@ -13,6 +18,35 @@ const { version, description } = packageJson
 const extensionVersion = version.split('-')[0]
 const isTestnet = process.env.NETWORK_MODE === 'testnet'
 const developmentExtensionKey = resolveDevelopmentExtensionKey(process.env)
+// Test builds, from `pnpm dev` or packaged for testers, show a DEV band on the icon and say so in
+// their name, so they are not mistaken for the store build.
+const markedTestBuild = isMarkedTestBuild(process.env)
+const iconDir = markedTestBuild ? 'icons/dev' : 'icons'
+
+function currentCommit(): string | undefined {
+  try {
+    const commit = execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim()
+    return /^[0-9a-f]{8}$/.test(commit) ? commit : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Test builds also say when and from which commit they were built, so testers can tell builds apart.
+const versionName = markedTestBuild
+  ? testBuildVersionName(version, new Date(), currentCommit())
+  : version !== extensionVersion
+    ? version
+    : undefined
+const icons = {
+  '16': `${iconDir}/icon16.png`,
+  '32': `${iconDir}/icon32.png`,
+  '48': `${iconDir}/icon48.png`,
+  '128': `${iconDir}/icon128.png`
+}
 const earlyEvmProviderEnabled = parseEnabledChainFeatureFlags(
   process.env.ENABLED_CHAIN_FEATURE_FLAGS,
   ALL_CHAIN_FEATURE_FLAGS
@@ -25,9 +59,11 @@ export default defineManifest(async env => ({
     ? '[Testnet] Noir Wallet'
     : env.mode === 'staging'
       ? '[Staging] Noir Wallet'
-      : 'Noir Wallet',
+      : markedTestBuild
+        ? '[Dev] Noir Wallet'
+        : 'Noir Wallet',
   version: extensionVersion,
-  ...(version !== extensionVersion ? { version_name: version } : {}),
+  ...(versionName ? { version_name: versionName } : {}),
   description,
   permissions: ['storage', 'offscreen', 'notifications', 'alarms', 'sidePanel', 'favicon'],
   host_permissions: ['https://*/*', 'http://localhost/*'],
@@ -36,22 +72,12 @@ export default defineManifest(async env => ({
     type: 'module'
   },
   action: {
-    default_icon: {
-      '16': 'icons/icon16.png',
-      '32': 'icons/icon32.png',
-      '48': 'icons/icon48.png',
-      '128': 'icons/icon128.png'
-    }
+    default_icon: icons
   },
   side_panel: {
     default_path: EXTENSION_SIDE_PANEL_PATH
   },
-  icons: {
-    '16': 'icons/icon16.png',
-    '32': 'icons/icon32.png',
-    '48': 'icons/icon48.png',
-    '128': 'icons/icon128.png'
-  },
+  icons,
   content_scripts: [
     ...(earlyEvmProviderEnabled
       ? [

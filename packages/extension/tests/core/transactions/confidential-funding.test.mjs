@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
@@ -10,6 +11,8 @@ import { ConfidentialFundingSigner } from '../../../src/background/confidential-
 import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import {
@@ -2283,3 +2286,167 @@ test('confidential account transfer freezes the signed-intent quote for the othe
 function coordinatorOptionsPlan(plans, planId) {
   return plans.get(planId)
 }
+
+test('a Solana Shield deposit refunds only to a Solana address of the same account', async () => {
+  const now = 1_700_000_000_000
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
+  const main = solanaKey('main')
+  const leg = solanaKey('task-leg')
+  let created = 0
+  const source = {
+    chainId: solanaChainId,
+    chainName: 'sol',
+    assetId: `${solanaChainId}/slip44:501`,
+    protocolAssetId: 'nep141:sol.omft.near'
+  }
+  const signer = '0x1111111111111111111111111111111111111111'
+  const quotes = []
+  const records = new Map()
+  const coordinator = new ConfidentialFundingCoordinator({
+    network: 'mainnet',
+    evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
+    now: () => now,
+    createId: () => `deposit-solana-${++created}`,
+    api: {
+      async quoteFlexibleDeposit(request) {
+        quotes.push(request)
+        return {
+          correlationId: 'synthetic',
+          quoteRequest: {
+            dry: false,
+            swapType: 'FLEX_INPUT',
+            confidentiality: 'basic',
+            originAsset: request.originAsset,
+            destinationAsset: request.originAsset,
+            amount: '11000000',
+            refundTo: request.refundTo,
+            depositType: 'ORIGIN_CHAIN',
+            refundType: 'ORIGIN_CHAIN',
+            recipient: request.signerId,
+            recipientType: 'CONFIDENTIAL_INTENTS',
+            slippageTolerance: request.slippageBps
+          },
+          quote: {
+            amountIn: '11000000',
+            minAmountIn: '10000000',
+            amountOut: '11000000',
+            minAmountOut: '11000000',
+            depositAddress: solanaKey(`deposit-address-${quotes.length}`),
+            deadline: new Date(now + 600_000).toISOString()
+          }
+        }
+      }
+    },
+    store: {
+      listExternalDeposits: async () => [...records.values()],
+      putExternalDeposit: async record => {
+        records.set(record.depositId, record)
+      },
+      getSession: async () => ({ accessToken: 'synthetic', expiresAt: now + 1_000_000 })
+    },
+    signer: {
+      resolveIdentity: async () => ({
+        address: signer,
+        addressIndex: 0,
+        context: {
+          keyDomainSource: { kind: 'software' },
+          chainAccount: {
+            scope: { keyDomainId: 'wallet:one', accountId: 'account:one', chainId: 'eip155:1' }
+          }
+        }
+      })
+    },
+    assets: {
+      get: () => ({ asset: { namespace: 'slip44' }, metadata: { symbol: 'SOL', decimals: 9 } })
+    },
+    protocolTokens: [{ assetId: source.protocolAssetId, blockchain: 'sol', decimals: 9 }],
+    assetMappings: [{ assetId: source.assetId, protocolAssetId: source.protocolAssetId }],
+    isOwnSolanaAddress: async (scope, address) =>
+      scope.keyDomainId === 'wallet:one' &&
+      scope.accountId === 'account:one' &&
+      (address === main || address === leg),
+    scheduleMonitoring: async () => {}
+  })
+  const request = {
+    network: 'mainnet',
+    keyDomainId: 'wallet:one',
+    accountId: 'account:one',
+    source
+  }
+  // A refund to any other Solana key, even a valid one, is refused before a quote exists.
+  for (const refundAddress of [solanaKey('stranger'), main.toLowerCase(), leg.toLowerCase()]) {
+    await expect(coordinator.createExternalDeposit({ ...request, refundAddress })).rejects.toThrow(
+      'refund address is invalid'
+    )
+  }
+  expect(quotes).toHaveLength(0)
+  // The account's own address funds Shield and a task leg sweeps back; each owns its order and
+  // signs its status challenge.
+  for (const [index, refundAddress] of [main, leg].entries()) {
+    const record = await coordinator.createExternalDeposit({ ...request, refundAddress })
+    expect(record).toMatchObject({ refundAddress, signerId: signer, amountMode: 'minimum' })
+    expect(quotes[index]).toMatchObject({
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'solana', walletAddress: refundAddress }
+    })
+  }
+})
+
+test('Shield routes only SOL and Solana USDC, and only in builds with Solana', t => {
+  for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value: '', configurable: true })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else delete globalThis[key]
+    })
+  }
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const priceUpdatedAt = new Date(1_700_000_000_000).toISOString()
+  const catalog = [
+    { assetId: 'nep141:sol.omft.near', blockchain: 'sol', decimals: 9, symbol: 'SOL' },
+    {
+      assetId: 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near',
+      blockchain: 'sol',
+      contractAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      decimals: 6,
+      symbol: 'USDC'
+    },
+    {
+      assetId: 'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near',
+      blockchain: 'sol',
+      contractAddress: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+      decimals: 6,
+      symbol: 'USDT'
+    }
+  ].map(token => ({ price: 1, priceUpdatedAt, ...token }))
+  const create = solanaShield =>
+    createBackgroundConfidentialFundingCoordinator(
+      [],
+      [],
+      [],
+      createIntentsWalletAssetCatalog(catalog, 'mainnet').definitions,
+      catalog,
+      getActiveChainEndpointSettings(),
+      async () => {},
+      undefined,
+      undefined,
+      { solanaShield }
+    )
+  const routes = catalog.map(token => ({
+    chainId: solanaChainId,
+    assetId: token.contractAddress
+      ? `${solanaChainId}/token:${token.contractAddress}`
+      : `${solanaChainId}/slip44:501`,
+    protocolAssetId: token.assetId
+  }))
+  const withSolana = create(true)
+  expect(routes.map(route => withSolana.hasExternalDepositAsset(route))).toEqual([
+    true,
+    true,
+    false
+  ])
+  const withoutSolana = create(false)
+  expect(routes.some(route => withoutSolana.hasExternalDepositAsset(route))).toBe(false)
+})

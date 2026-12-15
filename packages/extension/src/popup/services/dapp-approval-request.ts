@@ -33,7 +33,11 @@ const SUPPORTED_APPROVAL_ACTIONS = [
   'nearTransaction',
   'nearMessage',
   'shieldReceive',
-  'shieldTransfer'
+  'shieldTransfer',
+  'taskAuthorization',
+  'taskFunding',
+  'taskKeyExport',
+  'workbenchConnect'
 ] as const
 
 export type DAppApprovalAction = (typeof SUPPORTED_APPROVAL_ACTIONS)[number]

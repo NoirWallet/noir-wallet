@@ -32,14 +32,22 @@ import {
   SolanaSimulationError,
   type SolanaReadRpc
 } from '@/infrastructure/chains/solana/solana-rpc-types'
-import type { SolanaSigningPreparePayload } from './signing-adapter-solana'
+import type {
+  SolanaKeyringSigningPreparePayload,
+  SolanaPeaSigningPreparePayload,
+  SolanaSigningPreparePayload,
+  SolanaTransactionReviewContext
+} from './signing-adapter-solana'
 import {
   assertExactKeys,
+  parseRawSolanaTaskPeaAccount,
+  parseTaskPeaAppId,
   readBoolean,
   readLiteral,
   readRecord,
   readSafeInteger,
-  readString
+  readString,
+  type RawDerivedSolanaTaskPeaAccount
 } from './raw-wallet-engine'
 import {
   BackgroundMultichainTransport,
@@ -54,6 +62,16 @@ export type SolanaTransactionSigningPreparePayload = Extract<
 export type SolanaMessageSigningPreparePayload = Extract<
   SolanaSigningPreparePayload,
   { readonly kind: 'solana-message' }
+>
+
+export type SolanaPeaTransactionSigningPreparePayload = Extract<
+  SolanaPeaSigningPreparePayload,
+  { readonly kind: 'pea-solana-transaction' }
+>
+
+export type SolanaPeaMessageSigningPreparePayload = Extract<
+  SolanaPeaSigningPreparePayload,
+  { readonly kind: 'pea-solana-message' }
 >
 
 export interface SolanaSigningCredentialBindingProvider {
@@ -76,7 +94,7 @@ export interface SolanaMultichainSigningClientOptions {
 
 function parsePreparedSolanaSigning(
   value: unknown,
-  payload: SolanaSigningPreparePayload
+  payload: SolanaKeyringSigningPreparePayload
 ): PreparedSigningCommand {
   const record = readRecord(value, 'Prepared Solana signing command')
   assertExactKeys(
@@ -96,7 +114,10 @@ function parsePreparedSolanaSigning(
   if (record.chainId !== payload.chainId) {
     throw new Error('Prepared Solana signing chain does not match the request')
   }
-  const operation = payload.kind === 'solana-transaction' ? 'transaction' : 'message'
+  const operation =
+    payload.kind === 'solana-transaction' || payload.kind === 'pea-solana-transaction'
+      ? 'transaction'
+      : 'message'
   readLiteral(record.operation, [operation], 'Solana signing operation')
   const fingerprint = readRecord(record.payloadFingerprint, 'Solana signing payload fingerprint')
   assertExactKeys(fingerprint, ['algorithm', 'digestHex'], [], 'Solana signing fingerprint')
@@ -215,6 +236,35 @@ export class SolanaMultichainSigningClient {
     )
   }
 
+  // Builds without the Solana PEA v2 capabilities fail with UNSUPPORTED_OPERATION.
+  async deriveTaskPeas(
+    keyDomainId: KeyDomainId,
+    accountIndex: number,
+    appIds: readonly string[],
+    signal?: AbortSignal
+  ): Promise<readonly RawDerivedSolanaTaskPeaAccount[]> {
+    const requested = Object.freeze(appIds.map(appId => parseTaskPeaAppId(appId)))
+    const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+    return this.commandClient.execute(
+      {
+        operation: 'account.derive-public',
+        binding,
+        payload: { family: 'solana-task-pea', accountIndex, appIds: [...requested] },
+        signal
+      },
+      value => {
+        if (!Array.isArray(value) || value.length !== requested.length) {
+          throw new Error('Solana task PEA accounts do not match their request')
+        }
+        return Object.freeze(
+          requested.map((appId, index) =>
+            parseRawSolanaTaskPeaAccount(value[index], accountIndex, appId)
+          )
+        )
+      }
+    )
+  }
+
   async prepare(
     keyDomainId: KeyDomainId,
     payload: SolanaSigningPreparePayload,
@@ -315,48 +365,9 @@ export class SolanaMultichainSigningClient {
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
     let workerPayload = payload
     if (payload.kind === 'solana-transaction' && this.options.rpc) {
-      await this.options.rpc.assertExpectedChain(signal)
-      const envelope = parseSolanaTransactionEnvelope(payload.transaction)
-      const simulationPromise = this.options.rpc
-        .simulateTransaction(payload.transaction, signal)
-        .then(result => Object.freeze({ status: 'succeeded' as const, result }))
-        .catch(error => {
-          if (error instanceof SolanaSimulationError) {
-            return Object.freeze({
-              status: 'failed' as const,
-              result: Object.freeze({
-                contextSlot: error.contextSlot,
-                unitsConsumed: error.unitsConsumed
-              })
-            })
-          }
-          throw error
-        })
-      const [fee, simulation, ...lookupTables] = await Promise.all([
-        this.options.rpc.getFeeForMessage(envelope.messageBase64, signal),
-        simulationPromise,
-        ...envelope.addressTableLookups.map(async lookup => {
-          const table = await this.options.rpc?.getAddressLookupTable(lookup.accountKey, signal)
-          if (!table) throw new Error(`Solana address lookup table ${lookup.accountKey} is missing`)
-          return Object.freeze({
-            accountKey: table.address,
-            contextSlot: table.contextSlot,
-            addresses: table.addresses
-          })
-        })
-      ])
       workerPayload = Object.freeze({
         ...payload,
-        reviewContext: Object.freeze({
-          messageBase64: envelope.messageBase64,
-          feeLamports: fee.feeLamports,
-          feeContextSlot: fee.contextSlot,
-          simulationStatus: simulation.status,
-          simulationUnitsConsumed:
-            simulation.status === 'succeeded' ? simulation.result.unitsConsumed.toString() : null,
-          simulationContextSlot: simulation.result.contextSlot,
-          lookupTables: Object.freeze(lookupTables)
-        })
+        reviewContext: await this.transactionReviewContext(payload.transaction, signal)
       })
     }
     return this.commandClient.execute(
@@ -368,6 +379,93 @@ export class SolanaMultichainSigningClient {
       },
       value => parsePreparedSolanaSigning(value, payload)
     )
+  }
+
+  // Task PEA transactions always carry an RPC fee quote and simulation, which the signing gate
+  // requires before it can sign without a prompt. Confirm and cancel work by command ID.
+  async preparePeaTransaction(
+    keyDomainId: KeyDomainId,
+    payload: SolanaPeaTransactionSigningPreparePayload,
+    signal?: AbortSignal
+  ): Promise<PreparedSigningCommand> {
+    if (!this.options.rpc) throw new Error('Solana task PEA signing requires an RPC review')
+    const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+    const reviewContext = await this.transactionReviewContext(payload.transaction, signal)
+    return this.commandClient.execute(
+      {
+        operation: 'signing.prepare',
+        binding,
+        payload: Object.freeze({ ...payload, reviewContext }) as unknown as KeyringCommandPayload,
+        signal
+      },
+      value => parsePreparedSolanaSigning(value, payload)
+    )
+  }
+
+  // Task PEA messages are bytes the wallet itself composed, so they need no RPC review.
+  async preparePeaMessage(
+    keyDomainId: KeyDomainId,
+    payload: SolanaPeaMessageSigningPreparePayload,
+    signal?: AbortSignal
+  ): Promise<PreparedSigningCommand> {
+    const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+    return this.commandClient.execute(
+      {
+        operation: 'signing.prepare',
+        binding,
+        payload: payload as unknown as KeyringCommandPayload,
+        signal
+      },
+      value => parsePreparedSolanaSigning(value, payload)
+    )
+  }
+
+  private async transactionReviewContext(
+    transaction: string,
+    signal?: AbortSignal
+  ): Promise<SolanaTransactionReviewContext> {
+    const rpc = this.options.rpc
+    if (!rpc) throw new Error('Solana transaction review requires an RPC client')
+    await rpc.assertExpectedChain(signal)
+    const envelope = parseSolanaTransactionEnvelope(transaction)
+    const simulationPromise = rpc
+      .simulateTransaction(transaction, signal)
+      .then(result => Object.freeze({ status: 'succeeded' as const, result }))
+      .catch(error => {
+        if (error instanceof SolanaSimulationError) {
+          return Object.freeze({
+            status: 'failed' as const,
+            result: Object.freeze({
+              contextSlot: error.contextSlot,
+              unitsConsumed: error.unitsConsumed
+            })
+          })
+        }
+        throw error
+      })
+    const [fee, simulation, ...lookupTables] = await Promise.all([
+      rpc.getFeeForMessage(envelope.messageBase64, signal),
+      simulationPromise,
+      ...envelope.addressTableLookups.map(async lookup => {
+        const table = await rpc.getAddressLookupTable(lookup.accountKey, signal)
+        if (!table) throw new Error(`Solana address lookup table ${lookup.accountKey} is missing`)
+        return Object.freeze({
+          accountKey: table.address,
+          contextSlot: table.contextSlot,
+          addresses: table.addresses
+        })
+      })
+    ])
+    return Object.freeze({
+      messageBase64: envelope.messageBase64,
+      feeLamports: fee.feeLamports,
+      feeContextSlot: fee.contextSlot,
+      simulationStatus: simulation.status,
+      simulationUnitsConsumed:
+        simulation.status === 'succeeded' ? simulation.result.unitsConsumed.toString() : null,
+      simulationContextSlot: simulation.result.contextSlot,
+      lookupTables: Object.freeze(lookupTables)
+    })
   }
 
   async confirm(

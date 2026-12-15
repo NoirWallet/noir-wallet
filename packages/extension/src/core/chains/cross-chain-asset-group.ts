@@ -2,6 +2,7 @@ import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { getAssetMarketMappings } from '@/core/prices/asset-market-mappings'
 import type { MarketAssetId } from '@/core/prices/market-asset'
+import { SOLANA_USDC_MINT } from './solana/identifiers'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -21,7 +22,6 @@ const marketByAssetId = new Map(
   ])
 )
 const USDT0_SEND_GROUP = 'protocol:usdt0' as const
-const SOLANA_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const bnbUsdcContract = getEvmNetworkConfigs('mainnet')
   .find(network => network.chainId === 'eip155:56')
   ?.bundledErc20Assets?.find(asset => asset.symbol === 'USDC')

@@ -79,6 +79,14 @@ Load `packages/extension/dist-dev/` as the unpacked extension in Chrome. The pro
 
 Do not commit the access token. For local files, use a Git-ignored `*.local` environment file and check `git status` before committing.
 
+The dev server writes only a loader into `dist-dev/`, so the wallet stops working when the dev server stops. For a wallet that keeps working, build the whole extension into the same folder instead:
+
+```bash
+pnpm --filter @noir-wallet/extension build:local
+```
+
+It uses the dev server's extension key, so Chrome keeps the same extension ID and wallet data, and it turns every chain on (the workbench needs Solana operations) unless `ENABLED_CHAIN_FEATURE_FLAGS` says otherwise. Refresh the extension in `chrome://extensions` afterwards; removing it deletes its wallet data. Running `pnpm dev:extension` again puts the loader back.
+
 Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
 
 ## 5. State, Storage, and Recovery

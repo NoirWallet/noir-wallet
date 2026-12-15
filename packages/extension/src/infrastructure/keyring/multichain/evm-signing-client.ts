@@ -16,6 +16,7 @@ import {
   readBoolean,
   readHex,
   readLiteral,
+  parseTaskPeaAppId,
   readRecord,
   readSafeInteger,
   readString
@@ -44,6 +45,7 @@ export type EvmSigningRequestPayload =
       readonly kind: 'pea-evm-transaction'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly transaction: EvmSigningPreparePayload['transaction']
     }
   | {
@@ -56,6 +58,7 @@ export type EvmSigningRequestPayload =
       readonly kind: 'pea-evm-personal-message'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly message: Uint8Array
     }
   | {
@@ -68,6 +71,7 @@ export type EvmSigningRequestPayload =
       readonly kind: 'pea-evm-typed-data'
       readonly chainId: ChainId
       readonly addressIndex: number
+      readonly appId?: string
       readonly typedDataJson: string
     }
 
@@ -171,33 +175,78 @@ export interface GlobalPeaAccount {
   readonly parent: Readonly<{ readonly addressIndex: number }>
 }
 
-function parseGlobalPeaAccount(value: unknown, expectedAddressIndex: number): GlobalPeaAccount {
-  const record = readRecord(value, 'Global PEA')
+export interface TaskPeaAccount extends GlobalPeaAccount {
+  readonly appId: string
+}
+
+function parsePeaPublicAccount(
+  value: unknown,
+  expectedAddressIndex: number,
+  label: string
+): GlobalPeaAccount
+function parsePeaPublicAccount(
+  value: unknown,
+  expectedAddressIndex: number,
+  label: string,
+  expectedAppId: string
+): TaskPeaAccount
+function parsePeaPublicAccount(
+  value: unknown,
+  expectedAddressIndex: number,
+  label: string,
+  expectedAppId?: string
+): GlobalPeaAccount | TaskPeaAccount {
+  const record = readRecord(value, label)
   assertExactKeys(
     record,
-    ['address', 'publicKey', 'curve', 'derivationScheme', 'parent'],
+    expectedAppId === undefined
+      ? ['address', 'publicKey', 'curve', 'derivationScheme', 'parent']
+      : ['address', 'publicKey', 'curve', 'derivationScheme', 'parent', 'appId'],
     [],
-    'Global PEA'
+    label
   )
-  const address = readString(record.address, 'Global PEA address', 42)
-  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error('Global PEA address is invalid')
-  const publicKey = readHex(record.publicKey, 'Global PEA public key')
-  if (!/^0x0[23][0-9a-f]{64}$/.test(publicKey)) throw new Error('Global PEA public key is invalid')
-  const parent = readRecord(record.parent, 'Global PEA parent')
-  assertExactKeys(parent, ['addressIndex'], [], 'Global PEA parent')
-  const addressIndex = readSafeInteger(parent.addressIndex, 'Global PEA parent index')
-  if (addressIndex !== expectedAddressIndex) throw new Error('Global PEA parent does not match')
-  return Object.freeze({
+  if (expectedAppId !== undefined && record.appId !== expectedAppId) {
+    throw new Error(`${label} appId does not match`)
+  }
+  const address = readString(record.address, `${label} address`, 42)
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error(`${label} address is invalid`)
+  const publicKey = readHex(record.publicKey, `${label} public key`)
+  if (!/^0x0[23][0-9a-f]{64}$/.test(publicKey)) throw new Error(`${label} public key is invalid`)
+  const parent = readRecord(record.parent, `${label} parent`)
+  assertExactKeys(parent, ['addressIndex'], [], `${label} parent`)
+  const addressIndex = readSafeInteger(parent.addressIndex, `${label} parent index`)
+  if (addressIndex !== expectedAddressIndex) throw new Error(`${label} parent does not match`)
+  const account = {
     address,
     publicKey,
-    curve: readLiteral(record.curve, ['secp256k1'], 'Global PEA curve'),
+    curve: readLiteral(record.curve, ['secp256k1'], `${label} curve`),
     derivationScheme: readLiteral(
       record.derivationScheme,
       ['pea_v1'],
-      'Global PEA derivation scheme'
+      `${label} derivation scheme`
     ),
     parent: Object.freeze({ addressIndex })
-  })
+  } as const
+  return Object.freeze(expectedAppId === undefined ? account : { ...account, appId: expectedAppId })
+}
+
+function parseGlobalPeaAccount(value: unknown, expectedAddressIndex: number): GlobalPeaAccount {
+  return parsePeaPublicAccount(value, expectedAddressIndex, 'Global PEA')
+}
+
+function parseTaskPeaAccounts(
+  value: unknown,
+  expectedAddressIndex: number,
+  appIds: readonly string[]
+): readonly TaskPeaAccount[] {
+  if (!Array.isArray(value) || value.length !== appIds.length) {
+    throw new Error('Task PEA accounts do not match their request')
+  }
+  return Object.freeze(
+    appIds.map((appId, index) =>
+      parsePeaPublicAccount(value[index], expectedAddressIndex, 'Task PEA', appId)
+    )
+  )
 }
 
 export class EvmMultichainSigningClient {
@@ -231,6 +280,25 @@ export class EvmMultichainSigningClient {
         signal
       },
       value => parseGlobalPeaAccount(value, addressIndex)
+    )
+  }
+
+  async deriveTaskPeas(
+    keyDomainId: KeyDomainId,
+    addressIndex: number,
+    appIds: readonly string[],
+    signal?: AbortSignal
+  ): Promise<readonly TaskPeaAccount[]> {
+    const requested = Object.freeze(appIds.map(appId => parseTaskPeaAppId(appId)))
+    const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+    return this.commandClient.execute(
+      {
+        operation: 'account.derive-public',
+        binding,
+        payload: { family: 'task-pea', addressIndex, appIds: [...requested] },
+        signal
+      },
+      value => parseTaskPeaAccounts(value, addressIndex, requested)
     )
   }
 

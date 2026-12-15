@@ -4,7 +4,13 @@ import { expect } from '@playwright/test'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
 import { buildSolanaNativeTransfer } from '../../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
 import { encodeSolanaBase58 } from '../../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { adaptSolanaPreparedSigning } from '../../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
+import { PublicKey } from '@solana/web3.js'
+import { parseSigningSummary } from '../../../../src/core/keyring/domain/signing-summary-validation.ts'
+import {
+  adaptSolanaPreparedSigning,
+  interpretSolanaInstruction,
+  parseSolanaPeaSigningPreparePayload
+} from '../../../../src/infrastructure/keyring/multichain/signing-adapter-solana.ts'
 
 const chainId = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1'
 const sender = 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk'
@@ -267,4 +273,288 @@ test('resolves v0 lookup accounts before interpreting instructions', async () =>
       ]
     }
   })
+})
+
+// Public `public-abandon-12` Solana task PEA vector from upstream PEA v2 (feature/pea-multichain).
+const taskPea = Object.freeze({
+  address: 'GCY34d4fjJcL9bMi8pLow1mfN2VBXsx6dE4cM2dKLfJu',
+  publicKey: 'GCY34d4fjJcL9bMi8pLow1mfN2VBXsx6dE4cM2dKLfJu',
+  curve: 'ed25519',
+  derivationScheme: 'pea_v2',
+  parent: Object.freeze({ accountIndex: 0 }),
+  appId: 'noir:task:v1:0:0',
+  family: 'solana',
+  addressScheme: 'solana'
+})
+const peaTransfer = buildSolanaNativeTransfer({
+  chainId,
+  sender: taskPea.address,
+  recipient: 'SysvarRent111111111111111111111111111111111',
+  recentBlockhash: 'SysvarC1ock11111111111111111111111111111111',
+  lamports: '1'
+})
+
+function rawPeaPrepared(signer = taskPea.address) {
+  const prepared = rawPrepared()
+  return {
+    ...prepared,
+    account: {
+      accountId: `${chainId}:${signer}`,
+      address: signer,
+      derivationPath: 'm',
+      publicKey: signer,
+      curve: 'ed25519',
+      addressScheme: 'solana',
+      derivationScheme: 'imported'
+    },
+    summary: {
+      ...prepared.summary,
+      signer,
+      feePayer: signer,
+      staticAccountKeys: [signer, computeProgram, systemProgram]
+    }
+  }
+}
+
+test('binds PEA Solana transactions to the task PEA derived for the same request', async () => {
+  const payload = parseSolanaPeaSigningPreparePayload({
+    kind: 'pea-solana-transaction',
+    chainId,
+    accountIndex: 0,
+    appId: taskPea.appId,
+    transaction: peaTransfer.transactionBase64
+  })
+  const commandId = parseSigningCommandId('signing-command:solana:task-pea')
+  const adapted = await adaptSolanaPreparedSigning(
+    rawPeaPrepared(),
+    payload,
+    commandId,
+    Date.now() + 60_000,
+    false,
+    taskPea
+  )
+  expect(adapted).toMatchObject({
+    kind: 'pea-solana-transaction',
+    account: { address: taskPea.address, derivationScheme: 'imported' }
+  })
+  expect(adapted.prepared.summary.fields.requiredSigners).toEqual([taskPea.address])
+
+  await expect(
+    adaptSolanaPreparedSigning(
+      rawPeaPrepared(sender),
+      payload,
+      commandId,
+      Date.now() + 60_000,
+      false,
+      taskPea
+    )
+  ).rejects.toThrow(/does not match its task PEA/)
+  await expect(
+    adaptSolanaPreparedSigning(rawPeaPrepared(), payload, commandId, Date.now() + 60_000, false)
+  ).rejects.toThrow(/exactly the PEA signing kinds/)
+  await expect(
+    adaptSolanaPreparedSigning(
+      rawPrepared(),
+      {
+        kind: 'solana-transaction',
+        chainId,
+        accountIndex: 0,
+        transaction: built.transactionBase64
+      },
+      commandId,
+      Date.now() + 60_000,
+      false,
+      taskPea
+    )
+  ).rejects.toThrow(/exactly the PEA signing kinds/)
+})
+
+test('requires a canonical task appId on PEA Solana payloads', () => {
+  const message = new TextEncoder().encode('Solana task PEA proof')
+  const base = {
+    kind: 'pea-solana-message',
+    chainId,
+    accountIndex: 0,
+    appId: taskPea.appId,
+    message
+  }
+  expect(parseSolanaPeaSigningPreparePayload(base)).toMatchObject({
+    kind: 'pea-solana-message',
+    accountIndex: 0,
+    appId: taskPea.appId
+  })
+  const { appId: _appId, ...withoutAppId } = base
+  for (const payload of [
+    withoutAppId,
+    { ...base, appId: 'noir:task:v1:00:0' },
+    { ...base, kind: 'solana-message' },
+    { ...base, chainId: 'eip155:1' },
+    { ...base, extra: true }
+  ]) {
+    expect(() => parseSolanaPeaSigningPreparePayload(payload)).toThrow()
+  }
+})
+
+const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const tokenAccount = 'SysvarRent111111111111111111111111111111111'
+const delegate = 'SysvarC1ock11111111111111111111111111111111'
+const mint = 'So11111111111111111111111111111111111111112'
+
+function account(address, signer, writable) {
+  return { address, signer, writable, source: 'static' }
+}
+
+function bytes(...values) {
+  return Uint8Array.from(
+    values.flatMap(value => (typeof value === 'number' ? [value] : [...value]))
+  )
+}
+
+function u64(value) {
+  const buffer = Buffer.alloc(8)
+  buffer.writeBigUInt64LE(BigInt(value))
+  return buffer
+}
+
+test('decodes SPL token approvals, authority changes and account closures', () => {
+  const owner = account(sender, true, true)
+  const source = account(tokenAccount, false, true)
+  const delegateAccount = account(delegate, false, false)
+  const mintAccount = account(mint, false, false)
+
+  expect(
+    interpretSolanaInstruction(tokenProgram, [source, delegateAccount, owner], bytes(4, u64(500)))
+  ).toEqual({
+    kind: 'spl-token-approve',
+    source: tokenAccount,
+    delegate,
+    owner: sender,
+    amountRaw: '500',
+    mint: null,
+    decimals: null
+  })
+  expect(
+    interpretSolanaInstruction(
+      tokenProgram,
+      [source, mintAccount, delegateAccount, owner],
+      bytes(13, u64('18446744073709551615'), 6)
+    )
+  ).toEqual({
+    kind: 'spl-token-approve',
+    source: tokenAccount,
+    delegate,
+    owner: sender,
+    amountRaw: '18446744073709551615',
+    mint,
+    decimals: 6
+  })
+  expect(
+    interpretSolanaInstruction(
+      tokenProgram,
+      [source, owner],
+      bytes(6, 2, 1, new PublicKey(delegate).toBytes())
+    )
+  ).toEqual({
+    kind: 'spl-token-set-authority',
+    target: tokenAccount,
+    currentAuthority: sender,
+    authorityType: 2,
+    newAuthority: delegate
+  })
+  expect(interpretSolanaInstruction(tokenProgram, [source, owner], bytes(6, 0, 0))).toEqual({
+    kind: 'spl-token-set-authority',
+    target: tokenAccount,
+    currentAuthority: sender,
+    authorityType: 0,
+    newAuthority: null
+  })
+  expect(
+    interpretSolanaInstruction(tokenProgram, [source, account(sender, true, true), owner], bytes(9))
+  ).toEqual({
+    kind: 'spl-token-close-account',
+    account: tokenAccount,
+    destination: sender,
+    owner: sender
+  })
+
+  // Multisig signers, malformed options, other programs and read-only targets stay unknown.
+  for (const [programId, accounts, data] of [
+    [
+      tokenProgram,
+      [source, delegateAccount, owner, account(delegate, true, false)],
+      bytes(4, u64(1))
+    ],
+    [tokenProgram, [source, owner], bytes(6, 2, 2, new PublicKey(delegate).toBytes())],
+    [tokenProgram, [source, owner], bytes(6, 2, 1)],
+    [systemProgram, [source, owner], bytes(6, 0, 0)],
+    [tokenProgram, [account(tokenAccount, false, false), owner], bytes(6, 0, 0)],
+    [tokenProgram, [source, delegateAccount, account(sender, false, true)], bytes(9)]
+  ]) {
+    expect(interpretSolanaInstruction(programId, accounts, data)).toEqual({ kind: 'unrecognized' })
+  }
+})
+
+test('warns on token approvals and authority changes by instruction index', async () => {
+  const prepared = rawPrepared()
+  const keys = [sender, tokenAccount, mint, delegate, tokenProgram]
+  prepared.summary = {
+    ...prepared.summary,
+    readonlyUnsignedAccounts: 2,
+    staticAccountKeys: keys,
+    instructions: [
+      {
+        programIdIndex: 4,
+        programId: tokenProgram,
+        accountIndexes: [1, 3, 0],
+        data: Buffer.from(bytes(4, u64(500))).toString('base64')
+      },
+      {
+        programIdIndex: 4,
+        programId: tokenProgram,
+        accountIndexes: [1, 0],
+        data: Buffer.from(bytes(6, 2, 1, new PublicKey(delegate).toBytes())).toString('base64')
+      },
+      {
+        programIdIndex: 4,
+        programId: tokenProgram,
+        accountIndexes: [1, 0, 0],
+        data: Buffer.from(bytes(9)).toString('base64')
+      }
+    ]
+  }
+  const adapted = await adaptSolanaPreparedSigning(
+    prepared,
+    { kind: 'solana-transaction', chainId, accountIndex: 0, transaction: built.transactionBase64 },
+    parseSigningCommandId('signing-command:solana:token-control'),
+    Date.now() + 60_000,
+    false
+  )
+  const summary = adapted.prepared.summary
+  expect(summary.review).toEqual({
+    level: 'caution',
+    issues: [
+      { code: 'token-approval', subjectIndex: 0 },
+      { code: 'authority-change', subjectIndex: 1 }
+    ]
+  })
+  expect(summary.fields.instructions.map(instruction => instruction.interpretation.kind)).toEqual([
+    'spl-token-approve',
+    'spl-token-set-authority',
+    'spl-token-close-account'
+  ])
+
+  const expectation = { family: 'solana', chainId, operation: 'transaction' }
+  for (const review of [
+    { level: 'caution', issues: [{ code: 'token-approval', subjectIndex: 0 }] },
+    {
+      level: 'caution',
+      issues: [
+        { code: 'token-approval', subjectIndex: 0 },
+        { code: 'authority-change', subjectIndex: 2 }
+      ]
+    },
+    { level: 'standard', issues: summary.review.issues }
+  ]) {
+    expect(() => parseSigningSummary({ ...summary, review }, expectation)).toThrow()
+  }
 })

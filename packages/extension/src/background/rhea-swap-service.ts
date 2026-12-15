@@ -22,6 +22,7 @@ import {
   parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
+  rheaSwapCatalogTokenKey,
   resolveNewRheaQuoteFundingSource,
   toRheaSwapExecutionView,
   toRheaSwapToken,
@@ -79,9 +80,7 @@ function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwap
   const unique = new Map<string, RheaSwapToken>()
   for (const token of tokens) {
     if (isDeprecatedIntentsToken(token)) continue
-    const key = token.isNative
-      ? `${token.rheaChainId}:native:${token.assetId}`
-      : `${token.rheaChainId}:${token.rheaAddress}`
+    const key = rheaSwapCatalogTokenKey(token)
     const previous = unique.get(key)
     unique.set(
       key,

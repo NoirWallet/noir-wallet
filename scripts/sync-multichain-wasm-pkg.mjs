@@ -14,8 +14,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/multichain-wallet-wasm.git'
-const SOURCE_COMMIT = 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
-const ABI_VERSION = 'wallet-engine-cbd8ffb-v5'
+const SOURCE_COMMIT = 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
+const ABI_VERSION = 'wallet-engine-b399aa5-v7'
 const RUST_TOOLCHAIN = '1.96.1'
 const WASM_PACK_VERSION = '0.14.0'
 const WASM_BINDGEN_VERSION = '0.2.126'
@@ -29,6 +29,8 @@ const CAPABILITIES = Object.freeze(
     'account.evm.imported',
     'account.near.derive',
     'account.near.imported',
+    'account.pea-v1.derive',
+    'account.pea-v2-solana.derive',
     'account.solana.derive',
     'account.solana.imported',
     'bitcoin.bip322.full.sign',
@@ -57,6 +59,8 @@ const CAPABILITIES = Object.freeze(
     'near.transaction.sign',
     'solana.message.sign',
     'solana.message.verify',
+    'solana.pea-v2.message.sign',
+    'solana.pea-v2.transaction.sign',
     'solana.transaction.sign',
     'vault.argon2id-xchacha20poly1305',
     'vault.private-key-v2'

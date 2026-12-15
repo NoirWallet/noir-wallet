@@ -6,8 +6,9 @@ import {
   getZcashChainId,
   parseChainId
 } from '@/core/chains/registry'
-import type { AccountRef, ConnectedDApp } from '@/core/dapp/dapp-manager'
+import type { AccountRef } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
+import type { WalletConnectedDApp } from '@/core/dapp/workbench-site-connections'
 import type { Network } from '@/types'
 
 export function resolveDAppFooterPalette(
@@ -115,8 +116,10 @@ export function toggleMultichainConnectionAccount(
   return next
 }
 
+const WORKBENCH_PERMISSION_ID = 'workbench'
+
 export function presentDAppPermissions(
-  dapp: ConnectedDApp,
+  dapp: WalletConnectedDApp,
   { network, endpointSettings, account }: DAppPermissionContext
 ): readonly DAppPermissionPresentation[] {
   const evmNetworks = resolveEvmNetworkCatalog(network, endpointSettings)
@@ -160,10 +163,16 @@ export function presentDAppPermissions(
   if (dapp.evmAuthorization) {
     addAccounts('evm', dapp.evmAuthorization.accounts)
   }
+  if (dapp.workbenchAccounts) {
+    addAccounts(WORKBENCH_PERMISSION_ID, dapp.workbenchAccounts)
+  }
 
   return [...accountsByChain].map(([chainId, accounts]) => {
     if (chainId === 'evm') {
       return { chainId, label: 'EVM', iconChain: 'evm', accountCount: accounts.size }
+    }
+    if (chainId === WORKBENCH_PERMISSION_ID) {
+      return { chainId, label: 'Task addresses', iconChain: 'network', accountCount: accounts.size }
     }
     const parsed = parseChainId(chainId)
     const chain = chains.get(parsed.id)

@@ -101,6 +101,18 @@ function evmRequestedTokenCallRows(
   ]
 }
 
+// SPL Token AuthorityType codes; Token-2022 extension types fall back to their raw code.
+const SPL_TOKEN_AUTHORITY_TYPES: readonly string[] = Object.freeze([
+  'Mint tokens',
+  'Freeze account',
+  'Account owner',
+  'Close account'
+])
+
+function splTokenAuthorityTypeLabel(code: number): string {
+  return SPL_TOKEN_AUTHORITY_TYPES[code] ?? `Type ${code}`
+}
+
 function assertNever(value: never): never {
   throw new Error(`Unsupported signing summary item: ${JSON.stringify(value)}`)
 }
@@ -592,6 +604,45 @@ export function solanaTransactionReview(
                   breakAll: true
                 }),
                 reviewRow('Mint', interpretation.mint, { code: true, breakAll: true })
+              )
+              break
+            case 'spl-token-approve':
+              interpretedRows.push(
+                reviewRow('Action', 'Approve token delegate', { tone: 'danger' }),
+                reviewRow('Token account', interpretation.source, { code: true, breakAll: true }),
+                reviewRow('Delegate', interpretation.delegate, { code: true, breakAll: true }),
+                reviewRow('Owner', interpretation.owner, { code: true, breakAll: true }),
+                reviewRow('Raw amount', interpretation.amountRaw, { code: true }),
+                reviewRow('Mint', interpretation.mint, { code: true, breakAll: true })
+              )
+              break
+            case 'spl-token-set-authority':
+              interpretedRows.push(
+                reviewRow('Action', 'Change token authority', { tone: 'danger' }),
+                reviewRow('Target', interpretation.target, { code: true, breakAll: true }),
+                reviewRow(
+                  'Authority type',
+                  splTokenAuthorityTypeLabel(interpretation.authorityType)
+                ),
+                reviewRow('Current authority', interpretation.currentAuthority, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow('New authority', interpretation.newAuthority ?? 'None (removed)', {
+                  code: interpretation.newAuthority !== null,
+                  breakAll: true
+                })
+              )
+              break
+            case 'spl-token-close-account':
+              interpretedRows.push(
+                reviewRow('Action', 'Close token account'),
+                reviewRow('Token account', interpretation.account, { code: true, breakAll: true }),
+                reviewRow('Rent destination', interpretation.destination, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow('Owner', interpretation.owner, { code: true, breakAll: true })
               )
               break
             case 'compute-unit-limit':

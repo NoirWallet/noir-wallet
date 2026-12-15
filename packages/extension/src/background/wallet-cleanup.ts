@@ -56,6 +56,7 @@ import { credentialSession } from './credential-session'
 import { OffscreenCompatibilityWorkerPort } from './offscreen-compatibility-worker'
 import { accountContextTransition } from './account-context-transition'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeWorkbenchConnectionStore } from './workbench-connections'
 import {
   clearAllSwapApprovalContinuations,
   clearSwapApprovalContinuationsForAccount
@@ -78,6 +79,8 @@ import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from './activity-history-cache'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
+import { ChromeTaskPeaStore } from './task-pea'
+import { ChromeTaskFundingLoopStore } from './task-funding-loop'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
 import type { StorageV2Snapshot } from '@/ports/repositories'
@@ -774,6 +777,8 @@ export class WalletCleanupCoordinator {
             )
           ),
           dappExecutionModeCoordinator.clear(),
+          new ChromeTaskPeaStore().clearAll(),
+          new ChromeTaskFundingLoopStore().clearAll(),
           clearAllSwapApprovalContinuations(),
           new ChromeConfidentialFundingStore().clearAllWalletData(),
           new ChromeEvmDAppPrivateTransferStore().clearAll(),
@@ -818,10 +823,13 @@ export class WalletCleanupCoordinator {
       confidentialFundingStore.deleteBalancesByAccountScope(walletId, accountId),
       confidentialFundingStore.deleteSessionsByAccountScope(walletId, accountId),
       confidentialFundingStore.deleteShieldSiteGrantsByAccountScope(walletId, accountId),
+      new ChromeWorkbenchConnectionStore().deleteByAccount(walletId, accountId),
       chrome.storage.local.remove(LEGACY_LENDING_MARKET_CACHE_STORAGE_KEY),
       this.activityHistoryCache.deleteByScope(scope),
       clearActivityNotifications(scope),
       dappExecutionModeCoordinator.removeAccount(walletId, accountId),
+      new ChromeTaskPeaStore().removeAccount(walletId, accountId),
+      new ChromeTaskFundingLoopStore().removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
       new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId)
     ])
@@ -865,6 +873,8 @@ export class WalletCleanupCoordinator {
             transactionMonitor.removeAccount(walletId),
             zcashTxMonitor.removeAccount(walletId),
             dappHandler.removeAccountReferences(walletId),
+            new ChromeTaskPeaStore().removeKeyDomain(walletId),
+            new ChromeTaskFundingLoopStore().removeKeyDomain(walletId),
             ...accountIds.map(accountId => this.removeMultichainAccountData(walletId, accountId))
           ])
           const cleanupIncomplete = cleanup.some(result => result.status === 'rejected')

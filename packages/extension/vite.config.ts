@@ -19,6 +19,8 @@ import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-polic
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
 import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/build-console.mjs'
 import {
+  isLocalInstallBuild,
+  resolveBscTaskRpcUrls,
   resolveHistoryApiOrigin,
   shouldEnableAnalyticsReporting
 } from './scripts/lib/extension-build-config'
@@ -69,7 +71,11 @@ function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_
 const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
 const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
+const bscTaskRpcUrls = resolveBscTaskRpcUrls(
+  process.env.BSC_TASK_RPC_URLS ?? localDevelopmentEnv.BSC_TASK_RPC_URLS
+)
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
+const isLocalInstall = isLocalInstallBuild(process.env)
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
 const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
 if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
@@ -91,13 +97,14 @@ const readEarlyEvmProviderSource = () =>
     "'__NOIR_WALLET_RDNS__'",
     JSON.stringify(NOIR_WALLET_RDNS)
   )
-const buildOutDir = isExtensionDevServer
-  ? 'dist-dev'
-  : isPlaywrightBuild
-    ? path.posix.join('e2e-dist', e2eBuildProfile)
-    : networkMode === 'testnet'
-      ? path.posix.join('e2e-dist', 'testnet-build-check')
-      : 'dist'
+const buildOutDir =
+  isExtensionDevServer || isLocalInstall
+    ? 'dist-dev'
+    : isPlaywrightBuild
+      ? path.posix.join('e2e-dist', e2eBuildProfile)
+      : networkMode === 'testnet'
+        ? path.posix.join('e2e-dist', 'testnet-build-check')
+        : 'dist'
 
 const preferredExtensionDevServerPort = 5004
 
@@ -163,6 +170,7 @@ export default defineConfig({
     __GA_API_SECRET__: JSON.stringify(gaApiSecret),
     __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
+    __BSC_TASK_RPC_URLS__: JSON.stringify(bscTaskRpcUrls),
     __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
@@ -251,7 +259,7 @@ export default defineConfig({
         return renderedManifest
       }
     } as CrxPlugin,
-    ...(!isPlaywrightBuild
+    ...(!isPlaywrightBuild && !isLocalInstall
       ? [
           zip({
             inDir: buildOutDir,

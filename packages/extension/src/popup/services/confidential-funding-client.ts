@@ -16,6 +16,7 @@ import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/doma
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { Network } from '@/types'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
@@ -197,6 +198,11 @@ function matchesExternalRecipient(
     return recipient === destination
   try {
     return parseZcashAddress(recipient, network).address === destination
+  } catch {
+    // Not a Zcash address: Shield also pays SOL and Solana USDC to a Solana address.
+  }
+  try {
+    return parseSolanaPublicKey(recipient) === recipient && recipient === destination
   } catch {
     return false
   }

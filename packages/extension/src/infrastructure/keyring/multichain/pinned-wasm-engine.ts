@@ -2,8 +2,8 @@ import init, { WalletEngine } from '../../generated/wasm/multichain/wallet_wasm.
 import manifest from '../../generated/wasm/multichain/wasm-integrity.json'
 import { fetchArrayBufferWithTimeout } from '@/lib/fetch-utils'
 
-export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-cbd8ffb-v5'
-export const PINNED_MULTICHAIN_SOURCE_COMMIT = 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
+export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-b399aa5-v7'
+export const PINNED_MULTICHAIN_SOURCE_COMMIT = 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
 export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
   [
     'account.bitcoin.batch-derive',
@@ -14,6 +14,7 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'account.near.derive',
     'account.near.imported',
     'account.pea-v1.derive',
+    'account.pea-v2-solana.derive',
     'account.solana.derive',
     'account.solana.imported',
     'bitcoin.bip322.full.sign',
@@ -42,6 +43,8 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'near.transaction.sign',
     'solana.message.sign',
     'solana.message.verify',
+    'solana.pea-v2.message.sign',
+    'solana.pea-v2.transaction.sign',
     'solana.transaction.sign',
     'vault.argon2id-xchacha20poly1305',
     'vault.private-key-v2'

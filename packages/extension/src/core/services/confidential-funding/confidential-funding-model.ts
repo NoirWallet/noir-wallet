@@ -514,8 +514,13 @@ function collectScalarStrings(value: unknown, output: string[]): void {
   }
 }
 
+// EVM hex addresses compare without case; every other encoding here (Solana base58, Zcash) is
+// case-sensitive, so a differently cased echo names a different account.
 function equalAddress(left: unknown, right: string): boolean {
-  return typeof left === 'string' && left.toLowerCase() === right.toLowerCase()
+  if (typeof left !== 'string') return false
+  return /^0x[0-9a-fA-F]{40}$/.test(right) && /^0x[0-9a-fA-F]{40}$/.test(left)
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right
 }
 
 function positiveRawAmount(value: string | undefined): boolean {

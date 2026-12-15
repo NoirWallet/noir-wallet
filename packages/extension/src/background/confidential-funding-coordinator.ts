@@ -364,6 +364,17 @@ export interface ConfidentialFundingCoordinatorOptions {
     payment: ReviewedShieldZcashDeposit,
     verifySite: () => Promise<void>
   ) => Promise<{ txHash: string }>
+  // Solana deposit refunds and Shield payouts of SOL or Solana USDC go only to the account's own
+  // Solana address or its task legs.
+  readonly isOwnSolanaAddress?: (
+    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>,
+    address: string
+  ) => Promise<boolean>
+  // An EVM task leg of this account may sweep into Shield; it is its own deposit's refund address.
+  readonly isOwnEvmTaskLeg?: (
+    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>,
+    address: string
+  ) => Promise<boolean>
   readonly scheduleMonitoring?: (delayInMinutes?: number) => Promise<void>
   readonly refreshPortfolio?: (
     target: Readonly<{
@@ -990,13 +1001,15 @@ export class ConfidentialFundingCoordinator {
   ): Promise<ExternalShieldDeposit> {
     const chain = parseChainId(input.source.chainId)
     const isZcash = chain.id === getZcashChainId(this.options.network)
+    // Solana sources are the account's own deposits and task-leg sweeps; refunds return to them.
+    const isSolana = chain.namespace === 'solana'
     const asset = this.options.assets.get(input.source.assetId)
     const requestedAmountRaw = input.source.amountRaw
     const minimumMode = requestedAmountRaw === undefined
     const slippageBps = input.slippageBps === undefined ? (minimumMode ? 0 : 50) : input.slippageBps
     if (
       input.network !== this.options.network ||
-      (!isZcash && chain.namespace !== 'eip155') ||
+      (!isZcash && !isSolana && chain.namespace !== 'eip155') ||
       parseAssetId(input.source.assetId).chainId !== chain.id ||
       !asset ||
       !this.hasExternalDepositAsset(input.source) ||
@@ -1013,16 +1026,29 @@ export class ConfidentialFundingCoordinator {
     const catalog = this.options.getProtocolTokens?.() ?? this.options.protocolTokens
     const token = catalog?.find(item => item.assetId === input.source.protocolAssetId)
     if (catalog) {
-      const tokenChainId = token
-        ? ['zec', 'zcash'].includes(token.blockchain.trim().toLowerCase())
-          ? getZcashChainId(this.options.network)
-          : resolveIntentsEvmChainId(token.blockchain, this.options.evmNetworks)
-        : null
+      const blockchain = token?.blockchain.trim().toLowerCase()
+      const tokenChainId =
+        blockchain === undefined
+          ? null
+          : ['zec', 'zcash'].includes(blockchain)
+            ? getZcashChainId(this.options.network)
+            : ['sol', 'solana'].includes(blockchain)
+              ? isSolana
+                ? chain.id
+                : null
+              : resolveIntentsEvmChainId(token!.blockchain, this.options.evmNetworks)
       if (tokenChainId !== chain.id || token?.decimals !== asset.metadata.decimals) {
         throw new Error('External Shield deposit asset catalog changed')
       }
     }
-    if (isZcash) {
+    if (isSolana) {
+      if (
+        !isValidExternalRecipient(input.refundAddress, chain.id, input.network) ||
+        !(await this.options.isOwnSolanaAddress?.(input, input.refundAddress))
+      ) {
+        throw new Error('External Shield deposit refund address is invalid')
+      }
+    } else if (isZcash) {
       const active = this.options.getNativeZecActiveAccount?.()
       if (
         parseZcashAddress(input.refundAddress, input.network).scheme !==
@@ -1038,9 +1064,10 @@ export class ConfidentialFundingCoordinator {
       throw new Error('External Shield deposit refund address is invalid')
     }
     setStage('account')
-    const identity = isZcash
-      ? await this.resolveShieldAccountIdentity()
-      : await this.options.signer.resolveIdentity(chain.id)
+    const identity =
+      chain.namespace === 'eip155'
+        ? await this.options.signer.resolveIdentity(chain.id)
+        : await this.resolveShieldAccountIdentity()
     const identityChain = identity.context.chainAccount.scope.chainId
     if (
       identity.context.chainAccount.scope.keyDomainId !== input.keyDomainId ||
@@ -1081,7 +1108,9 @@ export class ConfidentialFundingCoordinator {
     }
     const viewer: OneClickViewer = isZcash
       ? { chainFamily: 'zcash', walletAddress: input.refundAddress, signingMode: 'transparent' }
-      : evmRefundViewer(input.refundAddress, identity)
+      : isSolana
+        ? { chainFamily: 'solana', walletAddress: input.refundAddress }
+        : await this.externalEvmRefundViewer(input, identity)
     const route = externalShieldDepositQuoteRoute({
       protocolAssetId: input.source.protocolAssetId,
       signerId: identity.address,
@@ -1111,8 +1140,15 @@ export class ConfidentialFundingCoordinator {
       isZcash,
       now: this.now()
     })
+    if (isSolana && quote.quoteRequest.refundTo !== input.refundAddress) {
+      throw new Error('External Shield quote changed its refund address')
+    }
     if (isZcash) {
       parseZcashAddress(quote.quote.depositAddress, input.network)
+    } else if (isSolana) {
+      if (!isValidExternalRecipient(quote.quote.depositAddress, chain.id, input.network)) {
+        throw new Error('External Shield quote has an invalid deposit address')
+      }
     } else if (
       !isAddress(quote.quote.depositAddress) ||
       /^0x0{40}$/i.test(quote.quote.depositAddress)
@@ -1124,7 +1160,7 @@ export class ConfidentialFundingCoordinator {
         record =>
           record.network === input.network &&
           record.source.chainId === input.source.chainId &&
-          (isZcash
+          (isZcash || isSolana
             ? record.depositAddress === quote.quote.depositAddress
             : record.depositAddress.toLowerCase() === quote.quote.depositAddress.toLowerCase()) &&
           record.depositMemo === quote.quote.depositMemo
@@ -1947,6 +1983,19 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
+  /** The account's own EVM addresses refund as before; a task leg answers for its own sweep. */
+  private async externalEvmRefundViewer(
+    input: CreateExternalShieldDepositInput,
+    identity: ConfidentialSigningIdentity
+  ): Promise<OneClickViewer> {
+    try {
+      return evmRefundViewer(input.refundAddress, identity)
+    } catch (error) {
+      if (!(await this.options.isOwnEvmTaskLeg?.(input, input.refundAddress))) throw error
+      return { chainFamily: 'evm', walletAddress: input.refundAddress, signingMode: 'private' }
+    }
+  }
+
   async prepare(value: PrepareConfidentialFundingInput): Promise<ConfidentialFundingReview> {
     return this.prepareQueue.run(() => this.prepareExclusive(value))
   }
@@ -1955,6 +2004,14 @@ export class ConfidentialFundingCoordinator {
     value: PrepareConfidentialFundingInput
   ): Promise<ConfidentialFundingReview> {
     const input = this.parseInput(value)
+    if (
+      input.externalRecipient !== undefined &&
+      parseChainId(input.destination.chainId).namespace === 'solana' &&
+      (input.operation === undefined ||
+        !(await this.options.isOwnSolanaAddress?.(input, input.externalRecipient)))
+    ) {
+      throw new Error('Shield withdrawal recipient is invalid')
+    }
     const destinationSigningChain = await this.resolveFundingSigningChain(input)
     const sourceSigningChain = input.source.chainId.startsWith('eip155:')
       ? input.source.chainId
@@ -3055,9 +3112,11 @@ export class ConfidentialFundingCoordinator {
           return []
         }
       })()
+      // Solana mappings exist only in builds with Solana, where SOL and Solana USDC can leave Shield.
       const portfolioMappings = filterConfidentialPortfolioMappings(
         this.options.assetMappings,
-        this.options.network
+        this.options.network,
+        { solana: true }
       )
       const merged =
         balances === null
@@ -3904,7 +3963,18 @@ export class ConfidentialFundingCoordinator {
         value.operation === 'confidential-transfer')
     const sourceIsEvm = sourceChain.namespace === 'eip155'
     const destinationIsEvm = destinationChain.namespace === 'eip155'
-    const sourceAllowed = sourceIsEvm || (shieldSpend && sourceChain.id === zcashChainId)
+    // Shield pays Solana task legs only as a withdrawal to an explicit recipient: Solana has no
+    // account-wide execution address that Shield could fund by default.
+    const solanaWithdraw =
+      shieldSpend &&
+      value.operation === 'withdraw' &&
+      value.destinationDomain === 'public' &&
+      value.externalRecipient !== undefined &&
+      destinationChain.namespace === 'solana'
+    const sourceAllowed =
+      sourceIsEvm ||
+      (shieldSpend && sourceChain.id === zcashChainId) ||
+      (solanaWithdraw && sourceChain.namespace === 'solana')
     const destinationAllowed =
       destinationIsEvm ||
       (shieldSpend &&
@@ -3913,11 +3983,15 @@ export class ConfidentialFundingCoordinator {
         destinationChain.id === zcashChainId) ||
       ((value.operation === 'swap' || value.operation === 'confidential-transfer') &&
         value.destinationDomain === 'shield' &&
-        destinationChain.id === zcashChainId)
+        destinationChain.id === zcashChainId) ||
+      solanaWithdraw
     if (
       !sourceAllowed ||
       !destinationAllowed ||
-      (!sourceIsEvm && !destinationIsEvm && !(shieldSpend && destinationChain.id === zcashChainId))
+      (!sourceIsEvm &&
+        !destinationIsEvm &&
+        !(shieldSpend && destinationChain.id === zcashChainId) &&
+        !solanaWithdraw)
     ) {
       throw new Error('Confidential funding requires an EVM signing chain')
     }

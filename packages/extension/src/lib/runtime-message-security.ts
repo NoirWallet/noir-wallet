@@ -12,6 +12,7 @@ import {
   type SolanaDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
 import { CAIP25_RUNTIME_METHODS, type Caip25RuntimeMethod } from '@/core/dapp/caip25'
+import { WORKBENCH_RUNTIME_METHODS, type WorkbenchRuntimeMethod } from '@/core/dapp/workbench'
 import {
   SHIELD_DAPP_RUNTIME_METHODS,
   type ShieldDAppRuntimeMethod
@@ -72,6 +73,7 @@ export const DAPP_RUNTIME_METHODS = Object.freeze([
   ...SOLANA_DAPP_RUNTIME_METHODS,
   ...NEAR_DAPP_RUNTIME_METHODS,
   ...CAIP25_RUNTIME_METHODS,
+  ...WORKBENCH_RUNTIME_METHODS,
   ...SHIELD_DAPP_RUNTIME_METHODS
 ] as const)
 
@@ -84,6 +86,7 @@ export type DAppRuntimeMethod =
   | SolanaDAppRuntimeMethod
   | NearDAppRuntimeMethod
   | Caip25RuntimeMethod
+  | WorkbenchRuntimeMethod
   | ShieldDAppRuntimeMethod
 
 export interface DAppRuntimeRequestMessage {
@@ -608,6 +611,36 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   },
   CONNECT_CURRENT_ACCOUNT_TO_DAPP: { required: { origin: isShortString } },
   DISCONNECT_DAPP: { required: { origin: isShortString } },
+  GET_TASK_AUTHORIZATIONS: {},
+  REVOKE_TASK_AUTHORIZATION: {
+    required: {
+      accountKey: isShortString,
+      taskSequence: value => Number.isSafeInteger(value) && Number(value) >= 0
+    }
+  },
+  TASK_FUNDING_LIST: {},
+  TASK_FUNDING_TICK: {},
+  TASK_FUNDING_WALLETS: {},
+  TASK_FUNDING_GET: { required: { loopId: isShortString } },
+  TASK_FUNDING_CREATE_REVIEW: { required: { request: isRecord } },
+  TASK_FUNDING_APPROVE: {
+    required: { loopId: isShortString, reviewFingerprint: isEvmPayloadFingerprint }
+  },
+  TASK_FUNDING_DISCARD: { required: { loopId: isShortString } },
+  TASK_FUNDING_START_WORK: {
+    required: {
+      loopId: isShortString,
+      shareBps: value => Number.isSafeInteger(value) && Number(value) >= 0
+    }
+  },
+  TASK_FUNDING_END: { required: { loopId: isShortString } },
+  TASK_FUNDING_CONTINUE: { required: { loopId: isShortString } },
+  TASK_FUNDING_RETRY_LEG: {
+    required: {
+      loopId: isShortString,
+      legIndex: value => Number.isSafeInteger(value) && Number(value) >= 0
+    }
+  },
   WALLET_CREATED: { required: { password: isLegacyPasswordString } },
   GENERATE_PRIMARY_WALLET_MNEMONIC: {
     required: { wordCount: isMnemonicWordCount, password: isLegacyPasswordString }
@@ -1225,6 +1258,19 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     SET_CURRENT_DAPP_EVM_NETWORK: ['extension-page'],
     CONNECT_CURRENT_ACCOUNT_TO_DAPP: ['extension-page'],
     DISCONNECT_DAPP: ['extension-page'],
+    GET_TASK_AUTHORIZATIONS: ['extension-page'],
+    REVOKE_TASK_AUTHORIZATION: ['extension-page'],
+    TASK_FUNDING_LIST: ['extension-page'],
+    TASK_FUNDING_TICK: ['extension-page'],
+    TASK_FUNDING_WALLETS: ['extension-page'],
+    TASK_FUNDING_GET: ['extension-page'],
+    TASK_FUNDING_CREATE_REVIEW: ['extension-page'],
+    TASK_FUNDING_APPROVE: ['extension-page'],
+    TASK_FUNDING_DISCARD: ['extension-page'],
+    TASK_FUNDING_START_WORK: ['extension-page'],
+    TASK_FUNDING_END: ['extension-page'],
+    TASK_FUNDING_CONTINUE: ['extension-page'],
+    TASK_FUNDING_RETRY_LEG: ['extension-page'],
     WALLET_CREATED: ['extension-page'],
     GENERATE_PRIMARY_WALLET_MNEMONIC: ['extension-page'],
     PROVISION_PRIMARY_SOFTWARE_WALLET: ['extension-page'],
@@ -1418,7 +1464,10 @@ const evmDappMethodSet = new Set<string>(EVM_DAPP_RUNTIME_METHODS)
 const bitcoinDappMethodSet = new Set<string>(BITCOIN_DAPP_RUNTIME_METHODS)
 const solanaDappMethodSet = new Set<string>(SOLANA_DAPP_RUNTIME_METHODS)
 const nearDappMethodSet = new Set<string>(NEAR_DAPP_RUNTIME_METHODS)
-const caip25DappMethodSet = new Set<string>(CAIP25_RUNTIME_METHODS)
+const caip25DappMethodSet = new Set<string>([
+  ...CAIP25_RUNTIME_METHODS,
+  ...WORKBENCH_RUNTIME_METHODS
+])
 const shieldDappMethodSet = new Set<string>(SHIELD_DAPP_RUNTIME_METHODS)
 const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 

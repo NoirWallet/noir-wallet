@@ -11,6 +11,7 @@ import {
   resolvePersistedAutoLockMs,
   resolvePersistedNetworkChainEndpointSettings,
   resolvePersistedNetworkMode,
+  resolvePersistedTaskPauseAfterMs,
   updatePersistedWalletSettings
 } from '../../../src/lib/wallet-settings-storage.ts'
 import { syncActiveRpcEndpointPreferencesFromStorage } from '../../../src/infrastructure/chains/rpc-endpoints.ts'
@@ -126,6 +127,15 @@ test.describe('Storage regressions', () => {
     expect(
       resolvePersistedAutoLockMs({ state: { autoLockMs: -1 } }, 60_000, allowedAutoLockMs)
     ).toBe(60_000)
+  })
+
+  test('a stored task pause threshold is one of the choices, or 5 minutes', () => {
+    expect(resolvePersistedTaskPauseAfterMs({ state: { taskPauseAfterMs: 600_000 } })).toBe(600_000)
+    // There is no "never": anything else, 0 included, is the default.
+    for (const stored of [undefined, { state: {} }, { state: { taskPauseAfterMs: 0 } }, '{bad']) {
+      expect(resolvePersistedTaskPauseAfterMs(stored)).toBe(300_000)
+    }
+    expect(resolvePersistedTaskPauseAfterMs({ state: { taskPauseAfterMs: 90_000 } })).toBe(300_000)
   })
 
   test('defaults missing network mode to mainnet and rejects corrupted values', () => {

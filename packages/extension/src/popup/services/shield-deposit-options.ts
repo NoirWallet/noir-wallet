@@ -1,4 +1,7 @@
+import { getSolanaNetworkConfig } from '@/config/networks'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   createBuildAddressGatedChainRegistry,
@@ -37,6 +40,8 @@ const bundledAssetMappings = getAssetProtocolSourceMappings(
 
 export function depositSourceAssetId(token: SwapToken, network: ChainDefinition): string | null {
   if (depositTokenChainId(token) !== network.id) return null
+  if (network.family === 'solana')
+    return resolveShieldSolanaAsset(token, 'mainnet')?.assetId ?? null
   const bundled = bundledAssetMappings.find(
     mapping =>
       mapping.protocolAssetId === token.assetId && mapping.assetId.startsWith(`${network.id}/`)
@@ -49,6 +54,7 @@ export function depositSourceAssetId(token: SwapToken, network: ChainDefinition)
 export function depositTokenChainId(token: SwapToken): string | null {
   const blockchain = token.blockchain.trim().toLowerCase()
   if (blockchain === 'zec' || blockchain === 'zcash') return getZcashChainId('mainnet')
+  if (blockchain === 'sol') return getSolanaNetworkConfig('mainnet').chainId
   return resolveIntentsEvmChainId(
     blockchain,
     resolveEvmNetworkCatalog('mainnet', getActiveChainEndpointSettings())
@@ -60,9 +66,12 @@ export function depositSourceNetworks(): readonly ChainDefinition[] {
   const custom = resolveEvmNetworkCatalog('mainnet', getActiveChainEndpointSettings()).filter(
     network => network.source === 'custom'
   )
+  // The build-gated registry lists Solana only in builds with chain.solana.
   return createBuildAddressGatedChainRegistry(createInitialProductChainRegistry('mainnet', custom))
     .list()
-    .filter(chain => chain.family === 'evm' || chain.family === 'zcash')
+    .filter(
+      chain => chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'solana'
+    )
 }
 
 export function availableDepositTokens(
@@ -161,6 +170,14 @@ export function depositRefundAddressError(
         : 'Enter a transparent Zcash address'
     } catch {
       return 'Enter a valid transparent Zcash address'
+    }
+  }
+  if (network.family === 'solana') {
+    try {
+      parseSolanaPublicKey(value)
+      return null
+    } catch {
+      return 'Enter a valid Solana address'
     }
   }
   return 'Select a supported network'

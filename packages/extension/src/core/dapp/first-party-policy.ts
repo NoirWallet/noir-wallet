@@ -1,7 +1,51 @@
+import { isDevelopmentBuild } from '@/config/build-channel'
+
 const AUTO_CONNECT_DAPP_ORIGINS: ReadonlySet<string> = new Set([
   'https://app.zknoir.com',
   'https://noirdevelop.refburrow.top'
 ])
+
+// The hosted workbench, where the wallet opens a task's page by default.
+const HOSTED_WORKBENCH_ORIGIN = 'https://noir-workbench.pages.dev'
+
+// Task PEA workbench methods create addresses and sign without per-transaction prompts inside a
+// task authorization, so they stay limited to the official workbench origins.
+const WORKBENCH_DAPP_ORIGINS: ReadonlySet<string> = new Set([
+  'https://app.zknoir.com',
+  'https://noirdevelop.refburrow.top',
+  HOSTED_WORKBENCH_ORIGIN
+])
+
+// Development builds also serve the workbench from a local dev server. Release builds never do.
+const DEVELOPMENT_WORKBENCH_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):[0-9]{2,5}$/
+
+export function isDevelopmentWorkbenchOrigin(
+  origin: string,
+  development: boolean = isDevelopmentBuild()
+): boolean {
+  return development && DEVELOPMENT_WORKBENCH_ORIGIN.test(origin)
+}
+
+export function isWorkbenchOrigin(origin: string): boolean {
+  return WORKBENCH_DAPP_ORIGINS.has(origin) || isDevelopmentWorkbenchOrigin(origin)
+}
+
+/**
+ * Where the wallet opens the workbench for a task: the site that trades with it, else the hosted
+ * workbench.
+ */
+export function workbenchOriginFor(
+  origin: string | null,
+  development: boolean = isDevelopmentBuild()
+): string {
+  if (
+    origin !== null &&
+    (WORKBENCH_DAPP_ORIGINS.has(origin) || isDevelopmentWorkbenchOrigin(origin, development))
+  ) {
+    return origin
+  }
+  return HOSTED_WORKBENCH_ORIGIN
+}
 
 export function shouldAutoConnectDApp(origin: string): boolean {
   return AUTO_CONNECT_DAPP_ORIGINS.has(origin)

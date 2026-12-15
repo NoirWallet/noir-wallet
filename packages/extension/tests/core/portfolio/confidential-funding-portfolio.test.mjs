@@ -131,6 +131,42 @@ test('projects Shield-only holdings independently of Public assets and preserves
   ).toEqual([])
 })
 
+test('maps SOL in Shield to its wallet asset only where the wallet routes Solana', () => {
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const solAssetId = `${solanaChainId}/slip44:501`
+  const solProtocolId = 'nep141:sol.omft.near'
+  const ethMapping = { assetId: 'eip155:1/slip44:60', protocolAssetId: 'nep141:eth.omft.near' }
+  const solMapping = { assetId: solAssetId, protocolAssetId: solProtocolId }
+  const mappings = [ethMapping, solMapping]
+  // dApp projections keep their EVM and ZEC scope.
+  expect(filterConfidentialPortfolioMappings(mappings, 'mainnet')).toEqual([ethMapping])
+  expect(filterConfidentialPortfolioMappings(mappings, 'mainnet', { solana: true })).toEqual(
+    mappings
+  )
+  expect(filterConfidentialPortfolioMappings(mappings, 'testnet', { solana: true })).toEqual([
+    ethMapping
+  ])
+  const view = buildConfidentialPortfolioView(
+    [{ tokenId: confidentialPrivateTokenId(solProtocolId), available: '250000000' }],
+    [{ assetId: solProtocolId, blockchain: 'sol', decimals: 9, symbol: 'SOL', price: 0 }],
+    [],
+    filterConfidentialPortfolioMappings(mappings, 'mainnet', { solana: true }),
+    {
+      get: id =>
+        id === solAssetId ? { asset: { id: solAssetId, chainId: solanaChainId } } : undefined
+    }
+  )
+  expect(view.assets).toEqual([
+    expect.objectContaining({
+      protocolAssetId: solProtocolId,
+      availableRaw: '250000000',
+      assetId: solAssetId,
+      chainId: solanaChainId,
+      decimals: 9
+    })
+  ])
+})
+
 test('keeps funded Ethereum and BNB Chain USDC visible with no protocol catalog', () => {
   const chains = createInitialProductChainRegistry('mainnet')
   const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions('mainnet'))

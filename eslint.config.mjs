@@ -50,7 +50,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['packages/extension/src/**/*.{ts,tsx}'],
+    files: ['packages/extension/src/**/*.{ts,tsx}', 'packages/bsc-trade/src/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {

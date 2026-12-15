@@ -549,6 +549,30 @@ export interface RheaSwapToken extends SwapToken {
   readonly isDisplaySeed?: true
 }
 
+/**
+ * Catalog identity shared by catalog loading and cached-catalog parsing. Native rows are keyed by
+ * protocol asset because routes can share one native RHEA address: the OKX and NEAR Intents SOL
+ * rows both use the wrapped SOL mint.
+ */
+export function rheaSwapCatalogTokenKey(
+  token: Pick<RheaSwapToken, 'rheaChainId' | 'rheaAddress' | 'isNative' | 'assetId'>
+): string {
+  return token.isNative
+    ? `${token.rheaChainId}:native:${token.assetId}`
+    : `${token.rheaChainId}:${token.rheaAddress}`
+}
+
+const RHEA_SWAP_WALLET_ASSET_SOURCES: ReadonlySet<string> = new Set(['nearIntents', 'rhea'])
+
+/**
+ * RHEA merges NEAR Intents and its own NEAR pools with DEX aggregator catalogs. Only rows from the
+ * first two become wallet protocol assets; aggregator-only rows such as the thousands of Jupiter
+ * and OKX tokens on Solana stay swap-only.
+ */
+export function isRheaSwapWalletAssetToken(token: Pick<RheaSwapToken, 'sources'>): boolean {
+  return token.sources.some(source => RHEA_SWAP_WALLET_ASSET_SOURCES.has(source))
+}
+
 export interface RheaSwapCatalogResult {
   readonly tokens: readonly RheaSwapToken[]
   readonly failedChainIds: readonly number[]

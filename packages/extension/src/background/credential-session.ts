@@ -49,7 +49,8 @@ function isForwardSessionDescriptor(
   return attested.expiresAt !== undefined && persisted.expiresAt <= attested.expiresAt
 }
 
-async function readAutoLockMs(): Promise<number> {
+/** How long the wallet stays unlocked without use, in milliseconds; 0 when it never locks. */
+export async function readAutoLockMs(): Promise<number> {
   const settings = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
   return resolvePersistedAutoLockMs(
     settings[SETTINGS_STORAGE_KEY],

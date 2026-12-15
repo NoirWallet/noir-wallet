@@ -206,6 +206,30 @@ test('retains both directions for every supported chain without evicting source 
   expect(calls).toBe(initialCalls)
 })
 
+test('accepts native rows that share a RHEA address on separate protocol assets', async () => {
+  // OKX and NEAR Intents SOL are separate native rows that share the wrapped SOL mint.
+  const sol = (assetId, source) => ({
+    ...token(),
+    assetId,
+    blockchain: 'sol',
+    decimals: 9,
+    symbol: 'SOL',
+    rheaChainId: 'solana',
+    tokenListChainId: 501,
+    rheaAddress: 'So11111111111111111111111111111111111111112',
+    sources: [source]
+  })
+  const result = {
+    tokens: [
+      sol('So11111111111111111111111111111111111111112', 'okx'),
+      sol('nep141:sol.omft.near', 'nearIntents')
+    ],
+    failedChainIds: []
+  }
+  const client = createRheaSwapClient(async () => ({ result }))
+  expect(await client.listTokens({ direction: 'from', tokenListChainIds: [501] })).toEqual(result)
+})
+
 test('reads large multi-chain catalogs while isolating and retrying a failed chain', async () => {
   const calls = new Map()
   let failPolygon = true

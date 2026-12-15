@@ -67,6 +67,10 @@ import {
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { EvmGasFundingApproval } from '@/popup/components/dapp/EvmGasFundingApproval'
 import { ShieldDappApproval } from '@/popup/components/dapp/ShieldDappApproval'
+import { TaskAuthorizationApproval } from '@/popup/components/dapp/TaskAuthorizationApproval'
+import { TaskFundingApproval } from '@/popup/components/dapp/TaskFundingApproval'
+import { TaskKeyExportApproval } from '@/popup/components/dapp/TaskKeyExportApproval'
+import { WorkbenchConnectApproval } from '@/popup/components/dapp/WorkbenchConnectApproval'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import {
   estimateNetworkFeeTierPreviews,
@@ -1919,6 +1923,55 @@ export function Approval() {
         isSubmitting={isLoading}
         onReject={() => void handleDecision(false)}
         onConfirm={() => void handleDecision(true)}
+      />
+    )
+  }
+
+  if (action === 'taskAuthorization') {
+    return (
+      <TaskAuthorizationApproval
+        data={data}
+        domain={dappDomain}
+        pageUrl={dappPageUrl}
+        isLoading={isLoading}
+        onDecision={approved => void handleDecision(approved)}
+      />
+    )
+  }
+
+  if (action === 'taskFunding') {
+    return (
+      <TaskFundingApproval
+        data={data}
+        domain={dappDomain}
+        pageUrl={dappPageUrl}
+        isLoading={isLoading}
+        onDecision={approved => void handleDecision(approved)}
+      />
+    )
+  }
+
+  if (requestId && action === 'taskKeyExport') {
+    return (
+      <TaskKeyExportApproval
+        data={data}
+        domain={dappDomain}
+        pageUrl={dappPageUrl}
+        requestId={requestId}
+        onCancel={() => void handleDecision(false)}
+      />
+    )
+  }
+
+  if (action === 'workbenchConnect') {
+    return (
+      <WorkbenchConnectApproval
+        origin={origin}
+        data={data}
+        domain={dappDomain}
+        pageUrl={dappPageUrl}
+        isLoading={isLoading}
+        onDecision={approved => void handleDecision(approved)}
       />
     )
   }

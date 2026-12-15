@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
@@ -7,6 +8,7 @@ import {
   parsePublicPrivateSwapRoute
 } from '../../../src/popup/services/public-private-send-preview.ts'
 
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   buildCrossChainPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
@@ -26,6 +28,7 @@ import {
   listShieldFundingAssets,
   listShieldMoveDestinations,
   listShieldSendDestinations,
+  listShieldSolanaWithdrawAssets,
   selectDefaultShieldWithdrawSource,
   selectShieldWithdrawDestinationForNetwork,
   shieldFundingSources,
@@ -1154,6 +1157,134 @@ test('lists official cross-network USDC destinations from the managed catalog', 
   })
 })
 
+test('Unshield pays SOL and Solana USDC only to the account Solana address', () => {
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const solProtocolId = 'nep141:sol.omft.near'
+  const usdcProtocolId = 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near'
+  const solAssetId = `${solanaChainId}/slip44:501`
+  const usdcAssetId = `${solanaChainId}/token:${usdcMint}`
+  const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
+  const own = solanaKey('own')
+  const chain = {
+    chain: {
+      id: solanaChainId,
+      family: 'solana',
+      displayName: 'Solana',
+      capabilities: { transaction: { status: 'available' } }
+    },
+    status: 'ready',
+    assets: [],
+    errorCodes: []
+  }
+  const tokens = [
+    { assetId: 'nep141:eth.omft.near', blockchain: 'eth', symbol: 'ETH', decimals: 18 },
+    { assetId: solProtocolId, blockchain: 'sol', symbol: 'SOL', decimals: 9 },
+    {
+      assetId: usdcProtocolId,
+      blockchain: 'sol',
+      symbol: 'USDC',
+      decimals: 6,
+      contractAddress: usdcMint
+    },
+    // Shield has no route for other Solana tokens.
+    {
+      assetId: 'nep141:sol-0000000000000000000000000000000000000000.omft.near',
+      blockchain: 'sol',
+      symbol: 'BONK',
+      decimals: 5,
+      contractAddress: solanaKey('bonk')
+    }
+  ]
+  const model = {
+    scope: { keyDomainId: 'wallet', accountId: 'account' },
+    status: 'ready',
+    chains: [chain],
+    assets: [],
+    ignoredAssetCount: 0,
+    confidential: {
+      status: 'ready',
+      assets: [
+        {
+          tokenId: solProtocolId,
+          protocolAssetId: solProtocolId,
+          availableRaw: '250000000',
+          assetId: solAssetId,
+          chainId: solanaChainId,
+          decimals: 9
+        }
+      ]
+    }
+  }
+  const options = listShieldSolanaWithdrawAssets(model, tokens, 'mainnet')
+  expect(options.map(item => [item.asset.asset.id, item.managed.protocolAssetId])).toEqual([
+    [solAssetId, solProtocolId],
+    [usdcAssetId, usdcProtocolId]
+  ])
+  expect(options[0].asset.balance.confidentialRaw).toBe('250000000')
+  expect(listShieldSolanaWithdrawAssets({ ...model, chains: [] }, tokens, 'mainnet')).toEqual([])
+  expect(
+    listShieldFundingAssets(model, [], tokens, 'mainnet').map(item => item.asset.asset.id)
+  ).toEqual([])
+
+  const unshield = {
+    ...options[0],
+    direction: 'unshield',
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    amountRaw: '100000000',
+    slippageBps: 50,
+    ownSolanaAddress: own,
+    dedupKey: 'unshield-sol'
+  }
+  const request = buildFixedShieldFundsRequest(unshield)
+  expect(request).toEqual({
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    operation: 'withdraw',
+    sourceDomain: 'shield',
+    destinationDomain: 'public',
+    source: {
+      chainId: solanaChainId,
+      chainName: 'sol',
+      assetId: solAssetId,
+      protocolAssetId: solProtocolId,
+      amountRaw: '100000000'
+    },
+    destination: {
+      chainId: solanaChainId,
+      chainName: 'sol',
+      assetId: solAssetId,
+      protocolAssetId: solProtocolId
+    },
+    externalRecipient: own,
+    slippageBps: 50,
+    dedupKey: 'unshield-sol'
+  })
+  for (const invalid of [
+    { ownSolanaAddress: undefined },
+    { ownSolanaAddress: '0x3333333333333333333333333333333333333333' },
+    { ownSolanaAddress: `${own} ` },
+    { accountDomain: 'private' },
+    { amountRaw: '0' }
+  ]) {
+    expect(() => buildFixedShieldFundsRequest({ ...unshield, ...invalid })).toThrow()
+  }
+
+  const reviewed = { destinationAddress: own, externalRecipient: own }
+  expect(matchesFixedShieldFundsRecipient(reviewed, request, own)).toBe(true)
+  for (const changed of [
+    { destinationAddress: solanaKey('other') },
+    { externalRecipient: solanaKey('other') },
+    { purpose: 'move' }
+  ]) {
+    expect(matchesFixedShieldFundsRecipient({ ...reviewed, ...changed }, request, own)).toBe(false)
+  }
+  expect(matchesFixedShieldFundsRecipient(reviewed, request, solanaKey('other'))).toBe(false)
+})
+
 const zcashSendScope = {
   walletId: 'wallet-1',
   accountId: 'account-1',
@@ -1221,9 +1352,7 @@ test('preserves EVM Confidential Send Max and rejects an invalid return mode', (
   expect(parsePublicPrivateSendDraft(draft, scope)?.recipient).toBe(recipient)
   draft.set('sourceMode', 'private')
   expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
-  expect(() => buildPublicPrivateSendPath({ ...scope, recipient, amount: '0' })).toThrow(
-    /Invalid/
-  )
+  expect(() => buildPublicPrivateSendPath({ ...scope, recipient, amount: '0' })).toThrow(/Invalid/)
 })
 
 test('keeps the selected Quantum-Safe receiver across Confidential Send and return', () => {
@@ -1254,9 +1383,9 @@ test('keeps the selected Quantum-Safe receiver across Confidential Send and retu
   expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
   route.append('sourceAddress', 'other-quantum-safe-receiver')
   expect(parsePublicPrivateSwapRoute(route, scope)).toBeNull()
-  expect(() =>
-    buildPublicPrivateSendPath({ ...scope, ...intent, network: 'testnet' })
-  ).toThrow('Invalid')
+  expect(() => buildPublicPrivateSendPath({ ...scope, ...intent, network: 'testnet' })).toThrow(
+    'Invalid'
+  )
 })
 
 test('binds a Quantum-Safe preview to the selected receiver as its refund source', () => {
