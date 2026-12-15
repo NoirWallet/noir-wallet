@@ -7,7 +7,7 @@ Notable changes in each Noir Wallet release.
 - Use mainnet block 3,685,000 for NU8 activation instead of RPC operator votes.
 - Derive default Quantum-Safe addresses offline and show them across wallets after network verification, without waiting for sync.
 
-## [2.2.0]
+## [2.2.0] - 2026-12-13
 
 - Add NU8 Quantum-Safe ZEC transfers and migration from Legacy or Shield. Mainnet requires NU8 activation and the RPC registry flag for the install channel.
 - Preserve both sides of Public-to-Shield self-transfers in Activity and wait for wallet scans before marking incoming ZEC confirmed.
