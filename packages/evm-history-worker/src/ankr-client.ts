@@ -19,12 +19,13 @@ export class UpstreamError extends Error {
   }
 }
 
-class KeyUnavailableError extends UpstreamError {
+class KeyUnavailableError extends Error {
   constructor(
     readonly cooldownMs: number,
-    readonly rateLimited: boolean
+    readonly rateLimited: boolean,
+    reason: `httpStatus=${number}` | `rpcCode=${number}`
   ) {
-    super(rateLimited ? 429 : 503, 'Ankr API key unavailable')
+    super(reason)
   }
 }
 
@@ -95,10 +96,14 @@ async function readResult(response: Response): Promise<unknown> {
     }
     const code = data.error.code
     if (RATE_LIMIT_CODES.has(code)) {
-      throw new KeyUnavailableError(retryAfterMs(response.headers.get('retry-after')), true)
+      throw new KeyUnavailableError(
+        retryAfterMs(response.headers.get('retry-after')),
+        true,
+        `rpcCode=${code}`
+      )
     }
     if (KEY_ACCESS_CODES.has(code)) {
-      throw new KeyUnavailableError(AUTH_COOLDOWN_MS, false)
+      throw new KeyUnavailableError(AUTH_COOLDOWN_MS, false, `rpcCode=${code}`)
     }
     throw new UpstreamError(502, `Ankr RPC request failed (code=${code})`)
   }
@@ -108,10 +113,11 @@ async function readResult(response: Response): Promise<unknown> {
 
 export class AnkrClient {
   private readonly keys: KeyState[]
-  private preferredIndex = 0
+  private nextIndex = 0
 
   constructor(keys: readonly string[]) {
     this.keys = keys.map(value => ({ value, cooldownUntil: 0, rateLimited: false }))
+    console.info(`[evm-history-proxy] Ankr pool loaded keyCount=${this.keys.length}`)
   }
 
   matches(keys: readonly string[]): boolean {
@@ -135,7 +141,7 @@ export class AnkrClient {
     try {
       while (attempted.size < this.keys.length) {
         this.assertActive(controller.signal, signal, deadline)
-        const index = this.selectKey(attempted)
+        const index = this.takeNextKey(attempted)
         if (index === null) break
         const key = this.keys[index]
         attempted.add(index)
@@ -152,17 +158,23 @@ export class AnkrClient {
           if (!response.ok) {
             await response.body?.cancel().catch(() => {})
             if (response.status === 429) {
-              throw new KeyUnavailableError(retryAfterMs(response.headers.get('retry-after')), true)
+              throw new KeyUnavailableError(
+                retryAfterMs(response.headers.get('retry-after')),
+                true,
+                `httpStatus=${response.status}`
+              )
             }
             if (response.status === 401 || response.status === 403) {
-              throw new KeyUnavailableError(AUTH_COOLDOWN_MS, false)
+              throw new KeyUnavailableError(
+                AUTH_COOLDOWN_MS,
+                false,
+                `httpStatus=${response.status}`
+              )
             }
             throw new UpstreamError(502, `Ankr HTTP request failed (status=${response.status})`)
           }
           const result = await readResult(response)
           this.assertActive(controller.signal, signal, deadline)
-          // A late success must not undo a newer concurrent request's cooldown.
-          if (key.cooldownUntil <= Date.now()) this.preferredIndex = index
           return result
         } catch (error) {
           this.assertActive(controller.signal, signal, deadline)
@@ -173,7 +185,9 @@ export class AnkrClient {
           }
           key.cooldownUntil = Math.max(key.cooldownUntil, Date.now() + error.cooldownMs)
           key.rateLimited = error.rateLimited
-          if (this.preferredIndex === index) this.preferredIndex = (index + 1) % this.keys.length
+          console.warn(
+            `[evm-history-proxy] Ankr cooldown keyCount=${this.keys.length} keyIndex=${index + 1} ${error.message}`
+          )
         }
       }
       const now = Date.now()
@@ -192,11 +206,13 @@ export class AnkrClient {
     }
   }
 
-  private selectKey(attempted: ReadonlySet<number>): number | null {
+  private takeNextKey(attempted: ReadonlySet<number>): number | null {
     const now = Date.now()
     for (let offset = 0; offset < this.keys.length; offset += 1) {
-      const index = (this.preferredIndex + offset) % this.keys.length
-      if (!attempted.has(index) && this.keys[index].cooldownUntil <= now) return index
+      const index = (this.nextIndex + offset) % this.keys.length
+      if (attempted.has(index) || this.keys[index].cooldownUntil > now) continue
+      this.nextIndex = (index + 1) % this.keys.length
+      return index
     }
     return null
   }

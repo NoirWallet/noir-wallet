@@ -966,9 +966,12 @@ test.describe('EVM history Worker Ankr key pool', () => {
     }
   })
 
-  test('trims and deduplicates comma-separated keys before rotating', async () => {
+  test('trims and deduplicates keys and logs only pool metadata on failover', async context => {
     const originalFetch = globalThis.fetch
     const keys = []
+    const logs = []
+    context.mock.method(console, 'info', message => logs.push(message))
+    context.mock.method(console, 'warn', message => logs.push(message))
     globalThis.fetch = async (input, init) => {
       const key = upstreamKey(input)
       keys.push(key)
@@ -983,6 +986,9 @@ test.describe('EVM history Worker Ankr key pool', () => {
       )
       expect(response.status).toBe(200)
       expect(keys).toEqual(['pool-trim-a', 'pool-trim-b'])
+      expect(logs.join('\n')).toContain('keyCount=2')
+      expect(logs.join('\n')).toContain('keyIndex=1 httpStatus=401')
+      expect(logs.join('\n')).not.toContain('pool-trim-')
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -1014,8 +1020,10 @@ test.describe('EVM history Worker Ankr key pool', () => {
     })
   }
 
-  test('rotates for every Ankr access and rate JSON-RPC error code', async () => {
+  test('rotates for every Ankr access and rate JSON-RPC error code', async context => {
     const originalFetch = globalThis.fetch
+    const warnings = []
+    context.mock.method(console, 'warn', message => warnings.push(message))
     try {
       for (const code of [
         -32049, -32050, -32051, -32060, -32052, -32053, -32054, -32079, -32080, -32090, -32077,
@@ -1031,13 +1039,15 @@ test.describe('EVM history Worker Ankr key pool', () => {
         const response = await evmHistoryWorker.fetch(historyRequest(), workerEnv(true, keys))
         expect(response.status, `RPC code ${code}`).toBe(200)
         expect(attempted, `RPC code ${code}`).toEqual(keys)
+        expect(warnings.at(-1)).toContain(`keyIndex=1 rpcCode=${code}`)
       }
+      expect(warnings.join('\n')).not.toContain('upstream private detail')
     } finally {
       globalThis.fetch = originalFetch
     }
   })
 
-  test('shares the last successful key across routes and resets the pool when configuration changes', async () => {
+  test('rotates across routes, skips cooling keys and resets on configuration changes', async () => {
     const originalFetch = globalThis.fetch
     const keys = ['shared-a', 'shared-b', 'shared-c']
     const attempted = []
@@ -1055,7 +1065,7 @@ test.describe('EVM history Worker Ankr key pool', () => {
       attempted.length = 0
       expect((await evmHistoryWorker.fetch(tokenHistoryRequest(), env)).status).toBe(200)
       expect((await evmHistoryWorker.fetch(new Request(BALANCES_URL), env)).status).toBe(200)
-      expect(attempted).toEqual(['shared-b', 'shared-b'])
+      expect(attempted).toEqual(['shared-c', 'shared-b'])
 
       failA = false
       attempted.length = 0
@@ -1097,10 +1107,14 @@ test.describe('EVM history Worker Ankr key pool', () => {
       const first = evmHistoryWorker.fetch(historyRequest(), env)
       await firstStarted
       expect((await evmHistoryWorker.fetch(historyRequest(), env)).status).toBe(200)
+      expect(attempted).toEqual(['concurrent-a', 'concurrent-b'])
+      expect((await evmHistoryWorker.fetch(historyRequest(), env)).status).toBe(200)
+      expect(attempted).toEqual(['concurrent-a', 'concurrent-b', 'concurrent-a', 'concurrent-b'])
       releaseFirst()
       expect((await first).status).toBe(200)
+      attempted.length = 0
       expect((await evmHistoryWorker.fetch(historyRequest(), env)).status).toBe(200)
-      expect(attempted).toEqual(['concurrent-a', 'concurrent-a', 'concurrent-b', 'concurrent-b'])
+      expect(attempted).toEqual(['concurrent-b'])
     } finally {
       releaseFirst?.()
       globalThis.fetch = originalFetch
