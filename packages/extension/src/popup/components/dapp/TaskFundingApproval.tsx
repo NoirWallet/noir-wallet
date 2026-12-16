@@ -17,8 +17,20 @@ interface TaskFundingApprovalProps {
   readonly onDecision: (approved: boolean) => void
 }
 
+interface ZcashFunding {
+  // The Zcash network fee, in zatoshi.
+  readonly feeRaw: string
+  readonly expectedOutputRaw: string
+  readonly minimumOutputRaw: string
+  readonly outputSymbol: string
+  readonly outputDecimals: number
+  // More funding for an address that already trades.
+  readonly topUp: boolean
+}
+
 interface TaskFundingView {
-  readonly phase: 'fund' | 'return'
+  // Withdraw sends a task's trading coin to Shield and leaves its addresses trading.
+  readonly phase: 'fund' | 'return' | 'withdraw'
   // Funding a paused task again: only what is still to leave Shield.
   readonly resume: boolean
   readonly taskSequence: number
@@ -41,6 +53,8 @@ interface TaskFundingView {
   readonly sellTokens: readonly string[]
   // Returning a task found on chain, whose other tokens stay on its addresses.
   readonly recovered: boolean
+  // Funding paid from the user's Zcash account instead of Shield; amounts are then ZEC.
+  readonly zcash: ZcashFunding | null
   // Funding that also lets the site trade on the task: tokens, the cap in wei, and how long.
   readonly authorization: {
     readonly tokens: readonly string[]
@@ -81,13 +95,42 @@ function isAuthorization(value: unknown): boolean {
   )
 }
 
+function readZcash(value: unknown): ZcashFunding | null {
+  if (
+    !isRecord(value) ||
+    !isDecimal(value.feeRaw) ||
+    !isDecimal(value.expectedOutputRaw) ||
+    !isDecimal(value.minimumOutputRaw) ||
+    BigInt(value.minimumOutputRaw) > BigInt(value.expectedOutputRaw) ||
+    typeof value.outputSymbol !== 'string' ||
+    !Number.isSafeInteger(value.outputDecimals) ||
+    (value.outputDecimals as number) < 0 ||
+    (value.outputDecimals as number) > 18 ||
+    (value.topUp !== undefined && value.topUp !== true)
+  ) {
+    return null
+  }
+  return {
+    feeRaw: value.feeRaw,
+    expectedOutputRaw: value.expectedOutputRaw,
+    minimumOutputRaw: value.minimumOutputRaw,
+    outputSymbol: value.outputSymbol,
+    outputDecimals: value.outputDecimals as number,
+    topUp: value.topUp === true
+  }
+}
+
 // The background builds this from a reviewed loop; anything malformed blocks approval.
 function readView(data: unknown): TaskFundingView | null {
   if (!isRecord(data)) return null
   const { legs } = data
   const phase = data.phase
+  const zcash = data.zcash === undefined ? null : readZcash(data.zcash)
   if (
-    (phase !== 'fund' && phase !== 'return') ||
+    (phase !== 'fund' && phase !== 'return' && phase !== 'withdraw') ||
+    (data.zcash !== undefined &&
+      (zcash === null || phase !== 'fund' || data.symbol !== 'ZEC' || data.source !== undefined)) ||
+    (phase === 'withdraw' && (data.resume !== undefined || data.recovered !== undefined)) ||
     !Number.isSafeInteger(data.taskSequence) ||
     typeof data.scene !== 'string' ||
     typeof data.chainName !== 'string' ||
@@ -96,7 +139,7 @@ function readView(data: unknown): TaskFundingView | null {
     (data.decimals as number) < 0 ||
     (data.decimals as number) > 18 ||
     (phase === 'fund' && !isDecimal(data.totalRaw)) ||
-    (data.pay !== undefined && (phase !== 'fund' || data.pay !== 'zec')) ||
+    (data.pay !== undefined && (phase === 'return' || data.pay !== 'zec')) ||
     (data.source !== undefined && (data.source !== 'zec' || data.symbol !== 'ZEC')) ||
     (data.spreadMs !== undefined && !Number.isSafeInteger(data.spreadMs)) ||
     (data.pauseAfterMs !== undefined && !Number.isSafeInteger(data.pauseAfterMs)) ||
@@ -116,7 +159,7 @@ function readView(data: unknown): TaskFundingView | null {
         isRecord(leg) &&
         Number.isSafeInteger(leg.legIndex) &&
         isAddress(leg.address) &&
-        (phase === 'return' || isDecimal(leg.amountRaw))
+        (phase !== 'fund' || isDecimal(leg.amountRaw))
     )
   ) {
     return null
@@ -142,6 +185,7 @@ function readView(data: unknown): TaskFundingView | null {
     })),
     sellTokens: (data.sellTokens as readonly string[] | undefined) ?? [],
     recovered: phase === 'return' && data.recovered === true,
+    zcash,
     authorization:
       data.authorization === undefined
         ? null
@@ -186,9 +230,11 @@ function Terms({ view }: { readonly view: TaskFundingView }) {
           {view.authorization ? 'This funding, then trading below' : 'This funding only'}
         </Row>
         <Row label="Release">
-          {view.spreadMs > 0
-            ? `Spread over about ${formatAuthorizationDuration(spreadMs)}`
-            : 'Right away'}
+          {view.zcash
+            ? 'Once you approve'
+            : view.spreadMs > 0
+              ? `Spread over about ${formatAuthorizationDuration(spreadMs)}`
+              : 'Right away'}
         </Row>
         {view.pauseAfterMs !== null ? (
           <Row label={`If ${formatAuthorizationDuration(view.pauseAfterMs)} late`}>
@@ -242,9 +288,81 @@ function Trading({
   )
 }
 
+// Funding paid from the user's own Zcash account through a NEAR Intents swap.
+function FromZcash({
+  view,
+  zcash
+}: {
+  readonly view: TaskFundingView
+  readonly zcash: ZcashFunding
+}) {
+  return (
+    <ApprovalDetailCard title="Leaves your Zcash account">
+      <div className="space-y-3 text-sm">
+        <Row label="Amount">
+          <Units raw={view.totalRaw ?? '0'} decimals={view.decimals} symbol={view.symbol} />
+        </Row>
+        <Row label="Zcash network fee">
+          <Units raw={zcash.feeRaw} decimals={view.decimals} symbol={view.symbol} />
+        </Row>
+        <Row label="Arrives as about">
+          <Units
+            raw={zcash.expectedOutputRaw}
+            decimals={zcash.outputDecimals}
+            symbol={zcash.outputSymbol}
+          />
+        </Row>
+        <Row label="At least">
+          <Units
+            raw={zcash.minimumOutputRaw}
+            decimals={zcash.outputDecimals}
+            symbol={zcash.outputSymbol}
+          />
+        </Row>
+        <Row label="Network">{view.chainName}</Row>
+        <p className="text-muted">
+          Sent from your shielded ZEC. NEAR Intents swaps it into {zcash.outputSymbol} and pays it
+          straight to the task address, after a few Zcash blocks confirm it, usually several
+          minutes. If the swap cannot be filled, the ZEC comes back to your Zcash account.
+        </p>
+        {view.zec ? (
+          <p className="text-muted">
+            This task trades in ZEC: once the {zcash.outputSymbol} arrives, the task address swaps
+            it into bnbZEC on PancakeSwap, keeping a little {zcash.outputSymbol} for gas.
+          </p>
+        ) : null}
+        <p className="text-muted">
+          {zcash.topUp
+            ? 'The task address keeps trading while this is on its way.'
+            : `When the task returns, its ${zcash.outputSymbol} goes into your Shield balance as ZEC.`}
+        </p>
+      </div>
+    </ApprovalDetailCard>
+  )
+}
+
+function actionName(view: TaskFundingView | null): string {
+  if (view?.phase === 'return') return 'Return task to Shield'
+  if (view?.phase === 'withdraw') return 'Withdraw task to Shield'
+  if (view?.resume) return 'Continue funding a paused task'
+  if (view?.authorization) return 'Fund task and allow trading'
+  if (view?.zcash) return view.zcash.topUp ? 'Top up task from Zcash' : 'Fund task from Zcash'
+  return 'Fund task from Shield'
+}
+
+function buttonName(view: TaskFundingView | null): string {
+  if (view?.phase === 'return') return 'Return to Shield'
+  if (view?.phase === 'withdraw') return 'Withdraw to Shield'
+  if (view?.resume) return 'Continue funding'
+  if (view?.authorization) return 'Fund and allow trading'
+  if (view?.zcash) return view.zcash.topUp ? 'Top up from Zcash' : 'Fund from Zcash'
+  return 'Fund from Shield'
+}
+
 export function TaskFundingApproval(props: TaskFundingApprovalProps) {
   const view = readView(props.data)
-  const funding = view?.phase !== 'return'
+  const funding = view?.phase === 'fund' || view === null
+  const pay = view?.zec ? 'bnbZEC' : 'BNB'
   return (
     <ApprovalWindowLayout
       footer={
@@ -265,13 +383,7 @@ export function TaskFundingApproval(props: TaskFundingApprovalProps) {
             disabled={props.isLoading || view === null}
             size="lg"
           >
-            {view?.resume
-              ? 'Continue funding'
-              : view?.authorization
-                ? 'Fund and allow trading'
-                : funding
-                  ? 'Fund from Shield'
-                  : 'Return to Shield'}
+            {buttonName(view)}
           </Button>
         </div>
       }
@@ -280,15 +392,7 @@ export function TaskFundingApproval(props: TaskFundingApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
-          action={
-            view?.resume
-              ? 'Continue funding a paused task'
-              : view?.authorization
-                ? 'Fund task and allow trading'
-                : funding
-                  ? 'Fund task from Shield'
-                  : 'Return task to Shield'
-          }
+          action={actionName(view)}
           description={
             view
               ? taskRequestLine(view, taskAddressChain(view))
@@ -297,66 +401,84 @@ export function TaskFundingApproval(props: TaskFundingApprovalProps) {
         />
         {view ? (
           <>
-            <ApprovalDetailCard title={funding ? 'Leaves Shield' : 'What happens'}>
-              <div className="space-y-3 text-sm">
-                {view.totalRaw !== null ? (
-                  <>
-                    <Row label="Total">
-                      <Units raw={view.totalRaw} decimals={view.decimals} symbol={view.symbol} />
-                    </Row>
-                    <Row label="Network">{view.chainName}</Row>
-                    <p className="text-muted">
-                      Each task address receives its own amount straight from Shield. Your main
-                      address never sends to them.
-                    </p>
-                    {view.fromZec ? (
-                      <p className="text-muted">
-                        Shield swaps this ZEC into BNB through NEAR Intents on the way, so each task
-                        address receives BNB. When the task returns, its BNB goes back into Shield
-                        as ZEC.
-                      </p>
-                    ) : null}
-                    {view.zec ? (
-                      <p className="text-muted">
-                        This task trades in ZEC: once its BNB arrives, each task address swaps it
-                        into bnbZEC on PancakeSwap, keeping a little BNB for gas, and swaps it back
-                        to BNB before it returns to Shield.
-                      </p>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      {view.recovered
-                        ? `Noir Wallet found this task on chain and cannot see which tokens another device bought with it. ${view.sellTokens.length > 0 ? 'The tokens below are sold back to BNB first; any other token' : 'No token is sold back: any token'} stays on its address after it retires. All BNB goes back into your Shield balance.`
-                        : view.fromZec
-                          ? 'Every token on these addresses is sold back to BNB, and all BNB goes back into your Shield balance as ZEC, swapped through NEAR Intents. Each address retires once it is empty on chain.'
-                          : taskAddressChain(view) === 'BSC'
-                            ? 'Every token on these addresses is sold back to BNB, and all BNB goes back into your Shield balance. Each address retires once it is empty on chain.'
-                            : 'Every token on these addresses is sold back to SOL, token accounts close, and all SOL goes back into your Shield balance. Each address retires once it is empty on chain.'}
-                    </p>
-                    {view.sellTokens.length > 0 ? (
-                      <Row label="Sold back first">
-                        <span className="flex flex-col items-end gap-1 font-mono">
-                          {view.sellTokens.map(token => (
-                            <span key={token} title={token}>
-                              {formatSortAddress(token)}
-                            </span>
-                          ))}
-                        </span>
+            {view.zcash ? <FromZcash view={view} zcash={view.zcash} /> : null}
+            {view.phase === 'withdraw' ? (
+              <ApprovalDetailCard title="What happens">
+                <div className="space-y-3 text-sm">
+                  <p>
+                    The {pay} on these addresses goes back into your Shield balance
+                    {view.fromZec ? ' as ZEC, swapped through NEAR Intents' : ''}. The tokens they
+                    bought stay on them, with a little BNB for the gas to sell them later.
+                  </p>
+                  <p className="text-muted">
+                    The addresses are not retired: they trade again once the withdrawal lands, and
+                    can be topped up. Keep Noir Wallet unlocked until it finishes.
+                  </p>
+                </div>
+              </ApprovalDetailCard>
+            ) : null}
+            {view.zcash || view.phase === 'withdraw' ? null : (
+              <ApprovalDetailCard title={funding ? 'Leaves Shield' : 'What happens'}>
+                <div className="space-y-3 text-sm">
+                  {view.totalRaw !== null ? (
+                    <>
+                      <Row label="Total">
+                        <Units raw={view.totalRaw} decimals={view.decimals} symbol={view.symbol} />
                       </Row>
-                    ) : null}
-                    <p className="text-muted">
-                      {view.legs.length > 1
-                        ? 'Task addresses return one at a time, each 1.5 to 3 minutes after the one before lands. '
-                        : ''}
-                      Keep Noir Wallet unlocked until it finishes. Sales happen at the market price,
-                      and once a task address is retired it cannot trade again.
-                    </p>
-                  </>
-                )}
-              </div>
-            </ApprovalDetailCard>
+                      <Row label="Network">{view.chainName}</Row>
+                      <p className="text-muted">
+                        Each task address receives its own amount straight from Shield. Your main
+                        address never sends to them.
+                      </p>
+                      {view.fromZec ? (
+                        <p className="text-muted">
+                          Shield swaps this ZEC into BNB through NEAR Intents on the way, so each
+                          task address receives BNB. When the task returns, its BNB goes back into
+                          Shield as ZEC.
+                        </p>
+                      ) : null}
+                      {view.zec ? (
+                        <p className="text-muted">
+                          This task trades in ZEC: once its BNB arrives, each task address swaps it
+                          into bnbZEC on PancakeSwap, keeping a little BNB for gas, and swaps it
+                          back to BNB before it returns to Shield.
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        {view.recovered
+                          ? `Noir Wallet found this task on chain and cannot see which tokens another device bought with it. ${view.sellTokens.length > 0 ? 'The tokens below are sold back to BNB first; any other token' : 'No token is sold back: any token'} stays on its address after it retires. All BNB goes back into your Shield balance.`
+                          : view.fromZec
+                            ? 'Every token on these addresses is sold back to BNB, and all BNB goes back into your Shield balance as ZEC, swapped through NEAR Intents. Each address retires once it is empty on chain.'
+                            : taskAddressChain(view) === 'BSC'
+                              ? 'Every token on these addresses is sold back to BNB, and all BNB goes back into your Shield balance. Each address retires once it is empty on chain.'
+                              : 'Every token on these addresses is sold back to SOL, token accounts close, and all SOL goes back into your Shield balance. Each address retires once it is empty on chain.'}
+                      </p>
+                      {view.sellTokens.length > 0 ? (
+                        <Row label="Sold back first">
+                          <span className="flex flex-col items-end gap-1 font-mono">
+                            {view.sellTokens.map(token => (
+                              <span key={token} title={token}>
+                                {formatSortAddress(token)}
+                              </span>
+                            ))}
+                          </span>
+                        </Row>
+                      ) : null}
+                      <p className="text-muted">
+                        {view.legs.length > 1
+                          ? 'Task addresses return one at a time, each 1.5 to 3 minutes after the one before lands. '
+                          : ''}
+                        Keep Noir Wallet unlocked until it finishes. Sales happen at the market
+                        price, and once a task address is retired it cannot trade again.
+                      </p>
+                    </>
+                  )}
+                </div>
+              </ApprovalDetailCard>
+            )}
             {funding ? <Terms view={view} /> : null}
             {view.authorization ? <Trading view={view} authorization={view.authorization} /> : null}
             <ApprovalDetailCard title="Task addresses">

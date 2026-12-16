@@ -9,6 +9,8 @@ export const WORKBENCH_RUNTIME_METHODS = Object.freeze([
   'noir_sweepAndRetirePeaBatch',
   'noir_proveTaskLanes',
   'noir_fundTaskFromShield',
+  'noir_fundTaskFromZcash',
+  'noir_withdrawFromTask',
   'noir_swapOnTask',
   'noir_returnTaskToShield',
   'noir_continueTask',

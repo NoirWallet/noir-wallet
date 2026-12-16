@@ -85,7 +85,7 @@ The dev server writes only a loader into `dist-dev/`, so the wallet stops workin
 pnpm --filter @noir-wallet/extension build:local
 ```
 
-It uses the dev server's extension key, so Chrome keeps the same extension ID and wallet data, and it turns every chain on (the workbench needs Solana operations) unless `ENABLED_CHAIN_FEATURE_FLAGS` says otherwise. Refresh the extension in `chrome://extensions` afterwards; removing it deletes its wallet data. Running `pnpm dev:extension` again puts the loader back.
+It uses the dev server's extension key, so Chrome keeps the same extension ID and wallet data, and besides Zcash it turns on only EVM chains, where task trading runs, unless `ENABLED_CHAIN_FEATURE_FLAGS` says otherwise (for example `chain.evm,chain.solana` for Solana tasks). Refresh the extension in `chrome://extensions` afterwards; removing it deletes its wallet data. Running `pnpm dev:extension` again puts the loader back.
 
 Confidential Funding creates a coordinator only on Mainnet; Testnet returns unavailable. Release builds require `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`. EVM History uses the bundled proxy by default; `EVM_HISTORY_API_ORIGIN` only overrides it. Its [release configuration](../../release-workflow.md#verification-and-build) is separate from Confidential order status.
 

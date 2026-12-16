@@ -673,7 +673,7 @@ test('authorizes a task only after the user approves its exact policy', async ()
   for (const params of [
     { taskSequence: 4, durationMs: 3_600_000, solana: { ...POLICY, chainId: CHAIN_ID } },
     { taskSequence: 4, durationMs: 59_999, solana: POLICY },
-    { taskSequence: 4, durationMs: 24 * 3_600_000 + 1, solana: POLICY },
+    { taskSequence: 4, durationMs: 7 * 24 * 3_600_000 + 1, solana: POLICY },
     { taskSequence: 9, durationMs: 3_600_000, solana: POLICY }
   ]) {
     const { handler: invalid, calls: invalidCalls } = createHandler()
@@ -1710,4 +1710,220 @@ test('the page gets the wallet’s own words, never a node’s or a contract’s
       )
     )
   ).toEqual({ code: 4200, message: 'Shield funding is unavailable in this wallet build.' })
+})
+
+const ONE_BSC_TASK = Object.freeze({ ...TASK, legs: [leg(0, 'evm')] })
+const BNB_ASSET = { symbol: 'BNB', decimals: 18 }
+const ZCASH_QUOTE = Object.freeze({
+  quoteId: 'zq1',
+  amountRaw: '3000000',
+  expectedOutputRaw: '42900000021000000',
+  minimumOutputRaw: '42471000020790000',
+  expiresAt: 600_000,
+  feeRaw: '15000'
+})
+
+function zcashFunding(calls, existing = null) {
+  const loop = stage =>
+    fundingLoop(stage, { principal: BNB_ASSET, shieldAsset: ZEC_ASSET, zcashQuoteId: 'zq1' })
+  return {
+    ...fakeFunding(calls, existing),
+    async approve(loopId, fingerprint) {
+      calls.push(['approveLoop', loopId, fingerprint])
+      return { loop: loop('funding'), friction: null }
+    },
+    async createZcashReview(input) {
+      calls.push(['createZcashReview', input])
+      const review = loop('review')
+      return {
+        view: { loop: { ...review, ...(input.evmPay ? { evmPay: input.evmPay } : {}) } },
+        quote: ZCASH_QUOTE
+      }
+    },
+    async quoteTopUp(input) {
+      calls.push(['quoteTopUp', input])
+      return { view: { loop: existing }, quote: { ...ZCASH_QUOTE, quoteId: 'zq2' } }
+    },
+    async topUp(loopId, legIndex, quoteId) {
+      calls.push(['topUp', loopId, legIndex, quoteId])
+      return { loop: existing, friction: null }
+    },
+    async withdraw(loopId, legIndexes) {
+      calls.push(['withdraw', loopId, legIndexes])
+      return { loop: existing, friction: null }
+    },
+    async pickTradeLeg(taskSequence, side, token) {
+      calls.push(['pickTradeLeg', taskSequence, side, token])
+      return 0
+    }
+  }
+}
+
+test('a one-address BSC task is funded from the Zcash account in one window, with trading', async () => {
+  const calls = []
+  const { handler, calls: handlerCalls } = createHandler({
+    task: ONE_BSC_TASK,
+    funding: zcashFunding(calls)
+  })
+  const authorize = { durationMs: 3_600_000, tokens: [BSC_TOKEN] }
+  const funded = await handler.request(
+    {
+      method: 'noir_fundTaskFromZcash',
+      params: { taskSequence: 4, amountRaw: '3000000', pay: 'zec', authorize }
+    },
+    ORIGIN
+  )
+  expect(calls.find(call => call[0] === 'createZcashReview')[1]).toEqual({
+    taskSequence: 4,
+    amountRaw: '3000000',
+    evmPay: 'zec'
+  })
+  // The window shows the ZEC that leaves the account, its fee and the BNB it arrives as.
+  const window = handlerCalls.find(call => call[0] === 'approveFunding')[2]
+  expect(window).toMatchObject({
+    phase: 'fund',
+    symbol: 'ZEC',
+    decimals: 8,
+    totalRaw: '3000000',
+    pay: 'zec',
+    zcash: {
+      feeRaw: '15000',
+      expectedOutputRaw: ZCASH_QUOTE.expectedOutputRaw,
+      minimumOutputRaw: ZCASH_QUOTE.minimumOutputRaw,
+      outputSymbol: 'BNB',
+      outputDecimals: 18
+    },
+    legs: [{ legIndex: 0, address: SOLANA_LEG, amountRaw: '3000000' }],
+    // The trading cap is all the ZEC the loop sends (31000000 here), in bnbZEC's 18 decimals.
+    authorization: { weiCap: '310000000000000000', durationMs: 3_600_000 }
+  })
+  expect(window.approveBy).toBeLessThanOrEqual(ZCASH_QUOTE.expiresAt)
+  expect(calls.some(call => call[0] === 'approveLoop')).toBe(true)
+  expect(handlerCalls.find(call => call[0] === 'authorizeTask')[2].evm).toMatchObject({
+    weiCap: '310000000000000000',
+    pay: 'zec'
+  })
+  expect(funded.from).toBe('zcash')
+  expect(funded.authorization.expiresAt).toBeGreaterThan(50_000)
+
+  // Declining discards the review and sends nothing.
+  const declinedCalls = []
+  const declined = createHandler({
+    task: ONE_BSC_TASK,
+    funding: zcashFunding(declinedCalls),
+    approveFunding: false
+  })
+  await expect(
+    declined.handler.request(
+      { method: 'noir_fundTaskFromZcash', params: { taskSequence: 4, amountRaw: '3000000' } },
+      ORIGIN
+    )
+  ).rejects.toMatchObject({ code: 4001 })
+  expect(declinedCalls.some(call => call[0] === 'approveLoop')).toBe(false)
+  expect(declinedCalls.some(call => call[0] === 'discard')).toBe(true)
+
+  for (const [task, params] of [
+    // Under 0.002 ZEC, a task of two addresses, and a Solana task.
+    [ONE_BSC_TASK, { taskSequence: 4, amountRaw: '100000' }],
+    [BSC_TASK, { taskSequence: 4, amountRaw: '3000000' }],
+    [TASK, { taskSequence: 4, amountRaw: '3000000' }],
+    [ONE_BSC_TASK, { taskSequence: 4, amountRaw: '3000000', pay: 'bnb' }]
+  ]) {
+    await expect(
+      createHandler({ task, funding: zcashFunding([]) }).handler.request(
+        { method: 'noir_fundTaskFromZcash', params },
+        ORIGIN
+      )
+    ).rejects.toMatchObject({ code: -32602 })
+  }
+})
+
+test('a funded BSC task is topped up from Zcash and withdraws to Shield, each after its window', async () => {
+  const calls = []
+  const existing = fundingLoop('funding', {
+    principal: BNB_ASSET,
+    shieldAsset: ZEC_ASSET,
+    evmChainId: 'eip155:56',
+    evmPay: 'zec'
+  })
+  const { handler, calls: handlerCalls } = createHandler({
+    task: ONE_BSC_TASK,
+    funding: zcashFunding(calls, existing)
+  })
+  await handler.request(
+    { method: 'noir_fundTaskFromZcash', params: { taskSequence: 4, amountRaw: '1000000' } },
+    ORIGIN
+  )
+  expect(calls.find(call => call[0] === 'quoteTopUp')[1]).toEqual({
+    taskSequence: 4,
+    legIndex: 0,
+    amountRaw: '1000000'
+  })
+  expect(handlerCalls.at(-1)[2].zcash.topUp).toBe(true)
+  expect(calls.find(call => call[0] === 'topUp')).toEqual(['topUp', 'task-loop:1', 0, 'zq2'])
+  expect(calls.some(call => call[0] === 'createZcashReview')).toBe(false)
+
+  await handler.request({ method: 'noir_withdrawFromTask', params: { taskSequence: 4 } }, ORIGIN)
+  expect(handlerCalls.at(-1)[2]).toMatchObject({
+    phase: 'withdraw',
+    legs: [{ legIndex: 0, address: SOLANA_LEG }]
+  })
+  expect(calls.at(-1)).toEqual(['withdraw', 'task-loop:1', [0]])
+
+  const declined = createHandler({
+    task: ONE_BSC_TASK,
+    funding: zcashFunding([], existing),
+    approveFunding: false
+  })
+  await expect(
+    declined.handler.request(
+      { method: 'noir_withdrawFromTask', params: { taskSequence: 4 } },
+      ORIGIN
+    )
+  ).rejects.toMatchObject({ code: 4001 })
+  await expect(
+    handler.request(
+      { method: 'noir_withdrawFromTask', params: { taskSequence: 4, legIndexes: [3] } },
+      ORIGIN
+    )
+  ).rejects.toMatchObject({ code: -32602 })
+})
+
+test('a BSC trade without a task address goes to the address the wallet picks', async () => {
+  const calls = []
+  const { handler, calls: handlerCalls } = createHandler({
+    task: ONE_BSC_TASK,
+    funding: zcashFunding(calls, fundingLoop('funding', { principal: BNB_ASSET }))
+  })
+  const result = await handler.request(
+    {
+      method: 'noir_swapOnTask',
+      params: {
+        taskSequence: 4,
+        side: 'sell',
+        mint: BSC_TOKEN,
+        amountRaw: '1000',
+        slippageBps: 300
+      }
+    },
+    ORIGIN
+  )
+  expect(calls.find(call => call[0] === 'pickTradeLeg')).toEqual([
+    'pickTradeLeg',
+    4,
+    'sell',
+    BSC_TOKEN.toLowerCase()
+  ])
+  expect(handlerCalls.find(call => call[0] === 'reserveTrade')[2]).toMatchObject({ legIndex: 0 })
+  expect(result.legIndex).toBe(0)
+  // A Solana task still names its address.
+  await expect(
+    createHandler({ funding: fakeFunding([], fundingLoop('funding')) }).handler.request(
+      {
+        method: 'noir_swapOnTask',
+        params: { taskSequence: 4, side: 'buy', mint: 'MINT', amountRaw: '1000', slippageBps: 300 }
+      },
+      ORIGIN
+    )
+  ).rejects.toMatchObject({ code: -32602 })
 })

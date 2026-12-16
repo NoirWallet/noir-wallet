@@ -16,7 +16,7 @@ import type { TaskPeaTask } from './task-pea'
 // A task authorization lets one workbench origin get task PEA signatures without a prompt per
 // transaction. It only ever covers operations the wallet can fully decode; anything else still
 // needs the ordinary per-transaction approval.
-export const MAX_TASK_PEA_AUTHORIZATION_MS = 24 * 60 * 60 * 1000
+export const MAX_TASK_PEA_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000
 export const MAX_TASK_PEA_DESTINATIONS = 8
 export const MAX_TASK_PEA_TOKEN_CAPS = 16
 

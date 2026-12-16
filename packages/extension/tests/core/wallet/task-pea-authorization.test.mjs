@@ -374,7 +374,7 @@ test('stores at most one bounded authorization per task', () => {
 
   const valid = JSON.parse(JSON.stringify(task.authorization))
   for (const invalid of [
-    { ...valid, expiresAt: valid.authorizedAt + 24 * 60 * 60 * 1000 + 1 },
+    { ...valid, expiresAt: valid.authorizedAt + 7 * 24 * 60 * 60 * 1000 + 1 },
     { ...valid, origin: 'http://app.zknoir.com' },
     { ...valid, origin: 'https://app.zknoir.com/path' },
     { ...valid, solana: { ...valid.solana, destinations: [SHIELD, SHIELD] } },

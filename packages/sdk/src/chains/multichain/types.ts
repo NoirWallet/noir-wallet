@@ -44,6 +44,8 @@ export type NoirWorkbenchMethod =
   | 'noir_sweepAndRetirePeaBatch'
   | 'noir_proveTaskLanes'
   | 'noir_fundTaskFromShield'
+  | 'noir_fundTaskFromZcash'
+  | 'noir_withdrawFromTask'
   | 'noir_swapOnTask'
   | 'noir_returnTaskToShield'
   | 'noir_continueTask'
@@ -139,7 +141,7 @@ export interface NoirProvisionPeaBatchResult {
  */
 export interface NoirAuthorizeWorkflowTaskParams {
   taskSequence: number
-  /** At least one minute and at most 24 hours, counted from the user's approval. */
+  /** At least one minute and at most 7 days, counted from the user's approval. */
   durationMs: number
   /** Authorizes the task's Solana legs. Give exactly one of `solana` and `bsc`. */
   solana?: {
@@ -255,7 +257,7 @@ export interface NoirFundTaskFromShieldParams {
    * to trade in bnbZEC must name `weiCap`. The answer's `authorization` says when the grant ends.
    */
   authorize?: {
-    /** At least one minute and at most 24 hours, counted from the user's approval. */
+    /** At least one minute and at most 7 days, counted from the user's approval. */
     durationMs: number
     tokens: readonly string[]
     /** In wei of BNB, or of bnbZEC under `pay` (18 decimals). */
@@ -270,7 +272,12 @@ export interface NoirFundTaskFromShieldParams {
  */
 export interface NoirSwapOnTaskParams {
   taskSequence: number
-  legIndex: number
+  /**
+   * The task address to trade on; required for a Solana task. Left out on BSC, the wallet picks
+   * one: a sale goes to the address holding the most of the token, a buy to the one holding the
+   * most of what it spends. The answer's `legIndex` says which.
+   */
+  legIndex?: number
   side: 'buy' | 'sell'
   mint: string
   /**
@@ -334,6 +341,24 @@ export interface NoirTaskFundingLeg {
     tokens: readonly { mint: string; amountRaw: string; decimals: number }[]
   }
   unwind: 'idle' | 'active' | 'depositing' | 'swept' | 'retired' | 'blocked'
+  /**
+   * `noir_withdrawFromTask` is moving this address's trading coin to Shield. It does not trade
+   * until then, and afterwards `unwind` is `idle` again.
+   */
+  withdrawing?: true
+  /**
+   * Funding added from the Zcash account after the first, oldest first. `sourceRaw` is the ZEC
+   * sent, `plannedRaw` the BNB its quote expects, and `receivedRaw` the BNB that arrived.
+   * A `failed` top-up came back to the Zcash account.
+   */
+  topUps?: readonly {
+    sourceRaw: string
+    plannedRaw: string
+    sentAt: number
+    state: 'sent' | 'arrived' | 'failed'
+    receivedRaw: string | null
+    fundingTransaction: string | null
+  }[]
   blockedReason?: string
   /**
    * Credited back to Shield from this leg so far. For a task funded from Shield ZEC, the BNB that
@@ -392,6 +417,8 @@ export interface NoirTaskFunding {
   pay?: 'zec'
   /** Funded from Shield ZEC, which the return goes back to; `sourceRaw` amounts are in it. */
   source?: { symbol: string; decimals: number }
+  /** Funded from the Zcash account with `noir_fundTaskFromZcash`; it still returns to Shield. */
+  from?: 'zcash'
   /** Only in the answer to a funding request that authorized trading: when the grant ends. */
   authorization?: { expiresAt: number }
   legs: readonly NoirTaskFundingLeg[]
@@ -483,6 +510,39 @@ export interface NoirExportTaskKeysResult {
  * for BNB and resolves with `{ opened: true }`.
  */
 export type NoirCheckShieldFundingResult = { status: 'enough' | 'short' | 'unknown' }
+
+/**
+ * `noir_fundTaskFromZcash`: pays a BSC task from the active account's shielded ZEC, in one wallet
+ * window. NEAR Intents swaps the ZEC into BNB sent straight to the task address; under `pay` the
+ * address then swaps it into bnbZEC. The return still goes to Shield, as ZEC.
+ *
+ * - A task with no funding yet must have exactly one address.
+ * - A task already funded is topped up: more of the same coin to the address `legIndex` names, or
+ *   to its only address. `pay` must then match the task's.
+ * - A swap NEAR Intents cannot complete refunds the ZEC to the Zcash account; nothing is sent
+ *   again. The answer is the task's funding; its `from` is `zcash`.
+ */
+export interface NoirFundTaskFromZcashParams {
+  taskSequence: number
+  /** Zatoshi leaving the Zcash account, at least 0.002 ZEC; the Zcash network fee is extra. */
+  amountRaw: string
+  legIndex?: number
+  pay?: 'zec'
+  /** As in `noir_fundTaskFromShield`; `weiCap` defaults to all the funding, top-ups included. */
+  authorize?: NoirFundTaskFromShieldParams['authorize']
+}
+
+/**
+ * `noir_withdrawFromTask`: moves a funded BSC task's BNB, or bnbZEC, back into Shield and keeps
+ * the addresses. The tokens they bought stay, with a little BNB for the gas to sell them. Without
+ * `legIndexes` every address that is not returning withdraws. Each address must be free: no
+ * funding, top-up or transaction on its way. Ending the task during a withdrawal makes it a full
+ * return.
+ */
+export interface NoirWithdrawFromTaskParams {
+  taskSequence: number
+  legIndexes?: readonly number[]
+}
 
 /**
  * `noir_returnTaskToShield`. Without `legIndexes` it ends the task: funding still in Shield is

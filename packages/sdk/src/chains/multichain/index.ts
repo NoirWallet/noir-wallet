@@ -23,6 +23,8 @@ export type {
   NoirTaskFundingLeg,
   NoirTaskSequenceParams,
   NoirReturnTaskToShieldParams,
+  NoirFundTaskFromZcashParams,
+  NoirWithdrawFromTaskParams,
   NoirProvisionPeaBatchParams,
   NoirProvisionPeaBatchResult,
   NoirSignedTaskTransaction,

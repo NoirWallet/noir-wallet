@@ -148,3 +148,74 @@ test('a funding window that also allows trading shows the trading limit, when it
     )
   }
 })
+
+const FROM_ZCASH = {
+  phase: 'fund',
+  taskSequence: 9,
+  scene: 'meme',
+  chainName: 'BNB Smart Chain',
+  symbol: 'ZEC',
+  decimals: 8,
+  pay: 'zec',
+  totalRaw: '3000000',
+  approveBy: NOON + 2 * MINUTE,
+  zcash: {
+    feeRaw: '15000',
+    expectedOutputRaw: '42900000021000000',
+    minimumOutputRaw: '42471000020790000',
+    outputSymbol: 'BNB',
+    outputDecimals: 18
+  },
+  legs: [{ legIndex: 0, address: ADDRESS, amountRaw: '3000000' }]
+}
+
+test('funding from Zcash shows the ZEC that leaves the account, its fee and the BNB it becomes', () => {
+  const lines = windowLines(TaskFundingApproval, FROM_ZCASH)
+  expect(rowsOf(lines)).toMatchObject({
+    Amount: '0.03 ZEC',
+    'Zcash network fee': '0.00015 ZEC',
+    Release: 'Once you approve'
+  })
+  expect(lines).toContain('Leaves your Zcash account')
+  expect(lines).not.toContain('Leaves Shield')
+  expect(lines).toContain('Fund from Zcash')
+
+  const topUp = windowLines(TaskFundingApproval, {
+    ...FROM_ZCASH,
+    zcash: { ...FROM_ZCASH.zcash, topUp: true }
+  })
+  expect(topUp).toContain('Top up from Zcash')
+})
+
+test('withdrawing says the tokens stay and the addresses keep trading', () => {
+  const lines = windowLines(TaskFundingApproval, {
+    phase: 'withdraw',
+    taskSequence: 9,
+    scene: 'meme',
+    chainName: 'BNB Smart Chain',
+    symbol: 'ZEC',
+    decimals: 8,
+    pay: 'zec',
+    legs: [{ legIndex: 0, address: ADDRESS }]
+  })
+  expect(lines).toContain('Withdraw to Shield')
+  expect(lines).toContain('What happens')
+  expect(lines).not.toContain('What you approve')
+})
+
+test('a trading permission of days reads in days', t => {
+  t.mock.method(Date, 'now', () => NOON)
+  const lines = windowLines(TaskAuthorizationApproval, {
+    chain: 'bsc',
+    taskSequence: 9,
+    scene: 'meme',
+    chainName: 'BNB Smart Chain',
+    legs: [{ legIndex: 0, address: ADDRESS }],
+    destinations: [],
+    lamportsCap: '20000000000000000',
+    tokenCaps: [{ mint: TOKEN, amountRaw: '0' }],
+    maxPriorityFeeLamports: '0',
+    durationMs: 7 * 24 * HOUR
+  })
+  expect(rowsOf(lines).Ends).toMatch(/\(7 days\)$/)
+})

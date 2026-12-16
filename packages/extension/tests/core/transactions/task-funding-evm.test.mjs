@@ -671,6 +671,7 @@ function service({
   now,
   wait,
   tokenInfo,
+  zcash,
   account = { families: ['evm'] },
   // How late a step may run before its task pauses; the wallet's default.
   pauseAfterMs = () => 5 * 60_000
@@ -705,6 +706,7 @@ function service({
     readPauseAfterMs: async () => pauseAfterMs(),
     ...(wait ? { wait } : {}),
     ...(tokenInfo ? { tokenInfo } : {}),
+    ...(zcash ? { zcash } : {}),
     now: () => now.value,
     randomBytes: seededBytes('evm')
   })
@@ -3557,4 +3559,269 @@ test('the trades of one token read where it trades once, and again once it has m
   bsc.state.tokens.set(token, { graduated: true })
   await buy(legs[0])
   expect(venueReads).toBe(4)
+})
+
+// The account's Zcash funds: 1Click swaps ZEC into BNB sent straight to a task address.
+function fakeZcash(now) {
+  const quotes = new Map()
+  const sent = []
+  const statuses = new Map()
+  const failSends = { value: false }
+  // About 1.43 BNB per ZEC: zatoshi to wei, never a round amount.
+  const bnbFor = zatoshi => BigInt(zatoshi) * 14_300_000_007n
+  const port = {
+    quote: async input => {
+      const out = bnbFor(input.amountRaw)
+      const quote = {
+        quoteId: `zq${quotes.size}`,
+        amountRaw: input.amountRaw,
+        expectedOutputRaw: out.toString(),
+        minimumOutputRaw: ((out * 99n) / 100n).toString(),
+        expiresAt: now.value + 600_000,
+        feeRaw: '15000'
+      }
+      quotes.set(quote.quoteId, { ...quote, input })
+      return quote
+    },
+    send: async (_scope, quoteId) => {
+      if (failSends.value) throw new Error('The Zcash transaction was not sent.')
+      sent.push(quoteId)
+    },
+    status: async (_scope, quoteId) =>
+      statuses.get(quoteId) ?? { state: 'pending', expiresAt: quotes.get(quoteId).expiresAt }
+  }
+  return { port, quotes, sent, statuses, failSends }
+}
+
+// 1Click pays a task address: its balance rises in one block, which the status names.
+function payOut(bsc, zcash, quoteId, address, received) {
+  const block = bsc.setBalance(address, (bsc.state.balances.get(address) ?? 0n) + received)
+  const hash = evmHash(`zcash-payout:${quoteId}`)
+  bsc.state.receipts.set(hash, { status: 'success', blockNumber: block, feeRaw: '0' })
+  zcash.statuses.set(quoteId, {
+    state: 'success',
+    destinationHash: hash,
+    expiresAt: zcash.quotes.get(quoteId).expiresAt
+  })
+  return hash
+}
+
+test('a one-address BSC task is funded from the Zcash account and returns to Shield as ZEC', async () => {
+  const now = { value: 5_000_000 }
+  const tasks = evmTasks(1)
+  const bsc = fakeBsc()
+  const { shield, withdrawInputs } = bscShield(now)
+  const zcash = fakeZcash(now)
+  const runner = service({ tasks, bsc, now, shield, zcash: zcash.port })
+  const address = tasks.task.legs[0].address
+
+  const { view, quote } = await runner.createZcashReview({
+    taskSequence: 9,
+    amountRaw: '3000000',
+    evmPay: 'zec'
+  })
+  const loopId = view.loop.loopId
+  // The swap pays the task address itself, in BNB.
+  expect(zcash.quotes.get(quote.quoteId).input).toMatchObject({
+    recipient: address,
+    amountRaw: '3000000',
+    destination: BNB
+  })
+  expect(view.loop).toMatchObject({
+    zcashQuoteId: quote.quoteId,
+    shieldAsset: SHIELD_ZEC,
+    principal: BNB,
+    evmPay: 'zec'
+  })
+  expect(view.loop.legs[0].deliveries[0]).toMatchObject({
+    amountRaw: '3000000',
+    expectedOutputRaw: quote.expectedOutputRaw,
+    minimumOutputRaw: quote.minimumOutputRaw
+  })
+  expect(zcash.sent).toEqual([])
+
+  // Approving sends the ZEC at once; nothing leaves Shield.
+  await runner.approve(loopId, view.loop.reviewFingerprint)
+  expect(zcash.sent).toEqual([quote.quoteId])
+  await runner.tick()
+  let loop = (await runner.get(loopId)).loop
+  const delivery = loop.legs[0].deliveries[0]
+  expect(delivery.state).toBe('submitted')
+  expect(delivery.attempts[0]).toMatchObject({ fundingPlanId: `zcash:${quote.quoteId}` })
+  expect(delivery.attempts[0].submittedAt).toBe(now.value)
+  expect(withdrawInputs).toEqual([])
+
+  const received = BigInt(quote.expectedOutputRaw) - 7n
+  const hash = payOut(bsc, zcash, quote.quoteId, address, received)
+  await runner.tick()
+  loop = (await runner.get(loopId)).loop
+  expect(loop.legs[0].deliveries[0].state).toBe('arrived')
+  expect(loop.legs[0].deliveries[0].attempts[0]).toMatchObject({
+    transactionHash: hash,
+    receivedRaw: received.toString()
+  })
+})
+
+test('ZEC 1Click could not deliver, or that was never sent, is not sent again', async () => {
+  const now = { value: 5_000_000 }
+  const bsc = fakeBsc()
+  const zcash = fakeZcash(now)
+
+  const refunded = service({
+    tasks: evmTasks(1),
+    bsc,
+    now,
+    shield: bscShield(now).shield,
+    zcash: zcash.port
+  })
+  const first = await refunded.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+  await refunded.approve(first.view.loop.loopId, first.view.loop.reviewFingerprint)
+  zcash.statuses.set(first.quote.quoteId, { state: 'refunded', expiresAt: now.value + 600_000 })
+  await refunded.tick()
+  let loop = (await refunded.get(first.view.loop.loopId)).loop
+  expect(loop.legs[0].deliveries[0]).toMatchObject({ state: 'refunded' })
+  expect(loop.legs[0].deliveries[0].attempts).toHaveLength(1)
+  await refunded.tick()
+  expect(zcash.sent).toEqual([first.quote.quoteId])
+
+  zcash.failSends.value = true
+  const unsent = service({
+    tasks: evmTasks(1),
+    bsc,
+    now,
+    shield: bscShield(now).shield,
+    zcash: zcash.port
+  })
+  const second = await unsent.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+  await expect(
+    unsent.approve(second.view.loop.loopId, second.view.loop.reviewFingerprint)
+  ).rejects.toThrow('The Zcash transaction was not sent.')
+  loop = (await unsent.get(second.view.loop.loopId)).loop
+  expect(loop.legs[0].deliveries[0]).toMatchObject({ state: 'refunded' })
+  expect(loop.legs[0].deliveries[0].attempts[0]).toMatchObject({ failureStatus: 'NOT_SENT' })
+})
+
+test('only a fresh one-address task is funded from Zcash, and only a build with Zcash funds', async () => {
+  const now = { value: 5_000_000 }
+  const bsc = fakeBsc()
+  const zcash = fakeZcash(now)
+  const wide = service({
+    tasks: evmTasks(2),
+    bsc,
+    now,
+    shield: bscShield(now).shield,
+    zcash: zcash.port
+  })
+  await expect(wide.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })).rejects.toThrow(
+    'Only a task whose legs are all active BSC addresses can be funded'
+  )
+  const without = service({ tasks: evmTasks(1), bsc, now, shield: bscShield(now).shield })
+  await expect(
+    without.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+  ).rejects.toThrow('Funding a task from Zcash is unavailable in this wallet build')
+})
+
+test('a task address that trades is topped up from Zcash, withdraws to Shield and keeps trading', async () => {
+  const now = { value: 5_000_000 }
+  const tasks = evmTasks(1)
+  const bsc = fakeBsc()
+  const { shield, deposits, depositInputs } = bscShield(now)
+  const zcash = fakeZcash(now)
+  const runner = service({ tasks, bsc, now, shield, zcash: zcash.port })
+  const address = tasks.task.legs[0].address
+
+  const { view, quote } = await runner.createZcashReview({ taskSequence: 9, amountRaw: '3000000' })
+  const loopId = view.loop.loopId
+  await runner.approve(loopId, view.loop.reviewFingerprint)
+  payOut(bsc, zcash, quote.quoteId, address, BigInt(quote.expectedOutputRaw))
+  await runner.tick()
+
+  // More ZEC to the same address while it trades.
+  const topUp = await runner.quoteTopUp({ taskSequence: 9, legIndex: 0, amountRaw: '1000000' })
+  expect(zcash.quotes.get(topUp.quote.quoteId).input.recipient).toBe(address)
+  await expect(runner.topUp(loopId, 0, 'zq-unknown')).rejects.toThrow(
+    'The top-up quote is unavailable; review it again'
+  )
+  await runner.topUp(loopId, 0, topUp.quote.quoteId)
+  expect(zcash.sent).toEqual([quote.quoteId, topUp.quote.quoteId])
+  let loop = (await runner.get(loopId)).loop
+  expect(loop.legs[0].topUps).toEqual([
+    {
+      quoteId: topUp.quote.quoteId,
+      amountRaw: '1000000',
+      expectedOutputRaw: topUp.quote.expectedOutputRaw,
+      minimumOutputRaw: topUp.quote.minimumOutputRaw,
+      sentAt: now.value
+    }
+  ])
+  // A top-up on its way holds a withdrawal back.
+  await expect(runner.withdraw(loopId, [0])).rejects.toThrow('still has funding or a transaction')
+  const added = BigInt(topUp.quote.expectedOutputRaw)
+  payOut(bsc, zcash, topUp.quote.quoteId, address, added)
+  await runner.tick()
+  loop = (await runner.get(loopId)).loop
+  expect(loop.legs[0].topUps[0]).toMatchObject({
+    outcome: 'arrived',
+    receivedRaw: added.toString()
+  })
+
+  // Withdrawing keeps the address and gas to sell what it bought.
+  await runner.withdraw(loopId, [0])
+  loop = (await runner.get(loopId)).loop
+  expect(loop.stage).toBe('funding')
+  expect(loop.legs[0].unwind).toEqual({ state: 'active', deposits: [], keep: true })
+  await expect(
+    runner.trade({
+      taskSequence: 9,
+      legIndex: 0,
+      inputMint: null,
+      outputMint: FOUR_MEME_BSC.zec,
+      amountIn: '1000',
+      slippageBps: 100
+    })
+  ).rejects.toThrow('withdrawing to Shield')
+  await runner.tick()
+  const sweep = bsc.state.signed.at(-1)
+  const balance = bsc.state.balances.get(address)
+  const kept = 4_000_000n * GAS_PRICE
+  expect(BigInt(sweep.transaction.value)).toBe(balance - 21_000n * GAS_PRICE - kept)
+  expect(depositInputs.at(-1)).toMatchObject({
+    destination: { assetId: SHIELD_ZEC.assetId, protocolAssetId: SHIELD_ZEC.protocolAssetId }
+  })
+  const mined = bsc.setBalance(address, kept)
+  bsc.state.receipts.set(sweep.hash, {
+    status: 'success',
+    blockNumber: mined,
+    feeRaw: (21_000n * GAS_PRICE).toString()
+  })
+  await runner.tick()
+  const depositId = [...deposits.keys()].at(-1)
+  Object.assign(deposits.get(depositId), { phase: 'ready', settledOutputRaw: '2900000' })
+  await runner.tick()
+  await runner.tick()
+  loop = (await runner.get(loopId)).loop
+  // Done: the address is idle again, not retired, and can be topped up.
+  expect(loop.stage).toBe('funding')
+  expect(loop.legs[0].unwind).toEqual({ state: 'idle', deposits: [] })
+  expect(tasks.task.legs[0].state).toBe('active')
+  await expect(
+    runner.quoteTopUp({ taskSequence: 9, legIndex: 0, amountRaw: '1000000' })
+  ).resolves.toMatchObject({ quote: { amountRaw: '1000000' } })
+})
+
+test('a trade without a task address goes to the one holding the most of what it spends or sells', async () => {
+  const { runner, tasks, bsc } = await fundedBscLegs(2)
+  const [first, second] = tasks.task.legs.map(leg => leg.address)
+  bsc.setBalance(first, 10n ** 16n)
+  bsc.setBalance(second, 3n * 10n ** 16n)
+  await expect(runner.pickTradeLeg(9, 'buy', FOUR_MEME_BSC.zec)).resolves.toBe(1)
+  bsc.setBalance(first, 5n * 10n ** 16n)
+  await expect(runner.pickTradeLeg(9, 'buy', FOUR_MEME_BSC.zec)).resolves.toBe(0)
+  const token = '0x00000000000000000000000000000000000c0ffe'
+  bsc.state.tokenBalances.set(`${token}:${second}`, 5n * 10n ** 18n)
+  bsc.state.tokenBalances.set(`${token}:${first}`, 10n ** 18n)
+  await expect(runner.pickTradeLeg(9, 'sell', token)).resolves.toBe(1)
+  await expect(
+    runner.pickTradeLeg(9, 'sell', '0x00000000000000000000000000000000000beef0')
+  ).rejects.toThrow('No task address holds this token')
 })

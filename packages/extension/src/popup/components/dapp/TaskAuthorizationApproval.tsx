@@ -107,6 +107,11 @@ export function formatAuthorizationDuration(durationMs: number): string {
   const minutes = Math.round(durationMs / 60_000)
   if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`
   const hours = Math.floor(minutes / 60)
+  if (hours >= 48) {
+    const days = Math.floor(hours / 24)
+    const restHours = hours % 24
+    return `${days} days${restHours === 0 ? '' : ` ${restHours} h`}`
+  }
   const rest = minutes % 60
   const hoursText = `${hours} hour${hours === 1 ? '' : 's'}`
   return rest === 0 ? hoursText : `${hoursText} ${rest} min`

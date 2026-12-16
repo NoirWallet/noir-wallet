@@ -16,7 +16,24 @@ export interface AddTransactionRequest {
   transaction: Omit<Transaction, 'id'>
 }
 
+type CompletionResult = Omit<ZcashTxCompletedMessage, 'type' | 'accountKey' | 'transactionId'>
+
 export class TransactionRecorder {
+  private readonly completionListeners = new Map<string, (result: CompletionResult) => void>()
+
+  /** Hears how a background send ended, as its page would; returns the way to stop listening. */
+  observeCompletion(
+    accountKey: string,
+    transactionId: string,
+    listener: (result: CompletionResult) => void
+  ): () => void {
+    const key = JSON.stringify([accountKey, transactionId])
+    this.completionListeners.set(key, listener)
+    return () => {
+      if (this.completionListeners.get(key) === listener) this.completionListeners.delete(key)
+    }
+  }
+
   async requirePendingTransaction(
     accountKey: string,
     transactionId: string,
@@ -67,11 +84,8 @@ export class TransactionRecorder {
     }
   }
 
-  publishCompletion(
-    accountKey: string,
-    transactionId: string,
-    result: Omit<ZcashTxCompletedMessage, 'type' | 'accountKey' | 'transactionId'>
-  ): void {
+  publishCompletion(accountKey: string, transactionId: string, result: CompletionResult): void {
+    this.completionListeners.get(JSON.stringify([accountKey, transactionId]))?.(result)
     void chrome.runtime
       .sendMessage({ type: 'ZCASH_TX_COMPLETED', accountKey, transactionId, ...result })
       .catch(() => {})

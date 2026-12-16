@@ -168,6 +168,14 @@ export interface TaskDeliveryAttempt {
   readonly arrivedAt?: number
 }
 
+// A delivery paid from the user's own Zcash account: a 1Click swap of ZEC into the leg's native
+// coin, sent straight to the leg. Its attempt's plan id is this prefix and the 1Click quote id.
+export const TASK_ZCASH_PLAN_PREFIX = 'zcash:'
+
+export function isZcashAttempt(attempt: Pick<TaskDeliveryAttempt, 'fundingPlanId'>): boolean {
+  return attempt.fundingPlanId.startsWith(TASK_ZCASH_PLAN_PREFIX)
+}
+
 export interface TaskDelivery {
   readonly kind: TaskDeliveryKind
   readonly amountRaw: string
@@ -219,7 +227,30 @@ export interface TaskLegUnwind {
   readonly state: TaskUnwindState
   readonly deposits: readonly TaskSweepDeposit[]
   readonly blockedReason?: TaskUnwindBlockReason
+  // A withdrawal: the leg sends its trading coin back to Shield but keeps its other tokens and the
+  // gas to sell them, and trades on once the deposit settles. Only while the loop is funding.
+  readonly keep?: true
 }
+
+// More funding for a BSC leg that already trades, paid from the user's Zcash account through a
+// 1Click swap of ZEC into BNB sent straight to the leg.
+export interface TaskTopUp {
+  readonly quoteId: string
+  // ZEC, in zatoshi.
+  readonly amountRaw: string
+  // The leg's native coin, in its smallest unit.
+  readonly expectedOutputRaw: string
+  readonly minimumOutputRaw: string
+  readonly sentAt: number
+  readonly outcome?: 'arrived' | 'failed'
+  readonly settledAt?: number
+  readonly failureStatus?: string
+  readonly transactionHash?: string
+  readonly receivedRaw?: string
+  readonly arrivedAt?: number
+}
+
+export const MAX_TASK_LEG_TOP_UPS = 64
 
 // A work swap the user asked for that has not gone out yet.
 export interface TaskLegWork {
@@ -246,6 +277,8 @@ export interface TaskFundingLeg {
   // EVM only: tokens this leg has bought. The chain cannot list an address's tokens, so these are
   // the ones its return sells back before the native sweep.
   readonly heldTokens?: readonly string[]
+  // EVM only: funding added from Zcash after the leg's first funding, oldest first.
+  readonly topUps?: readonly TaskTopUp[]
 }
 
 export const MAX_TASK_LEG_HELD_TOKENS = 16
@@ -271,6 +304,10 @@ export interface TaskFundingLoop {
   // reaches the legs as BNB, and their return lands back in Shield as ZEC. A principal delivery's
   // amount is then in this coin, and its expected and minimum outputs in the principal.
   readonly shieldAsset?: TaskFundingAsset
+  // EVM only: the user's Zcash account pays the funding instead of Shield, through this 1Click
+  // quote. Its one leg's delivery is the ZEC sent, as with Shield ZEC, and its return still lands in
+  // Shield as ZEC.
+  readonly zcashQuoteId?: string
   readonly principal: TaskFundingAsset
   readonly gas: TaskFundingAsset | null
   readonly release: TaskFundingRelease
@@ -329,6 +366,7 @@ export function createTaskFundingLoop(
     evmChainId?: string
     evmPay?: 'zec'
     shieldAsset?: TaskFundingAsset
+    zcashQuoteId?: string
     principal: TaskFundingAsset
     gas: TaskFundingAsset | null
     release: TaskFundingRelease
@@ -354,6 +392,7 @@ export function createTaskFundingLoop(
     ...(input.evmChainId !== undefined ? { evmChainId: input.evmChainId } : {}),
     ...(input.evmPay !== undefined ? { evmPay: input.evmPay } : {}),
     ...(input.shieldAsset !== undefined ? { shieldAsset: input.shieldAsset } : {}),
+    ...(input.zcashQuoteId !== undefined ? { zcashQuoteId: input.zcashQuoteId } : {}),
     principal: input.principal,
     gas: input.gas,
     release: input.release,
@@ -435,6 +474,7 @@ export function taskFundingReviewContent(
     | 'evmChainId'
     | 'evmPay'
     | 'shieldAsset'
+    | 'zcashQuoteId'
     | 'principal'
     | 'gas'
     | 'release'
@@ -458,6 +498,7 @@ export function taskFundingReviewContent(
     // Likewise BNB reviews.
     ...(loop.evmPay !== undefined ? { evmPay: loop.evmPay } : {}),
     ...(loop.shieldAsset !== undefined ? { shieldAsset: loop.shieldAsset } : {}),
+    ...(loop.zcashQuoteId !== undefined ? { zcashQuoteId: loop.zcashQuoteId } : {}),
     principal: loop.principal,
     gas: loop.gas,
     release: loop.release,
@@ -633,9 +674,12 @@ export function startTaskFundingUnwind(
   startAfter: ReadonlyMap<number, number> = new Map(),
   legIndexes: readonly number[] = loop.legs
     .filter(leg => leg.unwind.state === 'idle')
-    .map(leg => leg.legIndex)
+    .map(leg => leg.legIndex),
+  // A withdrawal: these legs keep their tokens and trade on once their deposit settles.
+  keep = false
 ): TaskFundingLoop {
   if (loop.stage !== 'funding') throw new Error('Task funding loop is not funding')
+  if (keep && loop.endRequestedAt !== undefined) throw new Error('This task is returning to Shield')
   for (const legIndex of legIndexes) {
     const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
     if (!leg) throw new Error('Task funding leg does not exist')
@@ -648,19 +692,118 @@ export function startTaskFundingUnwind(
     if (!legIndexes.includes(leg.legIndex)) return leg
     const after = startAfter.get(leg.legIndex)
     return {
-      ...withoutWork(withoutPlannedFunding(leg)),
-      unwind: { state: 'active' as const, deposits: [] },
+      ...(keep ? leg : withoutWork(withoutPlannedFunding(leg))),
+      unwind: { state: 'active' as const, deposits: [], ...(keep ? { keep: true as const } : {}) },
       ...(after !== undefined && after > now ? { unwindAfter: after } : {})
     }
   })
+  return withUnwindStage(loop, legs, now)
+}
+
+// The loop returns as a whole once every leg is returning for good; a withdrawal keeps it funding.
+function withUnwindStage(
+  loop: TaskFundingLoop,
+  legs: readonly TaskFundingLeg[],
+  now: number
+): TaskFundingLoop {
   const { pause: _pause, ...returning } = loop
   return parseTaskFundingLoop({
-    ...(legs.every(leg => leg.unwind.state !== 'idle')
+    ...(legs.every(leg => leg.unwind.state !== 'idle' && !leg.unwind.keep)
       ? { ...returning, stage: 'unwinding', unwindStartedAt: now }
       : loop),
     updatedAt: Math.max(now, loop.updatedAt),
     legs
   })
+}
+
+/**
+ * Ends a leg's withdrawal once its deposit settled: the leg trades on with what it kept. When the
+ * task was ended meanwhile, the leg goes on to return everything instead.
+ */
+export function finishTaskWithdrawal(
+  loop: TaskFundingLoop,
+  legIndex: number,
+  now: number
+): TaskFundingLoop {
+  const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
+  if (!leg || !leg.unwind.keep || leg.unwind.state !== 'swept' || leg.pending) {
+    throw new Error('Task leg has no settled withdrawal')
+  }
+  const { unwindAfter: _after, ...rest } = leg
+  const finished: TaskFundingLeg =
+    loop.endRequestedAt === undefined
+      ? { ...rest, unwind: { state: 'idle', deposits: [] } }
+      : { ...rest, unwind: { state: 'active', deposits: leg.unwind.deposits } }
+  return withUnwindStage(
+    loop,
+    loop.legs.map(candidate => (candidate.legIndex === legIndex ? finished : candidate)),
+    now
+  )
+}
+
+/** Records a top-up from Zcash that was just sent to a leg that trades. */
+export function addTaskTopUp(
+  loop: TaskFundingLoop,
+  legIndex: number,
+  topUp: Omit<
+    TaskTopUp,
+    'outcome' | 'settledAt' | 'failureStatus' | 'transactionHash' | 'receivedRaw' | 'arrivedAt'
+  >,
+  now: number
+): TaskFundingLoop {
+  if (loop.stage !== 'funding' || loop.endRequestedAt !== undefined) {
+    throw new Error('Only a task that trades can be topped up')
+  }
+  return replaceLeg(
+    loop,
+    legIndex,
+    leg => {
+      const topUps = leg.topUps ?? []
+      if (leg.unwind.state !== 'idle') throw new Error('This task address is returning to Shield')
+      if (topUps.some(item => item.quoteId === topUp.quoteId)) {
+        throw new Error('This top-up was already sent')
+      }
+      // Settled top-ups beyond the limit are dropped, oldest first; one in flight never is.
+      const kept = [...topUps]
+      while (kept.length >= MAX_TASK_LEG_TOP_UPS && kept[0]!.outcome !== undefined) kept.shift()
+      if (kept.length >= MAX_TASK_LEG_TOP_UPS) throw new Error('Too many top-ups are in flight')
+      return { ...leg, topUps: [...kept, topUp] }
+    },
+    now
+  )
+}
+
+/** Records how a top-up ended: arrived on the leg, or refunded to the Zcash account. */
+export function settleTaskTopUp(
+  loop: TaskFundingLoop,
+  legIndex: number,
+  quoteId: string,
+  settlement: TaskDeliverySettlement,
+  now: number
+): TaskFundingLoop {
+  return replaceLeg(
+    loop,
+    legIndex,
+    leg => {
+      const topUps = leg.topUps ?? []
+      const index = topUps.findIndex(item => item.quoteId === quoteId)
+      const topUp = topUps[index]
+      if (!topUp || topUp.outcome !== undefined) throw new Error('Task top-up is not in flight')
+      const settled: TaskTopUp =
+        settlement.outcome === 'arrived'
+          ? {
+              ...topUp,
+              outcome: 'arrived',
+              settledAt: now,
+              transactionHash: settlement.transactionHash,
+              receivedRaw: settlement.receivedRaw,
+              arrivedAt: settlement.arrivedAt
+            }
+          : { ...topUp, outcome: 'failed', settledAt: now, failureStatus: settlement.failureStatus }
+      return { ...leg, topUps: topUps.map((item, at) => (at === index ? settled : item)) }
+    },
+    now
+  )
 }
 
 export function closeTaskFundingLoop(loop: TaskFundingLoop, now: number): TaskFundingLoop {
@@ -775,10 +918,11 @@ export function settleTaskDeliveryAttempt(
         }
       : { ...attempt, outcome: 'failed', settledAt: now, failureStatus: settlement.failureStatus }
   const attempts = [...delivery.attempts.slice(0, -1), settled]
+  // ZEC that 1Click could not deliver goes back to the Zcash account; only the user sends it again.
   const state: TaskDeliveryState =
     settlement.outcome === 'arrived'
       ? 'arrived'
-      : attempts.length < TASK_FUNDING_MAX_DELIVERY_ATTEMPTS
+      : attempts.length < TASK_FUNDING_MAX_DELIVERY_ATTEMPTS && !isZcashAttempt(attempt)
         ? 'planned'
         : 'refunded'
   return freezeDelivery({
@@ -997,13 +1141,17 @@ export function settleTaskSweepDeposit(
           ...(settlement.settledOutputRaw ? { settledOutputRaw: settlement.settledOutputRaw } : {})
         }
       ]
+      const keep = leg.unwind.keep ? { keep: true as const } : {}
       if (settlement.outcome === 'settled') {
-        return { ...leg, unwind: { state: 'swept', deposits } }
+        return { ...leg, unwind: { state: 'swept', deposits, ...keep } }
       }
       // The refund returns the swept SOL to the leg, which then plans a new sweep from chain state.
       return deposits.length < TASK_FUNDING_MAX_SWEEP_ATTEMPTS
-        ? { ...leg, unwind: { state: 'active', deposits } }
-        : { ...leg, unwind: { state: 'blocked', deposits, blockedReason: 'refunded-repeatedly' } }
+        ? { ...leg, unwind: { state: 'active', deposits, ...keep } }
+        : {
+            ...leg,
+            unwind: { state: 'blocked', deposits, blockedReason: 'refunded-repeatedly', ...keep }
+          }
     },
     now
   )
@@ -1045,7 +1193,8 @@ export function transitionTaskUnwind(
         unwind: {
           state: to,
           deposits: leg.unwind.deposits,
-          ...(blockedReason ? { blockedReason } : {})
+          ...(blockedReason ? { blockedReason } : {}),
+          ...(leg.unwind.keep ? { keep: true as const } : {})
         }
       }
     },
@@ -1470,7 +1619,9 @@ function parseTaskDelivery(value: unknown, label: string): TaskDelivery {
         ? last !== undefined && last.outcome === undefined
         : delivery.state === 'arrived'
           ? last?.outcome === 'arrived'
-          : attempts.length === TASK_FUNDING_MAX_DELIVERY_ATTEMPTS && last?.outcome === 'failed')
+          : (attempts.length === TASK_FUNDING_MAX_DELIVERY_ATTEMPTS ||
+              (last !== undefined && isZcashAttempt(last))) &&
+            last?.outcome === 'failed')
   if (!consistent) throw new Error(`${label} state does not match its attempts`)
   if (BigInt(delivery.minimumOutputRaw) > BigInt(delivery.expectedOutputRaw)) {
     throw new Error(`${label} minimum output exceeds its expected output`)
@@ -1565,7 +1716,7 @@ function parseTransactionRecord(
 
 function parseUnwind(value: unknown, label: string): TaskLegUnwind {
   const record = readRecord(value, label)
-  assertExactKeys(record, ['state', 'deposits'], ['blockedReason'], label)
+  assertExactKeys(record, ['state', 'deposits'], ['blockedReason', 'keep'], label)
   const deposits = readArray(
     record.deposits,
     `${label}.deposits`,
@@ -1600,7 +1751,11 @@ function parseUnwind(value: unknown, label: string): TaskLegUnwind {
     deposits,
     ...readOptional(record, 'blockedReason', item =>
       readLiteral(item, TASK_UNWIND_BLOCK_REASONS, `${label}.blockedReason`)
-    )
+    ),
+    ...readOptional(record, 'keep', item => {
+      if (item !== true) throw new Error(`${label}.keep is invalid`)
+      return true as const
+    })
   }) as TaskLegUnwind
   const last = deposits.at(-1)
   const open = deposits.filter(deposit => deposit.outcome === undefined)
@@ -1612,7 +1767,8 @@ function parseUnwind(value: unknown, label: string): TaskLegUnwind {
     ((unwind.state === 'swept' || unwind.state === 'retired') &&
       last !== undefined &&
       last.outcome !== 'settled') ||
-    (unwind.state === 'idle' && deposits.length > 0)
+    (unwind.state === 'idle' && (deposits.length > 0 || unwind.keep !== undefined)) ||
+    (unwind.state === 'retired' && unwind.keep !== undefined)
   ) {
     throw new Error(`${label} state does not match its deposits`)
   }
@@ -1630,7 +1786,7 @@ function parseLeg(
   assertExactKeys(
     record,
     ['legIndex', 'address', 'deliveries', 'transactions', 'worked', 'unwind'],
-    ['pending', 'unwindAfter', 'work', ...(family === 'evm' ? ['heldTokens'] : [])],
+    ['pending', 'unwindAfter', 'work', ...(family === 'evm' ? ['heldTokens', 'topUps'] : [])],
     label
   )
   const deliveries = readArray(
@@ -1669,6 +1825,18 @@ function parseLeg(
         throw new Error(`${label}.heldTokens repeats a token`)
       }
       return Object.freeze(tokens)
+    }),
+    ...readOptional(record, 'topUps', item => {
+      const topUps = readArray(
+        item,
+        `${label}.topUps`,
+        (topUp, index) => parseTopUp(topUp, `${label}.topUps[${index}]`),
+        MAX_TASK_LEG_TOP_UPS
+      )
+      if (new Set(topUps.map(topUp => topUp.quoteId)).size !== topUps.length) {
+        throw new Error(`${label}.topUps repeats a quote`)
+      }
+      return Object.freeze(topUps)
     })
   }) as TaskFundingLeg
   if (
@@ -1683,6 +1851,46 @@ function parseLeg(
     throw new Error(`${label} asks for a swap it already made`)
   }
   return leg
+}
+
+function parseTopUp(value: unknown, label: string): TaskTopUp {
+  const record = readRecord(value, label)
+  assertExactKeys(
+    record,
+    ['quoteId', 'amountRaw', 'expectedOutputRaw', 'minimumOutputRaw', 'sentAt'],
+    ['outcome', 'settledAt', 'failureStatus', 'transactionHash', 'receivedRaw', 'arrivedAt'],
+    label
+  )
+  const topUp: TaskTopUp = Object.freeze({
+    quoteId: readLabel(record.quoteId, `${label}.quoteId`),
+    amountRaw: readPositiveRaw(record.amountRaw, `${label}.amountRaw`),
+    expectedOutputRaw: readPositiveRaw(record.expectedOutputRaw, `${label}.expectedOutputRaw`),
+    minimumOutputRaw: readPositiveRaw(record.minimumOutputRaw, `${label}.minimumOutputRaw`),
+    sentAt: readTimestamp(record.sentAt, `${label}.sentAt`),
+    ...readOptional(record, 'outcome', item =>
+      readLiteral(item, ['arrived', 'failed'] as const, `${label}.outcome`)
+    ),
+    ...readOptional(record, 'settledAt', item => readTimestamp(item, `${label}.settledAt`)),
+    ...readOptional(record, 'failureStatus', item => readLabel(item, `${label}.failureStatus`, 64)),
+    ...readOptional(record, 'transactionHash', item =>
+      readLabel(item, `${label}.transactionHash`, 128)
+    ),
+    ...readOptional(record, 'receivedRaw', item => readPositiveRaw(item, `${label}.receivedRaw`)),
+    ...readOptional(record, 'arrivedAt', item => readTimestamp(item, `${label}.arrivedAt`))
+  }) as TaskTopUp
+  const arrived = topUp.outcome === 'arrived'
+  if (
+    (topUp.outcome === undefined) !== (topUp.settledAt === undefined) ||
+    arrived !==
+      (topUp.transactionHash !== undefined &&
+        topUp.receivedRaw !== undefined &&
+        topUp.arrivedAt !== undefined) ||
+    (topUp.outcome === 'failed') !== (topUp.failureStatus !== undefined) ||
+    BigInt(topUp.minimumOutputRaw) > BigInt(topUp.expectedOutputRaw)
+  ) {
+    throw new Error(`${label} settlement is inconsistent`)
+  }
+  return topUp
 }
 
 function parseLegWork(value: unknown, label: string): TaskLegWork {
@@ -1729,6 +1937,7 @@ export function parseTaskFundingLoop(value: unknown): TaskFundingLoop {
       'evmChainId',
       'evmPay',
       'shieldAsset',
+      'zcashQuoteId',
       'approvedAt',
       'pause',
       'endRequestedAt',
@@ -1786,6 +1995,7 @@ export function parseTaskFundingLoop(value: unknown): TaskFundingLoop {
     ...readOptional(record, 'shieldAsset', item =>
       parseTaskFundingAsset(item, `${label}.shieldAsset`, family)
     ),
+    ...readOptional(record, 'zcashQuoteId', item => readLabel(item, `${label}.zcashQuoteId`)),
     principal: parseTaskFundingAsset(record.principal, `${label}.principal`, family),
     gas,
     release: Object.freeze({ mode, windowMs }),
@@ -1852,6 +2062,15 @@ export function parseTaskFundingLoop(value: unknown): TaskFundingLoop {
   ) {
     throw new Error(`${label} Shield coin does not match its loop`)
   }
+  if (
+    loop.zcashQuoteId !== undefined &&
+    (loop.shieldAsset === undefined ||
+      loop.drill !== undefined ||
+      loop.legs.length !== 1 ||
+      loop.release.mode !== 'immediate')
+  ) {
+    throw new Error(`${label} Zcash funding does not match its loop`)
+  }
   if (loop.updatedAt < loop.createdAt || loop.legs.length === 0) {
     throw new Error(`${label} is incomplete`)
   }
@@ -1907,6 +2126,10 @@ export function parseTaskFundingLoop(value: unknown): TaskFundingLoop {
     if (loop.stage === 'closed' && leg.unwind.state !== 'retired') {
       throw new Error(`${label} closed with a live leg`)
     }
+    if (leg.unwind.keep && loop.stage !== 'funding') {
+      throw new Error(`${label} withdraws outside funding`)
+    }
+    if (leg.topUps && !started) throw new Error(`${label} topped up before approval`)
   }
   return loop
 }

@@ -329,7 +329,10 @@ import {
 import { CONFIDENTIAL_FUNDING_MONITOR_ALARM } from './confidential-funding'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import type { NativeZecIntentsSwapReview } from '@/core/services/native-zec-intents-swap'
-import { markNativeZecIntentsSwapTerminal } from './native-zec-intents-swap'
+import {
+  markNativeZecIntentsSwapTerminal,
+  readNativeZecIntentsSwapStatus
+} from './native-zec-intents-swap'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { ChromeWorkbenchConnectionStore } from './workbench-connections'
 import { createEvmWalletRuntimeError, supportsEvmPrivateExecution } from '@/core/chains/evm'
@@ -392,6 +395,8 @@ import {
   TASK_FUNDING_LOOP_ALARM
 } from './task-funding'
 import type { TaskFundingLoopService } from './task-funding-loop'
+import { createTaskZcashFundingPort, type TaskZcashAccount } from './task-zcash-funding'
+import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { loadActiveTaskPeaScope, TaskAuthorizationManager } from './task-authorizations'
 import { createBackgroundNearDAppHandler } from './near-dapp'
 import {
@@ -1738,7 +1743,8 @@ async function reloadMultichainRuntime(
           endpointSettings: settings,
           getShield: () => confidentialFundingCoordinator,
           getProtocolTokens: () => intentsFullCatalogTokens,
-          refreshProtocolAssets: refreshIntentsProtocolAssets
+          refreshProtocolAssets: refreshIntentsProtocolAssets,
+          zcash: taskZcashFundingPort
         })
       : null
   if (!isRuntimeReconfiguration) {
@@ -8252,6 +8258,111 @@ const activeBackgroundZcashSends = new Set<string>()
  * Executes WASM call and updates transaction status,
  * so the operation completes even if popup is closed.
  */
+async function readTaskZcashAccount(): Promise<TaskZcashAccount | null> {
+  await rehydrateWalletStore()
+  const state = useWalletStore.getState()
+  const walletId = state.currentWalletId
+  const accountId = state.currentAccountId
+  const account = walletId && accountId ? state.getAccount(walletId, accountId) : undefined
+  const shieldedAddress = account?.addresses.shielded
+  if (
+    !walletId ||
+    !accountId ||
+    !account ||
+    !shieldedAddress ||
+    !isAccountNetworkEnabled(account, state.currentNetwork, 'zcash')
+  ) {
+    return null
+  }
+  return {
+    network: state.currentNetwork,
+    walletId,
+    accountId,
+    accountKey: buildAccountKey(state.currentNetwork, walletId, accountId),
+    shieldedAddress
+  }
+}
+
+function requireNativeZecSwaps(): ConfidentialFundingCoordinator {
+  if (!confidentialFundingCoordinator) throw new Error('Zcash swaps are unavailable')
+  return confidentialFundingCoordinator
+}
+
+// Task addresses funded from the active account's shielded ZEC, sent like a Swap page swap.
+const taskZcashFundingPort = createTaskZcashFundingPort({
+  readAccount: readTaskZcashAccount,
+  prepareSwap: input => requireNativeZecSwaps().prepareNativeZecIntentsSwap(input),
+  getSwap: quoteId => requireNativeZecSwaps().getNativeZecIntentsSwap(quoteId),
+  estimateFee: (account, to, amountZats) =>
+    accountContextTransition.runActiveOperationWhenReady(
+      whenReady => withTxSyncPause(account.walletId, whenReady),
+      async () => {
+        await prepareWalletCoreForTx(account.walletId, account.accountId)
+        const selected = useWalletStore.getState().getAccount(account.walletId, account.accountId)
+        if (!selected) throw new Error('Account is no longer available')
+        const client = getWorkerClient(account.walletId)
+        const quote = await client.getFeeQuote(undefined, selected.derivationIndex)
+        const fee = await client.estimateTransferFee({
+          accountIndex: selected.derivationIndex,
+          to,
+          value: amountZats,
+          memo: '',
+          marginalFeeZats: marginalFeeForTier('standard', quote.standardMarginalFeeZats),
+          feeQuoteId: quote.id,
+          fundingSource: 'shielded'
+        })
+        return {
+          feeZats: fee.feeZats,
+          marginalFeeZats: Number(fee.marginalFeeZats),
+          feeQuoteId: fee.feeQuote.id,
+          expiresAt: fee.feeQuote.expiresAt
+        }
+      }
+    ),
+  addTransaction: async (account, review, feeZec) =>
+    (
+      await transactionRecorder.addTransaction({
+        accountKey: account.accountKey,
+        transaction: {
+          txHash: '',
+          status: 'pending',
+          type: 'swap',
+          amount: review.amountZec,
+          to: review.depositAddress,
+          from: account.shieldedAddress,
+          fromType: 'shielded',
+          memo: '',
+          fee: feeZec,
+          timestamp: Date.now(),
+          network: account.network,
+          notified: false,
+          quoteBinding: review.quoteBinding,
+          depositAddress: review.depositAddress
+        }
+      })
+    ).id,
+  send: (account, transactionId, sendParams, fee) =>
+    handleBackgroundZcashTx({
+      action: 'send',
+      walletId: account.walletId,
+      accountId: account.accountId,
+      accountKey: account.accountKey,
+      transactionId,
+      txType: 'swap',
+      sendParams,
+      marginalFeeZats: fee.marginalFeeZats,
+      feeQuoteId: fee.feeQuoteId
+    }),
+  observeCompletion: (account, transactionId, listener) =>
+    transactionRecorder.observeCompletion(account.accountKey, transactionId, listener),
+  readStatus: (binding, account) =>
+    readNativeZecIntentsSwapStatus(binding, {
+      network: account.network,
+      walletId: account.walletId,
+      accountId: account.accountId
+    })
+})
+
 async function handleBackgroundZcashTx(params: {
   action: 'send' | 'shield'
   walletId: string

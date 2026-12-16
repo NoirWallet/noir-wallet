@@ -147,7 +147,8 @@ export interface TaskAuthorizationApprovalData {
 }
 
 export interface TaskFundingApprovalData {
-  readonly phase: 'fund' | 'return'
+  // Withdraw sends a BSC task's trading coin to Shield and leaves its addresses trading.
+  readonly phase: 'fund' | 'return' | 'withdraw'
   // Funding a paused task again: only what is still to leave Shield.
   readonly resume?: true
   readonly taskSequence: number
@@ -172,6 +173,16 @@ export interface TaskFundingApprovalData {
   readonly sellTokens?: readonly string[]
   // Returning a task found on chain, whose other tokens the wallet cannot see and leaves in place.
   readonly recovered?: true
+  // Funding paid from the user's Zcash account through a 1Click swap: symbol and amounts are ZEC,
+  // and the task address receives the BNB below. A top-up funds an address that already trades.
+  readonly zcash?: Readonly<{
+    feeRaw: string
+    expectedOutputRaw: string
+    minimumOutputRaw: string
+    outputSymbol: string
+    outputDecimals: number
+    topUp?: true
+  }>
   // Funding a BSC task that also lets the site trade on it, in the same window: the tokens it may
   // buy, what the buys may spend in wei of BNB or, under `pay`, of bnbZEC, and for how long.
   readonly authorization?: Readonly<{
@@ -198,6 +209,11 @@ export type WorkbenchTaskFunding = Pick<
   | 'recoverTasks'
   | 'heldTokens'
   | 'checkShieldFunding'
+  | 'createZcashReview'
+  | 'quoteTopUp'
+  | 'topUp'
+  | 'withdraw'
+  | 'pickTradeLeg'
 >
 
 /** What the key export window shows: the task and its addresses. */
@@ -502,6 +518,60 @@ function fundingCap(loop: TaskFundingLoop): string {
   return (total > MAX_UINT64 ? MAX_UINT64 : total).toString()
 }
 
+// The most a grant made with more funding may let buys spend: everything the task was funded with,
+// this funding included, in what its buys spend. Null when that cannot be told without a price:
+// a task Shield funded in BNB that trades in bnbZEC.
+function totalFundingCap(
+  loop: TaskFundingLoop,
+  added: Readonly<{ amountRaw: string; expectedOutputRaw: string }> | null
+): string | null {
+  if (loop.evmPay && !loop.shieldAsset) return null
+  const zecToPay = (zats: string) => BigInt(zats) * 10n ** 10n
+  const inPay = (zats: string, output: string) => (loop.evmPay ? zecToPay(zats) : BigInt(output))
+  const topUps = loop.legs.flatMap(leg =>
+    (leg.topUps ?? []).filter(topUp => topUp.outcome !== 'failed')
+  )
+  const total =
+    BigInt(fundingCap(loop)) +
+    topUps.reduce((sum, topUp) => sum + inPay(topUp.amountRaw, topUp.expectedOutputRaw), 0n) +
+    (added ? inPay(added.amountRaw, added.expectedOutputRaw) : 0n)
+  return (total > MAX_UINT64 ? MAX_UINT64 : total).toString()
+}
+
+type AuthorizeInput = Readonly<{ durationMs: number; tokens: unknown; weiCap?: unknown }>
+
+// Trading permission asked for in a funding window, so funding and trading ask once.
+function readAuthorize(value: unknown): AuthorizeInput | undefined {
+  if (value === undefined) return undefined
+  const authorize = readRecord(value, 'authorize')
+  assertExactKeys(authorize, ['durationMs', 'tokens'], ['weiCap'], 'authorize')
+  return {
+    durationMs: readAuthorizationMs(authorize.durationMs),
+    tokens: authorize.tokens,
+    weiCap: authorize.weiCap
+  }
+}
+
+function namedPolicy(
+  authorize: AuthorizeInput | undefined,
+  pay: 'zec' | undefined,
+  method: string
+): ReturnType<typeof parseTaskPeaEvmPolicy> | null {
+  if (!authorize) return null
+  try {
+    return parseTaskPeaEvmPolicy({
+      chainId: BSC_CHAIN_ID,
+      tokens: authorize.tokens,
+      weiCap: authorize.weiCap ?? '0',
+      ...(pay ? { pay } : {})
+    })
+  } catch (error) {
+    invalidParams(
+      `Invalid ${method} params: ${error instanceof Error ? error.message : 'authorize'}`
+    )
+  }
+}
+
 // The coin that leaves Shield and comes back to it.
 function shieldCoin(loop: TaskFundingLoop) {
   return loop.shieldAsset ?? loop.principal
@@ -528,6 +598,8 @@ function publicFunding(
     symbol: loop.principal.symbol,
     decimals: loop.principal.decimals,
     ...(loop.evmPay ? { pay: loop.evmPay } : {}),
+    // Funded from the user's Zcash account rather than Shield; it still returns to Shield.
+    ...(loop.zcashQuoteId !== undefined ? { from: 'zcash' as const } : {}),
     // Funded from Shield ZEC: plannedRaw is still in the principal, and sourceRaw is the ZEC.
     ...(loop.shieldAsset
       ? {
@@ -579,6 +651,24 @@ function publicFunding(
           ...(holdings.has(leg.legIndex) ? { holdings: holdings.get(leg.legIndex) } : {}),
           ...(view.zecReady ? { zecReady: view.zecReady.includes(leg.legIndex) } : {}),
           unwind: leg.unwind.state,
+          ...(leg.unwind.keep ? { withdrawing: true } : {}),
+          ...(leg.topUps && leg.topUps.length > 0
+            ? {
+                // Funding added from Zcash: ZEC sent, and the BNB that arrived.
+                topUps: Object.freeze(
+                  leg.topUps.map(topUp =>
+                    Object.freeze({
+                      sourceRaw: topUp.amountRaw,
+                      plannedRaw: topUp.expectedOutputRaw,
+                      sentAt: topUp.sentAt,
+                      state: topUp.outcome ?? 'sent',
+                      receivedRaw: topUp.receivedRaw ?? null,
+                      fundingTransaction: topUp.transactionHash ?? null
+                    })
+                  )
+                )
+              }
+            : {}),
           ...(leg.unwind.blockedReason ? { blockedReason: leg.unwind.blockedReason } : {}),
           // In the principal: a task funded from Shield ZEC counts the BNB that settled into
           // Shield here, and the ZEC it became in sourceReturnedRaw.
@@ -681,6 +771,10 @@ export class WorkbenchDAppHandler {
         return this.proveLanes(request.params, origin, context)
       case 'noir_fundTaskFromShield':
         return this.fundFromShield(request.params, origin, context)
+      case 'noir_fundTaskFromZcash':
+        return this.fundFromZcash(request.params, origin, context)
+      case 'noir_withdrawFromTask':
+        return this.withdraw(request.params, origin, context)
       case 'noir_swapOnTask':
         return this.swapOnTask(request.params, origin, context)
       case 'noir_returnTaskToShield':
@@ -785,10 +879,6 @@ export class WorkbenchDAppHandler {
         ['totalLamports', 'totalRaw', 'spreadMs', 'pay', 'source', 'authorize'],
         'params'
       )
-      // Trading permission approved in the funding window, so funding and trading ask once.
-      const authorize =
-        record.authorize === undefined ? undefined : readRecord(record.authorize, 'authorize')
-      if (authorize) assertExactKeys(authorize, ['durationMs', 'tokens'], ['weiCap'], 'authorize')
       if ((record.totalLamports === undefined) === (record.totalRaw === undefined)) {
         throw new Error('Give exactly one of totalLamports and totalRaw')
       }
@@ -812,11 +902,7 @@ export class WorkbenchDAppHandler {
           record.source === undefined
             ? undefined
             : readLiteral(record.source, ['zec'] as const, 'source'),
-        authorize: authorize && {
-          durationMs: readAuthorizationMs(authorize.durationMs),
-          tokens: authorize.tokens,
-          weiCap: authorize.weiCap
-        }
+        authorize: readAuthorize(record.authorize)
       }
     })
     const funding = this.requireFunding()
@@ -831,21 +917,7 @@ export class WorkbenchDAppHandler {
     if (input.authorize && input.authorize.weiCap === undefined && input.pay && !input.source) {
       invalidParams('Give authorize.weiCap, in bnbZEC, for a task funded from Shield BNB.')
     }
-    let named: ReturnType<typeof parseTaskPeaEvmPolicy> | null = null
-    if (input.authorize) {
-      try {
-        named = parseTaskPeaEvmPolicy({
-          chainId: BSC_CHAIN_ID,
-          tokens: input.authorize.tokens,
-          weiCap: input.authorize.weiCap ?? '0',
-          ...(input.pay ? { pay: input.pay } : {})
-        })
-      } catch (error) {
-        invalidParams(
-          `Invalid noir_fundTaskFromShield params: ${error instanceof Error ? error.message : 'authorize'}`
-        )
-      }
-    }
+    const named = namedPolicy(input.authorize, input.pay, 'noir_fundTaskFromShield')
     if (chain === 'solana' && BigInt(input.totalRaw) > 10n ** 15n) {
       invalidParams('Invalid noir_fundTaskFromShield params.')
     }
@@ -948,12 +1020,201 @@ export class WorkbenchDAppHandler {
     })
   }
 
-  private async swapOnTask(params: unknown, origin: string, context: WorkbenchTaskContext) {
-    const input = parseParams(params, 'noir_swapOnTask params', record => {
+  /**
+   * Funds a BSC task from the active account's Zcash funds in one window: 1Click swaps the ZEC
+   * into BNB and pays it straight to the task address. A task not funded yet must have one address;
+   * one that trades is topped up instead, at `legIndex` when it has several. `authorize` also lets
+   * the site trade on it, as with noir_fundTaskFromShield.
+   */
+  private async fundFromZcash(params: unknown, origin: string, context: WorkbenchTaskContext) {
+    const input = parseParams(params, 'noir_fundTaskFromZcash params', record => {
       assertExactKeys(
         record,
-        ['taskSequence', 'legIndex', 'side', 'mint', 'amountRaw', 'slippageBps'],
-        [],
+        ['taskSequence', 'amountRaw'],
+        ['legIndex', 'pay', 'authorize'],
+        'params'
+      )
+      return {
+        taskSequence: readTaskSequence(record),
+        // ZEC in zatoshi; never more than all ZEC there is.
+        amountRaw: readUnsignedDecimal(record.amountRaw, 'amountRaw', 21n * 10n ** 14n),
+        legIndex:
+          record.legIndex === undefined
+            ? undefined
+            : readSafeInteger(record.legIndex, 'legIndex', MAX_TASK_PEA_LEGS - 1),
+        pay:
+          record.pay === undefined ? undefined : readLiteral(record.pay, ['zec'] as const, 'pay'),
+        authorize: readAuthorize(record.authorize)
+      }
+    })
+    const funding = this.requireFunding()
+    const task = await this.findTask(context.scope, input.taskSequence)
+    if (taskChain(task) !== 'bsc') invalidParams('Only a BSC task is funded from Zcash.')
+    if (BigInt(input.amountRaw) < MIN_FUNDING_ZATOSHI_PER_LEG) {
+      invalidParams('Send at least 0.002 ZEC.')
+    }
+    const existing = await funding.findTaskLoop(context.scope, task.taskSequence)
+    const topUp = existing !== null && existing.stage !== 'review'
+    const pay = topUp ? existing.evmPay : input.pay
+    if (topUp && input.pay !== undefined && input.pay !== existing.evmPay) {
+      throw new Caip25ProviderError(4100, payMismatch(existing.evmPay))
+    }
+    const named = namedPolicy(input.authorize, pay, 'noir_fundTaskFromZcash')
+    if (!topUp && task.legs.length !== 1) {
+      invalidParams(
+        'Only a task of one address is funded from Zcash; fund larger tasks from Shield.'
+      )
+    }
+    const legIndex =
+      input.legIndex ??
+      (topUp
+        ? existing.legs.length === 1
+          ? existing.legs[0]!.legIndex
+          : invalidParams('Name legIndex to top up a task with several addresses.')
+        : task.legs[0]!.legIndex)
+    const refused = (error: unknown): never => {
+      if (error instanceof TaskAddressesUsedError || error instanceof TaskRefusedError) {
+        throw new Caip25ProviderError(4100, error.message)
+      }
+      throw error
+    }
+    const quoted = await (
+      topUp
+        ? funding.quoteTopUp({
+            taskSequence: task.taskSequence,
+            legIndex,
+            amountRaw: input.amountRaw
+          })
+        : funding.createZcashReview({
+            taskSequence: task.taskSequence,
+            amountRaw: input.amountRaw,
+            ...(pay ? { evmPay: pay } : {})
+          })
+    ).catch(refused)
+    const loop = quoted.view.loop
+    const { quote } = quoted
+    const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
+    if (!leg) invalidParams('Invalid noir_fundTaskFromZcash params.')
+    const cap =
+      named && input.authorize?.weiCap === undefined
+        ? totalFundingCap(loop, topUp ? quote : null)
+        : null
+    if (named && input.authorize?.weiCap === undefined && cap === null) {
+      invalidParams('Give authorize.weiCap, in bnbZEC, for a task funded from Shield BNB.')
+    }
+    const policy = named && cap !== null ? Object.freeze({ ...named, weiCap: cap }) : named
+    const approved = await this.options.approveFunding(origin, {
+      phase: 'fund',
+      taskSequence: task.taskSequence,
+      scene: task.scene,
+      chainName: BSC_CHAIN_NAME,
+      symbol: 'ZEC',
+      decimals: 8,
+      ...(pay ? { pay } : {}),
+      totalRaw: quote.amountRaw,
+      zcash: Object.freeze({
+        feeRaw: quote.feeRaw,
+        expectedOutputRaw: quote.expectedOutputRaw,
+        minimumOutputRaw: quote.minimumOutputRaw,
+        outputSymbol: loop.principal.symbol,
+        outputDecimals: loop.principal.decimals,
+        ...(topUp ? { topUp: true as const } : {})
+      }),
+      approveBy: Math.min(quote.expiresAt, this.now() + APPROVAL_WINDOW_TIMEOUT_MS),
+      legs: Object.freeze([
+        Object.freeze({ legIndex, address: leg.address, amountRaw: quote.amountRaw })
+      ]),
+      ...(policy && input.authorize
+        ? {
+            authorization: Object.freeze({
+              tokens: policy.tokens,
+              weiCap: policy.weiCap,
+              durationMs: input.authorize.durationMs
+            })
+          }
+        : {})
+    })
+    if (!approved) {
+      if (!topUp) await funding.discard(loop.loopId).catch(() => {})
+      throw new Caip25ProviderError(4001, 'User rejected funding the task from Zcash.')
+    }
+    const funded = publicFunding(
+      await (
+        topUp
+          ? funding.topUp(loop.loopId, legIndex, quote.quoteId)
+          : funding.approve(loop.loopId, loop.reviewFingerprint)
+      ).catch(refused)
+    )
+    if (!policy || !input.authorize) return funded
+    const authorization = createTaskPeaAuthorization({
+      origin,
+      now: this.now(),
+      durationMs: input.authorize.durationMs,
+      evm: policy
+    })
+    await this.options.tasks.authorizeTask(context.scope, task.taskSequence, authorization)
+    return Object.freeze({
+      ...funded,
+      authorization: Object.freeze({ expiresAt: authorization.expiresAt })
+    })
+  }
+
+  /**
+   * Withdraws a BSC task's trading coin to Shield and keeps its addresses: the tokens they bought
+   * stay, with gas to sell them, and they trade again, or take a top-up, once it lands.
+   */
+  private async withdraw(params: unknown, origin: string, context: WorkbenchTaskContext) {
+    const input = parseParams(params, 'noir_withdrawFromTask params', record => {
+      assertExactKeys(record, ['taskSequence'], ['legIndexes'], 'params')
+      return {
+        taskSequence: readTaskSequence(record),
+        legIndexes: record.legIndexes === undefined ? null : readLegIndexes(record.legIndexes)
+      }
+    })
+    const funding = this.requireFunding()
+    const task = await this.findTask(context.scope, input.taskSequence)
+    const loop = await funding.findTaskLoop(context.scope, task.taskSequence)
+    if (!loop || loop.stage !== 'funding' || taskFundingFamily(loop) !== 'evm') {
+      invalidParams('The task is not a funded BSC task.')
+    }
+    const legIndexes =
+      input.legIndexes ??
+      loop.legs.filter(leg => leg.unwind.state === 'idle').map(leg => leg.legIndex)
+    const legs = legIndexes.map(legIndex => loop.legs.find(leg => leg.legIndex === legIndex))
+    if (legs.length === 0 || legs.some(leg => !leg)) {
+      invalidParams('Invalid noir_withdrawFromTask params.')
+    }
+    const approved = await this.options.approveFunding(origin, {
+      phase: 'withdraw',
+      taskSequence: task.taskSequence,
+      scene: task.scene,
+      chainName: BSC_CHAIN_NAME,
+      symbol: shieldCoin(loop).symbol,
+      decimals: shieldCoin(loop).decimals,
+      ...(loop.evmPay ? { pay: loop.evmPay } : {}),
+      ...shieldSource(loop),
+      legs: Object.freeze(
+        (legs as TaskFundingLoop['legs']).map(leg =>
+          Object.freeze({ legIndex: leg.legIndex, address: leg.address })
+        )
+      )
+    })
+    if (!approved) throw new Caip25ProviderError(4001, 'User rejected withdrawing from the task.')
+    return publicFunding(
+      await funding.withdraw(loop.loopId, legIndexes).catch((error: unknown) => {
+        if (error instanceof TaskRefusedError) throw new Caip25ProviderError(4100, error.message)
+        throw error
+      })
+    )
+  }
+
+  private async swapOnTask(params: unknown, origin: string, context: WorkbenchTaskContext) {
+    const input = parseParams(params, 'noir_swapOnTask params', record => {
+      // Without legIndex, a BSC trade goes to the task address the wallet picks for it.
+      assertExactKeys(
+        record,
+        ['taskSequence', 'side', 'mint', 'amountRaw', 'slippageBps'],
+        ['legIndex'],
         'params'
       )
       const slippageBps = readSafeInteger(record.slippageBps, 'slippageBps', MAX_TRADE_SLIPPAGE_BPS)
@@ -963,7 +1224,10 @@ export class WorkbenchDAppHandler {
       const mint = readString(record.mint, 'mint', 44)
       return {
         taskSequence: readTaskSequence(record),
-        legIndex: readSafeInteger(record.legIndex, 'legIndex', MAX_TASK_PEA_LEGS - 1),
+        legIndex:
+          record.legIndex === undefined
+            ? null
+            : readSafeInteger(record.legIndex, 'legIndex', MAX_TASK_PEA_LEGS - 1),
         side: readLiteral(record.side, ['buy', 'sell'] as const, 'side'),
         mint,
         amountRaw,
@@ -992,12 +1256,23 @@ export class WorkbenchDAppHandler {
         invalidParams('Invalid noir_swapOnTask params.')
       }
       if (BigInt(input.amountRaw) >= 2n ** 64n) invalidParams('Invalid noir_swapOnTask params.')
+      if (input.legIndex === null) invalidParams('Name legIndex to trade on a Solana task.')
     }
+    const legIndex =
+      input.legIndex ??
+      (await funding
+        .pickTradeLeg(input.taskSequence, input.side, input.mint)
+        .catch((error: unknown) => {
+          if (error instanceof EvmTradeRefusedError) {
+            throw new Caip25ProviderError(4100, error.message)
+          }
+          throw error
+        }))
     try {
       await this.options.tasks.reserveTrade(context.scope, input.taskSequence, {
         origin,
         now: this.now(),
-        legIndex: input.legIndex,
+        legIndex,
         mint: input.mint,
         nativeIn: input.side === 'buy' ? input.amountRaw : '0'
       })
@@ -1010,7 +1285,7 @@ export class WorkbenchDAppHandler {
     const result = await funding
       .trade({
         taskSequence: input.taskSequence,
-        legIndex: input.legIndex,
+        legIndex,
         inputMint: input.side === 'buy' ? null : input.mint,
         outputMint: input.side === 'buy' ? input.mint : null,
         amountIn: input.amountRaw,
@@ -1024,7 +1299,7 @@ export class WorkbenchDAppHandler {
         }
         throw error
       })
-    return Object.freeze({ taskSequence: input.taskSequence, legIndex: input.legIndex, ...result })
+    return Object.freeze({ taskSequence: input.taskSequence, legIndex, ...result })
   }
 
   private async returnToShield(params: unknown, origin: string, context: WorkbenchTaskContext) {

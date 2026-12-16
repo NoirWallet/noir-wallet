@@ -16,6 +16,7 @@ import {
   type ExternalShieldDeposit
 } from '@/core/services/confidential-funding'
 import {
+  addTaskTopUp,
   approveTaskFundingLoop,
   assertTaskLegTransaction,
   cancelTaskWork,
@@ -28,6 +29,8 @@ import {
   deferTaskWork,
   discardTaskPendingTransaction,
   findUnsafeTaskFundingAmounts,
+  finishTaskWithdrawal,
+  isZcashAttempt,
   markTaskDeliverySubmitted,
   nameTaskHeldTokens,
   openTaskDeliveryAttempt,
@@ -41,6 +44,7 @@ import {
   resumeTaskFunding,
   settleTaskDeliveryAttempt,
   settleTaskSweepDeposit,
+  settleTaskTopUp,
   splitTaskFundingAmount,
   spreadReleaseOffsets,
   startTaskFundingUnwind,
@@ -60,9 +64,11 @@ import {
   TASK_STEP_GAP_MIN_MS,
   TASK_WORK_SHARE_MAX_BPS,
   TASK_WORK_SHARE_MIN_BPS,
+  TASK_ZCASH_PLAN_PREFIX,
   type RandomBytes,
   type TaskDelivery,
   type TaskDeliveryKind,
+  type TaskDeliverySettlement,
   type TaskFundingAsset,
   type TaskFundingFamily,
   type TaskFundingFriction,
@@ -142,6 +148,10 @@ const ZEC_KEEP_GAS_PRICE_MIN = 100_000_000n
 const ZEC_SWAP_GAS = 400_000n
 // A leg whose swap into bnbZEC failed this often stops trying, and says so.
 const MAX_ZEC_SWAP_FAILURES = 2
+// A swap from Zcash still waiting this long after its quote expired is given up on: 1Click refunds
+// a deposit it cannot fill to the Zcash account.
+const ZCASH_FUNDING_STALE_MS = 2 * 60 * 60_000
+const ZCASH_FUNDING_SLIPPAGE_BPS = 100
 const ZEC_NOT_READY = 'is still swapping its BNB into ZEC; try again shortly'
 const ALLOWANCE_SET = 2n ** 255n
 
@@ -239,6 +249,41 @@ export interface TaskFundingSwapPort {
     }>
   ): Promise<TaskFundingSwapQuote>
   buildTransaction(quoteHandle: string): Promise<string>
+}
+
+/** A 1Click quote for ZEC from the user's Zcash account, sent straight to a task address. */
+export interface TaskFundingZcashQuote {
+  readonly quoteId: string
+  // ZEC, in zatoshi.
+  readonly amountRaw: string
+  // The task address's native coin, in its smallest unit.
+  readonly expectedOutputRaw: string
+  readonly minimumOutputRaw: string
+  readonly expiresAt: number
+  // The Zcash network fee for sending it, in zatoshi.
+  readonly feeRaw: string
+}
+
+export interface TaskFundingZcashStatus {
+  readonly state: 'pending' | 'success' | 'refunded' | 'failed'
+  // The transaction that paid the task address, once 1Click reports it.
+  readonly destinationHash?: string
+  readonly expiresAt: number
+}
+
+export interface TaskFundingZcashPort {
+  quote(
+    input: Readonly<{
+      scope: TaskPeaScope
+      recipient: string
+      amountRaw: string
+      destination: TaskFundingAsset
+      slippageBps: number
+    }>
+  ): Promise<TaskFundingZcashQuote>
+  // Sends the quoted ZEC from the account's shielded balance. Rejects only when nothing was sent.
+  send(scope: TaskPeaScope, quoteId: string): Promise<void>
+  status(scope: TaskPeaScope, quoteId: string): Promise<TaskFundingZcashStatus>
 }
 
 export interface TaskFundingTasksPort {
@@ -469,6 +514,8 @@ export interface TaskFundingLoopServiceOptions {
   readonly tasks: TaskFundingTasksPort
   // BSC task legs; without it only Solana loops can be created.
   readonly evm?: TaskFundingEvmPort
+  // The active account's Zcash funds; without it BSC tasks are funded from Shield only.
+  readonly zcash?: TaskFundingZcashPort
   // Names and USD prices for what task addresses hold; the overview still lists holdings without it.
   readonly tokenInfo?: TaskTokenInfoReader
   // Asks to run tick() again no later than the given time.
@@ -530,6 +577,9 @@ function taskTradeRefusal(loop: TaskFundingLoop): string | null {
 
 // Why one of a trading task's addresses cannot trade now; null when it can.
 function legTradeRefusal(leg: TaskFundingLeg): string | null {
+  if (leg.unwind.keep) {
+    return 'This task address is withdrawing to Shield; it trades again once that lands'
+  }
   if (leg.unwind.state !== 'idle') return 'This task address is returning to Shield'
   if (leg.pending) return 'This task address is still waiting for a transaction'
   const arrived = leg.deliveries.every(delivery =>
@@ -542,6 +592,32 @@ function zecSwapped(leg: TaskFundingLeg): boolean {
   return leg.transactions.some(
     record => record.kind === 'zec-swap' && record.outcome === 'confirmed'
   )
+}
+
+// A ZEC task leg swaps its BNB into bnbZEC once funded, and again after each top-up lands.
+function zecSwapNeeded(leg: TaskFundingLeg): boolean {
+  const swapped = leg.transactions.filter(
+    record => record.kind === 'zec-swap' && record.outcome === 'confirmed'
+  )
+  if (swapped.length === 0) return true
+  const lastSwap = swapped.at(-1)!.at
+  return (leg.topUps ?? []).some(
+    topUp => topUp.outcome === 'arrived' && (topUp.settledAt ?? 0) > lastSwap
+  )
+}
+
+// Failed swaps into bnbZEC since the last one that went through.
+function zecSwapFailures(leg: TaskFundingLeg): number {
+  let failures = 0
+  for (const record of leg.transactions) {
+    if (record.kind !== 'zec-swap') continue
+    failures = record.outcome === 'confirmed' ? 0 : failures + 1
+  }
+  return failures
+}
+
+function topUpInFlight(leg: TaskFundingLeg): boolean {
+  return (leg.topUps ?? []).some(topUp => topUp.outcome === undefined)
 }
 
 /**
@@ -616,6 +692,11 @@ export class TaskFundingLoopService {
   private readonly tokenDecimals = new Map<string, Promise<number>>()
   // ZEC task legs that have swapped into bnbZEC and approved every contract they trade it with.
   private readonly zecReady = new Set<string>()
+  // Top-ups from Zcash quoted for a window that is still open, by quote id.
+  private readonly topUpQuotes = new Map<
+    string,
+    Readonly<{ loopId: string; legIndex: number; quote: TaskFundingZcashQuote }>
+  >()
 
   constructor(private readonly options: TaskFundingLoopServiceOptions) {
     this.now = options.now ?? Date.now
@@ -879,7 +960,349 @@ export class TaskFundingLoopService {
     const approved = await this.options.store.update(loopId, current =>
       approveTaskFundingLoop(current, legIndex => now + (offsets.get(legIndex) ?? 0), now)
     )
-    return this.view(approved)
+    return this.view(approved.zcashQuoteId ? await this.sendZcashFunding(approved) : approved)
+  }
+
+  // ---- Funding from Zcash --------------------------------------------------------------------
+
+  private requireZcash(): TaskFundingZcashPort {
+    if (!this.options.zcash) {
+      throw new TaskRefusedError('Funding a task from Zcash is unavailable in this wallet build')
+    }
+    return this.options.zcash
+  }
+
+  private zcashDestination(): Readonly<{
+    evm: TaskFundingEvmPort
+    principal: TaskFundingAsset
+    shieldAsset: TaskFundingAsset
+  }> {
+    const evm = this.options.evm
+    if (!evm) throw new TaskRefusedError('BSC task funding is unavailable in this wallet build')
+    const principal = evm.nativeAsset()
+    const shieldAsset = evm.shieldZecAsset()
+    if (!principal || !shieldAsset) throw new Error('Task funding asset is unavailable')
+    return { evm, principal, shieldAsset }
+  }
+
+  /**
+   * Reviews funding a fresh one-address BSC task from the active account's Zcash funds: 1Click
+   * swaps the ZEC into BNB sent straight to the task address. Its return lands in Shield as ZEC.
+   */
+  async createZcashReview(
+    input: Readonly<{ taskSequence: number; amountRaw: string; evmPay?: 'zec' }>
+  ): Promise<Readonly<{ view: TaskFundingLoopView; quote: TaskFundingZcashQuote }>> {
+    if (
+      !Number.isSafeInteger(input.taskSequence) ||
+      input.taskSequence < 0 ||
+      typeof input.amountRaw !== 'string' ||
+      !/^[1-9][0-9]{0,17}$/.test(input.amountRaw) ||
+      (input.evmPay !== undefined && input.evmPay !== 'zec')
+    ) {
+      throw new Error('Task funding request is invalid')
+    }
+    const context = await this.options.loadContext()
+    const refusal = familyRefusal(context, 'evm')
+    if (refusal) throw new TaskRefusedError(refusal)
+    const { evm, principal, shieldAsset } = this.zcashDestination()
+    const zcash = this.requireZcash()
+    const task = await this.adoptTask(context.scope, input.taskSequence, 1, 'evm')
+    const leg = task.legs[0]!
+    if (usedOnChain(await evm.getAccounts([leg.address]))) throw new TaskAddressesUsedError()
+    const quote = await zcash.quote({
+      scope: context.scope,
+      recipient: leg.address,
+      amountRaw: input.amountRaw,
+      destination: principal,
+      slippageBps: ZCASH_FUNDING_SLIPPAGE_BPS
+    })
+    if (quote.amountRaw !== input.amountRaw) throw new Error('Zcash funding quote changed')
+    const now = this.now()
+    const content = {
+      scope: context.scope,
+      taskSequence: task.taskSequence,
+      evmChainId: evm.chainId,
+      ...(input.evmPay ? { evmPay: input.evmPay } : {}),
+      shieldAsset,
+      zcashQuoteId: quote.quoteId,
+      principal,
+      gas: null,
+      release: Object.freeze({ mode: 'immediate' as const, windowMs: 0 }),
+      slippageBps: ZCASH_FUNDING_SLIPPAGE_BPS,
+      legs: [
+        {
+          legIndex: leg.legIndex,
+          address: leg.address,
+          deliveries: [
+            {
+              kind: 'principal' as const,
+              amountRaw: quote.amountRaw,
+              expectedOutputRaw: quote.expectedOutputRaw,
+              minimumOutputRaw: quote.minimumOutputRaw
+            }
+          ]
+        }
+      ]
+    }
+    const loop = createTaskFundingLoop({
+      ...content,
+      loopId: `task-loop:${this.createId()}`,
+      reviewFingerprint: await fingerprintDirectConfidentialApproval(
+        taskFundingReviewContent(content)
+      ),
+      reviewExpiresAt: Math.min(now + REVIEW_LIFETIME_MS, quote.expiresAt),
+      now
+    })
+    await this.options.store.put(loop)
+    return Object.freeze({ view: this.view(loop), quote })
+  }
+
+  // Sends an approved loop's ZEC. A send that fails leaves the delivery refunded: nothing left.
+  private async sendZcashFunding(loop: TaskFundingLoop): Promise<TaskFundingLoop> {
+    const legIndex = loop.legs[0]!.legIndex
+    const planId = `${TASK_ZCASH_PLAN_PREFIX}${loop.zcashQuoteId}`
+    const opened = await this.options.store.update(loop.loopId, current =>
+      updateTaskDelivery(
+        current,
+        legIndex,
+        'principal',
+        delivery => openTaskDeliveryAttempt(delivery, planId, this.now()),
+        this.now()
+      )
+    )
+    try {
+      await this.requireZcash().send(loop.scope, loop.zcashQuoteId!)
+    } catch (error) {
+      await this.settleDelivery(opened, legIndex, 'principal', {
+        outcome: 'failed',
+        failureStatus: 'NOT_SENT'
+      })
+      throw error
+    }
+    return this.options.store.update(loop.loopId, current =>
+      updateTaskDelivery(
+        current,
+        legIndex,
+        'principal',
+        delivery => markTaskDeliverySubmitted(delivery, this.now()),
+        this.now()
+      )
+    )
+  }
+
+  /**
+   * Quotes more funding from the active account's Zcash funds for a BSC task address that trades.
+   * The quote stays with the wallet until topUp sends it or it expires.
+   */
+  async quoteTopUp(
+    input: Readonly<{ taskSequence: number; legIndex: number; amountRaw: string }>
+  ): Promise<Readonly<{ view: TaskFundingLoopView; quote: TaskFundingZcashQuote }>> {
+    if (typeof input.amountRaw !== 'string' || !/^[1-9][0-9]{0,17}$/.test(input.amountRaw)) {
+      throw new Error('Task funding request is invalid')
+    }
+    const context = await this.options.loadContext()
+    const loop = await this.findTaskLoop(context.scope, input.taskSequence)
+    if (!loop || taskFundingFamily(loop) !== 'evm') throw new TaskRefusedError(TASK_NOT_FUNDED)
+    const refusal = accountRefusal(loop, context) ?? taskTradeRefusal(loop)
+    if (refusal) throw new TaskRefusedError(refusal)
+    const leg = loop.legs.find(candidate => candidate.legIndex === input.legIndex)
+    if (!leg) throw new Error('The task has no such leg')
+    if (leg.unwind.state !== 'idle') {
+      throw new TaskRefusedError('This task address is returning to Shield')
+    }
+    const quote = await this.requireZcash().quote({
+      scope: loop.scope,
+      recipient: leg.address,
+      amountRaw: input.amountRaw,
+      destination: loop.principal,
+      slippageBps: ZCASH_FUNDING_SLIPPAGE_BPS
+    })
+    if (quote.amountRaw !== input.amountRaw) throw new Error('Zcash funding quote changed')
+    for (const [quoteId, quoted] of this.topUpQuotes) {
+      if (quoted.quote.expiresAt <= this.now()) this.topUpQuotes.delete(quoteId)
+    }
+    this.topUpQuotes.set(quote.quoteId, { loopId: loop.loopId, legIndex: leg.legIndex, quote })
+    return Object.freeze({ view: this.view(loop), quote })
+  }
+
+  /** Sends a top-up the user approved, quoted by quoteTopUp. */
+  async topUp(loopId: string, legIndex: number, quoteId: string): Promise<TaskFundingLoopView> {
+    const view = await this.ticks.run(async () => {
+      const quoted = this.topUpQuotes.get(quoteId)
+      this.topUpQuotes.delete(quoteId)
+      if (!quoted || quoted.loopId !== loopId || quoted.legIndex !== legIndex) {
+        throw new Error('The top-up quote is unavailable; review it again')
+      }
+      if (quoted.quote.expiresAt <= this.now()) {
+        throw new Error('The top-up quote expired; review it again')
+      }
+      const loop = await this.requireActiveLoop(loopId, 'funding')
+      const refusal = taskTradeRefusal(loop)
+      if (refusal) throw new TaskRefusedError(refusal)
+      const added = await this.options.store.update(loopId, current =>
+        addTaskTopUp(
+          current,
+          legIndex,
+          {
+            quoteId,
+            amountRaw: quoted.quote.amountRaw,
+            expectedOutputRaw: quoted.quote.expectedOutputRaw,
+            minimumOutputRaw: quoted.quote.minimumOutputRaw,
+            sentAt: this.now()
+          },
+          this.now()
+        )
+      )
+      try {
+        await this.requireZcash().send(loop.scope, quoteId)
+      } catch (error) {
+        await this.options.store.update(loopId, current =>
+          settleTaskTopUp(
+            current,
+            legIndex,
+            quoteId,
+            { outcome: 'failed', failureStatus: 'NOT_SENT' },
+            this.now()
+          )
+        )
+        throw error
+      }
+      return this.view(added)
+    })
+    void this.tick().catch(() => {})
+    return view
+  }
+
+  // How a swap from Zcash to a task address ended; null while it is still on its way.
+  private async zcashOutcome(
+    loop: TaskFundingLoop,
+    leg: TaskFundingLeg,
+    quoteId: string
+  ): Promise<TaskDeliverySettlement | null> {
+    let status: TaskFundingZcashStatus
+    try {
+      status = await this.requireZcash().status(loop.scope, quoteId)
+    } catch (error) {
+      this.notices.set(loop.loopId, errorMessage(error))
+      return null
+    }
+    if (status.state === 'refunded' || status.state === 'failed') {
+      return { outcome: 'failed', failureStatus: status.state.toUpperCase() }
+    }
+    if (status.state === 'pending') {
+      return this.now() > status.expiresAt + ZCASH_FUNDING_STALE_MS
+        ? { outcome: 'failed', failureStatus: 'EXPIRED' }
+        : null
+    }
+    if (!status.destinationHash) return null
+    const arrival = await this.readEvmArrival(status.destinationHash, leg)
+    return arrival
+      ? { outcome: 'arrived', transactionHash: status.destinationHash, ...arrival }
+      : null
+  }
+
+  private async observeTopUps(loop: TaskFundingLoop): Promise<TaskFundingLoop> {
+    for (const leg of loop.legs) {
+      for (const topUp of leg.topUps ?? []) {
+        if (topUp.outcome !== undefined) continue
+        try {
+          const outcome = await this.zcashOutcome(loop, leg, topUp.quoteId)
+          if (!outcome) continue
+          loop = await this.options.store.update(loop.loopId, current =>
+            settleTaskTopUp(current, leg.legIndex, topUp.quoteId, outcome, this.now())
+          )
+        } catch (error) {
+          this.notices.set(loop.loopId, errorMessage(error))
+        }
+      }
+    }
+    return loop
+  }
+
+  /**
+   * Withdraws these BSC task addresses' trading coin to Shield while they keep the tokens they
+   * bought and the gas to sell them; each trades on once its deposit settles, and may be topped
+   * up again. Its task stays as it is.
+   */
+  async withdraw(loopId: string, legIndexes: readonly number[]): Promise<TaskFundingLoopView> {
+    const view = await this.ticks.run(async () => {
+      const loop = await this.requireActiveLoop(loopId, 'funding')
+      if (taskFundingFamily(loop) !== 'evm') throw new Error('Only a BSC task withdraws')
+      if (loop.endRequestedAt !== undefined) {
+        throw new TaskRefusedError('This task is returning to Shield')
+      }
+      if (legIndexes.length === 0) throw new Error('Name the task addresses to withdraw from')
+      for (const legIndex of legIndexes) {
+        const leg = loop.legs.find(candidate => candidate.legIndex === legIndex)
+        if (!leg) throw new Error('Task funding leg does not exist')
+        if (leg.unwind.state !== 'idle') {
+          throw new TaskRefusedError(`Task address ${legIndex + 1} is already returning to Shield`)
+        }
+        if (
+          leg.pending ||
+          topUpInFlight(leg) ||
+          leg.deliveries.some(
+            delivery => delivery.state === 'planned' || delivery.state === 'submitted'
+          )
+        ) {
+          throw new TaskRefusedError(
+            `Task address ${legIndex + 1} still has funding or a transaction in flight; try again shortly`
+          )
+        }
+      }
+      const now = this.now()
+      return this.view(
+        await this.options.store.update(loopId, current =>
+          startTaskFundingUnwind(
+            current,
+            now,
+            this.unwindSchedule(current, now, legIndexes),
+            legIndexes,
+            true
+          )
+        )
+      )
+    })
+    void this.tick().catch(() => {})
+    return view
+  }
+
+  /**
+   * The BSC task address a trade without one goes to: a sale goes to the one holding the most of
+   * the token, a buy to the one holding the most of what buys spend.
+   */
+  async pickTradeLeg(taskSequence: number, side: 'buy' | 'sell', token: string): Promise<number> {
+    const loop = await this.findTaskLoop((await this.options.loadContext()).scope, taskSequence)
+    if (!loop) throw new EvmTradeRefusedError(TASK_NOT_FUNDED)
+    if (taskFundingFamily(loop) !== 'evm') throw new Error('Name the task address to trade on')
+    const early = taskTradeRefusal(loop)
+    if (early) throw new EvmTradeRefusedError(early)
+    const legs = loop.legs.filter(leg => legTradeRefusal(leg) === null)
+    if (legs.length === 0) {
+      throw new EvmTradeRefusedError(
+        (loop.legs.length === 1 ? legTradeRefusal(loop.legs[0]!) : null) ??
+          'No task address can trade now'
+      )
+    }
+    if (legs.length === 1 && side === 'buy') return legs[0]!.legIndex
+    const evm = this.requireEvm()
+    const read =
+      side === 'sell' ? normalizeEvmToken(token) : loop.evmPay === 'zec' ? FOUR_MEME_BSC.zec : null
+    const balances = await Promise.all(
+      legs.map(async leg =>
+        read === null
+          ? BigInt(await evm.getBalance(leg.address))
+          : readEvmTokenBalance(evm, read, leg.address)
+      )
+    )
+    let best = 0
+    balances.forEach((balance, index) => {
+      if (balance > balances[best]!) best = index
+    })
+    if (side === 'sell' && balances[best]! < EVM_TOKEN_DUST) {
+      throw new EvmTradeRefusedError('No task address holds this token')
+    }
+    return legs[best]!.legIndex
   }
 
   discard(loopId: string): Promise<void> {
@@ -1015,7 +1438,10 @@ export class TaskFundingLoopService {
     const remaining = ending.legs.filter(leg => leg.unwind.state === 'idle')
     if (
       remaining.some(
-        leg => leg.pending || leg.deliveries.some(delivery => delivery.state === 'submitted')
+        leg =>
+          leg.pending ||
+          topUpInFlight(leg) ||
+          leg.deliveries.some(delivery => delivery.state === 'submitted')
       )
     ) {
       return ending
@@ -1603,6 +2029,7 @@ export class TaskFundingLoopService {
       const holding = loop.pause !== undefined || loop.endRequestedAt !== undefined
       if (!holding) loop = await this.releaseDueDeliveries(loop)
       loop = await this.observeDeliveries(loop)
+      loop = await this.observeTopUps(loop)
       loop = await this.observeLegTransactions(loop)
       if (!holding) loop = await this.advanceWork(loop)
       if (!holding) loop = await this.advanceZecSetup(loop)
@@ -1657,6 +2084,8 @@ export class TaskFundingLoopService {
   }
 
   private async releaseDueDeliveries(loop: TaskFundingLoop): Promise<TaskFundingLoop> {
+    // Funding from Zcash goes out when the user approves it, never from Shield.
+    if (loop.zcashQuoteId !== undefined) return loop
     const now = this.now()
     const confirmations: {
       legIndex: number
@@ -1798,6 +2227,15 @@ export class TaskFundingLoopService {
       for (const delivery of leg.deliveries) {
         const attempt = delivery.attempts.at(-1)
         if (delivery.state !== 'submitted' || !attempt) continue
+        if (isZcashAttempt(attempt)) {
+          const outcome = await this.zcashOutcome(
+            loop,
+            leg,
+            attempt.fundingPlanId.slice(TASK_ZCASH_PLAN_PREFIX.length)
+          )
+          if (outcome) loop = await this.settleDelivery(loop, leg.legIndex, delivery.kind, outcome)
+          continue
+        }
         let plan: ConfidentialFundingPlan
         try {
           plan = await this.options.shield.getPlan(attempt.fundingPlanId)
@@ -2165,12 +2603,15 @@ export class TaskFundingLoopService {
     let task: TaskPeaTask | null = null
     for (const leg of loop.legs) {
       const key = `${loop.loopId}:${leg.legIndex}`
-      if (leg.pending || leg.unwind.state !== 'idle' || this.zecReady.has(key)) continue
+      const swapNeeded = zecSwapNeeded(leg)
+      if (leg.pending || leg.unwind.state !== 'idle' || (this.zecReady.has(key) && !swapNeeded)) {
+        continue
+      }
       if (legTradeRefusal(leg)) continue
       try {
         task ??= await this.requireTask(loop)
-        if (!zecSwapped(leg)) {
-          const failures = leg.transactions.filter(record => record.kind === 'zec-swap').length
+        if (swapNeeded) {
+          const failures = zecSwapFailures(leg)
           if (failures >= MAX_ZEC_SWAP_FAILURES) {
             this.notices.set(
               loop.loopId,
@@ -2319,6 +2760,10 @@ export class TaskFundingLoopService {
       return loop
     }
 
+    // A withdrawal is done once its deposit settled: the leg trades on with what it kept.
+    if (leg.unwind.state === 'swept' && leg.unwind.keep) {
+      return update(current => finishTaskWithdrawal(current, legIndex, this.now()))
+    }
     if (leg.unwind.state === 'swept') {
       const retired = await this.options.tasks.retireLegs(
         loop.scope,
@@ -2616,8 +3061,10 @@ export class TaskFundingLoopService {
     // Tokens are sold first, one transaction per pass; dust the curve cannot sell stays. USDT a
     // USDT-priced buy was refunded follows them, and then bnbZEC, which tokens priced in ZEC sell
     // for; a residue too small to be worth a swap stays.
+    // A withdrawal keeps the tokens the leg bought, and the gas to sell them later.
+    const keep = leg.unwind.keep === true
     const sales: readonly (readonly [string, bigint])[] = [
-      ...(leg.heldTokens ?? []).map(token => [token, EVM_TOKEN_DUST] as const),
+      ...(keep ? [] : (leg.heldTokens ?? []).map(token => [token, EVM_TOKEN_DUST] as const)),
       [FOUR_MEME_BSC.usdt, EVM_USDT_RESIDUE_MIN],
       [FOUR_MEME_BSC.zec, EVM_ZEC_RESIDUE_MIN]
     ]
@@ -2644,6 +3091,15 @@ export class TaskFundingLoopService {
     }
     const gasPrice = BigInt(await evm.getGasPrice())
     const fee = EVM_NATIVE_TRANSFER_GAS * gasPrice
+    const reserve = keep
+      ? ZEC_LEG_KEEP_GAS * (gasPrice > ZEC_KEEP_GAS_PRICE_MIN ? gasPrice : ZEC_KEEP_GAS_PRICE_MIN)
+      : 0n
+    if (keep && balance <= fee + reserve) {
+      // Nothing above the gas it keeps: the withdrawal is done.
+      const last = leg.unwind.deposits.at(-1)
+      if (last && last.outcome !== 'settled') return loop
+      return update(current => transitionTaskUnwind(current, leg.legIndex, 'swept', this.now()))
+    }
     if (balance <= fee) {
       return update(current =>
         transitionTaskUnwind(current, leg.legIndex, 'blocked', this.now(), 'dust')
@@ -2660,7 +3116,13 @@ export class TaskFundingLoopService {
     const retryAt = this.now() + SWEEP_RETRY_BACKOFF_MS
     this.sweepBackoff.set(backoffKey, { retryAt })
     try {
-      return await this.sendEvmSweep(loop, task, leg, gasPrice, (balance - fee).toString())
+      return await this.sendEvmSweep(
+        loop,
+        task,
+        leg,
+        gasPrice,
+        (balance - fee - reserve).toString()
+      )
     } catch (error) {
       const minutes = Math.ceil(SWEEP_RETRY_BACKOFF_MS / 60_000)
       this.sweepBackoff.set(backoffKey, {
@@ -2919,8 +3381,11 @@ export class TaskFundingLoopService {
     })
     const minimum = deposit.quote.quote.minAmountIn ?? deposit.amountRaw
     if (BigInt(value) < BigInt(minimum)) {
+      // A withdrawal too small for Shield to take is done: the leg keeps it and trades on.
       return this.options.store.update(loop.loopId, current =>
-        transitionTaskUnwind(current, leg.legIndex, 'blocked', this.now(), 'dust')
+        leg.unwind.keep
+          ? transitionTaskUnwind(current, leg.legIndex, 'swept', this.now())
+          : transitionTaskUnwind(current, leg.legIndex, 'blocked', this.now(), 'dust')
       )
     }
     // A deposit address with code could spend more than a plain transfer's gas and leave dust.

@@ -34,6 +34,7 @@ import type { TaskFundingEvmPort } from './task-funding-evm'
 import { TaskPeaService } from './task-pea'
 import { readActiveWorkbenchAccount } from './workbench-account'
 import {
+  type TaskFundingZcashPort,
   ChromeTaskFundingLoopStore,
   TaskFundingLoopService,
   type CreateTaskFundingReviewInput,
@@ -215,6 +216,8 @@ export function createBackgroundTaskFundingLoopService(
     getShield: () => ConfidentialFundingCoordinator | null
     getProtocolTokens: () => readonly SwapToken[]
     refreshProtocolAssets: (force: boolean) => Promise<void>
+    // The active account's Zcash funds, for tasks funded from Zcash.
+    zcash?: TaskFundingZcashPort
   }>
 ): TaskFundingLoopService {
   const network = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, deps.endpointSettings)
@@ -348,6 +351,7 @@ export function createBackgroundTaskFundingLoopService(
       }
     },
     evm: createBscTaskPort(evmSigner, deps.getProtocolTokens),
+    ...(deps.zcash ? { zcash: deps.zcash } : {}),
     swap: createJupiterSwapClient(),
     tokenInfo: createJupiterTokenInfoReader(),
     tasks,

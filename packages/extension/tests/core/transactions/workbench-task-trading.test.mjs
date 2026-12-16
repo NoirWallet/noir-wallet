@@ -211,14 +211,26 @@ test('every build serves the hosted workbench, and only development builds a loc
   assert.equal(isDevelopmentWorkbenchOrigin('http://localhost:5005', false), false)
   assert.equal(isDevelopmentWorkbenchOrigin('http://localhost.evil.com:5005', true), false)
   assert.equal(isDevelopmentWorkbenchOrigin('https://localhost:5005', true), false)
-  // The Dashboard's preview deployment, in development and test builds only.
-  assert.equal(isDevelopmentWorkbenchOrigin('https://noir-meme-preview.pages.dev', true), true)
-  assert.equal(isDevelopmentWorkbenchOrigin('https://noir-meme-preview.pages.dev', false), false)
-  assert.equal(isWorkbenchOrigin('https://noir-meme-preview.pages.dev'), false)
-  assert.equal(
-    isDevelopmentWorkbenchOrigin('https://c259074f.noir-meme-preview.pages.dev', true),
-    false
-  )
+  // The Dashboard's preview deployments, its branch and commit subdomains included, in
+  // development and test builds only.
+  for (const origin of [
+    'https://noir-meme-preview.pages.dev',
+    'https://c259074f.noir-meme-preview.pages.dev',
+    'https://feat-flap.noir-meme-preview.pages.dev'
+  ]) {
+    assert.equal(isDevelopmentWorkbenchOrigin(origin, true), true)
+    assert.equal(isDevelopmentWorkbenchOrigin(origin, false), false)
+    assert.equal(isWorkbenchOrigin(origin), false)
+  }
+  for (const origin of [
+    'http://noir-meme-preview.pages.dev',
+    'https://a.b.noir-meme-preview.pages.dev',
+    'https://noir-meme-preview.pages.dev.evil.com',
+    'https://evilnoir-meme-preview.pages.dev',
+    'https://noir-meme-preview.pages.dev:8443'
+  ]) {
+    assert.equal(isDevelopmentWorkbenchOrigin(origin, true), false)
+  }
   assert.equal(isWorkbenchOrigin('https://noir-workbench.pages.dev'), true)
   assert.equal(isWorkbenchOrigin('https://app.zknoir.com'), true)
   // Preview deployments get their own subdomain and are not the workbench.

@@ -17,11 +17,10 @@ const WORKBENCH_DAPP_ORIGINS: ReadonlySet<string> = new Set([
 ])
 
 // Development builds, test packages included, also serve the workbench from a local dev server
-// and the Dashboard's preview deployment while the two are integrated. Release builds never do.
+// and the Dashboard's preview deployments while the two are integrated: its Pages project and the
+// per-branch and per-commit subdomains only that project creates. Release builds never do.
 const DEVELOPMENT_WORKBENCH_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1):[0-9]{2,5}$/
-const DEVELOPMENT_WORKBENCH_ORIGINS: ReadonlySet<string> = new Set([
-  'https://noir-meme-preview.pages.dev'
-])
+const DASHBOARD_PREVIEW_ORIGIN = /^https:\/\/(?:[a-z0-9-]{1,63}\.)?noir-meme-preview\.pages\.dev$/
 
 export function isDevelopmentWorkbenchOrigin(
   origin: string,
@@ -29,7 +28,7 @@ export function isDevelopmentWorkbenchOrigin(
 ): boolean {
   return (
     development &&
-    (DEVELOPMENT_WORKBENCH_ORIGIN.test(origin) || DEVELOPMENT_WORKBENCH_ORIGINS.has(origin))
+    (DEVELOPMENT_WORKBENCH_ORIGIN.test(origin) || DASHBOARD_PREVIEW_ORIGIN.test(origin))
   )
 }
 
