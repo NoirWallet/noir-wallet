@@ -1,7 +1,20 @@
-/** Cloudflare Worker for bounded Ankr history JSON-RPC and wallet asset discovery. */
-
 import { getAnkrClient, UpstreamError, type AnkrClient } from './ankr-client'
+import {
+  CHAIN_ID_TO_ANKR,
+  MAX_PAGE_TOKEN_LENGTH,
+  createAnkrHistoryProvider,
+  isAnkrPageToken,
+  parseAnkrHistoryResult
+} from './ankr-history'
 import { BaseAcrossReceiptIndex } from './base-across-receipts'
+import {
+  HISTORY_PAGE_SIZE,
+  MAX_REQUEST_CHAINS,
+  isEvmAddress,
+  isRecord,
+  parseHistoryRequest,
+  readHistoryPage
+} from './history'
 import { readBoundedBody } from './read-bounded-body'
 
 export { BaseAcrossReceiptIndex }
@@ -14,34 +27,13 @@ interface Env {
   BASE_ACROSS_RECEIPTS: DurableObjectNamespace
 }
 
-export const CHAIN_ID_TO_ANKR: Readonly<Record<string, string>> = Object.freeze({
-  '1': 'eth',
-  '56': 'bsc',
-  '100': 'gnosis',
-  '42161': 'arbitrum',
-  '137': 'polygon',
-  '196': 'xlayer',
-  '10': 'optimism',
-  '8453': 'base',
-  '43114': 'avalanche',
-  '11155111': 'eth_sepolia',
-  '84532': 'base_sepolia',
-  '11155420': 'optimism_sepolia',
-  '80002': 'polygon_amoy',
-  '43113': 'avalanche_fuji'
-})
 const ANKR_TO_CHAIN_ID = Object.freeze(
   Object.fromEntries(
     Object.entries(CHAIN_ID_TO_ANKR).map(([chainId, blockchain]) => [blockchain, chainId])
   )
 ) as Readonly<Record<string, string>>
-const SUPPORTED_ANKR_BLOCKCHAINS = new Set(Object.values(CHAIN_ID_TO_ANKR))
 
-const MAX_TRANSACTION_PAGE_SIZE = 200
-const MAX_TOKEN_PAGE_SIZE = 2_000
-const MAX_RPC_REQUEST_BYTES = 16 * 1024
-const MAX_PAGE_TOKEN_LENGTH = 512
-const MAX_REQUEST_CHAINS = 16
+const MAX_REQUEST_BYTES = 16 * 1024
 const MAX_DISCOVERED_TOKEN_COUNT = 512
 const MAX_TOKEN_ICON_BYTES = 256 * 1024
 const TOKEN_ICON_TIMEOUT_MS = 10_000
@@ -91,6 +83,34 @@ async function ankrRateLimitRetryAfter(request: Request, env: Env): Promise<stri
   if (!sustained.success) return '60'
 }
 
+async function limitedJsonResponse(
+  request: Request,
+  env: Env,
+  cors: Record<string, string>,
+  route: 'history' | 'balances',
+  read: () => Promise<unknown>
+): Promise<Response> {
+  try {
+    const retryAfter = await ankrRateLimitRetryAfter(request, env)
+    if (retryAfter) {
+      return jsonResponse({ error: 'Rate limit exceeded' }, 429, {
+        ...cors,
+        'Retry-After': retryAfter
+      })
+    }
+    return jsonResponse(await read(), 200, cors)
+  } catch (error) {
+    const status = error instanceof UpstreamError ? error.status : 502
+    const reason = error instanceof UpstreamError ? error.message : 'internal-error'
+    console.error(`[evm-history-proxy] ${route} status=${status} reason=${reason}`)
+    return jsonResponse(
+      { error: 'Upstream unavailable' },
+      status,
+      upstreamErrorHeaders(error, cors)
+    )
+  }
+}
+
 type HistoryMethod = 'ankr_getTransactionsByAddress' | 'ankr_getTokenTransfers'
 type RpcId = number | string | null
 
@@ -112,14 +132,6 @@ class RpcRequestError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isEvmAddress(value: unknown): value is string {
-  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value)
-}
-
 function rpcErrorResponse(
   id: RpcId,
   code: number,
@@ -139,11 +151,14 @@ function rpcErrorResponse(
   })
 }
 
-async function readRpcBody(request: Request): Promise<unknown> {
+async function readJsonBody(request: Request): Promise<unknown> {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+    throw new RpcRequestError(-32600, 'Content-Type must be application/json', 415)
+  }
   if (!request.body) throw new RpcRequestError(-32600, 'Invalid request', 400)
   const bytes = await readBoundedBody(
     request,
-    MAX_RPC_REQUEST_BYTES,
+    MAX_REQUEST_BYTES,
     () => new RpcRequestError(-32600, 'Request body is too large', 413)
   )
   try {
@@ -180,14 +195,14 @@ function parseHistoryRpcRequest(value: unknown): HistoryRpcRequest {
   const blockchains = params.blockchain
   const maxPageSize =
     value.method === 'ankr_getTransactionsByAddress'
-      ? MAX_TRANSACTION_PAGE_SIZE
-      : MAX_TOKEN_PAGE_SIZE
+      ? HISTORY_PAGE_SIZE.transactions
+      : HISTORY_PAGE_SIZE.transfers
   if (
     !Array.isArray(blockchains) ||
     blockchains.length < 1 ||
     blockchains.length > MAX_REQUEST_CHAINS ||
     blockchains.some(
-      chain => typeof chain !== 'string' || !SUPPORTED_ANKR_BLOCKCHAINS.has(chain)
+      chain => typeof chain !== 'string' || !Object.hasOwn(ANKR_TO_CHAIN_ID, chain)
     ) ||
     new Set(blockchains).size !== blockchains.length ||
     (value.method === 'ankr_getTransactionsByAddress'
@@ -203,11 +218,7 @@ function parseHistoryRpcRequest(value: unknown): HistoryRpcRequest {
     (params.descOrder !== undefined && typeof params.descOrder !== 'boolean') ||
     (params.fromBlock !== undefined &&
       (!Number.isSafeInteger(params.fromBlock) || (params.fromBlock as number) < 0)) ||
-    (params.pageToken !== undefined &&
-      (typeof params.pageToken !== 'string' ||
-        params.pageToken.length < 1 ||
-        params.pageToken.length > MAX_PAGE_TOKEN_LENGTH ||
-        /[\u0000-\u001f\u007f]/.test(params.pageToken))) ||
+    (params.pageToken !== undefined && !isAnkrPageToken(params.pageToken)) ||
     Object.keys(params).some(
       key =>
         !['blockchain', 'address', 'pageSize', 'descOrder', 'fromBlock', 'pageToken'].includes(key)
@@ -220,23 +231,6 @@ function parseHistoryRpcRequest(value: unknown): HistoryRpcRequest {
     method: value.method,
     params,
     blockchains: new Set(blockchains as string[])
-  }
-}
-
-function validateHistoryResult(result: unknown, request: HistoryRpcRequest): void {
-  const key = request.method === 'ankr_getTransactionsByAddress' ? 'transactions' : 'transfers'
-  if (!isRecord(result) || !Array.isArray(result[key])) {
-    throw new UpstreamError(502, 'Ankr returned invalid history data')
-  }
-  if (
-    result[key].some(
-      (item: unknown) => !isRecord(item) || !request.blockchains.has(item.blockchain as string)
-    ) ||
-    (result.nextPageToken !== undefined &&
-      (typeof result.nextPageToken !== 'string' ||
-        result.nextPageToken.length > MAX_PAGE_TOKEN_LENGTH))
-  ) {
-    throw new UpstreamError(502, 'Ankr returned invalid history data')
   }
 }
 
@@ -478,6 +472,38 @@ export const evmHistoryWorker = {
         : jsonResponse({ error: 'Service unavailable' }, 503, cors)
     }
 
+    const isCapabilities = url.pathname === '/v1/history/capabilities'
+    if (isCapabilities || url.pathname === '/v1/history') {
+      if (request.method !== (isCapabilities ? 'GET' : 'POST')) {
+        return jsonResponse({ error: 'Method not allowed' }, 405, cors)
+      }
+      if (url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
+      const providers = [createAnkrHistoryProvider(client)]
+      if (isCapabilities) {
+        const { chainIds } = providers[0]
+        if (!chainIds.length || chainIds.length > MAX_REQUEST_CHAINS) {
+          return jsonResponse({ error: 'Service unavailable' }, 503, cors)
+        }
+        return jsonResponse({ version: 1, chainIds }, 200, {
+          ...cors,
+          'Cache-Control': 'public, max-age=300'
+        })
+      }
+
+      let body: unknown
+      try {
+        body = await readJsonBody(request)
+      } catch (error) {
+        const status = error instanceof RpcRequestError ? error.status : 400
+        return jsonResponse({ error: 'Invalid request' }, status, cors)
+      }
+      const history = parseHistoryRequest(body, providers)
+      if (!history) return jsonResponse({ error: 'Invalid request' }, 400, cors)
+      return limitedJsonResponse(request, env, cors, 'history', () =>
+        readHistoryPage(history, request.signal)
+      )
+    }
+
     if (url.pathname === '/health') {
       if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, cors)
       return jsonResponse({ ok: true }, 200, cors)
@@ -513,42 +539,22 @@ export const evmHistoryWorker = {
       ) {
         return jsonResponse({ error: 'Invalid chain IDs' }, 400, cors)
       }
-      try {
-        const retryAfter = await ankrRateLimitRetryAfter(request, env)
-        if (retryAfter) {
-          return jsonResponse({ error: 'Rate limit exceeded' }, 429, {
-            ...cors,
-            'Retry-After': retryAfter
-          })
-        }
+      return limitedJsonResponse(request, env, cors, 'balances', async () => {
         const blockchains = chainIds.flatMap(chainId => {
           const blockchain = CHAIN_ID_TO_ANKR[chainId]
           return blockchain ? [blockchain] : []
         })
         if (blockchains.length === 0) {
-          return jsonResponse({ version: 1, assets: [], partial: false }, 200, cors)
+          return { version: 1, assets: [], partial: false }
         }
-        return jsonResponse(
-          await handleAccountBalances(
-            blockchains,
-            address.toLowerCase(),
-            client,
-            url.origin,
-            request.signal
-          ),
-          200,
-          cors
+        return handleAccountBalances(
+          blockchains,
+          address.toLowerCase(),
+          client,
+          url.origin,
+          request.signal
         )
-      } catch (error) {
-        console.error(
-          `[evm-history-proxy] balances status=${error instanceof UpstreamError ? error.status : 502} reason=${error instanceof UpstreamError ? error.message : 'internal-error'}`
-        )
-        return jsonResponse(
-          { error: 'Upstream unavailable' },
-          error instanceof UpstreamError ? error.status : 502,
-          upstreamErrorHeaders(error, cors)
-        )
-      }
+      })
     }
 
     if (url.pathname !== '/') return jsonResponse({ error: 'Not found' }, 404, cors)
@@ -556,10 +562,7 @@ export const evmHistoryWorker = {
 
     let rpcRequest: HistoryRpcRequest
     try {
-      if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
-        throw new RpcRequestError(-32600, 'Content-Type must be application/json', 415)
-      }
-      rpcRequest = parseHistoryRpcRequest(await readRpcBody(request))
+      rpcRequest = parseHistoryRpcRequest(await readJsonBody(request))
     } catch (error) {
       if (error instanceof RpcRequestError) {
         return rpcErrorResponse(error.id, error.code, error.message, error.status, cors)
@@ -575,7 +578,11 @@ export const evmHistoryWorker = {
         })
       }
       const result = await client.request(rpcRequest.method, rpcRequest.params, request.signal)
-      validateHistoryResult(result, rpcRequest)
+      parseAnkrHistoryResult(
+        result,
+        rpcRequest.method === 'ankr_getTransactionsByAddress' ? 'transactions' : 'transfers',
+        rpcRequest.blockchains
+      )
       return jsonResponse({ jsonrpc: '2.0', id: rpcRequest.id, result }, 200, cors)
     } catch (error) {
       console.error(
