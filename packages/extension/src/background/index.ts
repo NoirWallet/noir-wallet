@@ -6646,8 +6646,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (mempool.handleMessage(message, sender, sendResponse)) return true
-
   if (
     isRuntimeRecord(message) &&
     (message.type === 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST' ||
@@ -6736,6 +6734,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     )
     return true
   }
+
+  if (mempool.handleMessage(message, sender, sendResponse)) return true
 
   // Selecting another wallet must not wait for Noir's wallet or WASM initialization.
   if (isRuntimeRecord(message) && handleEvmWalletChoiceMessage(message, sender, sendResponse)) {

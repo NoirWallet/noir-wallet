@@ -283,6 +283,22 @@ test.describe('Activity coordinator', () => {
     expect(await read()).toEqual([])
   })
 
+  test('shows a new shielded receipt even when the history window is full', async context => {
+    const { hit, read, history, sources, receive } = await mempoolActivity(context)
+    for (let index = 0; index < 200; index++) {
+      const txHash = index.toString(16).padStart(64, '0')
+      history.push(zcashTransaction({ id: `wasm_${txHash}`, txHash }))
+    }
+    sources.loadSupplementalItems = async () =>
+      Array.from({ length: 10_000 }, (_, index) =>
+        rpcActivity(`0x${index.toString(16).padStart(64, '0')}`)
+      )
+    await receive()
+    const items = await read()
+    expect(items[0]).toMatchObject({ id: `wasm_${hit.txid}`, provisional: true })
+    expect(items).toHaveLength(2_000)
+  })
+
   test('defers to formal Zcash history and suppresses change from multistep sends', async context => {
     const { hit, read, history, receive } = await mempoolActivity(context)
     const change = 'b'.repeat(64)

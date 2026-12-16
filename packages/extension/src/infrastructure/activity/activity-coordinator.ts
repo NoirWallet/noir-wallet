@@ -1,6 +1,7 @@
 import {
   ACTIVITY_READ_LIMITS,
   buildActivityReadModel,
+  compareActivityRecency,
   type ActivityItem,
   type ActivityReadModel,
   type ActivityScope
@@ -112,9 +113,11 @@ export class ActivityCoordinator {
       const provisional = await this.options
         .loadProvisionalItems(scope, zcashTransactions, [...localGraphs, ...supplementalItems])
         .catch(() => [])
-      items.push(
-        ...provisional.slice(0, Math.max(0, ACTIVITY_READ_LIMITS.sourceItems - items.length))
-      )
+      items.push(...provisional)
+      if (items.length > ACTIVITY_READ_LIMITS.sourceItems) {
+        items.sort(compareActivityRecency)
+        items.length = ACTIVITY_READ_LIMITS.sourceItems
+      }
     }
     const model = buildActivityReadModel({
       scope,

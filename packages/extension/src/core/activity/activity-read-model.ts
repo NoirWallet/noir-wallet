@@ -261,6 +261,14 @@ function activityRecordKey(item: ActivityItem): string {
   return `${item.source}:${item.id}`
 }
 
+export function compareActivityRecency(left: ActivityItem, right: ActivityItem): number {
+  return (
+    right.createdAt - left.createdAt ||
+    right.updatedAt - left.updatedAt ||
+    left.id.localeCompare(right.id)
+  )
+}
+
 export function mergeActivityHistoryItems(
   previous: readonly ActivityItem[],
   incoming: readonly ActivityItem[],
@@ -917,12 +925,7 @@ export function buildActivityReadModel(input: {
     keys.forEach(key => identityIndexes.set(key, index))
     deduplicated.push(item)
   }
-  deduplicated.sort(
-    (left, right) =>
-      right.createdAt - left.createdAt ||
-      right.updatedAt - left.updatedAt ||
-      left.id.localeCompare(right.id)
-  )
+  deduplicated.sort(compareActivityRecency)
   const items = Object.freeze(deduplicated.slice(0, limit))
   return Object.freeze({
     scope,
