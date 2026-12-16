@@ -14,7 +14,7 @@ interface JsonRpcResponse<T> {
 }
 
 /** JSON-RPC error that preserves the node's numeric code (e.g. -5 = unknown tx). */
-export class ZcashRpcError extends Error {
+class ZcashRpcError extends Error {
   code?: number
 
   constructor(message: string, code?: number) {
@@ -53,7 +53,7 @@ export interface VerboseTransaction {
 /**
  * Calls a zcashd-style JSON-RPC method on the self-hosted node
  */
-export async function zcashNodeRpc<T>(
+async function zcashNodeRpc<T>(
   baseUrl: string,
   method: string,
   params: unknown[] = [],

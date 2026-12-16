@@ -1,4 +1,3 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { parseAssetId } from '@/core/chains/registry'
 import { DedupPromise } from '@/lib/async-utils'
@@ -250,7 +249,6 @@ export function createEvmHistoryClient(
       const response = await request(endpoint, {
         json: query,
         signal,
-        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxBytes: MAXIMUM_RESPONSE_BYTES,
         fetcher: fetchImplementation,
         responseType: 'response',

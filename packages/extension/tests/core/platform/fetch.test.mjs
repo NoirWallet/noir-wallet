@@ -1,22 +1,16 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DedupPromise } from '../../../src/lib/async-utils'
 import { installWasmWorkerWindowCompatibility } from '../../../src/core/worker/wasm-worker-runtime'
 import {
+  createSharedPublicJsonRequest,
   FetchHttpError,
   FetchResponseTooLargeError,
   FetchTimeoutError,
-  request as httpRequest
+  request
 } from '../../../src/lib/fetch'
-async function withFetch(mock, action) {
-  const originalFetch = globalThis.fetch
-  globalThis.fetch = mock
-  try {
-    return await action()
-  } finally {
-    globalThis.fetch = originalFetch
-  }
-}
+
+const url = 'https://example.test/data'
+
 function hangingResponse(status = 200) {
   let cancelled = false
   const body = new ReadableStream({
@@ -104,240 +98,161 @@ describe('Zcash WASM transparent history transport', () => {
 })
 
 describe('bounded fetch response consumption', () => {
-  test('times out after headers when the successful body stalls, and cancels its reader', async () => {
-    const stalled = hangingResponse()
-    await withFetch(
-      async () => stalled.response,
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data', { timeoutMs: 20 }),
-          FetchTimeoutError
-        )
-        assert.equal(stalled.wasCancelled(), true)
-      }
-    )
-  })
+  for (const status of [200, 503]) {
+    test(`times out and cancels a stalled HTTP ${status} body`, async () => {
+      const stalled = hangingResponse(status)
+      await assert.rejects(
+        request(url, { fetcher: async () => stalled.response, timeoutMs: 20 }),
+        FetchTimeoutError
+      )
+      assert.equal(stalled.wasCancelled(), true)
+    })
+  }
+
   for (const signalSource of ['options', 'Request']) {
     test(`honors external abort from ${signalSource} during body consumption`, async () => {
       const stalled = hangingResponse()
       const controller = new AbortController()
       const reason = new Error('Caller cancelled')
-      const url = 'https://example.test/data'
-      await withFetch(
-        async () => stalled.response,
-        async () => {
-          const [input, signal] =
-            signalSource === 'Request'
-              ? [new Request(url, { signal: controller.signal }), undefined]
-              : [url, controller.signal]
-          const pending = httpRequest(input, { signal, timeoutMs: 1000 })
-          await new Promise(resolve => setTimeout(resolve, 0))
-          controller.abort(reason)
-          await assert.rejects(pending, error => error === reason)
-          assert.equal(stalled.wasCancelled(), true)
-        }
-      )
+      const [input, signal] =
+        signalSource === 'Request'
+          ? [new Request(url, { signal: controller.signal }), undefined]
+          : [url, controller.signal]
+      const pending = request(input, { signal, fetcher: async () => stalled.response })
+      await new Promise(resolve => setImmediate(resolve))
+      controller.abort(reason)
+      await assert.rejects(pending, error => error === reason)
+      assert.equal(stalled.wasCancelled(), true)
     })
   }
-  test('rejects an oversized Content-Length before reading', async () => {
-    let cancelled = false
-    const response = new Response(
-      new ReadableStream({
-        cancel() {
-          cancelled = true
-        }
-      }),
-      { headers: { 'content-length': '100' } }
-    )
-    await withFetch(
-      async () => response,
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data', { maxBytes: 10 }),
-          FetchResponseTooLargeError
-        )
-        assert.equal(cancelled, true)
-      }
-    )
-  })
-  test('rejects an oversized streamed body without Content-Length', async () => {
-    let cancelled = false
-    const response = new Response(
-      new ReadableStream({
+
+  for (const declared of [true, false]) {
+    test(`rejects an oversized ${declared ? 'Content-Length' : 'stream without Content-Length'}`, async t => {
+      const cancel = t.mock.fn()
+      const body = new ReadableStream({
         start(controller) {
-          controller.enqueue(new Uint8Array(12))
+          if (!declared) controller.enqueue(new Uint8Array(12))
         },
-        cancel() {
-          cancelled = true
-        }
+        cancel
       })
-    )
-    await withFetch(
-      async () => response,
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data', { maxBytes: 10 }),
-          FetchResponseTooLargeError
-        )
-        assert.equal(cancelled, true)
-      }
-    )
-  })
+      const headers = declared ? { 'content-length': '100' } : {}
+      await assert.rejects(
+        request(url, { fetcher: async () => new Response(body, { headers }), maxBytes: 10 }),
+        FetchResponseTooLargeError
+      )
+      assert.equal(cancel.mock.callCount(), 1)
+    })
+  }
+
   test('includes bounded HTTP error details only when allowed', async () => {
-    await withFetch(
-      async () =>
-        new Response(JSON.stringify({ message: 'Try a smaller amount' }), {
+    const fetcher = async () =>
+      Response.json(
+        { message: 'Try a smaller amount' },
+        {
           status: 429,
           statusText: 'Provider details',
-          headers: { 'content-type': 'application/json', 'retry-after': '120' }
-        }),
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data'),
-          error =>
-            error instanceof FetchHttpError &&
-            error.status === 429 &&
-            error.detail === 'Try a smaller amount' &&
-            error.retryAfter === '120'
-        )
-        await assert.rejects(httpRequest('https://example.test/data', { errorDetails: false }), {
-          status: 429,
-          message: 'HTTP 429: Request failed',
-          statusText: '',
-          detail: undefined,
-          retryAfter: undefined
-        })
-      }
-    )
-  })
-  test('bounds a large error body and cancels its stream', async () => {
-    let cancelled = false
-    const response = new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.enqueue(new TextEncoder().encode('error'.repeat(4000)))
-        },
-        cancel() {
-          cancelled = true
+          headers: { 'retry-after': '120' }
         }
-      }),
-      { status: 400, headers: { 'content-type': 'text/plain' } }
+      )
+    await assert.rejects(
+      request(url, { fetcher }),
+      error =>
+        error instanceof FetchHttpError &&
+        error.status === 429 &&
+        error.detail === 'Try a smaller amount' &&
+        error.retryAfter === '120'
     )
-    await withFetch(
-      async () => response,
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data'),
-          error => error instanceof FetchHttpError && error.detail?.length === 300
-        )
-        assert.equal(cancelled, true)
-      }
-    )
+    await assert.rejects(request(url, { fetcher, errorDetails: false }), {
+      status: 429,
+      message: 'HTTP 429: Request failed',
+      statusText: '',
+      detail: undefined,
+      retryAfter: undefined
+    })
   })
-  test('times out when an error body stalls', async () => {
-    const stalled = hangingResponse(503)
-    await withFetch(
-      async () => stalled.response,
-      async () => {
-        await assert.rejects(
-          httpRequest('https://example.test/data', { timeoutMs: 20 }),
-          FetchTimeoutError
-        )
-        assert.equal(stalled.wasCancelled(), true)
-      }
+
+  test('bounds a large error body and cancels its stream', async t => {
+    const cancel = t.mock.fn()
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('error'.repeat(4000)))
+      },
+      cancel
+    })
+    const fetcher = async () =>
+      new Response(body, { status: 400, headers: { 'content-type': 'text/plain' } })
+    await assert.rejects(
+      request(url, { fetcher }),
+      error => error instanceof FetchHttpError && error.detail?.length === 300
     )
+    assert.equal(cancel.mock.callCount(), 1)
   })
+
   test('preserves an authoritative HTTP status when its ignored body stalls', async () => {
     const stalled = hangingResponse(404)
-    await withFetch(
-      async () => stalled.response,
-      async () => {
-        const response = await httpRequest('https://example.test/data', {
-          responseType: 'response',
-          timeoutMs: 200,
-          acceptHttpErrors: 'status-only'
-        })
-        assert.equal(response.status, 404)
-        assert.equal(stalled.wasCancelled(), true)
-      }
-    )
+    const response = await request(url, {
+      fetcher: async () => stalled.response,
+      responseType: 'response',
+      timeoutMs: 200,
+      acceptHttpErrors: 'status-only'
+    })
+    assert.equal(response.status, 404)
+    assert.equal(stalled.wasCancelled(), true)
   })
-  test('parses normal JSON and preserves image content type', async () => {
-    await withFetch(
-      async () => new Response('{"ok":true}'),
-      async () => {
-        assert.deepEqual(await httpRequest('https://example.test/data'), { ok: true })
-      }
-    )
-    await withFetch(
-      async () =>
-        new Response(new Uint8Array([1, 2, 3]), {
-          headers: { 'content-type': 'image/png' }
-        }),
-      async () => {
-        const blob = await (
-          await httpRequest('https://example.test/image', { responseType: 'response' })
-        ).blob()
-        assert.equal(blob.type, 'image/png')
-        assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3])
-      }
-    )
-  })
-  test('a failed deduplicated request settles and a later call retries', async () => {
-    const dedup = new DedupPromise()
-    let calls = 0
-    await withFetch(
-      async () => {
-        calls++
-        return calls === 1 ? hangingResponse().response : new Response('{"ok":true}')
-      },
-      async () => {
-        const request = () =>
-          dedup.run(() => httpRequest('https://example.test/data', { timeoutMs: 20 }))
-        await assert.rejects(request(), FetchTimeoutError)
-        assert.deepEqual(await request(), { ok: true })
-        assert.equal(calls, 2)
-      }
-    )
-  })
-})
 
-test('Response clients receive a bounded body and preserve status and headers', async () => {
-  await withFetch(
-    async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
-    async () => {
-      const response = await httpRequest('https://example.test/data', {
+  test('a stalled cancellation does not keep the caller pending after the deadline', async () => {
+    const body = new ReadableStream({ cancel: () => new Promise(() => {}) })
+    await assert.rejects(
+      request(url, {
+        fetcher: async () => new Response(body),
         responseType: 'response',
         timeoutMs: 20
-      })
-      assert.equal(response.status, 200)
-      assert.equal(response.headers.get('content-type'), 'application/json')
-      assert.deepEqual(await response.json(), { ok: true })
-    }
-  )
-  await withFetch(
-    async () => new Response(null, { status: 204 }),
-    async () => {
-      const response = await httpRequest('https://example.test/empty', { responseType: 'response' })
-      assert.equal(response.status, 204)
-      assert.equal(await response.text(), '')
-    }
-  )
+      }),
+      FetchTimeoutError
+    )
+  })
 })
 
-test('a stalled cancellation does not keep the caller pending after the deadline', async () => {
-  const body = new ReadableStream({
-    cancel() {
-      return new Promise(() => {})
-    }
+test('parses JSON by default and preserves status, headers and bytes for Response clients', async () => {
+  const fetcher = async () => Response.json({ ok: true })
+  assert.deepEqual(await request(url, { fetcher }), { ok: true })
+  const response = await request(url, { fetcher, responseType: 'response' })
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'application/json')
+  assert.deepEqual(await response.json(), { ok: true })
+
+  const image = await request(url, {
+    fetcher: async () =>
+      new Response(Uint8Array.of(1, 2, 3), { headers: { 'content-type': 'image/png' } }),
+    responseType: 'response'
   })
-  await withFetch(
-    async () => new Response(body),
-    async () => {
-      await assert.rejects(
-        httpRequest('https://example.test/data', { responseType: 'response', timeoutMs: 20 }),
-        FetchTimeoutError
-      )
-    }
-  )
+  const blob = await image.blob()
+  assert.equal(blob.type, 'image/png')
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3])
+})
+
+test('preserves an empty HTTP 204 response', async () => {
+  const response = await request(url, {
+    fetcher: async () => new Response(null, { status: 204 }),
+    responseType: 'response'
+  })
+  assert.equal(response.status, 204)
+  assert.equal(await response.text(), '')
+})
+
+test('a failed public read is shared until its refresh interval expires, then retries', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const stalled = hangingResponse()
+  const fetcher = t.mock.method(globalThis, 'fetch', async () => stalled.response)
+  const read = createSharedPublicJsonRequest(url, 60_000)
+  const pending = read()
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(59_999)
+  await assert.rejects(pending, FetchTimeoutError)
+  assert.equal(stalled.wasCancelled(), true)
+  fetcher.mock.mockImplementation(async () => Response.json({ ok: true }))
+  await assert.rejects(read(), FetchTimeoutError)
+  t.mock.timers.tick(1)
+  assert.deepEqual(await read(), { ok: true })
+  assert.equal(fetcher.mock.callCount(), 2)
 })

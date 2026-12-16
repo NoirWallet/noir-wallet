@@ -1,4 +1,3 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { normalizeUserEvmAssetIdentity } from '@/core/chains/user-assets'
@@ -70,7 +69,6 @@ export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {
       const response = await request(url, {
         headers: { Accept: 'application/json' },
         signal,
-        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxBytes: MAXIMUM_RESPONSE_BYTES,
         fetcher: this.options.fetch,
         responseType: 'response',
