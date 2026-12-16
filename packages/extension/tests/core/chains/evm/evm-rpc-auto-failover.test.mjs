@@ -9,6 +9,7 @@ import {
 import { createConfiguredEvmRpcClient } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { createEvmRpcFailoverClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-failover-client.ts'
 import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
+import { FetchError } from '../../../../src/lib/fetch/errors.ts'
 
 const address = '0x1111111111111111111111111111111111111111'
 const primary = { id: 'primary', label: 'Primary', url: 'https://primary.example' }
@@ -47,6 +48,27 @@ afterEach(() => {
 })
 
 describe('EVM Auto RPC pool', () => {
+  it('keeps the attested endpoint without replaying an uncertain broadcast', async () => {
+    const failure = FetchError.transport('unknown')
+    const requests = []
+    const client = createEvmRpcFailoverClient(
+      { chainId: 'eip155:1', endpoints: [primary, secondary] },
+      async (url, init) => {
+        const { method, id } = JSON.parse(init.body)
+        requests.push([url, method])
+        if (method === 'eth_sendRawTransaction') throw failure
+        return rpcResponse(id, '0x1')
+      }
+    )
+    await assert.rejects(client.broadcastRawTransaction('0x0102'), { cause: failure })
+    assert.equal(await client.getNativeBalance(address), '1')
+    assert.deepEqual(requests, [
+      [primary.url + '/', 'eth_chainId'],
+      [primary.url + '/', 'eth_sendRawTransaction'],
+      [primary.url + '/', 'eth_getBalance']
+    ])
+  })
+
   it('uses a late registry fallback from the original cold-start client', async () => {
     const requests = []
     const bundled = getEvmNetworkConfig('mainnet').rpcUrl

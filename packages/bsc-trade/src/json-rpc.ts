@@ -215,7 +215,8 @@ export function createEvmJsonRpcReader(
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body)
       })
-    } catch {
+    } catch (error) {
+      if (error instanceof Error && 'retryable' in error && error.retryable === false) throw error
       throw new EvmNodeUnavailableError(label)
     }
     return response.ok ? await response.json().catch(() => null) : null

@@ -1,4 +1,5 @@
 import { defineManifest } from '@crxjs/vite-plugin'
+import { providers } from './scripts/lib/transport-providers'
 import { execFileSync } from 'node:child_process'
 import packageJson from './package.json'
 import { DAPP_CONTENT_SCRIPT_MATCHES, EXTENSION_SIDE_PANEL_PATH } from './src/config/extension'
@@ -14,6 +15,7 @@ import {
 } from './src/config/multichain-feature-flags'
 
 const { version, description } = packageJson
+const transportSources = [...new Set(providers.flatMap(provider => provider.connectSrc ?? []))]
 
 const extensionVersion = version.split('-')[0]
 const developmentExtensionKey = resolveDevelopmentExtensionKey(process.env)
@@ -100,8 +102,7 @@ export default defineManifest(() => ({
     }
   ],
   content_security_policy: {
-    extension_pages:
-      "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;"
+    extension_pages: `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*${transportSources.map(source => ` ${source}`).join('')};`
   },
   cross_origin_embedder_policy: {
     value: 'credentialless'

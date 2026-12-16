@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
+import { defaultProvider } from '@/config/private-transport'
 import { ToastContainer } from './components/common/ToastContainer'
+import { TransportTunnelNotice } from './components/shell/TransportTunnelNotice'
 import { TestnetModeBanner } from './components/shell/TestnetModeBanner'
 import { RouterProvider, Routes, Route, useLocation, useNavigate } from './provider/Router'
 import { SecretPhraseBackupBanner } from './components/shell/SecretPhraseBackupBanner'
@@ -341,6 +343,7 @@ function AppContent() {
   const content = (
     <div className="flex h-full min-h-full w-full flex-col bg-background">
       <TestnetModeBanner />
+      {defaultProvider && <TransportTunnelNotice />}
       {!location.pathname.startsWith('/onboarding') &&
         location.pathname !== '/unlock' &&
         location.pathname !== '/approval' &&

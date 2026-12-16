@@ -9,7 +9,7 @@ import {
   normalizeUsdPrice,
   type AssetPriceQuote
 } from '@/core/prices/asset-price'
-import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 const BATCH_PRICE_URL = 'https://api.rhea.finance/api/prices/batch'
 const MAXIMUM_BATCH_SIZE = 50
@@ -114,18 +114,12 @@ async function readBatch(
   assetIds: readonly string[],
   walletIdsByQueryId: ReadonlyMap<string, ReadonlySet<string>>
 ): Promise<readonly AssetPriceQuote[]> {
-  const response = await fetchWithTimeout(BATCH_PRICE_URL, {
-    ...jsonRequestInit({ method: 'POST' }, { assetIds }),
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    acceptHttpErrors: 'status-only',
+  const payload = await request(BATCH_PRICE_URL, {
+    json: { assetIds },
+    errorDetails: false,
     timeoutMs: 4_000,
     maxBytes: 64 * 1024
   })
-  if (!response.ok) return []
-  const payload: unknown = await response.json()
   const fetchedAt = Date.now()
   if (!isRecord(payload) || 'code' in payload || !Array.isArray(payload.prices)) return []
 

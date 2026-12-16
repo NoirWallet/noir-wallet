@@ -1,5 +1,6 @@
 import Big from 'big.js'
-import { fetchOneClickTokenCatalog } from '@/services/swap/one-click-token-catalog'
+import { ONE_CLICK_TOKEN_CATALOG_URL } from '@/config/intents'
+import { request } from '@/lib/fetch'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import type { AssetPriceSourceMapping } from '@/core/prices/asset-market-mappings'
 import type { OneClickContractAssetPriceSourceMapping } from '@/core/prices/user-asset-price-mappings'
@@ -69,9 +70,10 @@ export async function readOneClickPrices(
     readCatalog?: (options: { maxBytes: number }) => Promise<unknown>
   }
 ) {
-  const decoded = options.readCatalog
-    ? await options.readCatalog({ maxBytes: options.maxBytes })
-    : (await fetchOneClickTokenCatalog(options)).value
+  const { readCatalog, ...init } = options
+  const decoded = readCatalog
+    ? await readCatalog({ maxBytes: init.maxBytes })
+    : await request(ONE_CLICK_TOKEN_CATALOG_URL, init)
   if (!Array.isArray(decoded) || decoded.length > MAXIMUM_TOKEN_COUNT) {
     throw new Error('Invalid asset price response')
   }

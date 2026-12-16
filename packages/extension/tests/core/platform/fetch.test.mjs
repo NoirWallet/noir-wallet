@@ -6,9 +6,8 @@ import {
   FetchHttpError,
   FetchResponseTooLargeError,
   FetchTimeoutError,
-  fetchJsonWithTimeout,
-  fetchWithTimeout
-} from '../../../src/lib/fetch-utils'
+  request as httpRequest
+} from '../../../src/lib/fetch'
 async function withFetch(mock, action) {
   const originalFetch = globalThis.fetch
   globalThis.fetch = mock
@@ -96,7 +95,10 @@ describe('Zcash WASM transparent history transport', () => {
 
   test('rejects nonzero or missing terminal status even after valid data', async () => {
     await assert.rejects(readHistory([data, trailer(13)]), /history stream failed/)
-    await assert.rejects(readHistory([data, trailer(13)], { 'grpc-status': '0' }), /history stream failed/)
+    await assert.rejects(
+      readHistory([data, trailer(13)], { 'grpc-status': '0' }),
+      /history stream failed/
+    )
     await assert.rejects(readHistory([data, trailer(0).subarray(0, -1)]), /Incomplete transparent/)
   })
 })
@@ -108,7 +110,7 @@ describe('bounded fetch response consumption', () => {
       async () => stalled.response,
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data', { timeoutMs: 20 }),
+          httpRequest('https://example.test/data', { timeoutMs: 20 }),
           FetchTimeoutError
         )
         assert.equal(stalled.wasCancelled(), true)
@@ -128,7 +130,7 @@ describe('bounded fetch response consumption', () => {
             signalSource === 'Request'
               ? [new Request(url, { signal: controller.signal }), undefined]
               : [url, controller.signal]
-          const pending = fetchJsonWithTimeout(input, { signal, timeoutMs: 1000 })
+          const pending = httpRequest(input, { signal, timeoutMs: 1000 })
           await new Promise(resolve => setTimeout(resolve, 0))
           controller.abort(reason)
           await assert.rejects(pending, error => error === reason)
@@ -151,7 +153,7 @@ describe('bounded fetch response consumption', () => {
       async () => response,
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data', { maxBytes: 10 }),
+          httpRequest('https://example.test/data', { maxBytes: 10 }),
           FetchResponseTooLargeError
         )
         assert.equal(cancelled, true)
@@ -174,29 +176,37 @@ describe('bounded fetch response consumption', () => {
       async () => response,
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data', { maxBytes: 10 }),
+          httpRequest('https://example.test/data', { maxBytes: 10 }),
           FetchResponseTooLargeError
         )
         assert.equal(cancelled, true)
       }
     )
   })
-  test('preserves a bounded JSON error detail and Retry-After', async () => {
+  test('includes bounded HTTP error details only when allowed', async () => {
     await withFetch(
       async () =>
         new Response(JSON.stringify({ message: 'Try a smaller amount' }), {
           status: 429,
+          statusText: 'Provider details',
           headers: { 'content-type': 'application/json', 'retry-after': '120' }
         }),
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data'),
+          httpRequest('https://example.test/data'),
           error =>
             error instanceof FetchHttpError &&
             error.status === 429 &&
             error.detail === 'Try a smaller amount' &&
             error.retryAfter === '120'
         )
+        await assert.rejects(httpRequest('https://example.test/data', { errorDetails: false }), {
+          status: 429,
+          message: 'HTTP 429: Request failed',
+          statusText: '',
+          detail: undefined,
+          retryAfter: undefined
+        })
       }
     )
   })
@@ -217,7 +227,7 @@ describe('bounded fetch response consumption', () => {
       async () => response,
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data'),
+          httpRequest('https://example.test/data'),
           error => error instanceof FetchHttpError && error.detail?.length === 300
         )
         assert.equal(cancelled, true)
@@ -230,7 +240,7 @@ describe('bounded fetch response consumption', () => {
       async () => stalled.response,
       async () => {
         await assert.rejects(
-          fetchJsonWithTimeout('https://example.test/data', { timeoutMs: 20 }),
+          httpRequest('https://example.test/data', { timeoutMs: 20 }),
           FetchTimeoutError
         )
         assert.equal(stalled.wasCancelled(), true)
@@ -242,7 +252,8 @@ describe('bounded fetch response consumption', () => {
     await withFetch(
       async () => stalled.response,
       async () => {
-        const response = await fetchWithTimeout('https://example.test/data', {
+        const response = await httpRequest('https://example.test/data', {
+          responseType: 'response',
           timeoutMs: 200,
           acceptHttpErrors: 'status-only'
         })
@@ -255,7 +266,7 @@ describe('bounded fetch response consumption', () => {
     await withFetch(
       async () => new Response('{"ok":true}'),
       async () => {
-        assert.deepEqual(await fetchJsonWithTimeout('https://example.test/data'), { ok: true })
+        assert.deepEqual(await httpRequest('https://example.test/data'), { ok: true })
       }
     )
     await withFetch(
@@ -264,7 +275,9 @@ describe('bounded fetch response consumption', () => {
           headers: { 'content-type': 'image/png' }
         }),
       async () => {
-        const blob = await (await fetchWithTimeout('https://example.test/image')).blob()
+        const blob = await (
+          await httpRequest('https://example.test/image', { responseType: 'response' })
+        ).blob()
         assert.equal(blob.type, 'image/png')
         assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3])
       }
@@ -280,7 +293,7 @@ describe('bounded fetch response consumption', () => {
       },
       async () => {
         const request = () =>
-          dedup.run(() => fetchJsonWithTimeout('https://example.test/data', { timeoutMs: 20 }))
+          dedup.run(() => httpRequest('https://example.test/data', { timeoutMs: 20 }))
         await assert.rejects(request(), FetchTimeoutError)
         assert.deepEqual(await request(), { ok: true })
         assert.equal(calls, 2)
@@ -293,7 +306,10 @@ test('Response clients receive a bounded body and preserve status and headers', 
   await withFetch(
     async () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
     async () => {
-      const response = await fetchWithTimeout('https://example.test/data', { timeoutMs: 20 })
+      const response = await httpRequest('https://example.test/data', {
+        responseType: 'response',
+        timeoutMs: 20
+      })
       assert.equal(response.status, 200)
       assert.equal(response.headers.get('content-type'), 'application/json')
       assert.deepEqual(await response.json(), { ok: true })
@@ -302,7 +318,7 @@ test('Response clients receive a bounded body and preserve status and headers', 
   await withFetch(
     async () => new Response(null, { status: 204 }),
     async () => {
-      const response = await fetchWithTimeout('https://example.test/empty')
+      const response = await httpRequest('https://example.test/empty', { responseType: 'response' })
       assert.equal(response.status, 204)
       assert.equal(await response.text(), '')
     }
@@ -319,7 +335,7 @@ test('a stalled cancellation does not keep the caller pending after the deadline
     async () => new Response(body),
     async () => {
       await assert.rejects(
-        fetchWithTimeout('https://example.test/data', { timeoutMs: 20 }),
+        httpRequest('https://example.test/data', { responseType: 'response', timeoutMs: 20 }),
         FetchTimeoutError
       )
     }

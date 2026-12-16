@@ -15,7 +15,7 @@ import {
 } from '@/core/prices'
 import { ASSET_MARKET_CHANGE_EXPIRES_MS } from '@/core/prices/asset-price'
 import { DedupPromise } from '@/lib/async-utils'
-import { FetchHttpError, FetchResponseTooLargeError } from '@/lib/fetch-utils'
+import { FetchHttpError, FetchResponseTooLargeError } from '@/lib/fetch'
 
 import {
   MARKET_CHANGE_CACHE_VERSION,

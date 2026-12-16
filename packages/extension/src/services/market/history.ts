@@ -1,5 +1,5 @@
 import Big from 'big.js'
-import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, request, type RequestOptions } from '@/lib/fetch'
 import type { AssetMarketHistorySourceMapping } from '@/core/prices/asset-market-source-mappings'
 import type {
   AssetMarketHistoryPoint,
@@ -178,10 +178,17 @@ interface MarketHistoryRequestOptions {
 }
 
 export class MarketHistoryProvider {
-  constructor(private readonly options: MarketHistoryRequestOptions) {}
+  private readonly options: RequestOptions
+
+  constructor(options: MarketHistoryRequestOptions) {
+    this.options = { ...options, errorDetails: false }
+  }
 
   readCoinGeckoPlatforms(): Promise<unknown> {
-    return this.fetchJson(new URL(COIN_GECKO_ASSET_PLATFORMS_URL), MAXIMUM_PLATFORM_RESPONSE_BYTES)
+    return request(new URL(COIN_GECKO_ASSET_PLATFORMS_URL), {
+      ...this.options,
+      maxBytes: MAXIMUM_PLATFORM_RESPONSE_BYTES
+    })
   }
 
   async readHistory(
@@ -248,7 +255,7 @@ export class MarketHistoryProvider {
     url.searchParams.set('limit', String(query.limit))
     url.searchParams.set('currency', 'usd')
     url.searchParams.set('token', mapping.primary.token)
-    return parseGeckoTerminalResponse(await this.fetchJson(url))
+    return parseGeckoTerminalResponse(await request(url, this.options))
   }
 
   private async fetchCoinMarketCap(
@@ -266,7 +273,7 @@ export class MarketHistoryProvider {
     url.searchParams.set('limit', String(query.limit))
     url.searchParams.set('unit', 'usd')
     url.searchParams.set('pm', 'price')
-    return parseCoinMarketCapResponse(await this.fetchJson(url))
+    return parseCoinMarketCapResponse(await request(url, this.options))
   }
 
   private async fetchCoinGecko(
@@ -289,7 +296,7 @@ export class MarketHistoryProvider {
     url.searchParams.set('days', query.days)
     url.searchParams.set('interval', query.interval)
     url.searchParams.set('precision', 'full')
-    return parseCoinGeckoMarketChartResponse(await this.fetchJson(url))
+    return parseCoinGeckoMarketChartResponse(await request(url, this.options))
   }
 
   private async fetchCoinGeckoContract(
@@ -308,29 +315,13 @@ export class MarketHistoryProvider {
     url.searchParams.set('vs_currency', 'usd')
     url.searchParams.set('days', range === 'all' ? '365' : COIN_GECKO_RANGE_QUERY[range].days)
     url.searchParams.set('precision', 'full')
-    return parseCoinGeckoMarketChartResponse(await this.fetchJson(url, this.options.maxBytes, true))
-  }
-
-  private async fetchJson(
-    url: URL,
-    maxBytes = this.options.maxBytes,
-    unsupportedOn404 = false
-  ): Promise<unknown> {
-    const response = await fetchWithTimeout(url, {
-      ...this.options,
-      method: 'GET',
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      maxBytes,
-      acceptHttpErrors: 'status-only'
-    })
-    if (!response.ok) {
-      if (unsupportedOn404 && response.status === 404)
+    try {
+      return parseCoinGeckoMarketChartResponse(await request(url, this.options))
+    } catch (error) {
+      if (error instanceof FetchHttpError && error.status === 404) {
         throw new UnsupportedAssetMarketHistoryError()
-      throw new FetchHttpError(response.status, response.statusText)
+      }
+      throw error
     }
-    return response.json()
   }
 }

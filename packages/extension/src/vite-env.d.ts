@@ -5,6 +5,9 @@ declare const __BUILD_TIME__: string
 declare const __BUILD_CHANNEL__: string
 declare const __NETWORK_MODE__: string
 declare const __DEBUG_LOGS__: boolean
+declare const __TRANSPORT_PROVIDERS__:
+  | readonly import('../scripts/lib/transport-providers').TransportProvider[]
+  | undefined
 declare const __EXTENSION_UPDATES_ENABLED__: boolean
 declare const __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: boolean
 declare const __EVM_HISTORY_API_ORIGIN__: string

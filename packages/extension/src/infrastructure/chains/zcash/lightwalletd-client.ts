@@ -4,7 +4,7 @@ import { MAX_GRPC_WEB_RESPONSE_BYTES, RPC_PROBE_TIMEOUT_MS } from '@/config/rpc-
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
 import { hexToBytes } from '@/lib/bytes'
 import { waitForDelayOrAbort } from '@/lib/async-utils'
-import { FetchResponseTooLargeError } from '@/lib/fetch-utils'
+import { FetchError, FetchResponseTooLargeError, type RequestPurpose } from '@/lib/fetch'
 import type { Network } from '@/types'
 import { GrpcError, grpcStream, grpcUnary } from './grpc-web'
 
@@ -19,6 +19,7 @@ function endpoint(base: string, method: string) {
 interface ReadOptions {
   fetcher?: typeof fetch
   signal?: AbortSignal
+  purpose?: RequestPurpose
 }
 
 interface RequestOptions extends ReadOptions {
@@ -29,6 +30,7 @@ interface RequestOptions extends ReadOptions {
 function unary(base: string, method: string, options: RequestOptions, payload?: Uint8Array) {
   return grpcUnary(endpoint(base, method), payload, {
     fetcher: options.fetcher,
+    purpose: options.purpose,
     signal: options.signal,
     timeoutMs: options.timeoutMs ?? RPC_PROBE_TIMEOUT_MS,
     maxBytes: options.maxBytes ?? MAX_GRPC_WEB_RESPONSE_BYTES,
@@ -178,7 +180,11 @@ export async function attestZcashLightwalletdEndpoint(
 
 export async function probeZeroIndexerEndpoint(baseUrl: string): Promise<number> {
   const started = performance.now()
-  const result = await getTransaction(baseUrl, '0'.repeat(64), { timeoutMs: 3000, maxBytes: 4096 })
+  const result = await getTransaction(baseUrl, '0'.repeat(64), {
+    purpose: 'metadata',
+    timeoutMs: 3000,
+    maxBytes: 4096
+  })
   if (result !== null) throw new Error('ZeroIndexer transaction lookup is unavailable')
   return Math.max(0, Math.round(performance.now() - started))
 }
@@ -224,6 +230,7 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
         return await operation(baseUrl, request, primary)
       } catch (error) {
         request.signal?.throwIfAborted()
+        if (!FetchError.canRetry(error)) throw error
         lastError = error
       }
     }

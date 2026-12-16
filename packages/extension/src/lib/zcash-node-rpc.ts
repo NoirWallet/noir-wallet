@@ -1,4 +1,4 @@
-import { fetchJsonWithTimeout, jsonRequestInit } from './fetch-utils.ts'
+import { request, type RequestPurpose } from './fetch/index.ts'
 import type { NetworkConfig } from '@/config/networks'
 import {
   lightwalletd,
@@ -6,6 +6,7 @@ import {
 } from '@/infrastructure/chains/zcash/lightwalletd-client'
 
 const RPC_TIMEOUT_MS = 10_000
+type ZcashLookupPurpose = Extract<RequestPurpose, 'history' | 'transaction'>
 
 interface JsonRpcResponse<T> {
   result?: T
@@ -56,10 +57,13 @@ export async function zcashNodeRpc<T>(
   baseUrl: string,
   method: string,
   params: unknown[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose?: ZcashLookupPurpose
 ): Promise<T> {
-  const json = await fetchJsonWithTimeout<JsonRpcResponse<T>>(baseUrl, {
-    ...jsonRequestInit({ method: 'POST', signal }, { jsonrpc: '2.0', id: 1, method, params }),
+  const json = await request<JsonRpcResponse<T>>(baseUrl, {
+    json: { jsonrpc: '2.0', id: 1, method, params },
+    signal,
+    purpose,
     timeoutMs: RPC_TIMEOUT_MS,
     maxBytes: 32 * 1024 * 1024
   })
@@ -88,9 +92,10 @@ export function getAddressTxids(
 export function getVerboseTransaction(
   baseUrl: string,
   txid: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose: ZcashLookupPurpose = 'transaction'
 ): Promise<VerboseTransaction> {
-  return zcashNodeRpc<VerboseTransaction>(baseUrl, 'getrawtransaction', [txid, 1], signal)
+  return zcashNodeRpc<VerboseTransaction>(baseUrl, 'getrawtransaction', [txid, 1], signal, purpose)
 }
 
 /** zcashd error code for an unknown txid ("No information available about transaction"). */
@@ -112,14 +117,15 @@ export type TxLookup =
 export async function lookupTransaction(
   rpc: ZcashConfirmationRpc,
   txid: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose: ZcashLookupPurpose = 'transaction'
 ): Promise<TxLookup> {
   try {
     if (!rpc.nodeRpcUrl) {
       if (!/^[0-9a-f]{64}$/i.test(txid)) return { status: 'error' }
-      return await lightwalletd(rpc, { signal }).lookupTransaction(txid)
+      return await lightwalletd(rpc, { signal, purpose }).lookupTransaction(txid)
     }
-    const tx = await getVerboseTransaction(rpc.nodeRpcUrl, txid, signal)
+    const tx = await getVerboseTransaction(rpc.nodeRpcUrl, txid, signal, purpose)
     if (
       !txid.trim() ||
       typeof tx?.txid !== 'string' ||

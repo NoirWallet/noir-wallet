@@ -1,5 +1,5 @@
 import { NOIR_SWAP_REFERRAL } from '@/config/intents'
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchError, request } from '@/lib/fetch'
 import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
@@ -41,16 +41,14 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       slippageTolerance: params.slippageTolerance ?? 50
     })
 
-    const response = await requestOneClickQuote(
+    const data = await requestOneClickQuote(
       requestBody,
-      (url, init) => fetchWithTimeout(url, { ...init, timeoutMs: 20000, maxBytes: 1024 * 1024 }),
+      (url, init) => request(url, { ...init, timeoutMs: 20_000, maxBytes: 1024 * 1024 }),
       { viewer: params.viewer, signal: params.signal },
       __RHEA_SWAP_ACCESS_TOKEN__
     )
 
-    const data = await response.json()
-
-    if (data?.quote) {
+    if (isRecord(data) && data.quote) {
       if (params.validateQuoteRequest) {
         const echoed = data.quoteRequest
         const sameAddress = (left: unknown, right: string) =>
@@ -79,13 +77,16 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       }
       return parseQuoteSuccessResponse(data)
     }
-    throw new Error(typeof data?.message === 'string' ? data.message : 'Missing 1Click quote')
+    throw new Error(
+      isRecord(data) && typeof data.message === 'string' ? data.message : 'Missing 1Click quote'
+    )
   } catch (error) {
     if (!params.signal?.aborted)
       logger.error('[1Click] Quote request failed', undefined, undefined, error)
     return {
       quoteStatus: 'error',
       message:
+        (error instanceof FetchError ? error.userMessage : undefined) ??
         getRheaSwapMinimumAmountMessage(error instanceof Error ? error.message : '') ??
         NO_SWAP_ROUTE_NOTICE
     }

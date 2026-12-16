@@ -103,6 +103,18 @@ test('the BSC reader moves on from a node that cannot answer, and skips it for a
   expect(asked.splice(0)).toEqual(['a.test'])
 })
 
+test('a non-retryable request failure neither switches nodes nor cools down the first node', async () => {
+  const failure = Object.assign(new TypeError('Request blocked'), { retryable: false })
+  const { reader, asked } = fakeNodes((_, request) => {
+    if (request.method === 'eth_getTransactionReceipt') throw failure
+    return { result: '0x10' }
+  })
+  await expect(reader.getReceipt('0x01')).rejects.toBe(failure)
+  expect(asked.splice(0)).toEqual(['a.test'])
+  expect(await reader.getGasPrice()).toBe('16')
+  expect(asked).toEqual(['a.test'])
+})
+
 test('the BSC reader takes a revert as the answer, and a node short of the method or block as its failing', async () => {
   const target = evmAddress('target')
   const failing = [

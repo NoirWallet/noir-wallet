@@ -1,7 +1,5 @@
-import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchError, request, type RequestOptions } from '@/lib/fetch'
 import { logger } from '@/lib/logger'
-
-const REQUEST_TIMEOUT_MS = 30_000
 
 export class ConfidentialFundingApiError extends Error {
   constructor(
@@ -25,74 +23,66 @@ export function optionalString(record: Record<string, unknown>, key: string): st
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text()
-  let body: unknown = null
+export async function requestConfidential(
+  url: string,
+  init: RequestOptions = {},
+  accessToken?: string
+): Promise<unknown> {
   try {
-    body = text ? JSON.parse(text) : null
-  } catch (error) {
-    throw new ConfidentialFundingApiError(
-      response.ok
-        ? 'Confidential service returned invalid data'
-        : `Confidential request failed (${response.status})`,
-      response.status,
-      false,
-      null,
-      { cause: error }
-    )
-  }
-  if (!response.ok) {
-    const message = isRecord(body)
-      ? (optionalString(body, 'message') ??
-        optionalString(body, 'msg') ??
-        optionalString(body, 'error'))
-      : undefined
-    throw new ConfidentialFundingApiError(
-      message ?? `Confidential request failed (${response.status})`,
-      response.status,
-      false
-    )
-  }
-  if (isRecord(body) && typeof body.code === 'number') {
+    const headers = new Headers(init.headers)
+    if (accessToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${accessToken}`)
+    }
+    const { ok, status, body, parseError } = await request(url, {
+      ...init,
+      headers,
+      responseType: 'jsonResponse'
+    })
+    if (!ok) {
+      const message = isRecord(body)
+        ? (optionalString(body, 'message') ??
+          optionalString(body, 'msg') ??
+          optionalString(body, 'error'))
+        : undefined
+      throw new ConfidentialFundingApiError(
+        message ?? `Confidential request failed (${status})`,
+        status,
+        false
+      )
+    }
+    if (parseError) {
+      if (body === '') return null
+      throw new ConfidentialFundingApiError(
+        'Confidential service returned invalid data',
+        status,
+        false,
+        null,
+        { cause: parseError }
+      )
+    }
+    if (!isRecord(body) || typeof body.code !== 'number') return body
     if (body.code !== 0) {
       throw new ConfidentialFundingApiError(
         optionalString(body, 'msg') ??
           optionalString(body, 'message') ??
           'Confidential request failed',
-        response.status,
+        status,
         false,
         body.code
       )
     }
     return body.data
-  }
-  return body
-}
-
-export async function requestJson(
-  url: string,
-  { json, ...init }: RequestInit & { json?: unknown } = {},
-  accessToken?: string
-): Promise<unknown> {
-  try {
-    const response = await fetchWithTimeout(url, {
-      ...jsonRequestInit(
-        init,
-        json,
-        accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
-      ),
-      timeoutMs: REQUEST_TIMEOUT_MS,
-      acceptHttpErrors: true
-    })
-    return await readJson(response)
   } catch (error) {
     if (!init.signal?.aborted)
       logger.error('[Confidential Funding] HTTP request failed', undefined, undefined, error)
     if (error instanceof ConfidentialFundingApiError) throw error
+    const failure = error instanceof FetchError ? error : undefined
     throw new ConfidentialFundingApiError(
-      'Confidential service is temporarily unavailable',
+      failure?.userMessage ?? 'Confidential service is temporarily unavailable',
       null,
-      true
+      failure?.delivery !== 'unsent',
+      null,
+      { cause: error }
     )
   }
 }

@@ -3,7 +3,7 @@ import type { DetectedEvmAssetRecord } from '@/core/chains/user-assets'
 import { resolveSwapTokenAssetIds } from '@/core/services/intents-managed-assets'
 import type { RheaSwapToken } from '@/core/services/rhea-swap/rhea-swap-model'
 import { DedupPromise, InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
-import { fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import type { Network } from '@/types'
 
 const TOKEN_TRADABILITY_URL = 'https://api.zknoir.com/v1/token/tradable'
@@ -185,8 +185,8 @@ export class TokenTradabilityService {
     const tokens = Object.fromEntries(
       [...requested].map(([chain, contracts]) => [chain, [...contracts]])
     )
-    const response = await fetchJsonWithTimeout(TOKEN_TRADABILITY_URL, {
-      ...jsonRequestInit({ method: 'POST', credentials: 'omit', redirect: 'error' }, { tokens }),
+    const response = await request(TOKEN_TRADABILITY_URL, {
+      json: { tokens },
       timeoutMs: 5_000,
       maxBytes: 64 * 1024,
       fetcher: this.options.fetch

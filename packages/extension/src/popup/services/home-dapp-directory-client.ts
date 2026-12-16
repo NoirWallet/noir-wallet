@@ -4,7 +4,7 @@ import {
   DAPP_DIRECTORY_URL
 } from '@/config/dapp-directory'
 import { DedupPromise } from '@/lib/async-utils'
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 const STORAGE_KEY = 'home_dapp_directory_v1'
 const MAX_DAPPS = 20
@@ -126,11 +126,7 @@ export async function refreshHomeDApps(force = false): Promise<readonly HomeDApp
 
   return remoteRead.run(async () => {
     try {
-      const document = await fetchJsonWithTimeout(DAPP_DIRECTORY_URL, {
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
+      const document = await request(DAPP_DIRECTORY_URL, {
         timeoutMs: DAPP_DIRECTORY_FETCH_TIMEOUT_MS
       })
       const dapps = parseDirectory(document)

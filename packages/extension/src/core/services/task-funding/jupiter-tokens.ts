@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 // Names and USD prices for the tokens task addresses hold. Only public mint addresses are sent.
 
@@ -35,9 +35,6 @@ export function createJupiterTokenInfoReader(
   options: Readonly<{ baseUrl?: string; fetchImpl?: typeof fetch; now?: () => number }> = {}
 ): TaskTokenInfoReader {
   const baseUrl = options.baseUrl ?? JUPITER_TOKENS_API_URL
-  const fetchImpl =
-    options.fetchImpl ??
-    ((input, init) => fetchWithTimeout(input, { ...init, acceptHttpErrors: true }))
   const now = options.now ?? Date.now
   const cache = new Map<string, { info: TaskTokenInfo; at: number }>()
 
@@ -49,9 +46,12 @@ export function createJupiterTokenInfoReader(
     })
     for (let start = 0; start < missing.length; start += MAX_MINTS_PER_REQUEST) {
       const batch = missing.slice(start, start + MAX_MINTS_PER_REQUEST)
-      const response = await fetchImpl(
-        `${baseUrl}/search?${new URLSearchParams({ query: batch.join(',') })}`
-      )
+      const query = new URLSearchParams({ query: batch.join(',') })
+      const response = await request(`${baseUrl}/search?${query}`, {
+        fetcher: options.fetchImpl,
+        responseType: 'response',
+        acceptHttpErrors: true
+      })
       const body: unknown = response.ok ? await response.json().catch(() => null) : null
       if (!Array.isArray(body)) throw new Error('Token prices are unavailable')
       for (const mint of batch) cache.set(mint, { info: { symbol: null, usdPrice: null }, at })

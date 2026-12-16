@@ -1,10 +1,11 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { DedupPromise } from '@/lib/async-utils'
-import { FetchHttpError, FetchTimeoutError, type fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, FetchTimeoutError } from '@/lib/fetch'
 import {
   OneClickStatusApi,
   parseOneClickChallenge,
-  type OneClickChallenge
+  type OneClickChallenge,
+  type OneClickStatusRequest
 } from '@/services/swap/one-click-status-api'
 import type { Network } from '@/types/wallet'
 
@@ -31,7 +32,7 @@ interface Options {
     scope: OneClickTokenScope
   ) => Promise<((challenge: OneClickChallenge) => Promise<Record<string, string> | null>) | null>
   readonly now?: () => number
-  readonly request?: typeof fetchJsonWithTimeout
+  readonly request?: OneClickStatusRequest
 }
 
 export function oneClickTokenKey(scope: OneClickTokenScope): string {

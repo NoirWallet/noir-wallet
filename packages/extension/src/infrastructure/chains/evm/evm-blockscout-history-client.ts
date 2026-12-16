@@ -1,5 +1,5 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
-import { FetchResponseTooLargeError, FetchTimeoutError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError, request as httpRequest } from '@/lib/fetch'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { EvmRpcError } from './evm-rpc-client'
 import {
@@ -250,16 +250,12 @@ export function createEvmBlockscoutHistoryClient(
     url.searchParams.set('sort', 'desc')
 
     try {
-      const response = await fetchWithTimeout(url.toString(), {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
+      const response = await httpRequest(url.toString(), {
         signal,
         timeoutMs,
         maxBytes: maximumResponseBytes,
         fetcher: fetchImplementation,
+        responseType: 'response',
         acceptHttpErrors: 'status-only'
       })
       if (!response.ok) throw mapHttpError(response.status)

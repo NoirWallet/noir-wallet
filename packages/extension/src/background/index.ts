@@ -149,9 +149,27 @@ import {
 } from '@/core/wallet/account-scope'
 import {
   applyZeroIndexerOptionsToActiveWorker,
+  closeTransportTunnelInOffscreen,
   forwardKeyringRpcToOffscreen,
-  getWorkerClient
+  forwardTransportPrivateFetchToOffscreen,
+  getWorkerClient,
+  prewarmTransportTunnelInOffscreen
 } from '@/core/worker/client'
+import { PRIVATE_TRANSPORT } from '@/config/private-transport'
+import { transportPrewarmOrigins } from '@/core/transport/protocol'
+import { readTransportRouting, transportSendTimeout } from '@/core/transport/preferences'
+import { createTransportRoutingSettings } from './transport-routing-settings'
+import {
+  TRANSPORT_TUNNEL_STATUS_MESSAGE,
+  TRANSPORT_TUNNEL_STATUS_STORAGE_KEY,
+  parseTransportTunnelStatus
+} from '@/core/transport/tunnel-status'
+import {
+  TRANSPORT_PRIVATE_FETCH_MESSAGE,
+  handleTransportRelayMessage,
+  setTransportPrivateFetchRelay,
+  type TransportRelayReply
+} from '@/core/transport/private-fetch-relay'
 import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
@@ -323,6 +341,7 @@ import {
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
+import { withFetchBatchTimeout } from '@/lib/fetch'
 import {
   isNewWalletFamilyEnabled,
   resolveBitcoinFeatureRuntimePolicy,
@@ -514,6 +533,10 @@ import {
   RPC_REGISTRY_CACHE_KEY,
   syncActiveRpcEndpointPreferencesFromStorage
 } from '@/infrastructure/chains/rpc-endpoints'
+
+// Background txid lookups reach the offscreen tunnel directly instead of messaging themselves.
+if (PRIVATE_TRANSPORT.available)
+  setTransportPrivateFetchRelay(forwardTransportPrivateFetchToOffscreen)
 
 const MULTICHAIN_WORKER_RPC_METHODS = new Set(['multichain.execute', 'multichain.abort'])
 if (__MULTICHAIN_CONFORMANCE_RPC_ENABLED__) {
@@ -3004,11 +3027,17 @@ function enqueueZeroIndexerUpdate<T>(operation: () => Promise<T>): Promise<T> {
   return zeroIndexerUpdateQueue.run(operation)
 }
 
+async function getWorkerBroadcastOptions() {
+  const options = await getZeroIndexerBroadcastOptions(
+    DEFAULT_NETWORK,
+    await readZeroIndexerEnabled()
+  )
+  return options && { ...options, ...(await transportSendTimeout()) }
+}
+
 async function applyLatestZeroIndexerRuntime(): Promise<string | undefined> {
   try {
-    const enabled = await readZeroIndexerEnabled()
-    const options = await getZeroIndexerBroadcastOptions(DEFAULT_NETWORK, enabled)
-    await applyZeroIndexerOptionsToActiveWorker(DEFAULT_NETWORK, options)
+    await applyZeroIndexerOptionsToActiveWorker(DEFAULT_NETWORK, await getWorkerBroadcastOptions())
     return undefined
   } catch {
     return 'Saved. The active wallet will use this setting after it reconnects.'
@@ -3020,6 +3049,31 @@ function assertViewingKeyExportAvailable(signal?: AbortSignal): void {
   if (networkRestartRequired || walletLockCleanupPending) {
     throw new Error('Viewing key export was interrupted. Try again.')
   }
+}
+
+const transportRoutingSettings = createTransportRoutingSettings({
+  applySendTimeout: () => enqueueZeroIndexerUpdate(applyLatestZeroIndexerRuntime),
+  openTunnel: async () => prewarmTransportTunnelInOffscreen(await getTransportPrewarmOrigins()),
+  closeTunnel: async () => {
+    await closeTransportTunnelInOffscreen()
+    // With no offscreen document there is nobody left to withdraw the tunnel's last report.
+    await chrome.storage.session.remove(TRANSPORT_TUNNEL_STATUS_STORAGE_KEY)
+  }
+})
+
+/** The Zcash destinations to prove ahead of routed requests; empty while nothing is routed. */
+async function getTransportPrewarmOrigins(): Promise<string[]> {
+  const routing = await readTransportRouting()
+  if (!routing.enabled || !Object.values(routing.groups).some(Boolean)) return []
+  const zeroIndexer = routing.groups.broadcast
+    ? await readZeroIndexerEnabled()
+        .then(enabled => getZeroIndexerBroadcastOptions(DEFAULT_NETWORK, enabled))
+        .catch(() => null)
+    : null
+  return transportPrewarmOrigins([
+    ...(zeroIndexer?.urls ?? []),
+    getNetworkConfig(DEFAULT_NETWORK).rpcUrl
+  ])
 }
 
 const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListener>[0] = (
@@ -3519,6 +3573,18 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
     return true
   }
+  if (PRIVATE_TRANSPORT.available && message.type === TRANSPORT_PRIVATE_FETCH_MESSAGE) {
+    const reply = (value: TransportRelayReply) => sendResponse(value)
+    if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
+      reply({ ok: false, error: 'Unauthorized private request sender' })
+      return true
+    }
+    void handleTransportRelayMessage(runtimeMessage, forwardTransportPrivateFetchToOffscreen).then(
+      sendResponse
+    )
+    return true
+  }
+
   if (message.type === 'WORKER_RPC') {
     if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') {
       sendResponse({ error: 'Unauthorized Worker RPC sender' })
@@ -3894,8 +3960,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       sendResponse({ success: true, options: null })
       return true
     }
-    void readZeroIndexerEnabled()
-      .then(enabled => getZeroIndexerBroadcastOptions(DEFAULT_NETWORK, enabled))
+    void getWorkerBroadcastOptions()
       .then(options => sendResponse({ success: true, options }))
       .catch(() =>
         sendResponse({ success: false, error: 'Could not load privacy broadcast configuration' })
@@ -3930,6 +3995,62 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         })
       )
     return true
+  }
+
+  if (message.type === 'GET_TRANSPORT_PRIVATE_BROADCAST_ENABLED') {
+    void readTransportRouting()
+      .then(routing => sendResponse({ success: true, ...routing }))
+      .catch(() => sendResponse({ success: false, error: 'Could not load privacy preference' }))
+    return true
+  }
+
+  if (
+    message.type === 'SET_TRANSPORT_PROVIDER' ||
+    message.type === 'SET_TRANSPORT_ROUTE_GROUP' ||
+    message.type === 'SET_TRANSPORT_PRIVATE_BROADCAST_ENABLED'
+  ) {
+    const save = async () => {
+      if (!PRIVATE_TRANSPORT.available) throw new Error('Private transport unavailable')
+      if (message.type === 'SET_TRANSPORT_PROVIDER') {
+        return transportRoutingSettings.setProvider(message.providerId)
+      }
+      if (message.type === 'SET_TRANSPORT_ROUTE_GROUP') {
+        return transportRoutingSettings.setGroup(message.group, message.enabled)
+      }
+      return transportRoutingSettings.setEnabled(message.enabled)
+    }
+    void save().then(
+      routing => sendResponse({ success: true, ...routing }),
+      error =>
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : 'Could not save privacy preference'
+        })
+    )
+    return true
+  }
+
+  if (message.type === 'GET_TRANSPORT_SESSION') {
+    void transportRoutingSettings.getSession(message.providerId, message.reset).then(
+      session => sendResponse(session),
+      () => sendResponse({ success: false })
+    )
+    return true
+  }
+
+  if (message.type === 'GET_TRANSPORT_PREWARM_ORIGINS') {
+    void getTransportPrewarmOrigins()
+      .then(origins => sendResponse({ success: true, origins }))
+      .catch(() => sendResponse({ success: false }))
+    return true
+  }
+
+  if (PRIVATE_TRANSPORT.available && message.type === TRANSPORT_TUNNEL_STATUS_MESSAGE) {
+    // The wallet's pages read the tunnel's latest report from session storage.
+    void chrome.storage.session
+      .set({ [TRANSPORT_TUNNEL_STATUS_STORAGE_KEY]: parseTransportTunnelStatus(message) })
+      .catch(() => undefined)
+    return false
   }
 
   if (message.type === 'GET_ZERO_INDEXER_NODE_STATUS') {
@@ -4586,10 +4707,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                 data,
                                 valueRaw: value
                               })
-                              return rpc.estimateGasAfterCall(
-                                toCall(approval.transaction),
-                                toCall(transaction),
-                                AbortSignal.timeout(5_000)
+                              return withFetchBatchTimeout(5_000, signal =>
+                                rpc.estimateGasAfterCall(
+                                  toCall(approval.transaction),
+                                  toCall(transaction),
+                                  signal
+                                )
                               )
                             }
                           )

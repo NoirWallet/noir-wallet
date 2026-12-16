@@ -94,7 +94,7 @@ export async function readErc20Metadata(
   signal?: AbortSignal
 ): Promise<AssetDisplayMetadata> {
   await rpc.assertExpectedChain(signal)
-  const code = await rpc.getCode(contractAddress, signal)
+  const code = await rpc.getCode(contractAddress, signal, 'metadata')
   if (code === '0x' || /^0x0+$/.test(code)) {
     throw new Error('The address does not contain an ERC-20 contract')
   }
@@ -124,7 +124,7 @@ export async function readErc20DisplayMetadata(
   contractAddress: string,
   signal?: AbortSignal
 ): Promise<DisplayedErc20Metadata> {
-  const code = await rpc.getCode(contractAddress, signal)
+  const code = await rpc.getCode(contractAddress, signal, 'metadata')
   if (code === '0x' || /^0x0+$/.test(code)) {
     throw new Error('The address does not contain an ERC-20 contract')
   }

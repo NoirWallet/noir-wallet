@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { privateKeyToAccount } from 'viem/accounts'
+import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
@@ -1975,6 +1976,28 @@ test.describe('confidential funding safety rules', () => {
         signer_chain_family: 'evm',
         withdraws: [{ sequence: 0 }]
       })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('distinguishes unsent withdrawals from an unconfirmed submission', async () => {
+    const originalFetch = globalThis.fetch
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      for (const [delivery, ambiguous] of [
+        ['unsent', false],
+        ['unknown', true]
+      ]) {
+        const cause = FetchError.transport(delivery)
+        globalThis.fetch = async () => {
+          throw cause
+        }
+        await expect(api.submitWithdraws({ withdraws: [{}] })).rejects.toMatchObject({
+          ambiguous,
+          cause
+        })
+      }
     } finally {
       globalThis.fetch = originalFetch
     }

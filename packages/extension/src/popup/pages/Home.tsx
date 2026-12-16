@@ -37,6 +37,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popove
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
 import { SidebarModeToggle } from '../components/shell/SidebarModeToggle'
 import { HomeAdBanner } from '../components/shell/HomeAdBanner'
+import { TransportIntroSheet } from '../components/shell/TransportIntroSheet'
 import { LegacyPoolPrivacyNotice } from '../components/zcash/LegacyPoolPrivacyNotice'
 import { useLegacyPoolPrivacyNotice } from '../hooks/useLegacyPoolPrivacyNotice'
 import { hasLegacyOrchardBalance } from '@/lib/legacy-pool-privacy-notice'
@@ -100,6 +101,7 @@ import {
   isAccountNetworkEnabled,
   isRetainedV1ZcashOnlyAccount
 } from '@/core/wallet/account-network-selection'
+import { defaultProvider } from '@/config/private-transport'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { useTranslation } from '@/i18n'
 import { taskWalletsEnabled, useTaskWallets } from '../hooks/useTaskWallets'
@@ -798,6 +800,9 @@ export function Home({
         open={legacyPoolPrivacyNotice.isOpen}
         onDismiss={legacyPoolPrivacyNotice.dismiss}
       />
+      {defaultProvider && (
+        <TransportIntroSheet eligible={Boolean(currentWallet) && !legacyPoolPrivacyNotice.isOpen} />
+      )}
       <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
         <AccountSwitcher
           key={modeScopeKey}

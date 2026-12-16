@@ -1,5 +1,5 @@
 /** Durable, bounded collector outbox owned by the background service worker. */
-import { fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import { CUSTOM_ANALYTICS_CONFIG } from '../../config/analytics.ts'
 import { encryptAnalyticsPayload } from './crypto.ts'
 import {
@@ -174,8 +174,8 @@ export async function flushAnalyticsOutbox(): Promise<void> {
         CUSTOM_ANALYTICS_CONFIG.cryptoPassword
       )
       if ((await getRheaAnalyticsConsent()) !== consent || abortController.signal.aborted) return
-      const body = await fetchJsonWithTimeout(CUSTOM_ANALYTICS_CONFIG.endpoint, {
-        ...jsonRequestInit({ method: 'POST' }, { data: encryptedData }),
+      const body = await request(CUSTOM_ANALYTICS_CONFIG.endpoint, {
+        json: { data: encryptedData },
         signal: abortController.signal,
         timeoutMs: FETCH_TIMEOUT_MS
       })

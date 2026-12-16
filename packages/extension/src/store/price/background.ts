@@ -302,7 +302,7 @@ export class AssetPriceStore {
         userEvmAssets,
         protocolAssets,
         protocolPriceMappings,
-        options => backgroundSwapTokenCatalog.readOneClickCatalog(options),
+        backgroundSwapTokenCatalog.readOneClickCatalog,
         batchRequests && (ids => batchRequests.read(ids))
       )
     this.history = createBackgroundAssetMarketHistoryService(

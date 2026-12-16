@@ -1,5 +1,6 @@
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
 import type { RpcEndpointOption } from '@/config/rpc-endpoints'
+import { FetchError } from '@/lib/fetch'
 import {
   createEvmRpcClient,
   EvmRpcError,
@@ -140,6 +141,7 @@ export function createEvmRpcFailoverClient(
         activeKey = state.key
         return result
       } catch (error) {
+        if (!FetchError.canRetry(error)) throw error
         if (retryUnsupportedMethod && error instanceof EvmRpcError && error.rpcCode === -32601) {
           lastRetryableError = error
           continue
@@ -173,14 +175,15 @@ export function createEvmRpcFailoverClient(
     requestDAppRead: (
       method: EvmDAppReadMethod,
       params: readonly unknown[] | Readonly<Record<string, unknown>>,
-      signal?: AbortSignal
-    ) => run(state => state.client.requestDAppRead(method, params, signal), signal),
+      signal?: AbortSignal,
+      purpose?: 'history'
+    ) => run(state => state.client.requestDAppRead(method, params, signal, purpose), signal),
     getNativeBalance: (address: string, signal?: AbortSignal) =>
       run(state => state.client.getNativeBalance(address, signal), signal),
     getErc20Balance: (contract: string, address: string, signal?: AbortSignal) =>
       run(state => state.client.getErc20Balance(contract, address, signal), signal),
-    getCode: (address: string, signal?: AbortSignal) =>
-      run(state => state.client.getCode(address, signal), signal),
+    getCode: (address: string, signal?: AbortSignal, purpose?: 'metadata') =>
+      run(state => state.client.getCode(address, signal, purpose), signal),
     callContract: (address: string, data: string, signal?: AbortSignal) =>
       run(state => state.client.callContract(address, data, signal), signal),
     call: (call: EvmDAppRpcCall, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>

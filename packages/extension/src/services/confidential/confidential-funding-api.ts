@@ -38,7 +38,7 @@ import {
   ConfidentialFundingApiError,
   isRecord,
   optionalString,
-  requestJson
+  requestConfidential
 } from './confidential-http'
 
 export { ConfidentialFundingApiError } from './confidential-http'
@@ -463,7 +463,7 @@ export class ConfidentialFundingApi {
     purpose: RheaFeePurpose,
     options: OneClickQuoteOptions
   ) {
-    return requestOneClickQuote(request, requestJson, options, this.requireToken(purpose))
+    return requestOneClickQuote(request, requestConfidential, options, this.requireToken(purpose))
   }
 
   async submitWithdraws(
@@ -472,10 +472,9 @@ export class ConfidentialFundingApi {
     if (request.withdraws.length < 1 || request.withdraws.length > 5) {
       throw new Error('Confidential withdrawal count is invalid')
     }
-    const value = await requestJson(
+    const value = await requestConfidential(
       this.swapUrl('/v3/private/withdraws'),
       {
-        method: 'POST',
         json: { ...request, signer_chain_family: 'evm' }
       },
       this.requireToken(request.mode === 'SWAP' ? 'swap' : 'send')
@@ -508,7 +507,7 @@ export class ConfidentialFundingApi {
       offset: String(offset)
     })
     if (!query.get('signer_id')) throw new Error('Private order signer is missing')
-    const value = await requestJson(this.swapUrl(`/v3/private/orders?${query}`), {
+    const value = await requestConfidential(this.swapUrl(`/v3/private/orders?${query}`), {
       headers: { Authentication: input.walletToken.trim() }
     })
     if (!isRecord(value) || typeof value.has_next_page !== 'boolean') {
@@ -535,8 +534,7 @@ export class ConfidentialFundingApi {
       throw new Error('Private order IDs are invalid')
     }
     if (!input.walletToken.trim()) throw new Error('Wallet history authorization is missing')
-    const value = await requestJson(this.swapUrl('/v3/private/orders/details'), {
-      method: 'POST',
+    const value = await requestConfidential(this.swapUrl('/v3/private/orders/details'), {
       headers: { Authentication: input.walletToken.trim() },
       json: { order_ids: input.orderIds }
     })
@@ -564,10 +562,9 @@ export class ConfidentialFundingApi {
     ) {
       throw new Error('Wallet history identity is invalid')
     }
-    const value = await requestJson(
+    const value = await requestConfidential(
       this.swapUrl('/api/swap/history/auth/challenge'),
       {
-        method: 'POST',
         json: {
           chainFamily: 'evm',
           chainId,
@@ -640,10 +637,9 @@ export class ConfidentialFundingApi {
       throw new Error('Wallet history signature does not match challenge')
     }
     assertReadonlyHistoryMessage(challenge.message, challenge, this.historyRequestOrigin)
-    const value = await requestJson(
+    const value = await requestConfidential(
       this.swapUrl('/api/swap/history/auth/verify'),
       {
-        method: 'POST',
         json: {
           challengeId: challenge.challengeId,
           proof: { signature: erc191ProofSignature(signed.signature) }
@@ -677,8 +673,7 @@ export class ConfidentialFundingApi {
   async createAuthPayload(
     signerId: string
   ): Promise<Readonly<{ standard: 'erc191'; payload: string; expiresAt: number }>> {
-    const response = await requestJson(this.nearRpcUrl, {
-      method: 'POST',
+    const response = await requestConfidential(this.nearRpcUrl, {
       json: {
         jsonrpc: '2.0',
         id: 'confidential-auth-salt',
@@ -733,8 +728,7 @@ export class ConfidentialFundingApi {
 
   async authenticate(signedData: ConfidentialSignedPayload): Promise<ConfidentialSession> {
     return parseSession(
-      await requestJson(this.oneClickUrl('/auth/authenticate'), {
-        method: 'POST',
+      await requestConfidential(this.oneClickUrl('/auth/authenticate'), {
         json: { signedData }
       })
     )
@@ -742,8 +736,7 @@ export class ConfidentialFundingApi {
 
   async refresh(session: ConfidentialSession): Promise<ConfidentialSession> {
     return parseSession(
-      await requestJson(this.oneClickUrl('/auth/refresh'), {
-        method: 'POST',
+      await requestConfidential(this.oneClickUrl('/auth/refresh'), {
         json: { refreshToken: session.refreshToken }
       }),
       session
@@ -751,7 +744,7 @@ export class ConfidentialFundingApi {
   }
 
   async getBalances(accessToken: string): Promise<readonly ConfidentialBalance[]> {
-    const value = await requestJson(
+    const value = await requestConfidential(
       `${this.config.oneClickDirectApiUrl}/account/balances`,
       {},
       accessToken
@@ -1022,8 +1015,7 @@ export class ConfidentialFundingApi {
     readonly signerId: string
     readonly depositAddress: string
   }): Promise<Readonly<{ intent: unknown; correlationId: string }>> {
-    const value = await requestJson(this.oneClickUrl('/generate-intent'), {
-      method: 'POST',
+    const value = await requestConfidential(this.oneClickUrl('/generate-intent'), {
       json: {
         type: 'swap_transfer',
         standard: 'erc191',
@@ -1043,10 +1035,9 @@ export class ConfidentialFundingApi {
     signedData: ConfidentialSignedPayload,
     accessToken: string
   ): Promise<Readonly<{ intentHash: string; correlationId: string }>> {
-    const value = await requestJson(
+    const value = await requestConfidential(
       this.oneClickUrl('/submit-intent'),
       {
-        method: 'POST',
         json: { type: 'swap_transfer', signedData }
       },
       accessToken
@@ -1064,7 +1055,7 @@ export class ConfidentialFundingApi {
       router: 'nearintents',
       chainId
     })
-    const value = await requestJson(
+    const value = await requestConfidential(
       `${this.config.rheaSwapApiUrl}/api/swap/order-status?${query.toString()}`,
       {},
       this.requireToken('swap')

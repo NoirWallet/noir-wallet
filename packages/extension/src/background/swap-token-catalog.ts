@@ -5,15 +5,10 @@ import {
 } from '@/core/services/intents-api'
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { FetchResponseTooLargeError } from '@/lib/fetch-utils'
+import { createSharedPublicJsonRequest } from '@/lib/fetch'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import { cleanRetiredStoreCaches } from '@/store/cache-storage'
-import {
-  fetchOneClickTokenCatalog,
-  ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS,
-  type OneClickCatalogRequestOptions,
-  type OneClickCatalogResponse
-} from '@/services/swap/one-click-token-catalog'
+import { ONE_CLICK_TOKEN_CATALOG_URL, ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/config/intents'
 import {
   fetchCoinGeckoTokenIcons,
   fetchRheaTokenIcons,
@@ -34,7 +29,10 @@ export class BackgroundSwapTokenCatalog {
   private readonly rheaIcons = new Map<string, ReadonlyMap<string, string>>()
   private readonly coinGeckoIcons = new Map<string, string>()
   private readonly iconAttempts = new Map<string, SwapIconRefreshState[string]>()
-  private sourceRequest?: { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
+  readonly readOneClickCatalog = createSharedPublicJsonRequest(
+    ONE_CLICK_TOKEN_CATALOG_URL,
+    ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
+  )
   private baseTokens = EMPTY_CATALOG
   private tokens = EMPTY_CATALOG
   private cacheStartup: ReturnType<typeof cleanRetiredStoreCaches> | undefined
@@ -53,32 +51,6 @@ export class BackgroundSwapTokenCatalog {
 
   prepareCacheStorage(): ReturnType<typeof cleanRetiredStoreCaches> {
     return (this.cacheStartup ??= cleanRetiredStoreCaches(this.cache))
-  }
-
-  async readOneClickCatalog(options: OneClickCatalogRequestOptions = {}): Promise<unknown> {
-    const response =
-      options.fetcher || options.timeoutMs !== undefined
-        ? await fetchOneClickTokenCatalog(options)
-        : await this.readSharedOneClickResponse()
-    if (options.maxBytes !== undefined && response.byteLength > options.maxBytes) {
-      throw new FetchResponseTooLargeError(options.maxBytes)
-    }
-    return response.value
-  }
-
-  private readSharedOneClickResponse(): Promise<OneClickCatalogResponse> {
-    const now = Date.now()
-    const cached = this.sourceRequest
-    if (cached && now < cached.nextRequestAt) return cached.response
-
-    const response = fetchOneClickTokenCatalog()
-    const pending = { response, nextRequestAt: Infinity }
-    this.sourceRequest = pending
-    const complete = () => {
-      pending.nextRequestAt = now + ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
-    }
-    void response.then(complete, complete)
-    return response
   }
 
   private hydrate(): Promise<void> {

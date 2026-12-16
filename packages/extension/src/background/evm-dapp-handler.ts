@@ -287,7 +287,7 @@ function dappApprovalMetadata(tabInfo: EvmDAppTabInfo): Readonly<Record<string, 
 
 function evmDappContractRpc(rpc: EvmDAppReadRpc) {
   return {
-    getCode: (address: string, signal?: AbortSignal) => rpc.getCode(address, signal),
+    getCode: rpc.getCode.bind(rpc),
     callContract: (address: string, data: string, signal?: AbortSignal) =>
       rpc.call({ to: address, data, valueRaw: '0' }, 'latest', signal)
   }
@@ -970,7 +970,7 @@ export class BackgroundEvmDAppHandler {
       addressLabel: 'Contract address',
       allowPending: false
     })
-    return this.options.rpc.getCode(request.address)
+    return this.options.rpc.getCode(request.address, undefined, 'metadata')
   }
 
   private async loadOptionalAuthorizedAccount(

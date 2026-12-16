@@ -5,7 +5,7 @@ import { findWasmAccountIdByHdIndex, mapWasmAccountIdsByHdIndex } from './accoun
  * Runs in a separate thread to handle heavy WASM operations.
  */
 
-import './wasm-worker-runtime-setup'
+import { workerTransport } from './wasm-worker-runtime-setup'
 
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
@@ -48,6 +48,7 @@ import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-pre
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
 import { lightwalletd } from '../../infrastructure/chains/zcash/lightwalletd-client'
+import { withFetchBatchTimeout } from '@/lib/fetch'
 import { FeeQuoteRegistry } from '../zcash/fee-quotes'
 import { supportsBonsaiDiscovery } from '../zcash/bonsai'
 import { estimateNativeTransferMaximum, quoteNativeTransferMaximum } from '../zcash/nu8-payment'
@@ -247,9 +248,10 @@ function feeQuoteContext(walletId: string, accountId: number) {
 
 function getFeeQuote(walletId: string, accountId: number) {
   const context = feeQuoteContext(walletId, accountId)
-  return feeQuotes.get(
-    context,
-    lightwalletd({ ...context, id: context.network }).getStandardMarginalFee
+  return feeQuotes.get(context, () =>
+    withFetchBatchTimeout(undefined, signal =>
+      lightwalletd({ ...context, id: context.network }, { signal }).getStandardMarginalFee()
+    )
   )
 }
 
@@ -823,6 +825,14 @@ async function initializeWasm() {
   await initPromise
 }
 
+const SEND_RPC_METHODS: ReadonlySet<RPCMethod> = new Set([
+  'transaction.send',
+  'transaction.oneclick_shield',
+  'pczt.create',
+  'pczt.shieldCreate',
+  'pczt.proveSend'
+])
+
 type WorkerRequest =
   | RPCRequest<RPCMethod>
   | { type: 'CONFIGURE_MEMPOOL'; subscription: MempoolSubscription | null }
@@ -838,6 +848,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   activeWalletId = (payload as any)?.walletId
   const votingRequest = isVotingWorkerRequest(event.data) ? event.data : null
   let votingStage: VotingWorkerStage = 'wasm-init'
+  const endSend = SEND_RPC_METHODS.has(method) ? workerTransport?.beginSend() : undefined
 
   try {
     // Ensure WASM is initialized for all methods
@@ -863,6 +874,12 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       return CONCURRENT_WALLET_READS.has(method)
         ? walletOperationQueue.runRead(walletId, operation)
         : walletOperationQueue.run(walletId, operation)
+    }
+
+    function runWalletSync<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+      return runForWallet(walletId, () =>
+        workerTransport ? workerTransport.duringWalletSync(operation) : operation()
+      )
     }
 
     switch (method) {
@@ -1423,7 +1440,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
       case 'wallet.syncNextBatch': {
         const { walletId, batchSize } = payload as RPCSchema['wallet.syncNextBatch']['request']
-        result = await runForWallet(walletId, async () => {
+        result = await runWalletSync(walletId, async () => {
           const w = getWallet(walletId)
           const processed = await w.sync_next_batch(batchSize ?? undefined)
           markChainReady(walletId)
@@ -1452,7 +1469,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         const controller = new AbortController()
         activeSyncBatches.set(walletId, { batchId, controller })
         try {
-          result = await runForWallet(walletId, async () => {
+          result = await runWalletSync(walletId, async () => {
             if (controller.signal.aborted) return 'interrupted'
             const wallet = getWallet(walletId)
             const journalData = await wallet.prepare_sync_batch_interruptible(
@@ -1473,7 +1490,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
       case 'wallet.syncSessionSetup': {
         const { walletId } = payload as { walletId: string }
-        result = await runForWallet(walletId, async () => {
+        result = await runWalletSync(walletId, async () => {
           const w = getWallet(walletId)
           await w.sync_session_setup()
           markChainReady(walletId)
@@ -2248,6 +2265,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
     }
     self.postMessage(response)
   } finally {
+    endSend?.()
     activeWalletId = undefined
   }
 })

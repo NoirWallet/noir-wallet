@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { crx, type CrxPlugin } from '@crxjs/vite-plugin'
 import zip from 'vite-plugin-zip-pack'
 import manifest from './manifest.config'
+import { providers } from './scripts/lib/transport-providers'
 import path from 'path'
 import { mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -164,6 +165,7 @@ export default defineConfig({
     __BUILD_CHANNEL__: JSON.stringify(buildChannel),
     __NETWORK_MODE__: JSON.stringify(networkMode),
     __DEBUG_LOGS__: JSON.stringify(debugLogsEnabled),
+    __TRANSPORT_PROVIDERS__: providers.length ? JSON.stringify(providers) : 'undefined',
     __EXTENSION_UPDATES_ENABLED__: JSON.stringify(extensionUpdatesEnabled),
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
@@ -366,6 +368,7 @@ export default defineConfig({
       input: {
         popup: 'index.html',
         offscreen: 'src/offscreen/index.html',
+        ...Object.fromEntries(providers.map(({ id, page }) => [`transport-${id}`, page])),
         ...(isPlaywrightBuild
           ? {
               credentialRepositoryIntegration:

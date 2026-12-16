@@ -2,7 +2,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { normalizeUserEvmAssetIdentity } from '@/core/chains/user-assets'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, request } from '@/lib/fetch'
 
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAXIMUM_DISCOVERED_TOKEN_COUNT = 512
@@ -67,11 +67,13 @@ export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {
     url.searchParams.set('address', address.toLowerCase())
     url.searchParams.set('chainIds', numericChainIds.join(','))
     try {
-      const response = await fetchWithTimeout(url, {
-        ...jsonRequestInit({ signal }),
+      const response = await request(url, {
+        headers: { Accept: 'application/json' },
+        signal,
         timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         maxBytes: MAXIMUM_RESPONSE_BYTES,
         fetcher: this.options.fetch,
+        responseType: 'response',
         acceptHttpErrors: 'status-only'
       })
       if (!response.ok) throw new Error(`Token discovery request failed (${response.status})`)

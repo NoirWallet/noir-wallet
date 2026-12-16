@@ -21,6 +21,9 @@ import {
   RHEA_SWAP_CHAIN_CATALOG,
   parseRheaSwapQuoteRequest
 } from '@/core/services/rhea-swap/rhea-swap-model'
+import { isTransportRouteGroup } from '@/core/transport/protocol'
+import { transportProvider } from '@/config/private-transport'
+import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isZcashOperationAnalyticsContext } from './analytics/operations'
 import { isDiagnosticContextId } from './logger'
@@ -761,6 +764,20 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   GET_ZERO_INDEXER_OPTIONS: { required: { network: isNetworkMode } },
   GET_ZERO_INDEXER_ENABLED: {},
   SET_ZERO_INDEXER_ENABLED: { required: { enabled: isBoolean } },
+  GET_TRANSPORT_PRIVATE_BROADCAST_ENABLED: {},
+  SET_TRANSPORT_PROVIDER: { required: { providerId: value => !!transportProvider(value) } },
+  SET_TRANSPORT_PRIVATE_BROADCAST_ENABLED: { required: { enabled: isBoolean } },
+  SET_TRANSPORT_ROUTE_GROUP: { required: { group: isTransportRouteGroup, enabled: isBoolean } },
+  GET_TRANSPORT_PREWARM_ORIGINS: {},
+  GET_TRANSPORT_SESSION: {
+    required: { providerId: value => !!transportProvider(value), reset: isBoolean }
+  },
+  TRANSPORT_TUNNEL_STATUS: {
+    required: {
+      connectingSince: isTransportTunnelStatusTime,
+      failedAt: isTransportTunnelStatusTime
+    }
+  },
   GET_ZERO_INDEXER_NODE_STATUS: { optional: { refresh: isBoolean } },
   SELECT_ZERO_INDEXER_NODE: { required: { endpointId: isNullableShortString } },
   ADD_CUSTOM_ZERO_INDEXER_NODE: {
@@ -1307,6 +1324,13 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     GET_ZERO_INDEXER_OPTIONS: ['offscreen-document'],
     GET_ZERO_INDEXER_ENABLED: ['extension-page'],
     SET_ZERO_INDEXER_ENABLED: ['extension-page'],
+    GET_TRANSPORT_PRIVATE_BROADCAST_ENABLED: ['extension-page', 'offscreen-document'],
+    SET_TRANSPORT_PROVIDER: ['extension-page'],
+    SET_TRANSPORT_PRIVATE_BROADCAST_ENABLED: ['extension-page'],
+    SET_TRANSPORT_ROUTE_GROUP: ['extension-page'],
+    GET_TRANSPORT_PREWARM_ORIGINS: ['offscreen-document'],
+    GET_TRANSPORT_SESSION: ['offscreen-document'],
+    TRANSPORT_TUNNEL_STATUS: ['offscreen-document'],
     GET_ZERO_INDEXER_NODE_STATUS: ['extension-page'],
     SELECT_ZERO_INDEXER_NODE: ['extension-page'],
     ADD_CUSTOM_ZERO_INDEXER_NODE: ['extension-page'],

@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getSolanaNetworkConfigs } from '@/config/networks'
-import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
 import { parseChainId } from '@/core/chains/registry'
 

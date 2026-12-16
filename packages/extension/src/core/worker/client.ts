@@ -34,6 +34,17 @@ import type { Network } from '@/types'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
+import { PRIVATE_TRANSPORT } from '@/config/private-transport'
+import {
+  TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE,
+  TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE
+} from '@/core/transport/protocol'
+import {
+  TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
+  sendTransportRelayMessage,
+  type TransportRelayRequest,
+  type TransportRelayResponse
+} from '@/core/transport/private-fetch-relay'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from './rpc-errors'
@@ -48,6 +59,9 @@ const syncOwner: SyncOwner = {
 
 // Worker instance singleton
 let worker: Worker | null = null
+type WorkerCreatedListener = (worker: Worker) => () => void
+let workerCreatedListener: WorkerCreatedListener | null = null
+let workerCleanup: (() => void) | undefined
 let messageId = 0
 const pendingRequests = new Map<
   string,
@@ -331,14 +345,11 @@ async function maybeReloadWalletBeforeRetry(payload: {
   })
 }
 
-// Forward RPC to Offscreen Document (Extension only)
-async function forwardToOffscreen<T = any>(
-  method: string,
-  payload: any,
-  transactionContext?: ZcashTransactionContext,
-  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>,
-  fallbackCount = 0
-): Promise<T> {
+export function onZcashWorkerCreated(listener: WorkerCreatedListener | null): void {
+  workerCreatedListener = listener
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
   // Check Offscreen API availability
   if (!chrome.offscreen || !chrome.offscreen.hasDocument || !chrome.offscreen.createDocument) {
     throw new Error(
@@ -387,6 +398,39 @@ async function forwardToOffscreen<T = any>(
     await creatingOffscreen
     await ready
   }
+}
+
+export async function forwardTransportPrivateFetchToOffscreen(
+  request: TransportRelayRequest,
+  signal: AbortSignal
+): Promise<TransportRelayResponse> {
+  await ensureOffscreenDocument()
+  return sendTransportRelayMessage(
+    TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
+    request,
+    AbortSignal.any([signal, AbortSignal.timeout(PRIVATE_TRANSPORT.relayTimeoutMs)])
+  )
+}
+
+export async function prewarmTransportTunnelInOffscreen(origins: readonly string[]): Promise<void> {
+  await ensureOffscreenDocument()
+  await chrome.runtime.sendMessage({ type: TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE, origins })
+}
+
+export async function closeTransportTunnelInOffscreen(): Promise<void> {
+  if (!(await chrome.offscreen.hasDocument())) return
+  await chrome.runtime.sendMessage({ type: TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE })
+}
+
+// Forward RPC to Offscreen Document (Extension only)
+async function forwardToOffscreen<T = any>(
+  method: string,
+  payload: any,
+  transactionContext?: ZcashTransactionContext,
+  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>,
+  fallbackCount = 0
+): Promise<T> {
+  await ensureOffscreenDocument()
 
   // Send RPC to Offscreen with method-specific timeout
   const timeout = getRpcTimeout(method, fallbackCount)
@@ -538,6 +582,7 @@ export class ZcashWorkerClient {
       console.warn('[ZcashWorker] Worker error:', error.message)
       this.handleWorkerCrash(error.message || 'Worker error')
     }
+    workerCleanup = workerCreatedListener?.(worker)
   }
 
   recoverWorkerAfterRpcTimeout(method: string, payload?: { walletId?: string }): void {
@@ -603,6 +648,10 @@ export class ZcashWorkerClient {
       pendingRequests.delete(id)
     }
     if (worker) {
+      worker.onmessage = null
+      worker.onerror = null
+      workerCleanup?.()
+      workerCleanup = undefined
       try {
         worker.terminate()
       } catch {

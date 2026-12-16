@@ -1,3 +1,9 @@
+import { PRIVATE_TRANSPORT } from '@/config/private-transport'
+import { createTransportPrivateBroadcastFetch } from '../transport/worker-private-broadcast-fetch'
 import { installWasmWorkerWindowCompatibility } from './wasm-worker-runtime'
 
-installWasmWorkerWindowCompatibility(globalThis)
+export const workerTransport = PRIVATE_TRANSPORT.available
+  ? createTransportPrivateBroadcastFetch(self, { base: self.location.href })
+  : null
+
+installWasmWorkerWindowCompatibility(globalThis, workerTransport?.resolve)

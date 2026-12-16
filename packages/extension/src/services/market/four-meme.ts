@@ -1,4 +1,4 @@
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 const ORIGIN = 'https://four.meme'
 const ICON_ORIGIN = 'https://static.four.meme'
@@ -101,24 +101,15 @@ function readQuoteAsset(value: readonly unknown[] | null, symbol: string): Quote
   }
 }
 
-async function readJson(path: string, maxBytes: number, fetcher?: typeof fetch): Promise<unknown> {
-  return fetchJsonWithTimeout(new URL(path, ORIGIN), {
-    method: 'GET',
-    headers: { Accept: 'application/json' },
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    redirect: 'error',
-    maxBytes,
-    timeoutMs: REQUEST_TIMEOUT_MS,
-    fetcher
-  })
-}
-
 export async function readFourMemeConfig(
   fetcher?: typeof fetch
 ): Promise<readonly unknown[] | null> {
   const data = readEnvelope(
-    await readJson('/meme-api/v1/public/config', MAXIMUM_CONFIG_BYTES, fetcher)
+    await request(new URL('/meme-api/v1/public/config', ORIGIN), {
+      maxBytes: MAXIMUM_CONFIG_BYTES,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      fetcher
+    })
   )
   return Array.isArray(data) && data.length <= 512 ? data : null
 }
@@ -130,10 +121,9 @@ export async function readFourMemeToken(
   readConfig: () => Promise<readonly unknown[] | null>,
   fetcher?: typeof fetch
 ): Promise<{ value: FourMemeToken | null; cacheable: boolean }> {
-  const response = await readJson(
-    `/meme-api/v1/private/token/get/v2?address=${address}`,
-    MAXIMUM_DETAIL_BYTES,
-    fetcher
+  const response = await request(
+    new URL(`/meme-api/v1/private/token/get/v2?address=${address}`, ORIGIN),
+    { maxBytes: MAXIMUM_DETAIL_BYTES, timeoutMs: REQUEST_TIMEOUT_MS, fetcher }
   )
   if (
     isRecord(response) &&

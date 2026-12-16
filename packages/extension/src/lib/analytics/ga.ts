@@ -7,7 +7,7 @@ declare const __APP_VERSION__: string
 
 import { GA_CONFIG } from '@/config/analytics'
 import { DedupPromise } from '@/lib/async-utils'
-import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import { sanitizeAnalyticsMetadata } from './payload'
 import { getAnalyticsCountry, stopAnalyticsCountryLookup } from './geo'
 import { isGoogleAnalyticsEnabled } from './preferences'
@@ -214,10 +214,11 @@ export async function sendGaEvent(
 
     abortController = new AbortController()
     activeRequests.add(abortController)
-    await fetchWithTimeout(
+    await request(
       `${GA_CONFIG.endpoint}?measurement_id=${GA_CONFIG.measurementId}&api_secret=${GA_CONFIG.apiSecret}`,
       {
-        ...jsonRequestInit({ method: 'POST' }, body),
+        json: body,
+        responseType: 'response',
         signal: abortController.signal,
         timeoutMs: GA_FETCH_TIMEOUT_MS,
         maxBytes: GA_RESPONSE_MAX_BYTES,

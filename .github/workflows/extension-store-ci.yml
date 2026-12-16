@@ -17,7 +17,7 @@ on:
       - 'scripts/lib/store-release-journal.mjs'
       - 'packages/extension/src/config/extension.ts'
       - 'packages/extension/src/lib/extension-update.ts'
-      - 'packages/extension/src/lib/fetch-utils.ts'
+      - 'packages/extension/src/lib/fetch/**'
       - 'packages/extension/tests/core/platform/extension-release.test.mjs'
       - 'packages/extension/tests/core/platform/extension-release-history.test.mjs'
       - 'packages/extension/tests/core/platform/extension-crx.test.mjs'

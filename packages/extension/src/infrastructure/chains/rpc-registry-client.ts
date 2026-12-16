@@ -4,7 +4,7 @@ import {
   type RpcEndpointOption
 } from '@/config/rpc-endpoints'
 import type { Network } from '@/types'
-import { fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 export interface RpcRegistryChain {
   id: string
@@ -121,10 +121,12 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
 }
 
 export async function fetchRpcRegistry(fetchFunction?: typeof fetch): Promise<RpcRegistryDocument> {
-  const response = await fetchWithTimeout(RPC_REGISTRY_URL, {
-    ...jsonRequestInit({ cache: 'no-store' }),
+  const response = await request(RPC_REGISTRY_URL, {
+    redirect: 'follow',
+    headers: { Accept: 'application/json' },
     timeoutMs: RPC_REGISTRY_FETCH_TIMEOUT_MS,
     fetcher: fetchFunction,
+    responseType: 'response',
     acceptHttpErrors: 'status-only'
   })
   if (!response.ok) throw new Error(`RPC registry returned HTTP ${response.status}`)

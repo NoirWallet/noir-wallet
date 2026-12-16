@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import { ANALYTICS_COUNTRY_ENDPOINT, GA_CONFIG } from '../../config/analytics'
 import { isGoogleAnalyticsEnabled } from './preferences'
 
@@ -52,12 +52,8 @@ export async function getAnalyticsCountry(): Promise<string | undefined> {
     let country: string | undefined
     let cacheDuration = COUNTRY_CACHE_MS
     try {
-      const response = await fetchWithTimeout(ANALYTICS_COUNTRY_ENDPOINT, {
-        method: 'GET',
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store',
-        redirect: 'error',
+      const response = await request(ANALYTICS_COUNTRY_ENDPOINT, {
+        responseType: 'response',
         signal: abortController.signal,
         timeoutMs: COUNTRY_TIMEOUT_MS,
         maxBytes: COUNTRY_TRACE_MAX_CHARS * 3

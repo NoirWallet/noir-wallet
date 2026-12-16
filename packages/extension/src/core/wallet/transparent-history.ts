@@ -83,7 +83,7 @@ export async function readExternalReceiveConfirmations(
     FETCH_CONCURRENCY,
     async ([hash, height]) => {
       if (signal?.aborted) return
-      const lookup = await lookupTransaction(rpc, hash, signal)
+      const lookup = await lookupTransaction(rpc, hash, signal, 'history')
       if (lookup.status !== 'confirmed') return
       if (height && lookup.confirmations >= ZCASH_CONFIRMATIONS) {
         const spendableHeight = height + ZCASH_CONFIRMATIONS - 1
@@ -154,7 +154,7 @@ const transparentHistoryCache = new Map<
 async function readVerboseTransaction(baseUrl: string, txid: string, signal?: AbortSignal) {
   try {
     signal?.throwIfAborted()
-    const transaction = await getVerboseTransaction(baseUrl, txid, signal)
+    const transaction = await getVerboseTransaction(baseUrl, txid, signal, 'history')
     if (normalizeTxHash(transaction?.txid) === normalizeTxHash(txid)) return transaction
   } catch {
     return undefined

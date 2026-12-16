@@ -18,7 +18,7 @@ import { SOLANA_TOKEN_PROGRAMS } from '@/infrastructure/chains/solana/solana-rpc
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import {
   resolvePersistedTaskPauseAfterMs,
@@ -110,7 +110,12 @@ function createBscTaskPort(
     ...createEvmJsonRpcReader({
       rpcUrls: __BSC_TASK_RPC_URLS__,
       fetchImpl: (url, init) =>
-        fetchWithTimeout(url, { ...init, acceptHttpErrors: true, timeoutMs: EVM_NODE_TIMEOUT_MS })
+        request(url, {
+          ...init,
+          responseType: 'response',
+          acceptHttpErrors: true,
+          timeoutMs: EVM_NODE_TIMEOUT_MS
+        })
     }),
     sign: async input => {
       const keyDomainId = parseKeyDomainId(input.scope.keyDomainId)

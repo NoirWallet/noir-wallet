@@ -1,9 +1,29 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
-import { getOffscreenClient } from '@/core/worker/client'
+import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
+import {
+  TRANSPORT_PRIVATE_BROADCAST_PORT_MESSAGE,
+  TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE,
+  TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE,
+  transportPrewarmOrigins
+} from '@/core/transport/protocol'
+import {
+  TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
+  handleTransportRelayMessage,
+  type TransportRelayReply
+} from '@/core/transport/private-fetch-relay'
+import { serveTransportWorkerPort } from '@/core/transport/worker-port-host'
+import { readTransportRoutingFromBackground } from '@/core/transport/preferences'
+import {
+  closeTransportTunnel,
+  transportTunnelRelayFetch,
+  refreshTransportTunnel,
+  sendThroughTunnel,
+  prewarmTransportTunnelForSend
+} from './transport-host'
 import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import {
@@ -28,6 +48,7 @@ import {
   signalSyncAbort
 } from '@/lib/sync-abort'
 import { WALLET_CONFIG } from '@/config/wallet'
+import { defaultProvider } from '@/config/private-transport'
 import { TimeoutError } from '@/lib/async-utils'
 import {
   logDebugTiming,
@@ -69,6 +90,21 @@ import {
 } from '@/infrastructure/keyring/session'
 
 registerOffscreenSyncAbortListener()
+
+if (defaultProvider) {
+  onZcashWorkerCreated(worker => {
+    const channel = new MessageChannel()
+    worker.postMessage({ type: TRANSPORT_PRIVATE_BROADCAST_PORT_MESSAGE }, [channel.port2])
+    return serveTransportWorkerPort(channel.port1, {
+      readRouting: async () => {
+        const routing = await readTransportRoutingFromBackground()
+        if (!routing.enabled) closeTransportTunnel()
+        return routing
+      },
+      fetch: sendThroughTunnel
+    })
+  })
+}
 
 const zcashWorkerClient = getOffscreenClient()
 const multichainWorkerHost = new MultichainWorkerHost()
@@ -190,6 +226,11 @@ const credentialSessionHost = new CredentialSessionHost({
 })
 const mempool = createOffscreenMempool(credentialSessionHost, canReadWallet)
 const SERVICE_WORKER_PATH = 'service-worker-loader.js'
+const SEND_PREPARATION_RPC_METHODS: ReadonlySet<string> = new Set([
+  'transaction.estimateFee',
+  'transaction.getFeeQuote',
+  'transaction.estimateMaxTransfer'
+])
 
 /**
  * Normalize a `wallet.dbToBytes` response into standalone chunk buffers.
@@ -1150,6 +1191,51 @@ function sendRetryableError(
   sendResponse({ error, retryable: true })
 }
 
+if (defaultProvider) {
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!isRuntimeRecord(message) || message.type !== TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE) {
+      return false
+    }
+    const reply = (value: TransportRelayReply) => sendResponse(value)
+    if (!isOwnExtensionServiceWorkerSender(sender, chrome.runtime.id, SERVICE_WORKER_PATH)) {
+      reply({ ok: false, error: 'Unauthorized private request sender' })
+      return true
+    }
+    void handleTransportRelayMessage(message, transportTunnelRelayFetch).then(sendResponse)
+    return true
+  })
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!isRuntimeRecord(message) || message.type !== TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE) {
+      return false
+    }
+    const authorized = isOwnExtensionServiceWorkerSender(
+      sender,
+      chrome.runtime.id,
+      SERVICE_WORKER_PATH
+    )
+    if (authorized && Array.isArray(message.origins)) {
+      void refreshTransportTunnel(transportPrewarmOrigins(message.origins)).catch(() => undefined)
+    }
+    sendResponse({ ok: authorized })
+    return true
+  })
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!isRuntimeRecord(message) || message.type !== TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE) {
+      return false
+    }
+    const authorized = isOwnExtensionServiceWorkerSender(
+      sender,
+      chrome.runtime.id,
+      SERVICE_WORKER_PATH
+    )
+    if (authorized) void refreshTransportTunnel().catch(closeTransportTunnel)
+    sendResponse({ ok: authorized })
+    return true
+  })
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!isRuntimeRecord(message) || message.type !== 'KEYRING_WORKER_RPC') {
     return false
@@ -1373,6 +1459,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.method.startsWith('multichain.')) {
     sendResponse({ error: 'Unsupported Multichain Worker RPC method' })
     return true
+  }
+
+  if (defaultProvider && SEND_PREPARATION_RPC_METHODS.has(message.method)) {
+    prewarmTransportTunnelForSend()
   }
 
   const rpcWalletId = getMessageWalletId(message)

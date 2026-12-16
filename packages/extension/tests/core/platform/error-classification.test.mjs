@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { classifyError, isRpcEndpointError, isUnmappedError, isWalletLockedError } from '../../../src/lib/errors.ts'
-import { fetchWithTimeout } from '../../../src/lib/fetch-utils.ts'
+import { request } from '../../../src/lib/fetch/index.ts'
 
 test.describe('Error classification', () => {
   test('shows actionable backup failures and hides unmapped details', () => {
@@ -94,7 +94,7 @@ test.describe('Error classification', () => {
             status,
             headers: { 'content-type': 'text/html' }
           })
-        const error = await fetchWithTimeout('https://rpc.example').catch(cause => cause)
+        const error = await request('https://rpc.example').catch(cause => cause)
         expect(error.message).toBe(`HTTP ${status}: Request failed`)
         expect(isRpcEndpointError(error)).toBe(true)
         expect(classifyError(error)).toEqual({

@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { defaultProvider } from '@/config/private-transport'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -11,6 +12,7 @@ import {
   setRheaAnalyticsEnabled
 } from '@/lib/analytics/preferences'
 import { Switch } from '@/popup/components/ui/switch'
+import { TransportSettings } from '@/popup/components/settings/TransportSettings'
 import { ZcashBroadcastHelp } from '@/popup/components/zcash/ZcashBroadcastHelp'
 import { toast } from '@/store/toast-store'
 import { SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
@@ -231,6 +233,7 @@ export function SecurityPrivacy() {
               className="mb-3"
             />
           )}
+          {defaultProvider && <TransportSettings />}
           <div className="flex flex-col gap-3">
             {analyticsProviders.map(provider => {
               const { label } = analyticsOptions[provider]

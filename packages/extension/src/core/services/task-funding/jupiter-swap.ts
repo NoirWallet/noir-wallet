@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 // Jupiter's public swap API quotes and builds Solana swaps for task legs. The wallet still decodes,
 // simulates and checks every transaction it returns before a leg key signs it.
@@ -73,10 +73,11 @@ export function createJupiterSwapClient(
   }> = {}
 ): JupiterSwapClient {
   const baseUrl = options.baseUrl ?? JUPITER_SWAP_API_URL
-  // Bounded time and size, like every other wallet request.
-  const fetchImpl =
-    options.fetchImpl ??
-    ((input, init) => fetchWithTimeout(input, { ...init, acceptHttpErrors: true }))
+  const requestOptions = {
+    fetcher: options.fetchImpl,
+    responseType: 'response',
+    acceptHttpErrors: true
+  } as const
   const now = options.now ?? Date.now
   const createId = options.createId ?? (() => crypto.randomUUID())
   const quotes = new Map<string, StoredQuote>()
@@ -101,7 +102,10 @@ export function createJupiterSwapClient(
         maxAccounts: String(MAX_ROUTE_ACCOUNTS),
         restrictIntermediateTokens: 'true'
       })
-      const body = await readJson(await fetchImpl(`${baseUrl}/quote?${query}`), 'quote')
+      const body = await readJson(
+        await request(`${baseUrl}/quote?${query}`, requestOptions),
+        'quote'
+      )
       if (
         body.inputMint !== inputMint ||
         body.outputMint !== outputMint ||
@@ -146,10 +150,9 @@ export function createJupiterSwapClient(
       quotes.delete(quoteHandle)
       if (!quote || quote.expiresAt <= now()) throw new Error('Swap quote expired; quote again')
       const body = await readJson(
-        await fetchImpl(`${baseUrl}/swap`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
+        await request(`${baseUrl}/swap`, {
+          ...requestOptions,
+          json: {
             quoteResponse: quote.response,
             userPublicKey: quote.sender,
             wrapAndUnwrapSol: true,
@@ -160,7 +163,7 @@ export function createJupiterSwapClient(
                 priorityLevel: 'medium'
               }
             }
-          })
+          }
         }),
         'swap build'
       )

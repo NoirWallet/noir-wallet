@@ -1,5 +1,5 @@
 import { waitForSharedPromise } from '@/lib/async-utils'
-import { fetchWithTimeout, getDefaultFetchTransport } from '@/lib/fetch-utils'
+import { request, type RequestPurpose } from '@/lib/fetch'
 
 export const MAX_TRAILER_BYTES = 8192
 
@@ -21,7 +21,7 @@ export function trailerStatus(bytes: Uint8Array) {
   return statuses.length === 1 ? statuses[0][1].trim() : undefined
 }
 
-function request(payload?: Uint8Array): RequestInit {
+function grpcRequestInit(payload?: Uint8Array): RequestInit {
   const body = new Uint8Array(5 + (payload?.length ?? 0))
   if (payload) {
     new DataView(body.buffer).setUint32(1, payload.length)
@@ -30,11 +30,7 @@ function request(payload?: Uint8Array): RequestInit {
   return {
     method: 'POST',
     headers: { 'content-type': 'application/grpc-web+proto', 'x-grpc-web': '1' },
-    body,
-    credentials: 'omit',
-    cache: 'no-store',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer'
+    body
   }
 }
 
@@ -108,12 +104,14 @@ interface GrpcOptions {
 export async function grpcUnary(
   url: string,
   payload: Uint8Array | undefined,
-  options: GrpcOptions & { label: string; requireTrailer?: boolean }
+  options: GrpcOptions & { label: string; requireTrailer?: boolean; purpose?: RequestPurpose }
 ): Promise<Uint8Array> {
   const { timeoutMs, maxBytes, signal, fetcher, label } = options
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('RPC request timed out')
-  const response = await fetchWithTimeout(url, {
-    ...request(payload),
+  const response = await request(url, {
+    ...grpcRequestInit(payload),
+    responseType: 'response',
+    purpose: options.purpose,
     timeoutMs,
     maxBytes,
     signal,
@@ -156,9 +154,13 @@ export async function* grpcStream(
   signal.addEventListener('abort', cancel, { once: true })
   try {
     signal.throwIfAborted()
-    const fetcher = options.fetcher ?? getDefaultFetchTransport()
     const response = await waitForSharedPromise(
-      fetcher(url, { ...request(payload), signal }),
+      request(url, {
+        ...grpcRequestInit(payload),
+        responseType: 'stream',
+        fetcher: options.fetcher,
+        signal
+      }),
       signal
     )
     reader = response.body?.getReader()

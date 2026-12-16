@@ -1,6 +1,6 @@
 import Big from 'big.js'
 import type { TrustedDexScreenerPool } from '@/config/asset-market-sources'
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
 export const DEX_SCREENER_PAIR_URL = 'https://api.dexscreener.com/latest/dex/pairs'
 export const DEX_SCREENER_TOKEN_PAIRS_URL = 'https://api.dexscreener.com/token-pairs/v1'
@@ -109,23 +109,12 @@ function parsePoolResponse(value: unknown, pool: TrustedDexScreenerPool): PoolOu
   })
 }
 
-function readDexScreenerJson(url: string, options: RequestOptions): Promise<unknown> {
-  return fetchJsonWithTimeout(url, {
-    ...options,
-    method: 'GET',
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer'
-  })
-}
-
 export async function readDexScreenerPool(
   pool: TrustedDexScreenerPool,
   options: RequestOptions
 ): Promise<PoolOutcome> {
   const url = `${DEX_SCREENER_PAIR_URL}/${encodeURIComponent(pool.chainId)}/${encodeURIComponent(pool.pairAddress)}`
-  return parsePoolResponse(await readDexScreenerJson(url, options), pool)
+  return parsePoolResponse(await request(url, options), pool)
 }
 
 export async function readDexScreenerTokenPairs(
@@ -134,7 +123,7 @@ export async function readDexScreenerTokenPairs(
   options: RequestOptions
 ): Promise<readonly unknown[]> {
   const url = `${DEX_SCREENER_TOKEN_PAIRS_URL}/${encodeURIComponent(chainId)}/${encodeURIComponent(tokenAddress)}`
-  const value = await readDexScreenerJson(url, options)
+  const value = await request(url, options)
   if (!Array.isArray(value) || value.length > MAXIMUM_TOKEN_PAIR_COUNT) {
     throw new Error('Invalid Pool discovery response')
   }

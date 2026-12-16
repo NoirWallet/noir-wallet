@@ -98,7 +98,7 @@ export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanc
   if (message === 'Gas limit is below the estimated gas required')
     return 'Increase the gas limit in network fee settings.'
   const classified = classifyError(error, symbols)
-  return classified.balanceAsset || isWalletLockedError(error)
+  return classified.requestFailure || classified.balanceAsset || isWalletLockedError(error)
     ? classified.userMessage
     : NO_SWAP_ROUTE_NOTICE
 }

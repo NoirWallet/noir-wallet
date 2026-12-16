@@ -16,8 +16,13 @@ export class BitcoinRpcError extends Error {
   readonly code: BitcoinRpcErrorCode
   readonly retryAfterMs?: number
 
-  constructor(code: BitcoinRpcErrorCode, message: string, retryAfterMs?: number) {
-    super(message)
+  constructor(
+    code: BitcoinRpcErrorCode,
+    message: string,
+    retryAfterMs?: number,
+    options?: ErrorOptions
+  ) {
+    super(message, options)
     this.name = 'BitcoinRpcError'
     this.code = code
     if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs

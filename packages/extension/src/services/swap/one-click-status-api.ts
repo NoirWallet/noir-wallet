@@ -1,5 +1,7 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
-import { FetchHttpError, fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request, type RequestOptions } from '@/lib/fetch'
+
+export type OneClickStatusRequest = (url: URL, options: RequestOptions) => Promise<unknown>
 
 export interface OneClickChallenge {
   readonly id: string
@@ -9,6 +11,11 @@ export interface OneClickChallenge {
 }
 
 const STATEMENT = 'Rhea 1Click Order Status Read Authorization v1'
+const STATUS_REQUEST = {
+  maxBytes: 1024 * 1024,
+  timeoutMs: 15_000,
+  errorDetails: false
+} as const
 const SIGNING_METHODS = {
   evm: ['personal_sign'],
   solana: ['signMessage', 'solana_signMessage'],
@@ -71,33 +78,17 @@ export function parseOneClickChallenge(
 }
 
 export class OneClickStatusApi {
-  constructor(private readonly request = fetchJsonWithTimeout) {}
-
-  private async requestJson(url: URL, init: RequestInit): Promise<unknown> {
-    try {
-      return await this.request(url, {
-        ...init,
-        redirect: 'error',
-        credentials: 'omit',
-        cache: 'no-store',
-        maxBytes: 1024 * 1024,
-        timeoutMs: 15_000
-      })
-    } catch (error) {
-      if (error instanceof FetchHttpError) throw new FetchHttpError(error.status, '')
-      throw error
-    }
-  }
+  constructor(private readonly send: OneClickStatusRequest = request) {}
 
   private authorize(
     endpoint: string,
     path: 'challenge' | 'verify',
     body: unknown
   ): Promise<unknown> {
-    return this.requestJson(
-      new URL(`/api/1click/status/auth/${path}`, endpoint),
-      jsonRequestInit({ method: 'POST' }, body)
-    )
+    return this.send(new URL(`/api/1click/status/auth/${path}`, endpoint), {
+      ...STATUS_REQUEST,
+      json: body
+    })
   }
 
   challenge(endpoint: string, viewer: OneClickViewer): Promise<unknown> {
@@ -130,6 +121,10 @@ export class OneClickStatusApi {
     const query = new URL(`${endpoint}/status/owner`)
     query.searchParams.set('depositAddress', order.depositAddress)
     if (order.depositMemo !== undefined) query.searchParams.set('depositMemo', order.depositMemo)
-    return this.requestJson(query, { headers: { Authorization: `Bearer ${token}` }, signal })
+    return this.send(query, {
+      ...STATUS_REQUEST,
+      headers: { Authorization: `Bearer ${token}` },
+      signal
+    })
   }
 }
