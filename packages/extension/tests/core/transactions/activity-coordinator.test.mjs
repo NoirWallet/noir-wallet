@@ -283,19 +283,24 @@ test.describe('Activity coordinator', () => {
     expect(await read()).toEqual([])
   })
 
-  test('shows a new shielded receipt even when the history window is full', async context => {
+  test('keeps EVM confirmation evidence and new shielded receipts in a full history window', async context => {
     const { hit, read, history, sources, receive } = await mempoolActivity(context)
+    const localHash = `0x${'f'.repeat(64)}`
+    sources.transactionRepository = await repositoryWithEvmTransfer(localHash)
     for (let index = 0; index < 200; index++) {
       const txHash = index.toString(16).padStart(64, '0')
       history.push(zcashTransaction({ id: `wasm_${txHash}`, txHash }))
     }
-    sources.loadSupplementalItems = async () =>
-      Array.from({ length: 10_000 }, (_, index) =>
-        rpcActivity(`0x${index.toString(16).padStart(64, '0')}`)
-      )
+    sources.loadSupplementalItems = async () => [
+      ...Array.from({ length: 9_999 }, (_, index) =>
+        rpcActivity(`0x${index.toString(16).padStart(64, '0')}`, { createdAt: 1_000 })
+      ),
+      rpcActivity(localHash, { createdAt: 900 })
+    ]
     await receive()
-    const items = await read()
+    const items = await read({ chainIds: ['eip155:1'] })
     expect(items[0]).toMatchObject({ id: `wasm_${hit.txid}`, provisional: true })
+    expect(items.find(item => item.source === 'wallet-v2')).toMatchObject({ status: 'final' })
     expect(items).toHaveLength(2_000)
   })
 

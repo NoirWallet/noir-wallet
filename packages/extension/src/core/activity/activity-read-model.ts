@@ -261,14 +261,6 @@ function activityRecordKey(item: ActivityItem): string {
   return `${item.source}:${item.id}`
 }
 
-export function compareActivityRecency(left: ActivityItem, right: ActivityItem): number {
-  return (
-    right.createdAt - left.createdAt ||
-    right.updatedAt - left.updatedAt ||
-    left.id.localeCompare(right.id)
-  )
-}
-
 export function mergeActivityHistoryItems(
   previous: readonly ActivityItem[],
   incoming: readonly ActivityItem[],
@@ -701,15 +693,18 @@ export function parseActivityReadModel(value: unknown): ActivityReadModel {
 export function buildActivityReadModel(input: {
   readonly scope: ActivityScope
   readonly localGraphs: readonly TransactionGraph[]
+  readonly zcashItems?: readonly ActivityItem[]
   readonly supplementalItems?: readonly ActivityItem[]
   readonly privateExecutionAddresses?: readonly string[]
   readonly limit?: number
   readonly hasMore?: boolean
 }): ActivityReadModel {
   const scope = parseScope(input.scope)
+  const zcashItems = input.zcashItems ?? []
   const supplementalItems = input.supplementalItems ?? []
   if (
     input.localGraphs.length > ACTIVITY_READ_LIMITS.sourceItems ||
+    zcashItems.length > ACTIVITY_READ_LIMITS.sourceItems ||
     supplementalItems.length > ACTIVITY_READ_LIMITS.sourceItems
   ) {
     throw new Error('Activity source item limit exceeded')
@@ -892,8 +887,9 @@ export function buildActivityReadModel(input: {
         })
       })
       .filter(item => !isUnbroadcastUserCancellation(item)),
-    ...supplementalItems.filter(
+    ...[...zcashItems, ...supplementalItems].filter(
       item =>
+        !hiddenEvmReplacementKeys.size ||
         !scopesMatch(item.scope, scope) ||
         !itemIdentityKeys(item).some(key => hiddenEvmReplacementKeys.has(key))
     )
@@ -925,7 +921,12 @@ export function buildActivityReadModel(input: {
     keys.forEach(key => identityIndexes.set(key, index))
     deduplicated.push(item)
   }
-  deduplicated.sort(compareActivityRecency)
+  deduplicated.sort(
+    (left, right) =>
+      right.createdAt - left.createdAt ||
+      right.updatedAt - left.updatedAt ||
+      left.id.localeCompare(right.id)
+  )
   const items = Object.freeze(deduplicated.slice(0, limit))
   return Object.freeze({
     scope,

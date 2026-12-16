@@ -1,7 +1,6 @@
 export {
   ACTIVITY_READ_LIMITS,
   buildActivityReadModel,
-  compareActivityRecency,
   isActivityReceive,
   inferPrivateExecutionAddressFromLocalGraphs,
   mapTransactionGraphToActivityItem,
