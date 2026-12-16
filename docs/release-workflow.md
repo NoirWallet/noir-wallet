@@ -6,18 +6,17 @@ On repeated PR pushes, SDK and documentation verification reuse a prior successf
 
 ## Branches and Versions
 
-- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, the EVM history Worker, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
+- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
 - To prepare a V2 Beta, dispatch `extension-release.yml` from the `main` workflow branch with mode `beta` and `source_ref=main`. The workflow builds that dispatched commit; required `confirm_sha` checks it against the reviewed full SHA. Publishing is controlled by that manual run's `publish_beta` input; see [Routine Previews](#routine-previews).
 - `v1` retains the frozen V1 source. New development targets `main`; V1 packages are no longer built or published. Merging a same-repository `release/X.Y.Z` PR into `main` builds an RC only. Publishing a stable release requires separate manual promotion.
 - The production extension has one ZIP with runtime Mainnet/Testnet Mode. `NETWORK_MODE=testnet` is reserved for isolated local test builds, not a second release package.
 
 ## Verification and Build
 
-Extension CI installs dependencies, type-checks the EVM History Worker, runs `pnpm test`, and builds and packages the development extension:
+Extension CI installs dependencies, runs `pnpm test`, and builds and packages the development extension:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @noir-wallet/evm-history-worker type-check
 pnpm test
 pnpm build:extension
 ```
@@ -237,6 +236,8 @@ Deployment uses the committed Wrangler configuration, including runtime caching 
 After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
 
 ## History Proxy Deployment
+
+[EVM History Worker CI](../.github/workflows/evm-history-worker.yml) runs `pnpm --filter @noir-wallet/evm-history-worker verify` independently of the extension. After deployment, `LIVE_EVM_HISTORY_PROXY=1 pnpm --filter @noir-wallet/evm-history-worker test:live` probes the advertised chains and consumes upstream quota.
 
 The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. Deploy and verify `GET /v1/history/capabilities` and `POST /v1/history` before distributing extensions that use them. Keep the root JSON-RPC endpoint available for older extensions. Base Across native ETH receipts and Bitcoin, Solana, NEAR, and Blockscout history use direct client requests.
 

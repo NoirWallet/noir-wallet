@@ -8,8 +8,6 @@ on:
       - 'packages/extension/**'
       - '!packages/extension/**/*.md'
       - 'packages/sdk/package.json'
-      - 'packages/evm-history-worker/**'
-      - '!packages/evm-history-worker/**/*.md'
       - 'scripts/extension-release.mjs'
       - 'scripts/lib/extension-release-history.mjs'
       - 'scripts/extract-changelog.mjs'
@@ -92,9 +90,6 @@ jobs:
         working-directory: wallet
       - name: Lint extension source
         run: pnpm lint:eslint packages/extension/src
-        working-directory: wallet
-      - name: Type-check V2 EVM history Worker
-        run: pnpm --filter @noir-wallet/evm-history-worker type-check
         working-directory: wallet
       - run: pnpm test
         working-directory: wallet

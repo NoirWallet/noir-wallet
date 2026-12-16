@@ -1,15 +1,12 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
-import { evmHistoryWorker } from '../../../../../evm-history-worker/src/index.ts'
-import { CHAIN_ID_TO_ANKR } from '../../../../../evm-history-worker/src/ankr-history.ts'
-import { scanBaseAcrossReceipts as scanWorkerBaseAcrossReceipts } from '../../../../../evm-history-worker/src/base-across-receipts.ts'
-import {
-  createBaseAcrossReceiptHistory,
-  scanBaseAcrossReceipts
-} from '../../../../src/infrastructure/chains/evm/evm-base-across-receipts.ts'
+import { evmHistoryWorker } from '../src/index.ts'
+import { CHAIN_ID_TO_ANKR } from '../src/ankr-history.ts'
+import { scanBaseAcrossReceipts } from '../src/base-across-receipts.ts'
 
 const ADDRESS = `0x${'1'.repeat(40)}`
 const CONTRACT = `0x${'2'.repeat(40)}`
@@ -137,104 +134,6 @@ function rpcError(code, message = 'upstream private detail') {
     headers: { 'Content-Type': 'application/json' }
   })
 }
-
-test.describe('Base Across RPC history', () => {
-  test('indexes each verified native payout once and excludes wrapped ETH and failed receipts', async () => {
-    const pool = '0x09aea4b2242abc8bb4bb78d537a67a245a7bec64'
-    const weth = '0x4200000000000000000000000000000000000006'
-    const filledRelay = '0x44b559f101f8fbcc8a0ea43fa91a05a729a5ea6e14a7c75aa750374690137208'
-    const withdrawal = '0x7fcf532c15f0a6db0bd6d0e038bea71d30d808c7d98cb3bf7268a95bf5081b65'
-    const transfer = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
-    const blockHash = `0x${'b'.repeat(64)}`
-    const blockNumber = '0x3a6f842'
-    const word = value => value.replace(/^0x/, '').padStart(64, '0')
-    const amount = '0x8e9e65e29544b'
-    const relayData = Array.from({ length: 15 }, () => word('0x0'))
-    relayData[1] = word(weth)
-    relayData[9] = word(CONTRACT)
-    relayData[11] = word(ADDRESS)
-    relayData[13] = word(amount)
-    const log = (logIndex, address, topics, data) => ({
-      blockNumber,
-      blockHash,
-      transactionHash: TRANSACTION_HASH,
-      logIndex,
-      address,
-      topics,
-      data
-    })
-    const fills = ['0x0', '0x2', '0x5'].map(index =>
-      log(index, pool, [filledRelay], `0x${relayData.join('')}`)
-    )
-    const withdraw = index => log(index, weth, [withdrawal, `0x${word(pool)}`], `0x${word(amount)}`)
-    let status = '0x1'
-    const rpc = async method => {
-      if (method === 'eth_getBlockByNumber') return { number: blockNumber }
-      if (method === 'eth_getLogs') return [...fills].reverse()
-      if (method === 'eth_getTransactionReceipt')
-        return {
-          status,
-          blockNumber,
-          blockHash,
-          transactionHash: TRANSACTION_HASH,
-          logs: [
-            fills[0],
-            withdraw('0x1'),
-            fills[1],
-            withdraw('0x3'),
-            fills[2],
-            log(
-              '0x6',
-              weth,
-              [transfer, `0x${word(pool)}`, `0x${word(ADDRESS)}`],
-              `0x${word(amount)}`
-            ),
-            withdraw('0x7')
-          ]
-        }
-      if (method === 'eth_getBlockByHash')
-        return { hash: blockHash, number: blockNumber, timestamp: '0x6b03c777' }
-      throw new Error('Unexpected RPC method')
-    }
-    const cursor = { block: Number(blockNumber), logIndex: -1 }
-    const finalized = Number(blockNumber)
-    const result = await scanBaseAcrossReceipts(cursor, finalized, ADDRESS, rpc)
-    expect(result.rows.map(row => [row.to, row.amountRaw, row.logIndex])).toEqual([
-      [ADDRESS, '2508975445201995', 0],
-      [ADDRESS, '2508975445201995', 2]
-    ])
-    expect(await scanBaseAcrossReceipts(result.cursor, finalized, ADDRESS, rpc)).toEqual({
-      cursor: result.cursor,
-      rows: []
-    })
-    status = '0x0'
-    await expect(scanBaseAcrossReceipts(cursor, finalized, ADDRESS, rpc)).rejects.toThrow(
-      'Invalid Base receipt RPC data'
-    )
-
-    status = '0x1'
-    const scope = { keyDomainId: 'keydomain_across', accountId: 'account_across' }
-    const nativeAssetId = 'eip155:8453/slip44:60'
-    let cached = null
-    const cache = {
-      read: async () => cached,
-      write: async record => {
-        cached = record
-      }
-    }
-    const createReader = () =>
-      createBaseAcrossReceiptHistory({ nativeAssetId, cache, rpc: { requestDAppRead: rpc } })
-    const items = await createReader()({ scope, address: ADDRESS })
-    expect(
-      items.map(item => [item.id.split(':').at(-1), item.kind, item.snapshot.primaryAmount])
-    ).toEqual([
-      ['0', 'receive', { assetId: nativeAssetId, amountRaw: '2508975445201995' }],
-      ['2', 'receive', { assetId: nativeAssetId, amountRaw: '2508975445201995' }]
-    ])
-    expect(await createReader()({ scope, address: ADDRESS })).toEqual(items)
-    expect(cached.baseAcrossCursor).toEqual(result.cursor)
-  })
-})
 
 test.describe('EVM history Worker v1', () => {
   test('publishes the full history batch without upstream access or quota use', async context => {
@@ -518,26 +417,25 @@ test.describe('EVM history Worker', () => {
       throw new Error('Unexpected RPC method')
     }
     const cursor = { block: Number(blockNumber), logIndex: -1 }
-    const result = await scanWorkerBaseAcrossReceipts(cursor, rpc)
+    const result = await scanBaseAcrossReceipts(cursor, rpc)
     expect(result.rows.map(row => [row.to, row.amountRaw, row.logIndex])).toEqual([
       [ADDRESS, '2508975445201995', 0],
       [ADDRESS, '2508975445201995', 2]
     ])
-    expect(await scanWorkerBaseAcrossReceipts(result.cursor, rpc)).toEqual({
+    expect(await scanBaseAcrossReceipts(result.cursor, rpc)).toEqual({
       cursor: result.cursor,
       rows: []
     })
     status = '0x0'
-    await expect(scanWorkerBaseAcrossReceipts(cursor, rpc)).rejects.toThrow(
+    await expect(scanBaseAcrossReceipts(cursor, rpc)).rejects.toThrow(
       'Invalid Base receipt RPC data'
     )
   })
 
   test('proxies all routes in the Workers runtime without following upstream redirects', async () => {
     // Use Wrangler's own runtime and bundler so Node fetch mocks cannot hide edge incompatibilities.
-    const workerRequire = createRequire(
-      new URL('../../../../../evm-history-worker/package.json', import.meta.url)
-    )
+    const config = JSON.parse(readFileSync(new URL('../wrangler.json', import.meta.url), 'utf8'))
+    const workerRequire = createRequire(import.meta.url)
     const wranglerRequire = createRequire(workerRequire.resolve('wrangler'))
     const {
       Miniflare,
@@ -546,9 +444,7 @@ test.describe('EVM history Worker', () => {
     } = wranglerRequire('miniflare')
     const { build } = wranglerRequire('esbuild')
     const { outputFiles } = await build({
-      entryPoints: [
-        fileURLToPath(new URL('../../../../../evm-history-worker/src/index.ts', import.meta.url))
-      ],
+      entryPoints: [fileURLToPath(new URL('../src/index.ts', import.meta.url))],
       bundle: true,
       write: false,
       format: 'esm',
@@ -560,12 +456,11 @@ test.describe('EVM history Worker', () => {
       convertV4MiniflareOptions({
         modules: true,
         script: outputFiles[0].text,
-        compatibilityDate: '2026-08-01',
-        bindings: { ANKR_API_KEYS: 'runtime-test-key', ALLOWED_ORIGIN: '*' },
-        ratelimits: {
-          ANKR_BURST_RATE_LIMITER: { namespace_id: '2', simple: { limit: 10, period: 10 } },
-          HISTORY_RATE_LIMITER: { namespace_id: '1', simple: { limit: 120, period: 60 } }
-        },
+        compatibilityDate: config.compatibility_date,
+        bindings: { ...config.vars, ANKR_API_KEYS: 'runtime-test-key' },
+        ratelimits: Object.fromEntries(
+          config.ratelimits.map(({ name, ...options }) => [name, options])
+        ),
         outboundService: async request => {
           calls.push(new URL(request.url).hostname)
           if (redirect) {
@@ -1067,29 +962,30 @@ test.describe('EVM history Worker', () => {
     })
   })
 
-  test('rate limits history before consuming upstream quota', async () => {
-    const originalFetch = globalThis.fetch
-    let upstreamCalls = 0
-    globalThis.fetch = async () => {
-      upstreamCalls += 1
-      throw new Error('Upstream must not be called')
-    }
-    try {
-      const response = await evmHistoryWorker.fetch(historyRequest(), workerEnv(false))
+  test('shares per-client history limits across routes before consuming quota', async context => {
+    const env = workerEnv(false)
+    const limiter = context.mock.method(env.HISTORY_RATE_LIMITER, 'limit')
+    const upstream = context.mock.method(globalThis, 'fetch', async () => rpcResponse({}))
+    const limited = async (request, ip) => {
+      request.headers.set('CF-Connecting-IP', ip)
+      const response = await evmHistoryWorker.fetch(request, env)
       expect(response.status).toBe(429)
       expect(response.headers.get('Retry-After')).toBe('60')
-      await expect(response.json()).resolves.toEqual({
-        jsonrpc: '2.0',
-        id: 7,
-        error: { code: -32001, message: 'Rate limit exceeded' }
-      })
-      const history = await evmHistoryWorker.fetch(v1Request(), workerEnv(false))
-      expect(history.status).toBe(429)
-      expect(history.headers.get('Retry-After')).toBe('60')
-      expect(upstreamCalls).toBe(0)
-    } finally {
-      globalThis.fetch = originalFetch
+      return response
     }
+    const legacy = await limited(historyRequest(), '192.0.2.1')
+    await expect(legacy.json()).resolves.toEqual({
+      jsonrpc: '2.0',
+      id: 7,
+      error: { code: -32001, message: 'Rate limit exceeded' }
+    })
+    await limited(v1Request(), '192.0.2.1')
+    await limited(v1Request(), '192.0.2.2')
+    const keys = limiter.mock.calls.map(call => call.arguments[0].key)
+    expect(keys).toHaveLength(3)
+    expect(keys[0]).toBe(keys[1])
+    expect(keys[0]).not.toBe(keys[2])
+    expect(upstream.mock.callCount()).toBe(0)
   })
 })
 
