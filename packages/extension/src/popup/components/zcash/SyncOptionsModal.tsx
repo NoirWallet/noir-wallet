@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Input } from '../ui/input'
 import { Button } from '../ui/button'
 import { DatePicker } from '../ui/date-picker'
-import { lookupBlockHeightByTime } from '@/core/zcash/date-block-lookup'
+import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { getUtcDayStartTimestamp } from '@/lib/zcash-birthday'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import dayjs from '@/lib/dayjs'
 
 export type SyncStart =
@@ -46,20 +46,18 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
       if (syncType === 'height') {
         const parsed = parseInt(syncHeight.replace(/,/g, ''), 10)
         height = isNaN(parsed) || parsed < 0 ? undefined : parsed
-      } else {
-        if (!syncDate) {
-          height = undefined
-        } else {
-          const timestamp = getUtcDayStartTimestamp(syncDate)
-          height = await lookupBlockHeightByTime(timestamp, DEFAULT_NETWORK, {
-            signal: controller.signal
-          })
-        }
+      } else if (syncDate) {
+        const client = lightwalletd(getNetworkConfig(DEFAULT_NETWORK), {
+          signal: controller.signal
+        })
+        height = await client.getBlockHeightByTime(getUtcDayStartTimestamp(syncDate))
       }
 
       if (activeRequest.current === controller && !controller.signal.aborted) {
         onConfirm(
-          syncType === 'date' ? { type: 'date', height, date: syncDate } : { type: 'height', height }
+          syncType === 'date'
+            ? { type: 'date', height, date: syncDate }
+            : { type: 'height', height }
         )
       }
     } catch (err) {

@@ -1024,6 +1024,7 @@ export function getDirectSwapOrigin(item: ActivityItem): ActivitySegment | undef
 }
 
 export function getActivityStatusPresentation(item: ActivityItem): ActivityStatusPresentation {
+  if (item.provisional) return { label: 'Pending', tone: 'neutral' }
   if (isPartiallyCompleted(item)) return { label: 'Partially completed', tone: 'warning' }
   if (item.kind === 'approve' && (item.status === 'broadcast' || item.status === 'confirming')) {
     return { label: 'Confirming', tone: 'neutral' }

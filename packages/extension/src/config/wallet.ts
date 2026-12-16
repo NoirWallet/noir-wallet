@@ -84,6 +84,7 @@ export const WALLET_CONFIG = {
    * Each batch is a checkpoint where user operations can take priority.
    */
   SYNC: {
+    MEMPOOL_RECEIVES: true,
     BATCH_MAX_BLOCKS: 100,
     SCAN_BATCH_MIN_BLOCKS: 50,
     SCAN_BATCH_MAX_BLOCKS: 5000,

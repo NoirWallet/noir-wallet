@@ -1,6 +1,8 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/zcash-network-attestation'
-import { probeZeroIndexerEndpoint } from '@/infrastructure/chains/zcash/zero-indexer-probe'
+import {
+  attestZcashLightwalletdEndpoint,
+  probeZeroIndexerEndpoint
+} from '@/infrastructure/chains/zcash/lightwalletd-client'
 import {
   readZeroIndexerEnabled,
   ZERO_INDEXER_NODES_STORAGE_KEY,

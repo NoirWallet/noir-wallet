@@ -288,6 +288,7 @@ export function MultichainActivityDetail({
     protocol.origin.chainId.startsWith('eip155:') &&
     protocol.origin.chainId === protocol.destination.chainId
   const pendingZcashReceive =
+    !visibleItem.provisional &&
     visibleItem.source === 'zcash-v1' &&
     visibleItem.kind === 'receive' &&
     (visibleItem.status === 'broadcast' || visibleItem.status === 'confirming')

@@ -182,6 +182,7 @@ import {
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
+import { registerZcashMempool } from './zcash-mempool'
 import {
   selectProjectedAccountForNetworkSwitch,
   switchActiveAccountPersistently
@@ -479,7 +480,7 @@ import {
   persistSidePanelMode
 } from './extension-display-mode'
 import { computePassiveSyncDelayMinutes, shouldRequestPeriodicSync } from './passive-sync-policy'
-import { fetchZcashChainTip } from '@/infrastructure/chains/zcash/zcash-chain-tip'
+import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { DedupPromise, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
 import {
@@ -2218,6 +2219,10 @@ const evmSigningConformanceClient = __MULTICHAIN_CONFORMANCE_RPC_ENABLED__
   : null
 
 let walletLockCleanupPending = false
+const mempool = registerZcashMempool(
+  runtimeNetworkReady,
+  () => networkRestartRequired || walletLockCleanupPending
+)
 const readAutoLockDuration = async () => {
   const settings = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
   return resolvePersistedAutoLockMs(
@@ -2465,6 +2470,7 @@ function applyRefreshedZcashRpcPool(fromStorage = false): Promise<void> {
     if (poolKey === appliedZcashRpcPoolKey) return
     await backgroundZcashWalletRuntime.reloadZcashRpcConnections()
     appliedZcashRpcPoolKey = poolKey
+    mempool.reconcile()
     syncScheduler.onRequestSync()
   })
 }
@@ -2639,12 +2645,9 @@ async function requestPeriodicBalanceSync(
         routineTipProbes.set(key, probe)
       }
       try {
-        networkHeight = await probe.run(
-          () => fetchZcashChainTip(currentNetwork, rpcConfig),
-          height => {
-            routineTip = { key, height, observedAt: Date.now() }
-          }
-        )
+        networkHeight = await probe.run(lightwalletd(rpcConfig).getLatestBlockHeight, height => {
+          routineTip = { key, height, observedAt: Date.now() }
+        })
       } finally {
         if (routineTipProbes.get(key) === probe) routineTipProbes.delete(key)
       }
@@ -2909,7 +2912,7 @@ Promise.all([trustedStorageAccessReady, runtimeNetworkReady])
       if (legacy.session_password !== undefined || legacy.session_key_material !== undefined) {
         return handleWalletLock()
       }
-      return backgroundAutoLock.reconcile().then(() => undefined)
+      return backgroundAutoLock.reconcile().then(() => mempool.reconcile())
     })
   })
   .catch(error => {
@@ -6643,6 +6646,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (mempool.handleMessage(message, sender, sendResponse)) return true
+
   if (
     isRuntimeRecord(message) &&
     (message.type === 'GET_KEYSTONE_EVM_DEVICE_SIGNING_REQUEST' ||
@@ -7269,6 +7274,7 @@ async function beginWalletLockQuiesce(): Promise<
 > {
   zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
+  mempool.stop()
   cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')
   backgroundZcashWalletRuntime.beginLock()
   void credentialSession.lock().catch(() => {})
@@ -7315,6 +7321,7 @@ function handleWalletLock(): Promise<void> {
 }
 
 async function performWalletLockState(): Promise<void> {
+  mempool.stop()
   syncScheduler.pauseForTx()
   try {
     cancelAllKeystoneEvmSigning('Wallet was locked. Review this action again.')

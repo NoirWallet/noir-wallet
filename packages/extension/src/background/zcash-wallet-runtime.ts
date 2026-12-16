@@ -87,6 +87,7 @@ import {
 import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
 import { observeZcashReceipts } from './analytics/observations'
+import { reconcileMempoolReceives } from './zcash-mempool-activity'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import {
   isMnemonicWordCount,
@@ -138,10 +139,8 @@ import {
   waitForSharedPromise
 } from '@/lib/async-utils'
 import { TransactionRecipientRecovery } from './transaction-recipient-recovery'
-import { lookupBlockHeightByTime } from '@/core/zcash/date-block-lookup'
 import { mapWasmAccountAddresses, mergeAccountAddresses } from '@/core/zcash/account-addresses'
-import { fetchBlockTime } from '@/infrastructure/chains/rpc-registry-client'
-import { fetchZcashChainTip } from '@/infrastructure/chains/zcash/zcash-chain-tip'
+import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { withRetry, isRpcEndpointError } from '@/lib/errors'
 import {
   forwardKeyringRpcToOffscreen,
@@ -1025,7 +1024,9 @@ export class BackgroundZcashWalletRuntime {
       // Network reads must not occupy the wallet's serialized WASM queue: a
       // stalled endpoint would also block the local summary and account switch.
       options?.knownTip ??
-        fetchZcashChainTip(this.network, getNetworkConfig(this.network), options?.signal),
+        lightwalletd(getNetworkConfig(this.network), {
+          signal: options?.signal
+        }).getLatestBlockHeight(),
       core.getWalletSummary({ allowDuringSync: options?.allowDuringSync })
     ])
     options?.signal?.throwIfAborted()
@@ -1626,12 +1627,12 @@ export class BackgroundZcashWalletRuntime {
       discovered: { accountId, projection: applyPendingBonsaiSpends(projection, existing, history) }
     })
     if (!canApply()) return
-    const rpcUrl = getNetworkConfig(network).rpcUrl
+    const rpc = getNetworkConfig(network)
     const transactions = await projectBonsaiHistory(
       history,
       indexedHeight,
       network,
-      height => fetchBlockTime(rpcUrl, height, undefined, undefined, signal),
+      height => this.getBlockTime(height, signal, rpc),
       existing
     )
     if (!canApply()) return
@@ -3071,24 +3072,16 @@ export class BackgroundZcashWalletRuntime {
     return this.store.getAccount(currentWalletId, currentAccountId) || null
   }
 
-  async getLatestHeight(): Promise<number> {
-    let core = this.walletCore
-
-    if (!core) {
-      const tempId = 'temp-query'
-      core = this.getOrCreateWalletCore(tempId)
-      await core.ensureInitialized()
-    }
-
-    return core.getLatestHeight()
-  }
-
   async getBlockByTime(time: number): Promise<number> {
-    return lookupBlockHeightByTime(time, this.network)
+    return lightwalletd(getNetworkConfig(this.network)).getBlockHeightByTime(time)
   }
 
-  async getBlockTime(height: number): Promise<number> {
-    return fetchBlockTime(getNetworkConfig(this.network).rpcUrl, height)
+  async getBlockTime(
+    height: number,
+    signal?: AbortSignal,
+    rpc = getNetworkConfig(this.network)
+  ): Promise<number> {
+    return lightwalletd(rpc, { signal }).getBlockTime(height)
   }
 
   async getFeeQuote(): Promise<FeeQuote> {
@@ -3692,6 +3685,9 @@ export class BackgroundZcashWalletRuntime {
         if (transparentHistoryFailed) this.historyRefreshFailures.add(historyScope)
         else this.historyRefreshFailures.delete(historyScope)
       }
+      void reconcileMempoolReceives({ network, walletId, accountId }, persistedTransactions, {
+        scan: { height: syncState.currentHeight, isActive: canApplyStatus }
+      }).catch(() => {})
       const walletCreatedTxids = new Set(
         entries
           .filter(entry => entry.kind === 'send' || entry.kind === 'shield')
@@ -4849,7 +4845,6 @@ export class BackgroundZcashWalletRuntime {
     const storeCurrentWalletId = this.store.currentWalletId
     if (storeCurrentWalletId) walletIds.add(storeCurrentWalletId)
     walletIds.delete('__init__')
-    walletIds.delete('temp-query')
 
     const logPrefix = 'RPC SWITCH'
     logger.log(`[${logPrefix}] applying endpoint to ${walletIds.size} wallet(s)`)
@@ -5574,11 +5569,9 @@ export class BackgroundZcashWalletRuntime {
             await waitForDelayOrAbort(5000, options?.signal)
             if (isAborted?.() || options?.signal?.aborted || backgroundBudgetReached()) break
             try {
-              latestHeight = await fetchZcashChainTip(
-                syncNetwork,
-                getNetworkConfig(syncNetwork),
-                options?.signal
-              )
+              latestHeight = await lightwalletd(getNetworkConfig(syncNetwork), {
+                signal: options?.signal
+              }).getLatestBlockHeight()
               if (latestHeight > baselineTip) break
             } catch {
               /* retry on next attempt */

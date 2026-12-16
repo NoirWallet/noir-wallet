@@ -740,10 +740,6 @@ export class ZcashWalletCore {
     return this.client.replayJournalEntries(network, journalWalletId, options)
   }
 
-  async getLatestHeight(): Promise<number> {
-    return this.client.getLatestHeight()
-  }
-
   processTransparentHistory(signal: AbortSignal) {
     return this.client.processTransparentHistory(signal)
   }

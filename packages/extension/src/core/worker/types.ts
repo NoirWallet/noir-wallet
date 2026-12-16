@@ -303,10 +303,6 @@ export interface RPCSchema {
     request: WalletRouted & { batchSize?: number }
     response: boolean
   }
-  'wallet.getLatestHeight': {
-    request: WalletRouted
-    response: number
-  }
   'wallet.getLatestBlock': {
     request: WalletRouted
     response: number

@@ -9,7 +9,7 @@ import {
 } from '../../../src/core/wallet/spendability-recovery.ts'
 import { safeBig } from '../../../src/lib/big.ts'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
-import { fetchLatestBlockHeight } from '../../../src/infrastructure/chains/rpc-registry-client.ts'
+import { lightwalletd } from '../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
 import { getZcashRpcPoolKey } from '../../../src/lib/runtime-network.ts'
 import { isNu8QuoteCatchUpError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
@@ -93,8 +93,8 @@ function createRuntime(overrides = {}) {
     '@/core/zcash/wallet-rpc-errors': { isNu8QuoteCatchUpError },
     '@/lib/async-utils': { waitForSharedPromise },
     '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
-    '@/infrastructure/chains/zcash/zcash-chain-tip': {
-      fetchZcashChainTip: overrides.fetchZcashChainTip ?? (async () => 100)
+    '@/infrastructure/chains/zcash/lightwalletd-client': {
+      lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
     },
     '@/lib/logger': {
       logger: {
@@ -350,10 +350,10 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
   const summary = deferred()
   let abortedTransport = false
   const fixture = createRuntime({
-    fetchZcashChainTip: (_network, config, signal) =>
-      fetchLatestBlockHeight(
-        config.rpcUrl,
-        async (_input, init) => {
+    lightwalletd: (config, { signal }) =>
+      lightwalletd(config, {
+        signal,
+        fetcher: async (_input, init) => {
           started.resolve()
           return new Promise((_resolve, reject) => {
             init.signal.addEventListener(
@@ -365,22 +365,15 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
               { once: true }
             )
           })
-        },
-        5000,
-        signal
-      )
+        }
+      })
   })
   const cached = { latestHeight: 90, summary: { fully_scanned_height: 89 }, fetchedAt: 1 }
   fixture.runtime.walletSummaryCache.set('wallet', cached)
   const controller = new AbortController()
   const read = fixture.runtime.getCachedWalletSummary(
     'wallet',
-    {
-      getLatestHeight() {
-        throw new Error('Network reads must not block the WASM queue')
-      },
-      getWalletSummary: () => summary.promise
-    },
+    { getWalletSummary: () => summary.promise },
     { force: true, signal: controller.signal }
   )
   const rejected = assert.rejects(read, { name: 'AbortError' })
@@ -406,12 +399,7 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
   const localSummary = { fully_scanned_height: 99 }
   const result = await fresh.runtime.getCachedWalletSummary(
     'wallet',
-    {
-      getLatestHeight() {
-        throw new Error('Network reads must not block the WASM queue')
-      },
-      getWalletSummary: async () => localSummary
-    },
+    { getWalletSummary: async () => localSummary },
     { force: true }
   )
   assert.equal(result.latestHeight, 100)
@@ -421,9 +409,7 @@ test('cancelled chain-height reads abort transport, drain the summary and preser
 test('sync preflight reports a failed network tip even when the wallet was caught up', async () => {
   const networkError = new Error('RPC returned HTTP 503')
   const { runtime } = createRuntime({
-    fetchZcashChainTip: async () => {
-      throw networkError
-    }
+    lightwalletd: () => ({ getLatestBlockHeight: async () => Promise.reject(networkError) })
   })
   const core = {
     getWalletSummary: async () => ({ fully_scanned_height: 100, chain_tip_height: 100 })

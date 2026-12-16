@@ -12,10 +12,8 @@ import {
   syncActiveRpcEndpointPreferencesFromStorage
 } from '../../../../src/infrastructure/chains/rpc-endpoints'
 import {
-  fetchStandardMarginalFee,
   getManagedRpcEndpointOptions,
   parseRpcRegistryDocument,
-  probeRpcEndpoint,
   setActiveRpcRegistryDocument
 } from '../../../../src/infrastructure/chains/rpc-registry-client'
 import {
@@ -174,64 +172,6 @@ test('uses managed Bitcoin, Solana, and NEAR endpoints only for their matching n
   } finally {
     setActiveRpcRegistryDocument(null)
   }
-})
-
-test('measures only a functional gRPC-Web endpoint', async () => {
-  const endpoint = { id: 'primary', label: 'Primary', url: 'https://rpc.example.com' }
-  const data = Uint8Array.from([0, 0, 0, 0, 1, 1])
-  const trailers = new TextEncoder().encode('grpc-status: 0\r\n')
-  const body = new Uint8Array(data.length + 5 + trailers.length)
-  body.set(data)
-  body[data.length] = 0x80
-  new DataView(body.buffer).setUint32(data.length + 1, trailers.length)
-  body.set(trailers, data.length + 5)
-
-  await expect(
-    probeRpcEndpoint(
-      endpoint,
-      async () =>
-        new Response(body, {
-          status: 200,
-          headers: { 'content-type': 'application/grpc-web+proto' }
-        })
-    )
-  ).resolves.toBeGreaterThanOrEqual(0)
-
-  await expect(
-    probeRpcEndpoint(
-      endpoint,
-      async () =>
-        new Response('<html>proxy error</html>', {
-          status: 200,
-          headers: { 'content-type': 'text/html' }
-        })
-    )
-  ).rejects.toThrow('RPC probe returned text/html')
-})
-
-test('reads a bounded standard marginal fee from the selected gRPC-Web endpoint', async () => {
-  const trailers = new TextEncoder().encode('grpc-status: 0\r\n')
-  const data = Uint8Array.from([0, 0, 0, 0, 3, 0x08, 0xd8, 0x36])
-  const body = new Uint8Array(data.length + 5 + trailers.length)
-  body.set(data)
-  body[data.length] = 0x80
-  new DataView(body.buffer).setUint32(data.length + 1, trailers.length)
-  body.set(trailers, data.length + 5)
-  const requests: string[] = []
-  const fetchResponse = async (url: string | URL | Request) => {
-    requests.push(String(url))
-    return new Response(body, {
-      status: 200,
-      headers: { 'content-type': 'application/grpc-web+proto' }
-    })
-  }
-
-  await expect(fetchStandardMarginalFee('https://rpc.example.com', fetchResponse)).resolves.toBe(
-    7_000
-  )
-  expect(requests).toEqual([
-    'https://rpc.example.com/cash.z.wallet.sdk.rpc.CompactTxStreamer/GetStandardFee'
-  ])
 })
 
 test('counts endpoint connectivity errors but ignores local worker timeouts', () => {

@@ -528,6 +528,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
         'snapshot',
         'failureCode',
         'reconfirming',
+        'provisional',
         'accountMode',
         'assetDomains',
         'cancellationStatus',
@@ -545,6 +546,11 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
     !Array.isArray(value.segments) ||
     value.segments.length > 32 ||
     (value.reconfirming !== undefined && value.reconfirming !== true) ||
+    (value.provisional !== undefined &&
+      (value.provisional !== true ||
+        value.source !== 'zcash-v1' ||
+        value.kind !== 'receive' ||
+        value.status !== 'broadcast')) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))
   ) {
@@ -595,6 +601,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
     updatedAt,
     ...(failureCode === undefined ? {} : { failureCode }),
     ...(value.reconfirming === true ? { reconfirming: true as const } : {}),
+    ...(value.provisional === true ? { provisional: true as const } : {}),
     ...(value.cancellationStatus === undefined
       ? {}
       : { cancellationStatus: value.cancellationStatus }),

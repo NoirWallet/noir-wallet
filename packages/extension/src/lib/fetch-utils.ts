@@ -45,7 +45,7 @@ interface FetchOptions extends RequestInit {
 
 const streamingTransports = new WeakMap<typeof fetch, typeof fetch>()
 
-function getDefaultFetchTransport(): typeof fetch {
+export function getDefaultFetchTransport(): typeof fetch {
   return streamingTransports.get(fetch) ?? fetch
 }
 

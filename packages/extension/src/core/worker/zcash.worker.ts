@@ -47,8 +47,8 @@ import { deriveZcashViewingKeyIdentities } from '../../infrastructure/keyring/zc
 import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
-import { fetchStandardMarginalFee } from '../../infrastructure/chains/rpc-registry-client'
-import { FeeQuoteRegistry, type FeeQuoteContext } from '../zcash/fee-quotes'
+import { lightwalletd } from '../../infrastructure/chains/zcash/lightwalletd-client'
+import { FeeQuoteRegistry } from '../zcash/fee-quotes'
 import { supportsBonsaiDiscovery } from '../zcash/bonsai'
 import { estimateNativeTransferMaximum, quoteNativeTransferMaximum } from '../zcash/nu8-payment'
 import { requireTransferFundingSource, zcashTransferOutputAddress } from '../zcash/address'
@@ -73,7 +73,8 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcas
 import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
 import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
-import { WalletOperationQueue } from './wallet-operation-queue'
+import { CONCURRENT_WALLET_READS, WalletOperationQueue } from './wallet-operation-queue'
+import { MempoolObserver, type MempoolSubscription } from './mempool-observer'
 import {
   createZcashVotingRuntime,
   isVotingWorkerRequest,
@@ -157,11 +158,11 @@ async function findAccountIdByHdIndex(
   w: WebWallet,
   accountIndex: number
 ): Promise<number | null> {
-  const summary = await getSummaryOrCached(walletId, w)
+  const summary = await getSummaryOrCached(walletId)
   const accountId = await findWasmAccountIdByHdIndex(summary?.account_balances, accountIndex, id =>
     w.get_account_hd_index(id)
   )
-  if (accountId !== null) accountIdsByHdIndex.get(walletId)?.set(accountIndex, accountId)
+  if (accountId !== null) wallets.get(walletId)?.accountIdsByHdIndex.set(accountIndex, accountId)
   return accountId
 }
 
@@ -205,7 +206,23 @@ let isWasmInitialized = false
 
 interface WalletEntry {
   instance: WebWallet
-  network: string
+  accountIdsByHdIndex: Map<number, number>
+  // Instances created without a db snapshot have zero accounts until
+  // create_account succeeds. Such a blank shell must never shadow a persisted
+  // snapshot on init (reset/init race) nor be serialized over a good snapshot:
+  // replaying journal entries into it creates a "chain state without accounts"
+  // db that panics get_wallet_summary (birthday expect in zcash_client_memory).
+  blank: boolean
+  // WASM get_wallet_summary panics (upstream scan_progress unwrap in
+  // zcash_client_memory wallet_read.rs) when called after a journal replay that
+  // leaves chain_tip > fully_scanned while subtree roots were never refreshed
+  // for this WebWallet instance. Once prepare_sync_batch / sync / sync_next_batch
+  // succeeds, subtree roots are populated and replay can no longer create the
+  // panic window, so the gate only closes for replays on a "cold" instance
+  // (fresh from snapshot, no sync op yet) and reopens on the first sync op.
+  subtreeRoots: 'cold' | 'replayed' | 'fresh'
+  chainReady: boolean
+  network: Network
   lightwalletdUrl: string
   lightwalletdFallbackUrls: readonly string[]
   compactBlockCdnUrl: string | null
@@ -213,13 +230,27 @@ interface WalletEntry {
 }
 
 const wallets = new Map<string, WalletEntry>()
-const accountIdsByHdIndex = new Map<string, Map<number, number>>()
 const feeQuotes = new FeeQuoteRegistry()
 
-function feeQuoteContext(walletId: string, accountId: number): FeeQuoteContext {
+function getWalletEntry(walletId: string) {
+  const entry = wallets.get(walletId)
+  if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
+  return entry
+}
+
+function feeQuoteContext(walletId: string, accountId: number) {
   const entry = wallets.get(walletId)
   if (!entry) throw new Error('Wallet is not initialized')
-  return { walletId, accountId, network: entry.network, rpcUrl: entry.lightwalletdUrl }
+  const { network, lightwalletdUrl: rpcUrl, lightwalletdFallbackUrls } = entry
+  return { walletId, accountId, network, rpcUrl, lightwalletdFallbackUrls }
+}
+
+function getFeeQuote(walletId: string, accountId: number) {
+  const context = feeQuoteContext(walletId, accountId)
+  return feeQuotes.get(
+    context,
+    lightwalletd({ ...context, id: context.network }).getStandardMarginalFee
+  )
 }
 
 function approvedFee(walletId: string, accountId: number, rate?: number, id?: string) {
@@ -240,8 +271,7 @@ async function estimateFeeSelection(
   id?: string
 ) {
   if (id !== undefined || rate !== undefined) return approvedFee(walletId, accountId, rate, id)
-  const context = feeQuoteContext(walletId, accountId)
-  const feeQuote = await feeQuotes.get(context, () => fetchStandardMarginalFee(context.rpcUrl))
+  const feeQuote = await getFeeQuote(walletId, accountId)
   return { feeQuote, marginalFeeZats: feeQuote.standardMarginalFeeZats }
 }
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
@@ -262,7 +292,7 @@ const TRANSPARENT_HISTORY_SLICE_MS = 5_000
 const TRANSPARENT_HISTORY_EXECUTION_SLICES = 3
 
 async function serializeWalletSnapshot(walletId: string, wallet: WebWallet): Promise<Uint8Array[]> {
-  if (blankInstances.has(walletId)) {
+  if (wallets.get(walletId)?.blank) {
     throw new Error(
       `Refusing to serialize wallet ${walletId}: instance has no accounts and would overwrite a good snapshot`
     )
@@ -336,15 +366,6 @@ interface PlainWalletSummary {
   account_balances: any
 }
 
-// WASM get_wallet_summary panics (upstream scan_progress unwrap in
-// zcash_client_memory wallet_read.rs) when called after a journal replay that
-// leaves chain_tip > fully_scanned while subtree roots were never refreshed
-// for this WebWallet instance. Once prepare_sync_batch / sync / sync_next_batch
-// succeeds, subtree roots are populated and replay can no longer create the
-// panic window, so the gate only closes for replays on a "cold" instance
-// (fresh from snapshot, no sync op yet) and reopens on the first sync op.
-const summaryGateClosed = new Set<string>()
-const subtreeRootsFresh = new Set<string>()
 const lastSummaryCache = new Map<string, PlainWalletSummary>()
 
 async function runWithFreshCommitmentTrees<T>(
@@ -357,8 +378,7 @@ async function runWithFreshCommitmentTrees<T>(
     refresh: async () => {
       if (!refreshChainState) return
       await wallet.sync_session_setup()
-      subtreeRootsFresh.add(walletId)
-      summaryGateClosed.delete(walletId)
+      markChainReady(walletId)
     },
     recover: async (minimumBlocks = 0) => {
       await wallet.sync_next_batch_optimized(
@@ -366,7 +386,7 @@ async function runWithFreshCommitmentTrees<T>(
       )
     },
     pendingScanBlocks: async () => {
-      const summary = await getSummaryOrCached(walletId, wallet)
+      const summary = await getSummaryOrCached(walletId)
       return summary ? Math.max(0, summary.chain_tip_height - summary.fully_scanned_height) : 0
     },
     operation,
@@ -376,12 +396,48 @@ async function runWithFreshCommitmentTrees<T>(
   })
 }
 
-// Instances created without a db snapshot have zero accounts until
-// create_account succeeds. Such a blank shell must never shadow a persisted
-// snapshot on init (reset/init race) nor be serialized over a good snapshot:
-// replaying journal entries into it creates a "chain state without accounts"
-// db that panics get_wallet_summary (birthday expect in zcash_client_memory).
-const blankInstances = new Set<string>()
+const mempool = new MempoolObserver(
+  walletOperationQueue,
+  walletId => {
+    const entry = wallets.get(walletId)
+    return entry?.chainReady && !entry.blank ? entry : undefined
+  },
+  (subscriptionId, entries) => self.postMessage({ type: 'MEMPOOL_HITS', subscriptionId, entries })
+)
+
+function replaceWalletInstance(walletId: string, next?: WalletEntry) {
+  const previous = wallets.get(walletId)
+  if (previous) {
+    votingRuntime.dispose(walletId)
+    try {
+      previous.instance.free()
+    } catch (error) {
+      console.warn(`[Worker] Failed to free wallet ${walletId}:`, error)
+    }
+  }
+  if (next) wallets.set(walletId, next)
+  else {
+    wallets.delete(walletId)
+    lastSummaryCache.delete(walletId)
+  }
+  mempool.walletChanged(walletId)
+}
+
+function recordCreatedAccount(walletId: string, accountIndex: number, accountId: number) {
+  const entry = getWalletEntry(walletId)
+  entry.blank = false
+  entry.accountIdsByHdIndex.set(accountIndex, accountId)
+  mempool.walletChanged(walletId)
+}
+
+function markChainReady(walletId: string) {
+  const entry = getWalletEntry(walletId)
+  entry.subtreeRoots = 'fresh'
+  if (!entry.chainReady) {
+    entry.chainReady = true
+    mempool.walletChanged(walletId)
+  }
+}
 
 function toPlainSummary(summary: any): PlainWalletSummary | null {
   if (!summary) return null
@@ -396,16 +452,16 @@ function toPlainSummary(summary: any): PlainWalletSummary | null {
 
 async function getSummaryOrCached(
   walletId: string,
-  w: WebWallet
+  requireFresh = false
 ): Promise<PlainWalletSummary | null> {
-  if (summaryGateClosed.has(walletId)) {
+  const entry = getWalletEntry(walletId)
+  if (entry.subtreeRoots === 'replayed') {
+    if (requireFresh === true) return null
     console.log(`[Worker] Summary gate closed for ${walletId}, serving cached summary`)
     return lastSummaryCache.get(walletId) ?? null
   }
-  const plain = toPlainSummary(await w.get_wallet_summary())
-  if (plain) {
-    lastSummaryCache.set(walletId, plain)
-  }
+  const plain = toPlainSummary(await entry.instance.get_wallet_summary())
+  if (plain) lastSummaryCache.set(walletId, plain)
   return plain
 }
 
@@ -432,7 +488,7 @@ function verifyTransparentSend(
 }
 
 async function getOneClickExpiryDeltaBlocks(walletId: string, wallet: WebWallet): Promise<number> {
-  const summary = await getSummaryOrCached(walletId, wallet)
+  const summary = await getSummaryOrCached(walletId)
   const networkTip = Number(await wallet.get_latest_block())
   return resolveOneClickExpiryDeltaBlocks(
     summary?.chain_tip_height ?? 0,
@@ -442,9 +498,7 @@ async function getOneClickExpiryDeltaBlocks(walletId: string, wallet: WebWallet)
 }
 
 function getWalletNet(walletId: string): 'main' | 'test' {
-  const entry = wallets.get(walletId)
-  if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
-  return entry.network === 'mainnet' ? 'main' : 'test'
+  return getWalletEntry(walletId).network === 'mainnet' ? 'main' : 'test'
 }
 
 function parsePositiveZats(value: unknown, errorMessage: string): bigint {
@@ -473,10 +527,6 @@ function getTransferOutputAddress(
     if (!nu8 || !parse_unified_address(getWalletNet(walletId), recipient).bonsai) throw error
     return recipient
   }
-}
-
-function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
-  return walletOperationQueue.run(walletId, operation)
 }
 
 function requireSessionIdentifier(value: unknown, label: string, prefix: string): string {
@@ -657,9 +707,8 @@ async function createWalletAccount(
   accountIndex: number,
   birthdayHeight?: number
 ): Promise<number> {
-  return runForWallet(walletId, async () => {
-    const entry = wallets.get(walletId)
-    if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
+  return walletOperationQueue.run(walletId, async () => {
+    const entry = getWalletEntry(walletId)
     const w = entry.instance
 
     const session = sessionPublicKeys.get(walletId)
@@ -694,8 +743,7 @@ async function createWalletAccount(
       accountIndex,
       effectiveBirthdayHeight
     )
-    blankInstances.delete(walletId)
-    accountIdsByHdIndex.get(walletId)?.set(accountIndex, accountId)
+    recordCreatedAccount(walletId, accountIndex, accountId)
     return accountId
   })
 }
@@ -714,7 +762,7 @@ let rayonReady = false
 const votingRuntime = createZcashVotingRuntime({
   wallets,
   sessionCredentials,
-  runForWallet,
+  runForWallet: walletOperationQueue.run.bind(walletOperationQueue),
   parallelProofsReady: () => rayonReady,
   warn: originalConsoleWarn
 })
@@ -775,8 +823,16 @@ async function initializeWasm() {
   await initPromise
 }
 
-// Message Handler
-self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod>>) => {
+type WorkerRequest =
+  | RPCRequest<RPCMethod>
+  | { type: 'CONFIGURE_MEMPOOL'; subscription: MempoolSubscription | null }
+
+self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
+  if ('type' in event.data && event.data.type === 'CONFIGURE_MEMPOOL') {
+    mempool.configure(event.data.subscription)
+    return
+  }
+  if (!('method' in event.data)) return
   const { id, method, payload } = event.data
   const replayReceivedAt = method === 'wallet.replayJournalEntries' ? performance.now() : 0
   activeWalletId = (payload as any)?.walletId
@@ -800,9 +856,13 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
     let result: any
 
     function getWallet(walletId: string): WebWallet {
-      const entry = wallets.get(walletId)
-      if (!entry) throw new Error(`Wallet not initialized: ${walletId}`)
-      return entry.instance
+      return getWalletEntry(walletId).instance
+    }
+
+    function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+      return CONCURRENT_WALLET_READS.has(method)
+        ? walletOperationQueue.runRead(walletId, operation)
+        : walletOperationQueue.run(walletId, operation)
     }
 
     switch (method) {
@@ -1021,6 +1081,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         break
       }
       case 'credential.lockAll': {
+        mempool.stop()
         const { globalUnlockEpoch } = payload as RPCSchema['credential.lockAll']['request']
         for (const [walletId, keys] of sessionPublicKeys) {
           if (keys.globalUnlockEpoch === globalUnlockEpoch) sessionPublicKeys.delete(walletId)
@@ -1069,7 +1130,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
 
           // A blank shell (zero accounts) is never newer than a persisted
           // snapshot; rebuild from dbBytes instead of reusing it.
-          if (configUnchanged && !(dbBytes && blankInstances.has(walletId))) {
+          if (configUnchanged && !(dbBytes && entry.blank)) {
             if (JSON.stringify(entry.zeroIndexerOptions) !== JSON.stringify(broadcastOptions)) {
               await stopTransparentHistory(walletId)
               entry.instance.set_zero_indexer_options(broadcastOptions)
@@ -1188,34 +1249,19 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             }
           }
 
-          if (entry) {
-            votingRuntime.dispose(walletId)
-            try {
-              entry.instance.free()
-            } catch (e) {
-              console.warn(`[Worker] Failed to free old wallet ${walletId}:`, e)
-            }
-          }
-
           if (!syncRecovery || !restoredFromDb || entry) feeQuotes.invalidateWallet(walletId)
-          wallets.set(walletId, {
+          replaceWalletInstance(walletId, {
             instance: wallet,
+            accountIdsByHdIndex: accountIndices,
+            blank: !restoredFromDb,
+            subtreeRoots: 'cold',
+            chainReady: restoredFromDb,
             network,
             lightwalletdUrl,
             lightwalletdFallbackUrls,
             compactBlockCdnUrl: compactBlockCdn?.baseUrl ?? null,
             zeroIndexerOptions: broadcastOptions
           })
-          accountIdsByHdIndex.set(walletId, accountIndices)
-          // Fresh instance from a consistent snapshot: summary is safe again,
-          // but its subtree roots are cold until the first sync op completes
-          subtreeRootsFresh.delete(walletId)
-          summaryGateClosed.delete(walletId)
-          if (restoredFromDb) {
-            blankInstances.delete(walletId)
-          } else {
-            blankInstances.add(walletId)
-          }
           console.log(
             `[Worker] WebWallet created for ${walletId}${restoredFromDb ? ' (with persisted db)' : ''}`
           )
@@ -1233,15 +1279,17 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         const options = parseZeroIndexerRuntimeOptions(rawOptions)
         latestZeroIndexerOptions.set(network, options)
         const walletIds = new Set([...wallets.keys(), ...walletOperationQueue.walletIds()])
-        for (const walletId of walletIds) {
-          await runForWallet(walletId, async () => {
-            const current = wallets.get(walletId)
-            if (!current || current.network !== network) return
-            await stopTransparentHistory(walletId)
-            current.instance.set_zero_indexer_options(options)
-            current.zeroIndexerOptions = options
-          })
-        }
+        await Promise.all(
+          [...walletIds].map(walletId =>
+            walletOperationQueue.runLifecycle(walletId, async () => {
+              const current = wallets.get(walletId)
+              if (!current || current.network !== network) return
+              await stopTransparentHistory(walletId)
+              current.instance.set_zero_indexer_options(options)
+              current.zeroIndexerOptions = options
+            })
+          )
+        )
         result = true
         break
       }
@@ -1290,45 +1338,22 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             ) {
               feeQuotes.invalidateWallet(resetId)
             }
-            if (entry) {
-              votingRuntime.dispose(resetId)
-              try {
-                entry.instance.free()
-              } catch (e) {
-                console.warn(`[Worker] Failed to free wallet ${resetId}:`, e)
-              }
-              wallets.delete(resetId)
-              accountIdsByHdIndex.delete(resetId)
-              summaryGateClosed.delete(resetId)
-              subtreeRootsFresh.delete(resetId)
-              lastSummaryCache.delete(resetId)
-              blankInstances.delete(resetId)
-              console.log(`[Worker] ✅ Wallet ${resetId} reset (others preserved)`)
-            }
+            replaceWalletInstance(resetId)
             return true
           })
         } else {
-          console.warn('[Worker] Global reset: clearing ALL wallets')
-          await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
-          votingRuntime.dispose()
-          for (const [id, entry] of wallets) {
-            feeQuotes.invalidateWallet(id)
-            try {
-              entry.instance.free()
-            } catch (e) {
-              console.warn(`[Worker] Failed to free wallet ${id}:`, e)
+          result = await walletOperationQueue.runGlobalLifecycle(async () => {
+            console.warn('[Worker] Global reset: clearing ALL wallets')
+            await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
+            for (const id of wallets.keys()) {
+              feeQuotes.invalidateWallet(id)
+              replaceWalletInstance(id)
             }
-          }
-          wallets.clear()
-          accountIdsByHdIndex.clear()
-          walletOperationQueue.clear()
-          summaryGateClosed.clear()
-          subtreeRootsFresh.clear()
-          lastSummaryCache.clear()
-          blankInstances.clear()
-          sessionCredentials.clear()
-          sessionPublicKeys.clear()
-          result = true
+            votingRuntime.dispose()
+            sessionCredentials.clear()
+            sessionPublicKeys.clear()
+            return true
+          })
         }
         break
       }
@@ -1359,8 +1384,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       case 'wallet.getAccountIds': {
         const { walletId } = payload as RPCSchema['wallet.getAccountIds']['request']
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const summary = await getSummaryOrCached(walletId, w)
+          const summary = await getSummaryOrCached(walletId)
           const ids: number[] = []
           if (summary && Array.isArray(summary.account_balances)) {
             for (const entry of summary.account_balances) {
@@ -1381,15 +1405,10 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       case 'wallet.getAccountHdIndex': {
         const { walletId, accountId } = payload as RPCSchema['wallet.getAccountHdIndex']['request']
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const index = (await w.get_account_hd_index(accountId)) ?? null
-          if (
-            typeof index === 'number' &&
-            Number.isSafeInteger(index) &&
-            index >= 0 &&
-            !accountIdsByHdIndex.get(walletId)?.has(index)
-          ) {
-            accountIdsByHdIndex.get(walletId)?.set(index, accountId)
+          const index = (await getWallet(walletId).get_account_hd_index(accountId)) ?? null
+          const accounts = wallets.get(walletId)?.accountIdsByHdIndex
+          if (isZcashAccountIndex(index) && accounts && !accounts.has(index)) {
+            accounts.set(index, accountId)
           }
           return index
         })
@@ -1397,10 +1416,9 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
       }
       case 'wallet.getBalance': {
         const { walletId, accountId } = payload as RPCSchema['wallet.getBalance']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          return readAccountBalance(await getSummaryOrCached(walletId, w), accountId)
-        })
+        result = await runForWallet(walletId, async () =>
+          readAccountBalance(await getSummaryOrCached(walletId), accountId)
+        )
         break
       }
       case 'wallet.syncNextBatch': {
@@ -1408,8 +1426,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           const processed = await w.sync_next_batch(batchSize ?? undefined)
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
+          markChainReady(walletId)
           return processed
         })
         break
@@ -1446,8 +1463,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             if (journalData === 'interrupted' || journalData === 'refresh-interrupted') {
               return journalData
             }
-            subtreeRootsFresh.add(walletId)
-            summaryGateClosed.delete(walletId)
+            markChainReady(walletId)
             return journalData ?? null
           })
         } finally {
@@ -1460,9 +1476,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         result = await runForWallet(walletId, async () => {
           const w = getWallet(walletId)
           await w.sync_session_setup()
-          // Session setup refreshed subtree roots: summary is safe again.
-          subtreeRootsFresh.add(walletId)
-          summaryGateClosed.delete(walletId)
+          markChainReady(walletId)
           return true
         })
         break
@@ -1474,17 +1488,15 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         >
         result = await runForWallet(walletId, async () => {
           logDebugTiming(debugRequestId, 'worker-replay-queue', replayReceivedAt)
-          const w = getWallet(walletId)
-          if (blankInstances.has(walletId)) {
+          const entry = getWalletEntry(walletId)
+          if (entry.blank) {
             throw new Error(
               `Refusing to replay journal into blank wallet ${walletId}: no accounts to anchor the chain state`
             )
           }
-          if (!subtreeRootsFresh.has(walletId)) {
-            summaryGateClosed.add(walletId)
-          }
+          if (entry.subtreeRoots === 'cold') entry.subtreeRoots = 'replayed'
           await traceDebugStage(debugRequestId, 'worker-wasm-replay', () =>
-            w.replay_journal_entries(entries)
+            entry.instance.replay_journal_entries(entries)
           )
           return entries.length
         })
@@ -1504,7 +1516,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         transparentHistorySlices.set(walletId, slice)
         try {
           await runForWallet(walletId, async () => {
-            if (slice.controller.signal.aborted || blankInstances.has(walletId)) return
+            if (slice.controller.signal.aborted || wallets.get(walletId)?.blank) return
             const wallet = getWallet(walletId)
             slice.work = wallet.process_transparent_history_slice(
               TRANSPARENT_HISTORY_SLICE_MS,
@@ -1512,7 +1524,11 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             )
             void slice.work.catch(() => {})
           })
-          result = (await slice.work) ?? { state: 'cancelled', pending: true, walletChanged: false }
+          result = (await slice.work) ?? {
+            state: 'cancelled',
+            pending: true,
+            walletChanged: false
+          }
         } finally {
           transparentHistorySlices.delete(walletId)
         }
@@ -1526,39 +1542,24 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         result = slice?.sliceId === sliceId
         break
       }
-      case 'wallet.getLatestHeight': {
-        const { walletId } = payload as RPCSchema['wallet.getLatestHeight']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          return await w.get_latest_height()
-        })
-        break
-      }
       case 'wallet.getLatestBlock': {
         const { walletId } = payload as RPCSchema['wallet.getLatestBlock']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const blockBigInt = await w.get_latest_block()
-          return Number(blockBigInt)
-        })
+        result = Number(await runForWallet(walletId, () => getWallet(walletId).get_latest_block()))
         break
       }
       case 'wallet.getAccountBirthday': {
         const { walletId, accountId } = payload as RPCSchema['wallet.getAccountBirthday']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          const birthdayBigInt = await w.get_account_birthday(accountId)
-          return Number(birthdayBigInt)
-        })
+        result = await runForWallet(walletId, () =>
+          getWallet(walletId).get_account_birthday(accountId)
+        )
         break
       }
       case 'wallet.getUnifiedAddresses': {
         const { walletId, accountId } =
           payload as RPCSchema['wallet.getUnifiedAddresses']['request']
-        result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
-          return await w.get_unified_addresses(accountId)
-        })
+        result = await runForWallet(walletId, () =>
+          getWallet(walletId).get_unified_addresses(accountId)
+        )
         break
       }
       case 'wallet.getNextShieldedAddress': {
@@ -1583,15 +1584,8 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         const { walletId, requireFresh } =
           payload as RPCSchema['wallet.getWalletSummary']['request']
         result = await runForWallet(walletId, async () => {
-          if (requireFresh === true && summaryGateClosed.has(walletId)) return null
-          const w = getWallet(walletId)
-          const summary = await getSummaryOrCached(walletId, w)
-
-          const plainSummary = summary
-            ? { ...summary, progress_height: summary.fully_scanned_height }
-            : null
-
-          return plainSummary
+          const summary = await getSummaryOrCached(walletId, requireFresh)
+          return summary ? { ...summary, progress_height: summary.fully_scanned_height } : null
         })
         break
       }
@@ -1625,8 +1619,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
             effectiveBirthdayHeight,
             keySource
           )
-          blankInstances.delete(walletId)
-          accountIdsByHdIndex.get(walletId)?.set(accountHdIndex, newAccountId)
+          recordCreatedAccount(walletId, accountHdIndex, newAccountId)
           return newAccountId
         })
         break
@@ -1769,15 +1762,14 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
         const cachedId =
           accountIndex === undefined
             ? accountId
-            : accountIdsByHdIndex.get(walletId)?.get(accountIndex)
+            : wallets.get(walletId)?.accountIdsByHdIndex.get(accountIndex)
         const targetId =
           typeof cachedId === 'number' && Number.isSafeInteger(cachedId) && cachedId >= 0
             ? cachedId
             : await runForWallet(walletId, () =>
                 resolveRequestedAccountId(walletId, getWallet(walletId), accountId, accountIndex)
               )
-        const context = feeQuoteContext(walletId, targetId)
-        result = await feeQuotes.get(context, () => fetchStandardMarginalFee(context.rpcUrl))
+        result = await getFeeQuote(walletId, targetId)
         break
       }
       case 'transaction.send': {
@@ -1887,7 +1879,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
               const expiryDeltaBlocks = await getOneClickExpiryDeltaBlocks(walletId, w)
               const amountZats = BigInt(amount)
               if (checkTransparentSpendability === true && fundingSource === 'transparent') {
-                verifyTransparentSend(await getSummaryOrCached(walletId, w), accountId, amountZats)
+                verifyTransparentSend(await getSummaryOrCached(walletId), accountId, amountZats)
               }
               if (reviewedTransparent) await prepareTransparentHistory(walletId, w)
               const selectedFee = approvedFee(walletId, accountId, marginalFeeZats, feeQuoteId)

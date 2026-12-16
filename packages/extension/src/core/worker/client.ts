@@ -134,7 +134,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.dbToBytes': WASM_HEAVY,
   'wallet.persistDb': WASM_HEAVY,
   'wallet.commitSyncCheckpoint': WASM_HEAVY,
-  'wallet.getLatestHeight': LIGHT,
   'wallet.getWalletSummary': LIGHT,
   'wallet.getAccountIds': LIGHT,
   'wallet.getLatestBlock': LIGHT,
@@ -167,7 +166,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
 }
 
 const LIGHTWALLETD_NETWORK_METHODS = new Set([
-  'wallet.getLatestHeight',
   'wallet.getLatestBlock',
   'wallet.getBonsaiStatus',
   'credential.getBonsaiReceiveAddresses',
@@ -617,6 +615,11 @@ export class ZcashWorkerClient {
   }
 
   onWorkerEvent?: (message: unknown) => void
+
+  configureMempool(subscription: import('./mempool-observer').MempoolSubscription | null): void {
+    if (this.environment !== 'offscreen') return
+    worker?.postMessage({ type: 'CONFIGURE_MEMPOOL', subscription })
+  }
 
   async init(
     network: Network,
@@ -1101,11 +1104,6 @@ export class ZcashWorkerClient {
     } finally {
       signal.removeEventListener('abort', cancel)
     }
-  }
-
-  async getLatestHeight(): Promise<number> {
-    await this.ensureInitialized()
-    return this.request('wallet.getLatestHeight', { walletId: this.wid() })
   }
 
   async getLatestBlock(): Promise<number> {

@@ -1,4 +1,5 @@
 import {
+  ACTIVITY_READ_LIMITS,
   buildActivityReadModel,
   type ActivityItem,
   type ActivityReadModel,
@@ -18,6 +19,11 @@ export interface ActivityCoordinatorOptions {
     scope: ActivityScope,
     options: ActivityReadOptions
   ) => Promise<readonly Transaction[]>
+  readonly loadProvisionalItems?: (
+    scope: ActivityScope,
+    history: readonly Transaction[],
+    records: readonly Pick<ActivityItem, 'segments'>[]
+  ) => Promise<readonly ActivityItem[]>
   readonly loadSupplementalItems?: (
     scope: ActivityScope,
     accountMode: 'main' | 'private' | 'all',
@@ -96,10 +102,24 @@ export class ActivityCoordinator {
       : await this.options
           .loadSupplementalHasMore?.(scope, accountMode, options.chainIds)
           .catch(() => false)
+    const items = [...zcashActivity.items, ...supplementalItems]
+    if (
+      options.forDisplay &&
+      !options.protocolProvider &&
+      accountMode !== 'private' &&
+      this.options.loadProvisionalItems
+    ) {
+      const provisional = await this.options
+        .loadProvisionalItems(scope, zcashTransactions, [...localGraphs, ...supplementalItems])
+        .catch(() => [])
+      items.push(
+        ...provisional.slice(0, Math.max(0, ACTIVITY_READ_LIMITS.sourceItems - items.length))
+      )
+    }
     const model = buildActivityReadModel({
       scope,
       localGraphs: options.protocolProvider ? localGraphs.slice(0, confidentialLimit) : localGraphs,
-      supplementalItems: [...zcashActivity.items, ...supplementalItems],
+      supplementalItems: items,
       privateExecutionAddresses,
       limit: options.protocolProvider ? confidentialLimit : 2_000,
       hasMore

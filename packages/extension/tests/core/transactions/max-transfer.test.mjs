@@ -430,6 +430,74 @@ describe('dynamic maximum transfer regressions', () => {
     assert.match(handler, /backgroundZcashWalletRuntime\.estimateMaxTransferFor\(/)
   })
 
+  it('reads during a scan and drains every reader before replacing the wallet', async () => {
+    const queue = new WalletOperationQueue()
+    const finishScan = deferred()
+    const finishRead = deferred()
+    const readStarted = deferred()
+    let instance = 'old'
+    const scan = queue.run('wallet', () => finishScan.promise)
+    const read = queue.runRead('wallet', async () => {
+      readStarted.resolve()
+      await finishRead.promise
+      assert.equal(instance, 'old')
+      throw new Error('Read failed')
+    })
+    await readStarted.promise
+    assert.equal(await queue.runRead('wallet', async () => instance), 'old')
+
+    const reset = queue.runLifecycle('wallet', async () => {
+      instance = 'new'
+    })
+    const afterReset = queue.runRead('wallet', async () => instance)
+    finishScan.resolve()
+    await scan
+    await queue.runLifecycle('other', async () => {})
+    assert.equal(instance, 'old')
+    finishRead.resolve()
+    await assert.rejects(read, /Read failed/)
+    await reset
+    assert.equal(await afterReset, 'new')
+    assert.deepEqual([...queue.walletIds()], [])
+  })
+
+  it('global reset drains all wallets and fences new wallets, reads and signing', async () => {
+    const queue = new WalletOperationQueue()
+    const finishRead = deferred()
+    const finishWrite = deferred()
+    const resetting = deferred()
+    const finishReset = deferred()
+    let phase = 'old'
+    const read = queue.runRead('first', async () => {
+      await finishRead.promise
+      return phase
+    })
+    const write = queue.run('second', async () => {
+      await finishWrite.promise
+      return phase
+    })
+    const reset = queue.runGlobalLifecycle(async () => {
+      phase = 'resetting'
+      resetting.resolve()
+      await finishReset.promise
+      phase = 'new'
+    })
+    const nextRead = queue.runRead('first', async () => phase)
+    const sign = queue.runWithWalletIdentity('second', () => phase)
+    const init = queue.runLifecycle('third', async () => phase)
+    finishWrite.resolve()
+    assert.equal(await write, 'old')
+    finishRead.resolve()
+    assert.equal(await read, 'old')
+    await resetting.promise
+    const nextWrite = queue.run('second', async () => phase)
+    finishReset.resolve()
+    await reset
+    const phases = await Promise.all([nextRead, sign, init, nextWrite])
+    assert.deepEqual(phases, ['new', 'new', 'new', 'new'])
+    assert.deepEqual([...queue.walletIds()], [])
+  })
+
   it('signs during a scan but does not sign with an identity pending reset', async () => {
     const queue = new WalletOperationQueue()
     const scanStarted = deferred()

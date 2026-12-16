@@ -50,6 +50,7 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { recoverRheaWithdrawActivity } from './rhea-swap'
+import { loadMempoolActivity } from './zcash-mempool-activity'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
 const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000
@@ -920,6 +921,8 @@ export function createBackgroundActivityCoordinator(
   }
 
   const coordinator = new ActivityCoordinator({
+    loadProvisionalItems: (scope, history, records) =>
+      loadMempoolActivity(DEFAULT_NETWORK, scope, history, records),
     storageRepository,
     transactionRepository: new IndexedDbTransactionRepository(),
     loadZcashTransactions: async (scope, options) => {
