@@ -120,9 +120,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20260904.1
         version: 5.20260904.1
-      '@playwright/test':
-        specifier: 1.61.1
-        version: 1.61.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3

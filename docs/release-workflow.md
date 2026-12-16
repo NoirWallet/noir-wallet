@@ -6,17 +6,18 @@ On repeated PR pushes, SDK and documentation verification reuse a prior successf
 
 ## Branches and Versions
 
-- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
+- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, the EVM history Worker, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
 - To prepare a V2 Beta, dispatch `extension-release.yml` from the `main` workflow branch with mode `beta` and `source_ref=main`. The workflow builds that dispatched commit; required `confirm_sha` checks it against the reviewed full SHA. Publishing is controlled by that manual run's `publish_beta` input; see [Routine Previews](#routine-previews).
 - `v1` retains the frozen V1 source. New development targets `main`; V1 packages are no longer built or published. Merging a same-repository `release/X.Y.Z` PR into `main` builds an RC only. Publishing a stable release requires separate manual promotion.
 - The production extension has one ZIP with runtime Mainnet/Testnet Mode. `NETWORK_MODE=testnet` is reserved for isolated local test builds, not a second release package.
 
 ## Verification and Build
 
-Extension CI installs dependencies, runs `pnpm test`, and builds and packages the development extension:
+Extension CI installs dependencies, type-checks the EVM History Worker, runs `pnpm test`, and builds and packages the development extension:
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm --filter @noir-wallet/evm-history-worker type-check
 pnpm test
 pnpm build:extension
 ```
@@ -29,7 +30,7 @@ V2 repository-branch PR previews and releases enable Mainnet analytics. Reposito
 
 The default V2 build enables Zcash and EVM networks. Bitcoin, Solana, and NEAR remain deferred; their chain-selection entries show **Coming soon** and cannot start wallet operations. Use the default feature flags when preparing this Beta. Explicit `ENABLED_CHAIN_FEATURE_FLAGS` values are available for isolated implementation checks and must match their Playwright build profile; they do not change the default release scope.
 
-The public History proxy serves EVM history, token discovery, and icons. The client selects History adapters across chains; other chains request their own data sources directly. See the [Activity architecture](mutil-chain/architecture/transaction-lifecycle.md#6-local-first-activity-merge) for routing and cache fallback, and the [History proxy deployment](#history-proxy-deployment) for Worker configuration and deployment checks.
+The public History proxy serves only the existing Ankr History, EVM token discovery, and icon services. The client selects History adapters across chains; other chains request their own data sources directly. See the [Activity architecture](mutil-chain/architecture/transaction-lifecycle.md#6-local-first-activity-merge) for routing and cache fallback, and the [History proxy deployment](#history-proxy-deployment) for Worker configuration and deployment checks.
 
 Private broadcast uses the separate `/v1/zero-indexer-endpoints` endpoint on `https://rpc.zknoir.com`, maintained in `packages/rpc-registry/src/zero-indexer-registry.ts`. Broadcast nodes are excluded from the scheduled synchronization-RPC monitor. Deploying that registry is separate from publishing the extension; check its response when updating managed nodes. If the registry is unavailable, the extension uses its cache or bundled broadcast nodes. Wallet settings and recovery behavior are documented in the [broadcasting guide](../packages/docs/content/docs/wallet-guide/install-and-setup.mdx#transaction-broadcasting).
 
@@ -237,11 +238,9 @@ After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 
 
 ## History Proxy Deployment
 
-[EVM History Worker CI](../.github/workflows/evm-history-worker.yml) runs `pnpm --filter @noir-wallet/evm-history-worker verify` independently of the extension. After deployment, `LIVE_EVM_HISTORY_PROXY=1 pnpm --filter @noir-wallet/evm-history-worker test:live` probes the advertised chains and consumes upstream quota.
+The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. It serves the bounded Ankr methods used by the extension. Base Across native ETH receipts and Bitcoin, Solana, NEAR, and Blockscout history use direct client requests.
 
-The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. Deploy and verify `GET /v1/history/capabilities` and `POST /v1/history` before distributing extensions that use them. Keep the root JSON-RPC endpoint available for older extensions. Base Across native ETH receipts and Bitcoin, Solana, NEAR, and Blockscout history use direct client requests.
-
-Runtime caching is enabled in the [History proxy configuration](../packages/evm-history-worker/wrangler.json) and [RPC registry configuration](../packages/rpc-registry/wrangler.json), so deployments retain the setting. Public icons, registry data, and history capabilities are cacheable; address-specific history and token-discovery responses use `Cache-Control: no-store`.
+Runtime caching is enabled in the [History proxy configuration](../packages/evm-history-worker/wrangler.json) and [RPC registry configuration](../packages/rpc-registry/wrangler.json), so deployments retain the setting. Public icon and registry responses use their existing cache headers; History and token-discovery responses use `Cache-Control: no-store`.
 
 Configure `ANKR_API_KEYS` as a Worker runtime secret containing one to eight comma-separated keys. Do not commit the keys or pass them into the extension build. Use interactive input:
 

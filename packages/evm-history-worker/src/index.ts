@@ -599,4 +599,5 @@ export const evmHistoryWorker = {
   }
 } satisfies ExportedHandler<Env>
 
+export { CHAIN_ID_TO_ANKR }
 export default evmHistoryWorker

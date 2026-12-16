@@ -108,6 +108,9 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
       - run: pnpm install --frozen-lockfile
         working-directory: wallet
+      - name: Type-check V2 EVM history Worker
+        run: pnpm --filter @noir-wallet/evm-history-worker type-check
+        working-directory: wallet
       - run: pnpm test
         working-directory: wallet
       - name: Build extension

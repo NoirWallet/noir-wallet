@@ -66,7 +66,7 @@ export async function load(url, context, nextLoad) {
         if (error.code !== 'ENOENT') throw error
       }
     }
-    ts ??= createRequire(url)('typescript')
+    ts ??= require('typescript')
     const result = ts.transpileModule(source, {
       fileName: fileURLToPath(url),
       compilerOptions: {

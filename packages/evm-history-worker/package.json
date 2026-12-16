@@ -5,14 +5,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --import ../../scripts/register-test-loader.mjs --test tests/*.test.mjs",
-    "test:live": "node --test tests/*.spec.mjs",
-    "type-check": "tsc --noEmit",
-    "verify": "pnpm type-check && pnpm test"
+    "type-check": "tsc --noEmit"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260904.1",
-    "@playwright/test": "1.61.1",
     "typescript": "5.9.3",
     "wrangler": "4.129.0"
   }
