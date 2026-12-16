@@ -210,8 +210,8 @@ test.describe('WASM package integrity', () => {
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: 'zcash-wallet-5c4b317-v1',
-        sourceCommit: '5c4b3171f44522474f87cc17456ec2280b9c2edd',
+        abiVersion: 'zcash-wallet-8df67fc-v1',
+        sourceCommit: '8df67fc7d6f575ca2f2e26271a050ca419b40541',
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
@@ -221,6 +221,7 @@ test.describe('WASM package integrity', () => {
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
     expect(zcashManifest.capabilities).toContain('zcash.sync.interruptible-batch')
     expect(zcashManifest.capabilities).toContain('zcash.lightwalletd.failover')
+    expect(zcashManifest.capabilities).toContain('zcash.mempool.scan')
     await expect(
       verifyWasmPackageIntegrity(multichainPackageDir, multichainManifest)
     ).resolves.toMatchObject({
@@ -249,7 +250,7 @@ test.describe('WASM package integrity', () => {
     const source = await readFile(zcashSyncScript, 'utf8')
     const ignoredPaths = await readFile(prettierIgnore, 'utf8')
 
-    expect(source).toContain("const SOURCE_COMMIT = '5c4b3171f44522474f87cc17456ec2280b9c2edd'")
+    expect(source).toContain("const SOURCE_COMMIT = '8df67fc7d6f575ca2f2e26271a050ca419b40541'")
     expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
     expect(source).toContain("const WASM_OPT_VERSION = '117'")
     expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')
