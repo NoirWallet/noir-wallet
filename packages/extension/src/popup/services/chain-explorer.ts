@@ -4,17 +4,12 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { CHAIN_BLOCK_EXPLORER_ALTERNATIVES } from '@/config/block-explorers'
-import {
-  formatBlockExplorerLink,
-  getBlockExplorerBaseUrl,
-  getBlockExplorerTransactionPath
-} from '@/lib/block-explorer-preferences'
+import { formatBlockExplorerLink, resolveZcashExplorer } from '@/lib/block-explorer-preferences'
 import {
   findChainEndpointOverride,
   getActiveChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getNetworkConfig } from '@/lib/runtime-network'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import type { Network } from '@/types'
 import { isSameExplorer } from './explorer-settings-model'
@@ -30,6 +25,7 @@ export function resolveChainExplorerTarget(
   chainId: string,
   network: Network
 ): ChainExplorerTarget | null {
+  if (chainId === getZcashChainId(network)) return resolveZcashExplorer(network)
   const settings = getActiveChainEndpointSettings()
   const custom = findChainEndpointOverride(settings, chainId)?.explorer
   const solana = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
@@ -45,16 +41,6 @@ export function resolveChainExplorerTarget(
       transactionPath: custom.transactionPath,
       ...(preset?.addressPath ? { addressPath: preset.addressPath } : {}),
       ...(preset && chainId.startsWith('eip155:') ? { tokenPath: 'token' } : {})
-    })
-  }
-  if (chainId === getZcashChainId(network)) {
-    if (network === 'testnet') {
-      const baseUrl = getNetworkConfig(network).explorerUrl
-      return baseUrl ? Object.freeze({ baseUrl, transactionPath: 'tx' }) : null
-    }
-    return Object.freeze({
-      baseUrl: getBlockExplorerBaseUrl('zcash'),
-      transactionPath: getBlockExplorerTransactionPath('zcash')
     })
   }
   if (chainId === getBitcoinChainId(network)) {

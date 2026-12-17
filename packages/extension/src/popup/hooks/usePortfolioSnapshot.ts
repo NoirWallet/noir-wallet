@@ -6,7 +6,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import type { Network } from '@/types'
 import type { AccountAddresses, KeySource, ZcashBalance } from '@/types/wallet'
-import { isBonsaiEnabled, subscribeBonsaiRollout } from '@/infrastructure/chains/rpc-endpoints'
+import { isBonsaiEnabled, subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
 import { getFundingSourceOptions } from '@/core/wallet/funding-source'
 import {
   getBitcoinBalance,
@@ -33,7 +33,7 @@ export function useZcashBalances() {
 }
 
 export function useBonsaiEnabled(network: Network) {
-  return useSyncExternalStore(subscribeBonsaiRollout, () => isBonsaiEnabled(network))
+  return useSyncExternalStore(subscribeRpcRegistry, () => isBonsaiEnabled(network))
 }
 
 export function useZcashReceivingWallets(network: Network) {

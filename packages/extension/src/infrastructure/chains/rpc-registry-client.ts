@@ -6,6 +6,7 @@ import {
   type RpcEndpointOption
 } from '@/config/rpc-endpoints'
 import type { Network } from '@/types'
+import { parseExplorer, type CustomChainExplorer } from '@/core/chains/chain-endpoint-settings'
 import { isValidMarginalFeeZats } from '@/config/fee'
 import { hexToBytes } from '@/lib/bytes'
 import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
@@ -13,6 +14,8 @@ import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@
 export interface RpcRegistryChain {
   id: string
   bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
+  explorers?: CustomChainExplorer[]
+  bonsaiExplorers?: CustomChainExplorer[]
   chain: string
   network: string
   label: string
@@ -36,6 +39,29 @@ let activeRegistry: RpcRegistryDocument | null = null
 
 export function setActiveRpcRegistryDocument(registry: RpcRegistryDocument | null): void {
   activeRegistry = registry
+}
+
+export function getZcashRegistryChain(network: Network) {
+  return activeRegistry?.chains.find(entry => entry.id === `zcash-${network}`)
+}
+
+function parseExplorers(value: unknown): CustomChainExplorer[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > 16) return undefined
+  try {
+    const seen = new Set<string>()
+    const explorers: CustomChainExplorer[] = []
+    for (const entry of value) {
+      if (typeof entry?.transactionPath !== 'string') return undefined
+      const explorer = parseExplorer(entry)
+      const key = `${explorer.baseUrl}/${explorer.transactionPath}`
+      if (!isSafeRpcUrl(explorer.baseUrl) || seen.has(key)) return undefined
+      seen.add(key)
+      explorers.push(explorer)
+    }
+    return explorers
+  } catch {
+    return undefined
+  }
 }
 
 export function getManagedRpcEndpointOptions(
@@ -99,12 +125,20 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
     }
 
     chainIds.add(chain.id)
+    const isZcash =
+      chain.chain === 'zcash' &&
+      (chain.network === 'mainnet' || chain.network === 'testnet') &&
+      chain.id === `zcash-${chain.network}` &&
+      chain.probe === 'zcash-lightwalletd-grpc-web'
+    const explorers = isZcash && parseExplorers(chain.explorers)
+    const bonsaiExplorers =
+      isZcash && chain.network === 'testnet' && parseExplorers(chain.bonsaiExplorers)
     chains.push({
       id: chain.id,
-      ...(chain.id === 'zcash-mainnet' &&
-        chain.chain === 'zcash' &&
+      ...(explorers && { explorers }),
+      ...(bonsaiExplorers && { bonsaiExplorers }),
+      ...(isZcash &&
         chain.network === 'mainnet' &&
-        chain.probe === 'zcash-lightwalletd-grpc-web' &&
         chain.bonsaiEnabled &&
         typeof chain.bonsaiEnabled === 'object' && {
           bonsaiEnabled: {
