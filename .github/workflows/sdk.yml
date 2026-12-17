@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - 'packages/sdk/**'
+      - 'packages/zcash-verify/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
@@ -69,6 +70,8 @@ jobs:
       - run: pnpm --filter @noir-wallet/sdk type-check
         if: github.event_name != 'pull_request' || steps.scope.outputs.run == 'true'
       - run: pnpm --filter @noir-wallet/sdk test
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run == 'true'
+      - run: pnpm --filter @noir-wallet/zcash-verify test
         if: github.event_name != 'pull_request' || steps.scope.outputs.run == 'true'
       - run: pnpm --filter @noir-wallet/example type-check
         if: github.event_name != 'pull_request' || steps.scope.outputs.run == 'true'

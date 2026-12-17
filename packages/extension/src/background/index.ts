@@ -3003,8 +3003,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       sendResponse({ requestId: parsedMessage.requestId, ...response })
     }
 
-    let viewingKeySource: { signal: AbortSignal; dispose: () => void } | undefined
-    if (parsedMessage.request.method === 'zcash_exportViewingKey') {
+    let approvalSource: { signal: AbortSignal; dispose: () => void } | undefined
+    const { method, params } = parsedMessage.request
+    const invokedRequest =
+      method === 'wallet_invokeMethod' && isRuntimeRecord(params)
+        ? Reflect.get(params, 'request')
+        : null
+    if (
+      method === 'zcash_exportViewingKey' ||
+      method === 'zcash_signBonsaiMessage' ||
+      (isRuntimeRecord(invokedRequest) && invokedRequest.method === 'zcash_signBonsaiMessage')
+    ) {
       const tabId = sender.tab?.id
       if (tabId === undefined || sender.documentLifecycle !== 'active') {
         respond({ error: 'The requesting page is no longer active' })
@@ -3024,7 +3033,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       chrome.tabs.onRemoved.addListener(onRemoved)
       chrome.tabs.onUpdated.addListener(onUpdated)
       const timeout = setTimeout(abort, 120_000)
-      viewingKeySource = {
+      approvalSource = {
         signal: lifetime.signal,
         dispose: () => {
           clearTimeout(timeout)
@@ -3041,9 +3050,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       }
 
       try {
-        if (viewingKeySource) {
+        if (approvalSource && parsedMessage.request.method === 'zcash_exportViewingKey') {
           await ensureDAppHandlerReady()
-          const { signal } = viewingKeySource
+          const { signal } = approvalSource
           assertViewingKeyExportAvailable(signal)
           const result = await dappHandler.exportViewingKey(origin, signal)
           assertViewingKeyExportAvailable(signal)
@@ -3134,6 +3143,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             ? sender.tab.favIconUrl
             : declaredFaviconUrl
         const tabInfo = {
+          ...(approvalSource && { signal: approvalSource.signal }),
           ...(sender.tab?.title === undefined ? {} : { title: sender.tab.title }),
           ...(tabFaviconUrl === undefined ? {} : { favIconUrl: tabFaviconUrl }),
           ...(sender.tab?.url === undefined ? {} : { pageUrl: sender.tab.url })
@@ -3199,7 +3209,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         })
       }
     })
-    void handling.finally(() => viewingKeySource?.dispose())
+    void handling.finally(() => approvalSource?.dispose())
     return true
   }
 

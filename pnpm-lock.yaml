@@ -371,6 +371,9 @@ importers:
       '@noir-wallet/sdk':
         specifier: workspace:*
         version: link:..
+      '@noir-wallet/zcash-verify':
+        specifier: workspace:*
+        version: link:../../zcash-verify
       react:
         specifier: ^19.2.3
         version: 19.2.3
@@ -455,6 +458,25 @@ importers:
       wrangler:
         specifier: 4.129.0
         version: 4.129.0(@cloudflare/workers-types@5.20260904.1)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
+
+  packages/zcash-verify:
+    dependencies:
+      '@noble/curves':
+        specifier: ^1.9.7
+        version: 1.9.7
+      '@noble/hashes':
+        specifier: ^1.8.0
+        version: 1.8.0
+      bs58:
+        specifier: ^6.0.0
+        version: 6.0.0
+    devDependencies:
+      tsup:
+        specifier: ^8.0.0
+        version: 8.5.1(jiti@2.7.0)(postcss@8.5.23)(typescript@5.9.3)(yaml@2.9.0)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
 
 packages:
 

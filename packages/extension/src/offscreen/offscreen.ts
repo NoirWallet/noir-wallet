@@ -1989,8 +1989,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   ;(async () => {
     const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
+    const sessionOnly =
+      message.method === 'credential.getState' ||
+      message.method === 'credential.getBonsaiSigningAddress' ||
+      message.method === 'credential.signBonsaiMessage'
     if (
       rpcWalletId &&
+      !sessionOnly &&
       !needsTransactionState &&
       message.method !== 'wallet.reset' &&
       isWalletDirty(rpcWalletId)
@@ -2133,7 +2138,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse(encodeWorkerRpcError(error))
         return
       }
-      if (isWalletNotInitializedError(msg) && walletId && initPayloadsByWallet.has(walletId)) {
+      if (
+        !sessionOnly &&
+        isWalletNotInitializedError(msg) &&
+        walletId &&
+        initPayloadsByWallet.has(walletId)
+      ) {
         offscreenWarn(`RPC ${message.method} failed (${msg}), reinitializing...`, walletId)
         try {
           await ensureWalletInitialized(walletId)

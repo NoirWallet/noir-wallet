@@ -116,6 +116,8 @@ jobs:
         working-directory: source
       - run: pnpm --filter @noir-wallet/sdk test
         working-directory: source
+      - run: pnpm --filter @noir-wallet/zcash-verify test
+        working-directory: source
       - run: pnpm --filter @noir-wallet/example type-check
         working-directory: source
       - run: pnpm --filter @noir-wallet/example build

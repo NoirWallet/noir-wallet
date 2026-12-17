@@ -2,7 +2,6 @@ import { useCallback, useState, useEffect } from 'react'
 import {
   getNoirWallet,
   publicKeyToAddress,
-  verifyMessageSignature,
   type Caip25Session,
   type ZcashAddress,
   type ZcashAccount,
@@ -12,10 +11,13 @@ import {
   type FundingSource,
   type MaxTransferEstimate,
   type SignMessageResult,
+  type BonsaiSignMessageResult,
+  type MessageSigningMode,
   type LendingMcaStatus,
   type SigningMode,
   type Network
 } from '@noir-wallet/sdk'
+import { MessageVerification, type VerificationForm } from './MessageVerification'
 import {
   BitcoinExample,
   ExampleChainIcon,
@@ -34,25 +36,36 @@ import './App.css'
 
 type TabId = 'overview' | 'send' | 'signing' | 'tools' | 'batch'
 
-const SIGNING_MODES: { id: SigningMode; label: string }[] = [
+const PUBLIC_KEY_MODES: { id: SigningMode; label: string }[] = [
   { id: 'current', label: 'Current' },
   { id: 'derived', label: 'Derived' },
   { id: 'legacy_index0', label: 'Legacy Index0' }
 ]
 
-function SigningModeSelector({
+const MESSAGE_MODES: { id: MessageSigningMode; label: string }[] = [
+  ...PUBLIC_KEY_MODES,
+  { id: 'bonsai', label: 'Bonsai' }
+]
+
+function SigningModeSelector<Mode extends MessageSigningMode>({
+  modes,
   value,
-  onChange
+  onChange,
+  disabled
 }: {
-  value: SigningMode
-  onChange: (mode: SigningMode) => void
+  modes: { id: Mode; label: string }[]
+  value: Mode
+  onChange: (mode: Mode) => void
+  disabled?: boolean
 }) {
   return (
     <div className="mode-selector">
-      {SIGNING_MODES.map(mode => (
+      {modes.map(mode => (
         <button
           key={mode.id}
           type="button"
+          disabled={disabled}
+          aria-pressed={value === mode.id}
           className={`btn btn-xs ${value === mode.id ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => onChange(mode.id)}
         >
@@ -243,27 +256,24 @@ function App() {
   const [maxEstimate, setMaxEstimate] = useState<MaxTransferEstimate | null>(null)
   const [txResult, setTxResult] = useState<{ success: boolean; message: string } | null>(null)
 
-  const [signingMode, setSigningMode] = useState<SigningMode>('current')
+  const [signingMode, setSigningMode] = useState<MessageSigningMode>('current')
+  const [publicKeyMode, setPublicKeyMode] = useState<SigningMode>('current')
   const [signForm, setSignForm] = useState({ message: '' })
   const [signing, setSigning] = useState(false)
   const [signResult, setSignResult] = useState<{
     success: boolean
     message: string
-    data?: SignMessageResult
+    data?: (SignMessageResult | BonsaiSignMessageResult) & VerificationForm
   } | null>(null)
 
-  const [verifyForm, setVerifyForm] = useState({
+  const [verifyForm, setVerifyForm] = useState<VerificationForm>({
+    algorithm: 'ecdsa-secp256k1',
+    network: 'mainnet',
     message: '',
     signature: '',
     pubkey: '',
     address: ''
   })
-  const [verifying, setVerifying] = useState(false)
-  const [verifyResult, setVerifyResult] = useState<{
-    success: boolean
-    message: string
-    data?: ReturnType<typeof verifyMessageSignature>
-  } | null>(null)
 
   const [publicKeyInfo, setPublicKeyInfo] = useState<{
     pubkey: string
@@ -496,72 +506,28 @@ function App() {
     setSignResult(null)
     try {
       const result = await noirWallet.zcash.signMessage(signForm.message, { signingMode })
+      const { message } = signForm
+      const data =
+        result.signingMode === 'bonsai'
+          ? { ...result, message }
+          : { ...result, message, algorithm: 'ecdsa-secp256k1' as const, network: zcashNetwork }
       setSignResult({
         success: true,
         message: `Signed (${result.signingMode})`,
-        data: result
+        data
+      })
+      setVerifyForm({
+        message,
+        algorithm: data.algorithm,
+        network: data.network,
+        signature: data.signature,
+        address: data.address,
+        pubkey: data.pubkey
       })
     } catch (err: any) {
       setSignResult({ success: false, message: err.message || 'Signing Failed' })
     } finally {
       setSigning(false)
-    }
-  }
-
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!verifyForm.message || !verifyForm.signature) return
-    setVerifying(true)
-    setVerifyResult(null)
-    try {
-      const result = verifyMessageSignature({
-        message: verifyForm.message,
-        signature: verifyForm.signature,
-        pubkey: verifyForm.pubkey || undefined,
-        address: verifyForm.address || undefined,
-        network: zcashNetwork
-      })
-      if (result.error) {
-        setVerifyResult({ success: false, message: result.error, data: result })
-      } else {
-        setVerifyResult({
-          success: result.valid,
-          message: result.valid ? 'Signature is valid' : 'Signature verification failed',
-          data: result
-        })
-      }
-    } catch (err: any) {
-      setVerifyResult({ success: false, message: err.message || 'Verification Failed' })
-    } finally {
-      setVerifying(false)
-    }
-  }
-
-  const fillVerifyFromSign = () => {
-    if (!signResult?.data) return
-    setVerifyForm({
-      message: signForm.message,
-      signature: signResult.data.signature,
-      pubkey: signResult.data.pubkey,
-      address: signResult.data.address
-    })
-  }
-
-  const loadWalletPubkeyForVerify = async () => {
-    if (!noirWallet) return
-    try {
-      const result = await noirWallet.zcash.getPublicKey({ signingMode })
-      if (!result) {
-        setVerifyResult({ success: false, message: 'Failed to load public key' })
-        return
-      }
-      setVerifyForm(prev => ({
-        ...prev,
-        pubkey: result.pubkey,
-        address: result.address
-      }))
-    } catch (err: any) {
-      setVerifyResult({ success: false, message: err.message || 'Failed to load public key' })
     }
   }
 
@@ -579,7 +545,7 @@ function App() {
     if (!noirWallet) return
     setLoadingPublicKey(true)
     try {
-      const result = await noirWallet.zcash.getPublicKey({ signingMode })
+      const result = await noirWallet.zcash.getPublicKey({ signingMode: publicKeyMode })
       setPublicKeyInfo(result)
     } catch (err: any) {
       console.error('Get public key failed:', err)
@@ -660,6 +626,16 @@ function App() {
     }
   }
 
+  const verification = (
+    <MessageVerification
+      form={verifyForm}
+      onChange={setVerifyForm}
+      zcash={connected ? noirWallet?.zcash : undefined}
+      signingMode={signingMode}
+      network={zcashNetwork}
+    />
+  )
+
   const tabs: { id: TabId; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'send', label: 'Send' },
@@ -725,8 +701,7 @@ function App() {
         {!isInstalled && (
           <div className="card install-prompt">
             <div className="empty-state-icon">N</div>
-            <h2>Wallet not detected</h2>
-            <p>Install the Noir Wallet extension to use this example.</p>
+            <p>Install Noir Wallet to sign messages and send transactions.</p>
           </div>
         )}
 
@@ -737,7 +712,6 @@ function App() {
               iconUrl={getExampleChainIconUrl('zcash')}
               label="Zcash"
             />
-            <h2>Connect Zcash provider</h2>
             <p>Authorize this example to access the selected Noir Wallet account.</p>
             <button className="btn btn-primary" onClick={connect} disabled={loading}>
               {loading ? (
@@ -751,6 +725,8 @@ function App() {
             </button>
           </div>
         )}
+
+        {!connected && verification}
 
         {connected && (
           <>
@@ -1001,7 +977,15 @@ function App() {
                   <h2>Sign message</h2>
                   <div className="form-group">
                     <label className="label">Signing Mode</label>
-                    <SigningModeSelector value={signingMode} onChange={setSigningMode} />
+                    <SigningModeSelector
+                      modes={MESSAGE_MODES}
+                      value={signingMode}
+                      disabled={signing}
+                      onChange={mode => {
+                        setSigningMode(mode)
+                        setSignResult(null)
+                      }}
+                    />
                   </div>
                   <form onSubmit={handleSign} className="form-stack">
                     <div className="form-group">
@@ -1011,7 +995,11 @@ function App() {
                         placeholder="Enter message..."
                         rows={3}
                         value={signForm.message}
-                        onChange={e => setSignForm({ message: e.target.value })}
+                        disabled={signing}
+                        onChange={event => {
+                          setSignForm({ message: event.target.value })
+                          setSignResult(null)
+                        }}
                         required
                       />
                     </div>
@@ -1035,8 +1023,23 @@ function App() {
                       <div>{signResult.message}</div>
                       {signResult.data && (
                         <div className="signature-result">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={() =>
+                              copyToClipboard(JSON.stringify(signResult.data), 'signed-json')
+                            }
+                          >
+                            {copiedAddress === 'signed-json'
+                              ? 'Copied'
+                              : 'Copy signed message JSON'}
+                          </button>
                           <ResultField
-                            label="Signature"
+                            label={
+                              signResult.data.signingMode === 'bonsai'
+                                ? 'Signature (Base64)'
+                                : 'Signature (hex)'
+                            }
                             value={signResult.data.signature}
                             copyId="sig"
                             copied={copiedAddress}
@@ -1062,127 +1065,7 @@ function App() {
                   )}
                 </div>
 
-                <div className="card card-compact">
-                  <h2>Verify signature</h2>
-                  <p className="card-hint">
-                    Recovers signer from message + signature; optionally checks against pubkey or
-                    address.
-                  </p>
-                  <div className="btn-row">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={fillVerifyFromSign}
-                      disabled={!signResult?.data}
-                    >
-                      Fill from Sign
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={loadWalletPubkeyForVerify}
-                    >
-                      Load Wallet Pubkey
-                    </button>
-                  </div>
-                  <form onSubmit={handleVerify} className="form-stack">
-                    <div className="form-group">
-                      <label className="label">Message</label>
-                      <textarea
-                        className="input textarea textarea-sm"
-                        placeholder="Original message..."
-                        rows={2}
-                        value={verifyForm.message}
-                        onChange={e => setVerifyForm({ ...verifyForm, message: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Signature (hex)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="65-byte hex signature..."
-                        value={verifyForm.signature}
-                        onChange={e => setVerifyForm({ ...verifyForm, signature: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Public Key (optional)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="Expected public key..."
-                        value={verifyForm.pubkey}
-                        onChange={e => setVerifyForm({ ...verifyForm, pubkey: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Address (optional)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="Expected address..."
-                        value={verifyForm.address}
-                        onChange={e => setVerifyForm({ ...verifyForm, address: e.target.value })}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="btn btn-primary btn-full"
-                      disabled={verifying || !verifyForm.message || !verifyForm.signature}
-                    >
-                      {verifying ? (
-                        <>
-                          <span className="spinner"></span>
-                          Verifying...
-                        </>
-                      ) : (
-                        'Verify Signature'
-                      )}
-                    </button>
-                  </form>
-                  {verifyResult && (
-                    <div className={`message ${verifyResult.success ? 'success' : 'error'}`}>
-                      <div>{verifyResult.message}</div>
-                      {verifyResult.data && !verifyResult.data.error && (
-                        <div className="signature-result">
-                          <ResultField
-                            label="Recovered Pubkey"
-                            value={verifyResult.data.recoveredPubkey}
-                            copyId="v-pubkey"
-                            copied={copiedAddress}
-                            onCopy={copyToClipboard}
-                          />
-                          <ResultField
-                            label="Recovered Address"
-                            value={verifyResult.data.recoveredAddress}
-                            copyId="v-addr"
-                            copied={copiedAddress}
-                            onCopy={copyToClipboard}
-                          />
-                          {verifyResult.data.pubkeyMatch !== undefined && (
-                            <div className="result-item">
-                              <label className="label">Pubkey Match</label>
-                              <code className="result-code">
-                                {verifyResult.data.pubkeyMatch ? 'Yes' : 'No'}
-                              </code>
-                            </div>
-                          )}
-                          {verifyResult.data.addressMatch !== undefined && (
-                            <div className="result-item">
-                              <label className="label">Address Match</label>
-                              <code className="result-code">
-                                {verifyResult.data.addressMatch ? 'Yes' : 'No'}
-                              </code>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                {verification}
               </div>
             )}
 
@@ -1193,7 +1076,15 @@ function App() {
                   <h2>Public key</h2>
                   <div className="form-group">
                     <label className="label">Signing Mode</label>
-                    <SigningModeSelector value={signingMode} onChange={setSigningMode} />
+                    <SigningModeSelector
+                      modes={PUBLIC_KEY_MODES}
+                      value={publicKeyMode}
+                      disabled={loadingPublicKey}
+                      onChange={mode => {
+                        setPublicKeyMode(mode)
+                        setPublicKeyInfo(null)
+                      }}
+                    />
                   </div>
                   <button
                     className="btn btn-primary btn-full"
@@ -1206,7 +1097,7 @@ function App() {
                         Loading...
                       </>
                     ) : (
-                      `Get Public Key (${signingMode})`
+                      `Get Public Key (${publicKeyMode})`
                     )}
                   </button>
                   {publicKeyInfo && (

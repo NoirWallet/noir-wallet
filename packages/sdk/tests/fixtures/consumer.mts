@@ -29,6 +29,8 @@ type RootContracts = [
   RootTypes.TransactionReceipt,
   RootTypes.SignMessageOptions,
   RootTypes.SignMessageResult,
+  RootTypes.BonsaiSignMessageResult,
+  RootTypes.MessageSigningMode,
   RootTypes.SigningMode,
   RootTypes.LendingMcaStatus,
   RootTypes.LendingSigningMode,
@@ -54,6 +56,8 @@ type ZcashContracts = [
   ZcashTypes.TransactionReceipt,
   ZcashTypes.SignMessageOptions,
   ZcashTypes.SignMessageResult,
+  ZcashTypes.BonsaiSignMessageResult,
+  ZcashTypes.MessageSigningMode,
   ZcashTypes.SigningMode,
   ZcashTypes.LendingMcaStatus,
   ZcashTypes.LendingSigningMode,
@@ -64,6 +68,18 @@ type ZcashContracts = [
 
 declare const provider: ZcashTypes.ZcashProvider
 const api: ZcashAPI = new ZcashAPI(provider)
+declare const legacyOptions: RootTypes.SignMessageOptions
+declare const signingMode: RootTypes.MessageSigningMode
+const standard: Promise<RootTypes.SignMessageResult> = api.signMessage('test')
+const legacy: Promise<ZcashTypes.SignMessageResult> = api.signMessage('test', legacyOptions)
+const bonsai: Promise<RootTypes.BonsaiSignMessageResult> = api.signMessage('test', {
+  signingMode: 'bonsai'
+})
+const dynamic: Promise<RootTypes.SignMessageResult | ZcashTypes.BonsaiSignMessageResult> =
+  api.signMessage('test', { signingMode })
+type PublicKeyMode = NonNullable<Parameters<typeof api.getPublicKey>[0]>['signingMode']
+const transparentOnly: 'bonsai' extends PublicKeyMode ? false : true = true
+void [standard, legacy, bonsai, dynamic, transparentOnly, api.getPublicKey(legacyOptions)]
 const connect: Promise<RootTypes.ZcashConnectResult> = api.connect()
 const balance: Promise<ZcashTypes.ZcashBalanceResult> = api.getBalance()
 const send: Promise<string> = api.sendTransaction({

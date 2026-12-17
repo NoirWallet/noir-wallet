@@ -10,7 +10,8 @@ export type ReadableStreamType = 'bytes'
 
 /**
  * Configure confirmation counts for balance and status queries.
- * Input selection uses the smaller count for both trusted and untrusted funds.
+ * Bonsai uses trusted for local change and untrusted for other receipts, including for input selection.
+ * Other input selection uses the smaller count for both trusted and untrusted funds.
  * Shielding retains the default zero-confirmation setting.
  */
 export interface ConfirmationsPolicy {
@@ -88,9 +89,17 @@ export interface BonsaiHistoryEntry {
   spent: BonsaiUtxo[]
 }
 
+/** Zatoshi amounts at the indexed height, excluding inputs reserved by wallet transactions. */
+export interface BonsaiBalance {
+  totalBalance: string
+  spendableBalance: string
+  pendingBalance: string
+}
+
 export interface BonsaiDiscoveredReceiver {
   index: number
   address: string
+  balance: BonsaiBalance
   utxos: BonsaiUtxo[]
   history: BonsaiHistoryEntry[]
 }
@@ -110,15 +119,13 @@ export interface BonsaiTransferQuote {
   quoteId: string
 }
 
-export interface UnifiedAddressComponents {
-  full_unified: string
-  unified?: string
-  orchard?: string
-  sapling?: string
-  sapling_zs?: string
-  transparent?: string
-  bonsai?: string
-  address_index?: number
+export interface MempoolReceive {
+  txid: string
+  accountId: number
+  amountZatoshis: string
+  expiryHeight?: number
+  bonsaiAddress?: string
+  outputIndex?: number
 }
 
 export type TransferOverallStatus = 'success' | 'partial' | 'unknown' | 'failed'
@@ -145,6 +152,23 @@ export interface TransferEstimate {
   transactionCount: number
   stepFeesZats: string[]
   quoteId: string
+}
+
+export interface MessageSignature {
+  signature: string
+  pubkey: string
+  address: string
+}
+
+export interface UnifiedAddressComponents {
+  full_unified: string
+  unified?: string
+  orchard?: string
+  sapling?: string
+  sapling_zs?: string
+  transparent?: string
+  bonsai?: string
+  address_index?: number
 }
 
 export type VotingErrorCode =
@@ -517,7 +541,11 @@ export class WebWallet {
     expiry_delta_blocks?: number | null
   ): Promise<BonsaiTransferQuote>
   /**
-   * Read confirmed Bonsai UTXOs for the supplied receiver from the configured network.
+   * Read the balance of one receiver using this wallet's confirmation policy.
+   */
+  bonsai_get_balance(address: string): Promise<BonsaiBalance>
+  /**
+   * Read raw mined UTXOs. Use bonsai_get_balance for spendable and pending totals.
    */
   bonsai_get_utxos(address: string): Promise<BonsaiUtxo[]>
   /**
@@ -1038,6 +1066,10 @@ export class WebWallet {
    * Returns true if more scan ranges remain.
    */
   scan_journal_entry(journal_data: Uint8Array): Promise<boolean>
+  scan_mempool_transactions(
+    transactions: Uint8Array[],
+    bonsai_defaults?: Map<any, any> | null
+  ): Promise<MempoolReceive[]>
   send_authorized_transactions(txids: Uint8Array): Promise<TransferResult>
   set_zero_indexer_options(options: ZeroIndexerOptions | null): void
   sync(): Promise<void>
@@ -1253,6 +1285,21 @@ export function parse_unified_address(
 export function set_sync_timing_enabled(enabled: boolean): void
 
 /**
+ * Sign the same UTF-8 message digest as sign_message_with_transparent using
+ * Bonsai and the wallet-specific ZcashMsg context. The account is a ZIP 32
+ * index and the external receiver index defaults to zero.
+ * Returns a Bonsai-only address, hex public key (40 bytes) and standard Base64 signature (7812 bytes).
+ */
+export function sign_message_with_bonsai(
+  network: string,
+  phrase: string,
+  passphrase: string,
+  account_index: number,
+  message: string,
+  receiver_index?: number | null
+): MessageSignature
+
+/**
  * Sign a message with the transparent address private key
  *
  * This implements the Bitcoin/Zcash message signing convention compatible with
@@ -1284,7 +1331,7 @@ export function sign_message_with_transparent(
   usk: UnifiedSpendingKey,
   message: string,
   address_index?: number | null
-): any
+): MessageSignature
 
 export function start(): void
 
@@ -1316,6 +1363,18 @@ export function task_worker_entry_point(ptr: number): void
  * ```
  */
 export function validate_mnemonic(phrase: string): void
+
+/**
+ * Verify a standard Base64 ZcashMsg signature and hex public key against the expected
+ * network and single-key Bonsai address. Malformed inputs and mismatches return false.
+ */
+export function verify_message_with_bonsai(
+  network: string,
+  address: string,
+  message: string,
+  pubkey: string,
+  signature: string
+): boolean
 
 /**
  * Warms the shared ZKP2 proving cache. Call after `initThreadPool` resolves.
@@ -1445,6 +1504,19 @@ export interface InitOutput {
   readonly seedfingerprint_new: (a: number, b: number, c: number) => void
   readonly seedfingerprint_to_bytes: (a: number, b: number) => void
   readonly set_sync_timing_enabled: (a: number) => void
+  readonly sign_message_with_bonsai: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number
+  ) => void
   readonly sign_message_with_transparent: (
     a: number,
     b: number,
@@ -1480,6 +1552,18 @@ export interface InitOutput {
   readonly unifiedspendingkey_to_sapling_proof_generation_key: (a: number, b: number) => void
   readonly unifiedspendingkey_to_unified_full_viewing_key: (a: number) => number
   readonly validate_mnemonic: (a: number, b: number, c: number) => void
+  readonly verify_message_with_bonsai: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number
+  ) => number
   readonly walletsummary_account_balances: (a: number, b: number) => void
   readonly warmVoteProvingCache: () => number
   readonly webvotingsession_checkEligibility: (a: number, b: number, c: number) => number
@@ -1533,6 +1617,7 @@ export interface InitOutput {
     g: bigint,
     h: number
   ) => number
+  readonly webwallet_bonsai_get_balance: (a: number, b: number, c: number) => number
   readonly webwallet_bonsai_get_utxos: (a: number, b: number, c: number) => number
   readonly webwallet_bonsai_receive_address: (
     a: number,
@@ -1801,6 +1886,7 @@ export interface InitOutput {
   readonly webwallet_replay_journal_entries: (a: number, b: number, c: number) => number
   readonly webwallet_rescan_range: (a: number, b: number, c: number) => number
   readonly webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
+  readonly webwallet_scan_mempool_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_send_authorized_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_set_zero_indexer_options: (a: number, b: number, c: number) => void
   readonly webwallet_sync: (a: number) => number
@@ -1841,11 +1927,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_21986: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22003: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14466: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_21988: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14390: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22070: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22087: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14133: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22072: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14057: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

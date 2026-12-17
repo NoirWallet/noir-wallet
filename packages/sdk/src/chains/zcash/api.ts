@@ -11,10 +11,42 @@ import type {
   MaxTransferEstimate,
   SignMessageOptions,
   SignMessageResult,
+  BonsaiSignMessageResult,
+  MessageSigningMode,
   SigningMode,
   LendingMcaStatus,
   Network
 } from './types'
+
+function assertTransparentMode(mode: unknown): asserts mode is SigningMode {
+  if (mode !== 'current' && mode !== 'derived' && mode !== 'legacy_index0') {
+    throw new Error('Unsupported transparent signing mode')
+  }
+}
+
+function parseBonsaiSignature(response: unknown): BonsaiSignMessageResult {
+  if (!response || typeof response !== 'object' || 'originAddress' in response) {
+    throw new Error('Invalid Bonsai signing response')
+  }
+  const { signingMode, algorithm, signatureEncoding, network, address, pubkey, signature } =
+    response as Partial<BonsaiSignMessageResult>
+  if (
+    signingMode !== 'bonsai' ||
+    algorithm !== 'bonsai' ||
+    signatureEncoding !== 'base64' ||
+    (network !== 'mainnet' && network !== 'testnet') ||
+    typeof address !== 'string' ||
+    !address.startsWith(network === 'mainnet' ? 'tu1' : 'tutest1') ||
+    !/^tu(?:test)?1[023456789acdefghjklmnpqrstuvwxyz]{88}$/.test(address) ||
+    typeof pubkey !== 'string' ||
+    !/^[0-9a-fA-F]{80}$/.test(pubkey) ||
+    typeof signature !== 'string' ||
+    !/^[A-Za-z0-9+/]{10416}$/.test(signature)
+  ) {
+    throw new Error('Invalid Bonsai signing response')
+  }
+  return { signingMode, algorithm, signatureEncoding, network, address, pubkey, signature }
+}
 
 /** High-level Zcash SDK client built on top of the injected request provider. */
 export class ZcashClient {
@@ -115,6 +147,7 @@ export class ZcashClient {
     originAddress?: string
   } | null> {
     const signingMode = options?.signingMode ?? 'current'
+    assertTransparentMode(signingMode)
     return this.provider.request({
       method: 'zcash_getPublicKey',
       params: [{ signingMode }]
@@ -128,8 +161,24 @@ export class ZcashClient {
     })
   }
 
-  async signMessage(message: string, options?: SignMessageOptions): Promise<SignMessageResult> {
+  signMessage<Mode extends MessageSigningMode>(
+    message: string,
+    options: { signingMode: Mode }
+  ): Promise<Mode extends 'bonsai' ? BonsaiSignMessageResult : SignMessageResult>
+  signMessage(message: string, options?: SignMessageOptions): Promise<SignMessageResult>
+  async signMessage(
+    message: string,
+    options?: { signingMode?: MessageSigningMode }
+  ): Promise<SignMessageResult | BonsaiSignMessageResult> {
     const signingMode = options?.signingMode ?? 'current'
+    if (signingMode === 'bonsai') {
+      const response = await this.provider.request({
+        method: 'zcash_signBonsaiMessage',
+        params: [message]
+      })
+      return parseBonsaiSignature(response)
+    }
+    assertTransparentMode(signingMode)
     return this.provider.request({
       method: 'zcash_signMessage',
       params: [message, { signingMode }]

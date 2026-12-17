@@ -91,6 +91,69 @@ test('disconnection and request rejection reach callers unchanged', async () => 
   await assert.rejects(api.getBalance(), error => error === rejected)
 })
 
+test('Bonsai signing never falls back to a transparent request or a silent key read', async () => {
+  const unsupported = Object.assign(new Error('Unsupported method'), { code: 4200 })
+  const requests = []
+  const api = new ZcashAPI({
+    async request(request) {
+      requests.push(request)
+      if (request.method === 'zcash_signBonsaiMessage') throw unsupported
+      return { signingMode: 'current' }
+    }
+  })
+  const message = 'Café\n签名'
+  await assert.rejects(
+    api.signMessage(message, { signingMode: 'bonsai' }),
+    error => error === unsupported
+  )
+  await assert.rejects(api.getPublicKey({ signingMode: 'bonsai' }), /Unsupported/)
+  await assert.rejects(api.signMessage(message, { signingMode: 'unknown' }), /Unsupported/)
+  assert.deepEqual(requests, [{ method: 'zcash_signBonsaiMessage', params: [message] }])
+
+  for (const signingMode of ['current', 'derived', 'legacy_index0']) {
+    const options = signingMode === 'current' ? undefined : { signingMode }
+    await api.signMessage(message, options)
+    await api.getPublicKey(options)
+    assert.deepEqual(requests.slice(-2), [
+      { method: 'zcash_signMessage', params: [message, { signingMode }] },
+      { method: 'zcash_getPublicKey', params: [{ signingMode }] }
+    ])
+  }
+})
+
+test('Bonsai signing requires an unambiguous network, identity and wire encoding', async () => {
+  const response = {
+    signingMode: 'bonsai',
+    algorithm: 'bonsai',
+    signatureEncoding: 'base64',
+    network: 'mainnet',
+    address: 'tu1' + 'q'.repeat(88),
+    pubkey: 'af'.repeat(40),
+    signature: Buffer.alloc(7812, 251).toString('base64')
+  }
+  const sign = result =>
+    new ZcashAPI({ request: async () => result }).signMessage('test', {
+      signingMode: 'bonsai'
+    })
+  assert.deepEqual(await sign(response), response)
+  const testnet = { ...response, network: 'testnet', address: 'tutest1' + 'q'.repeat(88) }
+  assert.deepEqual(await sign(testnet), testnet)
+  for (const invalid of [
+    { signingMode: 'current' },
+    { algorithm: 'ecdsa-secp256k1' },
+    { signatureEncoding: 'hex' },
+    { network: 'testnet' },
+    { network: undefined },
+    { address: 't1-transparent' },
+    { originAddress: 't1-transparent' },
+    { pubkey: 'gg'.repeat(40) },
+    { signature: response.signature.slice(4) },
+    { signature: response.signature.replaceAll('+', '-') }
+  ]) {
+    await assert.rejects(sign({ ...response, ...invalid }), /Invalid Bonsai/)
+  }
+})
+
 test('verifies a signed UTF-8 Zcash message', () => {
   // Fixed vector signed with private key 0x01 repeated 32 times using the Rust signer format.
   const signature =

@@ -81,6 +81,7 @@ import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near/near
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 
 type DAppTabInfo = {
+  readonly signal?: AbortSignal
   readonly title?: string
   readonly favIconUrl?: string
   readonly pageUrl?: string
@@ -192,6 +193,13 @@ interface BoundZcashAccount {
   readonly wallet: WalletItem
   readonly account: AccountData
   readonly revision: number
+}
+
+interface ZcashApprovalContext {
+  readonly bound: BoundZcashAccount
+  readonly network: Network
+  readonly signal: AbortSignal
+  readonly assertAuthorized: () => Promise<void>
 }
 
 interface ExternalApprovalOptions {
@@ -362,13 +370,25 @@ export class DAppHandler {
       case 'zcash_sendTransaction':
         return this.sendTransaction(origin, request.params?.[0], request.tabInfo ?? {})
 
-      case 'zcash_signMessage':
-        return this.signMessage(
-          origin,
-          request.params?.[0],
-          request.params?.[1],
-          request.tabInfo ?? {}
-        )
+      case 'zcash_signMessage': {
+        const options = request.params?.[1]
+        if (
+          options != null &&
+          (typeof options !== 'object' ||
+            Array.isArray(options) ||
+            (options.signingMode !== undefined &&
+              !['current', 'legacy_index0', 'derived'].includes(options.signingMode)))
+        ) {
+          throw new Error('Invalid signing mode')
+        }
+        return this.signMessage(origin, request.params?.[0], options, request.tabInfo ?? {})
+      }
+
+      case 'zcash_signBonsaiMessage':
+        if (!Array.isArray(request.params) || request.params.length !== 1) {
+          throw new Error('Invalid params: expected a single message')
+        }
+        return this.signBonsaiMessage(origin, request.params[0], request.tabInfo ?? {})
 
       case 'zcash_getAddresses':
         return this.getAddresses(origin)
@@ -1557,22 +1577,27 @@ export class DAppHandler {
     })
   }
 
-  async exportViewingKey(origin: string, signal: AbortSignal): Promise<string> {
+  private async withZcashApprovalContext<Result>(
+    origin: string,
+    signal: AbortSignal | undefined,
+    resolveAccount: () => Promise<BoundZcashAccount | null>,
+    operation: (context: ZcashApprovalContext) => Promise<Result>
+  ): Promise<Result> {
     const epoch = await credentialSession.getUnlockEpoch()
     if (!epoch) throw new Error('Wallet is locked. Unlock and try again.')
-    const bound = await this.getBoundZcashAccount(origin)
+    const bound = await resolveAccount()
     if (!bound) throw new Error('Not authorized. Connect this site to Zcash first.')
     const state = useWalletStore.getState()
-    const network = state.currentNetwork
-    if (!supportsZcashViewingKeyExport(bound.wallet, bound.account, network)) {
-      throw new Error('Zcash viewing key is unavailable for this account')
-    }
+    const { currentNetwork: network, currentWalletId, currentAccountId } = state
+    const { derivationIndex } = bound.account
     const accountContext = new AbortController()
-    const requestSignal = AbortSignal.any([signal, accountContext.signal])
+    const requestSignal = signal
+      ? AbortSignal.any([signal, accountContext.signal])
+      : accountContext.signal
     const matchesContext = (current: typeof state) =>
       current.currentNetwork === network &&
-      current.currentWalletId === state.currentWalletId &&
-      current.currentAccountId === state.currentAccountId
+      current.currentWalletId === currentWalletId &&
+      current.currentAccountId === currentAccountId
     const assertAuthorized = async () => {
       const current = await this.getBoundZcashAccount(origin)
       const currentEpoch = await credentialSession.getUnlockEpoch()
@@ -1583,7 +1608,9 @@ export class DAppHandler {
         current?.walletId !== bound.walletId ||
         current.accountId !== bound.accountId ||
         current.revision !== bound.revision ||
-        current.account.derivationIndex !== bound.account.derivationIndex
+        current.account.derivationIndex !== derivationIndex ||
+        current.wallet.keySource !== bound.wallet.keySource ||
+        Boolean(current.wallet.privateKeyScope) !== Boolean(bound.wallet.privateKeyScope)
       ) {
         throw new Error('Wallet account or site connection changed. Review a new request.')
       }
@@ -1596,31 +1623,106 @@ export class DAppHandler {
     })
     try {
       await assertAuthorized()
-      const decision = await this.createUserApprovalWithId(
-        origin,
-        'exportViewingKey',
-        {
-          accountName: getAccountDisplayName(
-            bound.walletId,
-            bound.accountId,
-            bound.account.name,
-            state.accountDisplayNames
-          )
-        },
-        { viewingKeyContext: { bound, network, signal: requestSignal, assertAuthorized } }
-      )
-      requestSignal.throwIfAborted()
-      if (!decision.approved) throw new Error('User rejected the viewing key request')
+      const result = await operation({ bound, network, signal: requestSignal, assertAuthorized })
       await assertAuthorized()
-      const key = await backgroundZcashWalletRuntime.exportViewingKey(
-        bound.walletId,
-        bound.accountId
-      )
-      await assertAuthorized()
-      return key
+      return result
     } finally {
       unsubscribe()
     }
+  }
+
+  async exportViewingKey(origin: string, signal: AbortSignal): Promise<string> {
+    return this.withZcashApprovalContext(
+      origin,
+      signal,
+      () => this.getBoundZcashAccount(origin),
+      async context => {
+        const { bound } = context
+        if (!supportsZcashViewingKeyExport(bound.wallet, bound.account, context.network)) {
+          throw new Error('Zcash viewing key is unavailable for this account')
+        }
+        const decision = await this.createUserApprovalWithId(
+          origin,
+          'exportViewingKey',
+          {
+            accountName: getAccountDisplayName(
+              bound.walletId,
+              bound.accountId,
+              bound.account.name,
+              useWalletStore.getState().accountDisplayNames
+            )
+          },
+          { zcashContext: context }
+        )
+        context.signal.throwIfAborted()
+        if (!decision.approved) throw new Error('User rejected the viewing key request')
+        await context.assertAuthorized()
+        return backgroundZcashWalletRuntime.exportViewingKey(bound.walletId, bound.accountId)
+      }
+    )
+  }
+
+  private async signBonsaiMessage(origin: string, message: unknown, tabInfo: DAppTabInfo) {
+    this.validateSignMessageParam(message)
+    if (/[\uD800-\uDFFF]/u.test(message)) throw new Error('Invalid Unicode message')
+    return this.withZcashApprovalContext(
+      origin,
+      tabInfo.signal,
+      () => this.ensurePermission(origin),
+      async context => {
+        const { walletId, accountId, wallet, account } = context.bound
+        if ((wallet.keySource ?? 'software') !== 'software' || wallet.privateKeyScope) {
+          throw new Error('Quantum-Safe message signing requires a software seed wallet.')
+        }
+        const { network } = context
+        const signer = await credentialSession.getBonsaiSigner(
+          walletId,
+          network,
+          account.derivationIndex
+        )
+        const expectedAddress = account.networkAddresses?.[network]?.bonsai
+        if (expectedAddress && signer.address !== expectedAddress) {
+          throw new Error('Quantum-Safe address does not match the authorized account.')
+        }
+        const decision = await this.createUserApprovalWithId(
+          origin,
+          'signMessage',
+          {
+            ...dappApprovalMetadata(tabInfo),
+            message,
+            signingMode: 'bonsai',
+            network,
+            address: signer.address,
+            accountName: getAccountDisplayName(
+              walletId,
+              accountId,
+              account.name,
+              useWalletStore.getState().accountDisplayNames
+            )
+          },
+          { zcashContext: context }
+        )
+        context.signal.throwIfAborted()
+        if (!decision.approved) throw new Error('User rejected the signature request')
+        return accountContextTransition.runActiveOperation(async () => {
+          await context.assertAuthorized()
+          const { address, pubkey, signature } = await signer.sign(
+            message,
+            context.assertAuthorized
+          )
+          if (address !== signer.address) throw new Error('Quantum-Safe signing address changed.')
+          return {
+            signingMode: 'bonsai',
+            algorithm: 'bonsai',
+            signatureEncoding: 'base64',
+            network,
+            address,
+            pubkey,
+            signature
+          }
+        })
+      }
+    )
   }
 
   private async signMessage(
@@ -2191,18 +2293,13 @@ export class DAppHandler {
     action: string,
     data?: any,
     options?: ExternalApprovalOptions & {
-      readonly viewingKeyContext?: {
-        readonly bound: BoundZcashAccount
-        readonly network: Network
-        readonly signal: AbortSignal
-        readonly assertAuthorized: () => Promise<void>
-      }
+      readonly zcashContext?: ZcashApprovalContext
     },
     onWindowCreated?: (windowId: number) => void
   ): Promise<DAppApprovalDecision> {
-    const viewingKeyContext = options?.viewingKeyContext
+    const zcashContext = options?.zcashContext
     const bound =
-      viewingKeyContext?.bound ??
+      zcashContext?.bound ??
       (action !== 'connect' && APPROVAL_ACTION_PREFIXES.zcash.includes(action)
         ? await this.getBoundZcashAccount(origin)
         : null)
@@ -2212,7 +2309,7 @@ export class DAppHandler {
     const capturedWalletId = bound?.walletId ?? useWalletStore.getState().currentWalletId ?? ''
     const capturedAccountId =
       bound?.accountId ?? backgroundZcashWalletRuntime.getCurrentAccount()?.id ?? ''
-    const capturedNetwork = viewingKeyContext?.network ?? useWalletStore.getState().currentNetwork
+    const capturedNetwork = zcashContext?.network ?? useWalletStore.getState().currentNetwork
     let releaseLaunch = () => {}
     const nextLaunch = new Promise<void>(resolve => {
       releaseLaunch = resolve
@@ -2227,9 +2324,9 @@ export class DAppHandler {
     const windowWidth = UI_CONFIG.DAPP_WINDOW.WIDTH
     const windowHeight = UI_CONFIG.DAPP_WINDOW.HEIGHT
     try {
-      await viewingKeyContext?.assertAuthorized()
+      await zcashContext?.assertAuthorized()
       authorizationRevision =
-        viewingKeyContext?.bound.revision ?? (await dappManager.getAuthorizationRevision(origin))
+        zcashContext?.bound.revision ?? (await dappManager.getAuthorizationRevision(origin))
       const executionModeRequestToken =
         capturedWalletId &&
         capturedAccountId &&
@@ -2261,7 +2358,7 @@ export class DAppHandler {
       )
 
       const lastWindow = await chrome.windows.getLastFocused()
-      viewingKeyContext?.signal.throwIfAborted()
+      zcashContext?.signal.throwIfAborted()
 
       left =
         lastWindow?.left !== undefined && lastWindow?.width !== undefined
@@ -2269,7 +2366,7 @@ export class DAppHandler {
           : undefined
       top = lastWindow?.top !== undefined ? lastWindow.top + 100 : undefined
     } catch (error) {
-      if (requestId && viewingKeyContext) pendingRequestsManager.cancel(requestId)
+      if (requestId && zcashContext) pendingRequestsManager.cancel(requestId)
       releaseLaunch()
       throw error
     }
@@ -2353,7 +2450,7 @@ export class DAppHandler {
             finished = true
             clearInterval(checkInterval)
             clearTimeout(timeoutId)
-            viewingKeyContext?.signal.removeEventListener('abort', onSourceLeft)
+            zcashContext?.signal.removeEventListener('abort', onSourceLeft)
             removeCancellationListener()
             chrome.runtime.onMessage.removeListener(messageListener)
             pendingRequestsManager.complete(requestId)
@@ -2612,7 +2709,7 @@ export class DAppHandler {
             }
             if (shieldDeposit) feeUpdateInFlight = true
             void getApprovalContext(requestId)
-              .then(() => viewingKeyContext?.assertAuthorized())
+              .then(() => zcashContext?.assertAuthorized())
               .then(async () => {
                 assertActive()
                 if (shieldDeposit && result.feeZats !== undefined) {
@@ -2675,8 +2772,8 @@ export class DAppHandler {
             },
             action === 'evmGasFunding' ? EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS : 120000
           )
-          viewingKeyContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
-          if (viewingKeyContext?.signal.aborted) finish(false)
+          zcashContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
+          if (zcashContext?.signal.aborted) finish(false)
           releaseLaunch()
         }
       )

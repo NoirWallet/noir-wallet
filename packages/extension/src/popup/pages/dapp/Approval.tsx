@@ -1440,6 +1440,19 @@ export function Approval() {
           <div className="space-y-5">
             <DAppRequestHeader domain={dappDomain} pageUrl={dappPageUrl} action="Sign message" />
             <CopyToast show={showCopyToast} />
+            {data.signingMode === 'bonsai' && (
+              <ApprovalContextCard
+                rows={[
+                  { label: 'Account', value: data.accountName },
+                  {
+                    label: 'Network',
+                    value: NETWORKS[data.network === 'testnet' ? 'testnet' : 'mainnet'].name
+                  },
+                  { label: 'Signing', value: 'Quantum-Safe' },
+                  { label: 'Address', value: data.address, code: true }
+                ]}
+              />
+            )}
             <ApprovalDetailCard ariaLabel="Message">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm text-foreground/80">Message</h2>
@@ -1457,7 +1470,9 @@ export function Approval() {
                 {data.message}
               </p>
             </ApprovalDetailCard>
-            <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+            {data.signingMode !== 'bonsai' && (
+              <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+            )}
           </div>
         )
 

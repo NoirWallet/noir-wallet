@@ -258,7 +258,7 @@ function balanceHandlerFixture(manager) {
       balancesAvailable = true
     }
   }
-  const session = { unlocked: true }
+  const session = { unlocked: true, epoch: 'first' }
   const sync = {
     running: false,
     pauses: 0,
@@ -305,6 +305,8 @@ function balanceHandlerFixture(manager) {
     './credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
+        getUnlockEpoch: async () => (session.unlocked ? session.epoch : null),
+        getBonsaiSigner: (...args) => session.getBonsaiSigner(...args),
         getCredentialBinding: async () => ({ kind: 'credential' }),
         getZcashPublicKey: (...args) => session.getZcashPublicKey(...args)
       }
@@ -323,7 +325,7 @@ function balanceHandlerFixture(manager) {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
     '@/store/wallet-store': {
-      useWalletStore: { getState: () => state },
+      useWalletStore: { getState: () => state, subscribe: () => () => {} },
       rehydrateWalletStore: async () => {}
     },
     '@/lib/wallet-metadata-storage': {
@@ -762,6 +764,10 @@ test('hardware Zcash public keys stay bound to the site without enabling signing
       /not supported/
     )
     await assert.rejects(
+      handler.handleRequest({ origin, method: 'zcash_signBonsaiMessage', params: ['test'] }),
+      /software seed wallet/
+    )
+    await assert.rejects(
       handler.handleRequest({ origin, method: 'zcash_checkLendingMcaAccount' }),
       /not supported/
     )
@@ -772,6 +778,60 @@ test('hardware Zcash public keys stay bound to the site without enabling signing
   await manager.removeConnection(origin)
   await assert.rejects(handler.handleRequest(request), /Not authorized/)
   clearIdentityCache()
+})
+
+test('Bonsai requests cannot select a receiver or fall back to transparent signing', async () => {
+  const { manager } = managerFixture()
+  const { handler } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  await assert.rejects(
+    handler.handleRequest({
+      origin,
+      method: 'zcash_signBonsaiMessage',
+      params: ['test', { index: 1 }]
+    }),
+    /single message/
+  )
+  await assert.rejects(
+    handler.handleRequest({
+      origin,
+      method: 'zcash_signMessage',
+      params: ['test', { signingMode: 'bonsai' }]
+    }),
+    /Invalid signing mode/
+  )
+})
+
+test('Bonsai approval expires on identity changes and a late revocation discards the signature', async t => {
+  for (const change of ['account', 'network', 'lock', 'unlock again', 'revoke during signing']) {
+    await t.test(change, async () => {
+      const { manager } = managerFixture()
+      await manager.setAuthorizedAccounts(origin, {}, [account], account)
+      const { handler, state, session } = balanceHandlerFixture(manager)
+      await handler.initialize()
+      let signed = false
+      session.getBonsaiSigner = async () => ({
+        address: 'approved-address',
+        async sign() {
+          signed = true
+          await manager.removeConnection(origin)
+          return { address: 'approved-address', signature: 'signature', pubkey: 'pubkey' }
+        }
+      })
+      handler.createUserApprovalWithId = async () => {
+        if (change === 'account') state.currentAccountId = 'account-2'
+        if (change === 'network') state.currentNetwork = 'testnet'
+        if (change === 'lock') session.unlocked = false
+        if (change === 'unlock again') session.epoch = 'second'
+        return { approved: true }
+      }
+      await assert.rejects(
+        handler.handleRequest({ origin, method: 'zcash_signBonsaiMessage', params: ['test'] }),
+        /Wallet account or site connection changed/
+      )
+      assert.equal(signed, change === 'revoke during signing')
+    })
+  }
 })
 
 test('ready Zcash dApp identity operations leave sync running and discard revoked signatures', async () => {

@@ -108,6 +108,8 @@ export type {
   TransactionReceipt,
   SignMessageOptions,
   SignMessageResult,
+  BonsaiSignMessageResult,
+  MessageSigningMode,
   SigningMode,
   LendingMcaStatus,
   LendingSigningMode,

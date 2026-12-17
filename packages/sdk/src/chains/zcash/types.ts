@@ -115,6 +115,8 @@ export interface TransactionReceipt {
 
 export type SigningMode = 'derived' | 'current' | 'legacy_index0'
 
+export type MessageSigningMode = SigningMode | 'bonsai'
+
 export interface SignMessageOptions {
   /**
    * Signing mode for message signing.
@@ -134,6 +136,16 @@ export interface SignMessageResult {
   signingMode: SigningMode
   /** Only present in 'derived' mode — the user's main transparent address. */
   originAddress?: string
+}
+
+export interface BonsaiSignMessageResult {
+  signingMode: 'bonsai'
+  algorithm: 'bonsai'
+  signatureEncoding: 'base64'
+  network: Network
+  address: string
+  pubkey: string
+  signature: string
 }
 
 export type LendingSigningMode = 'derived' | 'legacy' | 'legacy_index0'

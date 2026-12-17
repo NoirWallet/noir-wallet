@@ -232,9 +232,9 @@ inputs required to complete a shield transaction.
 
 ## Identity methods
 
-The default signing mode is `current`. Use `derived` for a privacy-preserving identity that is not
-the main transparent address. `legacy_index0` exists for integrations that require the legacy
-BIP-44 index 0 identity.
+ECDSA signing defaults to `current`. Use `derived` for a separate signing key or `legacy_index0`
+for the legacy BIP-44 index 0 identity. To sign with a quantum-safe identity, explicitly request
+`bonsai` in `signMessage`. This mode is not available through `getPublicKey`.
 
 <Accordions type="single">
   <Accordion title="getPublicKey(options?) — Read a public identity" id="getpublickeyoptions">
@@ -258,17 +258,38 @@ available. `originAddress` is present for `derived` identities.
   <Accordion title="signMessage(message, options?) — Request a signature" id="signmessagemessage-options">
 
 ```ts
-const signed = await wallet.zcash.signMessage('Sign in to Example', {
-  signingMode: 'derived'
-})
-
-console.log(signed.signature)
-console.log(signed.pubkey)
-console.log(signed.address)
+const signed = await wallet.zcash.signMessage(challenge, { signingMode: 'bonsai' })
 ```
 
-Opens signature approval. The message must be non-empty and at most 10,000 characters. The result
-also contains `signingMode` and, for a derived identity, `originAddress`.
+Opens signature approval. The message must be non-empty and at most 10,000 characters. ECDSA
+returns `signingMode`, `address`, `pubkey` and `signature` (hex). Only `derived` includes
+`originAddress`.
+
+`bonsai` signs with the authorized software account's default Quantum-Safe address. The result
+contains `signingMode: 'bonsai'`, `algorithm: 'bonsai'`, `signatureEncoding: 'base64'`,
+`network` (`mainnet` or `testnet`), `address`, `pubkey` (40 bytes, hex) and `signature`
+(7,812 bytes, standard Base64). The raw RPC takes only `[message]`. An unsupported wallet
+rejects the request. Do not fall back to a transparent identity.
+
+Use `verifyMessage` from `@noir-wallet/zcash-verify` for offline verification. For login,
+verify on the server against the expected identity, not an address supplied by the client:
+
+```ts
+import { verifyMessage } from '@noir-wallet/zcash-verify'
+
+const { valid } = await verifyMessage({
+  algorithm: 'bonsai',
+  network: expectedNetwork,
+  address: registeredBonsaiAddress,
+  message: oneTimeChallenge,
+  pubkey: signed.pubkey,
+  signature: signed.signature
+})
+```
+
+For ECDSA use `algorithm: 'ecdsa-secp256k1'` and the registered transparent signing address.
+The public key is optional for ECDSA. Invalid signatures return `valid: false`; verifier
+initialization errors reject the promise.
 
   </Accordion>
 
@@ -388,7 +409,8 @@ The typed SDK is recommended. These are the raw method names used internally:
 | `sendTransaction()`        | `zcash_sendTransaction`        |
 | `shieldFunds()`            | `zcash_shieldFunds`            |
 | `getPublicKey()`           | `zcash_getPublicKey`           |
-| `signMessage()`            | `zcash_signMessage`            |
+| `signMessage()` (ECDSA)    | `zcash_signMessage`            |
+| `signMessage()` (Bonsai)   | `zcash_signBonsaiMessage`      |
 | `checkLendingMcaAccount()` | `zcash_checkLendingMcaAccount` |
 | `disconnect()`             | `zcash_disconnect`             |
 

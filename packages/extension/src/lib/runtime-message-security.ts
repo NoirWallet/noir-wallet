@@ -58,6 +58,7 @@ export const ZCASH_DAPP_RUNTIME_METHODS = Object.freeze([
   'zcash_getAddresses',
   'zcash_sendTransaction',
   'zcash_signMessage',
+  'zcash_signBonsaiMessage',
   'zcash_exportViewingKey',
   'zcash_shieldFunds',
   'zcash_switchNetwork',
