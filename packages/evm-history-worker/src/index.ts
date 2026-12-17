@@ -1,4 +1,6 @@
-import { getAnkrClient, UpstreamError, type AnkrClient } from './ankr-client'
+import { getAnkrClient, type AnkrClient } from './ankr-client'
+import { getBlockscoutHistoryProvider } from './blockscout-history'
+import { UpstreamError } from './upstream'
 import {
   CHAIN_ID_TO_ANKR,
   MAX_PAGE_TOKEN_LENGTH,
@@ -21,6 +23,7 @@ export { BaseAcrossReceiptIndex }
 
 interface Env {
   ANKR_API_KEYS: string
+  BLOCKSCOUT_API_KEY?: string
   ALLOWED_ORIGIN: string
   ANKR_BURST_RATE_LIMITER: RateLimit
   HISTORY_RATE_LIMITER: RateLimit
@@ -478,9 +481,9 @@ export const evmHistoryWorker = {
         return jsonResponse({ error: 'Method not allowed' }, 405, cors)
       }
       if (url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
-      const providers = [createAnkrHistoryProvider(client)]
+      const ankr = createAnkrHistoryProvider(client)
       if (isCapabilities) {
-        const { chainIds } = providers[0]
+        const { chainIds } = ankr
         if (!chainIds.length || chainIds.length > MAX_REQUEST_CHAINS) {
           return jsonResponse({ error: 'Service unavailable' }, 503, cors)
         }
@@ -497,7 +500,8 @@ export const evmHistoryWorker = {
         const status = error instanceof RpcRequestError ? error.status : 400
         return jsonResponse({ error: 'Invalid request' }, status, cors)
       }
-      const history = parseHistoryRequest(body, providers)
+      const blockscout = getBlockscoutHistoryProvider(env.BLOCKSCOUT_API_KEY)
+      const history = parseHistoryRequest(body, blockscout ? [blockscout, ankr] : [ankr])
       if (!history) return jsonResponse({ error: 'Invalid request' }, 400, cors)
       return limitedJsonResponse(request, env, cors, 'history', () =>
         readHistoryPage(history, request.signal)
