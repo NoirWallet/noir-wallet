@@ -20,6 +20,25 @@ test.describe('chain explorer resolution', () => {
     setActiveBlockExplorerPreferences()
   })
 
+  test('keeps mainnet Zcash swap and address identifiers in private explorer fragments', () => {
+    const chainId = getZcashChainId('mainnet')
+    const txid = 'ab'.repeat(32)
+    const address = `t1${'A'.repeat(33)}`
+    const [destination] = getSwapTransactionReferences({
+      status: {
+        destinationAsset: 'nep141:zec.omft.near',
+        swapDetails: { destinationChainTxHashes: [{ hash: `0x${txid}` }] }
+      },
+      destinationChain: 'Zcash',
+      network: 'mainnet'
+    })
+    expect(destination.url).toBe(`https://private.zecblock.com/#tx=${txid}`)
+    expect(formatChainAddressExplorerUrl(chainId, address, 'mainnet')).toBe(
+      `https://private.zecblock.com/#address=${address}`
+    )
+    expect(formatChainAddressExplorerUrl(chainId, 'u1shielded', 'mainnet')).toBe('')
+  })
+
   test('preserves the legacy Zcash preference when no chain override exists', () => {
     setActiveBlockExplorerPreferences({ zcash: 'zcashexplorer' })
     expect(

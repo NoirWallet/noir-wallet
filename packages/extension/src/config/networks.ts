@@ -25,6 +25,8 @@ export function getZcashTestnetExplorerUrl(rpcUrl: string): string {
   return 'https://testnet.zecblock.com'
 }
 
+export const ZECBLOCK_PRIVATE_URL = 'https://private.zecblock.com'
+
 export const NETWORKS: Record<Network, NetworkConfig> = {
   mainnet: {
     id: 'mainnet',
@@ -33,7 +35,7 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.mainnet.url,
     nodeRpcUrl: 'https://zcash-wallet-history.deltarpc.com',
     compactBlockCdn: { baseUrl: 'https://zcashblocks.deltarpc.com/compact-blocks/v3' },
-    explorerUrl: 'https://blockchair.com/zcash',
+    explorerUrl: ZECBLOCK_PRIVATE_URL,
     description: 'Production network for real transactions'
   },
   testnet: {
