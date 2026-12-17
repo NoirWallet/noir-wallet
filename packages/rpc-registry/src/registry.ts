@@ -64,7 +64,7 @@ const TESTNET = 'testnet'
 
 export const RPC_REGISTRY: RpcRegistryDocument = {
   version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-14T00:00:00.000Z',
+  updatedAt: '2026-12-17T00:00:00.000Z',
   chains: [
     {
       id: 'zcash-mainnet',
@@ -73,7 +73,7 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       label: 'Zcash',
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
-      bonsaiEnabled: { chromeStore: false, nonStore: true },
+      bonsaiEnabled: { chromeStore: true, nonStore: true },
       endpoints: [
         {
           id: 'deltarpc-web-2',
