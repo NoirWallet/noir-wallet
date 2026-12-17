@@ -17,30 +17,18 @@ function rpcResponse(id, result) {
 }
 
 test.describe('EVM RPC endpoint pools', () => {
-  test('provides credential-free presets for every released EVM network', () => {
-    for (const networkMode of ['mainnet', 'testnet']) {
-      for (const network of getEvmNetworkConfigs(networkMode)) {
-        const options = getEvmRpcEndpointOptions(networkMode, network.chainId)
-        expect(new URL(options[0]?.url).toString()).toBe(new URL(network.rpcUrl).toString())
-        expect(new Set(options.map(option => option.id)).size).toBe(options.length)
-        expect(new Set(options.map(option => option.url)).size).toBe(options.length)
-        for (const option of options) {
-          const url = new URL(option.url)
-          expect(url.protocol).toBe('https:')
-          expect(url.username).toBe('')
-          expect(url.password).toBe('')
-          expect(url.search).toBe('')
-          expect(url.hash).toBe('')
-        }
-      }
-    }
-  })
-
-  test('bundles one local endpoint per released chain', () => {
+  test('bundles one credential-free default endpoint per released EVM network', () => {
     for (const networkMode of ['mainnet', 'testnet']) {
       for (const network of getEvmNetworkConfigs(networkMode)) {
         const options = getEvmRpcEndpointOptions(networkMode, network.chainId)
         expect(options, network.chainId).toHaveLength(1)
+        const url = new URL(options[0].url)
+        expect(url.href).toBe(new URL(network.rpcUrl).href)
+        expect(url.protocol).toBe('https:')
+        expect(url.username).toBe('')
+        expect(url.password).toBe('')
+        expect(url.search).toBe('')
+        expect(url.hash).toBe('')
       }
     }
   })
@@ -93,36 +81,6 @@ test.describe('EVM RPC failover', () => {
         latest: await rpc.getTransactionCount(ADDRESS, 'latest')
       }))
     ).resolves.toEqual({ pending: '10', latest: '10' })
-  })
-
-  test('falls back from a rate-limited endpoint and keeps the healthy endpoint active', async () => {
-    const requests = []
-    const client = createEvmRpcFailoverClient(
-      {
-        chainId: 'eip155:1',
-        endpoints: [
-          { id: 'primary', label: 'Primary', url: 'https://primary.example' },
-          { id: 'fallback', label: 'Fallback', url: 'https://fallback.example' }
-        ]
-      },
-      async (url, init) => {
-        const request = JSON.parse(init.body)
-        requests.push([url, request.method])
-        if (url === 'https://primary.example/') return new Response('', { status: 429 })
-        if (request.method === 'eth_chainId') return rpcResponse(request.id, '0x1')
-        if (request.method === 'eth_getBalance') return rpcResponse(request.id, '0x2a')
-        throw new Error(`Unexpected request: ${request.method}`)
-      }
-    )
-
-    await expect(client.getNativeBalance(ADDRESS)).resolves.toBe('42')
-    await expect(client.getNativeBalance(ADDRESS)).resolves.toBe('42')
-    expect(requests).toEqual([
-      ['https://primary.example/', 'eth_chainId'],
-      ['https://fallback.example/', 'eth_chainId'],
-      ['https://fallback.example/', 'eth_getBalance'],
-      ['https://fallback.example/', 'eth_getBalance']
-    ])
   })
 
   test('does not retry deterministic JSON-RPC execution errors', async () => {

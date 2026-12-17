@@ -105,48 +105,29 @@ describe('EVM Auto RPC pool', () => {
 
   it('finishes an in-flight request against its original pool snapshot', async () => {
     let options = [primary, secondary]
-    let releasePrimary
-    let notifyStarted
-    const started = new Promise(resolve => {
-      notifyStarted = resolve
-    })
-    const primaryChain = new Promise(resolve => {
-      releasePrimary = resolve
-    })
-    const requests = []
+    const started = Promise.withResolvers()
+    const primaryChain = Promise.withResolvers()
     const client = createEvmRpcFailoverClient(
       { chainId: 'eip155:1', endpoints: () => options },
       async (url, init) => {
         const request = JSON.parse(init.body)
-        requests.push([url, request.method])
         if (url === primary.url + '/' && request.method === 'eth_chainId') {
-          notifyStarted()
-          await primaryChain
+          started.resolve()
+          await primaryChain.promise
           return rpcResponse(request.id, '0x1')
         }
         if (request.method === 'eth_chainId') return rpcResponse(request.id, '0x1')
         if (url === primary.url + '/') return new Response('', { status: 429 })
-        return rpcResponse(request.id, '0x2a')
+        return rpcResponse(request.id, url === secondary.url + '/' ? '0x2a' : '0x2b')
       }
     )
 
     const pending = client.getNativeBalance(address)
-    await started
+    await started.promise
     options = [replacement]
-    releasePrimary()
+    primaryChain.resolve()
     assert.equal(await pending, '42')
-    assert.equal(await client.getNativeBalance(address), '42')
-    assert.deepEqual(
-      requests.map(([url]) => url),
-      [
-        primary.url + '/',
-        primary.url + '/',
-        secondary.url + '/',
-        secondary.url + '/',
-        replacement.url + '/',
-        replacement.url + '/'
-      ]
-    )
+    assert.equal(await client.getNativeBalance(address), '43')
   })
 
   it('keeps a manually selected RPC fixed when a managed pool exists', async () => {
@@ -189,31 +170,6 @@ describe('EVM Auto RPC pool', () => {
 
     await assert.rejects(client.getNativeBalance(address), { code: 'rate-limited' })
     assert.deepEqual(requests, [[selected + '/', 'eth_chainId']])
-  })
-
-  it('does not move a deterministic RPC execution error to another endpoint', async () => {
-    const requests = []
-    const client = createEvmRpcFailoverClient(
-      { chainId: 'eip155:1', endpoints: () => [primary, secondary] },
-      async (url, init) => {
-        const request = JSON.parse(init.body)
-        requests.push([url, request.method])
-        if (request.method === 'eth_chainId') return rpcResponse(request.id, '0x1')
-        return new Response(
-          JSON.stringify({
-            jsonrpc: '2.0',
-            id: request.id,
-            error: { code: -32000, message: 'execution reverted' }
-          })
-        )
-      }
-    )
-
-    await assert.rejects(client.getNativeBalance(address), { code: 'rpc-error' })
-    assert.deepEqual(requests, [
-      [primary.url + '/', 'eth_chainId'],
-      [primary.url + '/', 'eth_getBalance']
-    ])
   })
 
   it('rejects wrong-chain endpoints and never retries a cancelled request', async () => {
