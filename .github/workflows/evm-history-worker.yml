@@ -1,0 +1,46 @@
+name: EVM History Worker
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    paths: &worker-paths
+      - 'packages/evm-history-worker/**'
+      - '!packages/evm-history-worker/**/*.md'
+      - 'scripts/register-test-loader.mjs'
+      - 'scripts/typescript-test-loader.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - '.npmrc'
+      - '.github/workflows/evm-history-worker.yml'
+  push:
+    branches: [main]
+    paths: *worker-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evm-history-worker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HUSKY: 0
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm --filter @noir-wallet/evm-history-worker install --frozen-lockfile
+      - run: pnpm --filter @noir-wallet/evm-history-worker verify
