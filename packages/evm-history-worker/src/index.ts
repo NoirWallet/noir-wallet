@@ -1,7 +1,8 @@
 import { getAnkrClient, type AnkrClient } from './ankr-client'
-import { getBlockscoutHistoryProvider } from './blockscout-history'
+import { getBlockscoutHistoryProvider, getEtherscanHistoryProvider } from './explorer-history'
 import { UpstreamError } from './upstream'
 import {
+  ANKR_HISTORY_CHAIN_IDS,
   CHAIN_ID_TO_ANKR,
   MAX_PAGE_TOKEN_LENGTH,
   createAnkrHistoryProvider,
@@ -22,8 +23,9 @@ import { readBoundedBody } from './read-bounded-body'
 export { BaseAcrossReceiptIndex }
 
 interface Env {
-  ANKR_API_KEYS: string
+  ANKR_API_KEYS?: string
   BLOCKSCOUT_API_KEY?: string
+  ETHERSCAN_API_KEY?: string
   ALLOWED_ORIGIN: string
   ANKR_BURST_RATE_LIMITER: RateLimit
   HISTORY_RATE_LIMITER: RateLimit
@@ -466,24 +468,23 @@ export const evmHistoryWorker = {
       }
     }
 
-    let client: AnkrClient
-    try {
-      client = getAnkrClient(env.ANKR_API_KEYS)
-    } catch {
-      return isHistoryRpc
-        ? rpcErrorResponse(null, -32000, 'Service unavailable', 503, cors)
-        : jsonResponse({ error: 'Service unavailable' }, 503, cors)
-    }
-
+    const client = getAnkrClient(env.ANKR_API_KEYS)
     const isCapabilities = url.pathname === '/v1/history/capabilities'
-    if (isCapabilities || url.pathname === '/v1/history') {
-      if (request.method !== (isCapabilities ? 'GET' : 'POST')) {
+    const isHealth = url.pathname === '/health'
+    if (isCapabilities || isHealth || url.pathname === '/v1/history') {
+      if (request.method !== (isCapabilities || isHealth ? 'GET' : 'POST')) {
         return jsonResponse({ error: 'Method not allowed' }, 405, cors)
       }
-      if (url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
-      const ankr = createAnkrHistoryProvider(client)
+      if (!isHealth && url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
+      const providers = [
+        getBlockscoutHistoryProvider(env.BLOCKSCOUT_API_KEY),
+        getEtherscanHistoryProvider(env.ETHERSCAN_API_KEY),
+        client && createAnkrHistoryProvider(client)
+      ].filter(provider => provider !== undefined)
+      if (!providers.length) return jsonResponse({ error: 'Service unavailable' }, 503, cors)
+      if (isHealth) return jsonResponse({ ok: true }, 200, cors)
       if (isCapabilities) {
-        const { chainIds } = ankr
+        const chainIds = [...new Set(providers.flatMap(provider => provider.chainIds))]
         if (!chainIds.length || chainIds.length > MAX_REQUEST_CHAINS) {
           return jsonResponse({ error: 'Service unavailable' }, 503, cors)
         }
@@ -500,17 +501,11 @@ export const evmHistoryWorker = {
         const status = error instanceof RpcRequestError ? error.status : 400
         return jsonResponse({ error: 'Invalid request' }, status, cors)
       }
-      const blockscout = getBlockscoutHistoryProvider(env.BLOCKSCOUT_API_KEY)
-      const history = parseHistoryRequest(body, blockscout ? [blockscout, ankr] : [ankr])
+      const history = parseHistoryRequest(body, providers, ANKR_HISTORY_CHAIN_IDS)
       if (!history) return jsonResponse({ error: 'Invalid request' }, 400, cors)
       return limitedJsonResponse(request, env, cors, 'history', () =>
         readHistoryPage(history, request.signal)
       )
-    }
-
-    if (url.pathname === '/health') {
-      if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, cors)
-      return jsonResponse({ ok: true }, 200, cors)
     }
 
     if (url.pathname === '/token-icon') {
@@ -530,6 +525,7 @@ export const evmHistoryWorker = {
 
     if (url.pathname === '/balances') {
       if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, cors)
+      if (!client) return jsonResponse({ error: 'Service unavailable' }, 503, cors)
       const address = url.searchParams.get('address')
       const chainIds = (url.searchParams.get('chainIds') ?? '').split(',').filter(Boolean)
       if (!isEvmAddress(address)) {
@@ -563,6 +559,7 @@ export const evmHistoryWorker = {
 
     if (url.pathname !== '/') return jsonResponse({ error: 'Not found' }, 404, cors)
     if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, cors)
+    if (!client) return rpcErrorResponse(null, -32000, 'Service unavailable', 503, cors)
 
     let rpcRequest: HistoryRpcRequest
     try {

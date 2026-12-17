@@ -23,14 +23,20 @@ import {
 import { readBoundedBody } from './read-bounded-body'
 import { retryAfterMs, UpstreamError, withDeadline } from './upstream'
 
-const FREE_CHAINS: readonly ChainId[] = [
-  'eip155:1',
-  'eip155:10',
-  'eip155:100',
-  'eip155:42161',
-  'eip155:11155111',
-  'eip155:11155420'
-]
+interface Explorer {
+  readonly name: string
+  readonly cursorPrefix: HistoryProvider['cursorPrefix']
+  readonly chainIds: readonly ChainId[]
+  readonly pageSize: Readonly<Record<HistoryKind, number>>
+  readonly keyPattern: RegExp
+  readonly fetchPage: (
+    params: URLSearchParams,
+    network: string,
+    key: string,
+    signal: AbortSignal
+  ) => Promise<Response>
+}
+
 const ACTIONS = { transactions: 'txlist', transfers: 'tokentx' }
 const TIMEOUT_MS = { transactions: 8_000, transfers: 16_000 }
 const MIN_REFRESH_CREDITS = 40
@@ -95,11 +101,11 @@ function transfer(raw: Record<string, unknown>, fields: BaseFields): HistoryTran
   }
 }
 
-async function readRows(response: Response, limit: number): Promise<unknown[]> {
+async function readRows(response: Response, limit: number, name: string): Promise<unknown[]> {
   const bytes = await readBoundedBody(
     response,
     8 * 1024 * 1024,
-    () => new UpstreamError(502, 'Blockscout response too large')
+    () => new UpstreamError(502, `${name} response too large`)
   )
   const data: unknown = JSON.parse(new TextDecoder().decode(bytes))
   if (isRecord(data) && Array.isArray(data.result) && data.result.length <= limit) {
@@ -111,25 +117,35 @@ async function readRows(response: Response, limit: number): Promise<unknown[]> {
     )
       return []
   }
-  throw new UpstreamError(502, 'Invalid Blockscout history response')
+  if (isRecord(data) && data.status === '0' && typeof data.result === 'string') {
+    if (/daily limit|daily quota|invalid api key|missing api key/i.test(data.result)) {
+      throw new UpstreamError(429, `${name} unavailable`, QUOTA_COOLDOWN_MS / 1000)
+    }
+    if (/rate limit|too many requests/i.test(data.result)) {
+      throw new UpstreamError(429, `${name} rate limited`, 1)
+    }
+  }
+  throw new UpstreamError(502, `Invalid ${name} history response`)
 }
 
-function createProvider(key: string): HistoryProvider {
+function createProvider(explorer: Explorer, key: string): HistoryProvider {
+  const { name } = explorer
   let cooldownUntil = 0
 
-  async function request(url: URL, limit: number, signal: AbortSignal) {
+  async function request(
+    params: URLSearchParams,
+    network: string,
+    limit: number,
+    signal: AbortSignal
+  ) {
     if (cooldownUntil > Date.now()) {
       throw new UpstreamError(
         429,
-        'Blockscout unavailable',
+        `${name} unavailable`,
         Math.ceil((cooldownUntil - Date.now()) / 1_000)
       )
     }
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-      redirect: 'manual',
-      signal
-    })
+    const response = await explorer.fetchPage(params, network, key, signal)
     const credits = response.headers.get('x-credits-remaining')
     if (
       [401, 402, 403].includes(response.status) ||
@@ -142,11 +158,18 @@ function createProvider(key: string): HistoryProvider {
       if (response.status === 429) {
         const delay = retryAfterMs(response.headers.get('retry-after'))
         cooldownUntil = Math.max(cooldownUntil, Date.now() + delay)
-        throw new UpstreamError(429, 'Blockscout rate limited', Math.ceil(delay / 1_000))
+        throw new UpstreamError(429, `${name} rate limited`, Math.ceil(delay / 1_000))
       }
-      throw new UpstreamError(502, 'Blockscout request failed')
+      throw new UpstreamError(502, `${name} request failed`)
     }
-    return readRows(response, limit)
+    try {
+      return await readRows(response, limit, name)
+    } catch (error) {
+      if (error instanceof UpstreamError && error.retryAfterSeconds) {
+        cooldownUntil = Math.max(cooldownUntil, Date.now() + error.retryAfterSeconds * 1_000)
+      }
+      throw error
+    }
   }
 
   async function readPage<Item extends HistoryTransaction | HistoryTransfer>(
@@ -158,10 +181,8 @@ function createProvider(key: string): HistoryProvider {
     const chainId = query.chainIds[0]
     const network = chainId.slice('eip155:'.length)
     const [page, endBlock] = query.pageToken?.split(':') ?? ['1']
-    const limit = HISTORY_PAGE_SIZE[kind]
-    const url = new URL('https://api.blockscout.com/v2/api')
-    url.search = new URLSearchParams({
-      chain_id: network,
+    const limit = Math.min(explorer.pageSize[kind], query.pageSize ?? HISTORY_PAGE_SIZE[kind])
+    const params = new URLSearchParams({
       module: 'account',
       action: ACTIONS[kind],
       address: query.address,
@@ -170,8 +191,10 @@ function createProvider(key: string): HistoryProvider {
       page,
       offset: String(limit),
       sort: 'desc'
-    }).toString()
-    const rows = await withDeadline(signal, TIMEOUT_MS[kind], active => request(url, limit, active))
+    })
+    const rows = await withDeadline(signal, TIMEOUT_MS[kind], active =>
+      request(params, network, limit, active)
+    )
     const items: Item[] = []
     let head = endBlock === undefined ? undefined : Number(endBlock)
     for (const row of rows) {
@@ -195,8 +218,8 @@ function createProvider(key: string): HistoryProvider {
   }
 
   return {
-    cursorPrefix: 'b:',
-    chainIds: FREE_CHAINS,
+    cursorPrefix: explorer.cursorPrefix,
+    chainIds: explorer.chainIds,
     singleChainOnly: true,
     isPageToken,
     transactions: (query, signal) => readPage('transactions', query, signal, transaction),
@@ -204,11 +227,48 @@ function createProvider(key: string): HistoryProvider {
   }
 }
 
-let current: { key: string; provider: HistoryProvider } | undefined
-
-export function getBlockscoutHistoryProvider(secret: unknown): HistoryProvider | undefined {
-  const key = typeof secret === 'string' ? secret.trim() : ''
-  if (!/^proapi_[A-Za-z0-9_-]{1,512}$/.test(key)) return undefined
-  if (current?.key !== key) current = { key, provider: createProvider(key) }
-  return current.provider
+function explorerProvider(explorer: Explorer) {
+  let current: { key: string; provider: HistoryProvider } | undefined
+  return (secret: unknown): HistoryProvider | undefined => {
+    const key = typeof secret === 'string' ? secret.trim() : ''
+    if (!explorer.keyPattern.test(key)) return undefined
+    if (current?.key !== key) current = { key, provider: createProvider(explorer, key) }
+    return current.provider
+  }
 }
+
+export const getBlockscoutHistoryProvider = explorerProvider({
+  name: 'Blockscout',
+  cursorPrefix: 'b:',
+  chainIds: [
+    'eip155:1',
+    'eip155:10',
+    'eip155:100',
+    'eip155:42161',
+    'eip155:11155111',
+    'eip155:11155420'
+  ],
+  pageSize: HISTORY_PAGE_SIZE,
+  keyPattern: /^proapi_[A-Za-z0-9_-]{1,512}$/,
+  fetchPage(params, network, key, signal) {
+    params.set('chain_id', network)
+    return fetch(`https://api.blockscout.com/v2/api?${params}`, {
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      redirect: 'manual',
+      signal
+    })
+  }
+})
+
+export const getEtherscanHistoryProvider = explorerProvider({
+  name: 'Etherscan',
+  cursorPrefix: 'e:',
+  chainIds: ['eip155:137', 'eip155:1', 'eip155:42161'],
+  pageSize: { transactions: HISTORY_PAGE_SIZE.transactions, transfers: 1_000 },
+  keyPattern: /^[A-Za-z0-9]{34}$/,
+  fetchPage(params, network, key, signal) {
+    params.set('chainid', network)
+    params.set('apikey', key)
+    return fetch(`https://api.etherscan.io/v2/api?${params}`, { redirect: 'manual', signal })
+  }
+})

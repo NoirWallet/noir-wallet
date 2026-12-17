@@ -40,7 +40,9 @@ export const CHAIN_ID_TO_ANKR: Readonly<Record<string, string>> = Object.freeze(
   '43113': 'avalanche_fuji'
 })
 
-const HISTORY_CHAIN_IDS = Object.keys(CHAIN_ID_TO_ANKR).map(id => `eip155:${id}` as ChainId)
+export const ANKR_HISTORY_CHAIN_IDS = Object.keys(CHAIN_ID_TO_ANKR).map(
+  id => `eip155:${id}` as ChainId
+)
 export const MAX_PAGE_TOKEN_LENGTH = 512
 const METHODS = {
   transactions: 'ankr_getTransactionsByAddress',
@@ -172,7 +174,7 @@ export function createAnkrHistoryProvider(client: AnkrClient): HistoryProvider {
 
   return {
     cursorPrefix: 'a:',
-    chainIds: HISTORY_CHAIN_IDS,
+    chainIds: ANKR_HISTORY_CHAIN_IDS,
     isPageToken: isAnkrPageToken,
     transactions: (query, signal) => readPage('transactions', query, signal, transaction),
     transfers: (query, signal) => readPage('transfers', query, signal, transfer)

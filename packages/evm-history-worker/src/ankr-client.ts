@@ -26,19 +26,13 @@ interface KeyState {
   rateLimited: boolean
 }
 
-function parseKeys(secret: unknown): readonly string[] {
-  if (typeof secret !== 'string' || secret.length > MAX_KEYS * 1_024) {
-    throw new UpstreamError(503, 'Invalid Ankr API key configuration')
-  }
+function parseKeys(secret: unknown): readonly string[] | undefined {
+  if (typeof secret !== 'string' || secret.length > MAX_KEYS * 1_024) return undefined
   const value = secret.split(',')
-  if (value.length > MAX_KEYS) {
-    throw new UpstreamError(503, 'Invalid Ankr API key configuration')
-  }
+  if (value.length > MAX_KEYS) return undefined
   const keys: string[] = []
   for (const key of value) {
-    if (!/^[A-Za-z0-9_-]{1,512}$/.test(key.trim())) {
-      throw new UpstreamError(503, 'Invalid Ankr API key configuration')
-    }
+    if (!/^[A-Za-z0-9_-]{1,512}$/.test(key.trim())) return undefined
     keys.push(key.trim())
   }
   return Object.freeze([...new Set(keys)])
@@ -210,8 +204,9 @@ export class AnkrClient {
 // Cloudflare isolates do not share cooldowns; this is not an account-wide quota coordinator.
 let currentClient: AnkrClient | undefined
 
-export function getAnkrClient(secret: unknown): AnkrClient {
+export function getAnkrClient(secret: unknown): AnkrClient | undefined {
   const keys = parseKeys(secret)
+  if (!keys) return undefined
   if (!currentClient?.matches(keys)) currentClient = new AnkrClient(keys)
   return currentClient
 }
