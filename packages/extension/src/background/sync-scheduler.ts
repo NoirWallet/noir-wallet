@@ -524,25 +524,26 @@ export class SyncScheduler {
     }
     const history = { walletId: historyWalletId, controller: new AbortController() }
     this.activeHistory = history
+    const { signal } = history.controller
+    let bonsaiRetryMs: number | undefined
+    const deferBonsai = (error: unknown) => {
+      logger.warn('Bonsai account discovery deferred', historyWalletId)
+      if (isRpcEndpointError(error))
+        bonsaiRetryMs = WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
+    }
     void backgroundZcashWalletRuntime
-      .backfillTransparentHistory(historyWalletId, history.controller.signal)
-      .catch(() => {
-        logger.warn('Transparent history backfill failed', historyWalletId)
-        return undefined
-      })
-      .then(async retryAfterMs => {
-        if (history.controller.signal.aborted) return
-        try {
-          await backgroundZcashWalletRuntime.refreshBonsaiAccount(
-            historyWalletId,
-            history.controller.signal
-          )
-        } catch (error) {
-          logger.warn('Bonsai account discovery deferred', historyWalletId)
-          if (isRpcEndpointError(error))
-            retryAfterMs ??= WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
-        }
-        if (retryAfterMs === undefined || history.controller.signal.aborted) return
+      .refreshBonsaiBalance(historyWalletId, signal)
+      .catch(deferBonsai)
+      .then(async backfillBonsai => {
+        if (signal.aborted) return
+        const transparentRetryMs = await backgroundZcashWalletRuntime
+          .backfillTransparentHistory(historyWalletId, signal)
+          .catch(() => {
+            logger.warn('Transparent history backfill failed', historyWalletId)
+          })
+        if (!signal.aborted && backfillBonsai) await backfillBonsai().catch(deferBonsai)
+        const retryAfterMs = transparentRetryMs ?? bonsaiRetryMs
+        if (retryAfterMs === undefined || signal.aborted) return
         this.historyRetry = {
           walletId: historyWalletId,
           timer: setTimeout(

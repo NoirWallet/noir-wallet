@@ -6,10 +6,11 @@ import {
   toZcashProviderBalance
 } from '../../../src/core/wallet/balance-summary.ts'
 import {
-  applyPendingBonsaiSpends,
   discoverBonsaiAccount,
   getBonsaiReceiverIndex,
-  projectBonsaiHistory
+  projectBonsaiBalance,
+  projectBonsaiHistory,
+  reserveBonsaiBroadcast
 } from '../../../src/core/zcash/bonsai.ts'
 import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
 
@@ -110,18 +111,23 @@ test('includes Ironwood funds in shielded balances when provided by newer WASM',
   })
 })
 
-test('Bonsai discovery deduplicates balances and reconciles cross-receiver change in Activity', async () => {
+const emptyBonsaiBalance = { totalBalance: '0', spendableBalance: '0', pendingBalance: '0' }
+
+test('Bonsai discovery uses WASM balances and reconciles cross-receiver change in Activity', async () => {
   const checkpoint = { height: 100, blockHash: 'block-100' }
-  const confirmed = { txid: 'payment', outputIndex: 0, valueZats: '12', minedHeight: 98 }
-  const pending = { txid: 'payment', outputIndex: 1, valueZats: '5', minedHeight: 99 }
   const change = { txid: 'spend', outputIndex: 0, valueZats: '30000', minedHeight: 100 }
   const spent = { txid: 'deposit', outputIndex: 0, valueZats: '150000', minedHeight: 90 }
   const firstPage = [
-    { index: 0, address: 'default', utxos: [confirmed, pending, confirmed], history: [] },
+    {
+      index: 0,
+      address: 'default',
+      balance: { totalBalance: '17', spendableBalance: '12', pendingBalance: '5' },
+      history: []
+    },
     {
       index: 1,
       address: 'spent',
-      utxos: [],
+      balance: emptyBonsaiBalance,
       history: [
         { txid: spent.txid, minedHeight: spent.minedHeight, received: [spent], spent: [] },
         {
@@ -138,12 +144,13 @@ test('Bonsai discovery deduplicates balances and reconciles cross-receiver chang
     {
       index: 2,
       address: 'later',
-      utxos: [confirmed, change],
+      utxos: [change, { txid: 'reserved', outputIndex: 0, valueZats: '12', minedHeight: 98 }],
+      balance: { totalBalance: '30000', spendableBalance: '0', pendingBalance: '30000' },
       history: [
         { txid: change.txid, minedHeight: change.minedHeight, received: [change], spent: [] }
       ]
     },
-    { index: 3, address: 'unused', utxos: [], history: [] }
+    { index: 3, address: 'unused', balance: emptyBonsaiBalance, history: [] }
   ]
 
   const projection = await discoverBonsaiAccount(
@@ -156,8 +163,16 @@ test('Bonsai discovery deduplicates balances and reconciles cross-receiver chang
       assert.deepEqual(previousCheckpoint, checkpoint)
       return { ...checkpoint, receivers: secondPage }
     },
-    () => true,
-    3
+    () => true
+  )
+
+  assert.throws(() => projectBonsaiBalance({ ...emptyBonsaiBalance, spendableBalance: '1' }))
+  await assert.rejects(
+    discoverBonsaiAccount(
+      async () => ({ ...checkpoint, receivers: [...firstPage, firstPage[0]] }),
+      () => true
+    ),
+    /Duplicate Bonsai receiver/
   )
 
   assert.deepEqual(projection, {
@@ -203,13 +218,35 @@ test('Bonsai discovery deduplicates balances and reconciles cross-receiver chang
     to: '',
     requiredConfirmations: spend.requiredConfirmations
   }
-  const refresh = current =>
-    applyLocalZcashActivityWrite(current, { kind: 'history', wasm: [send], receipts: [] })
-      .transactions
+  const refresh = (current, observation = send, scannedHeight = checkpoint.height) =>
+    applyLocalZcashActivityWrite(current, {
+      kind: 'history',
+      wasm: [observation],
+      receipts: [],
+      scannedHeight
+    }).transactions
   assert.deepEqual(refresh(merge([], [deposit])), [send, deposit])
   assert.deepEqual(merge(refresh([]), [deposit]), [send, deposit])
   const reviewed = { ...send, id: 'reviewed-send' }
   assert.deepEqual(refresh(merge([reviewed], [deposit])), [reviewed, deposit])
+  const confirming = { ...reviewed, status: 'confirming', confirmations: 1 }
+  const unmined = { ...send, status: 'pending', blockHeight: undefined, confirmations: undefined }
+  assert.deepEqual(refresh([confirming], unmined, confirming.blockHeight - 1), [confirming])
+  const [orphaned] = refresh([confirming], unmined, confirming.blockHeight)
+  assert.equal(orphaned.status, 'pending')
+  assert.equal(orphaned.blockHeight, undefined)
+  const settled = { ...deposit, confirmations: 6 }
+  const stale = { ...deposit, confirmations: 3 }
+  const self = refresh([{ ...reviewed, blockHeight: undefined }, settled], {
+    ...send,
+    confirmations: 6
+  })
+  assert.deepEqual(refresh(self, { ...send, confirmations: 3 }), self)
+  assert.deepEqual(merge([{ ...reviewed, confirmations: 3 }, settled], [stale])[1], settled)
+  const immature = { ...deposit, status: 'confirming', confirmations: 2 }
+  assert.deepEqual(merge([settled], [immature]), [settled])
+  const remined = { ...immature, blockHeight: checkpoint.height - 1 }
+  assert.deepEqual(merge([settled], [remined]), [remined])
   const other = { ...firstPage[1].history[0], received: [{ ...spent, outputIndex: 1 }] }
   const split = await projectBonsaiHistory(
     [firstPage[1], { address: 'other', history: [other] }],
@@ -226,7 +263,7 @@ test('Bonsai discovery deduplicates balances and reconciles cross-receiver chang
   )
 })
 
-test('reserves a broadcast payment and fee only until the source scan includes the spend', () => {
+test('reserves the payment and fee on the broadcast source only', () => {
   const source = { index: 0, address: 'source', confirmedZats: '572000', pendingZats: '50' }
   const other = { index: 1, address: 'other', confirmedZats: '100000', pendingZats: '0' }
   const account = {
@@ -244,13 +281,11 @@ test('reserves a broadcast payment and fee only until the source scan includes t
     status: 'pending'
   }
   const partial = { ...send, amount: '0.001' }
-  assert.equal(applyPendingBonsaiSpends(account, [partial, partial]).confirmedZats, '517000')
-  const reserved = applyPendingBonsaiSpends(account, [send])
+  assert.equal(reserveBonsaiBroadcast(account, partial).confirmedZats, '517000')
+  const reserved = reserveBonsaiBroadcast(account, send)
   assert.deepEqual(reserved.receivers, [{ ...source, confirmedZats: '0' }, other])
   assert.equal(mapWasmAccountBalanceToZcashBalance({}, reserved).total, '0.0010005')
-  const mined = [{ history: [{ txid: 'payment' }] }]
-  assert.deepEqual(applyPendingBonsaiSpends(account, [send], mined), account)
-  assert.deepEqual(applyPendingBonsaiSpends(account, [{ ...send, status: 'failed' }]), account)
+  assert.equal(reserveBonsaiBroadcast(account, { ...send, status: 'failed' }), account)
 })
 
 test('discards interrupted Bonsai pagination and starts the next refresh at receiver zero', async () => {
@@ -262,7 +297,7 @@ test('discards interrupted Bonsai pagination and starts the next refresh at rece
       {
         index: 0,
         address: 'default',
-        utxos: [{ txid: 'old-payment', outputIndex: 0, valueZats: '12', minedHeight: 98 }],
+        balance: { totalBalance: '12', spendableBalance: '12', pendingBalance: '0' },
         history: []
       }
     ]
@@ -270,48 +305,44 @@ test('discards interrupted Bonsai pagination and starts the next refresh at rece
   const replacement = {
     height: 100,
     blockHash: 'new-block',
-    receivers: [{ index: 0, address: 'default', utxos: [], history: [] }]
+    receivers: [{ index: 0, address: 'default', balance: emptyBonsaiBalance, history: [] }]
   }
 
-  for (const interruption of ['cancelled', 'failed', 'reorg', 'changed checkpoint']) {
+  for (const interruption of ['cancelled', 'failed', 'changed checkpoint']) {
     let active = true
     const failure = new Error('Discovery interrupted')
-    if (interruption === 'reorg') failure.name = 'BonsaiDiscoveryReorg'
     const scan = discoverBonsaiAccount(
       async (startIndex, previousCheckpoint) => {
         if (startIndex === 0) return firstPage
         assert.equal(startIndex, 1)
         assert.deepEqual(previousCheckpoint, checkpoint)
         if (interruption === 'cancelled') active = false
-        if (interruption === 'failed' || interruption === 'reorg') throw failure
+        if (interruption === 'failed') throw failure
         return replacement
       },
-      () => active,
-      3
+      () => active
     )
 
     if (interruption === 'cancelled') {
       assert.equal(await scan, undefined)
     } else if (interruption === 'changed checkpoint') {
-      await assert.rejects(scan, { name: 'BonsaiDiscoveryReorg' })
+      await assert.rejects(scan, /checkpoint changed/)
     } else {
       await assert.rejects(scan, error => error === failure)
     }
-
-    const restarted = await discoverBonsaiAccount(
-      async (startIndex, previousCheckpoint) => {
-        assert.equal(startIndex, 0)
-        assert.equal(previousCheckpoint, undefined)
-        return replacement
-      },
-      () => true,
-      3
-    )
-    assert.deepEqual(restarted, {
-      defaultAddress: 'default',
-      receivers: [],
-      confirmedZats: '0',
-      pendingZats: '0'
-    })
   }
+  const restarted = await discoverBonsaiAccount(
+    async (startIndex, previousCheckpoint) => {
+      assert.equal(startIndex, 0)
+      assert.equal(previousCheckpoint, undefined)
+      return replacement
+    },
+    () => true
+  )
+  assert.deepEqual(restarted, {
+    defaultAddress: 'default',
+    receivers: [],
+    confirmedZats: '0',
+    pendingZats: '0'
+  })
 })

@@ -21,10 +21,18 @@ import { isWalletSettlementComplete } from '@/lib/wallet-settlement'
 import { loadTransactions } from '@/lib/indexed-db'
 import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { isRecoverableZcashFailure, type ZcashConfirmation } from '@/lib/transaction-status'
-import type { TransactionType } from '@/types'
+import type { Network, TransactionDetail, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import type { AccountScope } from '@/core/wallet/account-scope'
-import { isAccountScopeForNetwork, resolveAccountScope } from '@/core/wallet/account-scope'
+import {
+  buildAccountKey,
+  isAccountScopeForNetwork,
+  resolveAccountScope
+} from '@/core/wallet/account-scope'
+import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
+import { hasRecentMempoolReceive } from './zcash-mempool-activity'
+import type { ActivityScope } from '@/core/activity'
+import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore, waitForHydration } from '@/store/wallet-store'
 import { getZcashDestinationCatchUpThreshold } from '@/lib/intents-progress'
 import { deliverTerminalNotificationAndRemoveTask } from './tx-monitor-finalization'
@@ -65,6 +73,7 @@ const POLL_DELAY_MIN = TX_MONITOR_POLL_MS / 60000
 
 export class ZcashTxMonitor {
   private pendingTxs: Map<string, PendingZcashTx> = new Map()
+  private receiveTargets = new Map<string, { walletId: string; height: number; until: number }>()
   private finalizing = new Set<string>()
   private destinationCatchUpInFlight = new Set<string>()
   private storageWrite: Promise<void> = Promise.resolve()
@@ -72,6 +81,93 @@ export class ZcashTxMonitor {
   async init() {
     await this.loadFromStorage()
     this.scheduleNextCheck()
+  }
+
+  async loadLocalReceiptContext({ keyDomainId: walletId, accountId }: ActivityScope) {
+    const { getAccount } = useWalletStore.getState()
+    const account = getAccount(walletId, accountId)
+    if (!account || !isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')) return
+    const keys = new Set<string>()
+    for (const tx of this.pendingTxs.values()) {
+      if (
+        tx.walletId === walletId &&
+        tx.accountId !== accountId &&
+        tx.type === 'send' &&
+        this.isCurrentNetworkTransaction(tx) &&
+        getAccount(walletId, tx.accountId)
+      )
+        keys.add(tx.accountKey)
+    }
+    const histories = await Promise.all([...keys].map(key => loadTransactions(key).catch(() => [])))
+    return {
+      account,
+      bonsai: useAccountDataStore.getState().getBalance(DEFAULT_NETWORK, walletId, accountId)
+        ?.bonsaiAccount,
+      siblingSends: histories
+        .flat()
+        .filter(tx => tx.type === 'send' && this.pendingTxs.get(tx.txHash)?.transactionId === tx.id)
+    }
+  }
+
+  observeReceives(
+    { accountKey, walletId }: AccountScope,
+    transactions: readonly TransactionDetail[]
+  ) {
+    let height = 0
+    let until = 0
+    for (const tx of transactions) {
+      if (tx.type !== 'receive' || tx.network !== DEFAULT_NETWORK || tx.status === 'failed')
+        continue
+      if (tx.blockHeight && Number.isSafeInteger(tx.blockHeight) && tx.blockHeight > 0) {
+        height = Math.max(height, tx.blockHeight + ZCASH_CONFIRMATIONS - 1)
+      } else if (
+        (tx.status === 'pending' || tx.status === 'confirming') &&
+        tx.timestamp <= Date.now()
+      ) {
+        until = Math.max(until, tx.timestamp + WALLET_CONFIG.SYNC.UNMINED_RECEIVE_SYNC_MS)
+      }
+    }
+    this.receiveTargets.set(accountKey, { walletId, height, until })
+  }
+
+  async hasActiveTransactions(
+    network: Network,
+    walletId: string,
+    scannedHeight: number,
+    now: number
+  ) {
+    const { getCurrentWallet, currentAccountId } = useWalletStore.getState()
+    const wallet = getCurrentWallet()
+    if (!wallet || wallet.id !== walletId || network !== DEFAULT_NETWORK) return false
+    const accountIds = new Set(
+      wallet.accounts
+        .filter(account => isAccountNetworkEnabled(account, network, 'zcash'))
+        .map(account => account.id)
+    )
+    if (currentAccountId && accountIds.has(currentAccountId)) {
+      const balance = useAccountDataStore.getState().getBalance(network, walletId, currentAccountId)
+      if (Number(balance?.bonsaiAccount?.pendingZats) > 0) return true
+    }
+    for (const tx of this.pendingTxs.values()) {
+      if (
+        tx.walletId === walletId &&
+        accountIds.has(tx.accountId) &&
+        this.isCurrentNetworkTransaction(tx) &&
+        !tx.notificationPending
+      )
+        return true
+    }
+    for (const accountId of accountIds) {
+      const accountKey = buildAccountKey(network, walletId, accountId)
+      if (!this.receiveTargets.has(accountKey)) {
+        const history = await loadTransactions(accountKey)
+        if (!this.receiveTargets.has(accountKey))
+          this.observeReceives({ accountKey, walletId, accountId }, history)
+      }
+      const target = this.receiveTargets.get(accountKey)
+      if (target && (scannedHeight < target.height || now < target.until)) return true
+    }
+    return hasRecentMempoolReceive(network, walletId, accountIds, now)
   }
 
   /**
@@ -87,6 +183,7 @@ export class ZcashTxMonitor {
       try {
         const { accountKey } = accountScope
         const txs = await loadTransactions(accountKey)
+        this.observeReceives(accountScope, txs)
         for (const tx of txs) {
           if (shouldRestoreZcashOriginMonitor(tx) && !alreadyMonitored.has(tx.txHash)) {
             this.pendingTxs.set(tx.txHash, {
@@ -161,6 +258,13 @@ export class ZcashTxMonitor {
   }
 
   async removeAccount(walletId: string, accountId?: string): Promise<void> {
+    for (const [key, target] of this.receiveTargets) {
+      if (
+        target.walletId === walletId &&
+        (!accountId || key === buildAccountKey(DEFAULT_NETWORK, walletId, accountId))
+      )
+        this.receiveTargets.delete(key)
+    }
     await this.loadFromStorage()
     for (const [txHash, transaction] of this.pendingTxs) {
       if (
@@ -176,6 +280,7 @@ export class ZcashTxMonitor {
 
   async clear(): Promise<void> {
     this.pendingTxs.clear()
+    this.receiveTargets.clear()
     await this.saveToStorage()
     this.scheduleNextCheck()
   }
@@ -410,7 +515,7 @@ export class ZcashTxMonitor {
           lookup.confirmations > 0 &&
           !isIntentsSettledTransaction(tx.type)
         ) {
-          await this.updateConfirmingStatus(tx, lookup.confirmations)
+          await this.updateConfirmingStatus(tx, lookup.confirmations, lookup.tip)
           await this.catchUpWallet(tx, lookup.confirmations)
         }
         return
@@ -458,17 +563,20 @@ export class ZcashTxMonitor {
     }
   }
 
-  private async updateConfirmingStatus(tx: PendingZcashTx, confirmations: number) {
+  private async updateConfirmingStatus(tx: PendingZcashTx, confirmations: number, tip?: number) {
     const txs = await loadTransactions(tx.accountKey)
-    const record = txs.find(t => t.id === tx.transactionId)
+    const record: TransactionDetail | undefined = txs.find(t => t.id === tx.transactionId)
     if (!record || record.status === 'success' || record.status === 'failed') return
     if (
       record.status === 'confirming' ||
       record.status === 'relay_confirmed' ||
       record.status === 'pending'
     ) {
+      const blockHeight =
+        record.type === 'send' && tip && tip >= confirmations ? tip - confirmations + 1 : undefined
       if (
         record.status === 'confirming' &&
+        (!blockHeight || blockHeight === record.blockHeight) &&
         record.confirmations === confirmations &&
         record.requiredConfirmations === ZCASH_CONFIRMATIONS
       ) {
@@ -476,6 +584,7 @@ export class ZcashTxMonitor {
       }
       await transactionRecorder.updateTransaction(tx.accountKey, tx.transactionId, {
         status: 'confirming',
+        ...(blockHeight && { blockHeight }),
         confirmations,
         requiredConfirmations: ZCASH_CONFIRMATIONS
       })

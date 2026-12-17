@@ -357,7 +357,7 @@ function createPauseScheduler(overrides = {}) {
     refreshBalances: async () => {},
     refreshWalletTransactionHistoriesFromWasm: async () => {},
     backfillTransparentHistory: async () => {},
-    refreshBonsaiAccount: async () => {},
+    refreshBonsaiBalance: async () => {},
     initialize: async () => {},
     isLocked: () => false,
     needsSyncCredential: () => false,
@@ -420,7 +420,7 @@ test(
         backfillTransparentHistory: async () => {
           throw new Error('Transparent index unavailable')
         },
-        refreshBonsaiAccount: async (walletId, signal) => {
+        refreshBonsaiBalance: async (walletId, signal) => async () => {
           started.resolve(signal)
           await release.promise
           if (!signal.aborted) discovered.push(walletId)

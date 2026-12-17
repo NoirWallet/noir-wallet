@@ -13,6 +13,7 @@ import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
+  BonsaiBalance,
   BonsaiDiscovery,
   BonsaiStatus,
   BonsaiTransferQuote,
@@ -41,7 +42,7 @@ export type {
 }
 
 export type BonsaiDiscoveryCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
-export const BONSAI_DISCOVERY_REORG = 'BonsaiDiscoveryReorg'
+
 /**
  * All wallet.* RPCs require walletId to route to the correct WebWallet instance.
  */
@@ -260,6 +261,10 @@ export interface RPCSchema {
   'wallet.getAccountIds': {
     request: WalletRouted
     response: number[]
+  }
+  'wallet.getBonsaiBalance': {
+    request: { walletId: string; address: string }
+    response: BonsaiBalance
   }
   'wallet.getBonsaiStatus': {
     request: WalletRouted

@@ -307,6 +307,10 @@ export class ZcashWalletCore {
     return this.client.getAccountHdIndex(accountId)
   }
 
+  getBonsaiBalance(address: string) {
+    return this.client.getBonsaiBalance(address)
+  }
+
   getBonsaiStatus() {
     return this.client.getBonsaiStatus()
   }

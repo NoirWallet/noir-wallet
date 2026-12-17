@@ -84,7 +84,7 @@ test('stable spendability metadata failure reloads a snapshot once and requests 
   )
 })
 
-test('a routine scan waits for a block gap or a sustained lag and needs a usable wallet', () => {
+test('a routine scan accelerates only an unlocked wallet with work and a new block', async () => {
   const state = {
     isSchedulerRunning: false,
     isWalletLocked: true,
@@ -96,23 +96,18 @@ test('a routine scan waits for a block gap or a sustained lag and needs a usable
     minBlockGap: WALLET_CONFIG.SYNC.BACKGROUND_MIN_GAP_BLOCKS,
     maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS
   }
-  assert.equal(shouldRequestPeriodicSync(state), false)
-  assert.equal(
-    shouldRequestPeriodicSync({ ...state, hasPersistedSnapshot: false, networkHeight: 120 }),
-    false
-  )
-  assert.equal(shouldRequestPeriodicSync({ ...state, networkHeight: 101 }), false)
-  assert.equal(shouldRequestPeriodicSync({ ...state, networkHeight: 102 }), true)
+  const check = (changes, active = false) =>
+    shouldRequestPeriodicSync({ ...state, ...changes, hasActiveTransactions: async () => active })
+  assert.equal(await check({ isWalletLocked: false }, true), false)
+  assert.equal(await check({ hasPersistedSnapshot: false, networkHeight: 120 }), false)
+  assert.equal(await check({ networkHeight: 101 }, true), false)
+  assert.equal(await check({ networkHeight: 101, isWalletLocked: false }, true), true)
+  assert.equal(await check({ networkHeight: 103, isWalletLocked: false }), false)
+  assert.equal(await check({ networkHeight: 104 }), true)
   const afterLagWindow = state.lagObservedAt + state.maxLagMs
-  assert.equal(
-    shouldRequestPeriodicSync({ ...state, networkHeight: 101, now: afterLagWindow }),
-    true
-  )
-  assert.equal(shouldRequestPeriodicSync({ ...state, now: afterLagWindow }), false)
-  assert.equal(
-    shouldRequestPeriodicSync({ ...state, networkHeight: 120, isSchedulerRunning: true }),
-    false
-  )
+  assert.equal(await check({ networkHeight: 101, now: afterLagWindow }), true)
+  assert.equal(await check({ now: afterLagWindow }), false)
+  assert.equal(await check({ networkHeight: 120, isSchedulerRunning: true }), false)
 })
 
 test('passive probes start at 30 seconds and back off to two minutes', () => {

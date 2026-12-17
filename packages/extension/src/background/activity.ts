@@ -50,7 +50,7 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { recoverRheaWithdrawActivity } from './rhea-swap'
-import { loadMempoolActivity } from './zcash-mempool-activity'
+import { loadMempoolActivity, type LocalReceiptContext } from './zcash-mempool-activity'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
 const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000
@@ -233,6 +233,7 @@ function solanaSignature(item: ActivityItem): string | null {
 }
 
 export function createBackgroundActivityCoordinator(
+  loadLocalReceiptContext: (scope: ActivityScope) => Promise<LocalReceiptContext | undefined>,
   bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
   onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
@@ -932,8 +933,14 @@ export function createBackgroundActivityCoordinator(
   }
 
   const coordinator = new ActivityCoordinator({
-    loadProvisionalItems: (scope, history, records) =>
-      loadMempoolActivity(DEFAULT_NETWORK, scope, history, records),
+    loadProvisionalItems: async (scope, history, records) =>
+      loadMempoolActivity(
+        DEFAULT_NETWORK,
+        scope,
+        history,
+        records,
+        await loadLocalReceiptContext(scope)
+      ),
     storageRepository,
     transactionRepository: new IndexedDbTransactionRepository(),
     loadZcashTransactions: async (scope, options) => {

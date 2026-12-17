@@ -27,7 +27,6 @@ import init, {
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 import { loadPinnedZcashWasmBinary } from '../zcash/pinned-wasm'
 
-import { BONSAI_DISCOVERY_REORG } from './types'
 import type {
   RPCMethod,
   RPCRequest,
@@ -1421,6 +1420,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         })
         break
       }
+      case 'wallet.getBonsaiBalance': {
+        const { walletId, address } = payload as RPCSchema['wallet.getBonsaiBalance']['request']
+        result = await runForWallet(walletId, () => getWallet(walletId).bonsai_get_balance(address))
+        break
+      }
       case 'wallet.getBonsaiStatus': {
         const { walletId } = payload as RPCSchema['wallet.getBonsaiStatus']['request']
         result = await runForWallet(walletId, () => getWallet(walletId).bonsai_status())
@@ -2218,14 +2222,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       self.postMessage(response)
     }
   } catch (error) {
-    if (
-      method === 'credential.getBonsaiAccountPage' &&
-      error instanceof Error &&
-      error.name === BONSAI_DISCOVERY_REORG
-    ) {
-      self.postMessage({ id, method, error: `${BONSAI_DISCOVERY_REORG}: ${error.message}` })
-      return
-    }
     if (votingRequest) {
       const votingCode = getVotingErrorCode(error)
       const code = votingCode ?? (error instanceof TimeoutError ? 'TIMEOUT' : 'UNKNOWN')

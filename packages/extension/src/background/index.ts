@@ -736,6 +736,7 @@ observeTransactionGraphCommits((network, graph, previous) => {
 observeLegacyTransactionCommits((accountKey, previous, current) => {
   const scope = resolveAccountScope({ accountKey }, useWalletStore.getState().wallets)
   if (!scope || !isAccountScopeForNetwork(scope, DEFAULT_NETWORK)) return
+  zcashTxMonitor.observeReceives(scope, current)
   const before = new Map(previous.map(transaction => [transaction.id, transaction]))
   for (const transaction of current) {
     const binding = transaction.quoteBinding
@@ -1567,6 +1568,7 @@ async function reloadMultichainRuntime(
     settings
   )
   activityCoordinator = createBackgroundActivityCoordinator(
+    scope => zcashTxMonitor.loadLocalReceiptContext(scope),
     bitcoinRpcUrl,
     settings,
     (scope, chainId, mode) =>
@@ -2716,7 +2718,7 @@ async function requestPeriodicBalanceSync(
   if (!isCurrent() || (homeSignal && !(await credentialSession.hasUnlockSession())))
     return 'skipped'
   if (
-    !shouldRequestPeriodicSync({
+    !(await shouldRequestPeriodicSync({
       isSchedulerRunning: syncScheduler.isRunning(),
       isWalletLocked: !hasUnlockSession,
       hasPersistedSnapshot: snapshot,
@@ -2725,8 +2727,10 @@ async function requestPeriodicBalanceSync(
       lagObservedAt,
       now,
       minBlockGap: WALLET_CONFIG.SYNC.BACKGROUND_MIN_GAP_BLOCKS,
-      maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS
-    })
+      maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS,
+      hasActiveTransactions: () =>
+        zcashTxMonitor.hasActiveTransactions(currentNetwork, currentWalletId, currentHeight, now)
+    }))
   ) {
     return 'idle'
   }

@@ -15,7 +15,6 @@
  * - No manual initialize() call required by the consumer
  */
 
-import { BONSAI_DISCOVERY_REORG } from './types'
 import type {
   RPCSchema,
   RPCRequest,
@@ -182,6 +181,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
 const LIGHTWALLETD_NETWORK_METHODS = new Set([
   'wallet.getLatestBlock',
   'wallet.getBonsaiStatus',
+  'wallet.getBonsaiBalance',
   'credential.getBonsaiReceiveAddresses',
   'credential.quoteBonsaiTransfer',
   'transaction.estimateFee',
@@ -957,6 +957,11 @@ export class ZcashWorkerClient {
     return this.request('wallet.getAccountHdIndex', { walletId: this.wid(), accountId })
   }
 
+  async getBonsaiBalance(address: string) {
+    await this.ensureInitialized()
+    return this.request('wallet.getBonsaiBalance', { walletId: this.wid(), address })
+  }
+
   async getBonsaiStatus() {
     await this.ensureInitialized()
     return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
@@ -977,19 +982,12 @@ export class ZcashWorkerClient {
     checkpoint?: BonsaiDiscoveryCheckpoint
   ): Promise<BonsaiDiscovery> {
     await this.ensureInitialized()
-    try {
-      return await this.request('credential.getBonsaiAccountPage', {
-        walletId: this.wid(),
-        accountId,
-        startIndex,
-        ...(checkpoint === undefined ? {} : { checkpoint })
-      })
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith(`${BONSAI_DISCOVERY_REORG}: `)) {
-        error.name = BONSAI_DISCOVERY_REORG
-      }
-      throw error
-    }
+    return this.request('credential.getBonsaiAccountPage', {
+      walletId: this.wid(),
+      accountId,
+      startIndex,
+      ...(checkpoint === undefined ? {} : { checkpoint })
+    })
   }
 
   async quoteBonsaiTransfer(

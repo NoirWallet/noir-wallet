@@ -8,6 +8,7 @@ export interface PeriodicSyncActivityState {
   now: number
   minBlockGap: number
   maxLagMs: number
+  hasActiveTransactions: () => Promise<boolean>
 }
 
 export interface PassiveSyncDelayOptions {
@@ -23,12 +24,16 @@ export interface InterruptedSyncResumeState {
   resumeOnStartup?: boolean
 }
 
-export function shouldRequestPeriodicSync(state: PeriodicSyncActivityState): boolean {
+export async function shouldRequestPeriodicSync(
+  state: PeriodicSyncActivityState
+): Promise<boolean> {
   if (state.isSchedulerRunning) return false
   if (state.isWalletLocked && !state.hasPersistedSnapshot) return false
   if (!Number.isSafeInteger(state.networkHeight) || state.networkHeight <= 0) return false
   const gap = Math.max(0, state.networkHeight - Math.max(0, state.currentHeight))
-  return gap > 0 && (gap >= state.minBlockGap || state.now - state.lagObservedAt >= state.maxLagMs)
+  if (!gap) return false
+  if (gap >= state.minBlockGap || state.now - state.lagObservedAt >= state.maxLagMs) return true
+  return !state.isWalletLocked && state.hasActiveTransactions().catch(() => false)
 }
 
 export function computePassiveSyncDelayMinutes(options: PassiveSyncDelayOptions): number {

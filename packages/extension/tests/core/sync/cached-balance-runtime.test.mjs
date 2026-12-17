@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import * as bonsai from '../../../src/core/zcash/bonsai.ts'
+import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
@@ -91,6 +93,7 @@ function createRuntime(overrides = {}) {
       getZcashRpcPoolKey
     },
     '@/core/zcash/wallet-rpc-errors': { isNu8QuoteCatchUpError },
+    '@/lib/errors': { isRpcEndpointError },
     '@/lib/async-utils': { waitForSharedPromise },
     '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
@@ -111,7 +114,13 @@ function createRuntime(overrides = {}) {
     },
     '@/lib/big': { safeBig },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
-    '@/config/wallet': { ZEC_DECIMALS: 8 },
+    '@/config/wallet': { WALLET_CONFIG, ZEC_DECIMALS: 8 },
+    '@/core/zcash/bonsai': bonsai,
+    '@/lib/indexed-db': { loadTransactions: async () => [] },
+    '@/infrastructure/persistence/repositories/local-activity': {
+      writeLocalActivity: async () => ({ transactions: [] })
+    },
+    './zcash-mempool-activity': { reconcileMempoolReceives: async () => [] },
     './sync-status-policy': {
       isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
         operationActive || persistedSyncing || preflight
@@ -137,6 +146,71 @@ function createRuntime(overrides = {}) {
   runtime.broadcastSyncProgress = () => {}
   return { runtime, walletState, accountData, oldBalance, events }
 }
+
+test('a mined Bonsai credit survives a history outage until discovery reconciles all receivers', async () => {
+  const fixture = createRuntime()
+  const { runtime, walletState, accountData } = fixture
+  const account = walletState.getAccount('wallet', 'account')
+  account.addresses = { bonsai: 'default' }
+  const { core, snapshot } = withSummary(fixture)
+  const confirmed = { totalBalance: '12', spendableBalance: '12', pendingBalance: '0' }
+  const credit = { totalBalance: '17', spendableBalance: '12', pendingBalance: '5' }
+  const receiver = { index: 0, address: 'default', balance: confirmed, history: [] }
+  const page = { height: 100, blockHash: 'block', receivers: [receiver] }
+  Object.assign(core, {
+    accountId: 7,
+    hasAccount: () => true,
+    getWalletSummary: async () => snapshot,
+    getBonsaiStatus: async () => 'ready',
+    getBonsaiAccountPage: async () => page,
+    getBonsaiBalance: async () => confirmed,
+    persistDb: async () => {}
+  })
+  runtime.broadcastBalanceUpdate = () => {}
+  runtime.prepareBonsaiSession = async () => ({
+    walletId: 'wallet',
+    network: 'mainnet',
+    account,
+    core,
+    canApply: () => true
+  })
+  const refreshBalance = () => runtime.refreshBonsaiBalance('wallet', new AbortController().signal)
+  const refresh = async () => (await refreshBalance())?.()
+  const balance = () => accountData.getBalance('mainnet', 'wallet', 'account')
+  await refreshBalance()
+  assert.equal(balance().confirmed.bonsai, '0.00000012')
+  core.getBonsaiAccountPage = async () => {
+    throw new Error('History unavailable')
+  }
+  await refresh()
+  assert.equal(balance().bonsai, '0.00000012')
+  core.getBonsaiBalance = async () => credit
+  await assert.rejects(refresh(), /History unavailable/)
+  assert.equal(balance().pending.bonsai, '0.00000005')
+  const settled = { ...credit, spendableBalance: '17', pendingBalance: '0' }
+  core.getBonsaiBalance = async () => settled
+  await assert.rejects(refresh(), /History unavailable/)
+  assert.equal(balance().confirmed.bonsai, '0.00000017')
+  assert.equal(balance().pending.bonsai, '0')
+  core.getBonsaiBalance = async () => {
+    throw new Error('RPC timeout')
+  }
+  core.getBonsaiAccountPage = async () => ({
+    ...page,
+    receivers: [
+      { ...receiver, balance: credit },
+      { ...receiver, index: 1, address: 'second' }
+    ]
+  })
+  await refreshBalance()
+  assert.equal(balance().bonsai, '0.00000029')
+  core.getBonsaiBalance = async () => settled
+  core.getBonsaiAccountPage = async () => {
+    throw new Error('History unavailable')
+  }
+  await assert.rejects(refresh(), /History unavailable/)
+  assert.equal(balance().bonsai, '0.00000029')
+})
 
 test('NU8 quote recovery requires scan progress and keeps the retried WASM verdict', async () => {
   const activationError = new Error(

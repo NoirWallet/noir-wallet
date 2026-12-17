@@ -494,12 +494,13 @@ export async function fetchMissingTransparentSendRecipients(
 }
 
 export function mergeTransactionsWithWasmHistory(
-  currentTransactions: Transaction[],
-  wasmTransactions: Transaction[],
+  currentTransactions: TransactionDetail[],
+  wasmTransactions: TransactionDetail[],
   transparentReceives: Transaction[],
-  accountAddresses?: AccountAddresses
+  accountAddresses?: AccountAddresses,
+  scannedHeight?: number
 ): { transactions: Transaction[]; newWasmTransactionCount: number } {
-  const walletHistoryByHash = new Map<string, Transaction>()
+  const walletHistoryByHash = new Map<string, TransactionDetail>()
   for (const transaction of wasmTransactions) {
     const hash = normalizeTxHash(transaction.txHash)
     if (hash) walletHistoryByHash.set(hash, transaction)
@@ -535,11 +536,29 @@ export function mergeTransactionsWithWasmHistory(
     const transparentOutput = transaction.type === 'unshield' && isTransparentReceive(walletHistory)
     const observedShieldOutput =
       shieldedOutput && walletHistory.status !== 'failed' && safeBig(walletHistory.amount).gt(0)
+    const localSend = localOrigin && transaction.type === 'send'
+    if (
+      localSend &&
+      walletHistory.status === 'pending' &&
+      (transaction.status === 'success' ||
+        (transaction.blockHeight &&
+          scannedHeight != null &&
+          scannedHeight < transaction.blockHeight))
+    ) {
+      return withExpiry
+    }
+    const sameBlock =
+      localSend && transaction.blockHeight && transaction.blockHeight === walletHistory.blockHeight
     return mergeTransactionUpdate(
       withExpiry,
       {
         status: walletHistory.status,
-        confirmations: walletHistory.confirmations,
+        ...(localSend && (walletHistory.blockHeight || transaction.blockHeight)
+          ? { blockHeight: walletHistory.blockHeight }
+          : {}),
+        confirmations: sameBlock
+          ? Math.max(transaction.confirmations ?? 0, walletHistory.confirmations ?? 0)
+          : walletHistory.confirmations,
         requiredConfirmations: walletHistory.requiredConfirmations,
         amount: shieldedOutput
           ? safeBig(walletHistory.amount)

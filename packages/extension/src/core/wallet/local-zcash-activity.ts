@@ -1,4 +1,4 @@
-import type { AccountAddresses, Transaction } from '../../types/wallet.ts'
+import type { AccountAddresses, Transaction, TransactionDetail } from '../../types/wallet.ts'
 import type { ZcashTransactionContext } from '../worker/types.ts'
 import { matchesNu8PaymentRecord, type Nu8PaymentBinding } from '../zcash/nu8-payment.ts'
 import { isDuplicateWasmRow, localTxHashSet, normalizeTxHash } from '../../lib/tx-history-dedup.ts'
@@ -9,6 +9,7 @@ import {
 } from '../../lib/transaction-replacement.ts'
 import {
   mergeTransactionUpdate,
+  mergeZcashReceiveObservation,
   synchronizeInternalTransferConfirmations,
   type ZcashConfirmation
 } from '../../lib/transaction-status.ts'
@@ -21,7 +22,7 @@ import {
 type TerminalStatus = 'success' | 'failed'
 
 export type LocalZcashActivityWrite =
-  | { kind: 'discovered-history'; transactions: Transaction[] }
+  | { kind: 'discovered-history'; transactions: TransactionDetail[] }
   | { kind: 'add'; transaction: Transaction }
   | { kind: 'begin-background-send'; id: string; nu8?: Nu8PaymentBinding }
   | { kind: 'discard-unsubmitted-send'; id: string }
@@ -47,7 +48,8 @@ export type LocalZcashActivityWrite =
     }
   | {
       kind: 'history'
-      wasm?: Transaction[]
+      wasm?: TransactionDetail[]
+      scannedHeight?: number
       receipts: Transaction[]
       addresses?: AccountAddresses
     }
@@ -80,14 +82,30 @@ export function applyLocalZcashActivityWrite(
   write: LocalZcashActivityWrite
 ): { transactions: Transaction[]; newWasmTransactionCount?: number } {
   if (write.kind === 'history' || write.kind === 'discovered-history') {
+    let rows = current
+    if (write.kind === 'discovered-history') {
+      const previous = new Map<string, TransactionDetail>()
+      rows = []
+      for (const row of current) {
+        if (row.id.startsWith('wasm_bonsai_')) previous.set(row.id, row)
+        else rows.push(row)
+      }
+      for (const row of write.transactions) {
+        const known = previous.get(row.id)
+        rows.push(
+          known && known.blockHeight === row.blockHeight
+            ? mergeZcashReceiveObservation(known, row)
+            : row
+        )
+      }
+    }
     const history = write.kind === 'history' ? write : undefined
     const merged = mergeTransactionsWithWasmHistory(
-      write.kind === 'discovered-history'
-        ? [...current.filter(row => !row.id.startsWith('wasm_bonsai_')), ...write.transactions]
-        : current,
+      rows,
       history?.wasm ?? [],
       history?.receipts ?? [],
-      history?.addresses
+      history?.addresses,
+      history?.scannedHeight
     )
     return { ...merged, transactions: associateIncomingIntentsTransactions(merged.transactions) }
   }

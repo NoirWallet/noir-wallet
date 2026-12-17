@@ -646,6 +646,7 @@ const SOFT_READ_RPC_METHODS = new Set([
   'wallet.getTransactionHistory',
   'wallet.getAccountIds',
   'wallet.getBonsaiStatus',
+  'wallet.getBonsaiBalance',
   'wallet.getWalletSummary'
 ])
 
