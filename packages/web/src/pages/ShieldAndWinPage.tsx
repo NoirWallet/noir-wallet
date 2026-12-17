@@ -382,7 +382,7 @@ function EntryRow({
               href={transactionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="View payout transaction on Blockchair"
+              aria-label="View payout transaction on ZecBlock Private"
             >
               Tx <span aria-hidden="true">↗</span>
             </a>

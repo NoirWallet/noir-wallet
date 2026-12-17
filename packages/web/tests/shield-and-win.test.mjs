@@ -272,7 +272,7 @@ test('entry views describe the latest result without a draw number or confirmati
   const txHash = 'ab'.repeat(32)
   assert.equal(
     rewardTransactionUrl(entry({ reward_status: 'COMPLETED', transfer_hash: txHash })),
-    `https://blockchair.com/zcash/transaction/${txHash}`
+    `https://private.zecblock.com/#tx=${txHash}`
   )
   assert.equal(
     rewardTransactionUrl(entry({ reward_status: 'CLAIMING', transfer_hash: txHash })),
