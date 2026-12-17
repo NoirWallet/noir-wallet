@@ -79,7 +79,7 @@ function zcashTransaction(overrides = {}) {
   }
 }
 
-async function mempoolActivity(context) {
+async function mempoolActivity(context, network = 'mainnet') {
   const previous = globalThis.chrome
   context.after(() => {
     globalThis.chrome = previous
@@ -109,14 +109,15 @@ async function mempoolActivity(context) {
   const { acceptMempoolHits } = await import('../../../src/background/zcash-mempool.ts')
   const history = []
   const sources = {
-    loadProvisionalItems: (...args) => loadMempoolActivity('mainnet', ...args),
+    loadProvisionalItems: (...args) => loadMempoolActivity(network, ...args),
     storageRepository: storage(),
     transactionRepository: new InMemoryTransactionRepository(),
     loadZcashTransactions: async () => history
   }
-  const subscription = { id: 'current', network: 'mainnet', walletId: scope.keyDomainId }
+  const subscription = { id: 'current', network, walletId: scope.keyDomainId }
   const target = {
     subscription,
+    supportsBonsai: true,
     epoch: descriptor.globalUnlockEpoch,
     accounts: new Map([
       [7, scope.accountId],
@@ -302,6 +303,38 @@ test.describe('Activity coordinator', () => {
     expect(items[0]).toMatchObject({ id: `wasm_${hit.txid}`, provisional: true })
     expect(items.find(item => item.source === 'wallet-v2')).toMatchObject({ status: 'final' })
     expect(items).toHaveLength(2_000)
+  })
+
+  test('keeps Bonsai outputs until their own history takes over or scans through expiry', async context => {
+    const { hit, read, history, target, receive } = await mempoolActivity(context, 'testnet')
+    const outputs = [0, 1].map(outputIndex => ({
+      ...hit,
+      bonsaiAddress: `utest1receiver${outputIndex}`,
+      outputIndex
+    }))
+    await receive(outputs, { source: { ...target, supportsBonsai: false } })
+    expect(await read()).toEqual([])
+    await receive([hit, ...outputs, ...outputs])
+    expect(await read()).toHaveLength(3)
+    const scan = bonsai =>
+      reconcileMempoolReceives({ ...target.subscription, accountId: scope.accountId }, history, {
+        scan: { height: 121, isActive: () => true, bonsai }
+      })
+    history.push(zcashTransaction({ network: 'testnet', txHash: hit.txid, id: `wasm_${hit.txid}` }))
+    await scan(false)
+    const pending = (await read()).filter(item => item.provisional)
+    expect(pending.map(item => item.id).sort()).toEqual(
+      [0, 1].map(index => `wasm_bonsai_${hit.txid}:output:${index}`)
+    )
+    expect(pending.every(item => item.assetDomains[0] === 'public')).toBe(true)
+    for (const item of pending)
+      history.push(
+        zcashTransaction({ network: 'testnet', txHash: hit.txid, id: item.id, fromType: 'bonsai' })
+      )
+    await receive([...outputs, { ...hit, txid: 'c'.repeat(64), bonsaiAddress: 'utest1receiver0' }])
+    expect((await read()).filter(item => item.provisional)).toHaveLength(1)
+    await scan(true)
+    expect((await read()).filter(item => item.provisional)).toEqual([])
   })
 
   test('defers to formal Zcash history and suppresses change from multistep sends', async context => {

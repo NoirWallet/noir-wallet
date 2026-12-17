@@ -404,7 +404,14 @@ const mempool = new MempoolObserver(
     const entry = wallets.get(walletId)
     return entry?.chainReady && !entry.blank ? entry : undefined
   },
-  (subscriptionId, entries) => self.postMessage({ type: 'MEMPOOL_HITS', subscriptionId, entries })
+  (subscriptionId, entries) => self.postMessage({ type: 'MEMPOOL_HITS', subscriptionId, entries }),
+  (walletId, network) => {
+    const session = sessionPublicKeys.get(walletId)
+    if (session?.network !== network) return
+    const defaults = new Map<number, string>()
+    for (const [index, { bonsai }] of session.accounts) if (bonsai) defaults.set(index, bonsai)
+    return defaults
+  }
 )
 
 function replaceWalletInstance(walletId: string, next?: WalletEntry) {

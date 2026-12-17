@@ -12,6 +12,10 @@ import type {
 
 type BonsaiCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
 
+export function bonsaiTransactionId(txHash: string, outputIndex?: number): string {
+  return `wasm_bonsai_${txHash}${outputIndex === undefined ? '' : `:output:${outputIndex}`}`
+}
+
 export async function projectBonsaiHistory(
   receivers: readonly Pick<BonsaiDiscoveredReceiver, 'address' | 'history'>[],
   tip: number,
@@ -71,9 +75,8 @@ export async function projectBonsaiHistory(
     if (delta === 0n) continue
     const debit = delta < 0n
     const type = debit ? 'send' : 'receive'
-    const id = `wasm_bonsai_${txHash}`
     const row: TransactionDetail = {
-      id,
+      id: bonsaiTransactionId(txHash),
       txHash,
       network,
       type,
@@ -91,7 +94,7 @@ export async function projectBonsaiHistory(
       for (const [address, { index, value }] of to) {
         transactions.push({
           ...row,
-          id: `${id}:output:${index}`,
+          id: bonsaiTransactionId(txHash, index),
           to: address,
           amount: formatBaseUnitDecimalAmount(value, ZEC_DECIMALS)
         })

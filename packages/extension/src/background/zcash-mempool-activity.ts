@@ -3,7 +3,9 @@ import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { getZcashChainId } from '@/core/chains/registry/product-chain-definitions'
 import { parseKeyringSessionDescriptor } from '@/core/keyring/ports'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
+import { bonsaiTransactionId } from '@/core/zcash/bonsai'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
+import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { localTxHashSet, normalizeTxHash } from '@/lib/tx-history-dedup'
@@ -15,6 +17,7 @@ type ZcashMempoolReceive = NonNullable<ReturnType<typeof parseMempoolReceive>>
 export function parseMempoolReceive(value: unknown) {
   if (!isRuntimeRecord(value)) return null
   const { network, walletId, accountId, txHash, amountZatoshis, observedAt, expiryHeight } = value
+  const { bonsaiAddress, outputIndex } = value
   if (
     (network !== 'mainnet' && network !== 'testnet') ||
     typeof walletId !== 'string' ||
@@ -29,6 +32,14 @@ export function parseMempoolReceive(value: unknown) {
     typeof observedAt !== 'number' ||
     !Number.isSafeInteger(observedAt) ||
     observedAt <= 0 ||
+    (bonsaiAddress !== undefined &&
+      (typeof bonsaiAddress !== 'string' || !/^[a-z0-9]{1,256}$/.test(bonsaiAddress))) ||
+    (outputIndex !== undefined &&
+      (!bonsaiAddress ||
+        typeof outputIndex !== 'number' ||
+        !Number.isInteger(outputIndex) ||
+        outputIndex < 0 ||
+        outputIndex > 0xffffffff)) ||
     (expiryHeight !== undefined &&
       (typeof expiryHeight !== 'number' ||
         !Number.isSafeInteger(expiryHeight) ||
@@ -43,6 +54,7 @@ export function parseMempoolReceive(value: unknown) {
     txHash: normalizeTxHash(txHash),
     amountZatoshis,
     observedAt,
+    ...(bonsaiAddress ? { bonsaiAddress, outputIndex } : {}),
     ...(expiryHeight ? { expiryHeight } : {})
   } as const
 }
@@ -51,7 +63,7 @@ const SESSION_KEY = 'zcash_mempool_receives'
 const queue = new SerialTaskQueue()
 
 function identity(row: ZcashMempoolReceive): string {
-  return JSON.stringify([row.network, row.walletId, row.accountId, row.txHash])
+  return JSON.stringify([row.network, row.walletId, row.accountId, row.txHash, row.bonsaiAddress])
 }
 
 async function readSession() {
@@ -121,14 +133,14 @@ export function pruneMempoolReceives(keep: (row: ZcashMempoolReceive) => boolean
 
 function toTransaction(row: ZcashMempoolReceive): Transaction {
   return {
-    id: `wasm_${row.txHash}`,
+    id: row.bonsaiAddress ? bonsaiTransactionId(row.txHash, row.outputIndex) : `wasm_${row.txHash}`,
     network: row.network,
     txHash: row.txHash,
     status: 'pending',
     type: 'receive',
-    fromType: 'shielded',
+    fromType: row.bonsaiAddress ? 'bonsai' : 'shielded',
     from: '',
-    to: '',
+    to: row.bonsaiAddress ?? '',
     amount: formatBaseUnitDecimalAmount(row.amountZatoshis, ZEC_DECIMALS),
     fee: '0',
     timestamp: row.observedAt
@@ -139,7 +151,7 @@ export function reconcileMempoolReceives(
   { network, walletId, accountId }: Pick<ZcashMempoolReceive, 'network' | 'walletId' | 'accountId'>,
   history: readonly Transaction[],
   options: {
-    scan?: { height: number; isActive: () => boolean }
+    scan?: { height: number; isActive: () => boolean; bonsai?: boolean }
     records?: readonly Pick<ActivityItem, 'segments'>[]
   }
 ) {
@@ -150,7 +162,13 @@ export function reconcileMempoolReceives(
     if (!rows.size || (scan && !scan.isActive())) return []
     const transactions = history.filter(transaction => transaction?.network === network)
     const known = localTxHashSet(transactions)
-    for (const transaction of transactions) known.add(normalizeTxHash(transaction.txHash))
+    const received = new Set<string>()
+    for (const transaction of transactions) {
+      const hash = normalizeTxHash(transaction.txHash)
+      if (transaction.type === 'receive')
+        received.add(`${hash}:${transaction.fromType === 'bonsai'}`)
+      else known.add(hash)
+    }
     const chainId = getZcashChainId(network)
     for (const item of records) {
       for (const segment of item.segments) {
@@ -160,14 +178,20 @@ export function reconcileMempoolReceives(
       }
     }
     const incoming: ZcashMempoolReceive[] = []
-    await prune(row => {
+    const changed = await prune(row => {
       if (row.network !== network || row.walletId !== walletId || row.accountId !== accountId)
         return true
-      if (known.has(row.txHash) || (scan && row.expiryHeight && row.expiryHeight <= scan.height))
+      const bonsai = !!row.bonsaiAddress
+      if (
+        known.has(row.txHash) ||
+        received.has(`${row.txHash}:${bonsai}`) ||
+        (scan && !!scan.bonsai === bonsai && row.expiryHeight && row.expiryHeight <= scan.height)
+      )
         return false
       incoming.push(row)
       return true
     }).catch(() => {})
+    if (changed && scan?.bonsai) notifyActivity()
     return incoming
   })
 }
@@ -183,8 +207,10 @@ export async function loadMempoolActivity(
     history,
     { records }
   )
-  return rows.map(row => ({
-    ...mapZcashV1TransactionToActivityItem(toTransaction(row), scope),
-    provisional: true
-  }))
+  return rows
+    .filter(row => !row.bonsaiAddress || isBonsaiEnabled(network))
+    .map(row => ({
+      ...mapZcashV1TransactionToActivityItem(toTransaction(row), scope),
+      provisional: true
+    }))
 }

@@ -4,6 +4,7 @@ import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
 import type { MempoolSubscription } from '@/core/worker/mempool-observer'
+import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { bytesToHex } from '@/lib/bytes'
 import { DEFAULT_NETWORK, getNetworkConfig, getZcashRpcPoolKey } from '@/lib/runtime-network'
 import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
@@ -34,6 +35,7 @@ function selectTarget(state: ReturnType<typeof useWalletStore.getState>, epoch: 
     epoch,
     wallets: state.wallets,
     accounts,
+    supportsBonsai: (wallet.keySource ?? 'software') === 'software' && !wallet.privateKeyScope,
     subscription: { id, walletId: wallet.id, network, poolKey }
   }
 }
@@ -58,6 +60,8 @@ export function acceptMempoolHits(
   const rows = []
   for (const entry of result.entries) {
     if (!isRuntimeRecord(entry) || !isZcashAccountIndex(entry.accountIndex)) continue
+    if (entry.bonsaiAddress !== undefined && (!target.supportsBonsai || !isBonsaiEnabled(network)))
+      continue
     const row = parseMempoolReceive({
       network,
       walletId,
@@ -65,6 +69,8 @@ export function acceptMempoolHits(
       accountId: target.accounts.get(entry.accountIndex),
       txHash: entry.txid,
       amountZatoshis: entry.amountZatoshis,
+      bonsaiAddress: entry.bonsaiAddress,
+      outputIndex: entry.outputIndex,
       expiryHeight: entry.expiryHeight
     })
     if (row && (!row.expiryHeight || row.expiryHeight > height)) rows.push(row)

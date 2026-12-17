@@ -1636,12 +1636,15 @@ export class BackgroundZcashWalletRuntime {
       existing
     )
     if (!canApply()) return
-    await writeLocalActivity(
+    const { transactions: persistedTransactions } = await writeLocalActivity(
       'legacy-zcash',
       accountKey,
       { kind: 'discovered-history', transactions },
       { signal, isActive: canApply }
     )
+    void reconcileMempoolReceives({ network, walletId, accountId }, persistedTransactions, {
+      scan: { height: indexedHeight, isActive: canApply, bonsai: true }
+    }).catch(() => {})
   }
 
   async backfillTransparentHistory(

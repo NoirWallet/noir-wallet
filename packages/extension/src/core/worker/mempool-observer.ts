@@ -41,7 +41,11 @@ export class MempoolObserver {
   constructor(
     private readonly queue: WalletOperationQueue,
     private readonly getWallet: (walletId: string) => WalletSource | undefined,
-    private readonly publish: (id: string, entries: IndexedReceive[]) => void
+    private readonly publish: (id: string, entries: IndexedReceive[]) => void,
+    private readonly bonsaiDefaults?: (
+      walletId: string,
+      network: Network
+    ) => Map<number, string> | undefined
   ) {}
 
   configure(next: MempoolSubscription | null) {
@@ -83,7 +87,10 @@ export class MempoolObserver {
     const scan = (transactions: Uint8Array[]) =>
       this.queue.runRead(walletId, async () => {
         if (!active()) return
-        const hits = await wallet.instance.scan_mempool_transactions(transactions)
+        const hits = await wallet.instance.scan_mempool_transactions(
+          transactions,
+          this.bonsaiDefaults?.(walletId, network)
+        )
         const entries: IndexedReceive[] = []
         for (const { accountId, ...hit } of hits) {
           if (!active()) return

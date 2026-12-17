@@ -115,6 +115,8 @@ export interface MempoolReceive {
   accountId: number
   amountZatoshis: string
   expiryHeight?: number
+  bonsaiAddress?: string
+  outputIndex?: number
 }
 
 export type TransferOverallStatus = 'success' | 'partial' | 'unknown' | 'failed'
@@ -1045,7 +1047,10 @@ export class WebWallet {
    * Returns true if more scan ranges remain.
    */
   scan_journal_entry(journal_data: Uint8Array): Promise<boolean>
-  scan_mempool_transactions(transactions: Uint8Array[]): Promise<MempoolReceive[]>
+  scan_mempool_transactions(
+    transactions: Uint8Array[],
+    bonsai_defaults?: Map<any, any> | null
+  ): Promise<MempoolReceive[]>
   send_authorized_transactions(txids: Uint8Array): Promise<TransferResult>
   set_zero_indexer_options(options: ZeroIndexerOptions | null): void
   sync(): Promise<void>
@@ -1809,7 +1814,7 @@ export interface InitOutput {
   readonly webwallet_replay_journal_entries: (a: number, b: number, c: number) => number
   readonly webwallet_rescan_range: (a: number, b: number, c: number) => number
   readonly webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
-  readonly webwallet_scan_mempool_transactions: (a: number, b: number) => number
+  readonly webwallet_scan_mempool_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_send_authorized_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_set_zero_indexer_options: (a: number, b: number, c: number) => void
   readonly webwallet_sync: (a: number) => number
@@ -1850,11 +1855,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22039: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22056: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14511: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22041: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14435: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22057: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22074: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14525: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22059: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14449: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
