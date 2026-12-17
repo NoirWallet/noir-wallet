@@ -251,8 +251,6 @@ pnpm --filter @noir-wallet/evm-history-worker deploy
 
 Missing or invalid keys return service-unavailable errors. When using a Cloudflare Git build, select `main` and the repository-relative `packages/evm-history-worker` root. A retry of an old build still uses that build's source revision.
 
-For internal testing, set the optional Worker runtime secret `BLOCKSCOUT_API_KEY` to a Blockscout PRO key. Eligible single-chain `/v1/history` requests then try Blockscout first; first-page failures can consume Ankr quota. Batches, balances, and legacy requests stay on Ankr. Leave the secret unset in production until attribution and client cache retention have been reviewed.
-
 Before enabling a new deployment, verify supported chains, native and token history, bounded or partial responses, account isolation, rate limiting, and failure fallback. A remote failure must retain existing cache and locally initiated transactions. Deployment and live-service verification are separate from local unit tests and extension builds.
 
 The Worker also exposes a standalone Base Across receipt index backed by a SQLite Durable Object migration and cron trigger. Its first scan starts at Base block `61274000` and advances through finalized blocks using public Base RPC endpoints.
