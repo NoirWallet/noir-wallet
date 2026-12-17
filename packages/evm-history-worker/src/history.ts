@@ -1,3 +1,5 @@
+import { withDeadline } from './upstream'
+
 export const MAX_REQUEST_CHAINS = 16
 export const HISTORY_PAGE_SIZE = { transactions: 200, transfers: 2_000 } as const
 const MAX_CURSOR_LENGTH = 1_024
@@ -50,6 +52,7 @@ export interface HistoryPage<Item extends HistoryItem> {
 export interface HistoryProvider {
   readonly cursorPrefix: `${string}:`
   readonly chainIds: readonly ChainId[]
+  readonly singleChainOnly?: boolean
   readonly isPageToken: (token: unknown) => token is string
   readonly transactions: (
     query: HistoryQuery,
@@ -63,6 +66,7 @@ export interface HistoryProvider {
 
 interface HistoryRequest {
   readonly provider: HistoryProvider
+  readonly fallback?: HistoryProvider
   readonly kind: HistoryKind
   readonly query: HistoryQuery
 }
@@ -99,9 +103,10 @@ export function parseHistoryRequest(
   ) {
     return null
   }
-  const provider = providers.find(
+  const [provider, fallback] = providers.filter(
     candidate =>
       (cursor === undefined || cursor.startsWith(candidate.cursorPrefix)) &&
+      (!candidate.singleChainOnly || chainIds.length === 1) &&
       chainIds.every(chainId => candidate.chainIds.includes(chainId))
   )
   if (!provider) return null
@@ -109,15 +114,13 @@ export function parseHistoryRequest(
   if (pageToken !== undefined && !provider.isPageToken(pageToken)) return null
   return {
     provider,
+    fallback: cursor === undefined ? fallback : undefined,
     kind,
     query: { chainIds, address: address.toLowerCase(), fromBlock, pageToken }
   }
 }
 
-export async function readHistoryPage(
-  { provider, kind, query }: HistoryRequest,
-  signal: AbortSignal
-) {
+async function readProviderPage({ provider, kind, query }: HistoryRequest, signal: AbortSignal) {
   const { items, nextPageToken, failedChainIds } = await provider[kind](query, signal)
   const nextCursor = nextPageToken === undefined ? undefined : provider.cursorPrefix + nextPageToken
   if (nextPageToken !== undefined && !provider.isPageToken(nextPageToken)) {
@@ -130,4 +133,18 @@ export async function readHistoryPage(
     ...(nextCursor && { nextCursor }),
     ...(failedChainIds?.length && { failedChainIds })
   }
+}
+
+export async function readHistoryPage(request: HistoryRequest, signal: AbortSignal) {
+  const { fallback, kind, query } = request
+  if (!fallback) return readProviderPage(request, signal)
+
+  return withDeadline(signal, kind === 'transfers' ? 23_000 : 15_000, async active => {
+    try {
+      return await readProviderPage(request, active)
+    } catch (error) {
+      if (active.aborted) throw error
+      return readProviderPage({ provider: fallback, kind, query }, active)
+    }
+  })
 }

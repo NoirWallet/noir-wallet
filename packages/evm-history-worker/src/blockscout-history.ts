@@ -1,0 +1,214 @@
+import {
+  HISTORY_PAGE_SIZE,
+  isRecord,
+  type ChainId,
+  type HistoryKind,
+  type HistoryPage,
+  type HistoryProvider,
+  type HistoryQuery,
+  type HistoryTransaction,
+  type HistoryTransfer
+} from './history'
+import {
+  InvalidHistoryItem,
+  address,
+  calldata,
+  decimal,
+  hash,
+  safeNumber,
+  timestamp,
+  tokenMetadata,
+  transferFields
+} from './history-fields'
+import { readBoundedBody } from './read-bounded-body'
+import { retryAfterMs, UpstreamError, withDeadline } from './upstream'
+
+const FREE_CHAINS: readonly ChainId[] = [
+  'eip155:1',
+  'eip155:10',
+  'eip155:100',
+  'eip155:42161',
+  'eip155:11155111',
+  'eip155:11155420'
+]
+const ACTIONS = { transactions: 'txlist', transfers: 'tokentx' }
+const TIMEOUT_MS = { transactions: 8_000, transfers: 16_000 }
+const MIN_REFRESH_CREDITS = 40
+const QUOTA_COOLDOWN_MS = 5 * 60_000
+
+function isPageToken(token: unknown): token is string {
+  return (
+    typeof token === 'string' &&
+    /^(?:[2-9]|[1-9]\d{1,3}):(0|[1-9]\d{0,15})$/.test(token) &&
+    Number.isSafeInteger(Number(token.split(':')[1]))
+  )
+}
+
+function baseFields(raw: Record<string, unknown>, chainId: ChainId) {
+  return {
+    chainId,
+    transactionHash: hash(raw.hash),
+    blockHeight: safeNumber(Number(decimal(raw.blockNumber))),
+    from: address(raw.from),
+    timestamp: timestamp(Number(decimal(raw.timeStamp)))
+  }
+}
+
+type BaseFields = ReturnType<typeof baseFields>
+
+function transaction(raw: Record<string, unknown>, fields: BaseFields): HistoryTransaction {
+  if (
+    (raw.isError !== '0' && raw.isError !== '1') ||
+    (raw.txreceipt_status !== '0' && raw.txreceipt_status !== '1')
+  )
+    throw new InvalidHistoryItem()
+  return {
+    ...fields,
+    ...(raw.to === null || raw.to === '' ? {} : { to: address(raw.to) }),
+    blockHash: hash(raw.blockHash),
+    valueRaw: decimal(raw.value),
+    gasPriceRaw: decimal(raw.gasPrice),
+    gasUsed: decimal(raw.gasUsed),
+    nonce: decimal(raw.nonce),
+    failed: raw.isError === '1' || raw.txreceipt_status === '0',
+    input: calldata(raw.input)
+  }
+}
+
+function transfer(raw: Record<string, unknown>, fields: BaseFields): HistoryTransfer | null {
+  if (
+    raw.tokenID != null ||
+    raw.tokenId != null ||
+    (typeof raw.tokenType === 'string' && !/^ERC-?20$/i.test(raw.tokenType))
+  )
+    return null
+  const decimals =
+    typeof raw.tokenDecimal === 'string' && /^\d{1,3}$/.test(raw.tokenDecimal)
+      ? Number(raw.tokenDecimal)
+      : undefined
+  return {
+    ...fields,
+    to: address(raw.to),
+    amountRaw: decimal(raw.value),
+    ...transferFields(raw.contractAddress, raw.logIndex),
+    ...tokenMetadata(raw.tokenSymbol, decimals)
+  }
+}
+
+async function readRows(response: Response, limit: number): Promise<unknown[]> {
+  const bytes = await readBoundedBody(
+    response,
+    8 * 1024 * 1024,
+    () => new UpstreamError(502, 'Blockscout response too large')
+  )
+  const data: unknown = JSON.parse(new TextDecoder().decode(bytes))
+  if (isRecord(data) && Array.isArray(data.result) && data.result.length <= limit) {
+    if (data.status === '1' && data.message === 'OK') return data.result
+    if (
+      data.status === '0' &&
+      data.result.length === 0 &&
+      (data.message === 'No transactions found' || data.message === 'No token transfers found')
+    )
+      return []
+  }
+  throw new UpstreamError(502, 'Invalid Blockscout history response')
+}
+
+function createProvider(key: string): HistoryProvider {
+  let cooldownUntil = 0
+
+  async function request(url: URL, limit: number, signal: AbortSignal) {
+    if (cooldownUntil > Date.now()) {
+      throw new UpstreamError(
+        429,
+        'Blockscout unavailable',
+        Math.ceil((cooldownUntil - Date.now()) / 1_000)
+      )
+    }
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      redirect: 'manual',
+      signal
+    })
+    const credits = response.headers.get('x-credits-remaining')
+    if (
+      [401, 402, 403].includes(response.status) ||
+      (credits !== null && /^\d+$/.test(credits) && Number(credits) < MIN_REFRESH_CREDITS)
+    ) {
+      cooldownUntil = Math.max(cooldownUntil, Date.now() + QUOTA_COOLDOWN_MS)
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      if (response.status === 429) {
+        const delay = retryAfterMs(response.headers.get('retry-after'))
+        cooldownUntil = Math.max(cooldownUntil, Date.now() + delay)
+        throw new UpstreamError(429, 'Blockscout rate limited', Math.ceil(delay / 1_000))
+      }
+      throw new UpstreamError(502, 'Blockscout request failed')
+    }
+    return readRows(response, limit)
+  }
+
+  async function readPage<Item extends HistoryTransaction | HistoryTransfer>(
+    kind: HistoryKind,
+    query: HistoryQuery,
+    signal: AbortSignal,
+    normalize: (raw: Record<string, unknown>, fields: BaseFields) => Item | null
+  ): Promise<HistoryPage<Item>> {
+    const chainId = query.chainIds[0]
+    const network = chainId.slice('eip155:'.length)
+    const [page, endBlock] = query.pageToken?.split(':') ?? ['1']
+    const limit = HISTORY_PAGE_SIZE[kind]
+    const url = new URL('https://api.blockscout.com/v2/api')
+    url.search = new URLSearchParams({
+      chain_id: network,
+      module: 'account',
+      action: ACTIONS[kind],
+      address: query.address,
+      startblock: String(query.fromBlock ?? 0),
+      ...(endBlock && { endblock: endBlock }),
+      page,
+      offset: String(limit),
+      sort: 'desc'
+    }).toString()
+    const rows = await withDeadline(signal, TIMEOUT_MS[kind], active => request(url, limit, active))
+    const items: Item[] = []
+    let head = endBlock === undefined ? undefined : Number(endBlock)
+    for (const row of rows) {
+      if (!isRecord(row) || (row.chainId !== undefined && String(row.chainId) !== network)) {
+        throw new InvalidHistoryItem()
+      }
+      const fields = baseFields(row, chainId)
+      head ??= fields.blockHeight
+      if (fields.blockHeight > head || fields.blockHeight < (query.fromBlock ?? 0)) {
+        throw new InvalidHistoryItem()
+      }
+      const item = normalize(row, fields)
+      if (!item) continue
+      if (item.from !== query.address && item.to !== query.address) throw new InvalidHistoryItem()
+      items.push(item)
+    }
+    return {
+      items,
+      ...(rows.length === limit && { nextPageToken: `${Number(page) + 1}:${head}` })
+    }
+  }
+
+  return {
+    cursorPrefix: 'b:',
+    chainIds: FREE_CHAINS,
+    singleChainOnly: true,
+    isPageToken,
+    transactions: (query, signal) => readPage('transactions', query, signal, transaction),
+    transfers: (query, signal) => readPage('transfers', query, signal, transfer)
+  }
+}
+
+let current: { key: string; provider: HistoryProvider } | undefined
+
+export function getBlockscoutHistoryProvider(secret: unknown): HistoryProvider | undefined {
+  const key = typeof secret === 'string' ? secret.trim() : ''
+  if (!/^proapi_[A-Za-z0-9_-]{1,512}$/.test(key)) return undefined
+  if (current?.key !== key) current = { key, provider: createProvider(key) }
+  return current.provider
+}
