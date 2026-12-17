@@ -533,8 +533,7 @@ export class DAppHandler {
           bound.accountId,
           bound.revision
         )
-        await backgroundZcashWalletRuntime.refreshBalances(bound.walletId, true, {
-          localOnly: true,
+        await backgroundZcashWalletRuntime.refreshBalances(bound.walletId, {
           canApply: () => {
             const state = useWalletStore.getState()
             return (
@@ -1399,12 +1398,9 @@ export class DAppHandler {
             )
           } else if (transactionId && !pending) {
             await transactionRecorder
-              .updateTransaction(
-                accountKey,
-                transactionId,
-                zcashSubmissionFailure(error),
-                { onlyIfUnsubmitted: true }
-              )
+              .updateTransaction(accountKey, transactionId, zcashSubmissionFailure(error), {
+                onlyIfUnsubmitted: true
+              })
               .catch(() => {})
           }
           const userMessage = pending

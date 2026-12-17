@@ -42,6 +42,22 @@ test('reads the chain height only from a functional gRPC-Web endpoint', async ()
   await assert.rejects(proxy.getLatestBlockHeight(), /RPC GetLatestBlock returned text\/html/)
 })
 
+test('routine probes share measured heights without masking a fresh read or a changed endpoint', async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: 100_000 })
+  let requests = 0
+  globalThis.fetch = async () => reply([8, 100 + ++requests])
+  const probe = () => lightwalletd(rpc).getLatestBlockHeight(25_000)
+  assert.deepEqual(await Promise.all([probe(), probe()]), [101, 101])
+  context.mock.timers.tick(24_999)
+  assert.equal(await probe(), 101)
+  context.mock.timers.tick(1)
+  assert.equal(await probe(), 102)
+  assert.equal(await lightwalletd(rpc).getLatestBlockHeight(), 103)
+  const other = lightwalletd({ ...rpc, rpcUrl: 'https://other.example' })
+  assert.equal(await other.getLatestBlockHeight(25_000), 104)
+  assert.equal(requests, 4)
+})
+
 test('reads a bounded standard marginal fee from the selected gRPC-Web endpoint', async context => {
   const fetcher = context.mock.fn(async () => reply([8, 0xd8, 0x36]))
   assert.equal(await lightwalletd(rpc, { fetcher }).getStandardMarginalFee(), 7_000)

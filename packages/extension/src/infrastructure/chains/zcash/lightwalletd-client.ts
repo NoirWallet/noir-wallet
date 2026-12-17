@@ -3,7 +3,7 @@ import { isValidMarginalFeeZats } from '@/config/fee'
 import { MAX_GRPC_WEB_RESPONSE_BYTES, RPC_PROBE_TIMEOUT_MS } from '@/config/rpc-endpoints'
 import { getFullZcashRecoveryBirthdayHeight } from '@/core/wallet/birthday-height'
 import { hexToBytes } from '@/lib/bytes'
-import { waitForDelayOrAbort } from '@/lib/async-utils'
+import { DedupPromise, waitForDelayOrAbort } from '@/lib/async-utils'
 import { FetchError, FetchResponseTooLargeError, type RequestPurpose } from '@/lib/fetch'
 import type { Network } from '@/types'
 import { GrpcError, grpcStream, grpcUnary } from './grpc-web'
@@ -107,11 +107,45 @@ async function getLightdChainName(base: string, options: RequestOptions) {
   return name
 }
 
-async function getLatestBlockHeight(base: string, options: RequestOptions) {
+let recentTip: { network: Network; base: string; height: number; observedAt: number } | undefined
+let tipRequest:
+  | { network: Network; base: string; options: ReadOptions; read: DedupPromise<number> }
+  | undefined
+
+async function fetchBlockHeight(base: string, options: RequestOptions) {
   const message = await unary(base, 'GetLatestBlock', options)
   const [height] = readFields(message, 1)
   if (!height) throw new Error('RPC endpoint did not report its latest block height')
   return uint32(height)
+}
+
+function getLatestBlockHeight(network: Network, base: string, options: ReadOptions, maxAgeMs = 0) {
+  options.signal?.throwIfAborted()
+  if (options.fetcher) return fetchBlockHeight(base, options)
+  if (recentTip?.network === network && recentTip.base === base) {
+    const age = Date.now() - recentTip.observedAt
+    if (age >= 0 && age < maxAgeMs) return Promise.resolve(recentTip.height)
+  }
+  if (
+    !tipRequest ||
+    tipRequest.network !== network ||
+    tipRequest.base !== base ||
+    tipRequest.options.signal !== options.signal ||
+    tipRequest.options.purpose !== options.purpose
+  ) {
+    tipRequest = { network, base, options, read: new DedupPromise<number>() }
+  }
+  const request = tipRequest
+  return request.read
+    .run(
+      () => fetchBlockHeight(base, options),
+      height => {
+        if (tipRequest === request) recentTip = { network, base, height, observedAt: Date.now() }
+      }
+    )
+    .finally(() => {
+      if (tipRequest === request) tipRequest = undefined
+    })
 }
 
 async function getBlockTime(base: string, height: number, options: RequestOptions) {
@@ -238,7 +272,8 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
   }
 
   return {
-    getLatestBlockHeight: () => read(getLatestBlockHeight),
+    getLatestBlockHeight: (maxAgeMs = 0) =>
+      read((url, request) => getLatestBlockHeight(pool.id, url, request, maxAgeMs)),
     getBlockTime: (height: number) => read((url, request) => getBlockTime(url, height, request)),
     getStandardMarginalFee: () =>
       read(async (url, request) => {
@@ -256,7 +291,7 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
           return { status: 'notfound' } as const
         }
         if (!tx.height) return { status: 'mempool' } as const
-        const tip = await getLatestBlockHeight(url, request)
+        const tip = await getLatestBlockHeight(pool.id, url, request)
         if (tip < tx.height) throw new Error('Transaction height exceeds chain tip')
         return { status: 'confirmed', confirmations: tip - tx.height + 1, tip } as const
       }),
@@ -270,7 +305,7 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
         async (url, request) => {
           const time = (height: number) => getBlockTime(url, height, request)
           let lower = getFullZcashRecoveryBirthdayHeight(pool.id)
-          let upper = await getLatestBlockHeight(url, request)
+          let upper = await getLatestBlockHeight(pool.id, url, request)
           if (upper < lower || timestamp <= (await time(lower))) return 0
           if (timestamp >= (await time(upper))) return upper
           while (upper - lower > 1) {

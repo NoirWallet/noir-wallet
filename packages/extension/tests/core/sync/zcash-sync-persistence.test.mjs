@@ -297,10 +297,6 @@ function createSync({
     dirty: false,
     summary: summary()
   })
-  runtime.getCachedWalletSummary = async () => ({
-    summary: summary(),
-    latestHeight: state.chainTip
-  })
   return {
     runtime,
     state,
