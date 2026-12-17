@@ -42,6 +42,10 @@ import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { classifyError, getResponseErrorMessage } from '@/lib/errors'
 import { TimeoutError } from '@/lib/async-utils'
+import {
+  zcashSubmissionFailure,
+  ZCASH_TRANSACTION_EXPIRED_MESSAGE
+} from '@/core/zcash/wallet-rpc-errors'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
 import {
@@ -515,13 +519,14 @@ export function KeystoneSign() {
         setStep('pending')
         return
       }
+      const updates = zcashSubmissionFailure(e)
       if (transactionId && !broadcastHash) {
         chrome.runtime
           .sendMessage({
             type: 'UPDATE_TRANSACTION',
             accountKey,
             transactionId,
-            updates: { status: 'failed', notified: true }
+            updates
           })
           .catch(console.error)
       }
@@ -541,7 +546,11 @@ export function KeystoneSign() {
         expire()
         return
       }
-      setError(ledgerUserErrorMessage(failure) ?? diagnostic)
+      setError(
+        updates.failureReason
+          ? ZCASH_TRANSACTION_EXPIRED_MESSAGE
+          : (ledgerUserErrorMessage(failure) ?? diagnostic)
+      )
       setStep('failed')
     }
   }
@@ -844,8 +853,7 @@ export function KeystoneSign() {
             showTo={request.kind !== 'shield'}
             txHash={resultView.txHash}
             timestamp={resultView.timestamp}
-            customTitle={resultCopy.title}
-            customDescription={resultCopy.description}
+            resultCopy={resultCopy}
             onDone={() => window.close()}
             onCancel={resultView.step === 'failed' ? () => window.close() : undefined}
           />

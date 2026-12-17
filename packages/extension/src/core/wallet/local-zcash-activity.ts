@@ -39,7 +39,14 @@ export type LocalZcashActivityWrite =
       confirmation?: ZcashConfirmation
     }
   | { kind: 'notified'; id: string; status: TerminalStatus }
-  | { kind: 'broadcast'; id: string; hash: string; hashes: string[]; expiryHeight?: number }
+  | {
+      kind: 'broadcast'
+      id: string
+      hash: string
+      hashes: string[]
+      expiryHeight?: number
+      submissionUnknown?: true
+    }
   | {
       kind: 'worker-broadcast'
       context: ZcashTransactionContext
@@ -206,7 +213,8 @@ export function applyLocalZcashActivityWrite(
         write.id,
         write.hash,
         write.expiryHeight,
-        write.hashes
+        write.hashes,
+        write.submissionUnknown
       )
       break
     case 'worker-broadcast':

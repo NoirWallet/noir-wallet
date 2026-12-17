@@ -8,7 +8,10 @@ import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explor
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
-import { getStandardTransactionResultCopy } from '@/lib/transaction-status-copy'
+import {
+  getStandardTransactionResultCopy,
+  type TransactionResultCopy
+} from '@/lib/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
 import { TransactionReferenceValue } from './TransactionReferenceValue'
 import { ActivityTransactionBody } from './ActivityTransactionBody'
@@ -16,6 +19,7 @@ import type { ActivityTransactionView } from '@/popup/services/activity-transact
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null
+  resultCopy?: TransactionResultCopy
   step: TransactionStep
   operation?: 'send' | 'move'
   phaseLayout?: boolean
@@ -48,6 +52,7 @@ export interface StandardTransactionResultProps {
 
 export function StandardTransactionResult({
   activityView,
+  resultCopy,
   step,
   operation = 'send',
   phaseLayout = false,
@@ -75,8 +80,8 @@ export function StandardTransactionResult({
     toAddress ? state.getContact(zcashChainId, toAddress) : undefined
   )
   const baseConfig = getStandardTransactionResultCopy(step, { error, shield })
-  const title = customTitle || baseConfig.title
-  const description = customDescription || baseConfig.description
+  const title = resultCopy?.title ?? (customTitle || baseConfig.title)
+  const description = resultCopy?.description ?? (customDescription || baseConfig.description)
   const showStatusDetail =
     phaseLayout && (step === 'submitted' || step === 'confirming' || step === 'success')
 
@@ -105,7 +110,7 @@ export function StandardTransactionResult({
 
   return (
     <TransactionResult
-      status={baseConfig.resultStatus}
+      status={resultCopy?.resultStatus ?? baseConfig.resultStatus}
       title={title}
       description={step === 'failed' ? undefined : description}
       layout="single-asset"

@@ -235,9 +235,7 @@ export function getZcashTransferFundingError(address: string, source: FundingSou
   }
   const required = getAddressFormat(address)?.requiredFundingSource
   if (!required || source === required) return
-  return source === 'bonsai'
-    ? 'Select Legacy ZEC for this TEX address.'
-    : 'This TEX address only accepts transparent ZEC.'
+  return 'Some exchanges only accept deposits from transparent (Legacy) addresses.'
 }
 
 export function assertZcashTransferFunding(address: string, source: FundingSource): void {

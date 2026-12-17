@@ -8,6 +8,7 @@ import {
   sortSendAssetsByBalanceValue
 } from '../../../src/popup/services/send-asset-order.ts'
 import { estimateShieldSendRouteFee } from '../../../src/popup/services/shield-transfer.ts'
+import { selectZecShieldSendProvider } from '../../../src/popup/services/shield-action-selection.ts'
 import {
   isExtraTokenPickerAsset,
   sortTokenPickerRows
@@ -117,6 +118,26 @@ test('does not mutate the source list and rejects malformed values as zero-value
 
   expect(sorted.map(asset => asset.key)).toEqual(['valid', 'invalid'])
   expect(assets.map(asset => asset.key)).toEqual(['invalid', 'valid'])
+})
+
+test('ZEC Shield Send respects explicit providers before preferences and falls back by capability', () => {
+  const both = { requested: null, nativeAvailable: true, confidentialAvailable: true }
+  const native = { ...both, preferConfidential: false }
+  const confidential = { ...both, preferConfidential: true }
+  expect(selectZecShieldSendProvider(native)).toBe('zcash-shield')
+  expect(selectZecShieldSendProvider(confidential)).toBe('near-confidential')
+  expect(selectZecShieldSendProvider({ ...confidential, requested: 'zcash-shield' })).toBe(
+    'zcash-shield'
+  )
+  expect(selectZecShieldSendProvider({ ...native, requested: 'near-confidential' })).toBe(
+    'near-confidential'
+  )
+  expect(selectZecShieldSendProvider({ ...confidential, confidentialAvailable: false })).toBe(
+    'zcash-shield'
+  )
+  expect(selectZecShieldSendProvider({ ...native, nativeAvailable: false })).toBe(
+    'near-confidential'
+  )
 })
 
 test('keeps ZEC funding sources distinct and excludes unavailable signing sources', () => {

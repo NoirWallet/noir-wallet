@@ -31,7 +31,7 @@ interface TransactionResultProps {
 const statusConfig = {
   loading: { icon: null, className: 'bg-foreground/10' },
   submitted: { icon: 'lucide:send', className: 'bg-foreground/10 text-foreground/70' },
-  neutral: { icon: 'lucide:circle-minus', className: 'bg-foreground/10 text-foreground/70' },
+  neutral: { icon: 'lucide:info', className: 'bg-foreground/10 text-foreground/70' },
   success: { icon: 'lucide:check', className: 'bg-primary/20 text-primary' },
   failed: { icon: 'lucide:triangle-alert', className: 'bg-foreground/10 text-warning' },
   warning: { icon: 'lucide:rotate-ccw', className: 'bg-warning-surface text-warning' }

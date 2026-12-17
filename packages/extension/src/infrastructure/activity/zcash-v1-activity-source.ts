@@ -147,16 +147,9 @@ function activityFailure(
   if (transaction.status !== 'failed') return undefined
   const crossChain = isCrossChain(transaction.type)
   if (crossChain && /refunded/i.test(transaction.memo ?? '')) return 'refunded'
-  const expiredHistory =
-    transaction.failureReason == null &&
-    !transaction.confirmations &&
-    /^[0-9a-f]{64}$/i.test(transaction.txHash) &&
-    transaction.id === `wasm_${transaction.txHash}`
   if (
     forDisplay &&
-    (transaction.failureReason === 'expired' ||
-      transaction.failureReason === 'timeout' ||
-      expiredHistory)
+    (transaction.failureReason === 'expired' || transaction.failureReason === 'timeout')
   ) {
     return 'cancelled'
   }
@@ -406,7 +399,10 @@ export function mapZcashV1TransactionToActivityItem(
 ): ActivityItem {
   const chainId = parseChainId(getZcashChainId(transaction.network)).id
   const assetId = createAssetId(chainId, 'slip44', '133')
-  const status = mapStatus(transaction)
+  const status =
+    forDisplay && transaction.status === 'pending' && transaction.submissionUnknown
+      ? 'signed'
+      : mapStatus(transaction)
   const transactionHash = transaction.destinationTxHash || transaction.txHash
   const crossChain = isCrossChain(transaction.type)
   const failureCode = activityFailure(transaction, forDisplay)

@@ -19,6 +19,7 @@ export function canSpeedUp(tx: Transaction | undefined): boolean {
     tx &&
     tx.status === 'failed' &&
     tx.failureReason === 'expired' &&
+    tx.txHash &&
     tx.type === 'send' &&
     tx.to &&
     !tx.depositAddress &&
@@ -118,7 +119,8 @@ export function applyTransactionBroadcast(
   transactionId: string,
   txHash: string,
   expiryHeight: number | undefined,
-  txHashes: readonly string[] = [txHash]
+  txHashes: readonly string[] = [txHash],
+  submissionUnknown?: true
 ): Transaction[] {
   const broadcastTransaction = transactions.find(tx => tx.id === transactionId)
   if (!broadcastTransaction) return transactions
@@ -134,6 +136,7 @@ export function applyTransactionBroadcast(
       return {
         ...tx,
         txHash,
+        ...(submissionUnknown && { submissionUnknown }),
         status: tx.status === 'confirming' ? 'confirming' : 'pending',
         notified: false,
         expiryHeight: expiryHeight ?? tx.expiryHeight,
@@ -216,16 +219,12 @@ export function applyZcashWorkerBroadcast(
     return transactions
   }
 
-  const updated = applyTransactionBroadcast(
+  return applyTransactionBroadcast(
     transactions,
     context.transactionId,
     result.txHash,
     transaction.expiryHeight,
-    result.txHashes
+    result.txHashes,
+    result.submissionUnknown
   )
-  return result.submissionUnknown
-    ? updated.map(record =>
-        record.id === context.transactionId ? { ...record, submissionUnknown: true } : record
-      )
-    : updated
 }

@@ -102,13 +102,15 @@ function listShieldHoldingOnlyChainIds(model: PortfolioReadModel): readonly stri
 export function publicZecRows(asset: PortfolioAssetView) {
   const { transparentRaw, bonsaiRaw, transparentPendingRaw, bonsaiPendingRaw } = asset.balance
   if (transparentRaw === undefined || bonsaiRaw === undefined) return undefined
-  return [
-    { source: 'bonsai', asset: projectDisplayAsset(asset, bonsaiRaw, bonsaiPendingRaw) },
-    {
-      source: 'transparent',
-      asset: projectDisplayAsset(asset, transparentRaw, transparentPendingRaw)
-    }
-  ] as const
+  const bonsai = {
+    source: 'bonsai',
+    asset: projectDisplayAsset(asset, bonsaiRaw, bonsaiPendingRaw)
+  } as const
+  const legacy = {
+    source: 'transparent',
+    asset: projectDisplayAsset(asset, transparentRaw, transparentPendingRaw)
+  } as const
+  return BigInt(transparentRaw) > BigInt(bonsaiRaw) ? [legacy, bonsai] : [bonsai, legacy]
 }
 
 export function projectPortfolioForDomain(

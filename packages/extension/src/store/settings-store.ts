@@ -129,6 +129,8 @@ interface SettingsStore {
   portfolioChainSelectionByAccount: Readonly<Record<string, readonly string[]>>
   expandedPortfolioChainLists: Readonly<Record<string, true>>
   incognitoCardScopes: Readonly<Record<string, true>>
+  confidentialZecSendScopes: Readonly<Record<string, true>>
+  setConfidentialZecSend: (scopeKey: string, enabled: boolean) => void
   importedAccountPreferences: Readonly<Record<string, true>>
   setImportedAccountPreference: (key: string, enabled: boolean) => void
   ledgerSigningTransportByWallet: Readonly<Record<string, 'usb' | 'bluetooth'>>
@@ -168,6 +170,21 @@ export const useSettingsStore = create<SettingsStore>()(
       portfolioChainSelectionByAccount: {},
       expandedPortfolioChainLists: {},
       incognitoCardScopes: {},
+      confidentialZecSendScopes: {},
+      setConfidentialZecSend: (scopeKey, enabled) => {
+        if (
+          !scopeKey ||
+          scopeKey.length > 512 ||
+          Boolean(get().confidentialZecSendScopes[scopeKey]) === enabled
+        )
+          return
+        set(state => {
+          const next = { ...state.confidentialZecSendScopes }
+          if (enabled) next[scopeKey] = true
+          else delete next[scopeKey]
+          return { confidentialZecSendScopes: next }
+        })
+      },
       importedAccountPreferences: {},
       setImportedAccountPreference: (key, enabled) =>
         set(state => {
@@ -361,6 +378,7 @@ export const useSettingsStore = create<SettingsStore>()(
           ),
           expandedPortfolioChainLists: parseEnabledScopes(value.expandedPortfolioChainLists),
           incognitoCardScopes: parseEnabledScopes(value.incognitoCardScopes),
+          confidentialZecSendScopes: parseEnabledScopes(value.confidentialZecSendScopes, 512),
           importedAccountPreferences: parseEnabledScopes(value.importedAccountPreferences, 512),
           ledgerSigningTransportByWallet: parseLedgerSigningTransportByWallet(
             value.ledgerSigningTransportByWallet
@@ -389,6 +407,7 @@ export const useSettingsStore = create<SettingsStore>()(
         portfolioChainSelectionByAccount: state.portfolioChainSelectionByAccount,
         expandedPortfolioChainLists: state.expandedPortfolioChainLists,
         incognitoCardScopes: state.incognitoCardScopes,
+        confidentialZecSendScopes: state.confidentialZecSendScopes,
         importedAccountPreferences: state.importedAccountPreferences,
         ledgerSigningTransportByWallet: state.ledgerSigningTransportByWallet
       })

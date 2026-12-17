@@ -22,7 +22,6 @@ import { formatDisplayAmount } from '@/popup/services/portfolio-format'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { PortfolioUnitPrice } from './PortfolioUnitPrice'
 import {
-  getAvailablePortfolioAssetGroupUsdValue,
   getMergedZecProviderBalances,
   getPortfolioAssetGroupUnitQuote,
   type PortfolioAssetGroup,
@@ -413,19 +412,12 @@ export function PortfolioAssetGroupCard({
       />
     )
   }
-  const totalAmount = group.entries.reduce(
-    (sum, entry) => sum.plus(assetAmount(entry.asset)),
-    new Big(0)
-  )
+  const { amount, fiat } = group
   const pendingAmount = group.entries.reduce(
     (sum, entry) => sum.plus(assetPendingAmount(entry.asset)),
     new Big(0)
   )
   const zec = group.representativeAssetId === confidentialZec?.assetId ? confidentialZec : null
-  const fiat = addNearConfidentialZecFiat(
-    getAvailablePortfolioAssetGroupUsdValue(group, prices),
-    zec
-  )
   const unitQuote = getPortfolioAssetGroupUnitQuote(group, prices)
   const representativeAsset = group.entries[0]?.asset
   const chainBadge =
@@ -518,7 +510,7 @@ export function PortfolioAssetGroupCard({
                 )}
                 <PortfolioAssetQuantity
                   balancesHidden={balancesHidden}
-                  amount={totalAmount.plus(zec?.amount ?? '0')}
+                  amount={amount}
                   symbol={group.symbol}
                   providerBalances={getMergedZecProviderBalances(group.entries, zec, domain)}
                 />

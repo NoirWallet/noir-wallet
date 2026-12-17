@@ -122,10 +122,15 @@ export function TransactionOutcome() {
   const resultActivityView = (() => {
     if (!resultTransaction || !effectiveWalletId || !effectiveAccountId) return null
     try {
-      const item = mapZcashV1TransactionToActivityItem(resultTransaction, {
-        keyDomainId: parseKeyDomainId(effectiveWalletId),
-        accountId: parseAccountId(effectiveAccountId)
-      })
+      const item = mapZcashV1TransactionToActivityItem(
+        resultTransaction,
+        {
+          keyDomainId: parseKeyDomainId(effectiveWalletId),
+          accountId: parseAccountId(effectiveAccountId)
+        },
+        undefined,
+        true
+      )
       const catalog = buildActivityPresentationCatalog({
         network: currentNetwork,
         endpointSettings,
@@ -741,7 +746,7 @@ export function TransactionOutcome() {
 
   if (data.type === 'zcash') {
     const recordCopy =
-      resultStep === data.step
+      resultStep === data.step && !resultTransaction?.failureReason
         ? undefined
         : resultStep === 'failed'
           ? getConfirmationFailureResultCopy(resultTransaction?.failureReason)
@@ -791,8 +796,9 @@ export function TransactionOutcome() {
           txHash={resultView?.txHash}
           timestamp={resultView?.timestamp}
           error={data.error}
-          customTitle={recordCopy?.title ?? data.customTitle}
-          customDescription={recordCopy?.description ?? pendingDescription}
+          resultCopy={recordCopy}
+          customTitle={data.customTitle}
+          customDescription={pendingDescription}
           showFrom={data.showFrom}
           showTo={data.showTo}
           showTxHash={data.showTxHash}

@@ -105,7 +105,10 @@ import {
   markWalletNeedsCatchUp,
   refreshAfterOnChainBroadcast
 } from './tx-sync'
-import { getRetryableWalletRpcUserMessage } from '@/core/zcash/wallet-rpc-errors'
+import {
+  getRetryableWalletRpcUserMessage,
+  zcashSubmissionFailure
+} from '@/core/zcash/wallet-rpc-errors'
 import {
   clearPreparedHardwareSignRequest,
   consumePreparedHardwareSignRequest,
@@ -8047,7 +8050,8 @@ async function recordUncertainBroadcast(
     kind: 'broadcast',
     id: transactionId,
     hash: txHash,
-    hashes: txHashes
+    hashes: txHashes,
+    submissionUnknown: true
   })
 }
 
@@ -8667,7 +8671,7 @@ async function handleBackgroundZcashTx(params: {
       await transactionRecorder.updateTransaction(
         accountKey,
         transactionId,
-        { status: 'failed', notified: true },
+        zcashSubmissionFailure(error),
         { onlyIfUnsubmitted: action === 'send' && !backgroundSendStarted }
       )
     } catch (e) {

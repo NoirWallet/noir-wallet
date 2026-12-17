@@ -416,7 +416,12 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     sourceModel: model,
     network: 'mainnet',
     domain: 'shield',
-    sourcePrices: null,
+    sourcePrices: {
+      quotes: [
+        { assetId, priceUsd: '100' },
+        { assetId: evmAssetId, priceUsd: '60' }
+      ]
+    },
     selectedChainIds: null,
     enabledFlags: ['chain.zcash', 'chain.evm']
   }
@@ -424,10 +429,8 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
   expect(display.confidentialZec?.amount).toBe('1.25')
   expect(display.separateConfidential).toHaveLength(0)
   const groups = display.primaryAssetGroups
-  expect(groups.map(group => group.representativeAssetId).sort()).toEqual(
-    [assetId, evmAssetId].sort()
-  )
-  const zecGroup = groups.find(group => group.representativeAssetId === assetId)
+  expect(groups.map(group => group.representativeAssetId)).toEqual([assetId, evmAssetId])
+  const [zecGroup, evmGroup] = groups
   expect(zecGroup.entries[0].asset.balance.totalRaw).toBe('200000000')
   expect(getMergedZecProviderBalances(zecGroup.entries, display.confidentialZec, 'shield')).toEqual(
     [
@@ -439,12 +442,13 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     getMergedZecProviderBalances(zecGroup.entries, display.confidentialZec, 'public')
   ).toBeNull()
   expect(
-    getMergedZecProviderBalances(
-      groups.find(group => group.representativeAssetId === evmAssetId).entries,
-      display.confidentialZec,
-      'shield'
-    )
+    getMergedZecProviderBalances(evmGroup.entries, display.confidentialZec, 'shield')
   ).toBeNull()
+  const filtered = buildPortfolioDisplay({ ...input, selectedChainIds: [evmChainId] })
+  expect(filtered.primaryAssetGroups.map(group => group.representativeAssetId)).toEqual([
+    evmAssetId
+  ])
+  expect(filtered.visibleConfidential).toHaveLength(0)
   const zcashSection = getPortfolioChainSection(
     display.sortedChains.find(chain => chain.chain.id === chainId),
     display.prices,
@@ -466,10 +470,12 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     model: withNearConfidentialZecChain(onlyProjected, 'mainnet'),
     sourceModel: confidentialOnly
   })
-  const onlyGroup = onlyDisplay.primaryAssetGroups.find(
-    group => group.representativeAssetId === assetId
-  )
-  expect(onlyGroup).toBeDefined()
+  expect(onlyDisplay.primaryAssetGroups.map(group => group.representativeAssetId)).toEqual([
+    evmAssetId,
+    assetId
+  ])
+  const onlyGroup = onlyDisplay.primaryAssetGroups[1]
+  expect(onlyDisplay.separateConfidential).toHaveLength(0)
   expect(
     getMergedZecProviderBalances(onlyGroup.entries, onlyDisplay.confidentialZec, 'shield')
   ).toBeNull()
@@ -949,8 +955,8 @@ test('home asset domains count each EVM and Zcash balance once', () => {
       getPortfolioAssetUsdValue(asset, prices)
     ])
   ).toEqual([
-    ['bonsai', zcashAsset.asset.id, '2', '6'],
-    ['transparent', zcashAsset.asset.id, '4', '12']
+    ['transparent', zcashAsset.asset.id, '4', '12'],
+    ['bonsai', zcashAsset.asset.id, '2', '6']
   ])
   expect(getAssetDomainRaw(zcashAsset, 'private')).toBe('0')
   expect(projectPortfolioForDomain(model, 'public').chains[1].assets[0].balance.totalRaw).toBe('4')

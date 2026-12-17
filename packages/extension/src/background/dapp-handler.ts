@@ -57,6 +57,7 @@ import { fetchCachedIdentity, type IdentitySigningMode } from '@/core/wallet/ide
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import {
   getRetryableWalletRpcUserMessage,
+  zcashSubmissionFailure,
   isRetryableWalletRpcError,
   WALLET_BUSY_MESSAGE
 } from '@/core/zcash/wallet-rpc-errors'
@@ -1401,7 +1402,7 @@ export class DAppHandler {
               .updateTransaction(
                 accountKey,
                 transactionId,
-                { status: 'failed', notified: true },
+                zcashSubmissionFailure(error),
                 { onlyIfUnsubmitted: true }
               )
               .catch(() => {})
@@ -1829,7 +1830,7 @@ export class DAppHandler {
         }
         if (transactionId) {
           await transactionRecorder
-            .updateTransaction(accountKey, transactionId, { status: 'failed', notified: true })
+            .updateTransaction(accountKey, transactionId, zcashSubmissionFailure(err))
             .catch(() => {})
         }
         const rawMessage = err?.message || 'Shield failed'

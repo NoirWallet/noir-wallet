@@ -4,6 +4,26 @@ import { classifyRequestFailure } from '@/lib/fetch/errors'
 
 export const WALLET_BUSY_MESSAGE = 'Wallet is temporarily busy. Please try again in a moment.'
 export const RPC_ENDPOINT_UNAVAILABLE_MESSAGE = 'Could not connect to Zcash. Try again in a moment.'
+export const ZCASH_TRANSACTION_EXPIRED_MESSAGE = 'Your transaction expired before it was mined.'
+
+export function isZcashTransactionExpired(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : error
+  return (
+    typeof message === 'string' &&
+    (message === ZCASH_TRANSACTION_EXPIRED_MESSAGE ||
+      /\btransaction must not be mined at a block height\(\d+\) greater than its expiry height\(\d+\)|\btx-expired\b/i.test(
+        message
+      ))
+  )
+}
+
+export function zcashSubmissionFailure(error: unknown) {
+  return {
+    status: 'failed' as const,
+    notified: true,
+    ...(isZcashTransactionExpired(error) && { failureReason: 'expired' as const })
+  }
+}
 
 export function isSyncBusyError(message: string): boolean {
   return message.includes('SYNC_BUSY')
@@ -47,6 +67,7 @@ export function isNu8QuoteCatchUpError(error: unknown): boolean {
 }
 
 export function getRetryableWalletRpcUserMessage(message: string): string {
+  if (isZcashTransactionExpired(message)) return ZCASH_TRANSACTION_EXPIRED_MESSAGE
   if (/shield(?:ing)?[\s\S]*InsufficientFunds/i.test(message)) {
     return MIN_SHIELDING_BALANCE_MESSAGE
   }

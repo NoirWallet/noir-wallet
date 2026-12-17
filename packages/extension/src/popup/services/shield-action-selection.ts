@@ -3,9 +3,10 @@ import type { AssetPriceReadModel } from '@/core/prices'
 import type { Network } from '@/types/wallet'
 import type { AccountNetworksView } from './account-networks-client'
 import { summarizeNearConfidentialHoldings } from '@/core/portfolio/near-confidential-holdings'
-import { getShieldTransferChainIds } from './shield-transfer'
+import { getShieldTransferChainIds, type ShieldTokenPickerItem } from './shield-transfer'
 import type { ShieldProvider } from './asset-domains'
 import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './shield-swap-zec-sources'
+import { hasTokenPickerBalance } from './token-selector-visibility'
 
 export const SHIELD_ACTIONS = [
   { action: 'send', label: 'Send' },
@@ -14,6 +15,26 @@ export const SHIELD_ACTIONS = [
 ] as const
 
 type ShieldAction = (typeof SHIELD_ACTIONS)[number]['action']
+
+export function selectZecShieldSendProvider(input: {
+  readonly requested: string | null
+  readonly preferConfidential: boolean
+  readonly nativeAvailable: boolean
+  readonly confidentialAvailable: boolean
+}): ShieldProvider {
+  if (!input.confidentialAvailable) return 'zcash-shield'
+  if (!input.nativeAvailable) return 'near-confidential'
+  if (input.requested === 'zcash-shield' || input.requested === 'near-confidential')
+    return input.requested
+  return input.preferConfidential ? 'near-confidential' : 'zcash-shield'
+}
+
+export function selectZecSendAlternatives(
+  confidential: readonly ShieldTokenPickerItem[],
+  zecAssetId: string
+) {
+  return confidential.filter(item => item.assetId === zecAssetId || hasTokenPickerBalance(item))
+}
 
 export function buildShieldActionPath(
   action: ShieldAction,
