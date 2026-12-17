@@ -9,16 +9,6 @@ import {
   parseZeroIndexerRuntimeOptions
 } from '../../../../src/core/zcash/zero-indexer.ts'
 import {
-  isTransactionSubmissionUnknown,
-  parseTransferResult,
-  requireSuccessfulTransfer,
-  TransactionSubmissionUnknownError
-} from '../../../../src/core/zcash/transfer-result.ts'
-import {
-  decodeWorkerRpcError,
-  encodeWorkerRpcError
-} from '../../../../src/core/worker/rpc-errors.ts'
-import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
   getZeroIndexerNodeStatus,
@@ -26,7 +16,7 @@ import {
   selectZeroIndexerNode
 } from '../../../../src/background/zero-indexer-node-settings.ts'
 import { ZERO_INDEXER_REGISTRY_CACHE_KEY } from '../../../../src/infrastructure/chains/zero-indexer-preferences.ts'
-import { SerialTaskQueue, TimeoutError } from '../../../../src/lib/async-utils.ts'
+import { SerialTaskQueue } from '../../../../src/lib/async-utils.ts'
 import { createChromeStorageAdapter } from '../../../../src/lib/chrome-storage-adapter.ts'
 import {
   isTrustedRuntimeMessageSender,
@@ -281,54 +271,4 @@ test('runtime broadcast options reject unsafe URLs and preserve failover order',
     assert.throws(() => parseZeroIndexerRuntimeOptions({ urls: [url] }))
   }
   assert.equal(parseZeroIndexerRuntimeOptions(null), null)
-})
-
-test('unknown submission keeps the known transaction ID for recovery', () => {
-  const result = parseTransferResult({
-    status: 'unknown',
-    txIds: ['shield-step', 'payment-step'],
-    finalTxId: 'payment-step',
-    transactions: [
-      { txId: 'shield-step', status: 'submitted' },
-      { txId: 'payment-step', status: 'unknown' }
-    ]
-  })
-  assert.throws(
-    () => requireSuccessfulTransfer(result),
-    error =>
-      isTransactionSubmissionUnknown(error) &&
-      error.txId === 'payment-step' &&
-      error.txIds.join(',') === 'shield-step,payment-step'
-  )
-  assert.throws(() =>
-    parseTransferResult({
-      ...result,
-      status: 'failed'
-    })
-  )
-})
-
-test('worker RPC preserves uncertain hardware broadcast identity', () => {
-  const original = new TransactionSubmissionUnknownError('payment-step', 'Submission pending', [
-    'shield-step',
-    'payment-step'
-  ])
-  const encoded = encodeWorkerRpcError(original)
-  const decoded = decodeWorkerRpcError(encoded)
-  assert.equal(isTransactionSubmissionUnknown(decoded), true)
-  assert.equal(decoded.txId, 'payment-step')
-  assert.deepEqual(encoded.txIds, ['shield-step', 'payment-step'])
-  assert.deepEqual(decoded.txIds, ['shield-step', 'payment-step'])
-  assert.equal(decoded.message, 'Submission pending')
-  assert.deepEqual(decodeWorkerRpcError({ ...encoded, txIds: ['x'.repeat(257)] }).txIds, [
-    'payment-step'
-  ])
-  assert.equal(
-    decodeWorkerRpcError(encodeWorkerRpcError(new TimeoutError('Timed out'))).name,
-    'TimeoutError'
-  )
-  assert.equal(
-    decodeWorkerRpcError(encodeWorkerRpcError(new Error('Rejected'))).message,
-    'Rejected'
-  )
 })

@@ -1140,7 +1140,7 @@ async function persistBroadcastHash(
   result: unknown
 ): Promise<void> {
   if (!context) return
-  const broadcast = zcashWorkerBroadcastResult(method, result, true)
+  const broadcast = zcashWorkerBroadcastResult(method, result)
   if (!broadcast) return
   const { changed } = await writeLocalActivity('legacy-zcash', context.accountKey, {
     kind: 'worker-broadcast',
@@ -1173,10 +1173,8 @@ async function persistBroadcastHashSafely(
 zcashWorkerClient.onLateTransactionResult = async event => {
   const { method, walletId, transactionContext, response } = event
   const error = response.error ? decodeWorkerRpcError(response as { error: string }) : undefined
-  if (!error) {
-    await persistBroadcastHashSafely(method, walletId, transactionContext, response.result)
-  }
   if (!error || isTransactionSubmissionUnknown(error)) {
+    await persistBroadcastHashSafely(method, walletId, transactionContext, error ?? response.result)
     await persistWalletDbAfterTransaction(walletId).catch(() => {
       offscreenWarn('Failed to persist wallet after late transaction result', walletId)
     })
@@ -2260,6 +2258,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       if (isTransactionSubmissionUnknown(error)) {
         if (rpcWalletId) {
+          await persistBroadcastHashSafely(message.method, rpcWalletId, transactionContext, error)
           await persistWalletDbAfterTransaction(rpcWalletId).catch(persistError => {
             offscreenError('Failed to persist uncertain transaction', persistError, rpcWalletId)
           })

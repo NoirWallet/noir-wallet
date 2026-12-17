@@ -4,8 +4,7 @@ import {
   applyTransactionBroadcast,
   canSpeedUp,
   getTransactionRecoveryAction,
-  resolveSpeedUpAmount,
-  zcashWorkerBroadcastResult
+  resolveSpeedUpAmount
 } from '../../../src/lib/transaction-replacement.ts'
 import { isTransactionStatusUpdatedMessage } from '../../../src/types/transaction-messages.ts'
 import { applyLocalZcashActivityWrite } from '../../../src/core/wallet/local-zcash-activity.ts'
@@ -253,21 +252,11 @@ test.describe('Speed Up replacement lifecycle', () => {
       )
 
       const hash = 'f'.repeat(64)
-      const result = zcashWorkerBroadcastResult(
-        'transaction.send',
-        {
-          status: 'unknown',
-          txIds: [hash],
-          finalTxId: hash,
-          transactions: [{ txId: hash, status: 'unknown' }]
-        },
-        true
-      )
       const broadcast = applyLocalZcashActivityWrite(claimed, {
         kind: 'worker-broadcast',
         walletId: 'wallet',
         context: { accountKey: 'testnet_wallet_account', transactionId: send.id },
-        result
+        result: { txHash: hash, txHashes: [hash], submissionUnknown: true }
       }).transactions
       expect(broadcast[0]).toMatchObject({
         status: 'pending',

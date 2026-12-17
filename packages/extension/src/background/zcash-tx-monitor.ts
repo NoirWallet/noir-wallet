@@ -170,6 +170,23 @@ export class ZcashTxMonitor {
     return hasRecentMempoolReceive(network, walletId, accountIds, now)
   }
 
+  async recoverUncertainSend(
+    scope: AccountScope,
+    transactionId: string,
+    result: { txId: string; txIds?: string[] }
+  ): Promise<void> {
+    const { walletId, accountId } = scope
+    await transactionRecorder
+      .recordUncertainSend(scope, transactionId, result)
+      .catch(() => logger.error('Uncertain broadcast could not be recorded', walletId, accountId))
+    void this.restoreStuckWithdrawals([scope]).catch(() =>
+      logger.warn('Transaction monitoring deferred', walletId, accountId)
+    )
+    void backgroundZcashWalletRuntime
+      .refreshTransactionHistoryFromWasm(walletId, accountId, { localOnly: true })
+      .catch(() => logger.warn('Transaction history refresh deferred', walletId, accountId))
+  }
+
   /**
    * Recovers missing tasks from durable origin and Zcash-destination records
    * after a restart or an interrupted monitor storage write.

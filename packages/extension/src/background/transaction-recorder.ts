@@ -3,6 +3,7 @@ import type { Nu8PaymentReview, Transaction } from '@/types'
 import type { ZcashTxCompletedMessage } from '@/types/transaction-messages'
 import type { BackgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import { loadTransactions } from '@/lib/indexed-db'
+import { uncertainZcashBroadcast } from '@/lib/transaction-replacement'
 import type { ZcashConfirmation } from '@/lib/transaction-status'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import type { AccountScope } from '@/core/wallet/account-scope'
@@ -108,31 +109,16 @@ export class TransactionRecorder {
   async recordUncertainSend(
     scope: AccountScope,
     transactionId: string,
-    result: { txId: string; txIds?: string[] },
-    review?: Nu8PaymentReview
+    result: { txId: string; txIds?: string[] }
   ): Promise<void> {
     const { accountKey, walletId } = scope
-    const { txId, txIds = [txId] } = result
-    if (review) {
-      const uncertainIndex = txIds.indexOf(txId)
-      await writeLocalActivity('legacy-zcash', accountKey, {
-        kind: 'worker-broadcast',
-        context: { accountKey, transactionId },
-        walletId,
-        result: {
-          txHash: txId,
-          txHashes: uncertainIndex < 0 ? [txId] : txIds.slice(0, uncertainIndex + 1),
-          submissionUnknown: true
-        }
-      })
-      return
-    }
-    await writeLocalActivity('legacy-zcash', accountKey, {
-      kind: 'broadcast',
-      id: transactionId,
-      hash: txId,
-      hashes: txIds
+    const { changed } = await writeLocalActivity('legacy-zcash', accountKey, {
+      kind: 'worker-broadcast',
+      context: { accountKey, transactionId },
+      walletId,
+      result: uncertainZcashBroadcast(result.txId, result.txIds)
     })
+    if (changed) this.broadcastTransactionUpdated(accountKey, transactionId)
   }
 
   publishBackgroundCompletion(accountKey: string, record: Transaction): void {

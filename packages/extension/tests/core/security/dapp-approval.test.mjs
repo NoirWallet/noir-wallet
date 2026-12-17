@@ -102,6 +102,75 @@ function sendApprovalMessage(requestId, message) {
   })
 }
 
+test('an uncertain dApp ZEC send reports pending and monitors the original transaction', async context => {
+  const { transactionRecorder } = await import('../../../src/background/transaction-recorder.ts')
+  const { backgroundZcashWalletRuntime: runtime } =
+    await import('../../../src/background/zcash-wallet-runtime.ts')
+  const { zcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { TRANSACTION_PENDING_MESSAGE } =
+    await import('../../../src/lib/transaction-status-copy.ts')
+  const handler = new DAppHandler()
+  const scope = { walletId: 'wallet', accountId: 'account', accountKey: 'mainnet_wallet_account' }
+  const hash = 'ab'.repeat(32)
+  const sendTransaction = context.mock.fn(async () => ({
+    status: 'unknown',
+    txIds: [hash],
+    finalTxId: hash,
+    transactions: [{ txId: hash, status: 'unknown' }]
+  }))
+  const messages = []
+  chrome.runtime.sendMessage = async message => messages.push(message)
+  context.after(() => {
+    delete chrome.runtime.sendMessage
+  })
+  context.mock.method(handler, 'ensurePermission', async () => {})
+  context.mock.method(handler, 'ensureApprovedAccountContext', async () => {})
+  context.mock.method(handler, 'requestUserApprovalWithId', async () => ({
+    ...scope,
+    approved: true,
+    requestId: 'request',
+    feeTier: 'standard',
+    marginalFeeZats: 5000,
+    feeQuoteId: 'quote',
+    feeZats: 10000
+  }))
+  context.mock.method(useWalletStore, 'getState', () => ({
+    currentNetwork: 'mainnet',
+    getWallet: () => ({ keySource: 'software' }),
+    getAccount: () => ({ derivationIndex: 0, addresses: { shielded: 'source' } })
+  }))
+  context.mock.method(runtime, 'prepareDAppAccount', async () => {})
+  context.mock.method(runtime, 'getWalletCore', async () => ({ sendTransaction }))
+  context.mock.method(transactionRecorder, 'addTransaction', async () => ({ id: 'original' }))
+  const update = context.mock.method(transactionRecorder, 'updateTransaction', async () => {})
+  const recover = context.mock.method(zcashTxMonitor, 'recoverUncertainSend', async () => {})
+
+  const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  const payment = { to, fundingSource: 'shielded', amount: '0.1' }
+  await assert.rejects(handler.sendTransaction('https://dapp.example', payment, {}), {
+    message: TRANSACTION_PENDING_MESSAGE
+  })
+  assert.equal(sendTransaction.mock.callCount(), 1)
+  assert.deepEqual(sendTransaction.mock.calls[0].arguments[4], {
+    accountKey: scope.accountKey,
+    transactionId: 'original'
+  })
+  assert.equal(update.mock.callCount(), 0)
+  const [account, id, error] = recover.mock.calls[0].arguments
+  assert.deepEqual([account, id, error.txId], [scope, 'original', hash])
+  assert.deepEqual(
+    messages.find(message => message.type === 'DAPP_TX_RESULT'),
+    {
+      type: 'DAPP_TX_RESULT',
+      requestId: 'request',
+      success: false,
+      completionPending: true,
+      error: TRANSACTION_PENDING_MESSAGE
+    }
+  )
+})
+
 test('clearing Zcash permissions preserves pending approvals for other chains', async () => {
   const handler = new DAppHandler()
   const actions = [

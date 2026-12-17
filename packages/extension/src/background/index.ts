@@ -8594,21 +8594,11 @@ async function handleBackgroundZcashTx(params: {
   } catch (error: any) {
     if (isTransactionSubmissionUnknown(error)) {
       broadcastTxHash = error.txId
-      await transactionRecorder
-        .recordUncertainSend({ accountKey, walletId, accountId }, transactionId, error, nu8)
-        .catch(() =>
-          logger.error(
-            `${actionLabel} uncertain broadcast could not be recorded`,
-            walletId,
-            accountId
-          )
-        )
-      void zcashTxMonitor
-        .restoreStuckWithdrawals([{ accountKey, walletId, accountId }])
-        .catch(() => logger.warn('Transaction monitoring deferred', walletId, accountId))
-      void backgroundZcashWalletRuntime
-        .refreshTransactionHistoryFromWasm(walletId, accountId, { localOnly: true })
-        .catch(() => logger.warn('Transaction history refresh deferred', walletId, accountId))
+      await zcashTxMonitor.recoverUncertainSend(
+        { accountKey, walletId, accountId },
+        transactionId,
+        error
+      )
       transactionRecorder.publishPendingCompletion(accountKey, transactionId)
       return
     }

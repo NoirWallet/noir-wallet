@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ZcashWorkerClient, getRpcTimeout } from '../../../src/core/worker/client.ts'
+import {
+  isTransactionSubmissionUnknown,
+  parseTransferResult,
+  requireSuccessfulTransfer
+} from '../../../src/core/zcash/transfer-result.ts'
 import { TimeoutError } from '../../../src/lib/async-utils.ts'
 import {
   applyZcashWorkerBroadcast,
@@ -66,7 +71,37 @@ test('a timed-out transaction keeps its Worker response without terminating the 
   assert.deepEqual(late[0].response.result, result)
 })
 
-test('only complete Worker broadcasts supply a primary hash', () => {
+test('uncertain Worker results and errors retain only the attempted transaction IDs', () => {
+  const uncertainHash = 'c'.repeat(64)
+  const result = parseTransferResult({
+    status: 'unknown',
+    txIds: [FIRST_HASH, uncertainHash, FINAL_HASH],
+    finalTxId: FINAL_HASH,
+    transactions: [
+      { txId: FIRST_HASH, status: 'submitted' },
+      { txId: uncertainHash, status: 'unknown' },
+      { txId: FINAL_HASH, status: 'not_attempted' }
+    ]
+  })
+  const expected = {
+    txHash: uncertainHash,
+    txHashes: [FIRST_HASH, uncertainHash],
+    submissionUnknown: true
+  }
+  assert.deepEqual(zcashWorkerBroadcastResult('transaction.send', result), expected)
+  assert.throws(
+    () => requireSuccessfulTransfer(result),
+    error => {
+      assert.ok(isTransactionSubmissionUnknown(error))
+      assert.deepEqual(error.txIds, result.txIds)
+      assert.deepEqual(zcashWorkerBroadcastResult('transaction.send', error), expected)
+      return true
+    }
+  )
+  assert.throws(() => parseTransferResult({ ...result, status: 'failed' }))
+})
+
+test('complete sends and shields supply a broadcast hash but partial sends do not', () => {
   const complete = {
     status: 'success',
     txIds: [FIRST_HASH, FINAL_HASH],
@@ -92,19 +127,18 @@ test('only complete Worker broadcasts supply a primary hash', () => {
     }),
     null
   )
-  assert.equal(
-    zcashWorkerBroadcastResult('transaction.send', {
-      ...complete,
-      status: 'unknown',
-      transactions: [complete.transactions[0], { txId: FINAL_HASH, status: 'unknown' }]
-    }),
-    null
-  )
 })
 
 test('broadcast projection updates only the original live scoped record', () => {
-  const original = { id: 'tx-a', network: 'mainnet', txHash: '', status: 'pending' }
+  const original = { id: 'tx-a', type: 'send', network: 'mainnet', txHash: '', status: 'pending' }
   const result = { txHash: FINAL_HASH, txHashes: [FIRST_HASH, FINAL_HASH] }
+  const [pending] = applyZcashWorkerBroadcast([original], CONTEXT, 'wallet-a', {
+    ...result,
+    submissionUnknown: true
+  })
+  assert.equal(pending.txHash, FINAL_HASH)
+  assert.equal(pending.submissionUnknown, true)
+  assert.equal(pending.status, 'pending')
   const applied = applyZcashWorkerBroadcast([original], CONTEXT, 'wallet-a', result)
   assert.equal(applied[0].txHash, FINAL_HASH)
   assert.deepEqual(applied[0].chainHashes, [
