@@ -22,6 +22,15 @@ export const DEFAULT_BLOCK_EXPLORER_PREFERENCES: BlockExplorerPreferences = {
   zcash: 'zecblock'
 }
 
+export const ZCASH_TESTNET_EXPLORERS = {
+  standard: { label: 'Zecblock', baseUrl: 'https://testnet.zecblock.com', transactionPath: 'tx' },
+  bonsai: {
+    label: 'Bonsai Testnet',
+    baseUrl: 'https://bonsai-testnet.zecblock.com',
+    transactionPath: 'tx'
+  }
+} as const
+
 export const BLOCK_EXPLORER_GROUPS: BlockExplorerGroup[] = [
   {
     chain: 'zcash',

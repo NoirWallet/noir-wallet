@@ -16,6 +16,12 @@ export interface RpcRegistryEndpoint {
   fallback?: true
 }
 
+interface RegistryExplorer {
+  label: string
+  baseUrl: string
+  transactionPath: string
+}
+
 export interface RpcRegistryChain {
   id: string
   chain: string
@@ -24,6 +30,8 @@ export interface RpcRegistryChain {
   iconChain: string
   probe: RpcProbeKind
   bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
+  explorers?: RegistryExplorer[]
+  bonsaiExplorers?: RegistryExplorer[]
   endpoints: RpcRegistryEndpoint[]
 }
 
@@ -74,6 +82,23 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
       bonsaiEnabled: { chromeStore: true, nonStore: true },
+      explorers: [
+        {
+          label: 'ZecBlock Private',
+          baseUrl: 'https://private.zecblock.com',
+          transactionPath: 'tx'
+        },
+        {
+          label: 'Blockchair',
+          baseUrl: 'https://blockchair.com/zcash',
+          transactionPath: 'transaction'
+        },
+        {
+          label: 'Zcash Explorer',
+          baseUrl: 'https://mainnet.zcashexplorer.app',
+          transactionPath: 'transactions'
+        }
+      ],
       endpoints: [
         {
           id: 'deltarpc-web-2',
@@ -131,6 +156,16 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       label: 'Zcash Testnet',
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
+      explorers: [
+        { label: 'Zecblock', baseUrl: 'https://testnet.zecblock.com', transactionPath: 'tx' }
+      ],
+      bonsaiExplorers: [
+        {
+          label: 'Bonsai Testnet',
+          baseUrl: 'https://bonsai-testnet.zecblock.com',
+          transactionPath: 'tx'
+        }
+      ],
       endpoints: [
         {
           id: 'deltarpc',

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { isRpcEndpointError } from '../../../../src/lib/errors'
+import { resolveZcashExplorer } from '../../../../src/lib/block-explorer-preferences'
 import {
   ensureBonsaiEnabled,
   ensureRpcEndpointPreferencesLoaded,
@@ -46,6 +47,7 @@ test('validates the versioned multi-chain RPC registry at the extension boundary
         label: 'Zcash',
         iconChain: 'zec',
         probe: 'zcash-lightwalletd-grpc-web',
+        explorers: [{ label: 'Unsafe', baseUrl: 'http://localhost', transactionPath: 'tx' }],
         endpoints: [{ id: 'primary', label: 'Primary', url: 'https://rpc.example.com/' }]
       },
       {
@@ -63,6 +65,7 @@ test('validates the versioned multi-chain RPC registry at the extension boundary
   })
 
   expect(registry?.chains).toHaveLength(2)
+  expect(registry?.chains[0].explorers).toBeUndefined()
   expect(registry?.chains[0].endpoints[0].url).toBe('https://rpc.example.com')
   expect(registry?.chains[1].endpoints[0].url).toBe('https://btc.example.com/api/')
   expect(
@@ -85,10 +88,22 @@ test('validates the versioned multi-chain RPC registry at the extension boundary
 })
 
 test('scopes remote RPC endpoints by chain, network, and protocol', () => {
+  const bonsaiDefault = resolveZcashExplorer('testnet')
+  const explorer = { label: 'Managed', baseUrl: 'https://explorer.example', transactionPath: 'tx' }
   const document = parseRpcRegistryDocument({
     version: 1,
     updatedAt: '2026-09-30T00:00:00.000Z',
     chains: [
+      ...['mainnet', 'testnet'].map(network => ({
+        id: `zcash-${network}`,
+        chain: 'zcash',
+        network,
+        label: 'Zcash',
+        iconChain: 'zec',
+        probe: 'zcash-lightwalletd-grpc-web',
+        explorers: [explorer],
+        endpoints: getRpcEndpointOptions('zcash')
+      })),
       {
         id: 'eip155:1',
         chain: 'eip155',
@@ -108,6 +123,8 @@ test('scopes remote RPC endpoints by chain, network, and protocol', () => {
   setActiveRpcRegistryDocument(document)
 
   try {
+    expect(resolveZcashExplorer('mainnet')).toEqual(explorer)
+    expect(resolveZcashExplorer('testnet')).toEqual(bonsaiDefault)
     expect(getManagedRpcEndpointOptions('eip155:1', 'mainnet', 'evm-json-rpc')[0].url).toBe(
       'https://rpc.example.com/eth'
     )
@@ -298,7 +315,9 @@ test('mainnet Bonsai release follows the installation channel and rejects stale 
     await load(storeOnly)
     expect(await ensureBonsaiEnabled('mainnet')).toBe(true)
   }
-  now += 300_000
+  now += 30 * 60_000 - 1
+  expect(isBonsaiEnabled('mainnet')).toBe(true)
+  now += 1
   expect(isBonsaiEnabled('mainnet')).toBe(false)
   for (const ambiguous of [
     { ...store, id: 'dhcnpphejngcaacmaeaakadfdihicohd' },

@@ -1,11 +1,7 @@
 import dayjs from './dayjs'
 import type { AddressType } from '@/types/wallet'
-import {
-  formatBlockExplorerLink,
-  getBlockExplorerBaseUrl,
-  getBlockExplorerTransactionPath
-} from './block-explorer-preferences'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { formatBlockExplorerLink, resolveZcashExplorer } from './block-explorer-preferences'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { detectZcashAddressType } from './zcash-memo'
 
 export function formatTimestamp(timestamp: string | number | Date, template?: string) {
@@ -198,20 +194,14 @@ export function formatExplorerUrl(
   val: string,
   type: 'transaction' | 'account' | 'token' = 'transaction'
 ) {
-  if (chain === 'zcash' && DEFAULT_NETWORK === 'testnet') {
-    const baseUrl = getNetworkConfig('testnet').explorerUrl
-    const testnetPath = type === 'transaction' ? 'tx' : type === 'account' ? 'address' : 'token'
-    return baseUrl ? `${baseUrl}/${testnetPath}/${val}` : ''
-  }
-
   if (chain === 'zcash') {
-    const path =
-      type === 'transaction'
-        ? getBlockExplorerTransactionPath('zcash')
-        : type === 'account'
-          ? 'address'
-          : 'ua'
-    return formatBlockExplorerLink(getBlockExplorerBaseUrl('zcash'), path, val)
+    const { baseUrl, transactionPath } = resolveZcashExplorer(DEFAULT_NETWORK)
+    const paths = {
+      transaction: transactionPath,
+      account: 'address',
+      token: DEFAULT_NETWORK === 'mainnet' ? 'ua' : 'token'
+    }
+    return formatBlockExplorerLink(baseUrl, paths[type], val)
   }
 
   const explorerUrl = explorerUrls[chain]
