@@ -5,6 +5,7 @@ import {
 } from '@/config/networks'
 import { CHAIN_BLOCK_EXPLORER_ALTERNATIVES } from '@/config/block-explorers'
 import {
+  formatBlockExplorerLink,
   getBlockExplorerBaseUrl,
   getBlockExplorerTransactionPath
 } from '@/lib/block-explorer-preferences'
@@ -79,19 +80,15 @@ export function resolveChainExplorerTarget(
     : null
 }
 
-function explorerLink(target: ChainExplorerTarget, path: string, identifier: string): string {
-  const url = new URL(target.baseUrl)
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}/${encodeURIComponent(identifier)}`
-  return url.toString()
-}
-
 export function formatChainTransactionExplorerUrl(
   chainId: string,
   transactionHash: string,
   network: Network
 ): string {
   const target = resolveChainExplorerTarget(chainId, network)
-  return target ? explorerLink(target, target.transactionPath, transactionHash) : ''
+  return target
+    ? formatBlockExplorerLink(target.baseUrl, target.transactionPath, transactionHash)
+    : ''
 }
 
 export function formatChainAddressExplorerUrl(
@@ -100,7 +97,9 @@ export function formatChainAddressExplorerUrl(
   network: Network
 ): string {
   const target = resolveChainExplorerTarget(chainId, network)
-  return target ? explorerLink(target, target.addressPath ?? 'address', address) : ''
+  return target
+    ? formatBlockExplorerLink(target.baseUrl, target.addressPath ?? 'address', address)
+    : ''
 }
 
 export function formatChainAssetExplorerUrl(
@@ -111,6 +110,6 @@ export function formatChainAssetExplorerUrl(
   const target = resolveChainExplorerTarget(chainId, network)
   if (!target) return ''
   return target.tokenPath && asset.kind === 'token' && asset.namespace === 'erc20'
-    ? explorerLink(target, target.tokenPath, asset.reference)
+    ? formatBlockExplorerLink(target.baseUrl, target.tokenPath, asset.reference)
     : target.baseUrl
 }

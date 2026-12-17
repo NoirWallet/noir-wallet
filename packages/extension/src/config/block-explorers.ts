@@ -1,5 +1,5 @@
 export type BlockExplorerChain = 'zcash'
-export type ZcashBlockExplorerId = 'blockchair' | 'zcashexplorer'
+export type ZcashBlockExplorerId = 'zecblock' | 'blockchair' | 'zcashexplorer'
 export type BlockExplorerId = ZcashBlockExplorerId
 
 export interface BlockExplorerOption {
@@ -19,7 +19,7 @@ export interface BlockExplorerGroup {
 export type BlockExplorerPreferences = Record<BlockExplorerChain, BlockExplorerId>
 
 export const DEFAULT_BLOCK_EXPLORER_PREFERENCES: BlockExplorerPreferences = {
-  zcash: 'blockchair'
+  zcash: 'zecblock'
 }
 
 export const BLOCK_EXPLORER_GROUPS: BlockExplorerGroup[] = [
@@ -28,6 +28,12 @@ export const BLOCK_EXPLORER_GROUPS: BlockExplorerGroup[] = [
     label: 'Zcash',
     iconChain: 'zec',
     options: [
+      {
+        id: 'zecblock',
+        label: 'ZecBlock Private',
+        baseUrl: ZECBLOCK_PRIVATE_URL,
+        transactionPath: 'tx'
+      },
       {
         id: 'blockchair',
         label: 'Blockchair',
@@ -118,4 +124,4 @@ export const CHAIN_BLOCK_EXPLORER_ALTERNATIVES: Readonly<
   ]
 }
 import { BITCOIN_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
-import { SOLANA_NETWORKS } from './networks'
+import { SOLANA_NETWORKS, ZECBLOCK_PRIVATE_URL } from './networks'

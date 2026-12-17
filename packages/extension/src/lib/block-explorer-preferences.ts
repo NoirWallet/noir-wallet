@@ -5,6 +5,26 @@ import {
   type BlockExplorerOption,
   type BlockExplorerPreferences
 } from '@/config/block-explorers'
+import { ZECBLOCK_PRIVATE_URL } from '@/config/networks'
+
+export function formatBlockExplorerLink(baseUrl: string, path: string, identifier: string): string {
+  const url = new URL(baseUrl)
+  if (url.origin === ZECBLOCK_PRIVATE_URL) {
+    if (path === 'tx') {
+      const txid = identifier.replace(/^0x/i, '')
+      return /^[a-f\d]{64}$/i.test(txid) ? `${url.origin}/#tx=${txid.toLowerCase()}` : ''
+    }
+    if (
+      path === 'address' &&
+      /^(?:t[13][1-9A-HJ-NP-Za-km-z]{33}|tu1[02-9ac-hj-np-z]{20,120})$/.test(identifier)
+    ) {
+      return `${url.origin}/#address=${identifier}`
+    }
+    return ''
+  }
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}/${encodeURIComponent(identifier)}`
+  return url.toString()
+}
 
 const blockExplorerOptionsByChain = BLOCK_EXPLORER_GROUPS.reduce(
   (acc, group) => {

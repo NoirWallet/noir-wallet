@@ -1,6 +1,7 @@
 import dayjs from './dayjs'
 import type { AddressType } from '@/types/wallet'
 import {
+  formatBlockExplorerLink,
   getBlockExplorerBaseUrl,
   getBlockExplorerTransactionPath
 } from './block-explorer-preferences'
@@ -100,7 +101,6 @@ export function formatInsufficientBalance(symbol?: string): string {
 const explorerUrls: Record<string, string> = {
   near: 'https://nearblocks.io',
   solana: 'https://solscan.io',
-  zcash: getBlockExplorerBaseUrl('zcash'),
   bitcoin: 'https://mempool.space',
   ethereum: 'https://etherscan.io',
   bsc: 'https://bscscan.com',
@@ -125,11 +125,6 @@ const explorerPaths: Record<string, Record<string, string>> = {
     transaction: 'tx',
     account: 'account',
     token: 'token'
-  },
-  zcash: {
-    transaction: getBlockExplorerTransactionPath('zcash'),
-    account: 'address',
-    token: 'ua' // generic, zcash doesn't have standard "tokens" in explorer same way
   },
   bitcoin: {
     transaction: 'tx',
@@ -209,12 +204,19 @@ export function formatExplorerUrl(
     return baseUrl ? `${baseUrl}/${testnetPath}/${val}` : ''
   }
 
-  const explorerUrl = chain === 'zcash' ? getBlockExplorerBaseUrl('zcash') : explorerUrls[chain]
+  if (chain === 'zcash') {
+    const path =
+      type === 'transaction'
+        ? getBlockExplorerTransactionPath('zcash')
+        : type === 'account'
+          ? 'address'
+          : 'ua'
+    return formatBlockExplorerLink(getBlockExplorerBaseUrl('zcash'), path, val)
+  }
+
+  const explorerUrl = explorerUrls[chain]
   if (!explorerUrl) return ''
-  const explorerPath =
-    chain === 'zcash' && type === 'transaction'
-      ? getBlockExplorerTransactionPath('zcash')
-      : explorerPaths[chain]?.[type]
+  const explorerPath = explorerPaths[chain]?.[type]
 
   let params = ''
   if (chain === 'solana') {
