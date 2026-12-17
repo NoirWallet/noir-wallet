@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "releases": {
     "2.2.1": {
-      "notifyUpdate": false,
+      "notifyUpdate": true,
       "changes": [
-        "Send ZEC more reliably during the network upgrade.",
-        "Where supported, view your Quantum-Safe receive address while Zcash syncs."
+        "Updated for the Zcash NU8 network upgrade.",
+        "Move ZEC from Legacy or Shield to a Quantum-Safe public address."
       ]
     },
     "2.2.0": {
@@ -16,8 +16,7 @@
         "Zcash sync saves progress as it runs and resumes after the wallet locks.",
         "Switch accounts without waiting for balances to refresh.",
         "Resume swaps after token approval and track refunds in Activity.",
-        "Review token approvals and transaction details before signing with Ledger.",
-        "Noir Analytics is on by default on mainnet. Turn it off in Settings > Security & Privacy."
+        "Review token approvals and transaction details before signing with Ledger."
       ]
     },
     "2.1.4": {
