@@ -1901,6 +1901,17 @@ test.describe('Runtime message security', () => {
         walletId: 'forged-wallet'
       })
     ).toThrow(/schema/i)
+    const lock = { type: 'WALLET_LOCKED' }
+    expect(parseTrustedExtensionRuntimeMessage(lock)).toEqual(lock)
+    for (const extra of [
+      { reason: 'manual' },
+      { reason: 'auto' },
+      { reason: 'other' },
+      { reason: null },
+      { reason: 'manual', walletId: 'another-wallet' }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...lock, ...extra })).toThrow(/schema/i)
+    }
     expect(
       parseTrustedExtensionRuntimeMessage({
         type: 'WALLET_UNLOCK',

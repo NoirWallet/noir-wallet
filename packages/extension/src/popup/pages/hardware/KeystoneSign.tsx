@@ -38,10 +38,6 @@ import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
-import {
-  recordHardwareOperationOutcome,
-  recordHardwareSignFailure
-} from '@/popup/services/hardware-transaction-analytics'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { classifyError, getResponseErrorMessage } from '@/lib/errors'
@@ -275,8 +271,6 @@ export function KeystoneSign() {
         }
         if (diagnostic.includes('SAPLING_UNSUPPORTED')) setRetryable(false)
         setError(ledgerUserErrorMessage(e) ?? diagnostic)
-        recordHardwareSignFailure(req.kind, 'build')
-        recordHardwareOperationOutcome(req, requestId, 'failed')
         setStep('failed')
       }
     },
@@ -507,13 +501,6 @@ export function KeystoneSign() {
           console.error('[HardwareSign] Failed to report result to the origin surface:', cause)
         }
       }
-      recordHardwareOperationOutcome(
-        request,
-        requestId,
-        'broadcast',
-        transactionId ?? undefined,
-        sentAmount
-      )
       setTxHash(hash)
       setStep('success')
       if (request.reportToOrigin && originResultPublished) {
@@ -548,8 +535,6 @@ export function KeystoneSign() {
       const failure = toHardwarePcztError(failureStage, e)
       const diagnostic = formatHardwareSigningError(failure)
       logger.error(`[Hardware signing] ${vendor} submission failed: ${diagnostic}`)
-      recordHardwareSignFailure(request.kind, 'broadcast')
-      recordHardwareOperationOutcome(request, requestId, 'failed')
       reportDappResult(request, { success: false, error: classified.technicalMessage })
       submissionStarted.current = false
       if (!isHardwareSignRequestFresh(request)) {
@@ -632,8 +617,6 @@ export function KeystoneSign() {
       }
       setError(ledgerUserErrorMessage(cause) ?? message)
       setRetryable(true)
-      recordHardwareSignFailure(request.kind, 'sign')
-      recordHardwareOperationOutcome(request, requestId, 'failed')
       setStep('failed')
     } finally {
       if (ledgerAbort.current === controller) ledgerAbort.current = null

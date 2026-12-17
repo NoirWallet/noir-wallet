@@ -41,11 +41,6 @@ import {
   type EvmSendSourceMode
 } from '@/popup/services/evm-send-validation'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import {
-  recordSendApprovalFailure,
-  recordSendResult,
-  recordSendSubmission
-} from '@/popup/services/send-transaction-analytics'
 import { useEvmSendSupport } from '@/popup/hooks/useEvmSendSupport'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
 import { rheaQuoteTerms } from '@/popup/services/quote-review'
@@ -1041,7 +1036,6 @@ export function useEvmSendTransfer({
     }
     setApproving(true)
     setError(null)
-    recordSendSubmission(review.value.graph, selection.asset.metadata.symbol, review.sourceMode)
     try {
       const submission = await evmWalletClient.approveTransfer(
         review.value.graph.root.id,
@@ -1059,14 +1053,8 @@ export function useEvmSendTransfer({
         window.close()
         return
       }
-      recordSendResult(submission.graph, selection.asset.metadata.symbol, review.sourceMode)
       onSubmitted(submission)
     } catch (approveError) {
-      recordSendApprovalFailure(
-        review.value.graph,
-        selection.asset.metadata.symbol,
-        review.sourceMode
-      )
       if (
         approveError instanceof EvmWalletClientError &&
         (approveError.code === 'expired' || approveError.code === 'review-unavailable')

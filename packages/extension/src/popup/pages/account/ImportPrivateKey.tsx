@@ -1,4 +1,3 @@
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
@@ -130,11 +129,6 @@ export function ImportPrivateKey() {
       ) {
         throw new Error(getResponseErrorMessage(response) ?? 'Private-key Wallet import failed')
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        chain:
-          chainFamily === 'eip155' ? 'evm' : chainFamily === 'bip122' ? 'bitcoin' : chainFamily,
-        params: { method: 'private_key' }
-      })
       setPrivateKey('')
       replace('/')
     } catch (reason) {

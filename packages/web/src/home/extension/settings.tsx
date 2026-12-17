@@ -207,19 +207,6 @@ function Security({ state, dispatch }: Base) {
             <XIcon name="next" />
           </button>
         </div>
-        <div className="xd-card-list">
-          <div className="xd-card-row is-tall">
-            <span>
-              <b>Share Google Analytics</b>
-              <small>Wallet addresses are never included in analytics.</small>
-            </span>
-            <Toggle
-              on={state.settings.analytics}
-              label="Share Google Analytics"
-              onChange={on => set({ analytics: on })}
-            />
-          </div>
-        </div>
       </div>
       {info && (
         <Sheet title="Zcash private broadcast" onClose={() => setInfo(false)} className="is-left">

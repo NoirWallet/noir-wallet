@@ -117,8 +117,6 @@ jobs:
         working-directory: wallet
         env:
           BUILD_CHANNEL: ${{ needs.prepare.outputs.mode == 'candidate' && 'production' || 'beta' }}
-          GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
-          CUSTOM_ANALYTICS_PASSWORD: ${{ secrets.CUSTOM_ANALYTICS_PASSWORD }}
 
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}

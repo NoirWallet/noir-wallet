@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { WALLET_CONFIG, type MnemonicWordCount } from '@/config/wallet'
 import { getNewPasswordValidationError } from '@/core/wallet/password-policy'
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { LatestAttempt } from '@/lib/async-utils'
 import { classifyError } from '@/lib/errors'
 import {
@@ -286,7 +285,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         selectedNetworkFamilies
       })
       await rehydrateWalletStore()
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
       return true
@@ -316,10 +314,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       if (!importAttempts.isCurrent(importAttemptId)) {
         return false
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        params: { method: 'import' },
-        extra: { has_birthday_height: get().birthdayHeight !== undefined }
-      })
 
       set(clearedSensitiveOnboardingState())
       return true
@@ -400,7 +394,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
         selectedNetworkFamilies
       })
       await rehydrateWalletStore()
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, { params: { method: 'create' } })
 
       set(clearedSensitiveOnboardingState())
       return true
@@ -428,10 +421,6 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
       if (!importAttempts.isCurrent(importAttemptId)) {
         return false
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        params: { method: 'import' },
-        extra: { has_birthday_height: birthdayHeight !== undefined }
-      })
 
       set(clearedSensitiveOnboardingState())
       return true

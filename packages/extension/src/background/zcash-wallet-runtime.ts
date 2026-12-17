@@ -86,7 +86,6 @@ import {
 } from '@/infrastructure/chains/rpc-endpoints'
 import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
-import { observeZcashReceipts } from './analytics/observations'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import {
   isMnemonicWordCount,
@@ -3675,46 +3674,22 @@ export class BackgroundZcashWalletRuntime {
       }
 
       if (!canApplyStatus()) return
-      const { transactions: persistedTransactions, newWasmTransactionCount } =
-        await writeLocalActivity(
-          'legacy-zcash',
-          accountKey,
-          {
-            kind: 'history',
-            wasm: wasmTransactions,
-            receipts: transparentReceiveTransactions,
-            addresses: account.addresses
-          },
-          { isActive: canApplyStatus }
-        )
+      const { newWasmTransactionCount } = await writeLocalActivity(
+        'legacy-zcash',
+        accountKey,
+        {
+          kind: 'history',
+          wasm: wasmTransactions,
+          receipts: transparentReceiveTransactions,
+          addresses: account.addresses
+        },
+        { isActive: canApplyStatus }
+      )
       if (!canApplyStatus()) return
       if (!options?.localOnly) {
         if (transparentHistoryFailed) this.historyRefreshFailures.add(historyScope)
         else this.historyRefreshFailures.delete(historyScope)
       }
-      const walletCreatedTxids = new Set(
-        entries
-          .filter(entry => entry.kind === 'send' || entry.kind === 'shield')
-          .map(entry => normalizeTxHash(wasmTxidToHex(entry.txid)))
-      )
-      for (const transaction of persistedTransactions) {
-        if (
-          !transaction.id.startsWith('wasm_') &&
-          (transaction.type === 'send' ||
-            transaction.type === 'shield' ||
-            transaction.type === 'unshield' ||
-            transaction.type === 'swap' ||
-            transaction.type === 'supply')
-        ) {
-          const txHash = normalizeTxHash(transaction.txHash)
-          if (txHash) walletCreatedTxids.add(txHash)
-        }
-      }
-      void observeZcashReceipts(
-        { keyDomainId: walletId, accountId },
-        persistedTransactions,
-        walletCreatedTxids
-      ).catch(() => {})
       chrome.runtime
         .sendMessage({
           type: 'TRANSACTION_UPDATED',

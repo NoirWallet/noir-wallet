@@ -353,8 +353,7 @@ function balanceHandlerFixture(manager) {
       getAccountDisplayName: (_walletId, _accountId, name) => name,
       formatWalletName: item => item.name
     },
-    '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false },
-    '@/background/analytics/reporter': { trackEvent() {}, ANALYTICS_EVENTS: {}, PAGE_IDS: {} }
+    '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false }
   }
   new Function('require', 'module', 'exports', outputText)(
     specifier => dependencies[specifier] ?? {},

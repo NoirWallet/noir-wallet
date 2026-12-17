@@ -24,8 +24,6 @@ import {
 import type { ReactNode } from 'react'
 import type { NavigateOptions } from 'react-router-dom'
 import { SecureStorage } from '@/core/wallet/secure-storage'
-import { sendAnalyticsPageView } from '@/lib/analytics'
-import { useAnalyticsEngagement } from '@/popup/hooks/useAnalyticsEngagement'
 import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 export { useLocation }
@@ -137,25 +135,16 @@ function RouteHistory({ children }: { children: ReactNode }) {
  * Does NOT track activity for system redirects (unlock, onboarding)
  */
 function RouteActivityTracker() {
-  useAnalyticsEngagement()
   const location = useLocation()
-  const isInitialMount = useRef(true)
-  const lastTrackedPath = useRef<string | null>(null)
+  const lastTrackedPath = useRef(location.pathname)
 
   useEffect(() => {
-    const isInitial = isInitialMount.current
-    isInitialMount.current = false
-
     if (location.pathname === lastTrackedPath.current) {
       return
     }
     lastTrackedPath.current = location.pathname
 
-    // The initial route is still a real page view for analytics, but only
-    // user-driven navigation should refresh the auto-lock activity timer
-    sendAnalyticsPageView(location.pathname)
-
-    if (isInitial || isSystemRedirect(location.pathname)) {
+    if (isSystemRedirect(location.pathname)) {
       return
     }
 

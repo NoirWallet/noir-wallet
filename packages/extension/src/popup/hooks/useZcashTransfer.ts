@@ -17,7 +17,6 @@ import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { toast } from '@/store/toast-store'
 import { classifyError } from '@/lib/errors'
-import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent, type TrackOptions } from '@/lib/analytics'
 import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useActiveZcashBalance, useZcashFundingOptions } from './usePortfolioSnapshot'
@@ -929,12 +928,6 @@ export function useZcashTransfer({
     }
   }
 
-  const sendEventBase: TrackOptions = {
-    pageId: PAGE_IDS.SEND,
-    hasTransaction: 1,
-    inputSymbol: 'ZEC'
-  }
-
   const handleConfirm = async () => {
     if (!active || sendPrivately || isHardwareSigning || confirmationInFlight.current) return
     const reviewedFee = isConfidentialMove ? selectedFeeZec : reviewedTransfer?.fee
@@ -1047,10 +1040,6 @@ export function useZcashTransfer({
           }
         }
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, {
-        ...sendEventBase,
-        extra: { fee_tier: feeTier, hardware: isHardwareWallet, funding_source: fundingSource }
-      })
 
       // Hardware wallets sign via QR codes in a dedicated tab (camera access
       // and the multi-step flow don't survive in a popup)
@@ -1176,11 +1165,7 @@ export function useZcashTransfer({
         expectedAccountKey: executionScope.accountKey,
         memo: effectiveMemo,
         fee: reviewedFee,
-        ...payment,
-        analytics: {
-          pageId: PAGE_IDS.SEND,
-          fundingSource
-        }
+        ...payment
       })
 
       if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return

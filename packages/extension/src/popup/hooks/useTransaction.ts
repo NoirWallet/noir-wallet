@@ -9,7 +9,6 @@ import type {
   QuoteBinding,
   Nu8PaymentReview
 } from '@/types/wallet'
-import type { ZcashOperationAnalyticsContext } from '@/lib/analytics/operations'
 import { WALLET_CONFIG } from '@/config/wallet'
 import type { FeeTier } from '@/config/fee'
 import { getResponseErrorMessage } from '@/lib/errors'
@@ -30,8 +29,6 @@ import {
 } from '@/core/zcash/transfer-result'
 
 export type TransactionStep = 'idle' | 'pending' | 'submitted' | 'confirming' | 'success' | 'failed'
-
-export type TxAnalyticsSpec = ZcashOperationAnalyticsContext
 
 export interface SendTransactionParams {
   to: string
@@ -61,8 +58,6 @@ export interface SendTransactionParams {
     originChain?: string
     destinationChain?: string
   }
-  /** Context for the background-owned operation outcome event. */
-  analytics?: TxAnalyticsSpec
   onCreated?: (transaction: Transaction, accountKey: string) => void
 }
 
@@ -126,7 +121,6 @@ export function useTransaction(): UseTransactionReturn {
         displayTo,
         quoteBinding,
         monitorParams,
-        analytics,
         onCreated
       } = params
       const accountChangedMessage = replacesTransactionId
@@ -250,8 +244,7 @@ export function useTransaction(): UseTransactionReturn {
                       originChain: monitorParams.originChain,
                       destinationChain: monitorParams.destinationChain
                     }
-                  : undefined,
-              analytics
+                  : undefined
             })
         )
         hash = (await completion).txHash

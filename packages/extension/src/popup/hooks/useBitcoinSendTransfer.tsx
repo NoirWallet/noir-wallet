@@ -12,11 +12,6 @@ import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-forma
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import {
-  recordSendApprovalFailure,
-  recordSendResult,
-  recordSendSubmission
-} from '@/popup/services/send-transaction-analytics'
-import {
   formatBitcoinInputAddressType,
   getBitcoinSendApprovalError,
   getBitcoinSendPrepareError,
@@ -358,7 +353,6 @@ export function useBitcoinSendTransfer({
     if (!review) return
     setApproving(true)
     setError(null)
-    recordSendSubmission(review.value.graph, selection.asset.metadata.symbol)
     try {
       const submission = await bitcoinWalletClient.approveTransfer(
         review.value.graph.root.id,
@@ -376,10 +370,8 @@ export function useBitcoinSendTransfer({
         window.close()
         return
       }
-      recordSendResult(submission.graph, selection.asset.metadata.symbol)
       onSubmitted(submission)
     } catch (approveError) {
-      recordSendApprovalFailure(review.value.graph, selection.asset.metadata.symbol)
       const current = review
       pendingReview.current = null
       setReview(null)

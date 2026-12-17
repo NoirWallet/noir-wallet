@@ -25,8 +25,6 @@ export function HomeAdBanner() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label={`${ad.title}. ${ad.text}`}
-        data-analytics-outbound="home_ad"
-        data-analytics-domain={new URL(ad.jumpUrl).hostname}
         className="block focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
         <img src={ad.imageSrc} alt="" className="block max-h-24 w-full object-contain" />

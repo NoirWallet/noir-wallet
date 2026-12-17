@@ -39,7 +39,7 @@ If you choose to contact us for support, participate in campaigns, or use option
 
 Privacy technologies may reduce data exposure, but they may not fully prevent analysis, tracing, inference, metadata collection, network-level monitoring, third-party tracking, or disclosure required by law.
 
-Blockchain networks, RPC providers, indexers, app stores, device providers, analytics tools, infrastructure providers, routing partners, bridges, lending protocols, decentralized applications, or other third-party services may collect or process information according to their own policies.`
+Blockchain networks, RPC providers, indexers, app stores, device providers, infrastructure providers, routing partners, bridges, lending protocols, decentralized applications, or other third-party services may collect or process information according to their own policies.`
   },
   {
     title: '5. Limited Data Collection',
@@ -47,7 +47,7 @@ Blockchain networks, RPC providers, indexers, app stores, device providers, anal
 
 We do not collect or store your private keys, recovery phrase, seed phrase, or password. We do not sell user personal data.
 
-We may collect limited technical and usage information to maintain, secure, debug, and improve the Services, including app version, device type, operating system, crash reports, error logs, feature usage, aggregated wallet setup metrics, and support messages you voluntarily send to us.`
+We may receive support messages and diagnostic logs you voluntarily share with us to help resolve issues with the Services.`
   },
   {
     title: '6. Intents, Routing, and Third-Party Infrastructure',

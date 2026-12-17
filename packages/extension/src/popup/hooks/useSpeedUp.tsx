@@ -1,4 +1,3 @@
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useCallback, useRef, useState } from 'react'
 import { useTransaction } from './useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
@@ -185,12 +184,6 @@ export function useSpeedUp() {
         }
         zcashWalletRuntimeClient.requestSync()
 
-        const eventOptions = {
-          chain: 'zcash' as const,
-          inputSymbol: 'ZEC',
-          extra: { funding_source: fundingSource, kind: 'send' }
-        }
-        sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, eventOptions)
         const result = await sendTransaction({
           to: tx.to,
           amount,
@@ -202,8 +195,7 @@ export function useSpeedUp() {
           feeQuoteId,
           feeTier,
           replacesTransactionId: tx.id,
-          expectedAccountKey: opened.accountKey,
-          analytics: { fundingSource }
+          expectedAccountKey: opened.accountKey
         })
         if (
           revision !== openRevision.current ||

@@ -130,11 +130,6 @@ export type ZcashBalance = Record<AddressType, string> & {
   available?: string
   /** Transparent funds currently eligible for a wallet-internal shielding transaction. */
   shieldable?: string
-  shieldedPools?: {
-    sapling: string
-    orchard: string
-    ironwood: string
-  }
   /** Per-source amounts selectable under the current WASM confirmation policy. */
   confirmed?: Record<FundingSource, string>
   pending?: Record<FundingSource, string> & { total: string }

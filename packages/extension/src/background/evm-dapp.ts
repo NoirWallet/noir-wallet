@@ -1,4 +1,3 @@
-import { trackEvent } from '@/background/analytics/reporter'
 import { EXTENSION_ACTIVITY_ROUTE, EXTENSION_POPUP_PATH } from '@/config/extension'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
@@ -106,7 +105,6 @@ export function createBackgroundEvmDAppHandler(
   const privateTransfer =
     transferController && rhea && network.networkMode === 'mainnet'
       ? new EvmDAppPrivateTransferCoordinator({
-          analytics: trackEvent,
           network,
           service: rhea.service,
           signatureCoordinator: rhea.signatureCoordinator,
@@ -117,7 +115,6 @@ export function createBackgroundEvmDAppHandler(
         })
       : undefined
   return new BackgroundEvmDAppHandler({
-    analytics: trackEvent,
     network,
     manager: dappManager,
     approval: dappHandler,

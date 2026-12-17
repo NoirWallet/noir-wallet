@@ -28,7 +28,7 @@ generated packages and do not require that source checkout.
 - [Wallet user guide](./packages/docs/content/docs/wallet-guide/index.mdx)
 - [SDK integration guide](./packages/docs/content/docs/noir-sdk-integration.mdx) and [provider API](./packages/docs/content/docs/developers/provider-api.mdx)
 - [Multichain product and architecture index](./docs/mutil-chain/README.md)
-- [Analytics events](./docs/analytics-events.md) and [error messages](./docs/error-messages.md)
+- [Error messages](./docs/error-messages.md)
 - [Release operations](./docs/release-workflow.md) and [developer release history](./CHANGELOG.md)
 
 The documentation site's source is `packages/docs/content/docs/`. The top-level `docs/` directory contains English maintenance references.

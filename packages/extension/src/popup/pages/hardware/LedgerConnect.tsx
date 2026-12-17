@@ -1,5 +1,4 @@
 import { InlineError } from '@/popup/components/common/InlineError'
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -892,17 +891,6 @@ export function LedgerConnect() {
       useSettingsStore
         .getState()
         .setLedgerSigningTransport(provisioned.keyDomainId, lastTransport.current)
-      sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
-        chain: selectedFamilies[0] ?? 'zcash',
-        extra: { is_existing_wallet: Boolean(targetWalletId), hardware: 'ledger' }
-      })
-      if (!targetWalletId) {
-        sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-          chain: selectedFamilies[0] ?? 'zcash',
-          params: { method: 'hardware' },
-          extra: { hardware: 'ledger' }
-        })
-      }
       setPassword('')
       setConfirmPassword('')
       setStep('success')

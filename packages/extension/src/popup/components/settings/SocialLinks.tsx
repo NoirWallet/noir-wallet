@@ -12,8 +12,6 @@ export function SocialLinks() {
           rel="noopener noreferrer"
           aria-label={link.label}
           title={link.label}
-          data-analytics-outbound={`social_${link.label.toLowerCase()}`}
-          data-analytics-domain={new URL(link.url).hostname}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-white/5 hover:text-foreground"
         >
           {link.icon ? (

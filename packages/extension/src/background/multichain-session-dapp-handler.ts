@@ -1,5 +1,3 @@
-import { ANALYTICS_EVENTS } from '../lib/analytics/constants'
-import { emitDAppEvent, observeDAppRequest, type DAppAnalyticsSink } from './dapp-analytics'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import {
@@ -149,7 +147,6 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
     }>[]
   >
   readonly openTokenManager?: () => Promise<void>
-  readonly analytics?: DAppAnalyticsSink
   readonly network: Network
   readonly evmNetworks: readonly EvmNetworkConfig[]
   readonly manager: Pick<
@@ -406,9 +403,7 @@ export class BackgroundMultichainSessionDAppHandler {
   ): Promise<unknown> {
     switch (request.method) {
       case 'wallet_createSession':
-        return observeDAppRequest(this.options.analytics, 'zcash', request.method, () =>
-          this.createSession(request.params, origin, tabInfo)
-        )
+        return this.createSession(request.params, origin, tabInfo)
       case 'wallet_getSession':
         parseCaip25NoParams(request.params)
         return this.getSession(origin)
@@ -784,15 +779,6 @@ export class BackgroundMultichainSessionDAppHandler {
     const session = await this.getSession(origin)
     if (!session) throw new Caip25ProviderError(-32603, 'The session could not be persisted.')
     await this.notifySessionChanged(origin)
-    for (const [index, item] of approvedScopes.entries()) {
-      const selected = selections[index]!
-      emitDAppEvent(
-        this.options.analytics,
-        item.supported.family,
-        ANALYTICS_EVENTS.DAPP_CONNECTED,
-        { extra: { account_count: selected.authorization.accounts.length, source: 'session' } }
-      )
-    }
     return session
   }
 

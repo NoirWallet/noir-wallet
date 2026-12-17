@@ -33,7 +33,6 @@ import { getApprovalContext, ZCASH_APPROVAL_ACTIONS } from './approval-context'
 import { signApprovedDAppMessage } from './dapp-message-signing'
 import { sleep } from '@/lib/utils'
 import { logger } from '@/lib/logger'
-import { ANALYTICS_EVENTS, PAGE_IDS, trackEvent } from '@/background/analytics/reporter'
 import { transactionRecorder } from './transaction-recorder'
 import { zcashTxMonitor, computeExpiryHeight } from './zcash-tx-monitor'
 import { catchUpAfterOnChainTx } from './tx-sync'
@@ -421,19 +420,11 @@ export class DAppHandler {
     if (!(await this.hasActiveZcashAccount())) {
       throw new Error('The active wallet has no Zcash account.')
     }
-    const isConnected = await dappManager.isConnected(origin)
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
     const chosen = await this.runConnectApproval(origin, tabInfo)
     await accountContextTransition.runActiveOperation(() =>
       this.applyConnectApproval(origin, chosen, tabInfo, authorizationRevision)
     )
-
-    if (!isConnected) {
-      trackEvent(ANALYTICS_EVENTS.DAPP_CONNECTED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { account_count: chosen.length }
-      })
-    }
 
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) throw new Error('No authorized Zcash account available')
@@ -959,10 +950,6 @@ export class DAppHandler {
       ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
     })
     if (!approved) {
-      trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { method: 'connect' }
-      })
       throw new Error('User rejected the request')
     }
 
@@ -1237,10 +1224,6 @@ export class DAppHandler {
     })
 
     if (!approved) {
-      trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { method: 'sendTransaction' }
-      })
       throw new Error('User rejected the transaction')
     }
     const approvedFee = requireApprovedZcashFeeQuote({
@@ -1382,12 +1365,6 @@ export class DAppHandler {
           })
           .catch(() => {})
 
-        trackEvent(ANALYTICS_EVENTS.DAPP_TRANSACTION_SENT, {
-          pageId: PAGE_IDS.DAPP,
-          hasTransaction: 1,
-          inputSymbol: 'ZEC',
-          extra: { funding_source: fundingSource }
-        })
         return hash
       } catch (err: any) {
         if (broadcastHash) {
@@ -1420,11 +1397,6 @@ export class DAppHandler {
         }
         const rawMessage = err?.message || 'Transaction failed'
         const userMessage = getRetryableWalletRpcUserMessage(rawMessage)
-        trackEvent(ANALYTICS_EVENTS.DAPP_TRANSACTION_FAILED, {
-          pageId: PAGE_IDS.DAPP,
-          inputSymbol: 'ZEC',
-          extra: { funding_source: fundingSource }
-        })
         chrome.runtime
           .sendMessage({
             type: 'DAPP_TX_RESULT',
@@ -1501,19 +1473,8 @@ export class DAppHandler {
           .catch(() => {})
 
         if (result.txHash) {
-          trackEvent(ANALYTICS_EVENTS.DAPP_TRANSACTION_SENT, {
-            pageId: PAGE_IDS.DAPP,
-            hasTransaction: 1,
-            inputSymbol: 'ZEC',
-            extra: { hardware: true }
-          })
           resolve(result.txHash)
         } else {
-          trackEvent(ANALYTICS_EVENTS.DAPP_TRANSACTION_FAILED, {
-            pageId: PAGE_IDS.DAPP,
-            inputSymbol: 'ZEC',
-            extra: { hardware: true }
-          })
           reject(new Error(result.error || 'Transaction failed'))
         }
       }
@@ -1642,14 +1603,10 @@ export class DAppHandler {
     )
 
     if (!approved) {
-      trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { method: 'signMessage' }
-      })
       throw new Error('User rejected the signature request')
     }
 
-    const result = await this.runBoundZcashIdentityOperation(
+    return this.runBoundZcashIdentityOperation(
       origin,
       { walletId, accountId, revision: authorizationRevision },
       walletCore => {
@@ -1664,11 +1621,6 @@ export class DAppHandler {
         )
       }
     )
-    trackEvent(ANALYTICS_EVENTS.DAPP_MESSAGE_SIGNED, {
-      pageId: PAGE_IDS.DAPP,
-      extra: { signing_mode: result.signingMode }
-    })
-    return result
   }
 
   private async getAddresses(origin: string): Promise<{ transparent: string; shielded: string }> {
@@ -1714,10 +1666,6 @@ export class DAppHandler {
     })
 
     if (!approved) {
-      trackEvent(ANALYTICS_EVENTS.DAPP_REQUEST_REJECTED, {
-        pageId: PAGE_IDS.DAPP,
-        extra: { method: 'shieldFunds' }
-      })
       throw new Error('User rejected the shield request')
     }
     const approvedFee = requireApprovedZcashFeeQuote({
@@ -2697,7 +2645,6 @@ export class DAppHandler {
     if (connection && getConnectionAccountRefs(connection).length > 0) {
       await this.broadcastEvent(origin, 'accountsChanged', null).catch(() => {})
     }
-    this.trackDisconnected()
   }
 
   async revokeAllPermissions(
@@ -2722,13 +2669,6 @@ export class DAppHandler {
       }
       await Promise.allSettled(events)
     }
-    this.trackDisconnected()
-  }
-
-  private trackDisconnected(): void {
-    trackEvent(ANALYTICS_EVENTS.DAPP_DISCONNECTED, {
-      pageId: PAGE_IDS.DAPP
-    })
   }
 
   getPermissions(): DAppPermission[] {
@@ -2770,11 +2710,6 @@ export class DAppHandler {
     await this.broadcastEvent(origin, 'accountsChanged', {
       transparent: account.addresses.transparent,
       shielded: account.addresses.shielded
-    })
-
-    trackEvent(ANALYTICS_EVENTS.DAPP_CONNECTED, {
-      pageId: PAGE_IDS.DAPP,
-      extra: { source: 'wallet_prompt' }
     })
   }
 

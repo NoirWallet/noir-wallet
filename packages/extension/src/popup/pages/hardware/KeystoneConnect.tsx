@@ -30,7 +30,6 @@ import { nextHardwareWalletName } from '@/lib/hardware-connect-options'
 import { PASSWORD_POLICY } from '@/config/wallet'
 import { getNewPasswordValidationError, isNewPasswordValid } from '@/core/wallet/password-policy'
 import { formatSortAddress } from '@/lib/format'
-import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent } from '@/lib/analytics'
 import keystoneLogo from '@/images/keystone-logo.webp'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
@@ -263,15 +262,6 @@ export function KeystoneConnect() {
           ...(isFirstWallet ? { password } : {})
         })
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
-        pageId: PAGE_IDS.HARDWARE_CONNECT,
-        extra: { is_existing_wallet: isExistingWallet, hardware: 'keystone' }
-      })
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        pageId: PAGE_IDS.HARDWARE_CONNECT,
-        params: { method: 'hardware' },
-        extra: { hardware: 'keystone' }
-      })
       setStep('success')
     } catch (e) {
       const message = formatHardwareSigningError(e)

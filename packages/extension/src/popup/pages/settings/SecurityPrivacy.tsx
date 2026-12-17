@@ -4,12 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
 import { useNavigate } from '../../provider/Router'
-import {
-  getRheaAnalyticsConsent,
-  isGoogleAnalyticsEnabled,
-  setGoogleAnalyticsEnabled,
-  setRheaAnalyticsEnabled
-} from '@/lib/analytics/preferences'
 import { Switch } from '@/popup/components/ui/switch'
 import { ZcashBroadcastHelp } from '@/popup/components/zcash/ZcashBroadcastHelp'
 import { toast } from '@/store/toast-store'
@@ -22,30 +16,8 @@ import {
   ZERO_INDEXER_RUNTIME_STORAGE_KEY
 } from '@/infrastructure/chains/zero-indexer-preferences'
 
-const analyticsOptions = {
-  google: {
-    label: 'Share Google Analytics',
-    read: isGoogleAnalyticsEnabled,
-    write: setGoogleAnalyticsEnabled
-  },
-  rhea: {
-    label: 'Share Noir Analytics',
-    read: async () => Boolean(await getRheaAnalyticsConsent()),
-    write: setRheaAnalyticsEnabled
-  }
-} as const
-
-type AnalyticsProvider = keyof typeof analyticsOptions
-const analyticsProviders = ['google', 'rhea'] as const
-
 export function SecurityPrivacy() {
   const { navigate } = useNavigate()
-  const [analyticsEnabled, setAnalyticsEnabled] = useState<
-    Partial<Record<AnalyticsProvider, boolean>>
-  >({})
-  const [analyticsSaving, setAnalyticsSaving] = useState<
-    Partial<Record<AnalyticsProvider, boolean>>
-  >({})
   const [zeroIndexerEnabled, setZeroIndexerEnabled] = useState(false)
   const [zeroIndexerLoaded, setZeroIndexerLoaded] = useState(false)
   const [zeroIndexerLoading, setZeroIndexerLoading] = useState(false)
@@ -72,18 +44,6 @@ export function SecurityPrivacy() {
       if (requestRevision === enabledLoadRevision.current) setZeroIndexerLoadError(true)
     } finally {
       if (requestRevision === enabledLoadRevision.current) setZeroIndexerLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-    for (const provider of analyticsProviders) {
-      void analyticsOptions[provider].read().then(enabled => {
-        if (active) setAnalyticsEnabled(current => ({ ...current, [provider]: enabled }))
-      })
-    }
-    return () => {
-      active = false
     }
   }, [])
 
@@ -153,20 +113,6 @@ export function SecurityPrivacy() {
     }
   }
 
-  const handleAnalyticsToggle = async (provider: AnalyticsProvider) => {
-    const enabled = analyticsEnabled[provider]
-    if (enabled === undefined || analyticsSaving[provider]) return
-    setAnalyticsSaving(current => ({ ...current, [provider]: true }))
-    try {
-      await analyticsOptions[provider].write(!enabled)
-      setAnalyticsEnabled(current => ({ ...current, [provider]: !enabled }))
-    } catch {
-      toast.error('Could not update analytics preference')
-    } finally {
-      setAnalyticsSaving(current => ({ ...current, [provider]: false }))
-    }
-  }
-
   return (
     <div className="page-container">
       <PageHeader title="Security & Privacy" showBack />
@@ -231,40 +177,14 @@ export function SecurityPrivacy() {
               className="mb-3"
             />
           )}
-          <div className="flex flex-col gap-3">
-            {analyticsProviders.map(provider => {
-              const { label } = analyticsOptions[provider]
-              const enabled = analyticsEnabled[provider]
-              return (
-                <button
-                  key={provider}
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled ?? false}
-                  aria-describedby="analytics-description"
-                  disabled={enabled === undefined || analyticsSaving[provider]}
-                  onClick={() => void handleAnalyticsToggle(provider)}
-                  className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/10 bg-card p-4 text-left transition-colors hover:bg-white/5 disabled:cursor-wait disabled:opacity-70"
-                >
-                  <span className="text-sm">{label}</span>
-                  <Switch checked={enabled ?? false} className="shrink-0" />
-                </button>
-              )
-            })}
-            <p className="px-1 text-xs leading-relaxed text-muted">
-              <span id="analytics-description">
-                Share analytics to help us improve Noir Wallet.
-              </span>{' '}
-              <a
-                href="https://docs.zknoir.com/privacy-policy/"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-block underline underline-offset-2 hover:text-foreground"
-              >
-                Privacy policy
-              </a>
-            </p>
-          </div>
+          <a
+            href="https://docs.zknoir.com/privacy-policy/"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-block px-1 text-xs text-muted underline underline-offset-2 hover:text-foreground"
+          >
+            Privacy policy
+          </a>
         </div>
       </div>
     </div>

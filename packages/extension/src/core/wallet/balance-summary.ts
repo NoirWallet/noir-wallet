@@ -106,11 +106,6 @@ export function mapWasmAccountBalanceToZcashBalance(
         ? transparentConfirmed
         : zatoshiValue(wasmBalance.unshielded_shieldable_balance)
     ),
-    shieldedPools: {
-      sapling: formatZatoshis(saplingTotal),
-      orchard: formatZatoshis(orchardTotal),
-      ironwood: formatZatoshis(ironwoodTotal)
-    },
     confirmed: {
       shielded: formatZatoshis(shieldedConfirmed),
       transparent: formatZatoshis(transparentConfirmed),

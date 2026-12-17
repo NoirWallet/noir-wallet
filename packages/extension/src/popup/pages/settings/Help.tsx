@@ -62,13 +62,7 @@ export function Help() {
 
       <div className="page-footer grid grid-cols-2 gap-3">
         <Button asChild variant="outline" className="h-[45px] min-w-0 px-3">
-          <a
-            href={TELEGRAM_SUPPORT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-analytics-outbound="social_telegram"
-            data-analytics-domain="t.me"
-          >
+          <a href={TELEGRAM_SUPPORT_URL} target="_blank" rel="noopener noreferrer">
             <Icon icon="lucide:send" width={16} height={16} />
             Telegram
           </a>

@@ -103,7 +103,6 @@ export type Settings = {
   sidebar: boolean
   autoLock: string
   broadcast: boolean
-  analytics: boolean
   indexer: 'auto' | 'custom'
   defaultEvm: 'ask' | 'noir' | 'other'
   testnet: boolean
@@ -234,7 +233,6 @@ export function initialState(): State {
       sidebar: false,
       autoLock: '15 minutes',
       broadcast: true,
-      analytics: true,
       indexer: 'auto',
       defaultEvm: 'ask',
       testnet: false
