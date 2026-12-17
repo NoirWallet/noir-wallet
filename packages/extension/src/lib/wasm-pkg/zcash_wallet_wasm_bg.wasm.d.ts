@@ -109,6 +109,19 @@ export const seedfingerprint_from_bytes: (a: number, b: number, c: number) => vo
 export const seedfingerprint_new: (a: number, b: number, c: number) => void
 export const seedfingerprint_to_bytes: (a: number, b: number) => void
 export const set_sync_timing_enabled: (a: number) => void
+export const sign_message_with_bonsai: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number,
+  k: number
+) => void
 export const sign_message_with_transparent: (
   a: number,
   b: number,
@@ -144,6 +157,18 @@ export const unifiedspendingkey_new: (
 export const unifiedspendingkey_to_sapling_proof_generation_key: (a: number, b: number) => void
 export const unifiedspendingkey_to_unified_full_viewing_key: (a: number) => number
 export const validate_mnemonic: (a: number, b: number, c: number) => void
+export const verify_message_with_bonsai: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number,
+  f: number,
+  g: number,
+  h: number,
+  i: number,
+  j: number
+) => number
 export const walletsummary_account_balances: (a: number, b: number) => void
 export const warmVoteProvingCache: () => number
 export const webvotingsession_checkEligibility: (a: number, b: number, c: number) => number
@@ -197,6 +222,7 @@ export const webwallet_bonsai_estimate_transfer: (
   g: bigint,
   h: number
 ) => number
+export const webwallet_bonsai_get_balance: (a: number, b: number, c: number) => number
 export const webwallet_bonsai_get_utxos: (a: number, b: number, c: number) => number
 export const webwallet_bonsai_receive_address: (
   a: number,
@@ -510,11 +536,11 @@ export const rustsecp256k1_v0_14_default_error_callback_fn: (a: number, b: numbe
 export const rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
 export const rustsecp256k1_v0_14_context_create: (a: number) => number
 export const rustsecp256k1_v0_14_context_destroy: (a: number) => void
-export const __wasm_bindgen_func_elem_22057: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_22074: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_14525: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_22059: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_14449: (a: number, b: number) => void
+export const __wasm_bindgen_func_elem_22071: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_22088: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_14131: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_22073: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_14055: (a: number, b: number) => void
 export const memory: WebAssembly.Memory
 export const __wbindgen_export: (a: number, b: number) => number
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
