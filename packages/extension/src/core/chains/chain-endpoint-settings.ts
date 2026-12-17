@@ -178,7 +178,7 @@ function parseRpcEndpoint(value: unknown, expectedProtocol?: ChainRpcProtocol) {
   })
 }
 
-function parseExplorer(value: unknown): CustomChainExplorer {
+export function parseExplorer(value: unknown): CustomChainExplorer {
   if (!isRecord(value)) throw new Error('Invalid custom block explorer')
   assertKeys(value, ['label', 'baseUrl'], ['transactionPath'], 'Custom block explorer')
   const baseUrl = new URL(parseCustomServiceUrl(value.baseUrl, 'custom block explorer URL'))

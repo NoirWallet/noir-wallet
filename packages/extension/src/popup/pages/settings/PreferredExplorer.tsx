@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon } from '@iconify/react'
 import {
   type ChainEndpointSettings,
@@ -17,10 +17,10 @@ import {
   DialogTitle
 } from '../../components/ui/dialog'
 import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
-import {
-  buildExplorerChainOptions,
-  type ExplorerChainOption
-} from '@/popup/services/chain-settings-options'
+import { buildExplorerChainOptions } from '@/popup/services/chain-settings-options'
+import { subscribeRpcRegistry } from '@/infrastructure/chains/rpc-endpoints'
+import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   buildCustomExplorer,
   buildExplorerSelectionSettings,
@@ -36,7 +36,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
   const loadSettings = useSettingsStore(state => state.loadSettings)
   const [currentSettings, setCurrentSettings] = useState<ChainEndpointSettings | null>(null)
   const settings = currentSettings ?? persistedSettings
-  const [editing, setEditing] = useState<ExplorerChainOption | null>(null)
+  const [editorOpen, setEditorOpen] = useState(false)
   const [customEditing, setCustomEditing] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -45,8 +45,9 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
   const [opening, setOpening] = useState(false)
   const operation = useRef(0)
   const busy = useRef(false)
-  const options = useMemo(() => buildExplorerChainOptions(settings), [settings])
-  const option = options.find(item => item.chainId === chainId)
+  useSyncExternalStore(subscribeRpcRegistry, () => getZcashRegistryChain(DEFAULT_NETWORK))
+  const option = buildExplorerChainOptions(settings).find(item => item.chainId === chainId)
+  const editing = editorOpen && option ? option : null
   const effective = option && getExplorerSelection(settings, option)
   const effectiveExplorer = option
     ? (effective?.selected ?? effective?.presets.find(preset => isDefaultExplorer(option, preset)))
@@ -66,7 +67,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
     operation.current += 1
     busy.current = false
     setCurrentSettings(null)
-    setEditing(null)
+    setEditorOpen(false)
     setCustomEditing(false)
     setOpening(false)
     setSaving(false)
@@ -81,11 +82,8 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       const current = await chainEndpointSettingsClient.read()
       if (request !== operation.current) return
       setCurrentSettings(current)
-      const refreshed = buildExplorerChainOptions(current).find(item => item.chainId === chainId)
-      if (refreshed) {
-        setEditing(refreshed)
-        setCustomEditing(false)
-      }
+      setEditorOpen(true)
+      setCustomEditing(false)
     } catch (error) {
       if (request === operation.current) {
         toast.error(
@@ -123,7 +121,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       setCurrentSettings(saved)
       setSettings(saved)
       toast.success('Explorer updated')
-      setEditing(null)
+      setEditorOpen(false)
     } catch (error) {
       if (request === operation.current) {
         toast.error(
@@ -162,7 +160,10 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
         </button>
       )}
 
-      <Dialog open={editing !== null} onOpenChange={open => !open && !saving && setEditing(null)}>
+      <Dialog
+        open={editing !== null}
+        onOpenChange={open => !open && !saving && setEditorOpen(false)}
+      >
         <DialogContent
           position="bottom"
           scroll="body"
