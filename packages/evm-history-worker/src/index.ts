@@ -7,7 +7,7 @@ import {
   MAX_PAGE_TOKEN_LENGTH,
   createAnkrHistoryProvider,
   isAnkrPageToken,
-  parseAnkrHistoryResult
+  readAnkrRpcHistory
 } from './ankr-history'
 import { BaseAcrossReceiptIndex } from './base-across-receipts'
 import {
@@ -504,7 +504,7 @@ export const evmHistoryWorker = {
       const history = parseHistoryRequest(body, providers, ANKR_HISTORY_CHAIN_IDS)
       if (!history) return jsonResponse({ error: 'Invalid request' }, 400, cors)
       return limitedJsonResponse(request, env, cors, 'history', () =>
-        readHistoryPage(history, request.signal)
+        readHistoryPage(history, request.signal, url.origin)
       )
     }
 
@@ -578,12 +578,7 @@ export const evmHistoryWorker = {
           'Retry-After': retryAfter
         })
       }
-      const result = await client.request(rpcRequest.method, rpcRequest.params, request.signal)
-      parseAnkrHistoryResult(
-        result,
-        rpcRequest.method === 'ankr_getTransactionsByAddress' ? 'transactions' : 'transfers',
-        rpcRequest.blockchains
-      )
+      const result = await readAnkrRpcHistory(client, rpcRequest, request.signal, url.origin)
       return jsonResponse({ jsonrpc: '2.0', id: rpcRequest.id, result }, 200, cors)
     } catch (error) {
       console.error(

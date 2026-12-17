@@ -1,5 +1,6 @@
 import type { AnkrClient } from './ankr-client'
 import { UpstreamError } from './upstream'
+import { isGroupCursor, readHistoryGroups } from './history-groups'
 import {
   HISTORY_PAGE_SIZE,
   isRecord,
@@ -44,6 +45,7 @@ export const ANKR_HISTORY_CHAIN_IDS = Object.keys(CHAIN_ID_TO_ANKR).map(
   id => `eip155:${id}` as ChainId
 )
 export const MAX_PAGE_TOKEN_LENGTH = 512
+const MAX_BATCH_CHAINS = 3
 const METHODS = {
   transactions: 'ankr_getTransactionsByAddress',
   transfers: 'ankr_getTokenTransfers'
@@ -60,7 +62,7 @@ export function isAnkrPageToken(value: unknown): value is string {
 
 type AnkrItem = Record<string, unknown> & { blockchain: string }
 
-export function parseAnkrHistoryResult(
+function parseAnkrHistoryResult(
   result: unknown,
   kind: HistoryKind,
   expected: Pick<ReadonlySet<string>, 'has'>
@@ -80,6 +82,60 @@ export function parseAnkrHistoryResult(
     throw new UpstreamError(502, 'Ankr returned invalid history data')
   }
   return { items, nextPageToken }
+}
+
+export async function readAnkrRpcHistory(
+  client: AnkrClient,
+  request: {
+    method: (typeof METHODS)[HistoryKind]
+    params: Record<string, unknown>
+    blockchains: ReadonlySet<string>
+  },
+  signal: AbortSignal,
+  origin: string
+) {
+  const { method, params, blockchains } = request
+  const kind = method === METHODS.transactions ? 'transactions' : 'transfers'
+  const { pageToken, descOrder, address, fromBlock } = params
+  if (blockchains.size <= MAX_BATCH_CHAINS) {
+    if (isGroupCursor(pageToken)) throw new UpstreamError(410, 'History cursor expired')
+    const result = await client.request(method, params, signal)
+    parseAnkrHistoryResult(result, kind, blockchains)
+    return result
+  }
+  if (pageToken !== undefined && !isGroupCursor(pageToken)) {
+    throw new UpstreamError(410, 'History cursor expired')
+  }
+  const { pages, nextCursor } = await readHistoryGroups(
+    {
+      origin,
+      scope: [method, address, fromBlock, descOrder],
+      chains: [...blockchains],
+      groupSize: MAX_BATCH_CHAINS,
+      pageSize: typeof params.pageSize === 'number' ? params.pageSize : HISTORY_PAGE_SIZE[kind],
+      cursor: pageToken
+    },
+    signal,
+    async (blockchain, pageSize, token, active) => {
+      const result = await client.request(
+        method,
+        { ...params, blockchain, pageSize, pageToken: token },
+        active
+      )
+      const page = parseAnkrHistoryResult(result, kind, new Set(blockchain))
+      if (
+        page.items.length > pageSize ||
+        (page.nextPageToken && !isAnkrPageToken(page.nextPageToken))
+      ) {
+        throw new UpstreamError(502, 'Ankr returned invalid history data')
+      }
+      return { items: page.items, nextCursor: page.nextPageToken || undefined }
+    }
+  )
+  const items = pages.flatMap(page => page.items)
+  const direction = descOrder === false ? 1 : -1
+  items.sort((left, right) => direction * (Number(left.timestamp) - Number(right.timestamp)))
+  return { [kind]: items, ...(nextCursor && { nextPageToken: nextCursor }) }
 }
 
 function quantity(value: unknown): bigint {
@@ -136,8 +192,10 @@ export function createAnkrHistoryProvider(client: AnkrClient): HistoryProvider {
     signal: AbortSignal,
     normalize: (raw: AnkrItem, chainId: ChainId) => Item | null
   ): Promise<HistoryPage<Item>> {
+    if (query.chainIds.length > MAX_BATCH_CHAINS)
+      throw new UpstreamError(410, 'History cursor expired')
     const chainIds = new Map(query.chainIds.map(chainId => [blockchain(chainId), chainId]))
-    const pageSize = HISTORY_PAGE_SIZE[kind]
+    const pageSize = query.pageSize ?? HISTORY_PAGE_SIZE[kind]
     const result = await client.request(
       METHODS[kind],
       {
@@ -174,6 +232,7 @@ export function createAnkrHistoryProvider(client: AnkrClient): HistoryProvider {
 
   return {
     cursorPrefix: 'a:',
+    maxBatchChains: MAX_BATCH_CHAINS,
     chainIds: ANKR_HISTORY_CHAIN_IDS,
     isPageToken: isAnkrPageToken,
     transactions: (query, signal) => readPage('transactions', query, signal, transaction),
