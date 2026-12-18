@@ -32,6 +32,10 @@ test('checks all wallet reads and only accepts an empty subtree stream for Ironw
     ['GetTransaction', 'success'],
     ['GetTaddressTxids', 'success'],
     ['GetAddressUtxosStream', 'success'],
+    ['GetMempoolStream', 'success'],
+    ['GetLightdInfo', 'success'],
+    ['GetAddressUtxos', 'success'],
+    ['GetTaddressTransactions', 'success'],
     ['GetSubtreeRoots', 'success'],
     ['GetSubtreeRoots', 'success'],
     ['GetSubtreeRoots', 'success']
@@ -44,7 +48,20 @@ test('checks all wallet reads and only accepts an empty subtree stream for Ironw
     ['ironwood', 0]
   ])
   expect(results.every(result => result.observedHeight === 300)).toBe(true)
-  expect(requests).toHaveLength(10)
+  expect(requests).toHaveLength(14)
+  expect([...requests.find(request => request.url.endsWith('/GetMempoolStream'))!.body]).toEqual([
+    0, 0, 0, 0, 0
+  ])
+  const bonsaiAddress = new TextEncoder().encode(
+    'tu1jkjhp9mzx0r5t78qpljzgr3s20uyhzdhnthx9mq9xh872zk30fds4tne43ftp89ac3z5cw2yxllvq27pnv7q9kax'
+  )
+  const addressField = [0x0a, bonsaiAddress.length, ...bonsaiAddress]
+  expect([
+    ...requests.find(request => request.url.endsWith('/GetAddressUtxos'))!.body.slice(5)
+  ]).toEqual([...addressField, 0x10, 0xac, 0x02, 0x18, 1])
+  expect([
+    ...requests.find(request => request.url.endsWith('/GetTaddressTransactions'))!.body.slice(5)
+  ]).toEqual([...addressField, 0x12, 10, 0x0a, 3, 8, 0xac, 2, 0x12, 3, 8, 0xac, 2])
   expect([
     ...requests.find(request => request.url.endsWith('/GetTransaction'))!.body.slice(5)
   ]).toEqual([0x1a, 32, ...Array(32).fill(0x01)])
@@ -62,9 +79,97 @@ test('checks all wallet reads and only accepts an empty subtree stream for Ironw
   ])
 })
 
+test('rechecks only failed reads, their prerequisites and the original subtree scope', async () => {
+  const requests: string[] = []
+  const results = await probeTarget(
+    TARGET,
+    async (input, init) => {
+      const url = String(input)
+      requests.push(url.split('/').at(-1)!)
+      return standardReadResponse(url) ?? subtreeResponse(init?.body, 1)
+    },
+    undefined,
+    {
+      only: [
+        { check: 'GetTransaction' },
+        { check: 'GetAddressUtxos' },
+        { check: 'GetSubtreeRoots', pool: 'orchard', fullHistory: true }
+      ]
+    }
+  )
+  expect(requests.sort()).toEqual([
+    'GetAddressUtxos',
+    'GetBlock',
+    'GetLatestBlock',
+    'GetLightdInfo',
+    'GetSubtreeRoots',
+    'GetSubtreeRoots',
+    'GetSubtreeRoots',
+    'GetTransaction'
+  ])
+  expect(results.find(result => result.pool)).toMatchObject({
+    pool: 'orchard',
+    fullHistory: true,
+    outcome: 'failure'
+  })
+})
+
 function probeTimeouts(ms: number): ProbeTimeouts {
   return Object.fromEntries(CHECK_NAMES.map(check => [check, ms])) as ProbeTimeouts
 }
+
+test('samples a split mempool transaction without waiting for the stream to end and distinguishes idle from broken streams', async () => {
+  const sample = async (response: () => Response) => {
+    const results = await probeTarget(
+      TARGET,
+      async (input, init) => {
+        const url = String(input)
+        if (url.endsWith('/GetMempoolStream')) return response()
+        return standardReadResponse(url) ?? subtreeResponse(init?.body)
+      },
+      probeTimeouts(50)
+    )
+    return results.find(result => result.check === 'GetMempoolStream')
+  }
+  let cancelled = 0
+  const openStream = (bytes: Uint8Array) =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (bytes.length) {
+            controller.enqueue(bytes.slice(0, 2))
+            controller.enqueue(bytes.slice(2, -1))
+            controller.enqueue(bytes.slice(-1))
+          }
+        },
+        cancel() {
+          cancelled++
+        }
+      }),
+      { headers: { 'content-type': 'application/grpc-web+proto' } }
+    )
+  const tx = frame(0, Uint8Array.from([0x0a, 1, 0x05]))
+  expect(await sample(() => openStream(tx))).toMatchObject({
+    outcome: 'success',
+    firstMessageMs: expect.any(Number)
+  })
+  expect(await sample(() => openStream(new Uint8Array()))).toMatchObject({ outcome: 'skipped' })
+  expect(cancelled).toBe(2)
+  let attempts = 0
+  expect(
+    await sample(() =>
+      attempts++ ? openStream(new Uint8Array()) : new Response(null, { status: 503 })
+    )
+  ).toMatchObject({ outcome: 'failure', error: 'HTTP 503' })
+  expect(await sample(() => grpcResponse(tx.slice(0, -1)))).toMatchObject({ outcome: 'failure' })
+  expect(await sample(() => grpcResponse(dataAndTrailers([])))).toMatchObject({
+    outcome: 'failure'
+  })
+  expect(await sample(() => grpcResponse(trailer('grpc-status: 12\r\n')))).toMatchObject({
+    outcome: 'failure',
+    error: 'gRPC status 12'
+  })
+})
 
 test('classifies aborts as timeout and skips the dependent range probe', async () => {
   const fetchFunction: FetchFunction = (_input, init) =>
@@ -129,7 +234,9 @@ test('separates an incomplete first root from a stalled download and releases bo
     firstMessageMs: expect.any(Number)
   })
   expect(ironwood.firstMessageMs).toBeUndefined()
-  expect(cancelled).toBe(2)
+  expect(sapling.attempts).toBe(3)
+  expect(orchard.attempts).toBe(3)
+  expect(cancelled).toBe(sapling.attempts + orchard.attempts)
 })
 
 test('rejects an HTTP success that carries a non-zero gRPC status', async () => {
@@ -162,7 +269,7 @@ test('preserves HTTP and incomplete-stream failures when a healthy retry succeed
     return subtreeResponse(init?.body)
   }
 
-  const results = await probeAllTargets([TARGET], fetchFunction)
+  const results = await probeTarget(TARGET, fetchFunction)
   const subtree = results.find(result => result.check === 'GetSubtreeRoots')
 
   expect(subtree).toMatchObject({
@@ -181,7 +288,7 @@ test('preserves HTTP and incomplete-stream failures when a healthy retry succeed
   expect(subtreeCalls).toBe(3)
 })
 
-test('bounds concurrent requests while serializing work within each endpoint', async () => {
+test('bounds concurrent targets and checks every endpoint in a single round', async () => {
   let subtreeInFlight = 0
   let maxSubtreeInFlight = 0
   const inFlightByEndpoint = new Set<string>()
@@ -201,16 +308,21 @@ test('bounds concurrent requests while serializing work within each endpoint', a
     return subtreeResponse(init?.body)
   }
 
-  await probeAllTargets(
-    Array.from({ length: 4 }, (_, index) => ({
+  const results = await probeAllTargets(
+    Array.from({ length: 10 }, (_, index) => ({
       ...TARGET,
       id: `test-${index}`,
       url: `https://rpc-${index}.example.com`
     })),
-    fetchFunction
+    target => probeTarget(target, fetchFunction)
   )
 
   expect(maxSubtreeInFlight).toBe(4)
+  expect(
+    new Set(
+      results.filter(result => result.check === 'GetLatestBlock').map(result => result.targetId)
+    ).size
+  ).toBe(10)
 })
 
 test('keeps retries scoped when chains reuse the same endpoint id', async () => {
@@ -234,7 +346,12 @@ test('keeps retries scoped when chains reuse the same endpoint id', async () => 
       : subtreeResponse(init?.body)
   }
 
-  const results = await probeAllTargets([TARGET, secondChainTarget], fetchFunction)
+  const results = await probeAllTargets([TARGET, secondChainTarget], target =>
+    probeTarget(target, fetchFunction)
+  )
+  expect(
+    results.some(result => result.network === 'testnet' && result.check === 'GetLightdInfo')
+  ).toBe(false)
 
   expect(
     results.find(result => result.chainId === TARGET.chainId && result.pool === 'sapling')
@@ -281,6 +398,8 @@ test('distinguishes a broken wallet read from valid empty address streams', asyn
     const url = String(input)
     if (url.endsWith('/GetTransaction')) return grpcResponse(trailersOnly())
     if (url.endsWith('/GetTreeState')) return standardReadResponse(url, 301)!
+    if (url.endsWith('/GetAddressUtxos')) return grpcResponse(dataAndTrailers([0x0a, 0]))
+    if (url.endsWith('/GetTaddressTransactions')) return grpcResponse(dataAndTrailers([]))
     if (url.endsWith('/GetAddressUtxosStream')) {
       return new Response(null, {
         headers: { 'content-type': 'application/grpc-web+proto', 'grpc-status': '14' }
@@ -293,10 +412,31 @@ test('distinguishes a broken wallet read from valid empty address streams', asyn
   expect(results.find(result => result.check === 'GetTransaction')?.outcome).toBe('failure')
   expect(results.find(result => result.check === 'GetTreeState')?.outcome).toBe('failure')
   expect(results.find(result => result.check === 'GetTaddressTxids')?.outcome).toBe('success')
+  expect(results.find(result => result.check === 'GetAddressUtxos')?.outcome).toBe('failure')
+  expect(results.find(result => result.check === 'GetTaddressTransactions')?.outcome).toBe(
+    'failure'
+  )
   expect(results.find(result => result.check === 'GetAddressUtxosStream')).toMatchObject({
     outcome: 'failure',
     error: 'gRPC status 14'
   })
+})
+
+test('reports missing PQ support without blaming the dependent address queries', async () => {
+  const results = await probeTarget(TARGET, async (input, init) => {
+    const url = String(input)
+    if (url.endsWith('/GetLightdInfo')) {
+      return grpcResponse(dataAndTrailers([0x22, 4, ...new TextEncoder().encode('main'), 0x38, 1]))
+    }
+    return standardReadResponse(url) ?? subtreeResponse(init?.body)
+  })
+  expect(results.find(result => result.check === 'GetLightdInfo')).toMatchObject({
+    outcome: 'failure',
+    error: 'Bonsai support not advertised'
+  })
+  expect(
+    results.filter(result => result.outcome === 'skipped').map(result => result.check)
+  ).toEqual(['GetAddressUtxos', 'GetTaddressTransactions'])
 })
 
 test('keeps a valid latest block response successful even when it lags behind peers', async () => {
@@ -314,16 +454,20 @@ test('keeps a valid latest block response successful even when it lags behind pe
   ]
   const checkTips = async () =>
     (
-      await probeAllTargets(targets, async (input, init) => {
-        const url = new URL(String(input))
-        const heights: Record<string, number> = {
-          'rpc.example.com': 300,
-          'peer1.example.com': 1000,
-          'peer2.example.com': 1001,
-          'testnet.example.com': 2000
-        }
-        return standardReadResponse(url.href, heights[url.hostname]) ?? subtreeResponse(init?.body)
-      })
+      await probeAllTargets(targets, target =>
+        probeTarget(target, async (input, init) => {
+          const url = new URL(String(input))
+          const heights: Record<string, number> = {
+            'rpc.example.com': 300,
+            'peer1.example.com': 1000,
+            'peer2.example.com': 1001,
+            'testnet.example.com': 2000
+          }
+          return (
+            standardReadResponse(url.href, heights[url.hostname]) ?? subtreeResponse(init?.body)
+          )
+        })
+      )
     ).filter(result => result.check === 'GetLatestBlock')
 
   const results = await checkTips()
@@ -343,6 +487,15 @@ function standardReadResponse(url: string, tip = 300): Response | undefined {
   const network = new TextEncoder().encode(url.includes('testnet') ? 'test' : 'main')
   const method = url.split('/').at(-1)
   switch (method) {
+    case 'GetLightdInfo':
+      return grpcResponse(
+        dataAndTrailers([0x22, 4, ...network, 0x38, ...encodeVarint(tip), 0x98, 1, 1])
+      )
+    case 'GetAddressUtxos':
+      return grpcResponse(dataAndTrailers([]))
+    case 'GetMempoolStream':
+    case 'GetTaddressTransactions':
+      return grpcResponse(trailersOnly())
     case 'GetLatestBlock':
       return grpcResponse(dataAndTrailers([0x08, ...encodeVarint(tip)]))
     case 'GetBlockRange':

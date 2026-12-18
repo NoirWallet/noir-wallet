@@ -3,156 +3,120 @@ import {
   advanceMonitorState,
   createEmptySnapshot,
   markNotificationSent,
-  REMINDER_INTERVAL_MS,
-  type MonitorSnapshot
+  REMINDER_INTERVAL_MS
 } from '../src/alert-state'
-import type { CheckName, ProbeResult } from '../src/types'
+import { getMonitorTargets } from '../src/registry'
+import { resultKey, type ProbeResult } from '../src/types'
 
-test('opens after two failed runs, reminds after one hour, and recovers after two successes', () => {
-  let snapshot = createEmptySnapshot()
+const failures = getMonitorTargets().map(
+  (target): ProbeResult => ({
+    chainId: target.chainId,
+    chain: target.chain,
+    network: target.network,
+    targetId: target.id,
+    targetLabel: target.label,
+    check: 'GetLatestBlock',
+    outcome: 'failure',
+    attempts: 3,
+    elapsedMs: 8000,
+    error: 'Timed out after 8000ms'
+  })
+)
+const mainnet = failures.filter(item => item.network === 'mainnet')
+const testnet = failures.filter(item => item.network === 'testnet')
+const minute = 60_000
 
-  const firstFailure = advanceMonitorState(snapshot, [failure('deltarpc')], 1_000)
-  expect(firstFailure.notifications).toEqual([])
+test('counts distinct nodes per network and groups interfaces without counting latency or retries', () => {
+  const observations: ProbeResult[] = [
+    ...testnet,
+    ...mainnet.slice(0, 3),
+    { ...mainnet[0], check: 'GetAddressUtxos' },
+    { ...mainnet[0], check: 'GetMempoolStream' },
+    { ...mainnet[4], outcome: 'success', attempts: 1, elapsedMs: 3000 },
+    { ...mainnet[5], outcome: 'success', attempts: 2, elapsedMs: 100 }
+  ]
+  const first = advanceMonitorState(createEmptySnapshot(), observations, 1)
+  const second = advanceMonitorState(first.snapshot, observations, 2)
+  expect(second.notifications).toEqual([])
+  const additional: ProbeResult = { ...mainnet[3], check: 'GetTaddressTransactions' }
+  const third = advanceMonitorState(second.snapshot, [additional], 3)
+  expect(third.notifications).toEqual([])
+  const confirmed = advanceMonitorState(third.snapshot, [additional], 4)
+  expect(confirmed.notifications).toMatchObject([
+    {
+      chainId: 'zcash-mainnet',
+      kind: 'opened',
+      level: 'WARN',
+      failed: 4,
+      counts: { rpc: 3, bonsai: 2, mempool: 1 }
+    }
+  ])
+})
 
-  const opened = advanceMonitorState(firstFailure.snapshot, [failure('deltarpc')], 3_000)
-  expect(opened.notifications).toHaveLength(1)
-  expect(opened.notifications[0].kind).toBe('opened')
-  snapshot = markNotificationSent(opened.snapshot, opened.notifications[0], 3_000)
-
-  const beforeReminder = advanceMonitorState(
-    snapshot,
-    [failure('deltarpc')],
-    3_000 + REMINDER_INTERVAL_MS - 1
-  )
-  expect(beforeReminder.notifications).toEqual([])
-
-  const reminder = advanceMonitorState(
-    beforeReminder.snapshot,
-    [failure('deltarpc')],
-    3_000 + REMINDER_INTERVAL_MS
-  )
+test('retries unsent alerts, escalates immediately and reminds hourly until confirmed recovery', () => {
+  const outage = mainnet.slice(0, 4)
+  const initial = advanceMonitorState(createEmptySnapshot(), outage, 0)
+  const opened = advanceMonitorState(initial.snapshot, outage, 1)
+  const retry = advanceMonitorState(opened.snapshot, outage, 2)
+  expect(retry.notifications[0].kind).toBe('opened')
+  let snapshot = markNotificationSent(retry.snapshot, retry.notifications[0], 2)
+  const escalation = advanceMonitorState(snapshot, mainnet.slice(4, 6), 3)
+  expect(escalation.notifications).toMatchObject([{ kind: 'escalated', level: 'ERROR', failed: 6 }])
+  snapshot = markNotificationSent(escalation.snapshot, escalation.notifications[0], 3)
+  expect(advanceMonitorState(snapshot, outage, REMINDER_INTERVAL_MS + 2).notifications).toEqual([])
+  const reminder = advanceMonitorState(snapshot, outage, REMINDER_INTERVAL_MS + 3)
   expect(reminder.notifications[0].kind).toBe('reminder')
   snapshot = markNotificationSent(
     reminder.snapshot,
     reminder.notifications[0],
-    3_000 + REMINDER_INTERVAL_MS
+    REMINDER_INTERVAL_MS + 3
   )
-
-  const firstSuccess = advanceMonitorState(snapshot, [success('deltarpc')], 2_000_000)
-  expect(firstSuccess.notifications).toEqual([])
-  const recovered = advanceMonitorState(firstSuccess.snapshot, [success('deltarpc')], 2_001_000)
-  expect(recovered.notifications[0].kind).toBe('recovery')
+  const healthy = mainnet
+    .slice(3, 6)
+    .map(item => ({ ...item, outcome: 'success' as const, attempts: 1, elapsedMs: 100 }))
+  const once = advanceMonitorState(snapshot, healthy, REMINDER_INTERVAL_MS + 4)
+  expect(once.notifications).toEqual([])
+  const unrelated = advanceMonitorState(once.snapshot, [mainnet[0]], REMINDER_INTERVAL_MS + 5)
+  expect(unrelated.notifications).toEqual([])
+  const recovered = advanceMonitorState(unrelated.snapshot, healthy, REMINDER_INTERVAL_MS + 6)
+  expect(recovered.notifications).toMatchObject([{ kind: 'recovery', failed: 3 }])
+  snapshot = markNotificationSent(
+    recovered.snapshot,
+    recovered.notifications[0],
+    REMINDER_INTERVAL_MS + 6
+  )
+  expect(advanceMonitorState(snapshot, healthy, REMINDER_INTERVAL_MS + 7).notifications).toEqual([])
 })
 
-test('retries an unsent opening notification on the next run', () => {
-  const firstFailure = advanceMonitorState(createEmptySnapshot(), [failure('deltarpc')], 1)
-  const snapshot = advanceMonitorState(firstFailure.snapshot, [failure('deltarpc')], 2).snapshot
-
-  const retry = advanceMonitorState(snapshot, [failure('deltarpc')], 3)
-  expect(retry.notifications).toHaveLength(1)
-  expect(retry.notifications[0].kind).toBe('opened')
+test('alerts on a total outage without waiting for a second round', () => {
+  const { notifications } = advanceMonitorState(createEmptySnapshot(), failures, 1)
+  expect(notifications).toMatchObject([
+    { kind: 'opened', level: 'CRITICAL', failed: mainnet.length }
+  ])
 })
 
-test('suppresses an isolated failed run and resets the failure streak after recovery', () => {
-  const firstFailure = advanceMonitorState(createEmptySnapshot(), [failure('deltarpc')], 1)
-  expect(firstFailure.notifications).toEqual([])
-
-  const recovered = advanceMonitorState(firstFailure.snapshot, [success('deltarpc')], 2)
-  expect(recovered.notifications).toEqual([])
-
-  const nextFailure = advanceMonitorState(recovered.snapshot, [failure('deltarpc')], 3)
-  expect(nextFailure.notifications).toEqual([])
-  expect(nextFailure.snapshot.checks['zcash-mainnet:deltarpc:GetLatestBlock']).toMatchObject({
-    consecutiveFailures: 1,
-    incidentOpen: false
-  })
-})
-
-test('aggregates checks from multiple providers into one notification', () => {
-  const snapshot: MonitorSnapshot = createEmptySnapshot()
-  const firstFailure = advanceMonitorState(
+test('backs off repeat failures and requires fresh evidence to stop checking a recovered interface', () => {
+  const failure = mainnet[0]
+  const key = resultKey(failure)
+  let snapshot = createEmptySnapshot()
+  for (const [time, next] of [
+    [0, 2],
+    [2, 4],
+    [10, 15],
+    [60, 75]
+  ]) {
+    snapshot = advanceMonitorState(snapshot, [failure], time * minute).snapshot
+    expect(snapshot.checks[key].nextRetryAt).toBe(next * minute)
+  }
+  const healthy = { ...failure, outcome: 'success' as const, attempts: 1, elapsedMs: 100 }
+  snapshot = advanceMonitorState(snapshot, [healthy], 75 * minute).snapshot
+  expect(snapshot.checks[key].nextRetryAt).toBe(77 * minute)
+  snapshot = advanceMonitorState(
     snapshot,
-    [failure('deltarpc', 'GetSubtreeRoots'), failure('chainsafe', 'GetSubtreeRoots')],
-    1
-  )
-  const { notifications } = advanceMonitorState(
-    firstFailure.snapshot,
-    [failure('deltarpc', 'GetSubtreeRoots'), failure('chainsafe', 'GetSubtreeRoots')],
-    2
-  )
-
-  expect(notifications).toHaveLength(1)
-  expect(notifications[0].kind).toBe('opened')
-  expect(notifications[0].items.map(item => item.targetId)).toEqual(['chainsafe', 'deltarpc'])
+    [{ ...failure, outcome: 'skipped' }],
+    77 * minute
+  ).snapshot
+  expect(snapshot.checks[key].nextRetryAt).toBe(79 * minute)
+  snapshot = advanceMonitorState(snapshot, [healthy], 79 * minute).snapshot
+  expect(snapshot.checks[key].nextRetryAt).toBeUndefined()
 })
-
-test('surfaces persistent slow and retried history probes without treating them as an outage', () => {
-  const healthySample = { ...success('deltarpc', 'GetSubtreeRoots'), pool: 'sapling' } as const
-  const history = { ...healthySample, fullHistory: true }
-  const slow = { ...history, elapsedMs: 5_300 }
-  const retried = {
-    ...history,
-    firstMessageMs: 0,
-    attempts: 2,
-    attemptDetails: [
-      { outcome: 'failure', elapsedMs: 20_000, error: 'Timed out' },
-      { outcome: 'success', elapsedMs: 120 }
-    ]
-  } satisfies ProbeResult
-
-  const first = advanceMonitorState(createEmptySnapshot(), [slow], 1)
-  const samples = advanceMonitorState(first.snapshot, [healthySample], 2)
-  const opened = advanceMonitorState(samples.snapshot, [retried], 3)
-  expect(first.notifications).toEqual([])
-  expect(samples.notifications).toEqual([])
-  expect(opened.notifications[0]).toMatchObject({
-    kind: 'opened',
-    items: [
-      {
-        pool: 'sapling',
-        fullHistory: true,
-        severity: 'degraded',
-        reason: 'retry_succeeded',
-        firstMessageMs: 0,
-        error: 'Succeeded after retry: Timed out'
-      }
-    ]
-  })
-  const sent = markNotificationSent(opened.snapshot, opened.notifications[0], 3)
-  const firstClean = advanceMonitorState(sent, [history], 4)
-  expect(firstClean.notifications).toEqual([])
-  expect(advanceMonitorState(firstClean.snapshot, [history], 5).notifications[0].kind).toBe(
-    'recovery'
-  )
-})
-
-function failure(targetId: string, check: CheckName = 'GetLatestBlock'): ProbeResult {
-  return {
-    chainId: 'zcash-mainnet',
-    chain: 'zcash',
-    network: 'mainnet',
-    targetId,
-    targetLabel: targetId === 'deltarpc' ? 'DeltaRPC' : 'ChainSafe',
-    check,
-    outcome: 'failure',
-    attempts: 3,
-    elapsedMs: 8_000,
-    error: 'Timed out',
-    observedHeight: 3_100_000
-  }
-}
-
-function success(targetId: string, check: CheckName = 'GetLatestBlock'): ProbeResult {
-  return {
-    chainId: 'zcash-mainnet',
-    chain: 'zcash',
-    network: 'mainnet',
-    targetId,
-    targetLabel: targetId === 'deltarpc' ? 'DeltaRPC' : 'ChainSafe',
-    check,
-    outcome: 'success',
-    attempts: 1,
-    elapsedMs: 120,
-    observedHeight: 3_100_001
-  }
-}
