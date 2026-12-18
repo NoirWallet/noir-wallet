@@ -68,7 +68,17 @@ test('counts confirmed and pending Bonsai funds once alongside Legacy and Shield
   assert.equal(balance.transparent, '0.01')
   assert.equal(balance.bonsai, '0.25000001')
   assert.equal(balance.total, '0.31000001')
-  assert.equal(toZcashProviderBalance(balance).total, '0.06')
+  assert.deepEqual(
+    toZcashProviderBalance({ ...balance, bonsaiAccount: { defaultAddress: 'private' } }),
+    {
+      transparent: '0.01',
+      shielded: '0.05',
+      bonsai: '0.25000001',
+      total: '0.31000001',
+      spendable: '0',
+      available: '0.00000000'
+    }
+  )
   assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0', bonsai: '0.25' })
   assert.equal(balance.spendable, '0')
   assert.equal(balance.available, '0.00000000')
@@ -78,6 +88,18 @@ test('counts confirmed and pending Bonsai funds once alongside Legacy and Shield
     bonsai: '0.00000001',
     total: '0.06000001'
   })
+})
+
+test('provider balances default missing Bonsai funds to zero without changing cached amounts', () => {
+  const cached = {
+    transparent: '1',
+    shielded: '2',
+    total: '3',
+    spendable: '1.5',
+    available: '1.49960000'
+  }
+  assert.deepEqual(toZcashProviderBalance(cached), { ...cached, bonsai: '0' })
+  assert.equal(toZcashProviderBalance(null).bonsai, '0')
 })
 
 test('includes Ironwood funds in shielded balances when provided by newer WASM', () => {

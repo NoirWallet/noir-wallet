@@ -1,5 +1,4 @@
 import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet.ts'
-import Big from '../../lib/big.ts'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
 import type { ZcashBalance } from '../../types/wallet.ts'
 
@@ -130,12 +129,16 @@ export function zeroZcashBalance(): ZcashBalance {
 }
 
 export function toZcashProviderBalance(balance?: ZcashBalance | null) {
-  if (!balance)
-    return { transparent: '0', shielded: '0', total: '0', spendable: '0', available: '0' }
-  const { transparent, shielded, total, spendable, available } = balance
-  const providerTotal =
-    balance.bonsai && balance.bonsai !== '0'
-      ? new Big(total).minus(balance.bonsai).toFixed()
-      : total
-  return { transparent, shielded, total: providerTotal, spendable, available }
+  if (!balance) {
+    return {
+      transparent: '0',
+      shielded: '0',
+      bonsai: '0',
+      total: '0',
+      spendable: '0',
+      available: '0'
+    }
+  }
+  const { transparent, shielded, bonsai, total, spendable, available } = balance
+  return { transparent, shielded, bonsai: bonsai ?? '0', total, spendable, available }
 }

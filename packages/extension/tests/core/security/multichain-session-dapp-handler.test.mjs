@@ -103,6 +103,11 @@ function createHandler({
       cancelPendingApprovals: () => 0
     },
     zcash: {
+      getSessionAccountAddresses: async () => ({
+        transparent: 't-other',
+        shielded: 'other-address',
+        bonsai: 'pq-other'
+      }),
       prepareSessionAccountSelection: async () => proposal(),
       resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
       getSessionAccounts: readZcashAccounts,
@@ -374,6 +379,7 @@ test('multichain Connect offers other wallets without granting an unchecked or s
         const [current, optional] = choices
         expect(optional.preselectedIds).toEqual([])
         expect(optional.accounts).toMatchObject([{ required: false, label: 'Other wallet' }])
+        if (inactiveChain === zcash) expect(optional.accounts[0].addresses.bonsai).toBe('pq-other')
         if (mode === 'changed') snapshot = { ...snapshot, identity: 'changed-generation' }
         return {
           [current.chainId]: current.preselectedIds,

@@ -18,6 +18,12 @@ import type {
   Network
 } from './types'
 
+function normalizeAddresses({ transparent, shielded, bonsai }: ZcashAddress): ZcashAddress {
+  const addresses: ZcashAddress = { transparent, shielded }
+  if (typeof bonsai === 'string' && bonsai.trim()) addresses.bonsai = bonsai
+  return addresses
+}
+
 function assertTransparentMode(mode: unknown): asserts mode is SigningMode {
   if (mode !== 'current' && mode !== 'derived' && mode !== 'legacy_index0') {
     throw new Error('Unsupported transparent signing mode')
@@ -57,25 +63,34 @@ export class ZcashClient {
   }
 
   /**
-   * Wrap a raw single-account address response so callers always get an
-   * `accounts` array. New extensions already include `accounts`; older ones
-   * return only `{ transparent, shielded }`, which we normalize to a
-   * one-element array for forward-compatible consumers.
+   * Wrap single-account responses from older extensions in an `accounts` array.
    */
-  private normalizeConnect<T extends ZcashAddress | null>(res: T): ZcashConnectResult | null {
+  private normalizeConnect(
+    res: (ZcashAddress & { accounts?: ZcashAccount[] }) | null
+  ): ZcashConnectResult | null {
     if (!res) return null
-    const r = res as ZcashAddress & { accounts?: ZcashAccount[] }
-    if (Array.isArray(r.accounts)) return r as ZcashConnectResult
+    const primary = normalizeAddresses(res)
+    if (Array.isArray(res.accounts)) {
+      return {
+        ...primary,
+        accounts: res.accounts.map(({ id, label, walletId, accountId, addresses }) => ({
+          id,
+          label,
+          walletId,
+          accountId,
+          addresses: normalizeAddresses(addresses)
+        }))
+      }
+    }
     return {
-      transparent: r.transparent,
-      shielded: r.shielded,
+      ...primary,
       accounts: [
         {
           id: 'current',
           label: 'Current Account',
           walletId: '',
           accountId: '',
-          addresses: { transparent: r.transparent, shielded: r.shielded }
+          addresses: primary
         }
       ]
     }
@@ -94,8 +109,8 @@ export class ZcashClient {
   /**
    * Request wallet connection. Shows an approval screen where the user can
    * authorize one or several independent wallets (MetaMask-style: the current
-   * account is selected by default, more can be added). The top-level
-   * `transparent`/`shielded` are the primary account; `accounts` lists every
+   * account is selected by default, more can be added). Top-level addresses
+   * belong to the primary account; `accounts` lists every
    * authorized wallet's addresses.
    */
   async connect(): Promise<ZcashConnectResult> {
@@ -131,9 +146,9 @@ export class ZcashClient {
     })
   }
 
-  /** Get the connected wallet's transparent and shielded addresses. */
+  /** Get the primary account's addresses, including its default Bonsai address when available. */
   async getAddresses(): Promise<ZcashAddress> {
-    return this.provider.request({ method: 'zcash_getAddresses' })
+    return normalizeAddresses(await this.provider.request({ method: 'zcash_getAddresses' }))
   }
 
   async exportViewingKey(): Promise<string> {

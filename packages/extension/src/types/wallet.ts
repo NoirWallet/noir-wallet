@@ -51,6 +51,8 @@ export type AccountAddresses = {
   transparentAddressIndex?: number
 }
 
+export type ZcashProviderAddresses = Pick<AccountAddresses, AddressType>
+
 export interface ShieldedReceiveAddress {
   shielded: string
   fullUnified: string

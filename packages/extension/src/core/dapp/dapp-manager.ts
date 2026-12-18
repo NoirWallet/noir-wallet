@@ -1270,6 +1270,22 @@ export class DAppManager {
         binding,
         now: Date.now()
       })
+      if (
+        !authorization?.automatic &&
+        replacement.caip25Session?.scopes.some(scope => ZCASH_DAPP_CHAIN_IDS.has(scope.chainId))
+      ) {
+        replacement.chainAuthorizations = replacement.chainAuthorizations?.filter(
+          item => !ZCASH_DAPP_CHAIN_IDS.has(item.chainId)
+        )
+        replacement.caip25Session = retainSessionScopes(
+          replacement.caip25Session,
+          new Set(
+            replacement.caip25Session.scopes
+              .map(scope => scope.chainId)
+              .filter(chainId => !ZCASH_DAPP_CHAIN_IDS.has(chainId))
+          )
+        )
+      }
       const next = new Map(this.connectedDApps)
       next.set(origin, replacement)
       const states = { ...this.authorizationState }
@@ -1289,13 +1305,26 @@ export class DAppManager {
     })
   }
 
-  async getAuthorization(origin: string): Promise<{ revision: number; accounts: AccountRef[] }> {
+  async getAuthorization(
+    origin: string,
+    zcashChainId?: string
+  ): Promise<{ revision: number; accounts: AccountRef[] }> {
     await this.waitForStableState()
     const state = this.authorizationState[origin]
     const connection = this.connectedDApps.get(origin)
+    const revision = state?.revision ?? 0
+    if (!connection || state?.mode === 'revoked') return { revision, accounts: [] }
+    const accounts = getConnectionAccountRefs(connection)
+    const scope = connection.caip25Session?.scopes.find(item => item.chainId === zcashChainId)
+    if (!scope) return { revision, accounts }
+    const chain = getConnectionChainAuthorization(connection, scope.chainId)
     return {
-      revision: state?.revision ?? 0,
-      accounts: connection && state?.mode !== 'revoked' ? getConnectionAccountRefs(connection) : []
+      revision,
+      accounts: accounts.filter(
+        ref =>
+          chain?.accounts.some(item => accountRefsEqual(item, ref)) &&
+          (scope.accounts?.some(item => accountRefsEqual(item, ref)) ?? true)
+      )
     }
   }
 

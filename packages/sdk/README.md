@@ -144,6 +144,8 @@ for (const account of connection.accounts) {
 }
 ```
 
+When available, `connection.bonsai` and `(await zcash.getAddresses()).bonsai` are the primary account's default Quantum-Safe address. Each `account.addresses.bonsai` belongs to that account. Older extensions may omit the field. Only a Bonsai signature response includes the corresponding public key.
+
 Use an account `id` when you need a specific authorized account's balance:
 
 ```ts
@@ -165,6 +167,8 @@ if (selected) {
 ### Amounts and available balance
 
 Amounts are decimal ZEC strings. Keep them as strings instead of converting them to JavaScript floating-point numbers.
+
+`bonsai` is the Quantum-Safe balance, including pending funds. It is already included in `total`, not in `spendable` or `available`. Older extensions may omit `bonsai`.
 
 `getBalance().available` is a destination-agnostic estimate. It cannot account for the final recipient, memo, fee tier, or transaction action count. Use `getMaxTransfer()` when you need an exact Max value.
 
@@ -300,7 +304,7 @@ The methods below are available on `getNoirWallet().zcash`.
 | `connect()`                      |      Yes | Request access to one or more accounts                  |
 | `getAccounts()`                  |       No | Read the current authorization, or `null`               |
 | `disconnect()`                   |       No | Remove this site's wallet authorization                 |
-| `getAddresses()`                 |       No | Read the primary transparent and shielded addresses     |
+| `getAddresses()`                 |       No | Read the primary account's addresses                    |
 | `getBalance(accountId?)`         |       No | Read primary, selected, and authorized-account balances |
 | `getMaxTransfer(params)`         |       No | Calculate the exact Max amount and fee                  |
 | `sendTransaction(params)`        |      Yes | Approve and broadcast a Zcash transaction               |

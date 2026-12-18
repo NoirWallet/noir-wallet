@@ -13,11 +13,13 @@ export interface RequestArguments {
 export interface ZcashAddress {
   transparent: string
   shielded: string
+  bonsai?: string
 }
 
 export interface Balance {
   transparent: string
   shielded: string
+  bonsai?: string
   total?: string
   spendable?: string
   available?: string
@@ -49,10 +51,8 @@ export interface ZcashAccountBalance {
 }
 
 /**
- * Result of `connect()` / `getAccounts()`. Backward compatible: the top-level
- * `transparent`/`shielded` are the primary connected account (what
- * single-account methods operate on), while `accounts` lists every wallet the
- * user authorized for read access (always contains at least the primary).
+ * Result of `connect()` / `getAccounts()`. Top-level addresses belong to the
+ * primary account; `accounts` lists all accounts authorized for read access.
  */
 export interface ZcashConnectResult extends ZcashAddress {
   accounts: ZcashAccount[]

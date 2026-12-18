@@ -75,6 +75,39 @@ test('V1 single-account responses retain the multi-account SDK contract', async 
   ])
 })
 
+test('Zcash address reads keep each default Bonsai address without exposing keys', async () => {
+  const primary = { transparent: 't-first', shielded: 'zs-first', bonsai: 'tu1' + 'q'.repeat(88) }
+  const other = { transparent: 't-second', shielded: 'zs-second', bonsai: 'tu1' + 'p'.repeat(88) }
+  const account = { id: 'wallet:1', label: 'Second', walletId: 'wallet', accountId: '1' }
+  const response = { ...primary, pubkey: 'not-for-address-reads' }
+  const api = new ZcashAPI({
+    async request({ method }) {
+      if (method === 'zcash_requestAccounts' || method === 'zcash_getAddresses') return response
+      if (method === 'zcash_getAccounts') {
+        return {
+          ...response,
+          accounts: [
+            { ...account, id: 'wallet:0', accountId: '0', label: 'First', addresses: response },
+            { ...account, addresses: { ...other, pubkey: 'also-private' } }
+          ]
+        }
+      }
+      throw new Error(`Unexpected method: ${method}`)
+    },
+    on() {},
+    async disconnect() {}
+  })
+
+  const { accounts, ...connected } = await api.connect()
+  assert.deepEqual(connected, primary)
+  assert.deepEqual(accounts[0].addresses, primary)
+  const { accounts: restored, ...active } = await api.getAccounts()
+  assert.deepEqual(active, primary)
+  assert.deepEqual(restored[0].addresses, primary)
+  assert.deepEqual(restored[1], { ...account, addresses: other })
+  assert.deepEqual(await api.getAddresses(), primary)
+})
+
 test('disconnection and request rejection reach callers unchanged', async () => {
   const rejected = new Error('User rejected the request')
   const api = new ZcashAPI({

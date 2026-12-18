@@ -81,7 +81,20 @@ type PublicKeyMode = NonNullable<Parameters<typeof api.getPublicKey>[0]>['signin
 const transparentOnly: 'bonsai' extends PublicKeyMode ? false : true = true
 void [standard, legacy, bonsai, dynamic, transparentOnly, api.getPublicKey(legacyOptions)]
 const connect: Promise<RootTypes.ZcashConnectResult> = api.connect()
+const legacyAddress: ZcashTypes.ZcashAddress = { transparent: 't', shielded: 'zs' }
+const bonsaiAddresses: Array<Promise<string | undefined>> = [
+  connect.then(result => result.bonsai),
+  api.getAccounts().then(result => result?.accounts[0]?.addresses.bonsai),
+  api.getAddresses().then(result => result.bonsai)
+]
+void [legacyAddress, bonsaiAddresses]
 const balance: Promise<ZcashTypes.ZcashBalanceResult> = api.getBalance()
+const legacyBalance: RootTypes.Balance = { transparent: '1', shielded: '2' }
+const primaryBonsai: Promise<string | undefined> = balance.then(result => result.bonsai)
+const accountBonsai: Promise<string | undefined> = api
+  .getBalance('wallet:account')
+  .then(result => result.accounts[0]?.balance.bonsai)
+void [legacyBalance, primaryBonsai, accountBonsai]
 const send: Promise<string> = api.sendTransaction({
   to: 't-address',
   amount: '1'

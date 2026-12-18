@@ -169,6 +169,7 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
   readonly zcash: Pick<
     DAppHandler,
     | 'prepareSessionAccountSelection'
+    | 'getSessionAccountAddresses'
     | 'resolveSessionAccountSelection'
     | 'getSessionAccounts'
     | 'revokeAllPermissions'
@@ -524,13 +525,18 @@ export class BackgroundMultichainSessionDAppHandler {
       const existing = active
         ? await this.options.manager.getChainAuthorization(origin, chainId)
         : null
-      const accounts = catalogAccounts.map(({ reference, address, label }) => ({
-        id: JSON.stringify([reference.walletId, reference.accountId]),
-        reference,
-        address,
-        label,
-        required: active !== undefined && sameAccount(reference, active.reference)
-      }))
+      const accounts = await Promise.all(
+        catalogAccounts.map(async ({ reference, address, label }) => ({
+          id: JSON.stringify([reference.walletId, reference.accountId]),
+          reference,
+          address,
+          ...(supported.family === 'zcash' && {
+            addresses: await this.options.zcash.getSessionAccountAddresses(reference)
+          }),
+          label,
+          required: active !== undefined && sameAccount(reference, active.reference)
+        }))
+      )
       proposal = {
         ...supported,
         accounts,
@@ -578,11 +584,11 @@ export class BackgroundMultichainSessionDAppHandler {
     prepared: PreparedScope,
     selectedIds: readonly string[]
   ): Promise<DAppSessionAccountSelection> {
+    if (prepared.supported.family === 'zcash')
+      return this.options.zcash.resolveSessionAccountSelection(prepared.proposal, selectedIds)
     if (prepared.fromCatalog || !prepared.proposal.activeReference)
       return selectDAppSessionAccounts(prepared.proposal, selectedIds)
     switch (prepared.supported.family) {
-      case 'zcash':
-        return this.options.zcash.resolveSessionAccountSelection(prepared.proposal, selectedIds)
       case 'evm':
         return this.options.evm.resolveSessionAccountSelection(prepared.proposal, selectedIds)
       case 'bitcoin':
@@ -709,6 +715,7 @@ export class BackgroundMultichainSessionDAppHandler {
                 JSON.stringify([account.reference.walletId, account.reference.accountId])
               ) ?? account.label,
             address: account.address,
+            ...(account.addresses && { addresses: account.addresses }),
             required: account.required
           })),
           preselectedIds: proposal.preselectedIds

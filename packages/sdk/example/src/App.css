@@ -617,12 +617,11 @@
 }
 
 .balance-value {
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 650;
-  text-overflow: ellipsis;
 }
 
 .balance-value.highlight {
@@ -855,7 +854,14 @@
     flex-direction: column;
   }
 
+  .tab-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tab-btn,
   .tab-disconnect {
+    padding-inline: 5px;
     margin-left: 0;
   }
 
