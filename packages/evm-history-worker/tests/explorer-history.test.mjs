@@ -6,6 +6,10 @@ const ADDRESS = `0x${'1'.repeat(40)}`
 const CONTRACT = `0x${'2'.repeat(40)}`
 const TRANSACTION_HASH = `0x${'a'.repeat(64)}`
 const V1_HISTORY_URL = 'https://history.example/v1/history'
+const QUICKNODE = {
+  QUICKNODE_ENDPOINT_NAME: 'test-endpoint',
+  QUICKNODE_AUTH_TOKEN: 'test-only-auth-token'
+}
 
 const EXPLORER_TRANSACTION = {
   hash: TRANSACTION_HASH,
@@ -54,9 +58,93 @@ function v1Request(params = {}) {
 }
 
 test.describe('Explorer history routing', () => {
+  test('keeps QuickNode transfer pages separate from ordinary transactions and rejects unrelated accounts', async context => {
+    const env = { ...workerEnv(), ...QUICKNODE }
+    const params = { chainIds: ['eip155:56'], fromBlock: 42, kind: 'transfers' }
+    const row = {
+      network: 'bsc',
+      type: 'fungible',
+      tx: { hash: TRANSACTION_HASH },
+      block: { height: 100, timestamp: '2023-11-14T22:13:20Z' },
+      from: CONTRACT,
+      to: ADDRESS,
+      amount: { raw: '9007199254740993', decimals: 6 },
+      asset: { address: CONTRACT, standard: null, symbol: 'USD' },
+      position: { logIndex: 7 }
+    }
+    const ankr = []
+    context.mock.method(globalThis, 'fetch', async (input, init) => {
+      const { method, params } = JSON.parse(init.body)
+      if (new URL(input).hostname === 'rpc.ankr.com') {
+        ankr.push(method)
+        return rpcResponse({ transactions: [] })
+      }
+      assert.equal(input, 'https://test-endpoint.bsc.quiknode.pro/')
+      assert.equal(new Headers(init.headers).get('x-token'), QUICKNODE.QUICKNODE_AUTH_TOKEN)
+      assert.equal(method, 'qn_getAssetTransfers')
+      assert.deepEqual(params.accounts, [ADDRESS])
+      assert.deepEqual(params.filter, { types: ['fungible'], blocks: { gte: 42 } })
+      if (params.cursor === 'next') {
+        return rpcResponse({ data: [{ ...row, to: CONTRACT }], page: { cursor: null } })
+      }
+      return rpcResponse({ data: [row], page: { cursor: 'next' } })
+    })
+    const first = await evmHistoryWorker.fetch(v1Request(params), env)
+    const { items, nextCursor } = await first.json()
+    assert.deepEqual(items, [
+      {
+        chainId: 'eip155:56',
+        transactionHash: TRANSACTION_HASH,
+        blockHeight: 100,
+        timestamp: 1700000000000,
+        from: CONTRACT,
+        to: ADDRESS,
+        contractAddress: CONTRACT,
+        amountRaw: row.amount.raw,
+        logIndex: 7,
+        symbol: 'USD',
+        decimals: 6
+      }
+    ])
+    assert.ok(nextCursor)
+    const next = await evmHistoryWorker.fetch(v1Request({ ...params, cursor: nextCursor }), env)
+    assert.equal(next.status, 502)
+    const native = await evmHistoryWorker.fetch(v1Request({ chainIds: params.chainIds }), env)
+    assert.equal(native.status, 200)
+    assert.deepEqual(ankr, ['ankr_getTransactionsByAddress'])
+  })
+
+  test('only batches failed transfer networks when QuickNode is throttled on one chain', async context => {
+    const env = { ...workerEnv(), ...QUICKNODE, QUICKNODE_ENDPOINT_NAME: 'limited-endpoint' }
+    const calls = []
+    context.mock.method(globalThis, 'fetch', async (input, init) => {
+      const host = new URL(input).hostname
+      if (host === 'rpc.ankr.com') {
+        calls.push(JSON.parse(init.body).params.blockchain)
+        return rpcResponse({ transfers: [] })
+      }
+      calls.push(host)
+      if (host === 'limited-endpoint.bsc.quiknode.pro') return new Response(null, { status: 429 })
+      return rpcResponse({ data: [], page: { cursor: null } })
+    })
+    const params = { kind: 'transfers', chainIds: ['eip155:56', 'eip155:8453'] }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await evmHistoryWorker.fetch(v1Request(params), env)
+      assert.deepEqual(await response.json(), { version: 1, items: [] })
+    }
+    assert.deepEqual(calls, [
+      'limited-endpoint.bsc.quiknode.pro',
+      'limited-endpoint.base-mainnet.quiknode.pro',
+      ['bsc'],
+      'limited-endpoint.base-mainnet.quiknode.pro',
+      ['bsc']
+    ])
+  })
+
   test('serves configured chains without Ankr and distinguishes unavailable chains from empty history', async context => {
     const env = {
       ...workerEnv(),
+      ...QUICKNODE,
       ANKR_API_KEYS: undefined,
       BLOCKSCOUT_API_KEY: 'proapi_independent',
       ETHERSCAN_API_KEY: 'I'.repeat(34)

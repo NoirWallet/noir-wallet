@@ -1,5 +1,6 @@
 import { getAnkrClient, type AnkrClient } from './ankr-client'
 import { getBlockscoutHistoryProvider, getEtherscanHistoryProvider } from './explorer-history'
+import { getQuickNodeHistoryProvider } from './quicknode-history'
 import { UpstreamError, withDeadline } from './upstream'
 import {
   ANKR_HISTORY_CHAIN_IDS,
@@ -27,6 +28,8 @@ interface Env {
   ANKR_API_KEYS?: string
   BLOCKSCOUT_API_KEY?: string
   ETHERSCAN_API_KEY?: string
+  QUICKNODE_ENDPOINT_NAME?: string
+  QUICKNODE_AUTH_TOKEN?: string
   ALLOWED_ORIGIN: string
   ANKR_BURST_RATE_LIMITER: RateLimit
   HISTORY_RATE_LIMITER: RateLimit
@@ -518,16 +521,18 @@ export const evmHistoryWorker = {
       if (!isHealth && url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
       const providers = [
         getBlockscoutHistoryProvider(env.BLOCKSCOUT_API_KEY),
+        getQuickNodeHistoryProvider(env.QUICKNODE_ENDPOINT_NAME, env.QUICKNODE_AUTH_TOKEN),
         getEtherscanHistoryProvider(env.ETHERSCAN_API_KEY),
         client && createAnkrHistoryProvider(client)
       ].filter(provider => provider !== undefined)
       if (!providers.length) return jsonResponse({ error: 'Service unavailable' }, 503, cors)
-      if (isHealth) return jsonResponse({ ok: true }, 200, cors)
-      if (isCapabilities) {
-        const chainIds = [...new Set(providers.flatMap(provider => provider.chainIds))]
+      if (isHealth || isCapabilities) {
+        const complete = providers.filter(provider => provider.transactions)
+        const chainIds = [...new Set(complete.flatMap(provider => provider.chainIds))]
         if (!chainIds.length || chainIds.length > MAX_REQUEST_CHAINS) {
           return jsonResponse({ error: 'Service unavailable' }, 503, cors)
         }
+        if (isHealth) return jsonResponse({ ok: true }, 200, cors)
         return jsonResponse({ version: 1, chainIds }, 200, {
           ...cors,
           'Cache-Control': 'public, max-age=300'
