@@ -81,6 +81,7 @@ import {
   ZcashTransferSyncStatus
 } from '@/popup/components/zcash/ZcashTransferDetails'
 import { useZcashTransfer } from '@/popup/hooks/useZcashTransfer'
+import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import type { FundingSource } from '@/types'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import {
@@ -1146,10 +1147,13 @@ function DepositWithdrawForm({
   )
   const shieldSources =
     fixedDirection === 'shield' ? getZcashShieldSources(fundingOptions, zcashBalance) : []
-  const shieldSource =
+  const reviewScope = nativeReceiveState.reviewing || nativeReceiveState.busy ? scopeKey : null
+  const shieldSource = useReviewSnapshot(
+    reviewScope,
     shieldSources.find(item => item.address === publicAddress) ??
-    shieldSources.find(item => Number(item.available) > 0) ??
-    shieldSources[0]
+      shieldSources.find(item => Number(item.available) > 0) ??
+      shieldSources[0]
+  )
   const fixedZcashSource =
     fixedDirection === 'unshield' ? 'shielded' : (shieldSource?.type ?? 'transparent')
   const fixedZcashSelfTransfer = fixedDirection
@@ -1221,16 +1225,19 @@ function DepositWithdrawForm({
       : receiveZec
         ? 'public'
         : from
-  const { assetId: fixedAssetId, provider: fixedProvider } = selectShieldFundsAsset({
-    direction: fixedDirection,
-    selectedAssetId,
-    defaultAssetId,
-    zcashAssetId,
-    preferredProvider: preferredReceiveProvider,
-    nativeAvailable: fixedZcashNativeAvailable,
-    nativeFunded: Number(fixedZcashAvailable) > 0,
-    confidentialZecFunded: BigInt(fixedNearZecRaw ?? '0') > 0n
-  })
+  const { assetId: fixedAssetId, provider: fixedProvider } = useReviewSnapshot(
+    reviewScope,
+    selectShieldFundsAsset({
+      direction: fixedDirection,
+      selectedAssetId,
+      defaultAssetId,
+      zcashAssetId,
+      preferredProvider: preferredReceiveProvider,
+      nativeAvailable: fixedZcashNativeAvailable,
+      nativeFunded: Number(fixedZcashAvailable) > 0,
+      confidentialZecFunded: BigInt(fixedNearZecRaw ?? '0') > 0n
+    })
+  )
   const fixedZec = fixedAssetId === zcashAssetId
   const fixedAvailableProviders = {
     'zcash-shield': fixedZec && fixedZcashNativeAvailable,

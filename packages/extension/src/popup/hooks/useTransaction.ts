@@ -1,5 +1,5 @@
-import { useState, useCallback, useRef } from 'react'
-import { buildAccountKey } from '@/store/account-data-store'
+import { useCallback, useLayoutEffect, useRef } from 'react'
+import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import type {
@@ -20,7 +20,6 @@ import {
 import { TimeoutError } from '@/lib/async-utils'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { isValidAddTransactionResponse } from '@/lib/transaction-record-response'
-import { useAccountDataStore } from '@/store/account-data-store'
 import { toast } from '@/store/toast-store'
 import {
   isZcashPreBroadcastError,
@@ -73,13 +72,8 @@ export interface TransactionResult {
 
 type SendOutcome = TransactionResult | { step: 'sync-required' }
 
-export interface UseTransactionReturn {
-  step: TransactionStep
-  txHash: string
-  error: string | null
-  currentTx: Transaction | null
-  sendTransaction: (params: SendTransactionParams) => Promise<SendOutcome>
-  reset: () => void
+interface SendAttempt {
+  dismissNotice?: () => void
 }
 
 function getActiveAccountKey(): string | null {
@@ -92,15 +86,19 @@ function getActiveAccountKey(): string | null {
 /**
  * Hook for managing transaction lifecycle: create -> send -> update status
  */
-export function useTransaction(): UseTransactionReturn {
-  const [step, setStep] = useState<TransactionStep>('idle')
-  const [txHash, setTxHash] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const currentTxRef = useRef<Transaction | null>(null)
-
+export function useTransaction() {
   const network = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
+  const activeAttempt = useRef<SendAttempt | null>(null)
+  const clearSyncNotice = useCallback(() => {
+    activeAttempt.current?.dismissNotice?.()
+    activeAttempt.current = null
+  }, [])
+  useLayoutEffect(
+    () => clearSyncNotice,
+    [clearSyncNotice, network, currentWalletId, currentAccountId]
+  )
 
   const sendTransaction = useCallback(
     async (params: SendTransactionParams): Promise<SendOutcome> => {
@@ -129,22 +127,18 @@ export function useTransaction(): UseTransactionReturn {
       const memo = _memo ?? ''
       const onChainMemo = sanitizeMemoForRecipient(to, _memo)
 
-      setStep('pending')
-      setError(null)
+      clearSyncNotice()
+      const attempt: SendAttempt = {}
+      activeAttempt.current = attempt
 
       if (expectedAccountKey) {
         if (getActiveAccountKey() !== expectedAccountKey) {
-          setError(accountChangedMessage)
-          setStep('failed')
           return { step: 'failed', error: accountChangedMessage }
         }
         try {
           await rehydrateWalletStore()
         } catch {
-          const errorMessage = 'Unable to verify the active account. Please try again.'
-          setError(errorMessage)
-          setStep('failed')
-          return { step: 'failed', error: errorMessage }
+          return { step: 'failed', error: 'Unable to verify the active account. Please try again.' }
         }
       }
       const activeAtStart = expectedAccountKey ? useWalletStore.getState() : null
@@ -152,20 +146,14 @@ export function useTransaction(): UseTransactionReturn {
       const capturedWalletId = activeAtStart?.currentWalletId ?? currentWalletId
       const capturedAccountId = activeAtStart?.currentAccountId ?? currentAccountId
       if (!capturedWalletId || !capturedAccountId) {
-        const errorMessage = 'No active account selected'
-        setError(errorMessage)
-        setStep('failed')
-        return { step: 'failed', error: errorMessage }
+        return { step: 'failed', error: 'No active account selected' }
       }
 
       const accountKey = buildAccountKey(capturedNetwork, capturedWalletId, capturedAccountId)
       if (expectedAccountKey && accountKey !== expectedAccountKey) {
-        setError(accountChangedMessage)
-        setStep('failed')
         return { step: 'failed', error: accountChangedMessage }
       }
       let tx: Transaction | undefined
-      let hash: string | undefined
       try {
         const response: unknown = await chrome.runtime.sendMessage({
           type: 'ADD_TRANSACTION',
@@ -209,7 +197,6 @@ export function useTransaction(): UseTransactionReturn {
             throw new Error(accountChangedMessage)
           }
         }
-        currentTxRef.current = recordedTx
         onCreated?.(recordedTx, accountKey)
 
         const completion = waitForZcashTxCompleted(
@@ -247,7 +234,7 @@ export function useTransaction(): UseTransactionReturn {
                   : undefined
             })
         )
-        hash = (await completion).txHash
+        const { txHash } = await completion
 
         try {
           zcashWalletRuntimeClient.requestSync()
@@ -255,27 +242,14 @@ export function useTransaction(): UseTransactionReturn {
           // A later scheduled sync can still reconcile the broadcast.
         }
 
-        setTxHash(hash)
-        setStep('submitted')
         return {
           step: 'success',
-          txHash: hash,
+          txHash,
           transactionId: tx.id,
           accountKey,
           timestamp: tx.timestamp
         }
       } catch (err) {
-        if (hash && tx) {
-          setTxHash(hash)
-          setStep('submitted')
-          return {
-            step: 'success',
-            txHash: hash,
-            transactionId: tx.id,
-            accountKey,
-            timestamp: tx.timestamp
-          }
-        }
         const persisted = tx
           ? await useAccountDataStore
               .getState()
@@ -295,8 +269,6 @@ export function useTransaction(): UseTransactionReturn {
             persisted.status === 'success' ||
             persisted.status === 'relay_confirmed')
         ) {
-          setTxHash(persisted.txHash)
-          setStep('submitted')
           return {
             step: 'success',
             txHash: persisted.txHash,
@@ -312,8 +284,6 @@ export function useTransaction(): UseTransactionReturn {
             (persisted?.submissionUnknown &&
               (persisted.status === 'pending' || persisted.status === 'confirming')))
         ) {
-          setError(TRANSACTION_PENDING_MESSAGE)
-          setStep('pending')
           return {
             step: 'pending',
             error: TRANSACTION_PENDING_MESSAGE,
@@ -323,16 +293,12 @@ export function useTransaction(): UseTransactionReturn {
           }
         }
         if (isZcashPreBroadcastError(err)) {
-          currentTxRef.current = null
           if (err.code === ZCASH_SYNC_REQUIRED) {
-            setStep('idle')
-            if (getActiveAccountKey() === accountKey) {
-              toast.info('No funds sent. Confirm again after Zcash syncs.')
+            if (activeAttempt.current === attempt && getActiveAccountKey() === accountKey) {
+              attempt.dismissNotice = toast.info('No funds sent. Confirm again after Zcash syncs.')
             }
             return { step: 'sync-required' }
           }
-          setError(err.message)
-          setStep('failed')
           return { step: 'failed', error: err.message, failureCode: err.code, accountKey }
         }
         console.error('Transaction failed:', err)
@@ -354,27 +320,11 @@ export function useTransaction(): UseTransactionReturn {
             })
             .catch(() => {})
 
-        setError(errorMessage)
-        setStep('failed')
         return { step: 'failed', error: errorMessage, transactionId: tx?.id, accountKey }
       }
     },
-    [network, currentWalletId, currentAccountId]
+    [network, currentWalletId, currentAccountId, clearSyncNotice]
   )
 
-  const reset = useCallback(() => {
-    setStep('idle')
-    setTxHash('')
-    setError(null)
-    currentTxRef.current = null
-  }, [])
-
-  return {
-    step,
-    txHash,
-    error,
-    currentTx: currentTxRef.current,
-    sendTransaction,
-    reset
-  }
+  return { sendTransaction, clearSyncNotice }
 }

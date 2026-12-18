@@ -102,6 +102,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
       open={review.open}
       title={title}
       description={t('send.reviewDescription')}
+      fullHeight={review.submitting}
       onOpenChange={review.onOpenChange}
     >
       <TransactionReviewView
@@ -208,6 +209,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
         confirmTone={review.confirmTone}
         preparing={review.preparing}
         confirming={review.confirming}
+        submitting={review.submitting}
         confirmDisabled={review.confirmDisabled}
         cancelDisabled={review.cancelDisabled}
         onCancel={review.onCancel}

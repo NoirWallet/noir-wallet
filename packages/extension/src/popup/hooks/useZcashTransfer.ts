@@ -43,6 +43,7 @@ import {
   parseDisplayUnitAmount
 } from '@/lib/number-format'
 import { useTransaction } from '@/popup/hooks/useTransaction'
+import { useReviewSnapshot } from '@/popup/hooks/useReviewSnapshot'
 import { useFeeEstimate } from '@/popup/hooks/useFeeEstimate'
 import { useMaxTransferEstimate } from '@/popup/hooks/useMaxTransferEstimate'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
@@ -205,7 +206,10 @@ export function useZcashTransfer({
   const [receiverAddress, setReceiverAddress] = useState(retryDraft?.sourceAddress ?? '')
   const [reviewFeeRefreshed, setReviewFeeRefreshed] = useState(false)
   const [isHardwareSigning, setIsHardwareSigning] = useState(false)
-  const [isConfirming, setIsConfirming] = useState(false)
+  const [confirmationPhase, setConfirmationPhase] = useState<'idle' | 'checking' | 'submitting'>(
+    'idle'
+  )
+  const isConfirming = confirmationPhase !== 'idle'
   const confirmationInFlight = useRef(false)
   const activeRef = useRef(active)
   useLayoutEffect(() => {
@@ -217,7 +221,6 @@ export function useZcashTransfer({
   const appliedFundingSourceRevision = useRef<number | null>(null)
   const currentAccount = useWalletStore(state => state.getCurrentAccount())
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
-  const activeScopeRef = useRef<string | null | undefined>(undefined)
   const balance = useActiveZcashBalance()
   const balanceReadStatus = useZcashBalanceReadStatus(
     currentNetwork,
@@ -303,6 +306,7 @@ export function useZcashTransfer({
   const sourceBalance =
     selectedReceiver ?? getFundingBalance(isBonsai ? null : balance, fundingSource)
   const privacyScope = JSON.stringify([currentNetwork, currentWalletId, currentAccountId])
+  const activeScopeRef = useRef(privacyScope)
   const externalAddress = externalRecipient?.address ?? ''
   const privateRecipient = normalizeZcashTransparentRecipient(externalAddress, currentNetwork)
   const privateSendAvailable =
@@ -410,7 +414,7 @@ export function useZcashTransfer({
         !currentAccount?.addresses[fundingSource] ||
         Boolean(moveUnavailableReason)
       : !selfMove || Boolean(moveUnavailableReason))
-  const { sendTransaction } = useTransaction()
+  const { sendTransaction, clearSyncNotice } = useTransaction()
   const swapSlippage = useSwapPreferences(state => state.slippage)
   const slippage =
     shieldReceive?.slippageBps === undefined ? swapSlippage : shieldReceive.slippageBps / 100
@@ -775,6 +779,10 @@ export function useZcashTransfer({
       !safeBig(selectedFeeZec).eq(reviewedTransfer.fee) ||
       quoteKey !== reviewedTransfer.quoteKey)
   )
+  const captureTransferReview = () => {
+    setReviewedTransfer(isConfidentialMove ? null : { amount, fee: selectedFeeZec, quoteKey })
+    setReviewFeeRefreshed(false)
+  }
   const confirmationKey = JSON.stringify([
     privacyScope,
     routeIdentity,
@@ -827,11 +835,9 @@ export function useZcashTransfer({
     setMemo('')
   }, [moveSource, routeIdentity])
 
-  useEffect(() => {
-    const activeScope = getActiveAccountScopeKey()
-    const previousScope = activeScopeRef.current
-    activeScopeRef.current = activeScope
-    if (previousScope === undefined || previousScope === activeScope) return
+  useLayoutEffect(() => {
+    if (activeScopeRef.current === privacyScope) return
+    activeScopeRef.current = privacyScope
 
     setShowReview(false)
     setToAddress('')
@@ -840,7 +846,7 @@ export function useZcashTransfer({
     setMemo('')
     setReceiverAddress('')
     setFundingSource('shielded')
-  }, [currentWalletId, currentAccountId])
+  }, [privacyScope])
 
   useEffect(() => {
     if (isSelfMove || !currentWalletId || !currentAccountId) return
@@ -945,8 +951,7 @@ export function useZcashTransfer({
     }
     if (recipientReady && !moveUnavailable && isValidAmount && feeReady && !memoUnsupported) {
       if (isConfidentialMove) beginMoveReview()
-      setReviewedTransfer(isConfidentialMove ? null : { amount, fee: selectedFeeZec, quoteKey })
-      setReviewFeeRefreshed(false)
+      captureTransferReview()
       setShowReview(true)
     }
   }
@@ -973,7 +978,8 @@ export function useZcashTransfer({
     confirmationInFlight.current = true
     if (isConfidentialMove) moveQuoteSubmitting.current = reviewedMoveQuote?.quoteId ?? null
     setReviewFeeRefreshed(false)
-    setIsConfirming(true)
+    clearSyncNotice()
+    setConfirmationPhase('checking')
     const isCurrentReview = () =>
       activeRef.current &&
       getActiveAccountScopeKey() === activeScope &&
@@ -1161,6 +1167,7 @@ export function useZcashTransfer({
           state: resultNavigationState
         })
       }
+      setConfirmationPhase('submitting')
       const result = await sendTransaction({
         to: paymentRecipient,
         amount,
@@ -1191,7 +1198,11 @@ export function useZcashTransfer({
         ...payment
       })
 
-      if (!activeRef.current || getActiveAccountScopeKey() !== activeScope) return
+      if (
+        !activeRef.current ||
+        captureActiveAccountScope()?.accountKey !== executionScope.accountKey
+      )
+        return
       if (result.step === 'sync-required' || result.failureCode === ZCASH_FEE_QUOTE_EXPIRED) {
         if (isConfidentialMove) retryMoveQuote()
         else refreshReviewFee(result.step !== 'sync-required')
@@ -1224,7 +1235,7 @@ export function useZcashTransfer({
     } finally {
       moveQuoteSubmitting.current = null
       confirmationInFlight.current = false
-      setIsConfirming(false)
+      setConfirmationPhase('idle')
     }
   }
 
@@ -1259,11 +1270,19 @@ export function useZcashTransfer({
     (sendPrivately ? !privatePreviewReady : !feeReady) ||
     syncBlocked ||
     (isTransparentToShieldMove && !hasEnoughTransparentBalanceToShield(shieldableBalance))
-  const reviewAmount = isConfidentialMove
-    ? (reviewedMoveQuote?.amountZec ?? amount)
-    : !feeReady && reviewedTransfer
-      ? reviewedTransfer.amount
-      : amount
+  const reviewDisplay = useReviewSnapshot(showReview && isConfirming ? privacyScope : null, {
+    amount: isConfidentialMove
+      ? (reviewedMoveQuote?.amountZec ?? amount)
+      : !feeReady && reviewedTransfer
+        ? reviewedTransfer.amount
+        : amount,
+    from: { accountDisplayName, address: fromAddress },
+    to: {
+      address: paymentRecipient,
+      name:
+        zns.name || (selectedRecipient?.address === toAddress ? selectedRecipient.name : undefined)
+    }
+  })
   const retryBalance =
     currentWalletId && currentAccountId
       ? () => void retryZcashBalanceRead(currentNetwork, currentWalletId, currentAccountId)
@@ -1274,6 +1293,7 @@ export function useZcashTransfer({
   }
   const setReviewOpen = (open: boolean) => {
     if (!open && (confirmationInFlight.current || isHardwareSigning)) return
+    if (!open) clearSyncNotice()
     setShowReview(open)
   }
   const feeControl = {
@@ -1535,22 +1555,15 @@ export function useZcashTransfer({
       onOpenChange: setReviewOpen,
       selfTransfer: isSelfMove,
       confidential: isConfidentialMove,
-      amount: reviewAmount,
+      ...reviewDisplay,
       amountPrefix: isSelfMove ? '' : '-',
       fiatValue: formatFiatAmount(
-        safeBig(reviewAmount || '0')
+        safeBig(reviewDisplay.amount || '0')
           .times(zecPrice || 0)
           .times(isSelfMove ? 1 : -1)
           .toFixed(),
         { showSign: true }
       ),
-      from: { accountDisplayName, address: fromAddress },
-      to: {
-        address: paymentRecipient,
-        name:
-          zns.name ||
-          (selectedRecipient?.address === toAddress ? selectedRecipient.name : undefined)
-      },
       memo: effectiveMemo,
       feeControl,
       fixedFee: isNu8
@@ -1569,6 +1582,7 @@ export function useZcashTransfer({
       preparing:
         showReview && !syncBlocked && (moveQuoteLoading || (!nativeMoveMax && feeCalculating)),
       confirming: isConfirming,
+      submitting: confirmationPhase === 'submitting',
       confirmDisabled:
         !active ||
         isConfirming ||
@@ -1583,10 +1597,7 @@ export function useZcashTransfer({
       onConfirm: moveReviewStatus.acceptLabel
         ? acceptMoveReview
         : transferReviewChanged
-          ? () => {
-              setReviewedTransfer({ amount, fee: selectedFeeZec, quoteKey })
-              setReviewFeeRefreshed(false)
-            }
+          ? captureTransferReview
           : () => void handleConfirm()
     }
   }
