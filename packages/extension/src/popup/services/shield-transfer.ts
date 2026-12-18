@@ -90,12 +90,7 @@ export function shieldTokenPickerBalance(row: ShieldTokenPickerItem): TokenPicke
     ...row,
     amount: row.displayBalance,
     isNative: row.isNative ?? row.assetId.startsWith(`${row.chainId}/slip44:`),
-    pinOrder:
-      row.zcashFundingSource === 'shielded'
-        ? 0
-        : row.zcashFundingSource === 'transparent'
-          ? 1
-          : undefined
+    pinned: row.zcashFundingSource !== undefined || row.pinned
   }
 }
 

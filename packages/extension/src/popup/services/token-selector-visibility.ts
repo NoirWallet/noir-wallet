@@ -7,13 +7,24 @@ export interface TokenPickerBalance {
   readonly symbol: string
   readonly isNative?: boolean
   readonly pinned?: boolean
-  readonly pinOrder?: number
   readonly decimals: number
   readonly priceUsd?: string | number | null
   readonly valueUsd?: string | null
 }
 
 export type TokenPickerPolicy = 'all' | 'grouped' | 'funded' | 'withdrawal'
+
+interface TokenPickerRank {
+  readonly pinned: boolean
+  readonly amount: ReturnType<typeof parseTokenBalanceDecimal>
+}
+
+export function compareTokenPickerPins(left: TokenPickerRank, right: TokenPickerRank): number {
+  if (left.pinned !== right.pinned) return left.pinned ? -1 : 1
+  if (!left.pinned) return 0
+  if (left.amount && right.amount) return right.amount.cmp(left.amount)
+  return Number(Boolean(right.amount)) - Number(Boolean(left.amount))
+}
 
 function balanceAmount(asset: TokenPickerBalance): string | null {
   return asset.availableRaw === undefined
@@ -30,12 +41,7 @@ function isDefaultTokenPickerAsset(asset: TokenPickerBalance): boolean {
 }
 
 export function isExtraTokenPickerAsset(asset: TokenPickerBalance): boolean {
-  return (
-    !asset.pinned &&
-    asset.pinOrder === undefined &&
-    !isDefaultTokenPickerAsset(asset) &&
-    !hasTokenPickerBalance(asset)
-  )
+  return !asset.pinned && !isDefaultTokenPickerAsset(asset) && !hasTokenPickerBalance(asset)
 }
 
 export function sortTokenPickerRows<Row>(
@@ -48,24 +54,28 @@ export function sortTokenPickerRows<Row>(
   return rows
     .map(row => {
       const asset = getAsset(row)
-      const amount = balanceAmount(asset)
-      const available = parseTokenBalanceDecimal(amount)?.gt(0) === true
-      const value = available
-        ? parseTokenBalanceDecimal(
-            asset.valueUsd ?? calculateTokenFiatValue(amount, asset.priceUsd)
-          )
-        : null
+      const displayAmount = balanceAmount(asset)
+      const amount = parseTokenBalanceDecimal(displayAmount)
+      const available = amount?.gt(0) === true
+      const value =
+        available && !asset.pinned
+          ? parseTokenBalanceDecimal(
+              asset.valueUsd ?? calculateTokenFiatValue(displayAmount, asset.priceUsd)
+            )
+          : null
       return {
         row,
         available,
         value: value?.gt(0) ? value : null,
         groupOrder: !grouped || asset.isNative ? 0 : isDefaultTokenPickerAsset(asset) ? 1 : 2,
-        pinOrder: fundedOnly ? Infinity : (asset.pinOrder ?? (asset.pinned ? 0 : Infinity))
+        pinned: Boolean(asset.pinned),
+        amount
       }
     })
     .filter(entry => !fundedOnly || entry.available)
     .sort((left, right) => {
-      if (left.pinOrder !== right.pinOrder) return left.pinOrder - right.pinOrder
+      const pinOrder = compareTokenPickerPins(left, right)
+      if (pinOrder !== 0) return pinOrder
       if (left.available !== right.available) return left.available ? -1 : 1
       if (!left.available) return left.groupOrder - right.groupOrder
       if (left.value && right.value) return right.value.cmp(left.value)

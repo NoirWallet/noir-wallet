@@ -1479,7 +1479,7 @@ function DepositWithdrawForm({
     : receiveEntry
       ? receivePickerRows
       : evmShieldPickerRows
-  const groupedAssetPicker = !receiveEntry && Boolean(fixedDirection || intent)
+  const groupedAssetPicker = Boolean(fixedDirection || intent)
   const getTokenPickerBalance = (item: TransferPickerRow) =>
     'key' in item
       ? shieldTokenPickerBalance({ ...item, pinned: item.key === zcashAssetId })
@@ -3384,9 +3384,9 @@ function DepositWithdrawForm({
             loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
           }
           visibility={
-            groupedAssetPicker
+            receiveEntry || groupedAssetPicker
               ? {
-                  policy: withdrawalPicker ? 'withdrawal' : 'grouped',
+                  policy: receiveEntry ? 'all' : withdrawalPicker ? 'withdrawal' : 'grouped',
                   balance: getTokenPickerBalance
                 }
               : undefined

@@ -5542,7 +5542,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
                         tokens: rows.length
                           ? catalogTokens.filter(token => !isZecToken(token))
                           : catalogTokens,
-                        extraItems: rows.map(
+                        extraItems: sortShieldSwapPickerRows(rows).map(
                           (row): TokenSelectorExtraItem => ({
                             ...shieldTokenSelectionItem(row, balancesHidden),
                             blockchain: 'zec',

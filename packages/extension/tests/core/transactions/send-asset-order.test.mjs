@@ -7,7 +7,10 @@ import {
   resolveSendAssetSelection,
   sortSendAssetsByBalanceValue
 } from '../../../src/popup/services/send-asset-order.ts'
-import { estimateShieldSendRouteFee } from '../../../src/popup/services/shield-transfer.ts'
+import {
+  estimateShieldSendRouteFee,
+  shieldTokenPickerBalance
+} from '../../../src/popup/services/shield-transfer.ts'
 import { selectZecShieldSendProvider } from '../../../src/popup/services/shield-action-selection.ts'
 import {
   isExtraTokenPickerAsset,
@@ -93,19 +96,28 @@ test('keeps positive unpriced and zero-value assets in stable provider order', (
 test('keeps unfunded deposits discoverable without offering them for withdrawal', () => {
   const assets = [
     { symbol: 'OTHER', amount: '0' },
-    { symbol: 'ZEC', amount: '0', pinned: true },
+    { symbol: 'ZEC', availableRaw: '0', zcashFundingSource: 'shielded' },
+    { symbol: 'ZEC', availableRaw: '1', decimals: 8, zcashFundingSource: 'bonsai' },
     { symbol: 'USDT', amount: '0' },
     { symbol: 'ETH', amount: '0', isNative: true },
     { symbol: 'MISSING', amount: '1000' },
     { symbol: 'USDC', availableRaw: '3000000', decimals: 6, priceUsd: '1' },
     { symbol: 'BNB', amount: '0.1', priceUsd: '50' }
   ]
-  const balance = asset => ({ decimals: 0, ...asset })
+  const balance = asset =>
+    shieldTokenPickerBalance({
+      assetId: asset.symbol,
+      displayBalance: asset.amount,
+      decimals: 0,
+      ...asset
+    })
   const grouped = sortTokenPickerRows(assets, balance, 'grouped')
   expect(
     grouped.filter(asset => !isExtraTokenPickerAsset(balance(asset))).map(asset => asset.symbol)
-  ).toEqual(['ZEC', 'BNB', 'USDC', 'MISSING', 'ETH', 'USDT'])
+  ).toEqual(['ZEC', 'ZEC', 'BNB', 'USDC', 'MISSING', 'ETH', 'USDT'])
+  expect(grouped[0].zcashFundingSource).toBe('bonsai')
   expect(sortTokenPickerRows(assets, balance, 'withdrawal').map(asset => asset.symbol)).toEqual([
+    'ZEC',
     'BNB',
     'USDC',
     'MISSING'
@@ -206,6 +218,22 @@ test('shows only the Public EVM balance and leaves an unknown split unavailable'
   }
 
   expect(buildSendAssetSelectionModel(input).orderedRows[0]).toMatchObject({ amount: '2.701725' })
+  const mixed = {
+    ...input,
+    zcashEnabled: true,
+    zcashSources: [
+      { type: 'transparent', available: '0.000964' },
+      { type: 'shielded', available: '0.01017' },
+      { type: 'bonsai', available: '0.006' }
+    ],
+    prices: { quotes: [{ assetId: evmAsset.asset.asset.id, priceUsd: '1' }] }
+  }
+  expect(buildSendAssetSelectionModel(mixed).orderedRows.map(row => row.key)).toEqual([
+    'zcash:shielded',
+    'zcash:bonsai',
+    'zcash:transparent',
+    evmAsset.asset.asset.id
+  ])
   const missing = { totalRaw: '3701725', availableRaw: '3701725' }
   for (const balance of [missing, { ...missing, mainRaw: '0', privateRaw: '3701725' }]) {
     expect(
