@@ -2683,7 +2683,13 @@ async function requestPeriodicBalanceSync(
     lastProbe: stored[probeKey],
     now,
     hasActiveTransactions: () =>
-      zcashTxMonitor.hasActiveTransactions(currentNetwork, currentWalletId, scannedHeight(), now)
+      zcashTxMonitor.hasActiveTransactions(
+        currentNetwork,
+        currentWalletId,
+        scannedHeight(),
+        now,
+        hasUnlockSession
+      )
   })
   if (!isCurrent() || minGap === null) return 'skipped'
   let networkHeight: number

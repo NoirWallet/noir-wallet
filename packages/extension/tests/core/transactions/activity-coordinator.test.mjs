@@ -308,9 +308,11 @@ test.describe('Activity coordinator', () => {
       accountKey: `${network}_${walletId}_${id}`
     })
     for (const account of wallet.accounts) monitor.observeReceives(accountScope(account.id), [])
-    const active = height => monitor.hasActiveTransactions(network, walletId, height, Date.now())
+    const active = (height, unlocked = true) =>
+      monitor.hasActiveTransactions(network, walletId, height, Date.now(), unlocked)
     await receive()
     expect(await active(119)).toBe(true)
+    expect(await active(119, false)).toBe(false)
     context.mock.timers.tick(600_000)
     await receive()
     expect(await active(119)).toBe(false)
@@ -326,8 +328,8 @@ test.describe('Activity coordinator', () => {
     )
     monitor.observeReceives(accountScope(accountId), history)
     expect((await read())[0].provisional).toBeFalsy()
-    expect(await active(121)).toBe(true)
-    expect(await active(122)).toBe(false)
+    expect(await active(121, false)).toBe(true)
+    expect(await active(122, false)).toBe(false)
     const state = useWalletStore.getState()
     const selection = { ...state, currentAccountId: accountId }
     context.mock.method(useWalletStore, 'getState', () => selection)
@@ -336,6 +338,7 @@ test.describe('Activity coordinator', () => {
       chain === network && wallet === walletId && account === accountId ? pending : null
     )
     expect(await active(122)).toBe(true)
+    expect(await active(122, false)).toBe(false)
     selection.currentAccountId = 'other'
     expect(await active(122)).toBe(false)
     selection.currentAccountId = accountId

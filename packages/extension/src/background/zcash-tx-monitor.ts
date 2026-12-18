@@ -134,7 +134,8 @@ export class ZcashTxMonitor {
     network: Network,
     walletId: string,
     scannedHeight: number,
-    now: number
+    now: number,
+    hasUnlockSession: boolean
   ) {
     const { getCurrentWallet, currentAccountId } = useWalletStore.getState()
     const wallet = getCurrentWallet()
@@ -144,7 +145,7 @@ export class ZcashTxMonitor {
         .filter(account => isAccountNetworkEnabled(account, network, 'zcash'))
         .map(account => account.id)
     )
-    if (currentAccountId && accountIds.has(currentAccountId)) {
+    if (hasUnlockSession && currentAccountId && accountIds.has(currentAccountId)) {
       const balance = useAccountDataStore.getState().getBalance(network, walletId, currentAccountId)
       if (Number(balance?.bonsaiAccount?.pendingZats) > 0) return true
     }
@@ -167,7 +168,7 @@ export class ZcashTxMonitor {
       const target = this.receiveTargets.get(accountKey)
       if (target && (scannedHeight < target.height || now < target.until)) return true
     }
-    return hasRecentMempoolReceive(network, walletId, accountIds, now)
+    return hasUnlockSession && hasRecentMempoolReceive(network, walletId, accountIds, now)
   }
 
   async recoverUncertainSend(

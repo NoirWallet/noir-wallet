@@ -86,7 +86,8 @@ test('stable spendability metadata failure reloads a snapshot once and requests 
 
 test('idle probes wait for the remaining blocks while active transactions need just one', async () => {
   const updatedAt = 1_000
-  const due = updatedAt + 100 * 25_000
+  const due = updatedAt + 10 * 25_000
+  const lockedDue = updatedAt + 100 * 25_000
   const state = {
     isWalletLocked: false,
     hasPersistedSnapshot: true,
@@ -98,12 +99,17 @@ test('idle probes wait for the remaining blocks while active transactions need j
     getPeriodicSyncGap({ ...state, ...changes, hasActiveTransactions: async () => active })
   assert.equal(await check({}), null)
   assert.equal(await check({}, true), 1)
-  assert.equal(await check({ isWalletLocked: true }, true), null)
-  assert.equal(await check({ now: due, isWalletLocked: true, hasPersistedSnapshot: false }), null)
-  assert.equal(await check({ now: due, isWalletLocked: true }), 100)
-  const lastProbe = { height: 198, observedAt: due }
+  assert.equal(await check({ now: due }), 10)
+  const locked = { isWalletLocked: true, now: lockedDue - 1 }
+  assert.equal(await check(locked, true), 1)
+  assert.equal(await check(locked), null)
+  assert.equal(await check({ ...locked, now: lockedDue }), 100)
+  const paused = { ...locked, job: { status: 'paused', updatedAt, targetHeight: 110 } }
+  assert.equal(await check(paused), 1)
+  assert.equal(await check({ ...paused, hasPersistedSnapshot: false }, true), null)
+  const lastProbe = { height: 108, observedAt: due }
   assert.equal(await check({ lastProbe, now: due + 49_999 }), null)
-  assert.equal(await check({ lastProbe, now: due + 50_000 }), 100)
+  assert.equal(await check({ lastProbe, now: due + 50_000 }), 10)
   assert.equal(await check({ job: { status: 'interrupted', updatedAt, targetHeight: 110 } }), 1)
 })
 
