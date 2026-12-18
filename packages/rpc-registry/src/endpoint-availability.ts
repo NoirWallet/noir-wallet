@@ -1,9 +1,14 @@
-import { getProbeIssue, isCheckUnavailable, type MonitorSnapshot } from './alert-state'
+import {
+  DELIST_DELAY_MS,
+  RECOVERY_THRESHOLD,
+  getProbeIssue,
+  isCheckUnavailable,
+  type MonitorSnapshot
+} from './alert-state'
 import { publicRpcEndpoint, type RpcRegistryDocument } from './registry'
-import { resultKey, type ProbeResult } from './types'
+import { isMonitoringOnly, resultKey, type ProbeResult } from './types'
 
 const DELIST_AFTER = 3
-const RELIST_AFTER = 2
 
 interface QuarantinedEndpoint {
   url: string
@@ -44,11 +49,9 @@ export function reconcileStoredAvailability({
       consecutiveFailures: 0,
       consecutiveOutages: 0,
       incidentOpen: false,
-      pendingRecovery: false,
-      severity: undefined,
-      incidentStartedAt: undefined,
-      recoveredAt: undefined,
-      lastAlertAt: undefined,
+      outageSince: undefined,
+      degradedSince: undefined,
+      nextRetryAt: undefined,
       lastSuccessAt: Math.max(state.lastFailureAt ?? 0, state.lastSuccessAt ?? 0),
       lastFailureAt: undefined,
       lastIssueReason: undefined,
@@ -77,6 +80,7 @@ export function updateEndpointQuarantine(
   const changes: EndpointAvailabilityChange[] = []
   const resultsByEndpoint = new Map<string, ProbeResult[]>()
   for (const result of results) {
+    if (isMonitoringOnly(result.check)) continue
     const key = `${result.chainId}:${result.targetId}`
     const matching = resultsByEndpoint.get(key)
     if (matching) matching.push(result)
@@ -98,7 +102,14 @@ export function updateEndpointQuarantine(
       const outages = observations
         .filter(result => result.outcome === 'failure')
         .map(resultKey)
-        .filter(check => (snapshot.checks[check]?.consecutiveOutages ?? 0) >= DELIST_AFTER)
+        .filter(check => {
+          const state = snapshot.checks[check]
+          return (
+            (state?.consecutiveOutages ?? 0) >= DELIST_AFTER &&
+            state.outageSince !== undefined &&
+            (state.lastFailureAt ?? 0) - state.outageSince >= DELIST_DELAY_MS
+          )
+        })
       if (!current && outages.length === 0) continue
 
       const blockedChecks = [...new Set([...(current?.blockedChecks ?? []), ...outages])]
@@ -108,9 +119,16 @@ export function updateEndpointQuarantine(
       const cleanRounds = isClean ? (current?.cleanRounds ?? 0) + 1 : 0
       if (
         current &&
-        cleanRounds >= RELIST_AFTER &&
+        cleanRounds >= RECOVERY_THRESHOLD &&
         blockedChecks.every(
-          check => (snapshot.checks[check]?.consecutiveSuccesses ?? 0) >= RELIST_AFTER
+          check => (snapshot.checks[check]?.consecutiveSuccesses ?? 0) >= RECOVERY_THRESHOLD
+        ) &&
+        !Object.values(snapshot.checks).some(
+          state =>
+            state.chainId === chain.id &&
+            state.targetId === endpoint.id &&
+            !isMonitoringOnly(state.check) &&
+            isCheckUnavailable(state)
         )
       ) {
         changes.push({
@@ -143,7 +161,7 @@ export function publishRpcRegistry(
 ): RpcRegistryDocument {
   const unavailable = new Set(
     Object.values(snapshot.checks)
-      .filter(isCheckUnavailable)
+      .filter(state => !isMonitoringOnly(state.check) && isCheckUnavailable(state))
       .map(state => `${state.chainId}:${state.targetId}`)
   )
   return {

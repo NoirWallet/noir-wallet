@@ -112,7 +112,7 @@ The Popup reads only the current account through trusted `GET_ACTIVITY`. Content
 | Solana Mainnet / Devnet    | Configured Solana RPC directly, with custom RPC, network checks, and managed endpoint failover |
 | NEAR Mainnet               | FastNear transfers indexer directly                                                            |
 
-EVM chains without an approved source and NEAR Testnet use cache and local records. Adapters provide bounded recent history, not complete account history. Bitcoin, Solana, NEAR, and Blockscout do not consume the History Worker's Ankr quota or rate limiter. For deployment and build configuration, see the [History proxy release procedure](../../release-workflow.md#history-proxy-deployment).
+EVM chains without an approved source and NEAR Testnet use cache and local records. Adapters provide bounded recent history, not complete account history. For client verification, see the [History proxy release procedure](../../release-workflow.md#history-proxy-deployment).
 
 When supplemental refresh fails, return the account's persisted RPC cache and readable authoritative local transactions. A locked software wallet or failed derivation can recover one unique Private address from the current account's public Main address and persisted signers of EVM origin transactions. Exclude other accounts, non-EVM records, inbound senders, and conflicting candidates. Main-to-Private transactions remain assigned to Main; cancellation still verifies account ownership through the signer. Account partition, local-storage, and address-type filtering failures must surface as errors rather than empty history. The Popup shows local data and cache before refreshing remotely and keeps them visible if refresh fails.
 

@@ -107,7 +107,7 @@ test('delists repeated full-stream failures and relists after that same check re
   let quarantine: EndpointQuarantine = {}
   let time = 0
   const record = (result: ProbeResult) => {
-    snapshot = advanceMonitorState(snapshot, [result], ++time).snapshot
+    snapshot = advanceMonitorState(snapshot, [result], ++time * 120_000).snapshot
     const transition = updateEndpointQuarantine(RPC_REGISTRY, quarantine, snapshot, [result])
     quarantine = transition.quarantine
     return transition.changes.map(change => change.action)
@@ -126,6 +126,9 @@ test('delists repeated full-stream failures and relists after that same check re
   expect(record({ ...history, attempts: 2 })).toEqual([])
   expect(record(failed)).toEqual([])
   expect(record(failed)).toEqual([])
+  expect(record(failed)).toEqual([])
+  expect(record(failed)).toEqual([])
+  expect(record(failed)).toEqual([])
   expect(record(failed)).toEqual(['delisted'])
   expect(await publishedIds()).not.toContain(endpoint.id)
   expect(await publishedIds('?scope=multichain')).not.toContain(endpoint.id)
@@ -139,6 +142,33 @@ test('delists repeated full-stream failures and relists after that same check re
   expect(await publishedIds()).toEqual(
     ZCASH_RPC_REGISTRY.chains[0].endpoints.map(endpoint => endpoint.id)
   )
+})
+
+test('keeps ordinary RPC ordering and availability during sustained Bonsai and mempool failures', () => {
+  const mainnet = ZCASH_RPC_REGISTRY.chains[0]
+  const endpoint = mainnet.endpoints.find(entry => !entry.fallback)!
+  const failure: ProbeResult = {
+    chainId: mainnet.id,
+    chain: mainnet.chain,
+    network: mainnet.network,
+    targetId: endpoint.id,
+    targetLabel: endpoint.label,
+    check: 'GetAddressUtxos',
+    outcome: 'failure',
+    attempts: 3,
+    elapsedMs: 100,
+    error: 'gRPC status 14'
+  }
+  const failures: ProbeResult[] = [failure, { ...failure, check: 'GetMempoolStream' }]
+  let snapshot = createEmptySnapshot()
+  for (const round of [1, 2, 3]) {
+    const next = advanceMonitorState(snapshot, failures, round * 300_000)
+    expect(next.notifications).toEqual([])
+    snapshot = next.snapshot
+  }
+  const { quarantine } = updateEndpointQuarantine(RPC_REGISTRY, {}, snapshot, failures)
+  expect(quarantine).toEqual({})
+  expectPublicRegistry(publishRpcRegistry(RPC_REGISTRY, { snapshot, quarantine }), RPC_REGISTRY)
 })
 
 test('keeps the primary and backup listed and moves unavailable endpoints behind healthy ones', async () => {
@@ -271,7 +301,7 @@ test('clears saved height-only failures and preserves independent RPC outages', 
   const observations = [...results, subtreeFailure]
   let snapshot = createEmptySnapshot()
   let quarantine: EndpointQuarantine = {}
-  for (const checkedAt of [1, 2, 3]) {
+  for (const checkedAt of [0, 300_000, 600_000]) {
     snapshot = advanceMonitorState(snapshot, observations, checkedAt).snapshot
     quarantine = updateEndpointQuarantine(
       RPC_REGISTRY,
@@ -284,7 +314,7 @@ test('clears saved height-only failures and preserves independent RPC outages', 
   const status = reconcileStoredAvailability({ snapshot, quarantine })
   expect(status.snapshot.checks[resultKey(results[0])]).toMatchObject({
     lastHeight: 1_358_644,
-    lastSuccessAt: 3,
+    lastSuccessAt: 600_000,
     lastFailureAt: undefined,
     incidentOpen: false
   })
