@@ -79,6 +79,7 @@ test('strictly represents auto-detected Tokens without promoting them to trusted
 test('strictly parses the credential-free discovery proxy response', async () => {
   const chains = createInitialProductChainRegistry('mainnet')
   const requests = []
+  let partial = false
   const client = new EvmTokenDiscoveryClient({
     chains,
     origin: 'https://history.example',
@@ -87,7 +88,7 @@ test('strictly parses the credential-free discovery proxy response', async () =>
       return new Response(
         JSON.stringify({
           version: 1,
-          partial: false,
+          partial,
           assets: [
             {
               chainId: 'eip155:1',
@@ -107,7 +108,8 @@ test('strictly parses the credential-free discovery proxy response', async () =>
       )
     }
   })
-  await expect(client.discover(ADDRESS, ['eip155:1'])).resolves.toEqual([
+  const candidates = await client.discover(ADDRESS, ['eip155:1'])
+  expect(candidates).toEqual([
     {
       assetId: ASSET_ID,
       chainId: 'eip155:1',
@@ -117,6 +119,11 @@ test('strictly parses the credential-free discovery proxy response', async () =>
     }
   ])
   expect(requests).toEqual([`https://history.example/balances?address=${ADDRESS}&chainIds=1`])
+  partial = true
+  await expect(client.discover(ADDRESS, ['eip155:1'])).resolves.toEqual(candidates)
+  await expect(client.discover(ADDRESS, ['eip155:56'])).rejects.toThrow(/does not match/)
+  partial = 'true'
+  await expect(client.discover(ADDRESS, ['eip155:1'])).rejects.toThrow(/Invalid token discovery/)
 })
 
 function tokenCandidate(chain, contractAddress = CONTRACT) {

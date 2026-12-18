@@ -79,10 +79,10 @@ export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {
       if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.assets)) {
         throw new Error('Invalid token discovery response')
       }
-      if (value.partial === true) {
-        throw new Error('Token discovery result exceeds the supported inventory')
-      }
-      if (value.partial !== false || value.assets.length > MAXIMUM_DISCOVERED_TOKEN_COUNT) {
+      if (
+        typeof value.partial !== 'boolean' ||
+        value.assets.length > MAXIMUM_DISCOVERED_TOKEN_COUNT
+      ) {
         throw new Error('Invalid token discovery response')
       }
       const allowedChains = new Set(chainIds)
