@@ -1,3 +1,9 @@
+export const BONSAI_CHECKS = [
+  'GetLightdInfo',
+  'GetAddressUtxos',
+  'GetTaddressTransactions'
+] as const
+
 export const CHECK_NAMES = [
   'GetLatestBlock',
   'GetBlockRange',
@@ -6,10 +12,20 @@ export const CHECK_NAMES = [
   'GetTransaction',
   'GetTaddressTxids',
   'GetAddressUtxosStream',
-  'GetSubtreeRoots'
+  'GetMempoolStream',
+  'GetSubtreeRoots',
+  ...BONSAI_CHECKS
 ] as const
 
 export type CheckName = (typeof CHECK_NAMES)[number]
+export function isBonsaiCheck(check: CheckName): boolean {
+  return BONSAI_CHECKS.some(method => method === check)
+}
+
+export function isMonitoringOnly(check: CheckName): boolean {
+  return check === 'GetMempoolStream' || isBonsaiCheck(check)
+}
+
 export type ProbeOutcome = 'success' | 'failure' | 'skipped'
 export const SUBTREE_POOLS = ['sapling', 'orchard', 'ironwood'] as const
 export type SubtreePool = (typeof SUBTREE_POOLS)[number]
@@ -50,9 +66,9 @@ export interface ProbeResult {
   rootCount?: number
 }
 
-export function resultKey(
-  result: Pick<ProbeResult, 'chainId' | 'targetId' | 'check' | 'pool' | 'fullHistory'>
-): string {
+export type ProbeCheck = Pick<ProbeResult, 'check' | 'pool' | 'fullHistory'>
+
+export function resultKey(result: ProbeCheck & Pick<ProbeResult, 'chainId' | 'targetId'>): string {
   const key = `${result.chainId}:${result.targetId}:${result.check}`
   const poolKey = result.pool && result.pool !== 'ironwood' ? `${key}:${result.pool}` : key
   return result.fullHistory ? `${poolKey}:history` : poolKey
