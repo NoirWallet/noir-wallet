@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { ListSkeleton } from '../ui/skeleton'
 import { useWalletStore } from '@/store/wallet-store'
@@ -12,6 +13,7 @@ import { presentDAppPermissions } from '@/popup/services/dapp-connection-present
 import { toast } from '@/store/toast-store'
 
 export function DAppConnectionModal() {
+  const { t } = useTranslation()
   const { connectedDApps, loading, connectionError, refreshConnectedDApps, disconnectDApp } =
     useDAppConnection()
   const { confirm } = useDialog()
@@ -29,9 +31,9 @@ export function DAppConnectionModal() {
       if (
         !origin &&
         !(await confirm({
-          title: 'Disconnect all dApps?',
-          message: 'You’ll need to reconnect these sites to use them with Noir Wallet again.',
-          confirmText: 'Disconnect all',
+          title: t('dapp.disconnectAllTitle'),
+          message: t('dapp.disconnectAllMessage'),
+          confirmText: t('dapp.disconnectAll'),
           variant: 'danger'
         }))
       ) {
@@ -39,7 +41,7 @@ export function DAppConnectionModal() {
       }
       for (const currentOrigin of origins) await disconnectDApp(currentOrigin)
     } catch {
-      toast.error('Unable to disconnect dApp')
+      toast.error(t('dapp.disconnectFailed'))
     } finally {
       setDisconnecting(null)
     }
@@ -49,22 +51,22 @@ export function DAppConnectionModal() {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1">
         {loading && connectedDApps.length === 0 ? (
-          <ListSkeleton rows={3} label="Loading connected dApps" />
+          <ListSkeleton rows={3} label={t('dapp.loadingConnections')} />
         ) : connectionError && connectedDApps.length === 0 ? (
           <div className="px-4 py-12">
             <InlineError
-              message="Unable to load connected dApps"
+              message={t('dapp.loadConnectionsFailed')}
               onRetry={() => void refreshConnectedDApps()}
             />
           </div>
         ) : connectedDApps.length === 0 ? (
-          <div className="py-16 text-center text-sm text-muted">No connected dApps</div>
+          <div className="py-16 text-center text-sm text-muted">{t('dapp.noConnections')}</div>
         ) : (
           <>
             {connectionError && !loading && (
               <div className="px-4 py-3">
                 <InlineError
-                  message="Connection list may be out of date"
+                  message={t('dapp.staleConnections')}
                   tone="muted"
                   onRetry={() => void refreshConnectedDApps()}
                 />
@@ -95,8 +97,8 @@ export function DAppConnectionModal() {
                     </div>
                     <button
                       type="button"
-                      aria-label={`Disconnect ${dapp.name}`}
-                      title={`Disconnect ${dapp.name}`}
+                      aria-label={t('dapp.disconnect', { name: dapp.name })}
+                      title={t('dapp.disconnect', { name: dapp.name })}
                       onClick={() => void handleDisconnect(dapp.origin)}
                       disabled={disconnecting !== null}
                       className="wallet-interactive flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-wallet-surface text-danger enabled:hover:bg-wallet-selected enabled:active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
@@ -112,9 +114,11 @@ export function DAppConnectionModal() {
                     </button>
                     <button
                       type="button"
-                      aria-label={`View ${dapp.name} permissions`}
+                      aria-label={t('dapp.viewPermissions', { name: dapp.name })}
                       aria-expanded={expanded === dapp.id}
-                      title={expanded === dapp.id ? 'Hide permissions' : 'View permissions'}
+                      title={t(
+                        expanded === dapp.id ? 'dapp.hidePermissions' : 'dapp.showPermissions'
+                      )}
                       onClick={() => setExpanded(expanded === dapp.id ? null : dapp.id)}
                       className="wallet-interactive flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-wallet-surface text-muted hover:bg-wallet-selected hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
                     >
@@ -128,7 +132,7 @@ export function DAppConnectionModal() {
                   {expanded === dapp.id && (
                     <div
                       className="flex flex-wrap gap-2 px-4 pb-3 pl-[61px]"
-                      aria-label="Authorized networks"
+                      aria-label={t('dapp.authorizedNetworks')}
                     >
                       {permissions.map(permission => (
                         <span
@@ -163,7 +167,7 @@ export function DAppConnectionModal() {
           }
           isLoading={disconnecting === 'all'}
         >
-          Disconnect all
+          {t('dapp.disconnectAll')}
         </Button>
       </div>
     </div>

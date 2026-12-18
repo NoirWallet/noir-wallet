@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
+import { english } from '@/i18n/translator'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { toast } from '@/store/toast-store'
@@ -8,6 +10,7 @@ import { TELEGRAM_SUPPORT_URL } from '@/config/social-links'
 import { DIAGNOSTIC_LOG_MAX_ENTRIES, downloadDiagnosticLogs } from '@/lib/logger'
 
 export function Help() {
+  const { locale, t } = useTranslation()
   const [isDownloading, setIsDownloading] = useState(false)
 
   const handleDownload = async () => {
@@ -16,17 +19,17 @@ export function Help() {
     try {
       const count = await downloadDiagnosticLogs()
       toast.success(
-        'Logs downloaded',
-        `${count} diagnostic ${count === 1 ? 'entry' : 'entries'} exported`
+        t('settings.logsDownloaded'),
+        t(count === 1 ? 'settings.logEntryExported' : 'settings.logEntriesExported', { count })
       )
     } catch (error) {
       toast.error(
-        'Download failed',
+        t('settings.downloadFailed'),
         error instanceof TimeoutError
-          ? 'Log export timed out. Try again.'
-          : error instanceof Error
+          ? t('settings.logExportTimeout')
+          : error instanceof Error && error.message !== english('settings.logExportFailed')
             ? error.message
-            : 'Could not export diagnostic logs'
+            : t('settings.logExportFailed')
       )
     } finally {
       setIsDownloading(false)
@@ -35,17 +38,13 @@ export function Help() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Help" showBack />
+      <PageHeader title={t('settings.help')} showBack />
 
       <div className="page-content">
         <div className="space-y-3 rounded-lg bg-card p-4">
+          <p className="text-xs leading-relaxed text-muted">{t('settings.logDescription')}</p>
           <p className="text-xs leading-relaxed text-muted">
-            Download recent technical logs to help Noir Support investigate an issue.
-          </p>
-          <p className="text-xs leading-relaxed text-muted">
-            Logs stay on this device and never include recovery phrases, private keys, passwords,
-            addresses, balances, or transaction amounts. The most recent{' '}
-            {DIAGNOSTIC_LOG_MAX_ENTRIES.toLocaleString('en-US')} entries are kept.
+            {t('settings.logPrivacy', { count: DIAGNOSTIC_LOG_MAX_ENTRIES.toLocaleString(locale) })}
           </p>
           <Button
             type="button"
@@ -55,7 +54,7 @@ export function Help() {
             onClick={handleDownload}
           >
             {!isDownloading && <Icon icon="lucide:download" width={16} height={16} />}
-            {isDownloading ? 'Preparing' : 'Download Logs'}
+            {t(isDownloading ? 'settings.preparing' : 'settings.downloadLogs')}
           </Button>
         </div>
       </div>
@@ -70,7 +69,7 @@ export function Help() {
         <Button asChild className="h-[45px] min-w-0 px-3">
           <a href="https://app.zknoir.com/?zendesk=1" target="_blank" rel="noopener noreferrer">
             <Icon icon="lucide:life-buoy" width={16} height={16} />
-            Support
+            {t('settings.support')}
           </a>
         </Button>
       </div>

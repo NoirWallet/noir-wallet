@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
@@ -147,6 +148,7 @@ export function MultichainActivityPanel({
   const requestSequence = useRef(0)
   const historyStatusRequestSequence = useRef(0)
   const olderRequestSequence = useRef(0)
+  const { t, locale } = useTranslation()
   const focusedTransactionId = useRef<string | null>(null)
   const [loaded, setLoaded] = useState<{ key: string; model: ActivityReadModel } | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
@@ -634,7 +636,10 @@ export function MultichainActivityPanel({
       }
     }
   }
-  const groups = useMemo(() => groupActivityItemsByDate(displayedItems), [displayedItems])
+  const groups = useMemo(
+    () => groupActivityItemsByDate(displayedItems, Date.now(), { t, locale }),
+    [displayedItems, t, locale]
+  )
   const zcashDiscoveryTxids = useMemo(() => {
     if (
       !showsTransparentHistory ||
@@ -664,7 +669,7 @@ export function MultichainActivityPanel({
     historyRefreshFailedKey === historyScopeKey && showsTransparentHistory ? (
       <div className="px-5 py-2">
         <InlineError
-          message="Zcash history is out of date"
+          message={t('activity.stale')}
           tone="muted"
           onRetry={() => {
             const active = useWalletStore.getState()
@@ -685,10 +690,10 @@ export function MultichainActivityPanel({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Filter activity by status: ${activityStatusLabels[statusFilter]}`}
+          aria-label={t('activity.filterStatus', { status: t(activityStatusLabels[statusFilter]) })}
           className="wallet-interactive flex h-8 items-center justify-between gap-3 rounded-full bg-accent px-3.5 text-[13px] text-muted hover:bg-wallet-selected focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         >
-          {activityStatusLabels[statusFilter]}
+          {t(activityStatusLabels[statusFilter])}
           <Icon icon="lucide:chevron-down" width={13} height={13} aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -702,7 +707,7 @@ export function MultichainActivityPanel({
         >
           {Object.entries(activityStatusLabels).map(([value, label]) => (
             <DropdownMenuRadioItem key={value} value={value}>
-              {label}
+              {t(label)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -713,7 +718,7 @@ export function MultichainActivityPanel({
   const toolbar = showToolbar ? (
     <NetworkFilterToolbar>
       <NetworkFilter
-        ariaLabelPrefix="Filter activity by network"
+        ariaLabelPrefix={t('activity.filterNetwork')}
         options={selectableAccountNetworks.map(entry => entry.chain)}
         selectedIds={selectedChainIds}
         onSelectionChange={chainIds =>
@@ -746,13 +751,13 @@ export function MultichainActivityPanel({
             referrerPolicy="no-referrer"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
           >
-            {shieldProvider === 'zcash-shield' ? 'View Zcash explorer' : 'More on explorer'}
+            {t(shieldProvider === 'zcash-shield' ? 'activity.zcashExplorer' : 'activity.explorer')}
             <Icon icon="lucide:external-link" width={13} height={13} />
           </a>
         ) : (
           <DropdownMenu>
             <DropdownMenuTrigger className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
-              More on explorer
+              {t('activity.explorer')}
               <Icon icon="lucide:chevron-down" width={13} height={13} />
             </DropdownMenuTrigger>
             <DropdownMenuContent>
@@ -783,7 +788,7 @@ export function MultichainActivityPanel({
         disabled={olderStatus === 'loading'}
         onClick={() => void loadOlder()}
       >
-        {olderStatus === 'loading' ? 'Loading…' : 'Load more'}
+        {t(olderStatus === 'loading' ? 'common.loading' : 'activity.loadMore')}
       </Button>
     </div>
   ) : null
@@ -791,15 +796,15 @@ export function MultichainActivityPanel({
   if (!visibleModel) {
     const failed = walletId && accountId && failedKey === activityKey
     return (
-      <section aria-label="Multichain activity" className="min-h-0">
+      <section aria-label={t('activity.title')} className="min-h-0">
         {toolbar}
         {!failed ? (
-          <ListSkeleton rows={3} label="Loading activity" className="px-5 py-3" />
+          <ListSkeleton rows={3} label={t('portfolio.loadingActivity')} className="px-5 py-3" />
         ) : (
           (fullHistoryLink ?? (
             <div className="px-5 py-3 text-center">
               <Button variant="outline" size="sm" onClick={() => void load()}>
-                Retry
+                {t('common.retry')}
               </Button>
             </div>
           ))
@@ -810,17 +815,17 @@ export function MultichainActivityPanel({
 
   if (visibleItems.length === 0 && zcashDiscoveryTxids.length === 0) {
     return (
-      <section aria-label="Multichain activity" className="min-h-0">
+      <section aria-label={t('activity.title')} className="min-h-0">
         {toolbar}
         {historyIssueBanner ??
           (fullHistoryLink && !showStatusFilter ? null : (
             <EmptyState
               title={
                 showStatusFilter && statusFilter !== 'all'
-                  ? 'No matching activity'
+                  ? t('activity.noMatch')
                   : filterAssetId
-                    ? 'No activity for this asset'
-                    : 'No activity yet'
+                    ? t('activity.noAssetActivity')
+                    : t('activity.empty')
               }
               compact={compact}
             />
@@ -831,7 +836,7 @@ export function MultichainActivityPanel({
   }
 
   return (
-    <section aria-label="Multichain activity" className="min-h-0">
+    <section aria-label={t('activity.title')} className="min-h-0">
       {toolbar}
       <div className="space-y-4 pb-4">
         {zcashDiscoveryTxids.length > 0 && (
@@ -843,7 +848,7 @@ export function MultichainActivityPanel({
                 className="flex min-h-14 items-center gap-3 px-5 py-2.5"
               >
                 <Skeleton className="size-9 shrink-0 rounded-full bg-foreground/10" />
-                <span className="min-w-0 flex-1 text-sm">Transaction detected</span>
+                <span className="min-w-0 flex-1 text-sm">{t('activity.detected')}</span>
                 <Skeleton className="h-3 w-16 shrink-0 bg-foreground/10" />
               </div>
             ))}

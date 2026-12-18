@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import {
   EVM_WALLET_PREFERENCE_STORAGE_KEY,
   readEvmWalletPreference,
@@ -9,17 +10,18 @@ import { cn } from '@/lib/utils'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 
-const options: readonly { value: EvmWalletPreference; label: string; icon?: string }[] = [
-  { value: 'ask', label: 'Ask every time', icon: 'lucide:circle-help' },
-  { value: 'noir', label: 'Use Noir Wallet' },
-  { value: 'other', label: 'Use another wallet', icon: 'lucide:wallet-cards' }
+const options: readonly { value: EvmWalletPreference; label: MessageKey; icon?: string }[] = [
+  { value: 'ask', label: 'settings.askEveryTime', icon: 'lucide:circle-help' },
+  { value: 'noir', label: 'settings.useNoirWallet' },
+  { value: 'other', label: 'settings.useOtherWallet', icon: 'lucide:wallet-cards' }
 ]
 
 export function DefaultEvmWallet() {
+  const { t } = useTranslation()
   const [preference, setPreference] = useState<EvmWalletPreference>('ask')
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MessageKey | null>(null)
   const [showReload, setShowReload] = useState(false)
   const [loadVersion, setLoadVersion] = useState(0)
 
@@ -34,7 +36,7 @@ export function DefaultEvmWallet() {
         setReady(true)
       })
       .catch(() => {
-        if (active) setError('Could not load your wallet preference')
+        if (active) setError('settings.walletPreferenceLoadFailed')
       })
     return () => {
       active = false
@@ -57,7 +59,7 @@ export function DefaultEvmWallet() {
       setPreference(next)
       setShowReload(true)
     } catch {
-      setError('Could not save your wallet preference')
+      setError('settings.walletPreferenceSaveFailed')
     } finally {
       setBusy(false)
     }
@@ -65,16 +67,16 @@ export function DefaultEvmWallet() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Default EVM Wallet" showBack />
+      <PageHeader title={t('settings.defaultEvmWallet')} showBack />
       <div className="page-content min-h-0 space-y-3">
         {error && (
           <p role="alert" className="text-xs text-danger">
-            {error}
+            {t(error)}
           </p>
         )}
         {!ready && error && (
           <Button size="sm" variant="outline" onClick={() => setLoadVersion(value => value + 1)}>
-            Retry
+            {t('common.retry')}
           </Button>
         )}
         {options.map(option => {
@@ -103,7 +105,7 @@ export function DefaultEvmWallet() {
                   <img src="/icons/icon128.png" alt="" className="size-6 object-contain" />
                 )}
               </span>
-              <span className="min-w-0 flex-1 text-sm font-medium">{option.label}</span>
+              <span className="min-w-0 flex-1 text-sm font-medium">{t(option.label)}</span>
               <span
                 className={cn(
                   'flex size-5 shrink-0 items-center justify-center rounded-full border',
@@ -119,7 +121,7 @@ export function DefaultEvmWallet() {
         })}
         {showReload && (
           <p role="status" className="px-1 text-xs text-muted">
-            Reload open websites to apply.
+            {t('settings.reloadWebsites')}
           </p>
         )}
       </div>

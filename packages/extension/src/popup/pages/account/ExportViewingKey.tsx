@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { NETWORKS, BUILD_DEFAULT_NETWORK } from '@/config/networks'
@@ -15,9 +16,8 @@ import { Input } from '../../components/ui/input'
 import { TransactionNotice } from '../../components/transaction/TransactionNotice'
 import { zcashWalletRuntimeClient } from '../../services/zcash-wallet-runtime-client'
 
-const viewingKeyTitle = 'Unified Full Viewing Key (UFVK)'
-
 export function ExportViewingKey() {
+  const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const { key: locationKey } = useLocation()
   const walletId = searchParams.get('walletId')
@@ -29,9 +29,9 @@ export function ExportViewingKey() {
   if (!wallet || !account || !supportsZcashViewingKeyExport(wallet, account, currentNetwork)) {
     return (
       <div className="page-container">
-        <PageHeader title={viewingKeyTitle} showBack />
+        <PageHeader title={t('account.viewingKeyTitle')} showBack />
         <div className="page-content">
-          <InlineError message="The Zcash viewing key is unavailable for this account." />
+          <InlineError message={t('account.viewingKeyUnavailable')} />
         </div>
       </div>
     )
@@ -59,6 +59,7 @@ function ViewingKeyExport({
   readonly accountName: string
   readonly network: Network
 }) {
+  const { t } = useTranslation()
   const [password, setPassword] = useState('')
   const [viewingKey, setViewingKey] = useState('')
   const [error, setError] = useState('')
@@ -120,9 +121,7 @@ function ViewingKeyExport({
       if (canUseExport()) setViewingKey(result)
     } catch (reason) {
       if (canUseExport()) {
-        setError(
-          reason instanceof Error ? reason.message : 'Could not export the Zcash viewing key.'
-        )
+        setError(reason instanceof Error ? reason.message : t('account.viewingKeyFailed'))
       }
     } finally {
       exportInFlight.current = false
@@ -132,10 +131,10 @@ function ViewingKeyExport({
 
   return (
     <div className="page-container">
-      <PageHeader title={viewingKeyTitle} showBack />
+      <PageHeader title={t('account.viewingKeyTitle')} showBack />
       {expired ? (
         <div className="page-content">
-          <InlineError message="Reopen the Zcash viewing key export to continue." />
+          <InlineError message={t('account.viewingKeyExpired')} />
         </div>
       ) : (
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={reveal}>
@@ -143,7 +142,7 @@ function ViewingKeyExport({
             <p className="break-words text-sm text-muted">
               {accountName} · {NETWORKS[network].name}
             </p>
-            <TransactionNotice message="Anyone with this viewing key can see past and future shielded transactions for this account, including amounts and readable memos. The key is read-only." />
+            <TransactionNotice message={t('account.viewingKeyWarning')} />
             {viewingKey ? (
               <div className="select-all break-all rounded-xl border border-border bg-card p-4 font-mono text-xs leading-5">
                 {viewingKey}
@@ -151,7 +150,7 @@ function ViewingKeyExport({
             ) : (
               <div>
                 <label htmlFor="viewing-key-password" className="mb-2 block text-sm text-muted">
-                  Wallet password
+                  {t('account.walletPassword')}
                 </label>
                 <Input
                   id="viewing-key-password"
@@ -180,7 +179,7 @@ function ViewingKeyExport({
                   }
                 }}
               >
-                Copy viewing key
+                {t('account.copyViewingKey')}
               </Button>
             ) : (
               <Button
@@ -190,7 +189,7 @@ function ViewingKeyExport({
                 disabled={!password}
                 isLoading={exporting}
               >
-                Reveal viewing key
+                {t('account.revealViewingKey')}
               </Button>
             )}
           </div>

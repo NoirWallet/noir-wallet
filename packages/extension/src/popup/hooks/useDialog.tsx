@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useContext, createContext, useEffect } from 'react'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
+import { useTranslation } from '@/i18n'
 import { Button } from '../components/ui/button'
 import {
   Dialog,
@@ -49,6 +50,7 @@ interface DialogState extends DialogOptions {
  * </DialogProvider>
  */
 export function DialogProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation()
   const [state, setState] = useState<DialogState>({ open: false, message: '' })
   const resolveRef = useRef<((value: boolean) => void) | null>(null)
 
@@ -82,23 +84,23 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
     return () => chrome.storage.onChanged.removeListener(handleSessionChange)
   }, [handleCancel])
 
-  const confirm = useCallback<DialogContextValue['confirm']>(
-    options => openDialog({ cancelText: 'Cancel', ...options }),
-    [openDialog]
-  )
-
   const alert = useCallback<DialogContextValue['alert']>(
     async options => {
-      await openDialog({ ...options, cancelText: '', confirmText: 'OK', variant: 'default' })
+      await openDialog({
+        ...options,
+        cancelText: '',
+        confirmText: t('common.ok'),
+        variant: 'default'
+      })
     },
-    [openDialog]
+    [openDialog, t]
   )
 
   const isDanger = state.variant === 'danger'
   const showCancel = state.cancelText !== ''
 
   return (
-    <DialogContext.Provider value={{ confirm, alert }}>
+    <DialogContext.Provider value={{ confirm: openDialog, alert }}>
       {children}
       <Dialog
         open={state.open}
@@ -116,14 +118,14 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           <DialogFooter className="mt-2">
             {showCancel && (
               <Button variant="outline" onClick={handleCancel}>
-                {state.cancelText || 'Cancel'}
+                {state.cancelText || t('common.cancel')}
               </Button>
             )}
             <Button
               className={isDanger ? 'bg-danger hover:bg-danger/90 text-white' : undefined}
               onClick={handleConfirm}
             >
-              {state.confirmText || 'Confirm'}
+              {state.confirmText || t('common.confirm')}
             </Button>
           </DialogFooter>
         </DialogContent>

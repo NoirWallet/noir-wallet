@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
@@ -30,11 +31,13 @@ interface EvmGasFundingApprovalProps {
 }
 
 export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
+  const { t } = useTranslation()
   const details = parseEvmGasFundingDetails(props.data)
   const [attempt, setAttempt] = useState(0)
-  const [loaded, setLoaded] = useState<{ scope: string; preview: EvmGasFundingPreview } | null>(
-    null
-  )
+  const [loaded, setLoaded] = useState<{
+    scope: string
+    preview: EvmGasFundingPreview | null
+  } | null>(null)
   const scope = JSON.stringify([props.requestId, props.walletId, props.accountId, details, attempt])
   useEffect(() => {
     if (!details || !props.walletId || !props.accountId || props.fundingComplete) return
@@ -44,22 +47,21 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
         if (!cancelled) setLoaded({ scope, preview })
       })
       .catch(() => {
-        if (!cancelled)
-          setLoaded({
-            scope,
-            preview: {
-              publicBalanceRaw: null,
-              suggestedOutputRaw: null,
-              error: 'Unable to check gas funding. Try again.'
-            }
-          })
+        if (!cancelled) setLoaded({ scope, preview: null })
       })
     return () => {
       cancelled = true
     }
   }, [scope, props.fundingComplete])
 
-  const preview = loaded?.scope === scope ? loaded.preview : null
+  const preview =
+    loaded?.scope === scope
+      ? (loaded.preview ?? {
+          publicBalanceRaw: null,
+          suggestedOutputRaw: null,
+          error: t('dapp.gasCheckFailed')
+        })
+      : null
   const hasAccount = Boolean(props.walletId && props.accountId)
   const loading =
     !props.fundingComplete &&
@@ -67,9 +69,9 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
     (hasAccount ? preview === null : props.accountLoading)
   const error =
     details === null
-      ? 'Gas funding details are unavailable. Reject this request and try again.'
+      ? t('dapp.gasUnavailable')
       : !props.fundingComplete && !hasAccount && !props.accountLoading
-        ? 'Unable to load the funding account. Try again.'
+        ? t('dapp.gasAccountFailed')
         : preview?.error
   const format = (raw: string | null) =>
     details ? formatEvmGasFundingAmount(raw, details.decimals) : null
@@ -88,7 +90,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
             disabled={props.isLoading}
             size="lg"
           >
-            Reject
+            {t('dapp.reject')}
           </Button>
           <Button
             className="flex-1"
@@ -116,7 +118,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
               }
             }}
           >
-            {props.fundingComplete ? 'Continue' : 'Fund gas'}
+            {t(props.fundingComplete ? 'common.continue' : 'dapp.fundGas')}
           </Button>
         </div>
       }
@@ -125,7 +127,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
-          action={props.fundingComplete ? 'Incognito Gas added' : 'Fund Incognito Gas'}
+          action={t(props.fundingComplete ? 'dapp.gasAdded' : 'dapp.fundIncognito')}
         />
         {details && (
           <section className="overflow-hidden rounded-2xl border border-border bg-card/35">
@@ -134,7 +136,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
                 <Icon icon="noir:private-assets" width={20} height={20} />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-medium">Incognito account</p>
+                <p className="text-sm font-medium">{t('account.incognitoAccount')}</p>
                 <p className="truncate font-mono text-xs text-muted" title={details.privateAddress}>
                   {formatSortAddress(details.privateAddress)}
                 </p>
@@ -143,13 +145,13 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
             {!props.fundingComplete && (
               <div className="space-y-3 px-4 py-3.5 text-sm">
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted">Current Gas</span>
+                  <span className="text-muted">{t('dapp.currentGas')}</span>
                   <span className="font-sans tabular-nums">
                     <AmountDisplay value={format(details.availableRaw)} symbol={details.symbol} />
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted">Maximum Gas</span>
+                  <span className="text-muted">{t('dapp.maximumGas')}</span>
                   <span className="font-sans tabular-nums">
                     <AmountDisplay
                       value={hasEstimate ? format(details.maximumGasCostRaw) : null}
@@ -159,7 +161,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted">Public balance</span>
+                  <span className="text-muted">{t('dapp.publicBalance')}</span>
                   <span className="font-sans tabular-nums">
                     <AmountDisplay
                       value={format(preview?.publicBalanceRaw ?? null)}
@@ -169,14 +171,14 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
                 </div>
                 {hasEstimate && (
                   <div className="flex justify-between gap-3 font-medium">
-                    <span>Minimum</span>
+                    <span>{t('dapp.minimum')}</span>
                     <span className="font-sans text-primary tabular-nums">
                       <AmountDisplay value={format(details.shortfallRaw)} symbol={details.symbol} />
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between gap-3 font-medium">
-                  <span>Suggested</span>
+                  <span>{t('dapp.suggested')}</span>
                   <span className="font-sans text-primary tabular-nums">
                     <AmountDisplay
                       value={format(preview?.suggestedOutputRaw ?? null)}

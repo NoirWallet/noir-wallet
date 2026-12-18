@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { FundingSource, Network } from '@/types'
@@ -67,7 +68,7 @@ export function SwapCatalogTokenPicker({
   zcashFundingSource,
   catalogLoading = false,
   excludeAssetId,
-  emptyMessage = 'No tokens found',
+  emptyMessage,
   unavailableNetworks = [],
   availableNetworks,
   onFilterChange,
@@ -75,6 +76,7 @@ export function SwapCatalogTokenPicker({
   extraItems = [],
   spotPriceNetwork
 }: SwapCatalogTokenPickerProps) {
+  const { t } = useTranslation()
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -119,12 +121,12 @@ export function SwapCatalogTokenPicker({
     ...configuredNetworks,
     ...unavailableNetworks
       .filter(option => !configuredNetworks.some(available => available.id === option.id))
-      .map(option => ({ ...option, disabledReason: 'Swaps are not supported on this network' })),
+      .map(option => ({ ...option, disabledReason: t('swap.unsupportedNetwork') })),
     ...deferredChainChoices(__ENABLED_CHAIN_FEATURE_FLAGS__).map(option => ({
       id: `coming-soon:${option.family}`,
       label: option.label,
       iconChain: option.iconAlias,
-      disabledReason: 'Coming soon'
+      disabledReason: t('common.comingSoon')
     }))
   ]
   useEffect(() => {
@@ -280,7 +282,7 @@ export function SwapCatalogTokenPicker({
         else onSelect(row)
       }}
       loading={rows.length === 0 && catalogLoading}
-      emptyMessage={emptyMessage}
+      emptyMessage={emptyMessage ?? t('common.noTokens')}
       discovery={
         onDiscoveredToken && currentWalletId && currentAccountId
           ? {

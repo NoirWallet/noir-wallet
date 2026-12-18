@@ -1,5 +1,6 @@
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { cn } from '@/lib/utils'
 
@@ -18,23 +19,27 @@ export function ApprovalCheckIcon() {
 }
 
 export function ConnectionPermissionSummary({
-  access = 'View selected addresses and balances.',
-  safeguard = 'Transactions and signatures still require your approval.'
+  access,
+  safeguard
 }: {
   readonly access?: string
   readonly safeguard?: string
 }) {
+  const { t } = useTranslation()
   return (
-    <section aria-label="Permissions" className="space-y-2 px-1 text-xs leading-5 text-muted">
+    <section
+      aria-label={t('dapp.permissions')}
+      className="space-y-2 px-1 text-xs leading-5 text-muted"
+    >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 text-primary">
           <ApprovalCheckIcon />
         </span>
-        <span>{access}</span>
+        <span>{access ?? t('dapp.viewBalances')}</span>
       </div>
       <div className="flex items-start gap-2">
         <Icon icon="lucide:shield-check" className="mt-0.5 size-3.5 shrink-0 text-primary" />
-        <span>{safeguard}</span>
+        <span>{safeguard ?? t('dapp.approvalRequired')}</span>
       </div>
     </section>
   )
@@ -46,6 +51,7 @@ interface DAppRequestHeaderProps {
   readonly domain: string
   readonly pageUrl: string
   readonly action: string
+  readonly emphasizesDomain?: boolean
   readonly description?: string
   readonly tone?: ApprovalRequestTone
 }
@@ -61,12 +67,13 @@ export function DAppRequestHeader({
   domain,
   pageUrl,
   action,
+  emphasizesDomain = false,
   description,
   tone = 'standard'
 }: DAppRequestHeaderProps) {
+  const { t } = useTranslation()
   const [faviconFailed, setFaviconFailed] = useState(false)
   const faviconUrl = createBrowserFaviconUrl(pageUrl)
-  const emphasizesDomain = action === 'Connect to'
 
   return (
     <header>
@@ -79,7 +86,7 @@ export function DAppRequestHeader({
           ) : (
             <img
               src={faviconUrl}
-              alt={`${domain} favicon`}
+              alt={t('dapp.favicon', { domain })}
               data-testid="dapp-favicon"
               className="size-full object-cover"
               onError={() => setFaviconFailed(true)}
@@ -118,11 +125,13 @@ export function DAppRequestHeader({
 }
 
 export function DAppConnectionHeader({ domain, pageUrl, description }: DAppConnectionHeaderProps) {
+  const { t } = useTranslation()
   return (
     <DAppRequestHeader
       domain={domain}
       pageUrl={pageUrl}
-      action="Connect to"
+      action={t('dapp.connectTo')}
+      emphasizesDomain
       description={description}
     />
   )
@@ -204,13 +213,11 @@ interface ApprovalContextCardProps {
   readonly ariaLabel?: string
 }
 
-export function ApprovalContextCard({
-  rows,
-  ariaLabel = 'Request context'
-}: ApprovalContextCardProps) {
+export function ApprovalContextCard({ rows, ariaLabel }: ApprovalContextCardProps) {
+  const { t } = useTranslation()
   return (
     <section
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t('dapp.context')}
       className="space-y-2 rounded-xl border border-border bg-card/35 p-3"
     >
       {rows.map((row, index) => (
@@ -266,10 +273,11 @@ interface DAppNetworkCardProps {
 }
 
 export function DAppNetworkCard({ chain, network, chainId, fee }: DAppNetworkCardProps) {
+  const { t } = useTranslation()
   return (
-    <section aria-label="Network" className="space-y-3 rounded-2xl bg-card/70 p-4">
+    <section aria-label={t('send.network')} className="space-y-3 rounded-2xl bg-card/70 p-4">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm text-muted">Network</span>
+        <span className="text-sm text-muted">{t('send.network')}</span>
         <span className="flex min-w-0 items-center gap-2 text-sm text-foreground/90">
           <ChainIcon
             chain={chain}
@@ -283,13 +291,13 @@ export function DAppNetworkCard({ chain, network, chainId, fee }: DAppNetworkCar
       </div>
       {chainId && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted">Chain ID</span>
+          <span className="text-sm text-muted">{t('networks.chainId')}</span>
           <span className="font-mono text-sm text-foreground/90">{chainId}</span>
         </div>
       )}
       {fee && (
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted">Network fee</span>
+          <span className="text-sm text-muted">{t('send.networkFee')}</span>
           {fee}
         </div>
       )}

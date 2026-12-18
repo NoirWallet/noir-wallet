@@ -1,4 +1,9 @@
 import { WALLET_LOCALES, type WalletLocale } from './locale'
+import { accountMessages } from './messages/account'
+import { activityMessages } from './messages/activity'
+import { dappMessages } from './messages/dapp'
+import { networksMessages } from './messages/networks'
+import { swapMessages } from './messages/swap'
 import { transportMessages } from './messages/transport'
 import { onboardingMessages } from './messages/onboarding'
 import { portfolioMessages } from './messages/portfolio'
@@ -11,6 +16,11 @@ export type MessageCatalog = Readonly<Record<string, readonly [string, string, s
 type MessageValues = Readonly<Record<string, string | number>>
 
 const catalogs = {
+  account: accountMessages,
+  activity: activityMessages,
+  dapp: dappMessages,
+  networks: networksMessages,
+  swap: swapMessages,
   common: commonMessages,
   transport: transportMessages,
   onboarding: onboardingMessages,

@@ -208,7 +208,7 @@ function AssetSelection({
           <ListSkeleton label={t('send.loadingTokens')} className="py-2" />
         ) : (
           <TransactionNotice
-            message="Unable to load tokens."
+            message={t('swap.loadTokensFailed')}
             onRetry={() => void onRetry()}
             className="mt-2 px-3 py-2.5"
           />
@@ -224,7 +224,7 @@ function AssetSelection({
           id: option.id,
           label: option.label,
           iconChain: option.iconAlias,
-          disabledReason: option.disabled ? 'Coming soon' : undefined
+          disabledReason: option.disabled ? t('common.comingSoon') : undefined
         }))}
         filter={{
           search: query,
@@ -352,7 +352,7 @@ function AssetSelection({
             )}
             {additionalError && (
               <TransactionNotice
-                message="Additional networks are unavailable."
+                message={t('send.moreNetworksUnavailable')}
                 onRetry={onRetry}
                 className="mt-2 px-3 py-2.5"
               />
@@ -562,9 +562,7 @@ function ZcashSendForm({
               ? {
                   id: 'zcash-send-memo',
                   ...memoField,
-                  notice: memoError
-                    ? { message: 'This recipient cannot receive a memo.', tone: 'warning' }
-                    : null
+                  notice: memoError ? { message: t('send.noMemo'), tone: 'warning' } : null
                 }
               : undefined,
             asset: {
@@ -1639,7 +1637,7 @@ function SendAssetFlow() {
                 }
                 setSourcePicker(null)
               }}
-              emptyMessage="No tokens found"
+              emptyMessage={t('common.noTokens')}
               loading={loadingSendAssets}
             />
           </div>
@@ -1739,8 +1737,8 @@ function SendAssetFlow() {
             <TransactionNotice
               message={
                 requestedZcashProvider
-                  ? 'Shielded ZEC is unavailable for this account.'
-                  : 'Shield is unavailable for this account.'
+                  ? t('send.shieldZecUnavailable')
+                  : t('send.shieldUnavailable')
               }
             />
           </div>
@@ -1811,10 +1809,10 @@ function SendAssetFlow() {
             ) : (
               <div className="px-4 py-6">
                 {accountCatalogLoading ? (
-                  <ListSkeleton rows={1} label="Loading account" />
+                  <ListSkeleton rows={1} label={t('portfolio.loadingAccount')} />
                 ) : (
                   <TransactionNotice
-                    message="Unable to load account."
+                    message={t('portfolio.accountLoadFailed')}
                     onRetry={() => void refreshAccountCatalog()}
                   />
                 )}

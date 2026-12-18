@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
@@ -58,10 +59,11 @@ import {
 } from '@/popup/services/account-list-model'
 
 function SelectedAccountIndicator({ selected }: { selected: boolean }) {
+  const { t } = useTranslation()
   if (!selected) return null
   return (
     <span
-      aria-label={selected ? 'Current account' : undefined}
+      aria-label={selected ? t('account.current') : undefined}
       className={cn(
         'flex size-[18px] shrink-0 items-center justify-center rounded-full',
         selected && 'bg-foreground text-wallet-surface'
@@ -97,6 +99,7 @@ function AccountChainIcons({ networks }: { networks: readonly AccountNetworkView
 }
 
 export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
+  const { t } = useTranslation()
   const { navigate, replace } = useNavigate()
   const { alert, confirm } = useDialog()
   const { wallets, accountDisplayNames, currentNetwork } = useWalletStore()
@@ -218,9 +221,9 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
 
   const handleNativeWalletRemove = async (account: AccountNetworksView) => {
     const ok = await confirm({
-      title: 'Remove wallet',
-      message: `Remove "${account.walletDisplayName}" from this device? You will need to reconnect the hardware wallet to add it again.`,
-      confirmText: 'Remove',
+      title: t('account.removeWallet'),
+      message: t('account.removeHardwareWarning', { name: account.walletDisplayName }),
+      confirmText: t('common.remove'),
       variant: 'danger'
     })
     if (!ok) return
@@ -230,8 +233,8 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
       await loadCatalog()
     } catch (error) {
       await alert({
-        title: 'Unable to remove wallet',
-        message: error instanceof Error ? error.message : 'The wallet could not be removed.'
+        title: t('account.removeWalletFailed'),
+        message: error instanceof Error ? error.message : t('account.walletNotRemoved')
       })
     } finally {
       setRemovingWalletId(null)
@@ -270,13 +273,13 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
     } catch (e) {
       console.error('Failed to add account:', e)
       await alert({
-        title: accountCreated ? 'Unable to switch account' : 'Account setup incomplete',
+        title: accountCreated ? t('account.switchFailed') : t('account.setupIncomplete'),
         message:
           e instanceof Error
             ? e.message
             : accountCreated
-              ? 'The account was created, but could not be selected. Please try again.'
-              : 'Account setup did not finish. Please try again.'
+              ? t('account.selectionFailed')
+              : t('account.setupFailed')
       })
     } finally {
       setAddingWalletId(null)
@@ -348,37 +351,37 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
       <header className="relative flex h-14 shrink-0 items-center justify-center px-4">
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t('common.close')}
           onClick={() => replace('/')}
           className="wallet-interactive absolute left-4 flex size-6 items-center justify-center rounded-md text-foreground hover:bg-white/10 active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         >
           <Icon icon="lucide:x" width={20} height={20} />
         </button>
-        <h1 className="text-lg font-medium leading-[23px]">Accounts</h1>
+        <h1 className="text-lg font-medium leading-[23px]">{t('portfolio.accounts')}</h1>
       </header>
 
       <div className="page-content min-h-0 !px-0 !pt-2">
         <div>
           <div>
             {loading ? (
-              <ListSkeleton rows={4} label="Loading wallets" card />
+              <ListSkeleton rows={4} label={t('account.loadingWallets')} card />
             ) : wallets.length === 0 && nativeAccounts.length === 0 ? (
               catalogError ? (
                 <InlineError
-                  message="Unable to load accounts."
+                  message={t('account.loadFailed')}
                   onRetry={() => void loadCatalog()}
                   retrying={networksLoading}
                   className="mb-4"
                 />
               ) : (
-                <div className="text-center py-8 text-muted">No wallets found</div>
+                <div className="text-center py-8 text-muted">{t('account.noWallets')}</div>
               )
             ) : (
               <>
                 {pinnedAccounts.length > 0 && (
                   <div>
                     <div className="px-5 py-3">
-                      <span className="text-xs font-medium text-muted">Pinned</span>
+                      <span className="text-xs font-medium text-muted">{t('account.pinned')}</span>
                     </div>
                     <div>{pinnedAccounts.map(renderSpecialAccount)}</div>
                   </div>
@@ -387,7 +390,7 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                 {regularEntries.map(entry => (
                   <section
                     key={entry.id}
-                    aria-label={`Wallet group ${entry.displayName}`}
+                    aria-label={t('account.walletGroup', { name: entry.displayName })}
                     className="border-b border-white/10"
                   >
                     <div className="flex h-11 min-w-0 items-center gap-2 pl-5 pr-3 pt-3">
@@ -395,7 +398,9 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                         entry.hardwareVendor === 'keystone') && (
                         <span
                           className="shrink-0"
-                          aria-label={`${entry.hardwareVendor === 'ledger' ? 'Ledger' : 'Keystone'} hardware wallet`}
+                          aria-label={t('account.hardwareWallet', {
+                            vendor: entry.hardwareVendor === 'ledger' ? 'Ledger' : 'Keystone'
+                          })}
                         >
                           <HardwareWalletLogo vendor={entry.hardwareVendor} />
                         </span>
@@ -416,8 +421,8 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                         type="button"
                         aria-label={
                           collapsedGroups[entry.id]
-                            ? `Expand ${entry.displayName}`
-                            : `Collapse ${entry.displayName}`
+                            ? t('account.expand', { name: entry.displayName })
+                            : t('account.collapse', { name: entry.displayName })
                         }
                         aria-expanded={!collapsedGroups[entry.id]}
                         onClick={() =>
@@ -482,7 +487,9 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                             }
                           />
                         </span>
-                        {addingWalletId === entry.walletId ? 'Adding...' : 'Add account'}
+                        {addingWalletId === entry.walletId
+                          ? t('account.adding')
+                          : t('account.addAccount')}
                       </Button>
                     )}
                     {!collapsedGroups[entry.id] && entry.kind === 'private-key' && (
@@ -494,7 +501,7 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                         <span className="flex size-[30px] items-center justify-center rounded-md bg-wallet-selected">
                           <Icon icon="lucide:plus" width={14} height={14} />
                         </span>
-                        Import Private Key
+                        {t('account.importPrivateKeyMenu')}
                       </Button>
                     )}
                   </section>
@@ -504,7 +511,7 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
                   <div>
                     <div className="px-5 py-3">
                       <span className="text-sm font-medium text-muted">
-                        Hidden ({hiddenAccounts.length})
+                        {t('account.hidden', { count: hiddenAccounts.length })}
                       </span>
                     </div>
                     <div>{hiddenAccounts.map(renderSpecialAccount)}</div>
@@ -519,7 +526,7 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
       <div className="page-footer bg-background !px-4">
         <Button onClick={handleAddWallet} size="wallet" className="w-full text-background">
           <Icon icon="lucide:plus" width={16} height={16} />
-          Add Wallet
+          {t('account.addWalletButton')}
         </Button>
       </div>
     </div>
@@ -549,6 +556,7 @@ function AccountRow({
   className: string
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const [editingName, setEditingName] = useState(false)
   const selectionStartedWhileEditing = useRef(false)
 
@@ -563,7 +571,7 @@ function AccountRow({
       >
         <button
           type="button"
-          aria-label={`Switch to ${name}`}
+          aria-label={t('portfolio.switchAccount', { name })}
           aria-current={active ? 'true' : undefined}
           className="wallet-interactive absolute inset-0 z-0 enabled:hover:bg-wallet-surface enabled:active:bg-wallet-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed"
           disabled={removing}
@@ -609,7 +617,7 @@ function AccountRow({
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Account actions for ${name}`}
+                  aria-label={t('account.actions', { name })}
                   onClick={event => event.stopPropagation()}
                   disabled={removing}
                   className="size-6 text-muted"
@@ -629,6 +637,7 @@ function AccountRow({
 }
 
 function LedgerNetworksMenuItem({ walletId, accountId }: { walletId: string; accountId: string }) {
+  const { t } = useTranslation()
   return (
     <DropdownMenuItem
       onClick={event => {
@@ -637,7 +646,7 @@ function LedgerNetworksMenuItem({ walletId, accountId }: { walletId: string; acc
       }}
     >
       <Icon icon="lucide:network" className="mr-2 h-4 w-4" />
-      Add networks
+      {t('account.addNetworks')}
     </DropdownMenuItem>
   )
 }
@@ -649,6 +658,7 @@ function AccountMenuItems({
   target: AccountPreferenceTarget
   ledger?: boolean
 }) {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const walletId = target.walletId
   const accountId = target.kind === 'retained' ? target.account.id : target.accountId
@@ -657,11 +667,11 @@ function AccountMenuItems({
     <>
       <DropdownMenuItem onSelect={() => navigate(`/account-detail?${query}`)}>
         <Icon icon="lucide:wallet" className="mr-2 h-4 w-4" />
-        Account details
+        {t('portfolio.accountDetails')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => navigate(`/addresses-list?${query}`)}>
         <Icon icon={ledger ? 'lucide:qr-code' : 'lucide:scan-qr-code'} className="mr-2 h-4 w-4" />
-        Addresses
+        {t('account.addresses')}
       </DropdownMenuItem>
       {ledger && <LedgerNetworksMenuItem walletId={walletId} accountId={accountId} />}
       <AccountPreferenceItems target={target} />
@@ -686,6 +696,7 @@ function NativeAccountItem({
   portfolioValue: AccountPortfolioValueSnapshot | null
   balancesHidden: boolean
 }) {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const isPrivateKey = account.walletSource.kind === 'private-key'
   const isLedger =
@@ -722,7 +733,7 @@ function NativeAccountItem({
             }
           >
             <Icon icon="lucide:qr-code" className="mr-2 h-4 w-4" />
-            Addresses
+            {t('account.addresses')}
           </DropdownMenuItem>
           {isLedger && (
             <LedgerNetworksMenuItem walletId={account.walletId} accountId={account.accountId} />
@@ -732,7 +743,7 @@ function NativeAccountItem({
             onSelect={() => onRemove(account)}
           >
             <Icon icon="lucide:trash-2" className="mr-2 h-4 w-4" />
-            Remove wallet
+            {t('account.removeWallet')}
           </DropdownMenuItem>
         </>
       )}
@@ -761,6 +772,7 @@ function AccountItem({
   portfolioValue: AccountPortfolioValueSnapshot | null
   balancesHidden: boolean
 }) {
+  const { t } = useTranslation()
   const { currentWalletId, getCurrentAccount, accountDisplayNames } = useWalletStore()
   const currentAccount = getCurrentAccount()
 
@@ -797,7 +809,7 @@ function AccountItem({
           }}
         >
           <Icon icon="lucide:plus" className="mr-2 h-4 w-4" />
-          Add Account
+          {t('account.addAccountMenu')}
         </DropdownMenuItem>
       )}
     </AccountRow>

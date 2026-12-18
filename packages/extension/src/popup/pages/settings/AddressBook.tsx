@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { Button } from '@/popup/components/ui/button'
@@ -32,10 +33,14 @@ import {
   DialogTitle
 } from '@/popup/components/ui/dialog'
 import { initializeAddressBook, useAddressBookStore } from '@/store/address-book-store'
-import type { AddressBookContact } from '@/core/address-book/address-book'
+import {
+  ALL_EVM_NETWORKS_CHAIN_ID,
+  type AddressBookContact
+} from '@/core/address-book/address-book'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 
 export function AddressBook() {
+  const { locale, t } = useTranslation()
   const contacts = useAddressBookStore(state => state.contacts)
   const renameContact = useAddressBookStore(state => state.renameContact)
   const removeContact = useAddressBookStore(state => state.removeContact)
@@ -109,14 +114,15 @@ export function AddressBook() {
 
   return (
     <div className="page-container">
-      <CopyToast show={showToast} />
-      <PageHeader title="Address Book" showBack />
+      <CopyToast show={showToast} errorMessage={t('common.copyFailed')} />
+      <PageHeader title={t('settings.addressBook')} showBack />
       <div className="page-content min-h-0 !px-0 !pt-3">
         {sortedContacts.length === 0 && loading ? (
-          <ListSkeleton rows={4} label="Loading saved recipients" />
+          <ListSkeleton rows={4} label={t('settings.loadingRecipients')} />
         ) : sortedContacts.length === 0 && loadError ? (
           <InlineError
-            message="Could not load saved recipients"
+            message={t('settings.recipientsLoadFailed')}
+            retryLabel={t('common.retry')}
             onRetry={() => void loadContacts()}
             className="mt-4"
           />
@@ -125,7 +131,9 @@ export function AddressBook() {
             <div className="flex size-14 items-center justify-center rounded-full bg-card text-muted">
               <Icon icon="lucide:book-user" width={25} height={25} />
             </div>
-            <h2 className="mt-4 text-base font-semibold text-muted">No saved recipients</h2>
+            <h2 className="mt-4 text-base font-semibold text-muted">
+              {t('send.noSavedRecipients')}
+            </h2>
           </div>
         ) : (
           <div className="pb-4">
@@ -143,7 +151,11 @@ export function AddressBook() {
                       chain={getAddressBookContactIconChain(contact)}
                       width={20}
                       height={20}
-                      alt={`${contact.networkName} network`}
+                      alt={
+                        contact.chainId === ALL_EVM_NETWORKS_CHAIN_ID && locale !== 'en'
+                          ? t('settings.allEvmNetworks')
+                          : t('settings.contactNetwork', { network: contact.networkName })
+                      }
                       className="size-5 shrink-0"
                     />
                   </div>
@@ -158,7 +170,7 @@ export function AddressBook() {
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      aria-label={`Actions for ${contact.name}`}
+                      aria-label={t('settings.contactActions', { name: contact.name })}
                       className="flex size-6 shrink-0 items-center justify-center text-wallet-secondary hover:text-foreground"
                     >
                       <Icon icon="lucide:ellipsis" width={18} height={18} />
@@ -176,18 +188,20 @@ export function AddressBook() {
                         copied={isCopied(`contact-${contact.id}`)}
                         className="mr-2 size-4"
                       />
-                      {isCopied(`contact-${contact.id}`) ? 'Copied' : 'Copy address'}
+                      {t(
+                        isCopied(`contact-${contact.id}`) ? 'common.copied' : 'common.copyAddress'
+                      )}
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => beginEdit(contact)}>
                       <Icon icon="lucide:pencil" className="mr-2 size-4" />
-                      Rename
+                      {t('common.rename')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       className="text-danger focus:text-danger"
                       onClick={() => setDeleting(contact)}
                     >
                       <Icon icon="lucide:trash-2" className="mr-2 size-4" />
-                      Delete address
+                      {t('settings.deleteAddress')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -204,7 +218,7 @@ export function AddressBook() {
           className="w-full rounded-[10px] border border-white/10 bg-wallet-surface font-medium text-foreground hover:bg-wallet-selected"
           onClick={() => setAdding(true)}
         >
-          Add address
+          {t('settings.addAddress')}
         </Button>
       </div>
 
@@ -213,14 +227,14 @@ export function AddressBook() {
       <Dialog open={editing !== null} onOpenChange={open => !open && setEditing(null)}>
         <DialogContent position="bottom" className="gap-0 p-0">
           <DialogHeader className="px-5 pb-4 pt-5">
-            <DialogTitle className="text-center">Rename contact</DialogTitle>
+            <DialogTitle className="text-center">{t('settings.renameContact')}</DialogTitle>
             <DialogDescription className="sr-only">
-              Change the local contact name.
+              {t('settings.renameContactDescription')}
             </DialogDescription>
           </DialogHeader>
           <div className="px-5">
             <Input
-              aria-label="Contact name"
+              aria-label={t('settings.contactName')}
               value={name}
               onChange={event => setName(event.target.value)}
               maxLength={64}
@@ -231,10 +245,10 @@ export function AddressBook() {
           </div>
           <DialogFooter className="gap-3 p-5">
             <Button variant="outline" onClick={() => setEditing(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button disabled={!name.trim()} onClick={saveEdit}>
-              Save
+              {t('common.save')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -243,14 +257,14 @@ export function AddressBook() {
       <Dialog open={deleting !== null} onOpenChange={open => !open && setDeleting(null)}>
         <DialogContent position="bottom" className="gap-0 p-0">
           <DialogHeader className="px-5 pb-2 pt-5">
-            <DialogTitle className="text-center">Delete Contact?</DialogTitle>
+            <DialogTitle className="text-center">{t('settings.deleteContact')}</DialogTitle>
             <DialogDescription className="pt-2 text-center text-sm leading-5 text-muted">
-              {deleting ? `${deleting.name} will be removed from your local Address Book.` : ''}
+              {deleting ? t('settings.deleteContactDescription', { name: deleting.name }) : ''}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-3 p-5">
             <Button variant="outline" onClick={() => setDeleting(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -259,7 +273,7 @@ export function AddressBook() {
                 setDeleting(null)
               }}
             >
-              Delete
+              {t('common.delete')}
             </Button>
           </DialogFooter>
         </DialogContent>

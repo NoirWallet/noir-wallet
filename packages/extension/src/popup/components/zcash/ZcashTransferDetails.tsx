@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import {
   TransactionNotice,
@@ -26,9 +27,10 @@ function FixedNetworkFee({
   amount,
   loading
 }: Readonly<{ amount: string | null; loading: boolean }>) {
+  const { t } = useTranslation()
   if (loading) {
     return (
-      <span role="status" aria-label="Estimating network fee">
+      <span role="status" aria-label={t('send.estimateFee')}>
         <Skeleton className="h-4 w-24" />
       </span>
     )
@@ -90,15 +92,16 @@ export function ZcashTransferSyncStatus({
 }
 
 export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTransferState }) {
+  const { t } = useTranslation()
   const { review, networkName, action } = transfer
   const { quote } = review
   const chain = { name: networkName, icon: 'zcash' }
-  const title = `Confirm ${action.label}`
+  const title = t(`send.confirm${action.label}`)
   return (
     <TransactionReviewDialog
       open={review.open}
       title={title}
-      description="Review the amount, destination, and fee."
+      description={t('send.reviewDescription')}
       onOpenChange={review.onOpenChange}
     >
       <TransactionReviewView
@@ -112,7 +115,8 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
         network={networkName}
         rows={[
           {
-            label: review.selfTransfer ? 'From' : 'Send from',
+            label: t(review.selfTransfer ? 'swap.from' : 'send.sendFrom'),
+            showDuringSubmission: true,
             content: (
               <TransactionReviewParty
                 accountName={review.from.accountDisplayName}
@@ -123,7 +127,8 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             )
           },
           {
-            label: review.selfTransfer ? 'To' : 'Recipient',
+            label: t(review.selfTransfer ? 'swap.to' : 'send.recipient'),
+            showDuringSubmission: true,
             content: (
               <TransactionReviewParty
                 accountName={review.confidential ? undefined : review.to.name}
@@ -142,7 +147,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
           ...(review.confidential && quote
             ? [
                 {
-                  label: 'You receive',
+                  label: t('send.youReceive'),
                   content: (
                     <AmountDisplay
                       value={formatBaseUnitDecimalAmount(quote.expectedOutputRaw, ZEC_DECIMALS)}
@@ -151,7 +156,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
                   )
                 },
                 {
-                  label: 'Minimum receive',
+                  label: t('swap.minimumReceive'),
                   content: (
                     <AmountDisplay
                       value={formatBaseUnitDecimalAmount(quote.minimumOutputRaw, ZEC_DECIMALS)}
@@ -160,16 +165,16 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
                   )
                 },
                 {
-                  label: 'Refund address',
+                  label: t('swap.refundAddress'),
                   content: <TransactionReviewParty address={quote.refundAddress} chain={chain} />
                 }
               ]
             : []),
-          ...(review.memo ? [{ label: 'Memo', content: review.memo }] : []),
+          ...(review.memo ? [{ label: t('activity.memo'), content: review.memo }] : []),
           ...(review.confidential && quote?.appFeeBps
             ? [
                 {
-                  label: 'Fee',
+                  label: t('send.fee'),
                   content: (
                     <QuoteFeeAmount
                       sourceAmountRaw={quote.amountZats}
@@ -182,7 +187,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
               ]
             : []),
           {
-            label: 'Network fee',
+            label: t('send.networkFee'),
             content: review.fixedFee ? (
               <FixedNetworkFee {...review.fixedFee} />
             ) : (

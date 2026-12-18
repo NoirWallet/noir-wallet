@@ -9,9 +9,9 @@ import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './shield
 import { hasTokenPickerBalance } from './token-selector-visibility'
 
 export const SHIELD_ACTIONS = [
-  { action: 'send', label: 'Send' },
-  { action: 'receive', label: 'Receive' },
-  { action: 'swap', label: 'Swap' }
+  { action: 'send', labelKey: 'common.send' },
+  { action: 'receive', labelKey: 'portfolio.receive' },
+  { action: 'swap', labelKey: 'portfolio.swap' }
 ] as const
 
 type ShieldAction = (typeof SHIELD_ACTIONS)[number]['action']

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
 import { Input } from '../ui/input'
@@ -17,11 +18,12 @@ export function SwapSettingsButton({
   readonly disabled?: boolean
   readonly shieldDraft?: { slippageBps: number; onChange: (slippageBps: number) => void }
 }) {
-  const label = shieldDraft ? 'Shield settings' : 'Swap settings'
+  const { t } = useTranslation()
+  const label = shieldDraft ? t('swap.shieldSettings') : t('swap.settings')
   const openSettings = () => {
     const { slippage, quoteMode, setQuoteSettings } = useSwapPreferences.getState()
     void openModal({
-      title: shieldDraft ? 'Shield Settings' : 'Swap Settings',
+      title: shieldDraft ? t('swap.shieldSettingsTitle') : t('swap.settingsTitle'),
       showCloseButton: true,
       body: (_resolve, close) => (
         <SwapSettingsContent
@@ -74,6 +76,7 @@ function SwapSettingsContent({
   slippageOnly: boolean
   onSave: (settings: SwapQuoteSettings) => void
 }) {
+  const { t } = useTranslation()
   const [slippage, setSlippage] = useState(currentSlippage.toString())
   const [quoteMode, setQuoteMode] = useState(currentQuoteMode)
   const parsedSlippage = Number(slippage)
@@ -88,12 +91,16 @@ function SwapSettingsContent({
     <div className="py-4">
       {!slippageOnly && (
         <div className="mb-5">
-          <div className="mb-2 text-sm font-medium">Request mode</div>
-          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Request mode">
+          <div className="mb-2 text-sm font-medium">{t('swap.requestMode')}</div>
+          <div
+            className="grid grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label={t('swap.requestMode')}
+          >
             {(
               [
-                ['best-price', 'Best Price', 'Wait longer for a better quote'],
-                ['fast', 'Fast', 'Faster quote response']
+                ['best-price', t('swap.bestPriceTitle'), t('swap.waitForQuote')],
+                ['fast', t('send.feeFast'), t('swap.fasterQuote')]
               ] as const
             ).map(([mode, label, description]) => (
               <button
@@ -125,7 +132,7 @@ function SwapSettingsContent({
         </div>
       )}
 
-      <div className="mb-2 text-sm font-medium">Slippage tolerance</div>
+      <div className="mb-2 text-sm font-medium">{t('swap.slippageTolerance')}</div>
 
       <div className="flex gap-2 mb-4">
         {[0.5, 1, 2, 3].map(preset => (
@@ -143,7 +150,7 @@ function SwapSettingsContent({
         ))}
         <Input
           type="text"
-          aria-label="Slippage tolerance"
+          aria-label={t('swap.slippageTolerance')}
           aria-invalid={!validSlippage || undefined}
           aria-describedby={!validSlippage ? 'swap-settings-slippage-error' : undefined}
           value={slippage}
@@ -157,7 +164,7 @@ function SwapSettingsContent({
         <TransactionNotice
           id="swap-settings-slippage-error"
           className="mb-3"
-          message={`Enter 0 to ${maxSlippage} with up to 2 decimals.`}
+          message={t('swap.invalidSlippage', { max: maxSlippage })}
         />
       )}
 
@@ -166,7 +173,7 @@ function SwapSettingsContent({
           onClick={() => onSave({ slippage: parsedSlippage, quoteMode })}
           disabled={!validSlippage}
         >
-          Save
+          {t('common.save')}
         </Button>
       </DialogFooter>
     </div>

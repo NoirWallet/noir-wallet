@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useTranslation, type MessageKey } from '@/i18n'
 import type { EvmWalletChoiceRequest, EvmWalletOption } from '@/lib/evm-wallet-preference'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
@@ -65,19 +66,20 @@ function WalletIcon({ wallet }: { wallet: EvmWalletOption }) {
 }
 
 export function EvmWalletChoice() {
+  const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const requestId = searchParams.get('requestId') ?? ''
   const [request, setRequest] = useState<EvmWalletChoiceRequest | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [completed, setCompleted] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MessageKey | null>(null)
   const [loadVersion, setLoadVersion] = useState(0)
 
   useEffect(() => {
     let active = true
     if (!requestId) {
-      setError('This wallet request is no longer available')
+      setError('dapp.walletRequestUnavailable')
       setLoading(false)
       return
     }
@@ -89,10 +91,10 @@ export function EvmWalletChoice() {
         if (!active) return
         const choice = parseChoice(response, requestId)
         setRequest(choice)
-        setError(choice ? null : 'This wallet request is no longer available')
+        setError(choice ? null : 'dapp.walletRequestUnavailable')
       })
       .catch(() => {
-        if (active) setError('Could not load available wallets')
+        if (active) setError('dapp.loadWalletsFailed')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -122,7 +124,7 @@ export function EvmWalletChoice() {
       setCompleted(true)
       finishExtensionPrompt()
     } catch {
-      setError('Could not send your wallet choice')
+      setError('dapp.walletChoiceFailed')
     } finally {
       setBusy(false)
     }
@@ -132,22 +134,22 @@ export function EvmWalletChoice() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Choose EVM Wallet" />
+      <PageHeader title={t('dapp.chooseWallet')} />
       <div className="page-content min-h-0 space-y-3">
         {host && <p className="break-all text-sm text-muted">{host}</p>}
         {loading && (
           <p role="status" className="text-sm text-muted">
-            Loading wallets...
+            {t('dapp.loadingWallets')}
           </p>
         )}
         {error && (
           <p role="alert" className="text-sm text-danger">
-            {error}
+            {t(error)}
           </p>
         )}
-        {!loading && !request && error === 'Could not load available wallets' && (
+        {!loading && !request && error === 'dapp.loadWalletsFailed' && (
           <Button variant="outline" size="sm" onClick={() => setLoadVersion(value => value + 1)}>
-            Retry
+            {t('common.retry')}
           </Button>
         )}
         {!completed &&
@@ -167,7 +169,7 @@ export function EvmWalletChoice() {
           ))}
         {completed && (
           <p role="status" className="text-sm text-muted">
-            Wallet choice sent
+            {t('dapp.walletChoiceSent')}
           </p>
         )}
       </div>

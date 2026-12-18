@@ -162,25 +162,30 @@ export function OnchainTransactionResult({
         : segment
     )
   }
-  const activityView = buildActivityTransactionView({
-    item: observedItem,
-    network,
-    assetMetadata: new Map([...chain.assets, asset].map(entry => [entry.asset.id, entry] as const)),
-    chainMetadata: new Map([
-      [
-        chain.chain.id,
-        {
-          displayName: chain.chain.displayName,
-          iconAlias: resolveChainIconAlias(
-            chain.chain.family,
-            chain.chain.displayName,
-            chain.chain.id
-          )
-        }
-      ]
-    ]),
-    fallback: { fee: { value: fee, symbol: feeSymbol, label: feeLabel } }
-  })
+  const activityView = buildActivityTransactionView(
+    {
+      item: observedItem,
+      network,
+      assetMetadata: new Map(
+        [...chain.assets, asset].map(entry => [entry.asset.id, entry] as const)
+      ),
+      chainMetadata: new Map([
+        [
+          chain.chain.id,
+          {
+            displayName: chain.chain.displayName,
+            iconAlias: resolveChainIconAlias(
+              chain.chain.family,
+              chain.chain.displayName,
+              chain.chain.id
+            )
+          }
+        ]
+      ]),
+      fallback: { fee: { value: fee, symbol: feeSymbol, label: feeLabel } }
+    },
+    t
+  )
   const explorerUrl =
     transactionHash && chainId
       ? formatChainTransactionExplorerUrl(chainId, transactionHash, network)

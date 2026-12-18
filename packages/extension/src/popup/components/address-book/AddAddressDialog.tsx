@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
+import { contactSaveErrorMessage } from './contact-messages'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
 import { Button } from '@/popup/components/ui/button'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
@@ -34,6 +36,7 @@ export function AddAddressDialog({
   readonly networks: readonly AddressBookNetworkChoice[]
   readonly initialChainId?: string
 }) {
+  const { t } = useTranslation()
   const addContact = useAddressBookStore(state => state.addContact)
   const getExactContact = useAddressBookStore(state => state.getExactContact)
   const [name, setName] = useState('')
@@ -54,7 +57,7 @@ export function AddAddressDialog({
       getAddressBookNetworkChoice(choice.chainId)?.family === 'evm'
   )
   const evmNetworkOptions: readonly ChainSelectorOption[] = [
-    { id: ALL_EVM_NETWORKS_CHOICE.chainId, name: ALL_EVM_NETWORKS_CHOICE.name, icon: 'evm' },
+    { id: ALL_EVM_NETWORKS_CHOICE.chainId, name: t('settings.allEvmNetworks'), icon: 'evm' },
     ...evmNetworks.map(choice => ({
       id: choice.chainId,
       name: choice.name,
@@ -85,7 +88,7 @@ export function AddAddressDialog({
     if (!network || !name.trim() || !address.trim()) return
     try {
       if (getExactContact(network.chainId, address)) {
-        setError('This address is already saved on this network')
+        setError(t('settings.addressAlreadySaved'))
         return
       }
       addContact({
@@ -98,7 +101,7 @@ export function AddAddressDialog({
       })
       onOpenChange(false)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to save address')
+      setError(contactSaveErrorMessage(cause, t, 'settings.addressSaveFailed'))
     }
   }
 
@@ -106,15 +109,17 @@ export function AddAddressDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent position="bottom" scroll="body" className="gap-0 p-0">
         <DialogHeader className="shrink-0 px-5 pb-5 pt-5 text-left">
-          <DialogTitle>Add address</DialogTitle>
-          <DialogDescription className="sr-only">Save a recipient address</DialogDescription>
+          <DialogTitle>{t('settings.addAddress')}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {t('settings.saveRecipientAddress')}
+          </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5">
           <label className="flex flex-col gap-2 text-sm">
-            <span>Name</span>
+            <span>{t('settings.name')}</span>
             <Input
-              aria-label="Contact name"
-              placeholder="Name"
+              aria-label={t('settings.contactName')}
+              placeholder={t('settings.name')}
               value={name}
               maxLength={64}
               onChange={event => {
@@ -125,10 +130,10 @@ export function AddAddressDialog({
             />
           </label>
           <label className="flex flex-col gap-2 text-sm">
-            <span>Address</span>
+            <span>{t('portfolio.address')}</span>
             <textarea
-              aria-label="Address"
-              placeholder="Address"
+              aria-label={t('portfolio.address')}
+              placeholder={t('portfolio.address')}
               value={address}
               rows={2}
               spellCheck={false}
@@ -138,27 +143,29 @@ export function AddAddressDialog({
               }}
               onBlur={() => {
                 if (address.trim() && !network) {
-                  setError('Enter a valid address for a supported network')
+                  setError(t('settings.invalidAddress'))
                 }
               }}
               className="min-h-[70px] w-full resize-none rounded-xl border border-input bg-card px-3 py-3 text-sm leading-5 break-all outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50"
             />
           </label>
           <div className="space-y-2 text-sm">
-            <span id="address-book-network-label">Network</span>
+            <span id="address-book-network-label">{t('portfolio.network')}</span>
             {detectedNetwork?.family === 'evm' ? (
               <button
                 type="button"
-                aria-label="Ethereum & EVM networks"
+                aria-label={t('settings.evmNetworks')}
                 aria-haspopup="dialog"
                 onClick={() => setShowNetworks(true)}
                 className="wallet-interactive flex min-h-[50px] w-full items-center gap-3 rounded-xl border border-input bg-card px-3 py-2 text-left hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary"
               >
                 <img src={evmGroupIcon} alt="" className="size-8 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block">Ethereum &amp; EVM</span>
+                  <span className="block">{t('onboarding.evmNetworks')}</span>
                   <span className="mt-0.5 block truncate text-xs text-muted">
-                    {network?.name ?? 'Select network'}
+                    {network?.chainId === ALL_EVM_NETWORKS_CHOICE.chainId
+                      ? t('settings.allEvmNetworks')
+                      : (network?.name ?? t('common.selectNetwork'))}
                   </span>
                 </span>
                 <Icon icon="lucide:chevron-right" width={18} height={18} />
@@ -183,7 +190,7 @@ export function AddAddressDialog({
         </div>
         <DialogFooter className="p-5">
           <Button disabled={!network || !name.trim() || !address.trim()} onClick={save}>
-            Save address
+            {t('settings.saveAddress')}
           </Button>
         </DialogFooter>
         <ChainSelector

@@ -1,13 +1,8 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 export type BalanceDomain = 'public' | 'private' | 'shield'
-
-const LABELS: Record<BalanceDomain, string> = {
-  public: 'Public',
-  private: 'Incognito',
-  shield: 'Shield'
-}
 
 export function BalanceDomainTabs({
   value,
@@ -30,6 +25,7 @@ export function BalanceDomainTabs({
   readonly disabled?: boolean
   readonly pending?: boolean
 }) {
+  const { t } = useTranslation()
   const [intent, setIntent] = useState<BalanceDomain | null>(null)
   const sawPending = useRef(false)
   useEffect(() => {
@@ -40,11 +36,16 @@ export function BalanceDomainTabs({
     }
   }, [intent, pending, value])
   const visualValue = optimistic ? (intent ?? value) : value
-  const resolvedLabels = { ...LABELS, ...labels }
+  const resolvedLabels = {
+    public: t('portfolio.public'),
+    private: 'Incognito',
+    shield: 'Shield',
+    ...labels
+  }
   return (
     <div
       role="group"
-      aria-label="Account type"
+      aria-label={t('account.accountType')}
       aria-busy={pending}
       className={cn('flex items-center gap-2', className)}
     >

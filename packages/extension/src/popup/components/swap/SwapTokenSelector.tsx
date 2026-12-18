@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
@@ -100,6 +101,7 @@ export function SwapTokenSelector({
   accountScope,
   ...props
 }: SwapTokenSelectorProps) {
+  const { t } = useTranslation()
   const scopeInvalidated = useRef(false)
   const openingScope = useRef(
     (() => {
@@ -429,11 +431,11 @@ export function SwapTokenSelector({
         catalogLoading={loadingNetwork === filter.network}
         onFilterChange={handleFilterChange}
         onDiscoveredToken={result => {
-          if (scopeInvalidated.current) return 'Account changed'
+          if (scopeInvalidated.current) return t('swap.accountChanged')
           const matched =
             findVerifiedRheaSwapToken(result.candidate, tokens) ??
             toWalletEvmSwapToken(result.candidate)
-          if (!matched) return 'Select an available EVM network'
+          if (!matched) return t('swap.selectEvm')
           if (!scopeInvalidated.current) onSelect(matched)
         }}
         onSelect={token => {

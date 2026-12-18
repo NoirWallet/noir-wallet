@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { useZcashFundingLabels, ZcashFundingBadge } from '../../components/zcash/ZcashFundingBadge'
 import { ShieldedAddressHistorySheet } from '../../components/zcash/ShieldedAddressHistorySheet'
 import { ChainIcon } from '../../components/common/ChainIcon'
@@ -61,6 +62,7 @@ async function getCachedBlockTime(height: number): Promise<number> {
 }
 
 export function ZcashSettings() {
+  const { locale, t } = useTranslation()
   const openResyncZcash = useResyncZcash()
   const [searchParams] = useSearchParams()
   const walletId = searchParams.get('walletId')
@@ -69,9 +71,9 @@ export function ZcashSettings() {
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
   const [network, setNetwork] = useState<AccountNetworkView | null>(null)
   const [addressLoading, setAddressLoading] = useState(true)
-  const [addressError, setAddressError] = useState<string | null>(null)
+  const [addressError, setAddressError] = useState<MessageKey | null>(null)
   const [birthdayHeight, setBirthdayHeight] = useState<number | null>(null)
-  const [birthdayDate, setBirthdayDate] = useState<string | null>(null)
+  const [birthdayDate, setBirthdayDate] = useState<Date | null>(null)
   const [birthdayLoading, setBirthdayLoading] = useState(true)
   const [activeAccount, setActiveAccount] = useState(false)
   const [canRotateShielded, setCanRotateShielded] = useState(false)
@@ -127,12 +129,12 @@ export function ZcashSettings() {
           candidate => candidate.walletId === walletId && candidate.accountId === accountId
         )
         if (!entry) {
-          setAddressError('Zcash is not available for this account.')
+          setAddressError('networks.zcashUnavailable')
           return
         }
         const zcashNetwork = entry.networks.find(candidate => candidate.chain.family === 'zcash')
         if (!zcashNetwork) {
-          setAddressError('Zcash is not available for this account.')
+          setAddressError('networks.zcashUnavailable')
           return
         }
         setNetwork(zcashNetwork)
@@ -144,7 +146,7 @@ export function ZcashSettings() {
         )
       })
       .catch(() => {
-        if (!cancelled) setAddressError('Unable to load Zcash addresses for this account.')
+        if (!cancelled) setAddressError('networks.addressesFailed')
       })
       .finally(() => {
         if (!cancelled) setAddressLoading(false)
@@ -187,9 +189,7 @@ export function ZcashSettings() {
         try {
           const timestamp = await getCachedBlockTime(height)
           if (!cancelled) {
-            setBirthdayDate(
-              getBirthdayDateFromBlockTimestamp(timestamp)?.format('MMM D, YYYY') ?? null
-            )
+            setBirthdayDate(getBirthdayDateFromBlockTimestamp(timestamp)?.toDate() ?? null)
           }
         } catch {
           if (!cancelled) setBirthdayDate(null)
@@ -250,9 +250,9 @@ export function ZcashSettings() {
   if (!walletId || !accountId || !wallet || !account) {
     return (
       <div className="page-container">
-        <PageHeader title="Zcash settings" showBack />
+        <PageHeader title={t('portfolio.zcashSettings')} showBack />
         <div className="flex flex-1 items-center justify-center px-5">
-          <p className="text-center text-muted">No account available</p>
+          <p className="text-center text-muted">{t('portfolio.noAccount')}</p>
         </div>
       </div>
     )
@@ -316,7 +316,7 @@ export function ZcashSettings() {
   return (
     <div className="page-container">
       <CopyToast show={showToast} />
-      <PageHeader title="Zcash settings" showBack />
+      <PageHeader title={t('portfolio.zcashSettings')} showBack />
       <ShieldedAddressHistorySheet
         open={historyOpen}
         onOpenChange={setHistoryOpen}
@@ -332,9 +332,9 @@ export function ZcashSettings() {
       <div className="page-content space-y-3 pt-4">
         <section
           className="flex min-w-0 items-center justify-between gap-4 px-1 pb-2"
-          aria-label="Zcash account"
+          aria-label={t('networks.zcashAccount')}
         >
-          <span className="text-sm">Account</span>
+          <span className="text-sm">{t('portfolio.account')}</span>
           <div className="flex min-w-0 items-center gap-2">
             {network ? (
               <ChainIcon
@@ -357,28 +357,33 @@ export function ZcashSettings() {
           aria-labelledby="zcash-birthday-heading"
         >
           <h2 id="zcash-birthday-heading" className="mb-3 text-xs text-muted">
-            Sync start
+            {t('networks.syncStart')}
           </h2>
           <div className="flex min-h-10 items-center justify-between gap-3 text-sm">
-            <span>Birthday date</span>
+            <span>{t('networks.birthdayDate')}</span>
             {birthdayLoading ? (
               <Skeleton className="h-4 w-24" />
             ) : (
-              <span>{birthdayDate ?? '—'}</span>
+              <span>
+                {birthdayDate?.toLocaleDateString(locale, {
+                  dateStyle: 'medium',
+                  timeZone: 'UTC'
+                }) ?? '—'}
+              </span>
             )}
           </div>
           <div className="flex min-h-10 items-center justify-between gap-3 text-sm">
-            <span>Birthday height</span>
+            <span>{t('networks.birthdayHeight')}</span>
             {birthdayLoading ? (
               <Skeleton className="h-4 w-20" />
             ) : birthdayHeight ? (
               <button
                 type="button"
-                aria-label="Copy birthday height"
+                aria-label={t('networks.copyBirthdayHeight')}
                 className="wallet-interactive inline-flex min-h-8 items-center gap-2 rounded text-xs hover:text-primary"
                 onClick={() => void copyToClipboard(String(birthdayHeight), 'birthday')}
               >
-                <span className="font-mono">{birthdayHeight.toLocaleString()}</span>
+                <span className="font-mono">{birthdayHeight.toLocaleString(locale)}</span>
                 <CopyFeedbackIcon
                   copied={isCopied('birthday')}
                   width={15}
@@ -400,7 +405,7 @@ export function ZcashSettings() {
               }
             >
               <Icon icon="lucide:refresh-cw" width={14} height={14} />
-              Resync Zcash
+              {t('account.resyncZcash')}
             </Button>
           )}
         </section>
@@ -410,7 +415,7 @@ export function ZcashSettings() {
           aria-labelledby="zcash-addresses-heading"
         >
           <h2 id="zcash-addresses-heading" className="mb-3 text-xs text-muted">
-            Address
+            {t('portfolio.address')}
           </h2>
           {addressLoading ? (
             <div className="space-y-3">
@@ -419,7 +424,7 @@ export function ZcashSettings() {
             </div>
           ) : addressError ? (
             <p role="alert" className="py-3 text-sm text-muted">
-              {addressError}
+              {t(addressError)}
             </p>
           ) : (
             orderedAddresses.map(address => {
@@ -434,8 +439,11 @@ export function ZcashSettings() {
                   <ZcashFundingBadge source={source} />
                   <button
                     type="button"
-                    aria-label={`Copy Zcash ${label} address`}
-                    title={`Copy ${label} address: ${address.value}`}
+                    aria-label={t('portfolio.copyTypedAddress', { network: 'Zcash', type: label })}
+                    title={t('networks.copyAddressWithValue', {
+                      type: label,
+                      address: address.value
+                    })}
                     className="wallet-interactive flex min-w-0 items-center gap-2 rounded py-1 text-xs hover:text-primary"
                     onClick={() => void copyToClipboard(address.value, `zcash-${address.scheme}`)}
                   >
@@ -466,11 +474,11 @@ export function ZcashSettings() {
                   <span aria-live="polite" className="truncate">
                     {isRotatingShielded
                       ? waitingForSync === null
-                        ? 'Preparing address...'
+                        ? t('networks.preparingAddress')
                         : waitingForSync
-                          ? 'Waiting for sync...'
-                          : 'Generating address...'
-                      : 'Generate new shielded address'}
+                          ? t('networks.waitingForSync')
+                          : t('networks.generatingAddress')
+                      : t('networks.generateShieldedAddress')}
                   </span>
                 </Button>
               )}
@@ -478,8 +486,8 @@ export function ZcashSettings() {
                 type="button"
                 variant="outline"
                 className="h-8 w-8 shrink-0 border-border bg-white/[0.03] p-0 text-muted"
-                aria-label="Shield address history"
-                title="Shield address history"
+                aria-label={t('networks.shieldAddressHistory')}
+                title={t('networks.shieldAddressHistory')}
                 aria-haspopup="dialog"
                 onClick={() => {
                   setHistoryError(null)
@@ -503,15 +511,15 @@ export function ZcashSettings() {
             aria-labelledby="zcash-paths-heading"
           >
             <h2 id="zcash-paths-heading" className="mb-3 text-xs text-muted">
-              Derivation path
+              {t('networks.derivationPath')}
             </h2>
             <button
               type="button"
               className="wallet-interactive flex min-h-10 w-full min-w-0 items-center justify-between gap-3 rounded text-left text-xs"
               onClick={() => void copyToClipboard(derivationPaths.account!, 'account-path')}
-              aria-label="Copy Zcash account derivation path"
+              aria-label={t('networks.copyAccountPath')}
             >
-              <span className="min-w-0 truncate">Account derivation path</span>
+              <span className="min-w-0 truncate">{t('networks.accountPath')}</span>
               <span className="flex shrink-0 items-center gap-2">
                 <span className="font-mono">{derivationPaths.account}</span>
                 <CopyFeedbackIcon
@@ -529,10 +537,10 @@ export function ZcashSettings() {
                 onClick={() =>
                   void copyToClipboard(derivationPaths.transparent!, 'transparent-path')
                 }
-                aria-label="Copy Zcash transparent address derivation path"
+                aria-label={t('networks.copyTransparentPath')}
               >
-                <span className="min-w-0 truncate" title="Transparent address derivation path">
-                  Transparent address derivation path
+                <span className="min-w-0 truncate" title={t('networks.transparentPath')}>
+                  {t('networks.transparentPath')}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="font-mono">{derivationPaths.transparent}</span>

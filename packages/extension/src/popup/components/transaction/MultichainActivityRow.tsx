@@ -4,6 +4,7 @@ import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
 import { cn } from '@/lib/utils'
 import { formatSortAddress } from '@/lib/format'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
+import { useTranslation } from '@/i18n'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { ChainIcon } from '../common/ChainIcon'
 import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'
@@ -13,6 +14,7 @@ import {
   getActivitySendSubtitle,
   getActivityAccountRouteLabel,
   getActivityRouteTitle,
+  activityActionLabel,
   getActivityStatusPresentation,
   getActivitySwapPresentation,
   getActivityDisplayChanges,
@@ -144,8 +146,9 @@ function RouteActivityRow({
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
 }) {
+  const { t } = useTranslation()
   const labels = useZcashFundingLabels()
-  const status = getActivityStatusPresentation(item)
+  const status = getActivityStatusPresentation(item, t)
   const action = getActivityRouteTitle(item, presentation, perspective)
   const focus = getActivityAction(item, perspective, presentation).side
   const isSwap = action === 'Swap'
@@ -156,8 +159,8 @@ function RouteActivityRow({
     sourceSymbol &&
     destinationSymbol &&
     sourceSymbol.toUpperCase() !== destinationSymbol.toUpperCase()
-      ? `Swap ${sourceSymbol} → ${destinationSymbol}`
-      : action
+      ? `${t('portfolio.swap')} ${sourceSymbol} → ${destinationSymbol}`
+      : activityActionLabel(action, t)
   const networkRoute =
     presentation.sourceNetwork === presentation.destinationNetwork
       ? presentation.sourceNetwork
@@ -175,7 +178,7 @@ function RouteActivityRow({
   const subtitle = isSwap
     ? swapRoute
     : ((action === 'Send'
-        ? getActivitySendSubtitle(item, presentation, undefined, perspective)
+        ? getActivitySendSubtitle(item, presentation, undefined, perspective, t)
         : undefined) ??
       destinationMode ??
       presentation.destinationNetwork)
@@ -219,7 +222,7 @@ function RouteActivityRow({
         data-activity-account-mode={item.accountMode}
         data-activity-kind={item.kind}
         aria-label={[
-          `View ${title} details`,
+          t('activity.details', { title }),
           subtitle,
           amountDescription,
           showStatus ? status.label : creditDescription
@@ -303,6 +306,7 @@ export function MultichainActivityRow({
   smallTransferWarning,
   settledDestination
 }: MultichainActivityRowProps) {
+  const { t } = useTranslation()
   const labels = useZcashFundingLabels()
   const changes = getActivityDisplayChanges(item, assetMetadata)
   const observed =
@@ -355,7 +359,7 @@ export function MultichainActivityRow({
         smallTransferWarning={smallTransferWarning}
       />
     )
-  const status = getActivityStatusPresentation(item)
+  const status = getActivityStatusPresentation(item, t)
   const interaction = getActivityInteractionPresentation(item, chainId)
   const resolvedNetworkName =
     interaction && networkName === 'Wallet' ? interaction.fallbackNetworkName : networkName
@@ -374,12 +378,15 @@ export function MultichainActivityRow({
         }
       : undefined,
     chainMetadata,
-    labels
+    labels,
+    t
   )
   const showStatus = item.status !== 'final'
   const isCancelled = item.status === 'failed' && item.failureCode === 'user-rejected'
   const accessibleTitle =
-    item.kind === 'contract-call' && interaction?.family === 'evm' ? 'Contract call' : text.title
+    item.kind === 'contract-call' && interaction?.family === 'evm'
+      ? t('activity.contractCall')
+      : text.title
   const showChanges = observed && summaryChange !== undefined
   const subtitle =
     interaction?.family === 'evm' && interaction.targetAddress
@@ -393,7 +400,10 @@ export function MultichainActivityRow({
         data-activity-id={item.id}
         data-activity-status={item.status}
         data-activity-account-mode={item.accountMode}
-        aria-label={`View ${accessibleTitle} details on ${resolvedNetworkName}`}
+        aria-label={t('activity.networkDetails', {
+          title: accessibleTitle,
+          network: resolvedNetworkName
+        })}
         onClick={() => onClick?.(item)}
         className={cn(
           activityRowClassName,

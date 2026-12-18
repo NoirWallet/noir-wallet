@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
@@ -77,8 +78,9 @@ function AddressValue({ value }: { readonly value: string }) {
 }
 
 function DetailCard({ children }: { readonly children: ReactNode }) {
+  const { t } = useTranslation()
   return (
-    <section aria-label="Request details" className="rounded-2xl bg-card/70 px-4 py-3">
+    <section aria-label={t('dapp.details')} className="rounded-2xl bg-card/70 px-4 py-3">
       {children}
     </section>
   )
@@ -89,6 +91,7 @@ function AdvancedSections({
 }: {
   readonly sections: readonly SigningSummaryReviewSection[]
 }) {
+  const { t } = useTranslation()
   if (sections.length === 0) return null
   return (
     <details className="group rounded-2xl bg-card/70 px-4 py-3">
@@ -99,7 +102,7 @@ function AdvancedSections({
           height={15}
           className="text-muted transition-transform group-open:rotate-90"
         />
-        <span className="flex-1">Advanced</span>
+        <span className="flex-1">{t('dapp.advanced')}</span>
       </summary>
       <div className="mt-2 border-t border-border/60 pt-1">
         {sections.map((section, sectionIndex) => (
@@ -190,6 +193,7 @@ function CapAmount({
   readonly symbol: string | null
   readonly unlimited: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <p
       className={cn(
@@ -197,7 +201,7 @@ function CapAmount({
         unlimited ? 'text-xl text-warning' : 'text-3xl'
       )}
     >
-      {amount}
+      {unlimited ? t('dapp.unlimited') : amount}
       {symbol ? ` ${symbol}` : ''}
     </p>
   )
@@ -212,6 +216,7 @@ function SpendingCapEditor({
   readonly siteAmountRaw?: string | null
   readonly onEditSpendingCap: (amountRaw: string) => Promise<void>
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -239,11 +244,7 @@ function SpendingCapEditor({
       await onEditSpendingCap(amountRaw)
       setOpen(false)
     } catch (cause) {
-      setError(
-        cause instanceof Error && cause.message
-          ? cause.message
-          : 'The spending cap could not be updated.'
-      )
+      setError(cause instanceof Error && cause.message ? cause.message : t('dapp.capUpdateFailed'))
     } finally {
       setSaving(false)
     }
@@ -253,7 +254,7 @@ function SpendingCapEditor({
     try {
       void commit(parseSpendingCapInput(draft, confirmation.token.decimals))
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : 'Enter a spending cap.')
+      setError(cause instanceof Error && cause.message ? cause.message : t('dapp.enterCap'))
     }
   }
 
@@ -261,7 +262,7 @@ function SpendingCapEditor({
     <>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm text-muted">Spending cap</p>
+          <p className="text-sm text-muted">{t('dapp.spendingCap')}</p>
           <CapAmount
             amount={cap}
             symbol={confirmation.token.symbol}
@@ -270,8 +271,8 @@ function SpendingCapEditor({
         </div>
         <button
           type="button"
-          aria-label="Edit spending cap"
-          title="Edit spending cap"
+          aria-label={t('dapp.editCap')}
+          title={t('dapp.editCap')}
           className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-foreground/10 hover:text-foreground"
           onClick={openEditor}
         >
@@ -286,8 +287,8 @@ function SpendingCapEditor({
       >
         <DialogContent position="bottom" className="gap-5">
           <DialogHeader className="min-h-6 justify-center pr-9 text-left">
-            <DialogTitle>Edit spending cap</DialogTitle>
-            <DialogDescription>Enter the amount this site may spend.</DialogDescription>
+            <DialogTitle>{t('dapp.editCap')}</DialogTitle>
+            <DialogDescription>{t('dapp.capDescription')}</DialogDescription>
           </DialogHeader>
           <label className="block space-y-2">
             <span className="text-xs text-muted">{confirmation.token.symbol}</span>
@@ -296,8 +297,8 @@ function SpendingCapEditor({
               inputMode="decimal"
               autoComplete="off"
               disabled={saving}
-              placeholder={confirmation.unlimited ? 'Unlimited' : '0'}
-              aria-label="Spending cap"
+              placeholder={confirmation.unlimited ? t('dapp.unlimited') : '0'}
+              aria-label={t('dapp.spendingCap')}
               onChange={event => {
                 setDraft(event.target.value)
                 setError('')
@@ -311,7 +312,7 @@ function SpendingCapEditor({
               disabled={saving}
               onClick={() => void commit(unlimitedSpendingCapRaw())}
             >
-              Unlimited
+              {t('dapp.unlimited')}
             </Button>
             {suggestion !== null && (
               <Button
@@ -320,7 +321,7 @@ function SpendingCapEditor({
                 disabled={saving}
                 onClick={() => void commit(suggestion)}
               >
-                Use site suggestion
+                {t('dapp.useSuggestion')}
               </Button>
             )}
           </div>
@@ -330,7 +331,7 @@ function SpendingCapEditor({
             </p>
           )}
           <Button type="button" disabled={saving} isLoading={saving} onClick={save}>
-            Save
+            {t('common.save')}
           </Button>
         </DialogContent>
       </Dialog>
@@ -375,6 +376,7 @@ export function EvmDappConfirmationReview({
   readonly siteAmountRaw?: string | null
   readonly onEditSpendingCap?: (amountRaw: string) => Promise<void>
 }) {
+  const { t } = useTranslation()
   const showsFee =
     confirmation.kind === 'spending-cap-transaction' ||
     confirmation.kind === 'sending' ||
@@ -386,13 +388,13 @@ export function EvmDappConfirmationReview({
       fee={showsFee ? fee : undefined}
     />
   )
-  const requestFrom = <Field label="Request from">{domain}</Field>
+  const requestFrom = <Field label={t('dapp.requestFrom')}>{domain}</Field>
 
   return (
     <div className="space-y-5">
       {accountMode === 'private' && confirmation.kind !== 'sending' && (
         <section
-          aria-label="Incognito account"
+          aria-label={t('account.incognitoAccount')}
           className="flex min-w-0 items-center gap-2 rounded-xl bg-primary/6 px-3 py-2"
         >
           <ExecutionAccountBadge mode="private" />
@@ -416,7 +418,7 @@ export function EvmDappConfirmationReview({
               />
             ) : (
               <div>
-                <p className="text-sm text-muted">Spending cap</p>
+                <p className="text-sm text-muted">{t('dapp.spendingCap')}</p>
                 <CapAmount
                   amount={formatSpendingCap(confirmation.amountRaw, confirmation.token.decimals)}
                   symbol={confirmation.token.symbol}
@@ -425,7 +427,7 @@ export function EvmDappConfirmationReview({
               </div>
             )}
             <div className="mt-2 border-t border-border/60">
-              <Field label="Spender" mono>
+              <Field label={t('dapp.spender')} mono>
                 <AddressValue value={confirmation.spender} />
               </Field>
             </div>
@@ -433,21 +435,25 @@ export function EvmDappConfirmationReview({
           {network}
           <DetailCard>
             {requestFrom}
-            <Field label="Interacting with" mono={!confirmation.editable}>
+            <Field label={t('dapp.interactingWith')} mono={!confirmation.editable}>
               {confirmation.editable ? (
                 confirmation.token.symbol
               ) : (
                 <AddressValue value={confirmation.token.contractAddress} />
               )}
             </Field>
-            <Field label="Method">Approve</Field>
+            <Field label={t('dapp.method')}>{t('activity.approve')}</Field>
           </DetailCard>
-          <CollapsedSection title="Data" copyText={confirmation.calldata} copyLabel="Copy calldata">
-            <Field label="Function">approve</Field>
-            <Field label="Spender" mono>
+          <CollapsedSection
+            title={t('dapp.data')}
+            copyText={confirmation.calldata}
+            copyLabel={t('dapp.copyCalldata')}
+          >
+            <Field label={t('dapp.function')}>approve</Field>
+            <Field label={t('dapp.spender')} mono>
               <AddressValue value={confirmation.spender} />
             </Field>
-            <Field label="Value" mono>
+            <Field label={t('dapp.value')} mono>
               {confirmation.amountRaw}
             </Field>
           </CollapsedSection>
@@ -463,13 +469,13 @@ export function EvmDappConfirmationReview({
               unlimited={false}
             />
             <div className="mt-2 border-t border-border/60">
-              <Field label="From" mono>
+              <Field label={t('send.from')} mono>
                 <span className="inline-flex min-w-0 flex-col items-end gap-1">
                   <AddressValue value={confirmation.from} />
                   {accountMode === 'private' && <ExecutionAccountBadge mode="private" />}
                 </span>
               </Field>
-              <Field label="To" mono>
+              <Field label={t('send.to')} mono>
                 <AddressValue value={confirmation.to} />
               </Field>
             </div>
@@ -478,7 +484,7 @@ export function EvmDappConfirmationReview({
           {confirmation.asset.kind === 'erc20' && (
             <DetailCard>
               <Field
-                label="Interacting with"
+                label={t('dapp.interactingWith')}
                 mono={confirmation.asset.symbol === null || confirmation.asset.chainRead}
               >
                 {confirmation.asset.symbol !== null && !confirmation.asset.chainRead ? (
@@ -491,15 +497,15 @@ export function EvmDappConfirmationReview({
           )}
           {confirmation.calldata !== null && confirmation.method !== null && (
             <CollapsedSection
-              title="Data"
+              title={t('dapp.data')}
               copyText={confirmation.calldata}
-              copyLabel="Copy calldata"
+              copyLabel={t('dapp.copyCalldata')}
             >
-              <Field label="Function">{confirmation.method}</Field>
-              <Field label="To" mono>
+              <Field label={t('dapp.function')}>{confirmation.method}</Field>
+              <Field label={t('send.to')} mono>
                 <AddressValue value={confirmation.to} />
               </Field>
-              <Field label="Value" mono>
+              <Field label={t('dapp.value')} mono>
                 {confirmation.amountRaw}
               </Field>
             </CollapsedSection>
@@ -513,17 +519,21 @@ export function EvmDappConfirmationReview({
           <DetailCard>
             {requestFrom}
             {confirmation.contractAddress !== null && (
-              <Field label="Interacting with" mono>
+              <Field label={t('dapp.interactingWith')} mono>
                 <AddressValue value={confirmation.contractAddress} />
               </Field>
             )}
             {confirmation.selector !== null && (
-              <Field label="Method" mono>
+              <Field label={t('dapp.method')} mono>
                 {confirmation.selector}
               </Field>
             )}
           </DetailCard>
-          <CollapsedSection title="Data" copyText={confirmation.calldata} copyLabel="Copy calldata">
+          <CollapsedSection
+            title={t('dapp.data')}
+            copyText={confirmation.calldata}
+            copyLabel={t('dapp.copyCalldata')}
+          >
             <p className="break-all py-2 font-mono text-xs leading-5 text-foreground/90">
               {confirmation.calldata}
             </p>
@@ -538,10 +548,14 @@ export function EvmDappConfirmationReview({
               {confirmation.authorization.tokens.map((token, index) => (
                 <div key={`${token.contractAddress}-${index}`}>
                   <p className="text-sm text-muted">
-                    {confirmation.authorization.kind === 'transfer' ? 'Amount' : 'Spending cap'}
+                    {t(
+                      confirmation.authorization.kind === 'transfer'
+                        ? 'send.amount'
+                        : 'dapp.spendingCap'
+                    )}
                   </p>
                   <CapAmount
-                    amount={token.unlimited ? 'Unlimited' : token.amount}
+                    amount={token.amount}
                     symbol={token.symbol}
                     unlimited={token.unlimited}
                   />
@@ -549,7 +563,7 @@ export function EvmDappConfirmationReview({
               ))}
             </div>
             <div className="mt-2 border-t border-border/60">
-              <Field label="Spender" mono>
+              <Field label={t('dapp.spender')} mono>
                 <AddressValue value={confirmation.authorization.spender} />
               </Field>
             </div>
@@ -558,7 +572,7 @@ export function EvmDappConfirmationReview({
           <DetailCard>
             {requestFrom}
             <Field
-              label="Interacting with"
+              label={t('dapp.interactingWith')}
               mono={confirmation.authorization.tokens.some(
                 token => token.chainRead || token.symbol === null
               )}
@@ -576,9 +590,9 @@ export function EvmDappConfirmationReview({
             </Field>
           </DetailCard>
           <CollapsedSection
-            title="Message"
+            title={t('dapp.message')}
             copyText={confirmation.copyText}
-            copyLabel="Copy message"
+            copyLabel={t('dapp.copyMessage')}
           >
             <MessageRows rows={confirmation.messageRows} />
           </CollapsedSection>
@@ -591,7 +605,10 @@ export function EvmDappConfirmationReview({
           <DetailCard>
             {requestFrom}
             {confirmation.interactingAddress !== null && (
-              <Field label="Interacting with" mono={confirmation.interactingSymbol === null}>
+              <Field
+                label={t('dapp.interactingWith')}
+                mono={confirmation.interactingSymbol === null}
+              >
                 {confirmation.interactingSymbol ?? (
                   <AddressValue value={confirmation.interactingAddress} />
                 )}
@@ -599,9 +616,9 @@ export function EvmDappConfirmationReview({
             )}
           </DetailCard>
           <CollapsedSection
-            title="Message"
+            title={t('dapp.message')}
             copyText={confirmation.copyText}
-            copyLabel="Copy message"
+            copyLabel={t('dapp.copyMessage')}
           >
             <MessageRows rows={confirmation.messageRows} />
           </CollapsedSection>
@@ -618,7 +635,8 @@ function MessageRows({
 }: {
   readonly rows: readonly { readonly label: string; readonly value: string }[]
 }) {
-  if (rows.length === 0) return <p className="py-2 text-xs text-muted">None</p>
+  const { t } = useTranslation()
+  if (rows.length === 0) return <p className="py-2 text-xs text-muted">{t('dapp.none')}</p>
   return rows.map((row, index) => (
     <div key={`${row.label}-${index}`} className="min-w-0 py-2">
       <p className="text-xs text-muted">{row.label.replace(/^Message\./, '')}</p>

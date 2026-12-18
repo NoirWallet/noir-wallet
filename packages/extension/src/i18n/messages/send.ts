@@ -1,6 +1,104 @@
 import type { MessageCatalog } from '../translator'
 
 export const sendMessages = {
+  approveAndSend: ['Approve & Send', '승인 및 전송', '授權並發送'],
+  reviewSend: ['Review Send', '전송 내역 검토', '檢查發送詳情'],
+  reviewDescription: [
+    'Review the amount, destination, and fee.',
+    '수량, 받는 주소 및 수수료를 확인하세요.',
+    '請確認數量、收款位址和手續費。'
+  ],
+  confirmDeposit: ['Confirm Deposit', '입금 확인', '確認存入'],
+  confirmShield: ['Confirm Shield', 'Shield 입금 확인', '確認轉入 Shield'],
+  confirmUnshield: ['Confirm Unshield', 'Shield 출금 확인', '確認轉出 Shield'],
+  noRoute: ['No route available', '사용 가능한 경로가 없습니다', '沒有可用的路徑'],
+  noShieldSend: [
+    'Shield Send unavailable',
+    'Shield 전송을 사용할 수 없습니다',
+    '無法使用 Shield 發送'
+  ],
+  validAddress: [
+    'Enter a valid {network} address',
+    '올바른 {network} 주소를 입력하세요',
+    '請輸入有效的 {network} 位址'
+  ],
+  shieldLoadFailed: [
+    'Unable to load Shield balances.',
+    'Shield 잔액을 불러오지 못했습니다.',
+    '無法載入 Shield 餘額。'
+  ],
+  updateShield: [
+    'Shield balances need to be updated.',
+    'Shield 잔액을 업데이트해야 합니다.',
+    '需要更新 Shield 餘額。'
+  ],
+  noShieldBalance: [
+    'No Shield balance to send',
+    '전송할 Shield 잔액이 없습니다',
+    '沒有可發送的 Shield 餘額'
+  ],
+  checkStatus: ['Check status', '상태 확인', '查看狀態'],
+  sendAmount: ['Send amount', '보낼 수량', '發送數量'],
+  destination: [
+    'Destination network, {network}',
+    '받는 네트워크: {network}',
+    '收款網路：{network}'
+  ],
+  selectConfidential: [
+    'Select Confidential {symbol} asset',
+    'Confidential {symbol} 자산 선택',
+    '選擇 Confidential {symbol} 資產'
+  ],
+  reviewChanged: [
+    'Send review changed. Try again.',
+    '전송 확인 내용이 변경되었습니다. 다시 시도하세요.',
+    '發送確認內容已變更。請再試一次。'
+  ],
+  notStarted: [
+    'Send was not started. Try again.',
+    '전송이 시작되지 않았습니다. 다시 시도하세요.',
+    '尚未開始發送。請再試一次。'
+  ],
+  detailsChanged: [
+    'Send details changed. Go back and review again.',
+    '전송 내역이 변경되었습니다. 돌아가서 다시 확인하세요.',
+    '發送詳情已變更。請返回並重新確認。'
+  ],
+  reviewAgain: [
+    'Send was not started. Review and try again.',
+    '전송이 시작되지 않았습니다. 내용을 확인하고 다시 시도하세요.',
+    '尚未開始發送。請確認內容後再試一次。'
+  ],
+  statusPending: [
+    'Send status is pending. Check status before trying again.',
+    '전송이 대기 중입니다. 다시 시도하기 전에 상태를 확인하세요.',
+    '發送仍在處理中。請先查看狀態，再決定是否重試。'
+  ],
+  checkBeforeRetry: [
+    'Send status unavailable. Check status before trying again.',
+    '전송 상태를 알 수 없습니다. 다시 시도하기 전에 상태를 확인하세요.',
+    '無法取得發送狀態。請先查看狀態，再決定是否重試。'
+  ],
+  moreNetworksUnavailable: [
+    'Additional networks are unavailable.',
+    '추가 네트워크를 사용할 수 없습니다.',
+    '無法使用其他網路。'
+  ],
+  noMemo: [
+    'This recipient cannot receive a memo.',
+    '이 받는 사람에게는 메모를 보낼 수 없습니다.',
+    '此收款人無法接收備註。'
+  ],
+  shieldZecUnavailable: [
+    'Shielded ZEC is unavailable for this account.',
+    '이 계정에서는 보호된 ZEC를 사용할 수 없습니다.',
+    '此帳戶無法使用隱私 ZEC。'
+  ],
+  shieldUnavailable: [
+    'Shield is unavailable for this account.',
+    '이 계정에서는 Shield를 사용할 수 없습니다.',
+    '此帳戶無法使用 Shield。'
+  ],
   publicSend: ['Public Send', '공개 전송', '公開發送'],
   modeSend: ['{mode} Send', '{mode} 전송', '{mode} 發送'],
   sendMode: ['Send mode', '전송 모드', '發送模式'],

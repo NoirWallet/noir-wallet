@@ -7,7 +7,14 @@ import {
 } from '@/store/settings-store'
 import { useEffect, useState } from 'react'
 import { useLocalePreference, useTranslation } from '@/i18n'
-import { parseLocalePreference } from '@/i18n/locale'
+import { parseLocalePreference, type LocalePreference } from '@/i18n/locale'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger
+} from '@/popup/components/ui/dropdown-menu'
 import { taskWalletsEnabled } from '@/popup/hooks/useTaskWallets'
 import { useHasTasks } from '@/popup/hooks/useHasTasks'
 
@@ -26,12 +33,22 @@ export function General() {
   }, [loadSettings])
 
   const themes = ['light', 'dark', 'system'] as const
+  const languageLabels: Record<LocalePreference, string> = {
+    browser: t('settings.followBrowser'),
+    en: 'English',
+    ko: '한국어',
+    'zh-TW': '繁體中文'
+  }
   const minutes = new Intl.NumberFormat(locale, {
     style: 'unit',
     unit: 'minute',
     unitDisplay: 'long'
   })
   const hours = new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'long' })
+  const formatDuration = (durationMs: number) =>
+    durationMs >= 3_600_000
+      ? hours.format(durationMs / 3_600_000)
+      : minutes.format(durationMs / 60_000)
 
   const changeLanguage = async (value: string) => {
     const nextPreference = parseLocalePreference(value)
@@ -65,11 +82,7 @@ export function General() {
                     : 'border-white/10 bg-card text-muted hover:bg-white/5'
                 }`}
               >
-                <span className="text-sm">
-                  {option.value >= 3_600_000
-                    ? hours.format(option.value / 3_600_000)
-                    : minutes.format(option.value / 60_000)}
-                </span>
+                <span className="text-sm">{formatDuration(option.value)}</span>
               </button>
             ))}
           </div>
@@ -77,7 +90,7 @@ export function General() {
 
         {hasTasks && (
           <div>
-            <label className="block text-sm text-muted mb-3">Pause a late task after</label>
+            <label className="block text-sm text-muted mb-3">{t('settings.taskPauseAfter')}</label>
             <div className="grid grid-cols-3 gap-2">
               {TASK_PAUSE_AFTER_OPTIONS.map(option => (
                 <button
@@ -89,14 +102,11 @@ export function General() {
                       : 'border-white/10 bg-card text-muted hover:bg-white/5'
                   }`}
                 >
-                  <span className="text-sm">{option.label}</span>
+                  <span className="text-sm">{formatDuration(option.value)}</span>
                 </button>
               ))}
             </div>
-            <p className="text-xs text-muted mt-2">
-              A task step running this late stops the task until you continue it or return it to
-              Shield
-            </p>
+            <p className="text-xs text-muted mt-2">{t('settings.taskPauseDescription')}</p>
           </div>
         )}
 
@@ -120,37 +130,45 @@ export function General() {
         </div>
 
         <div>
-          <label htmlFor="wallet-language" className="mb-3 block text-sm text-muted">
+          <label
+            id="wallet-language-label"
+            htmlFor="wallet-language"
+            className="mb-3 block text-sm text-muted"
+          >
             {t('settings.language')}
           </label>
-          <div className="relative">
-            <select
+          <DropdownMenu>
+            <DropdownMenuTrigger
               id="wallet-language"
-              value={preference}
-              onChange={event => void changeLanguage(event.currentTarget.value)}
               disabled={savingLanguage}
+              aria-labelledby="wallet-language-label wallet-language-value"
               aria-describedby={languageSaveFailed ? 'wallet-language-error' : undefined}
-              className="wallet-interactive w-full appearance-none rounded-xl border border-white/10 bg-card py-4 pl-4 pr-10 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+              className="wallet-interactive group flex w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-card p-4 text-sm text-foreground enabled:hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
             >
-              <option value="browser">{t('settings.followBrowser')}</option>
-              <option value="en" lang="en">
-                English
-              </option>
-              <option value="ko" lang="ko">
-                한국어
-              </option>
-              <option value="zh-TW" lang="zh-TW">
-                繁體中文
-              </option>
-            </select>
-            <Icon
-              icon="lucide:chevron-down"
-              aria-hidden="true"
-              width={16}
-              height={16}
-              className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-muted"
-            />
-          </div>
+              <span id="wallet-language-value" className="truncate">
+                {languageLabels[preference]}
+              </span>
+              <Icon
+                icon="lucide:chevron-down"
+                aria-hidden="true"
+                width={16}
+                className="shrink-0 text-muted group-data-[state=open]:rotate-180"
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              aria-label={t('settings.language')}
+              className="w-(--radix-dropdown-menu-trigger-width)"
+            >
+              <DropdownMenuRadioGroup value={preference} onValueChange={changeLanguage}>
+                {Object.entries(languageLabels).map(([value, label]) => (
+                  <DropdownMenuRadioItem key={value} value={value} className="min-h-10 pl-3">
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {languageSaveFailed && (
             <p id="wallet-language-error" role="alert" className="mt-2 text-xs text-danger">
               {t('settings.languageSaveFailed')}
