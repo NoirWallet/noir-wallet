@@ -733,6 +733,8 @@ test('full reset removes orphaned wallet storage and retained migration data', a
         },
         [`seed_${orphanWalletId}`]: { encryptedData: 'orphan' },
         [`hw_${orphanWalletId}`]: { encryptedData: 'orphan' },
+        evm_token_discovery_timing_mainnet_v1: [['a'.repeat(64), Date.now(), 0]],
+        evm_token_discovery_timing_testnet_v1: [['b'.repeat(64), Date.now(), 1]],
         'asset-prices:mainnet:user_asset_dex_pool_cache_v1': { version: 1 },
         'asset-prices:testnet:user_asset_dex_pool_cache_v1': { version: 1 },
         walletData: { currentWalletId: orphanWalletId },
@@ -874,6 +876,9 @@ test('full reset removes orphaned wallet storage and retained migration data', a
         migration: storage.legacy_wallet_data_migration_v1,
         pendingTransactions: storage.pending_transactions,
         pendingZcashTransactions: storage.pending_zcash_transactions,
+        discoveryTimingKeys: Object.keys(storage).filter(key =>
+          key.startsWith('evm_token_discovery_timing_')
+        ),
         confidentialLocalKeys: Object.keys(storage).filter(key => key.startsWith('confidential_')),
         userAssetPriceCacheKeys: Object.keys(storage).filter(key =>
           key.endsWith(':user_asset_dex_pool_cache_v1')
@@ -899,6 +904,7 @@ test('full reset removes orphaned wallet storage and retained migration data', a
     syncStates: {},
     pendingTransactions: [],
     pendingZcashTransactions: [],
+    discoveryTimingKeys: [],
     confidentialLocalKeys: [],
     confidentialSessionKeys: [],
     userAssetPriceCacheKeys: [],

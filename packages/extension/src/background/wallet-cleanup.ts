@@ -78,6 +78,7 @@ import { AssetPriceStore } from '@/store/price/background'
 import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from './activity-history-cache'
+import { getTokenDiscoveryTimingStorageKey } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
 import { ChromeTaskPeaStore } from './task-pea'
 import { ChromeTaskFundingLoopStore } from './task-funding-loop'
@@ -788,6 +789,8 @@ export class WalletCleanupCoordinator {
             getUserEvmAssetCatalogStorageKey('testnet'),
             getDetectedEvmAssetCatalogStorageKey('mainnet'),
             getDetectedEvmAssetCatalogStorageKey('testnet'),
+            getTokenDiscoveryTimingStorageKey('mainnet'),
+            getTokenDiscoveryTimingStorageKey('testnet'),
             getTokenVisibilityStorageKey('mainnet'),
             getTokenVisibilityStorageKey('testnet'),
             getLegacyEvmAssetVisibilityStorageKey('mainnet'),

@@ -2,7 +2,8 @@ import { InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
 import type { Network } from '@/types'
 import type { DetectedEvmTokenCandidate } from './evm-token-discovery-client'
 
-const DISCOVERY_INTERVAL_MS = 6 * 60 * 60_000
+const DISCOVERY_INTERVAL_MS = 24 * 60 * 60_000
+const MANUAL_INTERVAL_MS = 5 * 60_000
 const FAILURE_RETRY_INTERVAL_MS = 3 * 60_000
 const MAX_TIMING_ENTRIES = 256
 
@@ -13,21 +14,24 @@ interface DiscoveryTiming {
 
 type DiscoveryCandidates = readonly DetectedEvmTokenCandidate[]
 type DiscoveryResult = DiscoveryCandidates | undefined
-type SessionStorage = Pick<chrome.storage.SessionStorageArea, 'get' | 'set'>
+type TimingStorage = Pick<chrome.storage.LocalStorageArea, 'get' | 'set'>
+
+export function getTokenDiscoveryTimingStorageKey(network: Network): string {
+  return `evm_token_discovery_timing_${network}_v1`
+}
 
 export class EvmTokenDiscoverySchedule {
   private readonly storageKey: string
   private readonly timing = new Map<string, DiscoveryTiming>()
   private readonly queue = new SerialTaskQueue()
   private readonly inFlight = new InFlightRequests<DiscoveryResult>()
-  private loaded = false
 
   constructor(
     network: Network,
-    private readonly storage?: SessionStorage,
+    private readonly storage: TimingStorage | undefined = globalThis.chrome?.storage?.local,
     private readonly now: () => number = Date.now
   ) {
-    this.storageKey = `evm_token_discovery_timing_${network}_v1`
+    this.storageKey = getTokenDiscoveryTimingStorageKey(network)
   }
 
   async run(
@@ -50,15 +54,19 @@ export class EvmTokenDiscoverySchedule {
           await this.load()
           const previous = this.timing.get(key)
           const current = previous && previous.attemptedAt <= now ? previous : undefined
-          if (current && !force) {
-            const interval = current.failed ? FAILURE_RETRY_INTERVAL_MS : DISCOVERY_INTERVAL_MS
+          if (current) {
+            const interval = force
+              ? MANUAL_INTERVAL_MS
+              : current.failed
+                ? FAILURE_RETRY_INTERVAL_MS
+                : DISCOVERY_INTERVAL_MS
             if (now - current.attemptedAt < interval) return undefined
           }
           const timing = { attemptedAt: now, failed: current?.failed ?? false }
           await this.save(key, timing)
           return timing
         })
-        if (!attempt) return undefined
+        if (!attempt) return force ? [] : undefined
 
         let candidates: DiscoveryCandidates = []
         let failed = false
@@ -69,23 +77,22 @@ export class EvmTokenDiscoverySchedule {
         }
         if (failed || attempt.failed) {
           const attemptedAt = failed ? Math.max(now, this.now()) : now
-          await this.queue.run(() => this.save(key, { attemptedAt, failed }))
+          await this.queue.run(async () => {
+            await this.load()
+            if (this.timing.get(key)?.attemptedAt === now)
+              await this.save(key, { attemptedAt, failed })
+          })
         }
         return candidates
       }))
     return result ?? (force ? this.run(canonicalAddress, canonicalChains, now, true, discover) : [])
   }
 
-  private get session(): SessionStorage | undefined {
-    return this.storage ?? globalThis.chrome?.storage?.session
-  }
-
   private async load(): Promise<void> {
-    if (this.loaded) return
-    this.loaded = true
-    const snapshot: unknown = (await this.session?.get(this.storageKey).catch(() => undefined))?.[
-      this.storageKey
-    ]
+    const stored = await this.storage?.get(this.storageKey).catch(() => undefined)
+    if (!stored) return
+    this.timing.clear()
+    const snapshot: unknown = stored[this.storageKey]
     if (!Array.isArray(snapshot)) return
     for (const entry of snapshot.slice(-MAX_TIMING_ENTRIES)) {
       if (!Array.isArray(entry) || entry.length !== 3) continue
@@ -110,7 +117,7 @@ export class EvmTokenDiscoverySchedule {
       const oldest = this.timing.keys().next()
       if (!oldest.done) this.timing.delete(oldest.value)
     }
-    await this.session
+    await this.storage
       ?.set({
         [this.storageKey]: Array.from(this.timing, ([key, timing]) => [
           key,

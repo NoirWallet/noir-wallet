@@ -335,7 +335,10 @@ import {
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
 import { accountContextTransition } from './account-context-transition'
-import { createBackgroundAdditionalReceiveTargetsCoordinator } from './receive-targets'
+import {
+  createBackgroundAdditionalReceiveTargetsCoordinator,
+  type AdditionalReceiveTargetsSnapshot
+} from './receive-targets'
 import { createBackgroundAccountNetworksCoordinator } from './account-networks'
 import { WalletDAppConnectionCoordinator } from './wallet-dapp-connection'
 import {
@@ -488,7 +491,10 @@ import { readLedgerProvisioningCredential } from './ledger-signing-bridge'
 
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
-import type { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
+import type {
+  DetectedEvmAssetCoordinator,
+  EvmTokenReceipt
+} from '@/services/tokens/detected-evm-asset-coordinator'
 import { backgroundTokenTradability, createBackgroundUserEvmAssetRuntime } from './user-evm-assets'
 import type { SwapToken } from '@/core/services/intents-api'
 import { ASSET_PRICE_ALARM, ASSET_PRICE_PORT } from '@/core/prices/asset-price-channel'
@@ -513,7 +519,7 @@ import {
 } from './extension-display-mode'
 import { computePassiveSyncDelayMinutes, getPeriodicSyncGap } from './passive-sync-policy'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
-import { DedupPromise, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
+import { InFlightRequests, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
 import {
   refreshRpcEndpointRegistry,
@@ -1594,7 +1600,8 @@ async function reloadMultichainRuntime(
       if (!networkRestartRequired) {
         void chrome.runtime.sendMessage({ type: 'TRANSACTION_STATUS_UPDATED' }).catch(() => {})
       }
-    }
+    },
+    discoverIncomingEvmTokens
   )
   additionalReceiveTargetsCoordinator = createBackgroundAdditionalReceiveTargetsCoordinator(
     customEvmNetworks,
@@ -1998,7 +2005,64 @@ async function readTokenDisplayPolicy(): Promise<TokenDisplayPolicy> {
   }
 }
 
-const tokenDiscoveryRefreshes = new Map<string, DedupPromise<void>>()
+const tokenDiscoveryRefreshes = new InFlightRequests<void>()
+
+function evmDiscoveryTargets(active: AdditionalReceiveTargetsSnapshot) {
+  const byAddress = new Map<string, Set<string>>()
+  for (const target of active.targets) {
+    if (target.kind !== 'evm') continue
+    const address = target.address.toLowerCase()
+    const chains = byAddress.get(address) ?? new Set<string>()
+    chains.add(target.chainId)
+    byAddress.set(address, chains)
+  }
+  return byAddress
+}
+
+async function publishDetectedEvmAssets(chainIds?: readonly string[]): Promise<void> {
+  await refreshMultichainRuntimeForUserAssets(false, chainIds)
+  const model = await balanceStore.readCachedActive()
+  if (model) await notifyBalanceChanged(model.scope)
+}
+
+async function discoverIncomingEvmTokens(
+  scope: PortfolioScope,
+  main: string,
+  receipts: readonly EvmTokenReceipt[]
+): Promise<void> {
+  const coordinator = detectedEvmAssetCoordinator
+  if (
+    !coordinator ||
+    networkRestartRequired ||
+    walletLockCleanupPending ||
+    !(await credentialSession.hasUnlockSession())
+  )
+    return
+  const active = await additionalReceiveTargetsCoordinator.readActive(scope)
+  if (!active || coordinator !== detectedEvmAssetCoordinator) return
+  const address = main.toLowerCase()
+  const enabled = evmDiscoveryTargets(active).get(address)
+  if (!enabled) return
+  const incoming = receipts.filter(receipt => enabled.has(receipt.chainId))
+  if (!incoming.length) return
+  const known = new Set([
+    ...userEvmAssetRecords.map(record => record.assetId),
+    ...intentsProtocolAssetIds
+  ])
+  const chainIds = [...new Set(incoming.map(receipt => receipt.chainId))]
+  const changed = await coordinator.refreshFromActivity(incoming, known, async () => {
+    const current = await additionalReceiveTargetsCoordinator.readActive(scope)
+    if (!current || current.generationId !== active.generationId) return false
+    const chains = evmDiscoveryTargets(current).get(address)
+    return (
+      chainIds.every(id => chains?.has(id)) &&
+      !networkRestartRequired &&
+      !walletLockCleanupPending &&
+      (await credentialSession.hasUnlockSession())
+    )
+  })
+  if (changed) await publishDetectedEvmAssets(chainIds)
+}
 
 async function refreshDetectedEvmAssetsForActiveAccount(
   scope: PortfolioScope,
@@ -2008,36 +2072,20 @@ async function refreshDetectedEvmAssetsForActiveAccount(
   if (!coordinator) return
   const active = await additionalReceiveTargetsCoordinator.readActive(scope)
   if (!active || coordinator !== detectedEvmAssetCoordinator) return
-  const byAddress = new Map<string, Set<string>>()
-  for (const target of active.targets) {
-    if (target.kind !== 'evm') continue
-    const key = target.address.toLowerCase()
-    const chainIds = byAddress.get(key) ?? new Set<string>()
-    chainIds.add(target.chainId)
-    byAddress.set(key, chainIds)
-  }
   const key = JSON.stringify([active.generationId, active.keyDomainId, active.accountId])
-  const refresh = tokenDiscoveryRefreshes.get(key) ?? new DedupPromise<void>()
-  tokenDiscoveryRefreshes.set(key, refresh)
-  try {
-    await refresh.run(async () => {
-      const changed = await coordinator.refresh(
-        [...byAddress].map(([address, chainIds]) =>
-          Object.freeze({ address, chainIds: Object.freeze([...chainIds]) })
-        ),
-        { force }
-      )
-      if (!changed) return
-      await refreshMultichainRuntimeForUserAssets(false)
-      const model = await balanceStore.readCachedActive()
-      if (!model) return
-      await notifyBalanceChanged(model.scope)
+  const pending = tokenDiscoveryRefreshes.get(key)
+  if (pending && force) await pending
+  if (coordinator !== detectedEvmAssetCoordinator) return
+  return (
+    tokenDiscoveryRefreshes.get(key) ??
+    tokenDiscoveryRefreshes.start([key], async () => {
+      const targets = [...evmDiscoveryTargets(active)].map(([address, chains]) => ({
+        address,
+        chainIds: [...chains]
+      }))
+      if (await coordinator.refresh(targets, { force })) await publishDetectedEvmAssets()
     })
-  } finally {
-    if (!refresh.isPending && tokenDiscoveryRefreshes.get(key) === refresh) {
-      tokenDiscoveryRefreshes.delete(key)
-    }
-  }
+  )
 }
 
 async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<void> {
