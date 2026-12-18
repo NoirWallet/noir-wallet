@@ -133,11 +133,15 @@ async function mempoolActivity(context, network = 'mainnet', addresses, siblingS
     entries = [hit],
     { isActive = () => true, source = target, id = subscription.id } = {}
   ) => acceptMempoolHits(source, { subscriptionId: id, entries }, 119, isActive)
+  const scan = (height = hit.expiryHeight, bonsai = false) =>
+    reconcileMempoolReceives({ ...subscription, accountId: scope.accountId }, history, {
+      scan: { height, isActive: () => true, bonsai }
+    })
   const coordinator = new ActivityCoordinator(sources)
   const read = async (options = {}) =>
     (await coordinator.readActive({ forDisplay: true, ...options })).items
   const credits = async options => (await read(options)).filter(item => item.kind === 'receive')
-  return { descriptor, messages, history, sources, target, hit, read, receive, credits }
+  return { descriptor, messages, history, sources, target, hit, read, receive, credits, scan }
 }
 
 async function repositoryWithEvmTransfer(transactionHash) {
@@ -290,7 +294,7 @@ test.describe('Activity coordinator', () => {
   })
 
   test('bounds unmined acceleration and keeps scanning through receipt settlement', async context => {
-    const { hit, history, read, receive, target } = await mempoolActivity(context)
+    const { hit, history, read, receive, target, scan } = await mempoolActivity(context)
     globalThis.location = new URL('chrome-extension://test/index.html')
     context.after(() => delete globalThis.location)
     const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
@@ -344,6 +348,10 @@ test.describe('Activity coordinator', () => {
     selection.currentAccountId = accountId
     pending.bonsaiAccount.pendingZats = '0'
     expect(await active(123)).toBe(false)
+    await receive([{ ...hit, txid: 'b'.repeat(64), expiryHeight: 124 }])
+    expect(await active(123)).toBe(true)
+    await scan(124)
+    expect(await active(124)).toBe(false)
   })
 
   test('keeps EVM confirmation evidence and new shielded receipts in a full history window', async context => {
@@ -367,8 +375,8 @@ test.describe('Activity coordinator', () => {
     expect(items).toHaveLength(2_000)
   })
 
-  test('keeps Bonsai outputs until their own history takes over or scans through expiry', async context => {
-    const { hit, read, history, target, receive } = await mempoolActivity(context, 'testnet')
+  test('settles Bonsai outputs individually and cancels only on a Bonsai expiry scan', async context => {
+    const { hit, read, history, target, receive, scan } = await mempoolActivity(context, 'testnet')
     const outputs = [0, 1].map(outputIndex => ({
       ...hit,
       bonsaiAddress: `utest1receiver${outputIndex}`,
@@ -378,17 +386,15 @@ test.describe('Activity coordinator', () => {
     expect(await read()).toEqual([])
     await receive([hit, ...outputs, ...outputs])
     expect(await read()).toHaveLength(3)
-    const scan = bonsai =>
-      reconcileMempoolReceives({ ...target.subscription, accountId: scope.accountId }, history, {
-        scan: { height: 121, isActive: () => true, bonsai }
-      })
     history.push(zcashTransaction({ network: 'testnet', txHash: hit.txid, id: `wasm_${hit.txid}` }))
-    await scan(false)
+    await scan(121)
     const pending = (await read()).filter(item => item.provisional)
     expect(pending.map(item => item.id).sort()).toEqual(
       [0, 1].map(index => `wasm_bonsai_${hit.txid}:output:${index}`)
     )
-    expect(pending.every(item => item.assetDomains[0] === 'public')).toBe(true)
+    expect(
+      pending.every(item => item.assetDomains[0] === 'public' && item.status === 'broadcast')
+    ).toBe(true)
     for (const [index, item] of pending.entries()) {
       history.push(
         zcashTransaction({
@@ -405,8 +411,10 @@ test.describe('Activity coordinator', () => {
     }
     await receive([...outputs, { ...hit, txid: 'c'.repeat(64), bonsaiAddress: 'utest1receiver0' }])
     expect((await read()).filter(item => item.provisional)).toHaveLength(1)
-    await scan(true)
-    expect((await read()).filter(item => item.provisional)).toEqual([])
+    await scan(121, true)
+    expect((await read()).filter(item => item.provisional)).toMatchObject([
+      { status: 'failed', failureCode: 'cancelled' }
+    ])
   })
 
   test('credits only the broadcast recipient, then defers to its own pool history', async context => {
@@ -489,8 +497,8 @@ test.describe('Activity coordinator', () => {
     expect(await read()).toEqual([])
   })
 
-  test('rejects stale writes and respects scan-based pruning even during a slow refresh', async context => {
-    const { hit, read, sources, messages, target, receive } = await mempoolActivity(context)
+  test('rejects stale writes and retains expired receipts as cancelled during a slow refresh', async context => {
+    const { hit, read, sources, messages, receive, scan } = await mempoolActivity(context)
     let active = true
     const session = chrome.storage.session
     const save = session.set
@@ -504,14 +512,14 @@ test.describe('Activity coordinator', () => {
     session.set = save
     const unbounded = { ...hit, txid: 'c'.repeat(64), expiryHeight: undefined }
     await receive([hit, unbounded])
-    sources.loadSupplementalItems = async () => {
-      await reconcileMempoolReceives({ ...target.subscription, accountId: scope.accountId }, [], {
-        scan: { height: 121, isActive: () => true }
-      })
-      return []
-    }
-    expect(await read()).toMatchObject([{ id: `wasm_${unbounded.txid}` }])
-    expect(messages).toEqual([{ type: 'TRANSACTION_UPDATED' }])
+    sources.loadSupplementalItems = () => scan()
+    const { items } = parseActivityReadModel({ scope, items: await read(), partialItemCount: 0 })
+    const cancelled = items.find(item => item.id === `wasm_${hit.txid}`)
+    expect(getActivityStatusPresentation(cancelled).label).toBe('Cancelled')
+    expect(items.find(item => item.id === `wasm_${unbounded.txid}`).status).toBe('broadcast')
+    await receive()
+    expect(await read()).toEqual(items)
+    expect(messages).toEqual([{ type: 'TRANSACTION_UPDATED' }, { type: 'TRANSACTION_UPDATED' }])
     await pruneMempoolReceives(() => false)
     expect(await read({ includeSupplemental: false })).toEqual([])
   })

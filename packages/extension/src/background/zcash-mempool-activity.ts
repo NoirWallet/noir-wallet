@@ -60,7 +60,8 @@ export function parseMempoolReceive(value: unknown) {
     amountZatoshis,
     observedAt,
     ...(bonsaiAddress ? { bonsaiAddress, outputIndex } : {}),
-    ...(expiryHeight ? { expiryHeight } : {})
+    ...(expiryHeight ? { expiryHeight } : {}),
+    ...(expiryHeight && value.expired === true ? { expired: true } : {})
   } as const
 }
 
@@ -92,14 +93,7 @@ async function readSession() {
     if (!rows.size) return chrome.storage.session.remove(SESSION_KEY)
     await chrome.storage.session.set({ [SESSION_KEY]: { epoch, rows: [...rows.values()] } })
   }
-  async function prune(keep: (row: ZcashMempoolReceive) => boolean) {
-    const size = rows.size
-    for (const [key, row] of rows) if (!keep(row)) rows.delete(key)
-    if (saved === undefined || (size && rows.size === size)) return false
-    await save()
-    return true
-  }
-  return { epoch, rows, save, prune }
+  return { epoch, rows, save, stale: saved !== undefined && !rows.size }
 }
 
 export async function hasRecentMempoolReceive(
@@ -115,6 +109,7 @@ export async function hasRecentMempoolReceive(
       row.network === network &&
       row.walletId === walletId &&
       accountIds.has(row.accountId) &&
+      !row.expired &&
       (!row.bonsaiAddress || isBonsaiEnabled(network)) &&
       row.observedAt <= now &&
       now - row.observedAt < WALLET_CONFIG.SYNC.UNMINED_RECEIVE_SYNC_MS
@@ -153,15 +148,19 @@ export function addMempoolReceives(
 
 export function pruneMempoolReceives(keep: (row: ZcashMempoolReceive) => boolean) {
   return queue.run(async () => {
-    const { prune } = await readSession()
-    if (await prune(keep)) notifyActivity()
+    const { rows, save, stale } = await readSession()
+    const size = rows.size
+    for (const [key, row] of rows) if (!keep(row)) rows.delete(key)
+    if (!stale && rows.size === size) return
+    await save()
+    notifyActivity()
   })
 }
 
-type PendingReceipt = Pick<
+type ProvisionalReceipt = Pick<
   Transaction,
   'id' | 'txHash' | 'fromType' | 'to' | 'amount' | 'timestamp'
->
+> & { expired?: boolean }
 
 function receiptKey(hash: string, pool: Transaction['fromType'], to = '') {
   return `${normalizeTxHash(hash)}:${pool}:${pool === 'bonsai' ? to : ''}`
@@ -178,7 +177,7 @@ function localReceipts(
   history: readonly Transaction[],
   local?: LocalReceiptContext
 ) {
-  const receipts = new Map<string, PendingReceipt>()
+  const receipts = new Map<string, ProvisionalReceipt>()
   if (!local) return receipts
   const { account, bonsai, siblingSends } = local
   const addresses = account.networkAddresses?.[network]
@@ -241,7 +240,7 @@ export function reconcileMempoolReceives(
 ) {
   return queue.run(async () => {
     if (!WALLET_CONFIG.SYNC.MEMPOOL_RECEIVES) return []
-    const { epoch, rows, prune } = await readSession()
+    const { epoch, rows, save } = await readSession()
     const { scan, records = [] } = options
     if (!epoch || (scan && (!rows.size || !scan.isActive()))) return []
     const local = options.local?.account.id === accountId ? options.local : undefined
@@ -268,34 +267,41 @@ export function reconcileMempoolReceives(
         }
       }
     }
-    await prune(row => {
+    const size = rows.size
+    let cancelled = false
+    for (const [id, row] of rows) {
       if (row.network !== network || row.walletId !== walletId || row.accountId !== accountId)
-        return true
+        continue
       const pool = row.bonsaiAddress ? 'bonsai' : 'shielded'
       const key = receiptKey(row.txHash, pool, row.bonsaiAddress)
-      if (
-        known.has(row.txHash) ||
-        received.has(key) ||
-        (scan &&
-          !!scan.bonsai === !!row.bonsaiAddress &&
-          row.expiryHeight &&
-          row.expiryHeight <= scan.height)
-      )
-        return false
-      if (!scan) {
+      if (known.has(row.txHash) || received.has(key)) {
+        rows.delete(id)
+      } else if (!scan) {
         incoming.set(key, {
           id: row.bonsaiAddress
             ? bonsaiTransactionId(row.txHash, row.outputIndex)
             : `wasm_${row.txHash}`,
           txHash: row.txHash,
+          expired: row.expired,
           fromType: pool,
           to: row.bonsaiAddress ?? '',
           amount: formatBaseUnitDecimalAmount(row.amountZatoshis, ZEC_DECIMALS),
           timestamp: row.observedAt
         })
+      } else if (
+        !row.expired &&
+        !!scan.bonsai === !!row.bonsaiAddress &&
+        row.expiryHeight &&
+        row.expiryHeight <= scan.height
+      ) {
+        rows.set(id, { ...row, expired: true })
+        cancelled = true
       }
-      return true
-    }).catch(() => {})
+    }
+    if (cancelled || rows.size !== size)
+      await save()
+        .then(cancelled ? notifyActivity : undefined)
+        .catch(() => {})
     return [...incoming.values()]
   })
 }
@@ -314,10 +320,19 @@ export async function loadMempoolActivity(
   )
   return rows
     .filter(row => row.fromType !== 'bonsai' || isBonsaiEnabled(network))
-    .map(row => ({
+    .map(({ expired, ...row }) => ({
       ...mapZcashV1TransactionToActivityItem(
-        { ...row, network, status: 'pending', type: 'receive', from: '', fee: '0' },
-        scope
+        {
+          ...row,
+          network,
+          type: 'receive',
+          from: '',
+          fee: '0',
+          ...(expired ? { status: 'failed', failureReason: 'expired' } : { status: 'pending' })
+        },
+        scope,
+        undefined,
+        true
       ),
       provisional: true
     }))

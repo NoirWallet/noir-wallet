@@ -550,7 +550,8 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
       (value.provisional !== true ||
         value.source !== 'zcash-v1' ||
         value.kind !== 'receive' ||
-        value.status !== 'broadcast')) ||
+        (value.status !== 'broadcast' &&
+          !(value.status === 'failed' && value.failureCode === 'cancelled')))) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))
   ) {
