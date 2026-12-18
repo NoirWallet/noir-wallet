@@ -513,6 +513,12 @@ test.describe('confidential funding safety rules', () => {
     let accountDeleted = false
     let deleteAfterPrecheck = false
     const repository = new (class extends InMemoryTransactionRepository {
+      // The wallet's IndexedDB store saves only graphs that pass this rule.
+      async create(graph) {
+        assertPersistableTransactionGraph(graph)
+        return super.create(graph)
+      }
+
       async applySegmentEvent(input) {
         const result = await super.applySegmentEvent(input)
         if (result.status === 'applied' && verifyNotificationLockBoundary && metadataLockHeld) {
@@ -1126,6 +1132,42 @@ test.describe('confidential funding safety rules', () => {
     await expect(
       crossAsset.createExternalDeposit({ ...request, requestId: 'to-zec' })
     ).rejects.toThrow('request ID was reused')
+    // Once paid it settles like any other: a task's withdrawal is over only when this read succeeds.
+    serviceStatus = 'SUCCESS'
+    serviceErrorStatus = undefined
+    settledAmountOutRaw = '985'
+    const settledZec = await crossAsset.refreshExternalDeposit(toZec.depositId)
+    expect(settledZec).toMatchObject({ phase: 'ready', settledOutputRaw: '985' })
+    const zecGraph = await repository.get(
+      { keyDomainId: 'wallet:one', accountId: 'account:one' },
+      toZec.transactionId
+    )
+    expect(zecGraph.root.status).toBe('final')
+    expect(
+      zecGraph.segments.find(segment => segment.role === 'destination').evidence.settledAmount
+    ).toEqual({ assetId: zec.assetId, amountRaw: '985' })
+    // One settled while its history could not be saved has the result on record and no history: the
+    // next read completes it.
+    const stuck = {
+      ...settledZec,
+      depositId: 'external-zec-stuck',
+      transactionId: 'tx:confidential-external:external-zec-stuck'
+    }
+    delete stuck.balanceRefreshedAt
+    records.set(stuck.depositId, stuck)
+    expect(await crossAsset.refreshExternalDeposit(stuck.depositId, false)).toMatchObject({
+      phase: 'ready',
+      settledOutputRaw: '985'
+    })
+    expect(
+      (
+        await repository.get(
+          { keyDomainId: 'wallet:one', accountId: 'account:one' },
+          stuck.transactionId
+        )
+      ).root.status
+    ).toBe('final')
+    records.delete(stuck.depositId)
     records.delete(toZec.depositId)
     now = clock
     quotedDepositAddress = quotedBefore
