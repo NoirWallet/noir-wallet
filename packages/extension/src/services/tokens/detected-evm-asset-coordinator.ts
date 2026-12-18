@@ -12,18 +12,23 @@ import type {
   DetectedEvmTokenCandidate,
   EvmTokenDiscoverySource
 } from '@/infrastructure/chains/evm/evm-token-discovery-client'
-import type { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
+import {
+  receiptKey,
+  type EvmTokenDiscoverySchedule
+} from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 
 const METADATA_CONCURRENCY = 3
 const MAX_ACTIVITY_CANDIDATES = 24
 
 export interface EvmTokenReceipt {
+  readonly assetId: string
   readonly chainId: string
   readonly contractAddress: string
   readonly recipient: string
+  readonly previouslySeen: boolean
 }
 
-export function newEvmTokenReceipts(
+export function incomingEvmTokenReceipts(
   items: readonly ActivityItem[],
   previous: readonly ActivityItem[],
   addresses: { readonly main: string; readonly privateAddress: string | null }
@@ -36,7 +41,6 @@ export function newEvmTokenReceipts(
     const owner = item.accountMode === 'private' ? addresses.privateAddress : addresses.main
     const { direction, primaryAmount, recipient } = item.snapshot ?? {}
     if (
-      seen.has(item.id) ||
       item.source !== 'rpc' ||
       item.status !== 'final' ||
       item.reconfirming ||
@@ -50,7 +54,13 @@ export function newEvmTokenReceipts(
     try {
       const asset = parseAssetId(primaryAmount.assetId)
       if (asset.namespace !== 'erc20' || asset.chainId !== recipient.chainId) continue
-      receipts.push({ chainId: asset.chainId, contractAddress: asset.reference, recipient: owner })
+      receipts.push({
+        assetId: primaryAmount.assetId,
+        chainId: asset.chainId,
+        contractAddress: asset.reference,
+        recipient: owner,
+        previouslySeen: seen.has(item.id)
+      })
     } catch {
       continue
     }
@@ -65,6 +75,7 @@ export interface EvmTokenDiscoveryTarget {
 
 export class DetectedEvmAssetCoordinator {
   private readonly now: () => number
+  private readonly activeReceipts = new Set<string>()
 
   constructor(
     private readonly options: {
@@ -80,6 +91,7 @@ export class DetectedEvmAssetCoordinator {
       readonly filterCandidates?: (candidates: readonly DetectedEvmTokenCandidate[]) => Promise<{
         readonly candidates: readonly DetectedEvmTokenCandidate[]
         readonly visibilityChanged: boolean
+        readonly unresolvedAssetIds?: readonly string[]
       }>
       readonly now?: () => number
     }
@@ -118,18 +130,40 @@ export class DetectedEvmAssetCoordinator {
     )
   }
 
+  private isDue(receipt: EvmTokenReceipt, now: number): boolean {
+    const key = receiptKey(receipt.assetId, receipt.recipient)
+    return (
+      !this.activeReceipts.has(key) &&
+      this.options.schedule.isReceiptDue(key, receipt.previouslySeen, now)
+    )
+  }
+
+  async hasActivityWork(receipts: readonly EvmTokenReceipt[]): Promise<boolean> {
+    await this.options.schedule.loadActivityRetries()
+    const now = this.now()
+    return receipts.some(receipt => this.isDue(receipt, now))
+  }
+
   async refreshFromActivity(
     receipts: readonly EvmTokenReceipt[],
     known: ReadonlySet<string>,
     isCurrent: () => Promise<boolean>
   ): Promise<boolean> {
+    if (!(await this.hasActivityWork(receipts))) return false
     const detected = new Set((await this.list()).map(record => record.assetId))
+    const now = this.now()
     const recipients = new Map<string, Set<string>>()
     const candidates: DetectedEvmTokenCandidate[] = []
-    for (const receipt of receipts) {
+    const claimed: string[] = []
+    for (const receipt of receipts
+      .filter(item => this.isDue(item, now))
+      .sort((left, right) => Number(left.previouslySeen) - Number(right.previouslySeen))) {
       try {
         const candidate = normalizeUserEvmAssetIdentity(this.options.chains, receipt)
+        const key = receiptKey(candidate.assetId, receipt.recipient)
         if (
+          this.activeReceipts.has(key) ||
+          candidate.assetId !== receipt.assetId.toLowerCase() ||
           known.has(candidate.assetId) ||
           detected.has(candidate.assetId) ||
           this.options.bundledAssets?.inspect(candidate.assetId)
@@ -143,11 +177,22 @@ export class DetectedEvmAssetCoordinator {
           candidates.push(candidate)
         }
         owners.add(receipt.recipient)
+        this.activeReceipts.add(key)
+        claimed.push(key)
       } catch {
         continue
       }
     }
-    return this.ingest(candidates, this.now(), { recipients, isCurrent })
+    const failed = new Set<string>()
+    try {
+      return await this.ingest(candidates, now, { recipients, isCurrent, failed })
+    } catch (error) {
+      for (const candidate of candidates) failed.add(candidate.assetId)
+      throw error
+    } finally {
+      for (const key of claimed) this.activeReceipts.delete(key)
+      await this.options.schedule.updateActivityRetries(recipients, failed, this.now())
+    }
   }
 
   private async ingest(
@@ -156,6 +201,7 @@ export class DetectedEvmAssetCoordinator {
     activity?: {
       readonly recipients: ReadonlyMap<string, ReadonlySet<string>>
       readonly isCurrent: () => Promise<boolean>
+      readonly failed: Set<string>
     }
   ): Promise<boolean> {
     if (candidates.length === 0) return false
@@ -163,6 +209,9 @@ export class DetectedEvmAssetCoordinator {
       ? await this.options.filterCandidates(candidates)
       : { candidates, visibilityChanged: false }
     const eligible = filtered.candidates
+    if (activity) {
+      for (const assetId of filtered.unresolvedAssetIds ?? []) activity.failed.add(assetId)
+    }
     const visibilityChanged = !activity && filtered.visibilityChanged
     if (eligible.length === 0) return visibilityChanged
     const existing = activity
@@ -186,7 +235,7 @@ export class DetectedEvmAssetCoordinator {
                 iconUrl && iconUrl !== previous.metadata.iconUrl
                   ? { ...previous.metadata, iconUrl }
                   : previous.metadata,
-              lastSeenAt: now
+              lastSeenAt: Math.max(previous.lastSeenAt, now)
             })
           )
           continue
@@ -220,7 +269,7 @@ export class DetectedEvmAssetCoordinator {
             })
           )
         } catch {
-          // Invalid or non-standard contracts remain outside the spendable wallet registry.
+          activity?.failed.add(candidate.assetId)
         }
       }
     }

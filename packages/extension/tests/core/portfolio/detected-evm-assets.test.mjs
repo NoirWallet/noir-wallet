@@ -20,7 +20,7 @@ import {
 } from '../../../src/infrastructure/portfolio/chrome-token-visibility.ts'
 import {
   DetectedEvmAssetCoordinator,
-  newEvmTokenReceipts
+  incomingEvmTokenReceipts
 } from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
 import { TokenTradabilityService } from '../../../src/services/tokens/token-tradability.ts'
 
@@ -257,7 +257,62 @@ test('rechecks expired whitelist decisions without replacing them on a failed ba
   expect(requests).toHaveLength(8)
 })
 
-test('only adds new incoming ERC-20 holdings confirmed by RPC for the receiving account', async () => {
+function tokenRpc(getErc20Balance) {
+  return {
+    assertExpectedChain: async () => {},
+    getCode: async () => '0x1234',
+    callContract: async (_, selector) =>
+      selector === '0x313ce567'
+        ? `0x${'12'.padStart(64, '0')}`
+        : `0x${Buffer.from('REAL').toString('hex').padEnd(64, '0')}`,
+    getErc20Balance
+  }
+}
+
+test('a late inventory keeps newer activity timestamps and still stores other holdings', async context => {
+  const previousChrome = globalThis.chrome
+  globalThis.chrome = memoryChrome().chrome
+  context.after(() => {
+    globalThis.chrome = previousChrome
+  })
+  const chains = createInitialProductChainRegistry('mainnet')
+  const repository = new ChromeDetectedEvmAssetCatalogRepository('mainnet', chains)
+  const first = tokenCandidate(1)
+  const second = tokenCandidate(1, `0x${'3'.repeat(40)}`)
+  const started = Promise.withResolvers()
+  const inventory = Promise.withResolvers()
+  let now = NOW
+  const coordinator = new DetectedEvmAssetCoordinator({
+    chains,
+    repository,
+    schedule: new EvmTokenDiscoverySchedule('mainnet'),
+    discovery: {
+      available: true,
+      discover: async () => {
+        started.resolve()
+        return inventory.promise
+      }
+    },
+    resolveRpc: () => tokenRpc(async () => '1'),
+    now: () => now
+  })
+  const scan = coordinator.refresh([{ address: ADDRESS, chainIds: [first.chainId] }])
+  await started.promise
+  now++
+  await coordinator.refreshFromActivity(
+    [{ ...first, recipient: ADDRESS, previouslySeen: false }],
+    new Set(),
+    async () => true
+  )
+  inventory.resolve([first, second])
+  await expect(scan).resolves.toBe(true)
+  expect(await repository.list()).toMatchObject([
+    { assetId: first.assetId, detectedAt: now, lastSeenAt: now },
+    { assetId: second.assetId }
+  ])
+})
+
+test('retries only failed incoming ERC-20 holdings after cooldown and worker restart', async () => {
   const incoming = (id, token, address = ADDRESS) => ({
     id,
     source: 'rpc',
@@ -272,49 +327,59 @@ test('only adds new incoming ERC-20 holdings confirmed by RPC for the receiving 
   const empty = tokenCandidate(1, `0x${'3'.repeat(40)}`)
   const known = tokenCandidate(1, `0x${'4'.repeat(40)}`)
   const previous = incoming('old', tokenCandidate(1, `0x${'5'.repeat(40)}`))
-  const receipts = newEvmTokenReceipts(
-    [
-      previous,
-      incoming('other', tokenCandidate(1, `0x${'6'.repeat(40)}`), CONTRACT),
-      incoming('known', known),
-      incoming('spent', empty),
-      incoming('first', token),
-      incoming('second', token)
-    ],
-    [previous],
-    { main: ADDRESS, privateAddress: null }
-  )
+  const items = [
+    previous,
+    incoming('other', tokenCandidate(1, `0x${'6'.repeat(40)}`), CONTRACT),
+    incoming('known', known),
+    incoming('spent', empty),
+    incoming('first', token),
+    incoming('second', token)
+  ]
+  const addresses = { main: ADDRESS, privateAddress: null }
+  const receipts = incomingEvmTokenReceipts(items, [previous], addresses)
+  const cached = incomingEvmTokenReceipts(items, items, addresses)
   const saved = []
   const reads = []
-  const coordinator = new DetectedEvmAssetCoordinator({
-    chains: createInitialProductChainRegistry('mainnet'),
-    repository: {
-      list: async () => [],
-      upsert: async records => {
-        saved.push(...records)
-        return true
-      }
-    },
-    discovery: { available: false },
-    resolveRpc: () => ({
-      assertExpectedChain: async () => {},
-      getCode: async () => '0x1234',
-      callContract: async (_, selector) =>
-        selector === '0x313ce567'
-          ? `0x${'12'.padStart(64, '0')}`
-          : `0x${Buffer.from('REAL').toString('hex').padEnd(64, '0')}`,
-      getErc20Balance: async (contract, owner) => {
-        reads.push([contract, owner])
-        return contract === empty.contractAddress ? '0' : '1'
-      }
-    }),
-    now: () => NOW
-  })
-  await coordinator.refreshFromActivity(receipts, new Set([known.assetId]), async () => true)
+  const session = memoryChrome().chrome.storage.local
+  let now = NOW
+  const createCoordinator = () =>
+    new DetectedEvmAssetCoordinator({
+      chains: createInitialProductChainRegistry('mainnet'),
+      schedule: new EvmTokenDiscoverySchedule('mainnet', undefined, () => now, session),
+      repository: {
+        list: async () => [],
+        upsert: async records => {
+          saved.push(...records)
+          return true
+        }
+      },
+      discovery: { available: false },
+      resolveRpc: () =>
+        tokenRpc(async (contract, owner) => {
+          reads.push([contract, owner])
+          if (contract === CONTRACT && now === NOW) throw new Error('RPC unavailable')
+          return contract === empty.contractAddress ? '0' : '1'
+        }),
+      now: () => now
+    })
+  const knownIds = new Set([known.assetId])
+  await createCoordinator().refreshFromActivity(receipts, knownIds, async () => true)
+  const restarted = createCoordinator()
+  now += 3 * 60_000 - 1
+  await restarted.refreshFromActivity(cached, knownIds, async () => true)
+  expect(saved).toEqual([])
   expect(reads.sort()).toEqual([
     [CONTRACT, ADDRESS],
     [empty.contractAddress, ADDRESS]
   ])
+  now++
+  await Promise.all([
+    restarted.refreshFromActivity(cached, knownIds, async () => true),
+    restarted.refreshFromActivity(cached, knownIds, async () => true)
+  ])
+  now += 6 * 60_000
+  await restarted.refreshFromActivity(cached, knownIds, async () => true)
+  expect(reads.slice(2)).toEqual([[CONTRACT, ADDRESS]])
   expect(saved).toMatchObject([{ assetId: ASSET_ID, metadata: { symbol: 'REAL', decimals: 18 } }])
 })
 

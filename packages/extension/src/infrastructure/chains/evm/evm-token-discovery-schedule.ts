@@ -15,6 +15,11 @@ interface DiscoveryTiming {
 type DiscoveryCandidates = readonly DetectedEvmTokenCandidate[]
 type DiscoveryResult = DiscoveryCandidates | undefined
 type TimingStorage = Pick<chrome.storage.LocalStorageArea, 'get' | 'set'>
+type ActivityRetry = { retryAt: number; failures: number }
+
+export function receiptKey(assetId: string, owner: string): string {
+  return `${assetId.toLowerCase()}/${owner.toLowerCase()}`
+}
 
 export function getTokenDiscoveryTimingStorageKey(network: Network): string {
   return `evm_token_discovery_timing_${network}_v1`
@@ -22,6 +27,9 @@ export function getTokenDiscoveryTimingStorageKey(network: Network): string {
 
 export class EvmTokenDiscoverySchedule {
   private readonly storageKey: string
+  private readonly retryKey: string
+  private readonly retries = new Map<string, ActivityRetry>()
+  private retryLoad?: Promise<void>
   private readonly timing = new Map<string, DiscoveryTiming>()
   private readonly queue = new SerialTaskQueue()
   private readonly inFlight = new InFlightRequests<DiscoveryResult>()
@@ -29,9 +37,72 @@ export class EvmTokenDiscoverySchedule {
   constructor(
     network: Network,
     private readonly storage: TimingStorage | undefined = globalThis.chrome?.storage?.local,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly session: TimingStorage | undefined = globalThis.chrome?.storage?.session
   ) {
     this.storageKey = getTokenDiscoveryTimingStorageKey(network)
+    this.retryKey = `evm_receipt_retries_${network}_v1`
+  }
+
+  loadActivityRetries(): Promise<void> {
+    return (this.retryLoad ??= this.loadRetries())
+  }
+
+  isReceiptDue(key: string, previouslySeen: boolean, now: number): boolean {
+    const retry = this.retries.get(key)
+    return retry ? retry.retryAt <= now : !previouslySeen
+  }
+
+  private async loadRetries(): Promise<void> {
+    const stored = await this.session?.get(this.retryKey).catch(() => undefined)
+    const entries: unknown = stored?.[this.retryKey]
+    if (!Array.isArray(entries)) return
+    for (const entry of entries.slice(-MAX_TIMING_ENTRIES)) {
+      if (!Array.isArray(entry)) continue
+      const [key, retryAt, failures] = entry
+      if (
+        typeof key === 'string' &&
+        Number.isSafeInteger(retryAt) &&
+        (failures === 1 || failures === 2)
+      ) {
+        this.retries.set(key, { retryAt, failures })
+      }
+    }
+  }
+
+  async updateActivityRetries(
+    recipients: ReadonlyMap<string, ReadonlySet<string>>,
+    failed: ReadonlySet<string>,
+    now: number
+  ): Promise<void> {
+    let changed = false
+    for (const [assetId, owners] of recipients) {
+      for (const owner of owners) {
+        const key = receiptKey(assetId, owner)
+        const previous = this.retries.get(key)
+        if (!previous && !failed.has(assetId)) continue
+        changed = true
+        this.retries.delete(key)
+        const failures = (previous?.failures ?? 0) + 1
+        if (failed.has(assetId) && failures <= 2) {
+          this.retries.set(key, { retryAt: now + failures * FAILURE_RETRY_INTERVAL_MS, failures })
+        }
+      }
+    }
+    if (!changed) return
+    while (this.retries.size > MAX_TIMING_ENTRIES) {
+      const oldest = this.retries.keys().next()
+      if (oldest.done) break
+      this.retries.delete(oldest.value)
+    }
+    await this.queue.run(async () => {
+      const entries = Array.from(this.retries, ([key, value]) => [
+        key,
+        value.retryAt,
+        value.failures
+      ])
+      await this.session?.set({ [this.retryKey]: entries }).catch(() => {})
+    })
   }
 
   async run(
