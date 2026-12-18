@@ -57,7 +57,7 @@ export interface HistoryProvider {
   readonly singleChainOnly?: boolean
   readonly maxBatchChains?: number
   readonly isPageToken: (token: unknown) => token is string
-  readonly transactions: (
+  readonly transactions?: (
     query: HistoryQuery,
     signal: AbortSignal
   ) => Promise<HistoryPage<HistoryTransaction>>
@@ -110,7 +110,7 @@ function route(
 
 export function parseHistoryRequest(
   value: unknown,
-  providers: readonly HistoryProvider[],
+  configured: readonly HistoryProvider[],
   knownChains: readonly ChainId[]
 ): HistoryRequest | null {
   if (!isRecord(value) || Object.keys(value).some(key => !REQUEST_FIELDS.has(key))) return null
@@ -124,7 +124,7 @@ export function parseHistoryRequest(
     !chainIds.every(
       chainId =>
         knownChains.includes(chainId) ||
-        providers.some(provider => provider.chainIds.includes(chainId))
+        configured.some(provider => provider.chainIds.includes(chainId))
     ) ||
     new Set(chainIds).size !== chainIds.length ||
     !isEvmAddress(address) ||
@@ -134,6 +134,7 @@ export function parseHistoryRequest(
   ) {
     return null
   }
+  const providers = configured.filter(provider => provider[kind])
   const query = { chainIds, address: address.toLowerCase(), fromBlock }
   if (chainIds.length === 1 || (cursor !== undefined && !isGroupCursor(cursor))) {
     return route(providers, kind, query, cursor)
@@ -152,7 +153,9 @@ async function readProviderPage(
   { kind, query }: HistoryRoute,
   signal: AbortSignal
 ) {
-  const { items, nextPageToken, failedChainIds } = await provider[kind](query, signal)
+  const read = provider[kind]
+  if (!read) throw new UpstreamError(503, 'History provider unavailable')
+  const { items, nextPageToken, failedChainIds } = await read(query, signal)
   const nextCursor = nextPageToken === undefined ? undefined : provider.cursorPrefix + nextPageToken
   if (nextPageToken !== undefined && !provider.isPageToken(nextPageToken)) {
     throw new Error('Invalid history page token')

@@ -12,13 +12,13 @@ import {
 import {
   InvalidHistoryItem,
   address,
+  balanceMetadata,
   calldata,
   decimal,
   hash,
   safeNumber,
   timestamp,
   tokenMetadata,
-  tokenName,
   transferFields
 } from './history-fields'
 import { readBoundedBody } from './read-bounded-body'
@@ -95,15 +95,16 @@ function detectedToken(row: unknown, network: string) {
     throw new UpstreamError(502, 'Invalid token list')
   }
   if (!/^ERC-?20$/i.test(row.type) || row.balance === '0') return []
-  const metadata = tokenMetadata(row.symbol, tokenDecimals(row.decimals))
-  if (!metadata) throw new UpstreamError(502, 'Invalid token balance')
   const { contractAddress } = transferFields(row.contractAddress, undefined)
+  const balanceRawInteger = decimal(row.balance)
+  const metadata = balanceMetadata(row.name, row.symbol, tokenDecimals(row.decimals))
+  if (!metadata) return []
   return [
     {
       chainId: `eip155:${network}`,
       contractAddress,
-      balanceRawInteger: decimal(row.balance),
-      metadata: { name: tokenName(row.name), ...metadata }
+      balanceRawInteger,
+      metadata
     }
   ]
 }

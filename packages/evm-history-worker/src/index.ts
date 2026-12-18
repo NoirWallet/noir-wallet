@@ -1,5 +1,6 @@
 import { getAnkrClient, type AnkrClient } from './ankr-client'
 import { getBlockscoutHistoryProvider, getEtherscanHistoryProvider } from './explorer-history'
+import { getQuickNodeHistoryProvider } from './quicknode-history'
 import { UpstreamError, withDeadline } from './upstream'
 import {
   ANKR_HISTORY_CHAIN_IDS,
@@ -18,6 +19,7 @@ import {
   parseHistoryRequest,
   readHistoryPage
 } from './history'
+import { balanceMetadata } from './history-fields'
 import { readBoundedBody } from './read-bounded-body'
 
 export { BaseAcrossReceiptIndex }
@@ -27,6 +29,8 @@ interface Env {
   BLOCKSCOUT_API_KEY?: string
   ETHERSCAN_API_KEY?: string
   ETHERSCAN_PAID_CHAINS?: string
+  QUICKNODE_ENDPOINT_NAME?: string
+  QUICKNODE_AUTH_TOKEN?: string
   ALLOWED_ORIGIN: string
   ANKR_BURST_RATE_LIMITER: RateLimit
   HISTORY_RATE_LIMITER: RateLimit
@@ -244,9 +248,9 @@ interface AnkrAccountAsset {
   balanceRawInteger: string
   blockchain: string
   contractAddress?: string
-  tokenDecimals: number
-  tokenName: string
-  tokenSymbol: string
+  tokenDecimals?: unknown
+  tokenName?: unknown
+  tokenSymbol?: unknown
   tokenType: string
   thumbnail?: string
 }
@@ -256,9 +260,6 @@ function isAnkrAccountAsset(value: unknown): value is AnkrAccountAsset {
     isRecord(value) &&
     typeof value.balanceRawInteger === 'string' &&
     typeof value.blockchain === 'string' &&
-    typeof value.tokenDecimals === 'number' &&
-    typeof value.tokenName === 'string' &&
-    typeof value.tokenSymbol === 'string' &&
     typeof value.tokenType === 'string' &&
     (value.contractAddress === undefined || typeof value.contractAddress === 'string') &&
     (value.thumbnail === undefined || typeof value.thumbnail === 'string')
@@ -290,7 +291,7 @@ function proxiedTokenIconUrl(value: unknown, publicOrigin: string): string | und
   if (!source) return undefined
   const proxy = new URL('/token-icon', publicOrigin)
   proxy.searchParams.set('source', source.toString())
-  return proxy.toString()
+  return proxy.href.length <= 2_048 ? proxy.href : undefined
 }
 
 async function proxyTokenIcon(
@@ -346,22 +347,19 @@ function mapDetectedToken(asset: AnkrAccountAsset, publicOrigin: string) {
     /^0x0{40}$/.test(contractAddress) ||
     !/^(0|[1-9][0-9]{0,127})$/.test(asset.balanceRawInteger) ||
     asset.balanceRawInteger === '0' ||
-    !Number.isSafeInteger(asset.tokenDecimals) ||
-    asset.tokenDecimals < 0 ||
-    asset.tokenDecimals > 255 ||
     asset.tokenType.toUpperCase() !== 'ERC20'
   ) {
     return null
   }
+  const metadata = balanceMetadata(asset.tokenName, asset.tokenSymbol, asset.tokenDecimals)
+  if (!metadata) return null
   const iconUrl = proxiedTokenIconUrl(asset.thumbnail, publicOrigin)
   return {
     chainId: `eip155:${chainId}`,
     contractAddress,
     balanceRawInteger: asset.balanceRawInteger,
     metadata: {
-      name: asset.tokenName,
-      symbol: asset.tokenSymbol,
-      decimals: asset.tokenDecimals,
+      ...metadata,
       ...(iconUrl ? { iconUrl } : {})
     }
   }
@@ -524,16 +522,18 @@ export const evmHistoryWorker = {
       if (!isHealth && url.search) return jsonResponse({ error: 'Invalid request' }, 400, cors)
       const providers = [
         getBlockscoutHistoryProvider(env.BLOCKSCOUT_API_KEY),
+        getQuickNodeHistoryProvider(env.QUICKNODE_ENDPOINT_NAME, env.QUICKNODE_AUTH_TOKEN),
         getEtherscanHistoryProvider(env.ETHERSCAN_API_KEY, env.ETHERSCAN_PAID_CHAINS === 'true'),
         client && createAnkrHistoryProvider(client)
       ].filter(provider => provider !== undefined)
       if (!providers.length) return jsonResponse({ error: 'Service unavailable' }, 503, cors)
-      if (isHealth) return jsonResponse({ ok: true }, 200, cors)
-      if (isCapabilities) {
-        const chainIds = [...new Set(providers.flatMap(provider => provider.chainIds))]
+      if (isHealth || isCapabilities) {
+        const complete = providers.filter(provider => provider.transactions)
+        const chainIds = [...new Set(complete.flatMap(provider => provider.chainIds))]
         if (!chainIds.length || chainIds.length > MAX_REQUEST_CHAINS) {
           return jsonResponse({ error: 'Service unavailable' }, 503, cors)
         }
+        if (isHealth) return jsonResponse({ ok: true }, 200, cors)
         return jsonResponse({ version: 1, chainIds }, 200, {
           ...cors,
           'Cache-Control': 'public, max-age=300'
