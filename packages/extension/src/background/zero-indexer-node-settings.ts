@@ -26,11 +26,13 @@ import {
 } from '@/core/zcash/zero-indexer'
 
 const REGISTRY_TIMEOUT_MS = 3_000
+const REGISTRY_REFRESH_KEY = 'zero_indexer_registry_refresh_v1'
+const REGISTRY_TTL_MS = 5 * 60_000
+const REGISTRY_RETRY_MS = 60_000
 const PROBE_CACHE_MAX_AGE_MS = 5 * 60_000
 const mutationQueue = new SerialTaskQueue()
 const refreshDedup = new DedupPromise<ZeroIndexerNodeStatus>()
-let registrySuccessAt = 0
-let registryAttemptAt = 0
+const registryRefresh = new DedupPromise<boolean>()
 
 async function verifyZcashRpcEndpoint(
   endpoint: { url: string },
@@ -78,6 +80,36 @@ async function fetchRegistry(): Promise<ZeroIndexerRegistryDocument> {
   return parsed
 }
 
+export async function refreshZeroIndexerRegistry(force = false): Promise<boolean> {
+  if (!force) {
+    const stored = await chrome.storage.local.get(REGISTRY_REFRESH_KEY)
+    const timing = stored[REGISTRY_REFRESH_KEY] as
+      | { checkedAt?: number; success?: boolean }
+      | undefined
+    if (typeof timing?.checkedAt === 'number') {
+      const age = Date.now() - timing.checkedAt
+      if (age >= 0 && age < (timing.success ? REGISTRY_TTL_MS : REGISTRY_RETRY_MS)) return false
+    }
+  }
+  return registryRefresh.run(async () => {
+    try {
+      const [current, fetched] = await Promise.all([readRegistry(), fetchRegistry()])
+      const accepted = Date.parse(fetched.updatedAt) >= Date.parse(current.updatedAt)
+      const changed = accepted && JSON.stringify(current) !== JSON.stringify(fetched)
+      await chrome.storage.local.set({
+        ...(changed ? { [ZERO_INDEXER_REGISTRY_CACHE_KEY]: fetched } : {}),
+        [REGISTRY_REFRESH_KEY]: { checkedAt: Date.now(), success: accepted }
+      })
+      return changed
+    } catch {
+      await chrome.storage.local
+        .set({ [REGISTRY_REFRESH_KEY]: { checkedAt: Date.now(), success: false } })
+        .catch(() => {})
+      return false
+    }
+  })
+}
+
 function buildStatus(
   network: ZeroIndexerNetwork,
   enabled: boolean,
@@ -106,16 +138,10 @@ function buildStatus(
     if (probe && previousUrls.get(endpoint.id) === endpoint.url) probes[endpoint.id] = probe
   }
   const orderedEndpointIds =
-    previous?.network === network
-      ? previous.orderedEndpointIds.filter(id =>
-          managedEndpoints.some(
-            endpoint => endpoint.id === id && previousUrls.get(id) === endpoint.url
-          )
-        )
-      : []
-  for (const endpoint of managedEndpoints) {
-    if (!orderedEndpointIds.includes(endpoint.id)) orderedEndpointIds.push(endpoint.id)
-  }
+    previous?.network === network &&
+    JSON.stringify(previous.managedEndpoints) === JSON.stringify(managedEndpoints)
+      ? previous.orderedEndpointIds
+      : managedEndpoints.map(endpoint => endpoint.id)
   return parseZeroIndexerNodeStatus({
     network,
     enabled,
@@ -187,20 +213,8 @@ export function getZeroIndexerNodeStatus(refresh = false): Promise<ZeroIndexerNo
 }
 
 async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
-  let registry = await readRegistry()
-  const now = Date.now()
-  if (now - registrySuccessAt >= 5 * 60_000 && now - registryAttemptAt >= 60_000) {
-    registryAttemptAt = now
-    try {
-      const fetched = await fetchRegistry()
-      if (Date.parse(fetched.updatedAt) >= Date.parse(registry.updatedAt)) registry = fetched
-      await chrome.storage.local.set({ [ZERO_INDEXER_REGISTRY_CACHE_KEY]: registry })
-      registrySuccessAt = Date.now()
-    } catch {
-      // The cached registry and bundled defaults keep node selection usable offline.
-    }
-  }
-
+  await refreshZeroIndexerRegistry(true)
+  const registry = await readRegistry()
   const network = DEFAULT_NETWORK
   const preferencesAtProbeStart = await readPreferences()
   const endpoints = [
