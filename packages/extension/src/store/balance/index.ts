@@ -393,7 +393,8 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
     else recovery.reset()
   }
   const stopWatchingSyncStatus = subscribeZcashSyncStatus(updateRecovery)
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', updateRecovery)
+  const stopWatchingActivity =
+    typeof document !== 'undefined' ? watchWalletActivity(updateRecovery) : undefined
   refreshWatchedZcashBalance = refresh
   stopWatchingBalances ??= watchBalanceVisibility()
   updateRecovery()
@@ -401,8 +402,7 @@ export function watchZcashBalance(network: Network, walletId: string, accountId:
   return () => {
     cancelled = true
     stopWatchingSyncStatus()
-    if (typeof document !== 'undefined')
-      document.removeEventListener('visibilitychange', updateRecovery)
+    stopWatchingActivity?.()
     recovery.reset()
     chrome.runtime.onMessage.removeListener(listener)
     if (refreshWatchedZcashBalance === refresh) refreshWatchedZcashBalance = undefined
