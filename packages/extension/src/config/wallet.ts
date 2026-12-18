@@ -109,13 +109,12 @@ export const WALLET_CONFIG = {
      *  batch. We still re-run it every N batches so a long-running session keeps
      *  advancing toward the live tip and refreshes transparent UTXOs. */
     SESSION_SETUP_REFRESH_EVERY_N_BATCHES: 20,
-    /** Base interval for background chain-tip probes (minutes) */
     BACKGROUND_POLL_MINUTES: 0.5,
     BACKGROUND_POLL_MAX_BACKOFF_MINUTES: 2,
-    BACKGROUND_MIN_GAP_BLOCKS: 4,
+    BACKGROUND_MIN_GAP_BLOCKS: 100,
     UNMINED_RECEIVE_SYNC_MS: 10 * 60 * 1000,
-    ROUTINE_MAX_LAG_MS: 5 * 60 * 1000,
-    ROUTINE_TIP_CACHE_MS: 15_000,
+    BONSAI_HISTORY_CACHE_MS: 5 * 60 * 1000,
+    TARGET_BLOCK_INTERVAL_MS: 25_000,
     BACKGROUND_SYNC_BUDGET_MS: 90 * 1000,
     BACKGROUND_SILENT_SYNC_MAX_BLOCKS: 10,
     /** Minimum age of cached wallet state before a dApp balance read requests a sync */

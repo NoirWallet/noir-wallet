@@ -53,7 +53,7 @@ export async function markWalletNeedsCatchUp(walletId: string, accountId?: strin
 
 /** Refreshes the pending balance produced by WASM without forcing chain settlement. */
 export async function refreshAfterOnChainBroadcast(walletId: string): Promise<void> {
-  await backgroundZcashWalletRuntime.refreshBalances(walletId, true)
+  await backgroundZcashWalletRuntime.refreshBalances(walletId)
 }
 
 export async function catchUpAfterOnChainTx(walletId: string, accountId: string): Promise<boolean> {

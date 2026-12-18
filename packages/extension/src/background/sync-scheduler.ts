@@ -59,7 +59,7 @@ function isZcashSyncEnabled(
 }
 
 export class SyncScheduler {
-  onPassiveSyncOutcome?: (status: SyncOutcome['status'], network: Network, walletId: string) => void
+  onPassiveSyncOutcome?: (status: SyncOutcome['status']) => void
   private syncAbortFlags = new Map<string, boolean>()
   private syncAbortControllers = new Map<string, AbortController>()
   private cancelledPreflightWalletIds = new Set<string>()
@@ -790,9 +790,7 @@ export class SyncScheduler {
               false,
               routine
             )
-            if (passiveRun) {
-              this.onPassiveSyncOutcome?.(status, passiveRun.network, passiveRun.walletId)
-            }
+            if (passiveRun) this.onPassiveSyncOutcome?.(status)
           }
         }
       } while (this.pendingRetrigger)
@@ -963,13 +961,10 @@ export class SyncScheduler {
       if (this.yieldToTxPause(routine) || signal.aborted) return 'skipped'
       const isForegroundWallet = () =>
         walletId === (this.foregroundWalletId || useWalletStore.getState().currentWalletId)
-      const refreshBalances = async (knownTip?: number) => {
+      const refreshBalances = async () => {
         if (this.yieldToTxPause(routine) || signal.aborted || !isForegroundWallet()) return
         await backgroundZcashWalletRuntime
-          .refreshBalances(walletId, true, {
-            ...(routine ? { localOnly: true } : {}),
-            knownTip,
-            signal,
+          .refreshBalances(walletId, {
             canApply: () => !signal.aborted && isForegroundWallet()
           })
           .catch(() => {})

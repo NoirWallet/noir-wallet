@@ -511,7 +511,7 @@ import {
   initializeExtensionDisplayMode,
   persistSidePanelMode
 } from './extension-display-mode'
-import { computePassiveSyncDelayMinutes, shouldRequestPeriodicSync } from './passive-sync-policy'
+import { computePassiveSyncDelayMinutes, getPeriodicSyncGap } from './passive-sync-policy'
 import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { DedupPromise, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
@@ -2482,15 +2482,8 @@ async function ensureBalanceSyncAlarm(probeFailed?: boolean): Promise<void> {
   }
 }
 
-function routineLagKey(network: Network, walletId: string): string {
-  return `zcash-routine-lag:${network}:${walletId}`
-}
-
-syncScheduler.onPassiveSyncOutcome = (status, network, walletId) => {
+syncScheduler.onPassiveSyncOutcome = status => {
   if (status === 'aborted' || status === 'skipped') return
-  if (status === 'completed') {
-    void chrome.storage.session.remove(routineLagKey(network, walletId)).catch(() => {})
-  }
   void ensureBalanceSyncAlarm(status === 'failed').catch(error => {
     console.warn('[Background] Failed to schedule next balance sync after scan:', error)
   })
@@ -2633,9 +2626,6 @@ async function checkOffscreenHealth(): Promise<void> {
   }
 }
 
-const routineTipProbes = new Map<string, DedupPromise<number>>()
-let routineTip: { key: string; height: number; observedAt: number } | undefined
-
 async function requestPeriodicBalanceSync(
   homeSignal?: AbortSignal
 ): Promise<'scheduled' | 'idle' | 'skipped' | 'probe-failed'> {
@@ -2674,70 +2664,43 @@ async function requestPeriodicBalanceSync(
       isAccountNetworkEnabled(account, currentNetwork, 'zcash')
     )
   }
-  const [hasUnlockSession, snapshot] = await Promise.all([
+  const probeKey = `zcash-tip-probe:${currentNetwork}:${currentWalletId}`
+  const [hasUnlockSession, snapshot, job, stored] = await Promise.all([
     credentialSession.hasUnlockSession(),
-    hasWalletDb(`${currentNetwork}_${currentWalletId}`)
+    hasWalletDb(`${currentNetwork}_${currentWalletId}`),
+    syncJobStore.get(currentWalletId, currentNetwork),
+    chrome.storage.session.get(probeKey)
   ])
-  if (!isCurrent() || (!hasUnlockSession && (homeSignal || !snapshot))) return 'skipped'
-  const key = `${currentNetwork}:${currentWalletId}:${rpcPoolKey}`
+  if (!isCurrent() || (!hasUnlockSession && homeSignal)) return 'skipped'
+  const scannedHeight = () =>
+    useAccountDataStore.getState().getWalletSyncState(currentNetwork, currentWalletId).currentHeight
+  const now = Date.now()
+  const minGap = await getPeriodicSyncGap({
+    isWalletLocked: !hasUnlockSession,
+    hasPersistedSnapshot: snapshot,
+    job,
+    currentHeight: scannedHeight(),
+    lastProbe: stored[probeKey],
+    now,
+    hasActiveTransactions: () =>
+      zcashTxMonitor.hasActiveTransactions(currentNetwork, currentWalletId, scannedHeight(), now)
+  })
+  if (!isCurrent() || minGap === null) return 'skipped'
   let networkHeight: number
   try {
-    if (
-      routineTip?.key === key &&
-      Date.now() - routineTip.observedAt < WALLET_CONFIG.SYNC.ROUTINE_TIP_CACHE_MS
-    ) {
-      networkHeight = routineTip.height
-    } else {
-      let probe = routineTipProbes.get(key)
-      if (!probe) {
-        probe = new DedupPromise<number>()
-        routineTipProbes.set(key, probe)
-      }
-      try {
-        networkHeight = await probe.run(lightwalletd(rpcConfig).getLatestBlockHeight, height => {
-          routineTip = { key, height, observedAt: Date.now() }
-        })
-      } finally {
-        if (routineTipProbes.get(key) === probe) routineTipProbes.delete(key)
-      }
-    }
+    networkHeight = await lightwalletd(rpcConfig).getLatestBlockHeight(
+      WALLET_CONFIG.SYNC.TARGET_BLOCK_INTERVAL_MS
+    )
   } catch {
     return isCurrent() ? 'probe-failed' : 'skipped'
   }
   if (!isCurrent()) return 'skipped'
-  const { currentHeight } = useAccountDataStore
-    .getState()
-    .getWalletSyncState(currentNetwork, currentWalletId)
-  const lagKey = routineLagKey(currentNetwork, currentWalletId)
-  const now = Date.now()
-  const stored = (await chrome.storage.session.get(lagKey))[lagKey]
-  if (!isCurrent()) return 'skipped'
-  if (networkHeight <= currentHeight) {
-    if (typeof stored === 'number') await chrome.storage.session.remove(lagKey)
+  if (!Number.isSafeInteger(networkHeight) || networkHeight <= 0) return 'probe-failed'
+  if (networkHeight - scannedHeight() < minGap) {
+    await chrome.storage.session.set({ [probeKey]: { height: networkHeight, observedAt: now } })
     return 'idle'
   }
-  const lagObservedAt = typeof stored === 'number' && stored <= now ? stored : now
-  if (lagObservedAt !== stored) await chrome.storage.session.set({ [lagKey]: lagObservedAt })
-  if (!isCurrent() || (homeSignal && !(await credentialSession.hasUnlockSession())))
-    return 'skipped'
-  if (
-    !(await shouldRequestPeriodicSync({
-      isSchedulerRunning: syncScheduler.isRunning(),
-      isWalletLocked: !hasUnlockSession,
-      hasPersistedSnapshot: snapshot,
-      currentHeight,
-      networkHeight,
-      lagObservedAt,
-      now,
-      minBlockGap: WALLET_CONFIG.SYNC.BACKGROUND_MIN_GAP_BLOCKS,
-      maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS,
-      hasActiveTransactions: () =>
-        zcashTxMonitor.hasActiveTransactions(currentNetwork, currentWalletId, currentHeight, now)
-    }))
-  ) {
-    return 'idle'
-  }
-
+  if (homeSignal && !(await credentialSession.hasUnlockSession())) return 'skipped'
   return isCurrent() && syncScheduler.requestPassiveSync() ? 'scheduled' : 'skipped'
 }
 

@@ -8,7 +8,7 @@ import {
 } from '../../../src/core/wallet/spendability-recovery.ts'
 import {
   computePassiveSyncDelayMinutes,
-  shouldRequestPeriodicSync,
+  getPeriodicSyncGap,
   shouldResumeInterruptedSync
 } from '../../../src/background/passive-sync-policy.ts'
 import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
@@ -84,33 +84,30 @@ test('stable spendability metadata failure reloads a snapshot once and requests 
   )
 })
 
-test('a routine scan accelerates only an unlocked wallet with work and a new block', async () => {
+test('idle probes wait for the remaining blocks while active transactions need just one', async () => {
+  const updatedAt = 1_000
+  const due = updatedAt + 100 * 25_000
   const state = {
-    isSchedulerRunning: false,
-    isWalletLocked: true,
+    isWalletLocked: false,
     hasPersistedSnapshot: true,
     currentHeight: 100,
-    networkHeight: 100,
-    lagObservedAt: 1_000,
-    now: 2_000,
-    minBlockGap: WALLET_CONFIG.SYNC.BACKGROUND_MIN_GAP_BLOCKS,
-    maxLagMs: WALLET_CONFIG.SYNC.ROUTINE_MAX_LAG_MS
+    job: { status: 'completed', updatedAt, targetHeight: 100 },
+    now: due - 1
   }
   const check = (changes, active = false) =>
-    shouldRequestPeriodicSync({ ...state, ...changes, hasActiveTransactions: async () => active })
-  assert.equal(await check({ isWalletLocked: false }, true), false)
-  assert.equal(await check({ hasPersistedSnapshot: false, networkHeight: 120 }), false)
-  assert.equal(await check({ networkHeight: 101 }, true), false)
-  assert.equal(await check({ networkHeight: 101, isWalletLocked: false }, true), true)
-  assert.equal(await check({ networkHeight: 103, isWalletLocked: false }), false)
-  assert.equal(await check({ networkHeight: 104 }), true)
-  const afterLagWindow = state.lagObservedAt + state.maxLagMs
-  assert.equal(await check({ networkHeight: 101, now: afterLagWindow }), true)
-  assert.equal(await check({ now: afterLagWindow }), false)
-  assert.equal(await check({ networkHeight: 120, isSchedulerRunning: true }), false)
+    getPeriodicSyncGap({ ...state, ...changes, hasActiveTransactions: async () => active })
+  assert.equal(await check({}), null)
+  assert.equal(await check({}, true), 1)
+  assert.equal(await check({ isWalletLocked: true }, true), null)
+  assert.equal(await check({ now: due, isWalletLocked: true, hasPersistedSnapshot: false }), null)
+  assert.equal(await check({ now: due, isWalletLocked: true }), 100)
+  const lastProbe = { height: 198, observedAt: due }
+  assert.equal(await check({ lastProbe, now: due + 49_999 }), null)
+  assert.equal(await check({ lastProbe, now: due + 50_000 }), 100)
+  assert.equal(await check({ job: { status: 'interrupted', updatedAt, targetHeight: 110 } }), 1)
 })
 
-test('passive probes start at 30 seconds and back off to two minutes', () => {
+test('the local sync alarm backs off from 30 seconds to two minutes on failures', () => {
   const schedule = {
     baseMinutes: WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES,
     maxMinutes: WALLET_CONFIG.SYNC.BACKGROUND_POLL_MAX_BACKOFF_MINUTES
