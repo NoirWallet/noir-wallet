@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PortfolioReadModel, PortfolioAssetView } from '@/core/portfolio'
 import { resolveEvmChainIconAlias } from '@/config/icons'
@@ -79,7 +80,8 @@ import {
   resolvePrivateBalanceTransferAmount
 } from '@/popup/services/private-balance-transfer'
 import { estimateConfidentialSendTime } from '@/popup/services/send-time-estimate'
-import { confidentialQuoteTerms, quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { localizedQuoteAction, quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
+import { confidentialQuoteTerms } from '@/popup/services/quote-review'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
   return chain.family === 'evm'
@@ -130,8 +132,8 @@ export function ConfidentialSendForm({
   readonly publicModeRequest?: number
   readonly sourceSelectorActive?: boolean
 }) {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
-  const actionLabel = 'Send'
   const providerIsNear = entry.provider === null || entry.provider === 'near-confidential'
   const handledPublicModeRequest = useRef(publicModeRequest)
   const routeAssetId = entry.assetId ?? ''
@@ -472,13 +474,13 @@ export function ConfidentialSendForm({
             supported || checkingRoute
               ? undefined
               : chain.family === 'evm' || chain.family === 'zcash'
-                ? 'No route available'
-                : 'Shield Send unavailable'
+                ? t('send.noRoute')
+                : t('send.noShieldSend')
         }
       }),
       option => option
     )
-  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled])
+  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, t])
   useEffect(() => {
     if (!catalogSettled || !awaitingCatalog || !source) return
     applyRouteSelection(source.asset.asset.id, destination?.chain.chain.id ?? source.chain.chain.id)
@@ -518,7 +520,9 @@ export function ConfidentialSendForm({
   const recipientValid = isShieldWithdrawRecipient(recipient.trim(), destination, network)
   const recipientError =
     recipient && destination && !recipientValid
-      ? `Enter a valid ${destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'} address`
+      ? t('send.validAddress', {
+          network: destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'
+        })
       : null
   useEffect(() => {
     if (handledPublicModeRequest.current === publicModeRequest) return
@@ -681,7 +685,7 @@ export function ConfidentialSendForm({
       }
     } catch {
       if (scopeStillCurrent() && latestDraftKey.current === requestedDraftKey)
-        setError('Unable to load Shield balances.')
+        setError(t('send.shieldLoadFailed'))
     } finally {
       if (scopeStillCurrent() && latestDraftKey.current === requestedDraftKey)
         setRecoveryPending(false)
@@ -731,7 +735,7 @@ export function ConfidentialSendForm({
         review.purpose !== request.purpose
       ) {
         void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        throw new Error(`${actionLabel} review changed. Try again.`)
+        throw new Error(t('send.reviewChanged'))
       }
       confirmationAttempt.current = null
       setUncertain(false)
@@ -786,7 +790,7 @@ export function ConfidentialSendForm({
       setPrepared(null)
       quoteReview.reset()
       setUncertain(false)
-      setError(`${actionLabel} was not started. Try again.`)
+      setError(t('send.notStarted'))
       return 'failed'
     }
     return plan.phase === 'prepared' ? 'prepared' : 'pending'
@@ -794,7 +798,7 @@ export function ConfidentialSendForm({
   const refreshReview = async () => {
     if (!prepared || busy || uncertain || !canManageNear || !scopeStillCurrent()) return
     if (!previewRequest || JSON.stringify(previewRequest) !== JSON.stringify(prepared.request)) {
-      setError(`${actionLabel} details changed. Go back and review again.`)
+      setError(t('send.detailsChanged'))
       return
     }
     const current = prepared
@@ -849,7 +853,7 @@ export function ConfidentialSendForm({
         review.purpose !== current.request.purpose
       ) {
         void confidentialFundingClient.cancel(review.planId).catch(() => {})
-        throw new Error(`${actionLabel} review changed. Try again.`)
+        throw new Error(t('send.reviewChanged'))
       }
       if (
         !quoteReview.stage(submittedDraftKey, {
@@ -961,7 +965,7 @@ export function ConfidentialSendForm({
         if (!scopeStillCurrent()) return
         if (state === 'prepared') {
           setUncertain(false)
-          setError(`${actionLabel} was not started. Review and try again.`)
+          setError(t('send.reviewAgain'))
         }
         return
       }
@@ -982,12 +986,12 @@ export function ConfidentialSendForm({
           setError(classifyError(cause).userMessage)
         } else if (state === 'pending') {
           setUncertain(true)
-          setError(`${actionLabel} status is pending. Check status before trying again.`)
+          setError(t('send.statusPending'))
         }
       } catch {
         if (scopeStillCurrent()) {
           setUncertain(true)
-          setError(`${actionLabel} status unavailable. Check status before trying again.`)
+          setError(t('send.checkBeforeRetry'))
         }
       }
     } finally {
@@ -1002,7 +1006,7 @@ export function ConfidentialSendForm({
         <TransactionNotice
           className="mx-4 mt-6"
           tone="muted"
-          message="Shield unavailable for this account"
+          message={t('send.shieldUnavailable')}
         />
       </div>
     )
@@ -1024,12 +1028,12 @@ export function ConfidentialSendForm({
   }
 
   if (prepared) {
-    const acceptLabel = reviewDescription.acceptLabel
+    const acceptLabel = quoteAcceptanceLabelFor(t, reviewDescription)
     const reviewMatchesDraft =
       previewRequest !== null && JSON.stringify(previewRequest) === JSON.stringify(prepared.request)
     const needsNewQuote = !uncertain && reviewExpired
-    const primaryAction = quoteReviewPrimaryAction({
-      confirmLabel: uncertain ? 'Check status' : 'Confirm',
+    const primaryAction = localizedQuoteAction(t, {
+      confirmLabel: uncertain ? t('send.checkStatus') : t('common.confirm'),
       onConfirm: () => void confirm(),
       confirmDisabled:
         !uncertain &&
@@ -1058,7 +1062,7 @@ export function ConfidentialSendForm({
       <div ref={formRef} className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <TransactionReviewView
           variant="figma"
-          title={`Confirm ${actionLabel}`}
+          title={t('send.confirmSend')}
           asset={{
             assetId: prepared.source.asset.asset.id,
             symbol: formatSymbol(prepared.source.asset.metadata.symbol),
@@ -1071,7 +1075,8 @@ export function ConfidentialSendForm({
           network={prepared.destination.chain.chain.displayName}
           rows={[
             {
-              label: 'From',
+              label: t('send.from'),
+              showDuringSubmission: true,
               content: (
                 <TransactionReviewParty
                   accountName={activeAccount?.accountDisplayName}
@@ -1081,7 +1086,8 @@ export function ConfidentialSendForm({
               )
             },
             {
-              label: 'Recipient',
+              label: t('send.recipient'),
+              showDuringSubmission: true,
               content: (
                 <TransactionReviewParty
                   address={prepared.review.destinationAddress}
@@ -1091,7 +1097,8 @@ export function ConfidentialSendForm({
               )
             },
             {
-              label: 'Recipient receive',
+              label: t('activity.recipientReceives'),
+              showDuringSubmission: true,
               content: (
                 <AmountDisplay
                   value={output}
@@ -1103,7 +1110,7 @@ export function ConfidentialSendForm({
               ? []
               : [
                   {
-                    label: 'Minimum receive',
+                    label: t('swap.minimumReceive'),
                     content: (
                       <AmountDisplay
                         value={minimum}
@@ -1115,7 +1122,7 @@ export function ConfidentialSendForm({
             ...(prepared.review.quoteTimeEstimateSeconds
               ? [
                   {
-                    label: 'Estimated time',
+                    label: t('swap.estimatedTime'),
                     content: estimateConfidentialSendTime(
                       prepared.review.quoteTimeEstimateSeconds,
                       undefined
@@ -1126,7 +1133,7 @@ export function ConfidentialSendForm({
             ...(prepared.review.sourceNetworkFee
               ? [
                   {
-                    label: 'Network fee',
+                    label: t('send.networkFee'),
                     content: (
                       <AmountDisplay
                         value={formatBaseUnitDecimalAmount(
@@ -1141,7 +1148,7 @@ export function ConfidentialSendForm({
                 ]
               : []),
             {
-              label: 'Fee',
+              label: t('send.fee'),
               content: (() => {
                 const fee = estimateShieldSendRouteFee(
                   prepared.source,
@@ -1158,7 +1165,7 @@ export function ConfidentialSendForm({
                     fallbackAmount={fee && formatBaseUnitDecimalAmount(fee.raw, fee.decimals)}
                   />
                 ) : (
-                  'Unavailable'
+                  t('portfolio.unavailable')
                 )
               })()
             }
@@ -1178,7 +1185,7 @@ export function ConfidentialSendForm({
             error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
-                message={error || 'Quote expired.'}
+                message={error || t('swap.quoteExpired')}
                 tone={error ? 'error' : 'muted'}
               />
             ) : undefined
@@ -1208,7 +1215,7 @@ export function ConfidentialSendForm({
               }
             />
           ) : (
-            'Unavailable'
+            t('portfolio.unavailable')
           )
         ) : undefined
       }
@@ -1242,7 +1249,7 @@ export function ConfidentialSendForm({
       tone: 'warning',
       onRetry: () => void refreshBalances(),
       retrying: retryingBalance,
-      retryLabel: balanceAuthorizationRequired ? 'Connect' : 'Refresh balances'
+      retryLabel: balanceAuthorizationRequired ? t('dapp.connect') : t('swap.refreshBalances')
     }
   } else if (!recipientError && !amountState?.error) {
     if (coverInputExceedsBalance) {
@@ -1260,9 +1267,7 @@ export function ConfidentialSendForm({
     } else if (!previewLoading && previewError) {
       const needsBalanceRefresh = previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
       globalNotice = {
-        message: needsBalanceRefresh
-          ? 'Shield balances need to be updated.'
-          : (previewNotice ?? previewError),
+        message: needsBalanceRefresh ? t('send.updateShield') : (previewNotice ?? previewError),
         tone: previewNotice ? 'muted' : 'warning',
         onRetry: needsBalanceRefresh
           ? () => void refreshBalances()
@@ -1270,7 +1275,7 @@ export function ConfidentialSendForm({
             ? undefined
             : retryPreview,
         retrying: retryingBalance,
-        retryLabel: needsBalanceRefresh ? 'Refresh balances' : undefined
+        retryLabel: needsBalanceRefresh ? t('swap.refreshBalances') : undefined
       }
     }
   }
@@ -1280,13 +1285,13 @@ export function ConfidentialSendForm({
         adapter={{
           recipient: {
             id: 'shield-send-recipient',
-            label: 'Recipient address',
+            label: t('send.recipientAddress'),
             value: recipient,
             onChange: value => {
               keepSelectedSource()
               setRecipient(value)
             },
-            placeholder: 'Enter address',
+            placeholder: t('send.enterAddress'),
             disabled: busy || !destination,
             invalid: Boolean(recipientError),
             notice: recipientError ? { message: recipientError } : null,
@@ -1298,9 +1303,11 @@ export function ConfidentialSendForm({
                     setRecipientPickerOpen(true)
                   },
             network: {
-              name: destinationNetwork?.displayName ?? 'Select network',
+              name: destinationNetwork?.displayName ?? t('common.selectNetwork'),
               icon: destinationNetwork ? withdrawChainIconAlias(destinationNetwork) : undefined,
-              selectorLabel: `Destination network, ${destinationNetwork?.displayName ?? 'select network'}`,
+              selectorLabel: t('send.destination', {
+                network: destinationNetwork?.displayName ?? t('common.selectNetwork')
+              }),
               disabled: busy || options.length === 0,
               onSelect: () => {
                 keepSelectedSource()
@@ -1309,7 +1316,7 @@ export function ConfidentialSendForm({
             }
           },
           amount: {
-            ariaLabel: 'Send amount',
+            ariaLabel: t('send.sendAmount'),
             disabled: busy,
             value: amount,
             invalid: Boolean(amountState?.error),
@@ -1324,13 +1331,17 @@ export function ConfidentialSendForm({
           },
           asset: {
             assetId: displayedAsset?.asset.id,
-            symbol: displayedAsset ? formatSymbol(displayedAsset.metadata.symbol) : 'Token',
+            symbol: displayedAsset
+              ? formatSymbol(displayedAsset.metadata.symbol)
+              : t('portfolio.token'),
             icon: displayedAsset?.metadata.iconUrl,
             networkName: source?.chain.chain.displayName ?? '',
             blockchain: source ? withdrawChainIconAlias(source.chain.chain) : undefined,
             onSelectAsset: onOpenSourcePicker,
             disabled: busy,
-            ariaLabel: `Select Confidential ${formatSymbol(displayedAsset?.metadata.symbol)} asset`
+            ariaLabel: t('send.selectConfidential', {
+              symbol: formatSymbol(displayedAsset?.metadata.symbol)
+            })
           },
           balance: {
             value:
@@ -1344,10 +1355,10 @@ export function ConfidentialSendForm({
             disabled: busy || maximum.selectableAmount === null,
             title:
               !source || !displayBalances
-                ? 'Shield balance unavailable'
+                ? t('swap.shieldBalanceUnavailable')
                 : availableRaw === '0'
-                  ? 'No Shield balance to send'
-                  : 'Use maximum balance',
+                  ? t('send.noShieldBalance')
+                  : t('swap.useMax'),
             onClick: () => {
               setFeeCoverage('deduct')
               maximum.selectMaximum()
@@ -1393,8 +1404,8 @@ export function ConfidentialSendForm({
           fixedHeight
           className="bg-wallet-surface p-4 pb-6"
         >
-          <DialogTitle>Recipient</DialogTitle>
-          <DialogDescription className="sr-only">Set {actionLabel} recipient</DialogDescription>
+          <DialogTitle>{t('send.recipient')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('send.selectRecipient')}</DialogDescription>
           {destination && (
             <RecipientSelector
               chainId={destination.chain.chain.id}

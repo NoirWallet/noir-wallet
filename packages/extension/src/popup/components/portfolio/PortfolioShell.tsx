@@ -346,7 +346,7 @@ export function PortfolioShell({
 
   return (
     <section
-      aria-label={domain === 'shield' ? 'Shield assets' : t('portfolio.portfolio')}
+      aria-label={t(domain === 'shield' ? 'portfolio.shieldAssets' : 'portfolio.portfolio')}
       className="flex min-h-0 flex-1 flex-col"
     >
       <h2 className="sr-only">{t('portfolio.portfolio')}</h2>

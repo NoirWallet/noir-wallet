@@ -63,11 +63,13 @@ export function AccountNetworkFamilyChoices({
         return (
           <div key={family}>
             {variant === 'management' && family === firstAvailable && (
-              <h2 className="mb-3 text-sm font-medium text-muted">Available</h2>
+              <h2 className="mb-3 text-sm font-medium text-muted">
+                {t('account.availableNetworks')}
+              </h2>
             )}
             {variant === 'management' && family === firstCurrent && (
               <h2 className={cn('mb-3 text-sm font-medium text-muted', firstAvailable && 'mt-6')}>
-                Currently
+                {t('account.currentNetworks')}
               </h2>
             )}
             <label

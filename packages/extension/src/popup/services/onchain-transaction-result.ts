@@ -59,12 +59,15 @@ export function getOnchainTransactionStatusPresentation(
   resultStatus: 'success' | 'submitted' | 'neutral' | 'failed' | 'loading' | 'warning'
   tone: TransactionPresentationTone
 }> {
-  const presentation = getLifecycleStatusPresentation({
-    status,
-    failureCode: failure?.code,
-    evidence: failure?.evidence,
-    ...(reconfirming ? { reconfirming: true as const } : {})
-  })
+  const presentation = getLifecycleStatusPresentation(
+    {
+      status,
+      failureCode: failure?.code,
+      evidence: failure?.evidence,
+      ...(reconfirming ? { reconfirming: true as const } : {})
+    },
+    t
+  )
   if (reconfirming && (status === 'broadcast' || status === 'confirming')) {
     return {
       title: t('send.reconfirming'),

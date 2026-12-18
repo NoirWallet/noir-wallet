@@ -2,6 +2,7 @@ import nearLogo from '@/images/figma-near-confidential.svg'
 import zcashLogo from '@/images/figma-zcash-shield.svg'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
+import type { MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
@@ -11,29 +12,24 @@ import { shieldSupportAdapters } from '@/popup/services/shield-provider-presenta
 export const SHIELD_PROVIDERS: Readonly<
   Record<
     ShieldProvider,
-    { name: string; detailName: string; description: string; logo: string; tint: string }
+    { name: string; detailName: string; descriptionKey: MessageKey; logo: string; tint: string }
   >
 > = {
   'near-confidential': {
     name: 'NEAR Confidential',
     detailName: 'NEAR Confidential Intents',
-    description:
-      'Confidential Intents processes transfers and swaps on a private NEAR shard. Your balance and transaction details stay out of public view.',
+    descriptionKey: 'portfolio.nearDescription',
     logo: nearLogo,
     tint: '#0c6e57'
   },
   'zcash-shield': {
     name: 'Zcash Shield',
     detailName: 'Zcash Shield',
-    description:
-      'Shielding moves your ZEC into Zcash’s shielded pool. Transfers within the pool keep both wallet addresses and the amount private.',
+    descriptionKey: 'portfolio.zcashDescription',
     logo: zcashLogo,
     tint: '#424252'
   }
 }
-
-export const IRONWOOD_SHIELD_DESCRIPTION =
-  'Shielding moves your ZEC into Ironwood, Zcash’s shielded pool. Transfers within the pool keep both wallet addresses and the amount private.'
 
 export function ShieldProviderSupport({
   provider,

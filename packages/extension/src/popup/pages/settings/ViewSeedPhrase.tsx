@@ -15,6 +15,7 @@ import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { classifyError } from '@/lib/errors'
 import { formatWalletName } from '@/lib/format'
 import { useTranslation, type MessageKey } from '@/i18n'
+import { settingsPasswordError } from '@/i18n/messages/settings'
 
 type BackupStep = 'password' | 'phrase' | 'confirm'
 
@@ -136,7 +137,9 @@ function SeedPhraseContent({
       setPhraseWords(phrase.trim().split(/\s+/))
       setStep('phrase')
     } catch (cause) {
-      if (requestIsCurrent(version)) setError(classifyError(cause).userMessage)
+      if (requestIsCurrent(version)) {
+        setError(settingsPasswordError(classifyError(cause).userMessage))
+      }
     } finally {
       if (requestIsCurrent(version)) setIsVerifying(false)
     }
@@ -271,7 +274,7 @@ function SeedPhraseContent({
         </Button>
         {backupMode && (
           <Button onClick={handleContinue} className="h-[45px] flex-1">
-            {t('recovery.continue')}
+            {t('common.continue')}
           </Button>
         )}
       </div>

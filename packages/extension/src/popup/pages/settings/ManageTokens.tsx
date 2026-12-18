@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
@@ -49,6 +50,7 @@ import {
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 
 export function ManageTokens() {
+  const { t } = useTranslation()
   const settings = useSettingsStore(state => state.chainEndpointSettings)
   const networks = useMemo(() => resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings), [settings])
   const networkByChainId = useMemo(
@@ -95,14 +97,25 @@ export function ManageTokens() {
     network => network.chainId === chainId && !network.disabled
   )
   const isEvmNetwork = selectedNetwork?.family === 'evm'
-  const referencePresentation = getAddTokenReferencePresentation(selectedNetwork)
+  const referenceLabel = !selectedNetwork
+    ? t('networks.tokenAddress')
+    : isEvmNetwork
+      ? t('networks.evmContractAddress')
+      : selectedNetwork.family === 'solana'
+        ? t('networks.splMintAddress')
+        : t('networks.nearContractAccount')
+  const referencePlaceholder = !selectedNetwork
+    ? t('common.selectNetwork')
+    : selectedNetwork.family === 'solana'
+      ? t('networks.mintAddress')
+      : getAddTokenReferencePresentation(selectedNetwork).placeholder
   const verifiedToken = getVerifiedTokenPresentation(candidate)
   const addTokenNetworkOptions: readonly ChainSelectorOption[] = addTokenNetworks.map(network => ({
     id: network.chainId,
     name: network.displayName,
     icon: network.iconChain,
     disabled: network.disabled,
-    ...(network.disabled ? { note: 'Coming soon' } : {})
+    ...(network.disabled ? { note: t('common.comingSoon') } : {})
   }))
 
   const managedAssets = useMemo(
@@ -248,14 +261,14 @@ export function ManageTokens() {
           asset = findManagedIntentsAssetByReference(currentCatalog, chainId, contractAddress)
         }
         if (!asset || asset.management !== 'protocol') {
-          throw new Error('This Token is not supported by the current Intents catalog.')
+          throw new Error(t('networks.unsupportedToken'))
         }
         setCandidate({ kind: 'protocol', asset })
       }
     } catch (error) {
       toast.error(
-        'Token Verification Failed',
-        error instanceof Error ? error.message : 'Check the network and contract address.'
+        t('networks.verifyTokenFailed'),
+        error instanceof Error ? error.message : t('networks.checkContract')
       )
     } finally {
       setInspecting(false)
@@ -280,11 +293,14 @@ export function ManageTokens() {
       }
       setAddOpen(false)
       resetAddForm()
-      toast.success('Token Added', `${verifiedToken?.symbol} is now visible in your wallet.`)
+      toast.success(
+        t('networks.tokenAdded'),
+        t('networks.tokenVisible', { symbol: verifiedToken?.symbol ?? '' })
+      )
     } catch (error) {
       toast.error(
-        'Token Could Not Be Added',
-        error instanceof Error ? error.message : 'Review the Token and try again.'
+        t('networks.addTokenFailed'),
+        error instanceof Error ? error.message : t('networks.reviewToken')
       )
     } finally {
       setAdding(false)
@@ -299,11 +315,14 @@ export function ManageTokens() {
       await userEvmAssetsClient.remove(asset.assetId)
       setAssets(previous => previous.filter(item => item.assetId !== asset.assetId))
       setRemoving(null)
-      toast.success('Token Removed', `${asset.metadata.symbol} was removed from your wallet.`)
+      toast.success(
+        t('networks.tokenRemoved'),
+        t('networks.removedFromWallet', { symbol: asset.metadata.symbol })
+      )
     } catch (error) {
       toast.error(
-        'Token Could Not Be Removed',
-        error instanceof Error ? error.message : 'Try removing the Token again.'
+        t('networks.removeTokenFailed'),
+        error instanceof Error ? error.message : t('networks.retryRemoveToken')
       )
     } finally {
       setRemoveInProgress(false)
@@ -323,8 +342,8 @@ export function ManageTokens() {
       })
     } catch (error) {
       toast.error(
-        'Token Visibility Could Not Be Changed',
-        error instanceof Error ? error.message : 'Try again.'
+        t('networks.changeVisibilityFailed'),
+        error instanceof Error ? error.message : t('networks.tryAgain')
       )
     } finally {
       setVisibilityInProgress(null)
@@ -353,8 +372,8 @@ export function ManageTokens() {
         })
       } catch (error) {
         toast.error(
-          'Token Could Not Be Enabled',
-          error instanceof Error ? error.message : 'Try again.'
+          t('networks.enableTokenFailed'),
+          error instanceof Error ? error.message : t('networks.tryAgain')
         )
       } finally {
         setVisibilityInProgress(null)
@@ -366,27 +385,27 @@ export function ManageTokens() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Manage Tokens" showBack />
+      <PageHeader title={t('networks.manageTokens')} showBack />
 
       <div className="page-content space-y-3 pb-5">
         <SearchInput
-          aria-label="Search Tokens"
+          aria-label={t('networks.searchTokens')}
           value={searchQuery}
           onChange={event => setSearchQuery(event.target.value)}
-          placeholder="Search Tokens by symbol or address"
+          placeholder={t('networks.searchBySymbol')}
           className="h-[46px] rounded-xl"
           iconSize={18}
         />
 
         <NetworkFilter
-          ariaLabelPrefix="Manage Tokens network"
+          ariaLabelPrefix={t('networks.manageTokensNetwork')}
           options={networkFilterOptions}
           selectedIds={selectedNetworkIds}
           onSelectionChange={setSelectedNetworkIds}
         />
 
         {loading && (
-          <div className="space-y-2" aria-label="Loading custom Tokens" role="status">
+          <div className="space-y-2" aria-label={t('networks.loadingCustomTokens')} role="status">
             {[0, 1].map(item => (
               <div key={item} className="h-[72px] animate-pulse rounded-xl bg-card" />
             ))}
@@ -394,7 +413,7 @@ export function ManageTokens() {
         )}
 
         {!loading && loadError && (
-          <InlineError message="Custom Tokens could not be loaded." onRetry={load} />
+          <InlineError message={t('networks.loadTokensFailed')} onRetry={load} />
         )}
 
         {!loading && !loadError && filteredManagedAssets.length === 0 && (
@@ -407,10 +426,10 @@ export function ManageTokens() {
             </div>
             <p className="text-sm font-medium text-muted">
               {selectedNetworkId && !searchQuery.trim()
-                ? 'No Tokens on this network'
+                ? t('networks.noNetworkTokens')
                 : searchQuery.trim() || availableManagedAssets.length > 0
-                  ? 'No matching Tokens'
-                  : 'No Tokens found'}
+                  ? t('networks.noMatchingTokens')
+                  : t('networks.noTokens')}
             </p>
           </div>
         )}
@@ -441,7 +460,9 @@ export function ManageTokens() {
                       <span className="truncate text-sm font-medium">{asset.metadata.symbol}</span>
                       {(asset.source === 'custom' || asset.source === 'detected') && (
                         <span className="rounded bg-white/8 px-1.5 py-0.5 text-[9px] text-muted">
-                          {asset.source === 'detected' ? 'Detected' : 'Custom'}
+                          {t(
+                            asset.source === 'detected' ? 'networks.detected' : 'send.customToken'
+                          )}
                         </span>
                       )}
                     </div>
@@ -460,7 +481,10 @@ export function ManageTokens() {
                     disabled={visibilityInProgress === asset.assetId}
                     role="switch"
                     aria-checked={visible}
-                    aria-label={`${visible ? 'Disable' : 'Enable'} ${asset.metadata.symbol} on ${chainName}`}
+                    aria-label={t(visible ? 'networks.disableToken' : 'networks.enableToken', {
+                      symbol: asset.metadata.symbol,
+                      network: chainName
+                    })}
                     onClick={() => void setVisible(asset, !visible)}
                     className="flex shrink-0 items-center justify-center rounded-lg disabled:cursor-wait disabled:opacity-50"
                   >
@@ -476,7 +500,7 @@ export function ManageTokens() {
                   {asset.removableAsset && !asset.catalogAsset && (
                     <button
                       type="button"
-                      aria-label={`Remove ${asset.metadata.symbol}`}
+                      aria-label={t('networks.removeNamed', { name: asset.metadata.symbol })}
                       onClick={() => setRemoving(asset.removableAsset ?? null)}
                       className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-destructive/10 hover:text-destructive"
                     >
@@ -493,21 +517,21 @@ export function ManageTokens() {
       <div className="page-footer">
         <Button className="h-[45px] w-full" disabled={loading || loadError} onClick={openAddToken}>
           <Icon icon="lucide:plus" className="size-4" />
-          Add Token
+          {t('networks.addToken')}
         </Button>
       </div>
 
       <Dialog open={addOpen} onOpenChange={setAddDialogOpen}>
         <DialogContent position="bottom">
           <DialogHeader className="mb-6">
-            <DialogTitle>Add Token</DialogTitle>
+            <DialogTitle>{t('networks.addToken')}</DialogTitle>
           </DialogHeader>
 
           <div className="space-y-1.5 text-xs text-muted">
-            <span className="block">Network</span>
+            <span className="block">{t('portfolio.network')}</span>
             <button
               type="button"
-              aria-label="Token network"
+              aria-label={t('networks.tokenNetwork')}
               aria-haspopup="dialog"
               disabled={Boolean(candidate) || inspecting || adding}
               onClick={() => setNetworkSelectorOpen(true)}
@@ -521,23 +545,23 @@ export function ManageTokens() {
                 />
               )}
               <span className="min-w-0 flex-1 truncate">
-                {selectedNetwork?.displayName ?? 'Select network'}
+                {selectedNetwork?.displayName ?? t('common.selectNetwork')}
               </span>
               <Icon icon="lucide:chevron-right" className="size-4 shrink-0 text-muted" />
             </button>
           </div>
 
           <label className="space-y-1.5 text-xs text-muted">
-            {referencePresentation.label}
+            {referenceLabel}
             <Input
-              aria-label={referencePresentation.label}
+              aria-label={referenceLabel}
               value={contractAddress}
               disabled={Boolean(candidate) || inspecting || adding}
               onChange={event => {
                 setContractAddress(event.target.value)
                 setCandidate(null)
               }}
-              placeholder={referencePresentation.placeholder}
+              placeholder={referencePlaceholder}
               className="h-11 rounded-xl font-mono text-xs text-foreground"
             />
           </label>
@@ -555,7 +579,8 @@ export function ManageTokens() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{verifiedToken.name}</p>
                   <p className="text-xs text-muted">
-                    {verifiedToken.symbol} · {verifiedToken.decimals} decimals
+                    {verifiedToken.symbol} ·{' '}
+                    {t('networks.tokenDecimals', { count: verifiedToken.decimals })}
                   </p>
                 </div>
                 <Icon icon="lucide:circle-check" className="size-5 text-primary" />
@@ -568,16 +593,16 @@ export function ManageTokens() {
 
           <div className="flex gap-2 rounded-xl border border-warning/25 bg-warning-surface px-3 py-2.5 text-xs leading-5 text-warning">
             <Icon icon="lucide:triangle-alert" className="mt-0.5 size-4 shrink-0" />
-            <span>Anyone can create a Token. Only add tokens you trust.</span>
+            <span>{t('networks.trustWarning')}</span>
           </div>
 
           {candidate ? (
             <DialogFooter>
               <Button variant="outline" disabled={adding} onClick={() => setCandidate(null)}>
-                Edit
+                {t('common.edit')}
               </Button>
               <Button isLoading={adding} onClick={() => void add()}>
-                Add Token
+                {t('networks.addToken')}
               </Button>
             </DialogFooter>
           ) : (
@@ -587,7 +612,7 @@ export function ManageTokens() {
                 disabled={!selectedNetwork || !contractAddress.trim()}
                 onClick={() => void inspect()}
               >
-                Verify Token
+                {t('networks.verifyToken')}
               </Button>
             </DialogFooter>
           )}
@@ -610,21 +635,21 @@ export function ManageTokens() {
       >
         <DialogContent position="bottom">
           <DialogHeader>
-            <DialogTitle>Remove {removing?.metadata.symbol}?</DialogTitle>
-            <DialogDescription>
-              This only hides the Token from Noir Wallet. It does not move or delete your balance.
-            </DialogDescription>
+            <DialogTitle>
+              {t('networks.confirmRemoval', { name: removing?.metadata.symbol ?? '' })}
+            </DialogTitle>
+            <DialogDescription>{t('networks.removeTokenDescription')}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" disabled={removeInProgress} onClick={() => setRemoving(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
               isLoading={removeInProgress}
               onClick={() => void remove()}
             >
-              Remove
+              {t('common.remove')}
             </Button>
           </DialogFooter>
         </DialogContent>

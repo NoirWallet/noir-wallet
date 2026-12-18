@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import {
@@ -12,6 +13,7 @@ import { WALLET_OPTION_ICONS } from '@/popup/lib/wallet-option-icons'
 export type AddWalletAction = 'import' | 'private-key' | 'create' | HardwareConnectVendor
 
 export function AddWalletContent({ onSelect }: { onSelect: (action: AddWalletAction) => void }) {
+  const { t } = useTranslation()
   const [step, setStep] = useState<'wallet' | 'hardware'>('wallet')
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -25,7 +27,7 @@ export function AddWalletContent({ onSelect }: { onSelect: (action: AddWalletAct
         {step !== 'wallet' && (
           <button
             type="button"
-            aria-label="Back to Add Wallet"
+            aria-label={t('account.backToAddWallet')}
             onClick={() => setStep('wallet')}
             className="mr-2 flex size-6 shrink-0 items-center justify-center rounded text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
@@ -37,33 +39,33 @@ export function AddWalletContent({ onSelect }: { onSelect: (action: AddWalletAct
           tabIndex={-1}
           className="text-left text-base font-medium leading-6 outline-none"
         >
-          {step === 'hardware' ? 'Connect Hardware Wallet' : 'Add wallet'}
+          {step === 'hardware' ? t('onboarding.connectHardwareWallet') : t('account.addWallet')}
         </DialogTitle>
       </DialogHeader>
       <div className="min-h-0 space-y-3.5 overflow-y-auto">
         {step === 'wallet' && (
           <>
             <WalletOptionButton
-              label="Create New Wallet"
-              description="Create a new seed phrase wallet"
+              label={t('account.createNewWallet')}
+              description={t('account.createPhraseWallet')}
               icon={WALLET_OPTION_ICONS.create}
               onClick={() => onSelect('create')}
             />
             <WalletOptionButton
-              label="Import recovery phrase"
-              description="Import accounts from another wallet"
+              label={t('onboarding.importPhrase')}
+              description={t('account.importAccounts')}
               icon={WALLET_OPTION_ICONS.phrase}
               onClick={() => onSelect('import')}
             />
             <WalletOptionButton
-              label="Import private key"
-              description="Import a single-chain account"
+              label={t('account.importPrivateKey')}
+              description={t('account.importSingleChain')}
               icon={WALLET_OPTION_ICONS.key}
               onClick={() => onSelect('private-key')}
             />
             <WalletOptionButton
-              label="Connect a hardware wallet"
-              description="Using a USB or a QR code"
+              label={t('account.connectHardware')}
+              description={t('account.connectionMethods')}
               icon={WALLET_OPTION_ICONS.hardware}
               onClick={() => setStep('hardware')}
             />

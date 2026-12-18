@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -72,6 +73,7 @@ function ExportNetworkIcon({ group }: { readonly group: AccountNetworkDisplayGro
 }
 
 export function ExportPrivateKey() {
+  const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const walletId = searchParams.get('walletId') ?? ''
   const accountId = searchParams.get('accountId') ?? ''
@@ -86,7 +88,8 @@ export function ExportPrivateKey() {
   const [catalogLoadFailed, setCatalogLoadFailed] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [exporting, setExporting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [errorMessage, setError] = useState<string | null>(null)
+  const error = errorMessage ?? (catalogLoadFailed ? t('account.unavailable') : null)
   const { copyToClipboard, showToast, copiedKey } = useCopyToClipboard()
 
   useEffect(() => {
@@ -120,7 +123,7 @@ export function ExportPrivateKey() {
       .catch(reason => {
         if (!cancelled) {
           setCatalogLoadFailed(true)
-          setError(reason instanceof Error ? reason.message : 'Account unavailable')
+          setError(reason instanceof Error ? reason.message : null)
         }
       })
       .finally(() => {
@@ -159,15 +162,15 @@ export function ExportPrivateKey() {
         Array.isArray(response) ||
         (response as { success?: unknown }).success !== true
       ) {
-        throw new Error(getResponseErrorMessage(response) ?? 'Private-key export failed')
+        throw new Error(getResponseErrorMessage(response) ?? t('account.exportFailed'))
       }
       const result = (response as { result?: unknown }).result
       if (typeof result !== 'object' || result === null || Array.isArray(result)) {
-        throw new Error('Private-key export response is invalid')
+        throw new Error(t('account.invalidExport'))
       }
       const value = result as { privateKey?: unknown; format?: unknown }
       if (!isValidPrivateKeyExport(selected.chain.family, value)) {
-        throw new Error('Private-key export response is invalid')
+        throw new Error(t('account.invalidExport'))
       }
       setPrivateKey(value.privateKey)
       setFormat(value.format)
@@ -184,12 +187,9 @@ export function ExportPrivateKey() {
     return (
       <div className="page-container">
         <CopyToast show={showToast} />
-        <PageHeader title="Private key" showBack />
+        <PageHeader title={t('account.privateKey')} showBack />
         <div className="page-content space-y-5">
-          <WarningBox>
-            Never share this private key. Anyone with it can permanently move the assets for this
-            account.
-          </WarningBox>
+          <WarningBox>{t('account.privateKeyWarning')}</WarningBox>
           <div className="rounded-2xl border border-border bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -205,7 +205,7 @@ export function ExportPrivateKey() {
                 className="flex items-center gap-1.5 text-xs text-muted"
               >
                 <Icon icon={visible ? 'lucide:eye-off' : 'lucide:eye'} width={16} height={16} />
-                {visible ? 'Hide' : 'Reveal'}
+                {visible ? t('account.hide') : t('account.reveal')}
               </button>
             </div>
             <p
@@ -220,7 +220,7 @@ export function ExportPrivateKey() {
         <div className="page-footer">
           <Button className="h-[45px] w-full" onClick={() => void copyToClipboard(privateKey)}>
             <CopyFeedbackIcon copied={copiedKey === 'default'} width={16} height={16} />
-            {copiedKey === 'default' ? 'Copied' : 'Copy private key'}
+            {copiedKey === 'default' ? t('common.copied') : t('account.copyPrivateKey')}
           </Button>
         </div>
       </div>
@@ -229,10 +229,10 @@ export function ExportPrivateKey() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Export private key" showBack />
+      <PageHeader title={t('account.exportPrivateKey')} showBack />
       <div className="page-content space-y-5">
         <div>
-          <p className="mb-2 text-sm text-muted">Network</p>
+          <p className="mb-2 text-sm text-muted">{t('portfolio.network')}</p>
           {loading ? (
             <div className="h-[46px] animate-pulse rounded-xl bg-card" />
           ) : (
@@ -268,7 +268,7 @@ export function ExportPrivateKey() {
 
         {selected?.chain.family === 'bitcoin' && (
           <div>
-            <p className="mb-2 text-sm text-muted">Address type</p>
+            <p className="mb-2 text-sm text-muted">{t('account.addressType')}</p>
             <div className="grid grid-cols-2 gap-2">
               {BITCOIN_TYPES.map(([type, label]) => (
                 <button
@@ -290,7 +290,7 @@ export function ExportPrivateKey() {
 
         <div>
           <label htmlFor="private-key-export-password" className="mb-2 block text-sm text-muted">
-            Enter password
+            {t('account.enterPassword')}
           </label>
           <Input
             id="private-key-export-password"
@@ -298,15 +298,16 @@ export function ExportPrivateKey() {
             value={password}
             onChange={event => {
               setPassword(event.target.value)
+              setCatalogLoadFailed(false)
               setError(null)
             }}
             onKeyDown={event => event.key === 'Enter' && void exportKey()}
             className="h-[46px] rounded-xl"
-            placeholder="Wallet password"
+            placeholder={t('account.walletPassword')}
           />
         </div>
         {networks.length === 0 && !loading && !error && (
-          <p className="text-sm text-muted">No exportable account is available.</p>
+          <p className="text-sm text-muted">{t('account.noExportableAccount')}</p>
         )}
         {error && (
           <InlineError
@@ -324,7 +325,7 @@ export function ExportPrivateKey() {
           isLoading={exporting}
           onClick={exportKey}
         >
-          Reveal private key
+          {t('account.revealPrivateKey')}
         </Button>
       </div>
     </div>

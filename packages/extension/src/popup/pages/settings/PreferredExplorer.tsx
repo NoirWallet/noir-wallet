@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import {
   type ChainEndpointSettings,
   type CustomChainExplorer
@@ -30,6 +31,7 @@ import {
 } from '@/popup/services/explorer-settings-model'
 
 export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
+  const { t } = useTranslation()
   const persistedSettings = useSettingsStore(state => state.chainEndpointSettings)
   const isLoaded = useSettingsStore(state => state.isLoaded)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
@@ -87,8 +89,8 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
     } catch (error) {
       if (request === operation.current) {
         toast.error(
-          'Explorer Settings Unavailable',
-          error instanceof Error ? error.message : 'Please try again.'
+          t('networks.explorerUnavailable'),
+          error instanceof Error ? error.message : t('networks.pleaseRetry')
         )
       }
     } finally {
@@ -120,13 +122,13 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       if (request !== operation.current) return
       setCurrentSettings(saved)
       setSettings(saved)
-      toast.success('Explorer updated')
+      toast.success(t('networks.explorerUpdated'))
       setEditorOpen(false)
     } catch (error) {
       if (request === operation.current) {
         toast.error(
-          'Explorer Update Failed',
-          error instanceof Error ? error.message : 'Check the explorer URL and path.'
+          t('networks.explorerFailed'),
+          error instanceof Error ? error.message : t('networks.checkExplorer')
         )
       }
     } finally {
@@ -142,15 +144,17 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
       {option && (
         <button
           type="button"
-          aria-label="Block Explorer"
+          aria-label={t('networks.explorer')}
           disabled={!isLoaded || opening || saving}
           onClick={() => void openEditor()}
           className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border/60 bg-card px-3 py-3 text-left transition-colors hover:border-primary/30 disabled:opacity-50"
         >
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">Block Explorer</span>
+            <span className="block text-sm font-medium">{t('networks.explorer')}</span>
             <span className="block truncate text-xs text-muted">
-              {!isLoaded ? 'Loading...' : (effectiveExplorer?.label ?? 'Not configured')}
+              {!isLoaded
+                ? t('common.loading')
+                : (effectiveExplorer?.label ?? t('networks.notConfigured'))}
               {isLoaded &&
                 effectiveExplorer?.baseUrl &&
                 ` · ${effectiveExplorer.baseUrl.replace(/^https?:\/\//, '')}`}
@@ -172,23 +176,25 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
         >
           <DialogHeader className="shrink-0">
             <DialogTitle>
-              {customEditing ? 'Custom Explorer' : `${editing?.label} Explorer`}
+              {customEditing
+                ? t('networks.customExplorer')
+                : t('networks.namedExplorer', { name: editing?.label ?? '' })}
             </DialogTitle>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto">
             {customEditing ? (
               <div className="space-y-3">
                 <Input
-                  aria-label="Custom explorer name"
+                  aria-label={t('networks.customExplorerName')}
                   value={name}
                   maxLength={64}
                   disabled={saving}
                   onChange={event => setName(event.target.value)}
-                  placeholder="Name (optional)"
+                  placeholder={t('networks.nameOptional')}
                   className="h-11 rounded-lg"
                 />
                 <Input
-                  aria-label={`${editing?.label ?? ''} explorer URL`}
+                  aria-label={t('networks.namedExplorerUrl', { name: editing?.label ?? '' })}
                   type="url"
                   value={url}
                   disabled={saving}
@@ -197,9 +203,9 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
                   className="h-11 rounded-lg font-mono text-xs"
                 />
                 <label className="block space-y-1.5 text-xs text-muted">
-                  <span>Transaction path</span>
+                  <span>{t('networks.transactionPath')}</span>
                   <Input
-                    aria-label="Transaction path"
+                    aria-label={t('networks.transactionPath')}
                     value={transactionPath}
                     disabled={saving}
                     onChange={event => setTransactionPath(event.target.value)}
@@ -210,13 +216,13 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
               </div>
             ) : (
               <>
-                <div className="space-y-2" aria-label="Explorer presets">
+                <div className="space-y-2" aria-label={t('networks.explorerPresets')}>
                   {presets.map(preset => (
                     <EndpointOption
                       key={`${preset.baseUrl}/${preset.transactionPath}`}
                       label={preset.label}
                       url={preset.baseUrl}
-                      ariaLabel={`Use ${preset.label} explorer`}
+                      ariaLabel={t('networks.useExplorer', { name: preset.label })}
                       selected={
                         selected
                           ? isSameExplorer(selected, preset)
@@ -229,7 +235,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
                 </div>
                 <section className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-medium">Custom Explorer</h3>
+                    <h3 className="text-sm font-medium">{t('networks.customExplorer')}</h3>
                     <Button
                       variant="outline"
                       className="h-8 gap-1.5 px-2.5 text-xs"
@@ -237,7 +243,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
                       onClick={openCustomEditor}
                     >
                       <Icon icon={custom ? 'lucide:pencil' : 'lucide:plus'} className="size-3.5" />
-                      {custom ? 'Edit' : 'Add'}
+                      {t(custom ? 'common.edit' : 'common.add')}
                     </Button>
                   </div>
                   {custom && (
@@ -245,7 +251,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
                       label={custom.label}
                       url={custom.baseUrl}
                       selected
-                      ariaLabel={`Use ${custom.label} explorer`}
+                      ariaLabel={t('networks.useExplorer', { name: custom.label })}
                       disabled={saving}
                       onClick={() => void apply(custom)}
                     />
@@ -257,7 +263,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
           {customEditing && (
             <DialogFooter>
               <Button variant="outline" disabled={saving} onClick={() => setCustomEditing(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button
                 isLoading={saving}
@@ -266,7 +272,7 @@ export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
                   editing && void apply(buildCustomExplorer(editing, name, url, transactionPath))
                 }
               >
-                Save Explorer
+                {t('networks.saveExplorer')}
               </Button>
             </DialogFooter>
           )}

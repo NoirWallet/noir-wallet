@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import WalletIcon from '@/images/wallet-icon.svg'
@@ -9,9 +10,10 @@ declare const __APP_VERSION__: string
 declare const __BUILD_TIME__: string
 
 export function About() {
+  const { locale, t } = useTranslation()
   const { navigate } = useNavigate()
   const version = __APP_VERSION__
-  const buildTime = new Date(__BUILD_TIME__).toLocaleString(undefined, {
+  const buildTime = new Date(__BUILD_TIME__).toLocaleString(locale === 'en' ? undefined : locale, {
     year: 'numeric',
     month: 'numeric',
     day: 'numeric',
@@ -23,19 +25,19 @@ export function About() {
 
   return (
     <div className="page-container">
-      <PageHeader title="About" showBack />
+      <PageHeader title={t('settings.about')} showBack />
 
       <div className="page-content">
         <div className="flex flex-col items-center py-8">
           <div className="flex items-center justify-center mb-4">
-            <img src={WalletIcon} alt="Wallet" className="w-20 h-20" />
+            <img src={WalletIcon} alt={t('onboarding.wallet')} className="w-20 h-20" />
           </div>
 
           <h2 className="text-xl font-semibold mb-2">Noir Wallet</h2>
-          <p className="text-sm text-muted mb-6">Version {version}</p>
+          <p className="text-sm text-muted mb-6">{t('settings.version', { version })}</p>
 
           <p className="text-sm text-center text-muted max-w-xs mb-4">
-            A privacy-first multi-chain wallet built for security and ease of use
+            {t('settings.walletDescription')}
           </p>
 
           <div className="mb-8">
@@ -48,21 +50,21 @@ export function About() {
               className="w-full p-4 bg-card rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
             >
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted">Terms of Use</span>
+                <span className="text-sm text-muted">{t('onboarding.termsOfUse')}</span>
                 <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
               </div>
             </button>
 
             <div className="p-4 bg-card rounded-xl">
               <div className="flex items-center justify-between">
-                <span className="text-sm text-muted">License</span>
+                <span className="text-sm text-muted">{t('settings.license')}</span>
                 <span className="text-sm">{license}</span>
               </div>
             </div>
 
             <div className="p-4 bg-card rounded-xl">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-muted">Build</span>
+                <span className="text-sm text-muted">{t('settings.build')}</span>
                 <time dateTime={__BUILD_TIME__} className="text-right text-sm">
                   {buildTime}
                 </time>
@@ -71,7 +73,7 @@ export function About() {
           </div>
 
           <p className="text-xs text-muted mt-8">
-            © {currentYear} Noir Wallet. All rights reserved.
+            {t('settings.copyright', { year: currentYear })}
           </p>
         </div>
       </div>

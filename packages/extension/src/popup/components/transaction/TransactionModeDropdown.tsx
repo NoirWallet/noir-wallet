@@ -1,4 +1,4 @@
-import { useTranslation } from '@/i18n'
+import { useTranslation, type Translator } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { BalanceDomain } from '@/popup/components/account/BalanceDomainTabs'
 import {
@@ -15,11 +15,13 @@ export const sendModeLabels = {
   shield: 'Shield'
 } satisfies Record<BalanceDomain, string>
 
-export const swapModeLabels = {
-  public: 'Swap(Public)',
-  private: 'Swap(Incognito)',
-  shield: 'Private swap'
-} satisfies Record<BalanceDomain, string>
+export function swapModeLabels(t: Translator): Record<BalanceDomain, string> {
+  return {
+    public: t('swap.publicMode'),
+    private: t('swap.incognitoMode'),
+    shield: t('swap.privateMode')
+  }
+}
 
 export function TransactionModeDropdown<Mode extends string>({
   action,
@@ -65,7 +67,7 @@ export function TransactionModeDropdown<Mode extends string>({
       <DropdownMenuContent
         align="center"
         className="min-w-44"
-        aria-label={action === 'Send' ? t('send.sendMode') : `${action} mode`}
+        aria-label={action === 'Send' ? t('send.sendMode') : t('swap.mode')}
       >
         <DropdownMenuRadioGroup
           value={value}

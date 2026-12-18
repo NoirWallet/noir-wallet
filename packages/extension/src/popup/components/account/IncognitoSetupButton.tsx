@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import incognitoWatermark from '@/images/figma-incognito-watermark.svg'
 import { cn } from '@/lib/utils'
@@ -20,6 +21,7 @@ export function IncognitoSetupButton({
   readonly onRequestSetup?: () => void
   readonly onCompleted?: () => void
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
 
@@ -28,7 +30,7 @@ export function IncognitoSetupButton({
       <button
         ref={trigger}
         type="button"
-        aria-label="Enable Incognito"
+        aria-label={t('account.enableIncognito')}
         aria-haspopup={onAddEvmNetwork ? undefined : 'dialog'}
         disabled={disabled}
         onClick={() => {
@@ -66,6 +68,7 @@ export function IncognitoSetupDialog({
   readonly onCompleted?: () => void
   readonly returnFocus?: () => void
 }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pending = useRef(false)
@@ -89,7 +92,7 @@ export function IncognitoSetupDialog({
       }
     } catch (caught) {
       if (mounted.current) {
-        setError(caught instanceof Error ? caught.message : 'Unable to enable Incognito.')
+        setError(caught instanceof Error ? caught.message : t('account.enableFailed'))
       }
     } finally {
       pending.current = false
@@ -124,8 +127,7 @@ export function IncognitoSetupDialog({
             <img className="mt-4 size-[70px] opacity-35" src={incognitoWatermark} alt="" />
           </div>
           <DialogDescription className="px-3 pt-3 leading-[18px] text-wallet-secondary">
-            Create an Incognito account to keep your DeFi positions separate from your public
-            wallet. The same recovery phrase backs up both accounts.
+            {t('account.incognitoDescription')}
           </DialogDescription>
           {error && <InlineError message={error} />}
           <Button
@@ -134,7 +136,7 @@ export function IncognitoSetupDialog({
             disabled={busy}
             onClick={() => void create()}
           >
-            {busy ? 'Creating…' : 'Create Now'}
+            {busy ? t('account.creating') : t('account.createNow')}
           </Button>
         </div>
       </DialogContent>

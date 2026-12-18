@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { formatAccountName } from '@/lib/format'
 import { toast } from '@/store/toast-store'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
@@ -25,6 +26,7 @@ export function DAppConnectPrompt({
   modeControl,
   onConnect
 }: DAppConnectPromptProps) {
+  const { t } = useTranslation()
   const [connecting, setConnecting] = useState(false)
   const incognito = executionMode === 'private'
   const palette = resolveDAppFooterPalette(darkPalette, executionMode)
@@ -37,7 +39,7 @@ export function DAppConnectPrompt({
       await onConnect()
     } catch (error) {
       console.error('Failed to connect account to dApp:', error)
-      toast.error(error instanceof Error ? error.message : 'Unable to connect this account')
+      toast.error(error instanceof Error ? error.message : t('dapp.connectFailed'))
     } finally {
       setConnecting(false)
     }
@@ -45,7 +47,7 @@ export function DAppConnectPrompt({
 
   return (
     <footer
-      aria-label="Current dApp connection"
+      aria-label={t('dapp.currentConnection')}
       data-testid="dapp-connect-prompt"
       data-wallet-palette={palette}
       className="dapp-connection-bar relative z-10 flex h-[66px] shrink-0 items-center gap-[9px] px-4 text-foreground"
@@ -65,7 +67,7 @@ export function DAppConnectPrompt({
       <div className="flex-1 min-w-0">
         <div className="truncate text-base leading-5 font-medium">{host}</div>
         <div className="text-xs text-muted truncate">
-          {`${formatAccountName(accountName, 14)} · Not connected`}
+          {formatAccountName(accountName, 14)} · {t('dapp.notConnected')}
         </div>
       </div>
       {modeControl ? (
@@ -87,7 +89,7 @@ export function DAppConnectPrompt({
               width={14}
               aria-hidden="true"
             />
-            {incognito ? 'Incognito' : 'Public'}
+            {incognito ? 'Incognito' : t('portfolio.public')}
           </span>
         )
       )}
@@ -100,7 +102,7 @@ export function DAppConnectPrompt({
         {connecting && (
           <Icon icon="lucide:loader-2" width={12} height={12} className="animate-spin" />
         )}
-        Connect
+        {t('dapp.connect')}
       </button>
     </footer>
   )

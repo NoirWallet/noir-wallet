@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import type { SwapStatus } from '@/core/services/intents-api'
 import { TransactionResult } from '../transaction/TransactionResult'
@@ -97,6 +98,13 @@ interface SwapStatusDisplayProps {
   portfolio?: PortfolioReadModel | null
 }
 
+const beforeSubmissionLabels = {
+  'approval-failed': 'activity.failed',
+  submitting: 'swap.submitting',
+  retry: 'swap.quoteUnavailable',
+  'review-required': 'swap.reviewRequired'
+} as const
+
 export function SwapStatusDisplay({
   network,
   status,
@@ -131,6 +139,7 @@ export function SwapStatusDisplay({
   activeAccount,
   portfolio
 }: SwapStatusDisplayProps) {
+  const { t } = useTranslation()
   const currentStatus = status?.status || 'PENDING_DEPOSIT'
   const destinationTxHash = status?.swapDetails?.destinationChainTxHashes?.[0]?.hash
   const requiredConfirmations = ZCASH_CONFIRMATIONS
@@ -210,21 +219,32 @@ export function SwapStatusDisplay({
     ? fallbackSteps.map(step => ({
         ...step,
         state: 'pending' as const,
-        statusLabel: 'Not started'
+        statusLabel: t('activity.notStarted')
       }))
     : fallbackSteps
   const steps = approvalStep ? [approvalStep, ...downstreamSteps] : downstreamSteps
   const fallbackStatus = getSwapResultStatus(beforeSubmission?.kind, statusCopy, originTxHash)
   const txStatus = fallbackStatus.result
+  const fallbackLabel = beforeSubmission
+    ? t(beforeSubmissionLabels[beforeSubmission.kind])
+    : txStatus === 'success'
+      ? t('activity.completed')
+      : txStatus === 'failed' || txStatus === 'warning'
+        ? fallbackStatus.label
+        : originTxHash
+          ? t('send.submittedStatus')
+          : t('activity.pending')
   const resultAction = getSwapResultAction(
     txStatus,
     confidentialFunding?.phase === 'needs-auth' && onResumeConfidentialFunding !== undefined,
     !!confidentialFunding
   )
 
-  const labels = getSwapActionLabels(actionName)
   const isSend = actionName === 'Send' || actionName === 'Cross-chain Send'
   const showExchangeAmounts = !actionName || actionName === 'Swap'
+  const labels = showExchangeAmounts
+    ? { sendLabel: t('common.send'), receiveLabel: t('portfolio.receive') }
+    : getSwapActionLabels(actionName)
   const showFee = !!fee
   const showDestinationAmount = showExchangeAmounts && confidentialFunding?.phase !== 'refunded'
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
@@ -261,20 +281,23 @@ export function SwapStatusDisplay({
     fee: fee ? { value: fee, symbol: 'ZEC' } : reviewDetails?.fee
   }
   const activityView = activityItem
-    ? buildActivityTransactionView({
-        item: activityItem,
-        network,
-        assetMetadata: activityCatalog.assetMetadata,
-        chainMetadata: activityCatalog.chainMetadata,
-        executionAddressModes:
-          activeAccount?.walletId === activityItem.scope.keyDomainId &&
-          activeAccount.accountId === activityItem.scope.accountId
-            ? buildActivityExecutionAddressModes(activeAccount.networks)
-            : undefined,
-        confidentialPlan,
-        refunded: confidentialFunding?.phase === 'refunded',
-        fallback
-      })
+    ? buildActivityTransactionView(
+        {
+          item: activityItem,
+          network,
+          assetMetadata: activityCatalog.assetMetadata,
+          chainMetadata: activityCatalog.chainMetadata,
+          executionAddressModes:
+            activeAccount?.walletId === activityItem.scope.keyDomainId &&
+            activeAccount.accountId === activityItem.scope.accountId
+              ? buildActivityExecutionAddressModes(activeAccount.networks)
+              : undefined,
+          confidentialPlan,
+          refunded: confidentialFunding?.phase === 'refunded',
+          fallback
+        },
+        t
+      )
     : null
   const precedingProgress = approvalStep
     ? { step: approvalStep, reference: approvalReference }
@@ -306,9 +329,9 @@ export function SwapStatusDisplay({
       showStatus={isSend || !!confidentialFunding}
       title={
         approvalFailed
-          ? 'Token approval not completed'
+          ? t('swap.approvalFailed')
           : submitting
-            ? 'Submitting'
+            ? t('swap.submitting')
             : confidentialFunding
               ? statusCopy.title
               : progress.title
@@ -330,14 +353,14 @@ export function SwapStatusDisplay({
                 className="h-[45px] flex-1"
                 onClick={beforeSubmission.onEdit}
               >
-                Back to Edit
+                {t('swap.backToEdit')}
               </Button>
               <Button
                 className="h-[45px] flex-1"
                 onClick={beforeSubmission.onRetry}
                 disabled={beforeSubmission.disabled}
               >
-                Retry
+                {t('common.retry')}
               </Button>
             </div>
           </div>
@@ -345,7 +368,7 @@ export function SwapStatusDisplay({
           <div className="w-full space-y-2">
             <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
             <Button className="h-[45px] w-full" onClick={beforeSubmission.onEdit}>
-              Back to Edit
+              {t('swap.backToEdit')}
             </Button>
           </div>
         ) : beforeSubmission?.kind === 'review-required' ? (
@@ -356,7 +379,7 @@ export function SwapStatusDisplay({
               onClick={beforeSubmission.onContinue}
               disabled={beforeSubmission.continueDisabled}
             >
-              Review New Quote
+              {t('swap.reviewQuote')}
             </Button>
           </div>
         ) : resultAction === 'continue' && onResumeConfidentialFunding ? (
@@ -366,7 +389,7 @@ export function SwapStatusDisplay({
             isLoading={resumingConfidentialFunding}
             className="h-[45px] w-full"
           >
-            Continue
+            {t('common.continue')}
           </Button>
         ) : (
           <Button
@@ -374,7 +397,7 @@ export function SwapStatusDisplay({
             disabled={submitting || (resultAction !== 'done' && viewActivityDisabled)}
             className="h-[45px] w-full"
           >
-            {resultAction === 'done' ? 'Done' : 'View Activity'}
+            {resultAction === 'done' ? t('common.done') : t('send.viewActivity')}
           </Button>
         )
       }
@@ -393,7 +416,7 @@ export function SwapStatusDisplay({
                 }
               : undefined
           }
-          status={fallbackStatus}
+          status={{ ...fallbackStatus, label: fallbackLabel }}
           settled={currentStatus === 'SUCCESS' && !waitsForSpendability}
           refunded={
             activityView?.isRefunded ??
@@ -431,7 +454,7 @@ export function SwapStatusDisplay({
           />
           <div className="flex min-w-0 items-center justify-between gap-3 border-b border-white/10 py-3">
             <span className="text-sm text-muted">
-              {showExchangeAmounts ? labels.sendLabel : 'Amount'}
+              {showExchangeAmounts ? labels.sendLabel : t('send.amount')}
             </span>
             <AmountDisplay
               value={amountIn}
@@ -454,7 +477,7 @@ export function SwapStatusDisplay({
 
           {showFee && (
             <div className="flex min-w-0 items-center justify-between gap-3 border-b border-white/10 py-3">
-              <span className="text-sm text-muted">Network fee</span>
+              <span className="text-sm text-muted">{t('send.networkFee')}</span>
               <AmountDisplay
                 value={fee}
                 symbol="ZEC"

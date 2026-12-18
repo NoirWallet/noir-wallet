@@ -1,6 +1,236 @@
 import type { MessageCatalog } from '../translator'
 
 export const portfolioMessages = {
+  shield: ['Shield', 'Shield 입금', '轉入 Shield'],
+  unshield: ['Unshield', 'Shield 출금', '轉出 Shield'],
+  amountUnavailable: [
+    'Deposit amount unavailable. Do not send funds.',
+    '입금액을 확인할 수 없습니다. 자금을 보내지 마세요.',
+    '無法取得存入金額。請勿發送資金。'
+  ],
+  awaitingConfirmation: ['Awaiting confirmation', '확인 대기 중', '等待確認'],
+  partialDeposit: ['Partial deposit', '일부 입금됨', '已部分存入'],
+  depositDetected: ['Deposit detected', '입금 감지됨', '已偵測到存款'],
+  quoteExpired: ['Quote expired', '견적 만료', '報價已過期'],
+  awaitingDeposit: ['Awaiting deposit', '입금 대기 중', '等待存入'],
+  processing: ['Processing', '처리 중', '處理中'],
+  shortfall: [
+    'Received less than minimum',
+    '받은 수량이 최소 수령 수량보다 적습니다',
+    '實收數量低於最低接收數量'
+  ],
+  receiveAccountChanged: [
+    'Account changed. Reopen Receive.',
+    '계정이 변경되었습니다. 받기 화면을 다시 여세요.',
+    '帳戶已變更。請重新開啟接收頁面。'
+  ],
+  nearTokensFailed: [
+    'Could not load NEAR Confidential tokens.',
+    'NEAR Confidential 토큰을 불러오지 못했습니다.',
+    '無法載入 NEAR Confidential 代幣。'
+  ],
+  noShieldReceive: [
+    'No Shield receiving options for this account.',
+    '이 계정에는 Shield로 받을 수 있는 방법이 없습니다.',
+    '此帳戶沒有可用的 Shield 收款方式。'
+  ],
+  noShieldToken: [
+    'This token is unavailable for Shield Receive.',
+    '이 토큰은 Shield로 받을 수 없습니다.',
+    '無法使用 Shield 接收此代幣。'
+  ],
+  loadingReceive: ['Loading receive address', '받는 주소 불러오는 중', '正在載入收款位址'],
+  receiveWarning: [
+    'Only send {symbol} on {network}. Using a different asset or network can result in loss of funds.',
+    '{network} 네트워크에서 {symbol}만 보내세요. 다른 자산이나 네트워크를 사용하면 자금을 잃을 수 있습니다.',
+    '僅限透過 {network} 網路發送 {symbol}。使用其他資產或網路可能導致資金損失。'
+  ],
+  minimumDeposit: ['Minimum deposit $1', '최소 입금액 $1', '最低存入金額為 1 美元'],
+  minimumOnNetwork: [
+    'Minimum deposit $1 (at least {amount} {symbol} on this network)',
+    '최소 입금액 $1(이 네트워크에서는 최소 {amount} {symbol})',
+    '最低存入金額為 1 美元（此網路至少須存入 {amount} {symbol}）'
+  ],
+  exactDeposit: [
+    'Send exactly {amount} {symbol}',
+    '정확히 {amount} {symbol}을(를) 보내세요',
+    '請按指定數量發送：{amount} {symbol}'
+  ],
+  checkDeposit: ['Check deposit status', '입금 상태 확인', '查看存入狀態'],
+  checkFailed: [
+    'Could not check deposit status',
+    '입금 상태를 확인하지 못했습니다',
+    '無法查看存入狀態'
+  ],
+  validUntil: ['Valid until {time}', '유효 기한: {time}', '有效期限：{time}'],
+  oneTimeAddress: ['One-time receive address', '일회용 받는 주소', '一次性收款位址'],
+  oneTimeQr: [
+    'One-time receiving address QR code',
+    '일회용 받는 주소 QR 코드',
+    '一次性收款位址 QR 碼'
+  ],
+  zcashQr: [
+    'Zcash shielded receiving address QR code',
+    'Zcash 보호 주소 QR 코드',
+    'Zcash 隱私收款位址 QR 碼'
+  ],
+  copyMemo: ['Copy memo', '메모 복사', '複製備註'],
+  aboutRefund: ['About refund address', '환불 주소 정보', '關於退款位址'],
+  refundInfo: [
+    'If this deposit cannot complete, funds return to this address on the sending network.',
+    '입금이 완료되지 않으면 보낸 네트워크의 이 주소로 자금이 반환됩니다.',
+    '若無法完成存入，資金將透過原發送網路退回此位址。'
+  ],
+  newAddress: ['New address', '새 주소', '新位址'],
+  paymentClosed: ['Payment window closed', '결제 기한이 지났습니다', '付款期限已過'],
+  deposited: ['Deposited', '입금된 수량', '已存入'],
+  remaining: ['Remaining', '남은 수량', '剩餘數量'],
+  receivedAmount: ['Received', '받은 수량', '已收到'],
+  checked: ['Checked: {status}', '확인 결과: {status}', '查詢結果：{status}'],
+  generating: ['Generating...', '생성 중…', '正在產生…'],
+  openWalletTab: ['Open wallet tab', '지갑 탭 열기', '開啟錢包分頁'],
+  openWalletFailed: [
+    'Could not open the wallet tab.',
+    '지갑 탭을 열지 못했습니다.',
+    '無法開啟錢包分頁。'
+  ],
+  generateQr: ['Generate QR Code', 'QR 코드 생성', '產生 QR 碼'],
+  noReceiveAddress: [
+    'Receiving address unavailable',
+    '받는 주소를 사용할 수 없습니다',
+    '無法使用收款位址'
+  ],
+  addressAndQr: [
+    'Address and QR code for the selected asset',
+    '선택한 자산의 주소와 QR 코드',
+    '所選資產的位址和 QR 碼'
+  ],
+  asset: ['Asset', '자산', '資產'],
+  assets: ['Assets', '자산', '資產'],
+  token: ['Token', '토큰', '代幣'],
+  loadingAccount: ['Loading account', '계정 불러오는 중', '正在載入帳戶'],
+  accountLoadFailed: ['Unable to load account.', '계정을 불러오지 못했습니다.', '無法載入帳戶。'],
+  incognitoUnavailable: [
+    'Incognito mode is unavailable for this account',
+    '이 계정에서는 Incognito 모드를 사용할 수 없습니다',
+    '此帳戶無法使用 Incognito 模式'
+  ],
+  enableIncognitoAddress: [
+    'Enable Incognito DApp address?',
+    '디앱에 Incognito 주소를 사용할까요?',
+    '要為 DApp 啟用 Incognito 位址嗎？'
+  ],
+  connectedSitesAddress: [
+    'Connected sites will use your Incognito address for this account.',
+    '연결된 사이트에서 이 계정의 Incognito 주소를 사용합니다.',
+    '已連線的網站將使用此帳戶的 Incognito 位址。'
+  ],
+  changeDappAddress: ['Change DApp address?', '디앱 주소를 변경할까요?', '要變更 DApp 位址嗎？'],
+  cancelOneRequest: [
+    '1 pending dApp request will be cancelled.',
+    '대기 중인 디앱 요청 1건이 취소됩니다.',
+    '將取消 1 筆待處理的 DApp 請求。'
+  ],
+  cancelRequests: [
+    '{count} pending dApp requests will be cancelled.',
+    '대기 중인 디앱 요청 {count}건이 취소됩니다.',
+    '將取消 {count} 筆待處理的 DApp 請求。'
+  ],
+  changeAddress: ['Change address', '주소 변경', '變更位址'],
+  modeFailed: [
+    'Unable to change dApp account mode',
+    '디앱 계정 모드를 변경할 수 없습니다',
+    '無法變更 DApp 帳戶模式'
+  ],
+  setupNear: ['Set up NEAR Confidential', 'NEAR Confidential 설정', '設定 NEAR Confidential'],
+  availableToShield: [
+    '{amount} available to shield',
+    'Shield로 옮길 수 있는 금액: {amount}',
+    '可轉入 Shield：{amount}'
+  ],
+  assetsToShield: [
+    'Assets available to shield',
+    'Shield로 옮길 수 있는 자산',
+    '可轉入 Shield 的資產'
+  ],
+  confirmOnDevice: [
+    'Confirm on your hardware wallet.',
+    '하드웨어 지갑에서 확인하세요.',
+    '請在硬體錢包上確認。'
+  ],
+  moveToShield: [
+    'Move eligible tokens from Public to Shield.',
+    '지원되는 토큰을 공개 잔액에서 Shield로 옮기세요.',
+    '將支援的代幣從公開餘額轉入 Shield。'
+  ],
+  shieldNow: ['Shield tokens now', '지금 Shield로 이동', '立即轉入 Shield'],
+  shieldAssets: ['Shield assets', 'Shield 자산', 'Shield 資產'],
+  shieldActivity: ['Shield activity', 'Shield 활동', 'Shield 交易紀錄'],
+  shieldBalance: ['Shield balance', 'Shield 잔액', 'Shield 餘額'],
+  totalBalance: ['Total balance', '총 잔액', '總餘額'],
+  shieldAccountUnavailable: [
+    'Shield account unavailable',
+    'Shield 계정을 사용할 수 없습니다',
+    '無法使用 Shield 帳戶'
+  ],
+  noShieldAssets: [
+    'No shielded assets yet.',
+    '아직 Shield에 자산이 없습니다.',
+    'Shield 中尚無資產。'
+  ],
+  enableZcash: ['Enable Zcash', 'Zcash 활성화', '啟用 Zcash'],
+  supportedNetworks: ['Supported networks', '지원 네트워크', '支援的網路'],
+  shieldProvider: ['Shield provider', 'Shield 서비스 제공업체', 'Shield 服務提供者'],
+  chooseProvider: [
+    'Choose a receiving provider',
+    '받을 때 사용할 서비스를 선택하세요',
+    '選擇收款服務提供者'
+  ],
+  nearDescription: [
+    'Confidential Intents processes transfers and swaps on a private NEAR shard. Your balance and transaction details stay out of public view.',
+    'Confidential Intents는 비공개 NEAR 샤드에서 전송과 스왑을 처리합니다. 잔액과 거래 내역은 공개되지 않습니다.',
+    'Confidential Intents 在 NEAR 的私人分片上處理轉帳和兌換。您的餘額和交易詳情不會公開。'
+  ],
+  zcashDescription: [
+    'Shielding moves your ZEC into Zcash’s shielded pool. Transfers within the pool keep both wallet addresses and the amount private.',
+    'Shield를 사용하면 ZEC가 Zcash 보호 풀로 이동합니다. 풀 내에서 전송할 때는 양쪽 지갑 주소와 금액이 공개되지 않습니다.',
+    'Shield 會將您的 ZEC 轉入 Zcash 隱私資金池。池內轉帳不會公開雙方的錢包位址和金額。'
+  ],
+  ironwoodDescription: [
+    'Shielding moves your ZEC into Ironwood, Zcash’s shielded pool. Transfers within the pool keep both wallet addresses and the amount private.',
+    'Shield를 사용하면 ZEC가 Zcash 보호 풀인 Ironwood로 이동합니다. 풀 내에서 전송할 때는 양쪽 지갑 주소와 금액이 공개되지 않습니다.',
+    'Shield 會將您的 ZEC 轉入 Zcash 隱私資金池 Ironwood。池內轉帳不會公開雙方的錢包位址和金額。'
+  ],
+  receiveAddress: ['Receive address', '받는 주소', '收款位址'],
+  explorerToken: ['View token on explorer', '탐색기에서 토큰 보기', '在區塊瀏覽器中查看代幣'],
+  explorerNetwork: ['View network explorer', '네트워크 탐색기 열기', '開啟網路的區塊瀏覽器'],
+  chartUnavailable: ['Chart unavailable', '차트를 표시할 수 없습니다', '無法顯示圖表'],
+  lendingApr: ['Lending APR', '대출 연이율', '借貸年利率'],
+  loadingApr: ['Loading APR', '연이율 불러오는 중', '正在載入年利率'],
+  earnNow: ['Earn now', '지금 수익 창출', '立即賺取收益'],
+  bitcoinAccount: ['Bitcoin account', 'Bitcoin 계정', 'Bitcoin 帳戶'],
+  bitcoinSwitchFailed: [
+    'Unable to switch the Bitcoin account.',
+    'Bitcoin 계정을 전환하지 못했습니다.',
+    '無法切換 Bitcoin 帳戶。'
+  ],
+  receiveBitcoin: ['Receive Bitcoin', 'Bitcoin 받기', '接收 Bitcoin'],
+  zcashSyncing: ['Zcash Syncing', 'Zcash 동기화 중', '正在同步 Zcash'],
+  syncProgress: [
+    'Zcash sync progress: {progress}',
+    'Zcash 동기화 진행률: {progress}',
+    'Zcash 同步進度：{progress}'
+  ],
+  height: ['Height:', '블록 높이:', '區塊高度：'],
+  eta: ['ETA:', '예상 남은 시간:', '預估剩餘時間：'],
+  underMinute: ['<1 min', '1분 미만', '不到 1 分鐘'],
+  syncHours: [
+    '~{hours}h {minutes}m',
+    '약 {hours}시간 {minutes}분',
+    '約 {hours} 小時 {minutes} 分鐘'
+  ],
+  syncMinutes: ['~{minutes} min', '약 {minutes}분', '約 {minutes} 分鐘'],
+  finishing: ['Finishing', '마무리 중', '即將完成'],
   chooseWallet: ['Choose wallet', '지갑 선택', '選擇錢包'],
   chooseAccount: [
     'Choose account, current: {name}',

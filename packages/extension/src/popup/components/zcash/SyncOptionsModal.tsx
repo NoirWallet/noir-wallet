@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { Input } from '../ui/input'
 import { Button } from '../ui/button'
 import { DatePicker } from '../ui/date-picker'
@@ -17,13 +18,14 @@ interface SyncOptionsModalProps {
 }
 
 export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsModalProps) {
+  const { locale, t } = useTranslation()
   const [syncType, setSyncType] = useState<SyncStart['type']>(initialSelection?.type ?? 'date')
   const [syncDate, setSyncDate] = useState<dayjs.Dayjs | null>(() =>
     initialSelection?.type === 'date' ? initialSelection.date : dayjs().startOf('day')
   )
   const [syncHeight, setSyncHeight] = useState(initialSelection?.height?.toString() ?? '')
   const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [lookupFailed, setLookupFailed] = useState(false)
   const activeRequest = useRef<AbortController | null>(null)
 
   useEffect(() => () => activeRequest.current?.abort(), [])
@@ -36,7 +38,7 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
 
   const handleConfirm = async () => {
     cancelLookup()
-    setError(null)
+    setLookupFailed(false)
     setIsLoading(true)
     const controller = new AbortController()
     activeRequest.current = controller
@@ -63,7 +65,7 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
     } catch (err) {
       if (activeRequest.current === controller && !controller.signal.aborted) {
         console.error('Failed to get block height:', err)
-        setError('Failed to fetch block height for this date. Please check your connection.')
+        setLookupFailed(true)
       }
     } finally {
       if (activeRequest.current === controller) {
@@ -85,10 +87,10 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
           onClick={() => {
             cancelLookup()
             setSyncType('date')
-            setError(null)
+            setLookupFailed(false)
           }}
         >
-          Registration Date
+          {t('networks.registrationDate')}
         </button>
         <button
           className={`text-sm font-medium pb-2 -mb-2.5 transition-colors ${
@@ -99,10 +101,10 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
           onClick={() => {
             cancelLookup()
             setSyncType('height')
-            setError(null)
+            setLookupFailed(false)
           }}
         >
-          Birthday Height
+          {t('account.birthdayHeight')}
         </button>
       </div>
 
@@ -114,14 +116,14 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
               cancelLookup()
               setSyncDate(value)
             }}
-            ariaLabel="Wallet creation date"
+            ariaLabel={t('account.creationDate')}
             minDate={dayjs(DEFAULT_NETWORK === 'mainnet' ? '2018-10-01' : '2018-01-01')}
-            placeholder="Select wallet creation date"
+            placeholder={t('account.selectCreationDate')}
+            locale={locale === 'en' ? undefined : locale}
+            previousMonthLabel={t('onboarding.previousMonth')}
+            nextMonthLabel={t('onboarding.nextMonth')}
           />
-          <p className="text-xs text-muted">
-            Approximate date when this wallet was first created. Defaults to today; choose an
-            earlier date if the wallet is older.
-          </p>
+          <p className="text-xs text-muted">{t('networks.creationDateHint')}</p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -132,18 +134,18 @@ export function SyncOptionsModal({ onConfirm, initialSelection }: SyncOptionsMod
               cancelLookup()
               setSyncHeight(e.target.value)
             }}
-            placeholder="e.g. 1000000"
+            placeholder={t('account.heightExample')}
             className="w-full h-[45px]"
           />
-          <p className="text-xs text-muted">The block height when this wallet was created.</p>
+          <p className="text-xs text-muted">{t('networks.heightHint')}</p>
         </div>
       )}
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {lookupFailed && <p className="text-xs text-destructive">{t('networks.heightFailed')}</p>}
 
       <div className="flex justify-end gap-3 pt-2">
         <Button className="w-full" onClick={handleConfirm} isLoading={isLoading} size="lg">
-          Confirm
+          {t('common.confirm')}
         </Button>
       </div>
     </div>

@@ -1529,7 +1529,7 @@ export function useZcashTransfer({
       disabled: actionDisabled,
       loading: actionLoading,
       onContinue: handleContinue
-    },
+    } as const,
     review: {
       open: active && showReview,
       onOpenChange: setReviewOpen,

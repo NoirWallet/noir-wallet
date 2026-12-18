@@ -32,12 +32,18 @@ export function Settings() {
       action: () => navigate('/dapp-connections')
     },
     ...(taskWalletsEnabled && hasTasks
-      ? [{ label: 'Tasks', icon: 'lucide:layers', action: () => navigate('/task-wallets') }]
+      ? [
+          {
+            label: t('settings.tasks'),
+            icon: 'lucide:layers',
+            action: () => navigate('/task-wallets')
+          }
+        ]
       : []),
     ...(hasTasks
       ? [
           {
-            label: 'Task Authorizations',
+            label: t('settings.taskAuthorizations'),
             icon: 'lucide:key-round',
             action: () => navigate('/task-authorizations')
           }

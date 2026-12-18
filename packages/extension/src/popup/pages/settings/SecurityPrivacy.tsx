@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
 import { getResponseErrorMessage } from '@/lib/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -19,13 +20,14 @@ import {
 } from '@/infrastructure/chains/zero-indexer-preferences'
 
 export function SecurityPrivacy() {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const [zeroIndexerEnabled, setZeroIndexerEnabled] = useState(false)
   const [zeroIndexerLoaded, setZeroIndexerLoaded] = useState(false)
   const [zeroIndexerLoading, setZeroIndexerLoading] = useState(false)
   const [zeroIndexerLoadError, setZeroIndexerLoadError] = useState(false)
   const [zeroIndexerSaving, setZeroIndexerSaving] = useState(false)
-  const [broadcastNode, setBroadcastNode] = useState('Auto')
+  const [broadcastNode, setBroadcastNode] = useState<string | null>(null)
   const enabledRevision = useRef(0)
   const enabledLoadRevision = useRef(0)
 
@@ -59,7 +61,7 @@ export function SecurityPrivacy() {
           type: 'GET_ZERO_INDEXER_NODE_STATUS'
         })
         if (active && revision === nodeRevision)
-          setBroadcastNode(selectedZeroIndexerNodeLabel(status))
+          setBroadcastNode(status.mode === 'auto' ? null : selectedZeroIndexerNodeLabel(status))
       } catch {
         // The node page provides retry and error feedback.
       }
@@ -100,16 +102,12 @@ export function SecurityPrivacy() {
         enabled: !zeroIndexerEnabled
       })
       if (!response?.success || typeof response.enabled !== 'boolean') {
-        throw new Error(
-          getResponseErrorMessage(response) || 'Could not update private broadcast preference'
-        )
+        throw new Error(getResponseErrorMessage(response) || t('settings.broadcastUpdateFailed'))
       }
       if (enabledRevision.current === revision) setZeroIndexerEnabled(response.enabled)
       if (response.warning) toast.error(response.warning)
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Could not update private broadcast preference'
-      )
+      toast.error(error instanceof Error ? error.message : t('settings.broadcastUpdateFailed'))
     } finally {
       setZeroIndexerSaving(false)
     }
@@ -117,31 +115,31 @@ export function SecurityPrivacy() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Security & Privacy" showBack />
+      <PageHeader title={t('settings.securityPrivacy')} showBack />
 
       <div className="page-content space-y-5">
         <div>
-          <p className="text-xs text-muted mb-2 px-1">Security</p>
+          <p className="text-xs text-muted mb-2 px-1">{t('settings.security')}</p>
           <button
             onClick={() => navigate('/change-password')}
             className="w-full p-4 bg-card rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm">Change Password</span>
+              <span className="text-sm">{t('settings.changePassword')}</span>
               <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
             </div>
           </button>
         </div>
 
         <div>
-          <p className="text-xs text-muted mb-2 px-1">Privacy</p>
+          <p className="text-xs text-muted mb-2 px-1">{t('settings.privacy')}</p>
           <section
-            aria-label="Zcash private broadcast settings"
+            aria-label={t('settings.broadcastSettings')}
             className="mb-3 overflow-hidden rounded-lg border border-white/10 bg-card"
           >
             <div className="flex items-center gap-2 p-4">
               <label htmlFor="zcash-private-broadcast" className="min-w-0 cursor-pointer text-sm">
-                Zcash Private Broadcast
+                {t('settings.privateBroadcast')}
               </label>
               <ZcashBroadcastHelp />
               <button
@@ -149,7 +147,7 @@ export function SecurityPrivacy() {
                 type="button"
                 role="switch"
                 aria-checked={zeroIndexerEnabled}
-                aria-label="Zcash Private Broadcast"
+                aria-label={t('settings.privateBroadcast')}
                 disabled={!zeroIndexerLoaded || zeroIndexerLoading || zeroIndexerSaving}
                 onClick={() => void handleZeroIndexerToggle()}
                 className="ml-auto shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
@@ -163,9 +161,9 @@ export function SecurityPrivacy() {
                 onClick={() => navigate('/zero-indexer-nodes')}
                 className="flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/5"
               >
-                <span className="text-sm">ZeroIndexer nodes</span>
+                <span className="text-sm">{t('settings.zeroIndexerNodes')}</span>
                 <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
-                  <span className="max-w-28 truncate">{broadcastNode}</span>
+                  <span className="max-w-28 truncate">{broadcastNode ?? t('networks.auto')}</span>
                   <Icon icon="lucide:chevron-right" className="size-4 shrink-0" />
                 </span>
               </button>
@@ -173,7 +171,8 @@ export function SecurityPrivacy() {
           </section>
           {zeroIndexerLoadError && (
             <InlineError
-              message="Could not load private broadcast preference"
+              message={t('settings.broadcastLoadFailed')}
+              retryLabel={t('common.retry')}
               onRetry={() => void loadZeroIndexerEnabled()}
               retrying={zeroIndexerLoading}
               className="mb-3"
@@ -186,7 +185,7 @@ export function SecurityPrivacy() {
             rel="noreferrer"
             className="inline-block px-1 text-xs text-muted underline underline-offset-2 hover:text-foreground"
           >
-            Privacy policy
+            {t('settings.privacyPolicy')}
           </a>
         </div>
       </div>

@@ -404,6 +404,7 @@ export function TransactionReviewExchangeSummary({
   readonly destinationLoading?: boolean
   readonly presentation: 'single' | 'exchange'
 }) {
+  const { t } = useTranslation()
   if (presentation === 'single') {
     return (
       <div className="flex max-w-full min-w-0 justify-start pb-14 pt-10 text-left text-[40px] font-semibold leading-tight">
@@ -436,7 +437,11 @@ export function TransactionReviewExchangeSummary({
                 <p className="text-xs font-normal leading-5 text-muted">{destinationLabel}</p>
               )}
               {index === 1 && destinationLoading ? (
-                <div className="space-y-2 py-1" role="status" aria-label="Refreshing quote">
+                <div
+                  className="space-y-2 py-1"
+                  role="status"
+                  aria-label={t('swap.refreshingQuote')}
+                >
                   <div className="h-6 w-44 animate-pulse rounded bg-card" />
                   <div className="h-3 w-16 animate-pulse rounded bg-card" />
                 </div>

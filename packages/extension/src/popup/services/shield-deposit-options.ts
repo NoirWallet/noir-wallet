@@ -1,4 +1,5 @@
 import { getSolanaNetworkConfig } from '@/config/networks'
+import { english, type Translator } from '@/i18n/translator'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
@@ -228,33 +229,39 @@ export function hasDepositSettlementShortfall(record: ExternalShieldDeposit): bo
   )
 }
 
-export function depositStatusLabel(record: ExternalShieldDeposit, now: number): string {
+export function depositStatusLabel(
+  record: ExternalShieldDeposit,
+  now: number,
+  t: Translator = english
+): string {
   if (record.phase === 'awaiting-payment' && depositRemainingRaw(record) === '0') {
-    return 'Awaiting confirmation'
+    return t('portfolio.awaitingConfirmation')
   }
   if (
     record.phase === 'awaiting-payment' &&
     (record.providerStatus === 'INCOMPLETE_DEPOSIT' ||
       BigInt(record.depositedAmountRaw ?? '0') > 0n)
   ) {
-    return 'Partial deposit'
+    return t('portfolio.partialDeposit')
   }
   if (record.phase === 'awaiting-payment' && hasExternalShieldDepositFunding(record)) {
-    return 'Deposit detected'
+    return t('portfolio.depositDetected')
   }
   if (record.phase === 'awaiting-payment' && isExternalShieldDepositExpired(record, now))
-    return 'Quote expired'
+    return t('portfolio.quoteExpired')
   switch (record.phase) {
     case 'awaiting-payment':
-      return 'Awaiting deposit'
+      return t('portfolio.awaitingDeposit')
     case 'processing':
-      return 'Processing'
+      return t('portfolio.processing')
     case 'ready':
-      return hasDepositSettlementShortfall(record) ? 'Received less than minimum' : 'Received'
+      return t(
+        hasDepositSettlementShortfall(record) ? 'portfolio.shortfall' : 'portfolio.receivedAmount'
+      )
     case 'refunded':
-      return 'Refunded'
+      return t('activity.refunded')
     case 'failed':
-      return 'Failed'
+      return t('activity.failed')
   }
 }
 

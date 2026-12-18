@@ -1,13 +1,9 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../ui/button'
 import type { SwapToken } from '@/core/services/intents-api'
-import {
-  formatChainName,
-  formatInsufficientBalance,
-  formatSortAddress,
-  formatSymbol
-} from '@/lib/format'
+import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
   formatAmount,
@@ -17,7 +13,7 @@ import {
 } from '@/lib/number-format'
 
 import type { FeeTier } from '@/config/fee'
-import { quoteReviewPrimaryAction } from '@/popup/services/quote-review'
+import { insufficientBalanceLabel, localizedQuoteAction } from './swap-copy'
 import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '../transaction/QuoteFeeAmount'
 import { RouteProviderLabel } from '../transaction/RouteProviderLabel'
@@ -115,7 +111,7 @@ export function SwapReviewView({
   amountIn,
   amountOut,
   recipient,
-  recipientLabel = 'Recipient',
+  recipientLabel,
   minAmountOut,
   priceImpact,
   arrivalEstimate,
@@ -158,12 +154,13 @@ export function SwapReviewView({
   destinationDetails,
   approvalDetails,
   hasSigningReview,
-  signingActionLabel = 'Sign Swap Order',
-  confirmLabel = 'Swap',
+  signingActionLabel,
+  confirmLabel,
   insufficient,
   insufficientSymbol = tokenIn.symbol,
   actionStatus
 }: SwapReviewViewProps) {
+  const { t } = useTranslation()
   const [showMore, setShowMore] = useState(false)
   const [showApprovalDetails, setShowApprovalDetails] = useState(false)
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
@@ -171,13 +168,13 @@ export function SwapReviewView({
   const destinationNetwork = destinationDetails?.network ?? formatChainName(tokenOut.blockchain)
   const sourceBadge = sourceAccount?.badge ?? fundingSource
   const actionLabel = combinedNetworkFee
-    ? 'Approve & Swap'
+    ? t('swap.approveSwap')
     : hasSigningReview
-      ? signingActionLabel
+      ? (signingActionLabel ?? t('swap.signOrder'))
       : approvalDetails
-        ? 'Approve token'
-        : confirmLabel
-  const primaryAction = quoteReviewPrimaryAction({
+        ? t('swap.approveToken')
+        : (confirmLabel ?? t('portfolio.swap'))
+  const primaryAction = localizedQuoteAction(t, {
     confirmLabel: actionLabel,
     onConfirm,
     confirmDisabled:
@@ -205,10 +202,10 @@ export function SwapReviewView({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-6">
         {submitting ? (
           <div>
-            <DetailItem label="Amount">
+            <DetailItem label={t('send.amount')}>
               <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
             </DetailItem>
-            <DetailItem label="Expected receive">
+            <DetailItem label={t('activity.expected')}>
               <AmountDisplay value={amountOut} symbol={formatSymbol(tokenOut.symbol)} />
             </DetailItem>
           </div>
@@ -235,7 +232,7 @@ export function SwapReviewView({
         )}
 
         <div className="mt-5 border-t border-border/60">
-          <DetailItem label="Network">
+          <DetailItem label={t('send.network')}>
             <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
               <span className="inline-flex items-center gap-1.5">
                 <ChainIcon
@@ -263,9 +260,9 @@ export function SwapReviewView({
             </span>
           </DetailItem>
           {sendMethod ? (
-            <DetailItem label="Send method">{sendMethod}</DetailItem>
+            <DetailItem label={t('swap.sendMethod')}>{sendMethod}</DetailItem>
           ) : (
-            <DetailItem label="Rate">
+            <DetailItem label={t('swap.rate')}>
               {quoteRefreshing ? (
                 <span className="inline-block h-4 w-32 animate-pulse rounded bg-card" />
               ) : rate ? (
@@ -280,7 +277,7 @@ export function SwapReviewView({
               )}
             </DetailItem>
           )}
-          <DetailItem label="Minimum Receive">
+          <DetailItem label={t('swap.minimumReceive')}>
             {quoteRefreshing ? (
               <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
             ) : (
@@ -292,7 +289,7 @@ export function SwapReviewView({
             )}
           </DetailItem>
           {appFee && appFee.bps > 0 && (
-            <DetailItem label="Fee">
+            <DetailItem label={t('send.fee')}>
               <QuoteFeeAmount
                 sourceAmountRaw={appFee.sourceAmountRaw}
                 decimals={tokenIn.decimals}
@@ -302,7 +299,7 @@ export function SwapReviewView({
             </DetailItem>
           )}
           {combinedNetworkFee && (
-            <DetailItem label="Network fee">
+            <DetailItem label={t('send.networkFee')}>
               <AmountDisplay
                 value={combinedNetworkFee.amount}
                 symbol={combinedNetworkFee.symbol}
@@ -311,7 +308,7 @@ export function SwapReviewView({
             </DetailItem>
           )}
           {provider && (
-            <DetailItem label="Provider">
+            <DetailItem label={t('send.provider')}>
               <RouteProviderLabel router={provider} routerName={routerName} />
             </DetailItem>
           )}
@@ -322,14 +319,14 @@ export function SwapReviewView({
               onClick={() => setShowMore(value => !value)}
               aria-expanded={showMore}
             >
-              {showMore ? 'Show less' : 'Show more'}
+              {showMore ? t('swap.showLess') : t('swap.showMore')}
               <Icon icon={showMore ? 'lucide:chevron-up' : 'lucide:chevron-down'} width={14} />
             </button>
           </div>
           {showMore && (
             <>
               {sourceAddress && (
-                <DetailItem label="Used account">
+                <DetailItem label={t('swap.usedAccount')}>
                   <SwapReviewParty
                     account={{ ...sourceAccount, address: sourceAddress, badge: sourceBadge }}
                     chain={{
@@ -339,7 +336,7 @@ export function SwapReviewView({
                   />
                 </DetailItem>
               )}
-              <DetailItem label={approvalDetails ? 'Approval network fee' : 'Network fee'}>
+              <DetailItem label={approvalDetails ? t('swap.approvalFee') : t('send.networkFee')}>
                 {quoteRefreshing ? (
                   <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
                 ) : sourceFeeControl ? (
@@ -365,7 +362,7 @@ export function SwapReviewView({
                   '—'
                 )}
               </DetailItem>
-              <DetailItem label={recipientLabel}>
+              <DetailItem label={recipientLabel ?? t('send.recipient')}>
                 <SwapReviewParty
                   account={{ ...destinationAccount, address: recipient }}
                   chain={{
@@ -375,17 +372,17 @@ export function SwapReviewView({
                   fullAddress
                 />
               </DetailItem>
-              <DetailItem label="Price impact">
+              <DetailItem label={t('swap.priceImpact')}>
                 <span className={(priceImpact ?? 0) > 5 ? 'text-danger' : undefined}>
                   {priceImpact === undefined ? '—' : formatPercentage(priceImpact)}
                 </span>
               </DetailItem>
-              <DetailItem label="Slippage tolerance">
+              <DetailItem label={t('swap.slippageTolerance')}>
                 <span>{slippage}%</span>
               </DetailItem>
 
               {arrivalEstimate && (
-                <DetailItem label="Estimated time">
+                <DetailItem label={t('swap.estimatedTime')}>
                   <span>{arrivalEstimate}</span>
                 </DetailItem>
               )}
@@ -393,7 +390,7 @@ export function SwapReviewView({
               {sourceTransferDetails && (
                 <>
                   {sourceAddress !== sourceTransferDetails.sender && (
-                    <DetailItem label="Source wallet">
+                    <DetailItem label={t('swap.sourceWallet')}>
                       <span className="inline-flex min-w-0 items-center justify-end gap-2">
                         <ChainIcon
                           chain={sourceTransferDetails.chainIcon}
@@ -430,9 +427,11 @@ export function SwapReviewView({
                 aria-expanded={showApprovalDetails}
                 className="flex w-full items-center justify-between gap-3 py-3 text-sm"
               >
-                <span className="shrink-0 text-muted">Token approval</span>
+                <span className="shrink-0 text-muted">{t('swap.tokenApproval')}</span>
                 <span className="inline-flex min-w-0 items-center gap-1.5 text-right font-medium">
-                  <span className="truncate">Approve {formatSymbol(approvalDetails.symbol)}</span>
+                  <span className="truncate">
+                    {t('swap.approveAsset', { symbol: formatSymbol(approvalDetails.symbol) })}
+                  </span>
                   <Icon
                     icon="lucide:chevron-down"
                     width={14}
@@ -446,14 +445,14 @@ export function SwapReviewView({
               {showApprovalDetails && (
                 <div className="space-y-2 pb-3 pl-3 text-xs">
                   <div className="flex justify-between gap-3">
-                    <span className="text-muted">Approval amount</span>
+                    <span className="text-muted">{t('swap.approvalAmount')}</span>
                     <AmountDisplay
                       value={approvalDetails.amount}
                       symbol={formatSymbol(approvalDetails.symbol)}
                     />
                   </div>
                   <div className="flex justify-between gap-3">
-                    <span className="shrink-0 text-muted">Approval spender</span>
+                    <span className="shrink-0 text-muted">{t('swap.spender')}</span>
                     <span title={approvalDetails.spender} className="text-xs">
                       {formatSortAddress(approvalDetails.spender)}
                     </span>
@@ -470,7 +469,7 @@ export function SwapReviewView({
           <TransactionNotice
             className="mt-3"
             tone="warning"
-            message={formatInsufficientBalance(insufficientSymbol)}
+            message={insufficientBalanceLabel(t, insufficientSymbol)}
           />
         ) : null}
       </div>
@@ -488,7 +487,7 @@ export function SwapReviewView({
               disabled={isLoading}
               className="min-w-0 flex-[1] bg-wallet-surface text-sm"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           )}
           <Button
@@ -499,7 +498,7 @@ export function SwapReviewView({
             isLoading={isLoading || quoteRefreshing}
             aria-label={
               primaryAction.onConfirm === onConfirm && approvalDetails && !combinedNetworkFee
-                ? 'Confirm token approval'
+                ? t('swap.confirmApproval')
                 : primaryAction.confirmLabel
             }
             className={`min-w-0 flex-[2] text-sm text-black ${primaryAction.confirmTone === 'warning' ? 'bg-warning hover:bg-warning/90' : ''}`}
@@ -525,12 +524,13 @@ function QuoteAssetRow({
   fiatValue: string
   loading?: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <section className="flex min-w-0 items-start gap-4">
       <TokenIcon token={token} size={42} />
       <div className="min-w-0 flex-1">
         {loading && !amount ? (
-          <div className="space-y-2 py-1" role="status" aria-label="Refreshing quote">
+          <div className="space-y-2 py-1" role="status" aria-label={t('swap.refreshingQuote')}>
             <div className="h-6 w-44 animate-pulse rounded bg-card" />
             <div className="h-3 w-16 animate-pulse rounded bg-card" />
           </div>

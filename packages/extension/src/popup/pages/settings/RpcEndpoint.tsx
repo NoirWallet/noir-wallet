@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   ensureRpcEndpointPreferencesLoaded,
@@ -79,19 +80,20 @@ function CustomRpcSection({
   readonly onSelect: (rpc: CustomChainRpcEndpoint) => void
   readonly onRemove: (rpc: CustomChainRpcEndpoint) => void
 }) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Custom RPC</h3>
+        <h3 className="text-sm font-medium">{t('networks.customRpc')}</h3>
         <Button size="sm" variant="outline" className="h-8" disabled={disabled} onClick={onAdd}>
-          <Icon icon="lucide:plus" className="size-4" /> Add
+          <Icon icon="lucide:plus" className="size-4" /> {t('common.add')}
         </Button>
       </div>
       {endpoints.map(rpc => (
         <div key={rpc.url} className="flex min-w-0 items-center border-b border-border/60">
           <button
             type="button"
-            aria-label={`Use ${rpc.label} RPC`}
+            aria-label={t('networks.useRpc', { name: rpc.label })}
             aria-pressed={selectedUrl !== undefined && isSameRpcUrl(selectedUrl, rpc.url)}
             disabled={disabled}
             onClick={() => onSelect(rpc)}
@@ -110,8 +112,8 @@ function CustomRpcSection({
           </button>
           <button
             type="button"
-            title={`Remove ${rpc.label}`}
-            aria-label={`Remove ${rpc.label}`}
+            title={t('networks.removeNamed', { name: rpc.label })}
+            aria-label={t('networks.removeNamed', { name: rpc.label })}
             disabled={disabled}
             onClick={() => onRemove(rpc)}
             className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:text-danger"
@@ -120,12 +122,15 @@ function CustomRpcSection({
           </button>
         </div>
       ))}
-      {endpoints.length === 0 && <p className="text-xs text-muted">No custom endpoints saved.</p>}
+      {endpoints.length === 0 && (
+        <p className="text-xs text-muted">{t('networks.noCustomEndpoints')}</p>
+      )}
     </div>
   )
 }
 
 export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
+  const { t } = useTranslation()
   const persistedSettings = useSettingsStore(state => state.chainEndpointSettings)
   const isLoaded = useSettingsStore(state => state.isLoaded)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
@@ -245,13 +250,13 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
         pingKey(chain, option.id)
       )
     ) {
-      toast.success('RPC Saved', `${option.label} is now selected`)
+      toast.success(t('networks.rpcSaved'), t('networks.rpcSelected', { name: option.label }))
     }
   }
 
   const selectZcashAuto = async () => {
     if (await saveSettings(() => buildRpcSelectionSettings(settings, zcashOption))) {
-      toast.success('Auto RPC Enabled')
+      toast.success(t('networks.autoRpcEnabled'))
     }
   }
 
@@ -271,8 +276,8 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
     } catch (error) {
       if (operation !== settingsOperation.current) return
       toast.error(
-        'RPC Settings Unavailable',
-        error instanceof Error ? error.message : 'Could not load RPC settings'
+        t('networks.rpcUnavailable'),
+        error instanceof Error ? error.message : t('networks.loadRpcFailed')
       )
     } finally {
       if (operation === settingsOperation.current) setOpeningChainId(null)
@@ -316,7 +321,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       return true
     } catch (error) {
       if (operation !== settingsOperation.current) return false
-      setActionError(error instanceof Error ? error.message : 'Could not update RPC settings.')
+      setActionError(error instanceof Error ? error.message : t('networks.updateRpcFailed'))
       return false
     } finally {
       if (operation === settingsOperation.current) {
@@ -334,10 +339,10 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
     if (!saved) return
     if (!adding) {
       toast.success(
-        customUrl === undefined ? 'Auto RPC Enabled' : 'RPC Saved',
-        customUrl === undefined
-          ? `${editing.label} will use available managed endpoints.`
-          : `${editing.label} will prefer the selected endpoint.`
+        t(customUrl === undefined ? 'networks.autoRpcEnabled' : 'networks.rpcSaved'),
+        t(customUrl === undefined ? 'networks.managedEndpoints' : 'networks.preferredEndpoint', {
+          network: editing.label
+        })
       )
     }
     setEditing(null)
@@ -357,7 +362,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
         withoutSavedChainRpcEndpoint(settings, deleteTarget.chainId, deleteTarget.rpc.url)
       )
     ) {
-      toast.success('Custom RPC Removed')
+      toast.success(t('networks.rpcRemoved'))
       setDeleteTarget(null)
     }
   }
@@ -368,7 +373,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
         buildRpcSelectionSettings(settings, zcashOption, rpc.url, rpc.label, true)
       )
     ) {
-      toast.success('RPC Saved', `${rpc.label} is now in use`)
+      toast.success(t('networks.rpcSaved'), t('networks.rpcInUse', { name: rpc.label }))
     }
   }
 
@@ -383,18 +388,20 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       {option && (
         <button
           type="button"
-          aria-label="RPC Endpoint"
+          aria-label={t('networks.rpcEndpoint')}
           disabled={!isLoaded || openingChainId !== null || saving}
           onClick={() => void (isZcash ? openRegistryEditor('zcash') : openChainEditor(option))}
           className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border/60 bg-card px-3 py-3 text-left transition-colors hover:border-primary/30 disabled:opacity-50"
         >
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">RPC Endpoint</span>
+            <span className="block text-sm font-medium">{t('networks.rpcEndpoint')}</span>
             <span className="block truncate text-xs text-muted">
               {!isLoaded
-                ? 'Loading...'
+                ? t('common.loading')
                 : (selectedRpc?.label ??
-                  (isZcash ? 'Auto' : `Auto · ${selectedAutoEndpoint?.label ?? 'Default'}`))}
+                  (isZcash
+                    ? t('networks.auto')
+                    : `${t('networks.auto')} · ${selectedAutoEndpoint?.label ?? t('networks.default')}`))}
               {isLoaded &&
                 ` · ${(
                   selectedRpc?.url ??
@@ -424,7 +431,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
           <div className="min-h-0 space-y-2 overflow-y-auto pr-1">
             <button
               type="button"
-              aria-label="Use automatic Zcash RPC"
+              aria-label={t('networks.autoZcashRpc')}
               aria-pressed={!zcashCustom}
               disabled={saving}
               onClick={() => void selectZcashAuto()}
@@ -434,10 +441,10 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
               )}
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">Auto</span>
+                <span className="block text-sm font-medium">{t('networks.auto')}</span>
                 {zcashAutoEndpoint && (
                   <span className="block truncate text-[11px] text-muted">
-                    Starts with {zcashAutoEndpoint.label} ·{' '}
+                    {t('networks.startsWith', { name: zcashAutoEndpoint.label })} ·{' '}
                     {zcashAutoEndpoint.url.replace(/^https?:\/\//, '')}
                   </span>
                 )}
@@ -451,7 +458,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
                 <button
                   key={option.id}
                   type="button"
-                  aria-label={`Use ${option.label} RPC`}
+                  aria-label={t('networks.useRpc', { name: option.label })}
                   disabled={saving}
                   onClick={() => void handleZcashSelect(editingRegistryGroup.chain, option)}
                   className={cn(
@@ -512,22 +519,30 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
         <DialogContent position="bottom" scroll="body" className="gap-3 p-5">
           <DialogHeader className="shrink-0">
             <DialogTitle>
-              {adding ? `Add ${editing?.label} RPC` : `${editing?.label} RPC`}
+              {adding
+                ? t('networks.addRpc', { name: editing?.label ?? '' })
+                : `${editing?.label} RPC`}
             </DialogTitle>
             <DialogDescription className={adding ? undefined : 'sr-only'}>
               {editing?.protocol === 'zcash-lightwalletd'
-                ? `Zcash ${DEFAULT_NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet'} gRPC-Web endpoint.`
-                : 'HTTPS endpoint. Localhost HTTP is allowed.'}
+                ? t('networks.zcashEndpoint', {
+                    network: t(
+                      DEFAULT_NETWORK === 'mainnet'
+                        ? 'networks.zcashMainnet'
+                        : 'networks.zcashTestnet'
+                    )
+                  })
+                : t('networks.httpsEndpoint')}
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 space-y-4 overflow-y-auto">
             {adding && (
               <Input
-                aria-label="Custom RPC name"
+                aria-label={t('networks.customRpcName')}
                 value={customName}
                 maxLength={64}
                 onChange={event => setCustomName(event.target.value)}
-                placeholder="Name (optional)"
+                placeholder={t('networks.nameOptional')}
                 disabled={saving}
                 className="h-11 rounded-lg"
               />
@@ -535,7 +550,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
             {adding && (
               <div>
                 <Input
-                  aria-label={`${editing?.label ?? ''} RPC URL`}
+                  aria-label={t('networks.rpcUrl', { name: editing?.label ?? '' })}
                   aria-invalid={actionError !== null}
                   aria-describedby={actionError ? 'custom-rpc-url-error' : undefined}
                   type="url"
@@ -561,11 +576,11 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
             )}
             {!adding && editing && editing.presets && editing.presets.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-medium text-muted">Provider presets</p>
+                <p className="text-xs font-medium text-muted">{t('networks.providerPresets')}</p>
                 <div data-testid="provider-presets" className="space-y-2">
                   <button
                     type="button"
-                    aria-label="Use automatic RPC"
+                    aria-label={t('networks.autoRpc')}
                     aria-pressed={!editingRpc}
                     disabled={saving}
                     onClick={() => void apply()}
@@ -575,9 +590,9 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
                     )}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium">Auto</span>
+                      <span className="block text-sm font-medium">{t('networks.auto')}</span>
                       <span className="block truncate text-[11px] text-muted">
-                        Starts with {editingAutoEndpoint?.label} ·{' '}
+                        {t('networks.startsWith', { name: editingAutoEndpoint?.label ?? '' })} ·{' '}
                         {editingAutoEndpoint?.url.replace(/^https?:\/\//, '')}
                       </span>
                     </span>
@@ -590,7 +605,7 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
                         key={preset.id}
                         label={preset.label}
                         url={preset.url}
-                        ariaLabel={`Use ${preset.label} RPC`}
+                        ariaLabel={t('networks.useRpc', { name: preset.label })}
                         selected={selected}
                         disabled={saving}
                         onClick={() => void apply(preset.url)}
@@ -625,10 +640,10 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
                 disabled={saving}
                 onClick={() => editing && openEditor(editing)}
               >
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button isLoading={saving} disabled={!url.trim()} onClick={() => void apply(url)}>
-                Verify & Add
+                {t('networks.verifyAdd')}
               </Button>
             </DialogFooter>
           )}
@@ -641,22 +656,22 @@ export function RpcEndpoint({ chainId }: { readonly chainId: string }) {
       >
         <DialogContent position="bottom">
           <DialogHeader>
-            <DialogTitle>Remove Custom RPC?</DialogTitle>
+            <DialogTitle>{t('networks.removeRpc')}</DialogTitle>
             <DialogDescription>
               {deleteTarget &&
               findChainEndpointOverride(settings, deleteTarget.chainId)?.rpc?.url ===
                 deleteTarget.rpc.url
-                ? 'The active endpoint will be removed. The default RPC will be used.'
-                : 'This endpoint will be removed from your saved RPC list.'}
+                ? t('networks.removeActiveRpc')
+                : t('networks.removeSavedRpc')}
             </DialogDescription>
           </DialogHeader>
           {dialogError}
           <DialogFooter>
             <Button variant="outline" disabled={saving} onClick={() => setDeleteTarget(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="destructive" isLoading={saving} onClick={() => void remove()}>
-              Remove
+              {t('common.remove')}
             </Button>
           </DialogFooter>
         </DialogContent>

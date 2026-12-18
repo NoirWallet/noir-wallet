@@ -1,4 +1,6 @@
 import { getActivityAssetEffects, type ActivityItem, type ActivityReadModel } from '@/core/activity'
+import { english, type Translator } from '@/i18n/translator'
+import type { WalletLocale } from '@/i18n/locale'
 import { getZcashChainId, parseAssetId } from '@/core/chains/registry'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import {
@@ -9,11 +11,11 @@ import {
 const ZCASH_CHAIN_IDS = new Set([getZcashChainId('mainnet'), getZcashChainId('testnet')])
 
 export const activityStatusLabels = {
-  all: 'All status',
-  pending: 'Pending',
-  completed: 'Completed',
-  failed: 'Failed',
-  cancelled: 'Cancelled'
+  all: 'activity.all',
+  pending: 'activity.pending',
+  completed: 'activity.completed',
+  failed: 'activity.failed',
+  cancelled: 'send.cancelled'
 } as const
 
 export type ActivityStatusFilter = keyof typeof activityStatusLabels
@@ -146,15 +148,20 @@ export function filterActivityItems(input: {
   return visible
 }
 
-function activityDateLabel(timestamp: number, now: number): string {
+function activityDateLabel(
+  timestamp: number,
+  now: number,
+  t: Translator,
+  locale: WalletLocale
+): string {
   const value = new Date(timestamp)
   const today = new Date(now)
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
   const key = value.toDateString()
-  if (key === today.toDateString()) return 'Today'
-  if (key === yesterday.toDateString()) return 'Yesterday'
-  return value.toLocaleDateString(undefined, {
+  if (key === today.toDateString()) return t('activity.today')
+  if (key === yesterday.toDateString()) return t('activity.yesterday')
+  return value.toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     ...(value.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' })
@@ -163,11 +170,12 @@ function activityDateLabel(timestamp: number, now: number): string {
 
 export function groupActivityItemsByDate(
   items: readonly ActivityItem[],
-  now = Date.now()
+  now = Date.now(),
+  { t, locale }: { t: Translator; locale: WalletLocale } = { t: english, locale: 'en' }
 ): readonly (readonly [string, readonly ActivityItem[]])[] {
   const groups = new Map<string, ActivityItem[]>()
   for (const item of items) {
-    const label = activityDateLabel(item.createdAt, now)
+    const label = activityDateLabel(item.createdAt, now, t, locale)
     const existing = groups.get(label)
     if (existing) existing.push(item)
     else groups.set(label, [item])

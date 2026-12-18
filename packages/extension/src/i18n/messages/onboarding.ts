@@ -158,7 +158,26 @@ export const onboardingMessages = {
   ],
   create: ['Create', '만들기', '建立'],
   password: ['Password', '비밀번호', '密碼'],
+  currentPassword: ['Current Password', '현재 비밀번호', '目前的密碼'],
+  newPassword: ['New Password', '새 비밀번호', '新密碼'],
+  enterCurrentPassword: ['Enter current password', '현재 비밀번호 입력', '輸入目前的密碼'],
+  enterNewPassword: ['Enter new password', '새 비밀번호 입력', '輸入新密碼'],
   passwordLength: ['{min}–{max} characters', '{min}~{max}자', '{min} 至 {max} 個字元'],
+  tooShort: [
+    'Password must be at least {min} characters',
+    '비밀번호는 {min}자 이상이어야 합니다',
+    '密碼至少須有 {min} 個字元'
+  ],
+  tooLong: [
+    'Password must be no more than {max} characters',
+    '비밀번호는 {max}자 이하여야 합니다',
+    '密碼不得超過 {max} 個字元'
+  ],
+  whitespaceOnly: [
+    'Password cannot contain only whitespace',
+    '비밀번호에는 공백 이외의 문자가 필요합니다',
+    '密碼不能只有空白字元'
+  ],
   passwordInstructions: [
     'Spaces count toward password length and are kept exactly as entered.',
     '공백도 비밀번호 길이에 포함되며 입력한 그대로 유지됩니다.',

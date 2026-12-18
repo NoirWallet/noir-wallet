@@ -19,7 +19,7 @@ interface PasswordInputProps {
 export function PasswordInput({
   value,
   onChange,
-  placeholder = 'Enter Password',
+  placeholder,
   label,
   error,
   className,
@@ -27,6 +27,7 @@ export function PasswordInput({
   disabled
 }: PasswordInputProps) {
   const { t } = useTranslation()
+  const inputPlaceholder = placeholder ?? t('onboarding.enterPassword')
   const inputId = useId()
   const errorId = useId()
   const [showPassword, setShowPassword] = useState(false)
@@ -50,8 +51,8 @@ export function PasswordInput({
         value={value}
         onChange={e => onChange(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={placeholder}
-        aria-label={label ? undefined : placeholder}
+        placeholder={inputPlaceholder}
+        aria-label={label ? undefined : inputPlaceholder}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined}
         disabled={disabled}

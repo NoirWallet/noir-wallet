@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useMemo, useRef, useState } from 'react'
 import { formatFiatAmount } from '@/lib/number-format'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
@@ -45,6 +46,7 @@ export function useHomeQuickShield({
   prices,
   balancesHidden = false
 }: HomeQuickShieldProps) {
+  const { t } = useTranslation()
   const network = useWalletStore(state => state.currentNetwork)
   const bonsaiEnabled = useBonsaiEnabled(network)
   const scopeKey = JSON.stringify([network, walletId, accountId, domain, active])
@@ -176,8 +178,8 @@ export function useHomeQuickShield({
                 />
               </div>
             ) : (
-              <TokenSelectorContent title="Select asset" onBack={close}>
-                <DialogDescription className="sr-only">Choose an asset</DialogDescription>
+              <TokenSelectorContent title={t('swap.selectAsset')} onBack={close}>
+                <DialogDescription className="sr-only">{t('common.chooseAsset')}</DialogDescription>
                 <ShieldTokenPicker
                   rows={assets.map(item => ({
                     item,
