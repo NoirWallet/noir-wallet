@@ -18,7 +18,10 @@ import {
   ChromeTokenVisibilityRepository,
   getTokenVisibilityStorageKey
 } from '../../../src/infrastructure/portfolio/chrome-token-visibility.ts'
-import { DetectedEvmAssetCoordinator } from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
+import {
+  DetectedEvmAssetCoordinator,
+  newEvmTokenReceipts
+} from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
 import { TokenTradabilityService } from '../../../src/services/tokens/token-tradability.ts'
 
 const NOW = 1_800_000_000_000
@@ -49,16 +52,6 @@ function memoryChrome() {
           }
         }
       }
-    }
-  }
-}
-
-function memoryDiscoverySession() {
-  const values = new Map()
-  return {
-    get: async key => ({ [key]: structuredClone(values.get(key)) }),
-    set: async update => {
-      for (const [key, value] of Object.entries(update)) values.set(key, structuredClone(value))
     }
   }
 }
@@ -264,120 +257,144 @@ test('rechecks expired whitelist decisions without replacing them on a failed ba
   expect(requests).toHaveLength(8)
 })
 
-test('manual discovery joins an in-flight request but bypasses the persisted automatic cooldown', async () => {
-  const chains = createInitialProductChainRegistry('mainnet')
-  const session = memoryDiscoverySession()
-  const record = createDetectedEvmAssetRecord(chains, {
-    chainId: 'eip155:1',
-    contractAddress: CONTRACT,
-    metadata: { name: 'Example Token', symbol: 'EXT', decimals: 18 },
-    detectedAt: NOW,
-    lastSeenAt: NOW
+test('only adds new incoming ERC-20 holdings confirmed by RPC for the receiving account', async () => {
+  const incoming = (id, token, address = ADDRESS) => ({
+    id,
+    source: 'rpc',
+    status: 'final',
+    snapshot: {
+      direction: 'incoming',
+      primaryAmount: { assetId: token.assetId, amountRaw: '1', metadata: { symbol: 'FAKE' } },
+      recipient: { chainId: token.chainId, address }
+    }
   })
-  const firstRequest = Promise.withResolvers()
-  let discoveryRequests = 0
-  const options = {
-    chains,
+  const token = tokenCandidate(1)
+  const empty = tokenCandidate(1, `0x${'3'.repeat(40)}`)
+  const known = tokenCandidate(1, `0x${'4'.repeat(40)}`)
+  const previous = incoming('old', tokenCandidate(1, `0x${'5'.repeat(40)}`))
+  const receipts = newEvmTokenReceipts(
+    [
+      previous,
+      incoming('other', tokenCandidate(1, `0x${'6'.repeat(40)}`), CONTRACT),
+      incoming('known', known),
+      incoming('spent', empty),
+      incoming('first', token),
+      incoming('second', token)
+    ],
+    [previous],
+    { main: ADDRESS, privateAddress: null }
+  )
+  const saved = []
+  const reads = []
+  const coordinator = new DetectedEvmAssetCoordinator({
+    chains: createInitialProductChainRegistry('mainnet'),
     repository: {
-      list: async () => [record],
-      upsert: async () => false
-    },
-    discovery: {
-      available: true,
-      discover: async () => {
-        discoveryRequests++
-        if (discoveryRequests === 1) await firstRequest.promise
-        return [
-          {
-            assetId: ASSET_ID,
-            chainId: 'eip155:1',
-            contractAddress: CONTRACT
-          }
-        ]
+      list: async () => [],
+      upsert: async records => {
+        saved.push(...records)
+        return true
       }
     },
-    resolveRpc: () => {
-      throw new Error('Existing Token metadata must not be queried again')
-    },
+    discovery: { available: false },
+    resolveRpc: () => ({
+      assertExpectedChain: async () => {},
+      getCode: async () => '0x1234',
+      callContract: async (_, selector) =>
+        selector === '0x313ce567'
+          ? `0x${'12'.padStart(64, '0')}`
+          : `0x${Buffer.from('REAL').toString('hex').padEnd(64, '0')}`,
+      getErc20Balance: async (contract, owner) => {
+        reads.push([contract, owner])
+        return contract === empty.contractAddress ? '0' : '1'
+      }
+    }),
     now: () => NOW
+  })
+  await coordinator.refreshFromActivity(receipts, new Set([known.assetId]), async () => true)
+  expect(reads.sort()).toEqual([
+    [CONTRACT, ADDRESS],
+    [empty.contractAddress, ADDRESS]
+  ])
+  expect(saved).toMatchObject([{ assetId: ASSET_ID, metadata: { symbol: 'REAL', decimals: 18 } }])
+})
+
+test('manual discovery joins ongoing work and respects a five-minute cooldown across restarts', async () => {
+  const storage = memoryChrome().chrome.storage.local
+  let now = NOW
+  const firstRequest = Promise.withResolvers()
+  let discoveryRequests = 0
+  const discover = async () => {
+    discoveryRequests++
+    if (discoveryRequests === 1) await firstRequest.promise
+    return []
   }
-  const schedule = new EvmTokenDiscoverySchedule('mainnet', session)
-  const coordinator = new DetectedEvmAssetCoordinator({ ...options, schedule })
-  const reconfigured = new DetectedEvmAssetCoordinator({ ...options, schedule })
-  const target = { address: ADDRESS, chainIds: ['eip155:1', 'eip155:137'] }
-  const automatic = coordinator.refresh([target])
-  const concurrentManual = reconfigured.refresh(
-    [{ ...target, chainIds: [...target.chainIds].reverse() }],
-    { force: true }
-  )
+  let schedule = new EvmTokenDiscoverySchedule('mainnet', storage)
+  const run = force =>
+    schedule.run(
+      ADDRESS,
+      force ? ['eip155:137', 'eip155:1'] : ['eip155:1', 'eip155:137'],
+      now,
+      force,
+      discover
+    )
+  const concurrent = Promise.all([run(false), run(true)])
   firstRequest.resolve()
-  await Promise.all([automatic, concurrentManual])
+  await concurrent
   expect(discoveryRequests).toBe(1)
 
-  const restarted = new DetectedEvmAssetCoordinator({
-    ...options,
-    schedule: new EvmTokenDiscoverySchedule('mainnet', session)
-  })
-  await restarted.refresh([target])
+  schedule = new EvmTokenDiscoverySchedule('mainnet', storage)
+  now += 5 * 60_000 - 1
+  await run(true)
   expect(discoveryRequests).toBe(1)
-  await Promise.all([restarted.refresh([target]), restarted.refresh([target], { force: true })])
+  now += 1
+  await Promise.all([run(false), run(true)])
   expect(discoveryRequests).toBe(2)
 })
 
-test('waits three minutes after failed discovery and six hours after success across restarts', async () => {
-  const chains = createInitialProductChainRegistry('mainnet')
-  const session = memoryDiscoverySession()
-  const target = { address: ADDRESS, chainIds: ['eip155:1'] }
+test('waits three minutes after failed discovery and 24 hours after success across restarts', async () => {
+  const storage = memoryChrome().chrome.storage.local
   const requests = []
   const minute = 60_000
   let now = NOW
   let unavailable = true
-  const createCoordinator = () =>
-    new DetectedEvmAssetCoordinator({
-      chains,
-      repository: { list: async () => [], upsert: async () => false },
-      discovery: {
-        available: true,
-        discover: async (_address, chainIds) => {
-          requests.push(chainIds)
-          if (unavailable) {
-            now += 10_000
-            throw new Error('Discovery timed out')
-          }
-          return []
+  const run = (chainId = 'eip155:1') =>
+    new EvmTokenDiscoverySchedule('mainnet', storage, () => now).run(
+      ADDRESS,
+      [chainId],
+      now,
+      false,
+      async (_address, chainIds) => {
+        requests.push(chainIds)
+        if (unavailable) {
+          now += 10_000
+          throw new Error('Discovery timed out')
         }
-      },
-      schedule: new EvmTokenDiscoverySchedule('mainnet', session, () => now),
-      resolveRpc: () => {
-        throw new Error('No candidate metadata is needed')
-      },
-      now: () => now
-    })
+        return []
+      }
+    )
 
-  await createCoordinator().refresh([target])
-  const restarted = createCoordinator()
+  await run()
   now += 3 * minute - 1
-  await restarted.refresh([target])
+  await run()
   expect(requests).toEqual([['eip155:1']])
   now += 1
-  await restarted.refresh([target])
-  await restarted.refresh([{ ...target, chainIds: ['eip155:137'] }])
+  await run()
+  await run('eip155:137')
   expect(requests).toEqual([['eip155:1'], ['eip155:1'], ['eip155:137']])
 
   now += 3 * minute - 10_000 - 1
-  await restarted.refresh([target])
+  await run()
   expect(requests).toHaveLength(3)
   now += 1
   unavailable = false
-  await restarted.refresh([target])
+  await run()
   expect(requests).toHaveLength(4)
 
-  now += 6 * 60 * minute - 1
-  const afterSuccess = createCoordinator()
-  await afterSuccess.refresh([target])
+  now += 24 * 60 * minute - 1
+  await run()
   expect(requests).toHaveLength(4)
   now += 1
-  await afterSuccess.refresh([target])
+  await run()
   expect(requests).toHaveLength(5)
 })
 
@@ -392,6 +409,7 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
   })
   const saved = []
   let iconReads = 0
+  let now = NOW
   let discoveryIcon
   const coordinator = new DetectedEvmAssetCoordinator({
     chains,
@@ -413,7 +431,7 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
         }
       ]
     },
-    schedule: new EvmTokenDiscoverySchedule('mainnet', memoryDiscoverySession()),
+    schedule: new EvmTokenDiscoverySchedule('mainnet', memoryChrome().chrome.storage.local),
     resolveRpc: () => {
       throw new Error('Existing Token metadata must not be queried again')
     },
@@ -421,7 +439,7 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
       iconReads++
       return 'https://static.four.meme/market/example.png'
     },
-    now: () => NOW
+    now: () => now
   })
 
   await coordinator.refresh([{ address: ADDRESS, chainIds: ['eip155:1'] }])
@@ -429,6 +447,7 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
   expect(iconReads).toBe(1)
 
   discoveryIcon = 'https://history.example/token-icon?source=example'
+  now += 5 * 60_000
   await coordinator.refresh([{ address: ADDRESS, chainIds: ['eip155:1'] }], { force: true })
   expect(saved[1].metadata.iconUrl).toBe(discoveryIcon)
   expect(iconReads).toBe(1)
