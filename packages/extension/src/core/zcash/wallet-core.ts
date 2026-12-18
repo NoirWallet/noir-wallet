@@ -19,14 +19,15 @@ import type {
   HardwarePcztPair,
   JournalReplayOptions,
   WalletSnapshotOptions,
+  WalletSummaryOptions,
   LedgerPcztSignatures,
+  MaxTransferEstimate,
   RPCSchema,
   VotingMethod,
   ZcashTransactionContext
 } from '../worker/types'
 import type { TransferEstimate, TransferResult } from './transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import type { MaxTransferEstimate } from '../worker/types'
 import type {
   Network,
   ZcashBalance,
@@ -760,7 +761,7 @@ export class ZcashWalletCore {
     return this.client.getTransactionHistory(accountId)
   }
 
-  async getWalletSummary(options?: { allowDuringSync?: boolean }) {
+  async getWalletSummary(options?: WalletSummaryOptions) {
     return this.client.getWalletSummary(options)
   }
 

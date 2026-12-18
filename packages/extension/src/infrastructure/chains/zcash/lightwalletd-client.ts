@@ -293,7 +293,12 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
         if (!tx.height) return { status: 'mempool' } as const
         const tip = await getLatestBlockHeight(pool.id, url, request)
         if (tip < tx.height) throw new Error('Transaction height exceeds chain tip')
-        return { status: 'confirmed', confirmations: tip - tx.height + 1, tip } as const
+        return {
+          status: 'confirmed',
+          confirmations: tip - tx.height + 1,
+          blockHeight: tx.height,
+          tip
+        } as const
       }),
     async getBlockHeightByTime(timestamp: number, timeoutMs = 60_000) {
       if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 0xffffffff)

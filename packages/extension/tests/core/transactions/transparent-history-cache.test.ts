@@ -74,6 +74,7 @@ test.describe('Transparent history transaction cache', () => {
       {
         txid: txid('e'),
         confirmations: 1,
+        height: 100,
         vout: [
           {
             valueZat: 100_000,
@@ -90,6 +91,7 @@ test.describe('Transparent history transaction cache', () => {
 
     expect(transaction).toMatchObject({
       status: 'success',
+      blockHeight: 100,
       confirmations: 3,
       requiredConfirmations: 3
     })
@@ -213,9 +215,15 @@ test.describe('Transparent history transaction cache', () => {
       fromType: 'transparent',
       status: 'success',
       confirmations: 10,
+      blockHeight: 100,
       depositAddress: 'deposit.near'
     })
-    const staleReceive = { ...succeeded, status: 'confirming' as const, confirmations: 2 }
+    const staleReceive = {
+      ...succeeded,
+      status: 'confirming' as const,
+      confirmations: 2,
+      blockHeight: 101
+    }
     const protectedSuccess = mergeTransactionsWithTransparentReceives([succeeded], [staleReceive])
     expect(protectedSuccess).toEqual([succeeded])
 
@@ -356,7 +364,7 @@ test.describe('Transparent history transaction cache', () => {
       expect(requiredScanHeight).toBe(102)
       const caughtUp = await readExternalReceiveConfirmations(transactions, rpc, 102)
       expect(caughtUp.requiredScanHeight).toBe(0)
-      expect(caughtUp.observed.get(unscannedHash)).toBe(3)
+      expect(caughtUp.observed.get(unscannedHash)).toEqual({ confirmations: 3, blockHeight: 100 })
       const withdrawal = walletTransaction({
         type: 'withdraw',
         status: 'success',
@@ -404,6 +412,32 @@ test.describe('Transparent history transaction cache', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test('recovers a missing mined height at 8/10 and retains the scan target through settlement', async context => {
+    const hash = txid('8')
+    const receipt = walletTransaction({
+      id: `rpc_treceive_${hash}`,
+      txHash: hash,
+      type: 'receive',
+      fromType: 'transparent',
+      status: 'success',
+      confirmations: 8
+    })
+    let height = 100
+    context.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ result: { txid: hash, confirmations: 8, height } })
+    )
+    const rpc = { nodeRpcUrl: 'https://node.example', rpcUrl: '' }
+    const result = await readExternalReceiveConfirmations([receipt], rpc, 101)
+    expect(result.requiredScanHeight).toBe(102)
+    const repaired = applyExternalReceiveConfirmations([receipt], result.observed)
+    expect(repaired).toEqual([{ ...receipt, blockHeight: 100 }])
+    height = 0xffffffff
+    expect((await readExternalReceiveConfirmations(repaired, rpc, 101)).requiredScanHeight).toBe(
+      102
+    )
+    expect((await readExternalReceiveConfirmations(repaired, rpc, 102)).requiredScanHeight).toBe(0)
   })
 
   test('repairs a stale shield amount from the shielded output and fee', () => {

@@ -26,6 +26,7 @@ import type {
   JournalSyncBatchResult,
   SyncOwner,
   WalletSnapshotOptions,
+  WalletSummaryOptions,
   VotingMethod,
   ZcashTransactionContext
 } from './types'
@@ -1029,13 +1030,14 @@ export class ZcashWorkerClient {
     return this.request('wallet.getTransactionHistory', { walletId: this.wid(), accountId })
   }
 
-  async getWalletSummary(options?: {
-    allowDuringSync?: boolean
-  }): Promise<RPCSchema['wallet.getWalletSummary']['response']> {
+  async getWalletSummary(
+    options?: WalletSummaryOptions
+  ): Promise<RPCSchema['wallet.getWalletSummary']['response']> {
     await this.ensureInitialized()
     return this.request('wallet.getWalletSummary', {
       walletId: this.wid(),
-      allowDuringSync: options?.allowDuringSync
+      allowDuringSync: options?.allowDuringSync,
+      requireFresh: options?.requireFresh
     })
   }
 

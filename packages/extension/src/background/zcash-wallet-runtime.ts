@@ -1185,8 +1185,13 @@ export class BackgroundZcashWalletRuntime {
     this.requestSync()
   }
 
-  private setBalanceFor(walletId: string, accountId: string, balance: ZcashBalance): void {
-    this.accountDataStore.setBalanceFor(this.network, walletId, accountId, balance)
+  private setBalanceFor(
+    walletId: string,
+    accountId: string,
+    balance: ZcashBalance,
+    balanceHeight?: number
+  ): void {
+    this.accountDataStore.setBalanceFor(this.network, walletId, accountId, balance, balanceHeight)
     this.broadcastPortfolioUpdate(walletId, accountId)
   }
 
@@ -6683,7 +6688,7 @@ export class BackgroundZcashWalletRuntime {
     }
 
     try {
-      const summary = await core.getWalletSummary()
+      const summary = await core.getWalletSummary({ requireFresh: true })
 
       if (options && !options.canApply()) return
 
@@ -6814,7 +6819,7 @@ export class BackgroundZcashWalletRuntime {
           )
         }
 
-        this.setBalanceFor(walletId, matchedAccount.id, balance)
+        this.setBalanceFor(walletId, matchedAccount.id, balance, summary.fully_scanned_height)
         updatedAccountIds.add(matchedAccount.id)
 
         const zecValue = Number(balance.total)
