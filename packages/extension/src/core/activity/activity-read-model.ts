@@ -244,7 +244,7 @@ function preferredAssetEffects(
   return primary.completeness === 'complete' ? primary : rpc
 }
 
-function normalizeHexHash(chainId: string, hash: string): string {
+export function normalizeHexHash(chainId: string, hash: string): string {
   const namespace = chainId.slice(0, chainId.indexOf(':'))
   return (namespace === 'eip155' || namespace === 'bip122') && /^(?:0x)?[0-9a-fA-F]+$/.test(hash)
     ? hash.toLowerCase()

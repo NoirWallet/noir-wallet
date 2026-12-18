@@ -1011,6 +1011,96 @@ test.describe('Activity read model', () => {
     }
   })
 
+  test('hides only the matching same-chain swap output in Activity, not the underlying credit', () => {
+    const local = graph()
+    local.root.kind = 'swap'
+    local.root.intent.counterAmount = { assetId: usdcAssetId, amountRaw: '99' }
+    const credit = supplemental({
+      id: 'rpc:swap-output',
+      source: 'rpc',
+      chainId: evmChainId,
+      assetId: usdcAssetId,
+      hash: evmHash.toLowerCase(),
+      createdAt: 1_200,
+      updatedAt: 1_200
+    })
+    const otherAsset = {
+      ...credit,
+      id: 'rpc:other-asset',
+      snapshot: { ...credit.snapshot, primaryAmount: { assetId: ethAssetId, amountRaw: '100' } }
+    }
+    const privateCredit = { ...credit, id: 'rpc:private', accountMode: 'private' }
+    const model = buildActivityReadModel({
+      scope,
+      localGraphs: [local],
+      supplementalItems: [credit, otherAsset, privateCredit]
+    })
+    const selection = { items: model.items, selectedChainIds: [evmChainId] }
+    expect(filterActivityItems(selection).map(item => item.id)).toEqual([
+      otherAsset.id,
+      privateCredit.id,
+      local.root.id
+    ])
+    expect(filterActivityItems({ ...selection, domain: 'public', assetId: usdcAssetId })).toEqual([
+      model.items.find(item => item.id === local.root.id)
+    ])
+    expect(model.items).toContainEqual(credit)
+  })
+
+  test('matches a separately settled swap only by its same-chain destination transaction', () => {
+    const credit = supplemental({
+      id: 'rpc:destination',
+      source: 'rpc',
+      chainId: evmChainId,
+      assetId: usdcAssetId,
+      hash: `0x${'b'.repeat(64)}`,
+      updatedAt: 1_200
+    })
+    const recipient = { chainId: evmChainId, address: peaAddress }
+    const receipt = { ...credit, kind: 'receive', snapshot: { ...credit.snapshot, recipient } }
+    const origin = mapTransactionGraphToActivityItem(graph())
+    const swap = {
+      ...origin,
+      kind: 'swap',
+      snapshot: {
+        ...origin.snapshot,
+        counterAmount: credit.snapshot.primaryAmount,
+        protocol: {
+          provider: 'rhea-cross-chain-dex',
+          isCrossChain: false,
+          origin: { chainId: evmChainId, assetId: ethAssetId },
+          destination: { chainId: evmChainId, assetId: usdcAssetId, recipient: peaAddress }
+        }
+      },
+      segments: [...origin.segments, { ...credit.segments[0], role: 'destination' }]
+    }
+    const other = { ...credit, id: 'rpc:other', segments: origin.segments }
+    const self = {
+      ...receipt,
+      id: 'rpc:self',
+      snapshot: { ...receipt.snapshot, sender: recipient }
+    }
+    const unrelated = {
+      ...receipt,
+      id: 'rpc:unrelated',
+      snapshot: { ...receipt.snapshot, recipient: { ...recipient, address: `0x${'1'.repeat(40)}` } }
+    }
+    const selection = {
+      items: [receipt, swap, other, self, unrelated],
+      selectedChainIds: [evmChainId]
+    }
+    expect(filterActivityItems(selection)).toEqual([swap, other, self, unrelated])
+    const source = mapTransactionGraphToActivityItem(
+      graph({ chainId: arbitrumChainId, assetId: `${arbitrumChainId}/slip44:60` })
+    )
+    const crossChain = {
+      ...swap,
+      snapshot: { ...source.snapshot, counterAmount: credit.snapshot.primaryAmount },
+      segments: [...source.segments, swap.segments[1]]
+    }
+    expect(filterActivityItems({ ...selection, items: [receipt, crossChain] })).toEqual([receipt])
+  })
+
   test('keeps the destination receipt beside a local cross-chain transfer', () => {
     const transfer = graph()
     const destinationId = parseTransactionSegmentId(`${transfer.root.id}:destination`)
