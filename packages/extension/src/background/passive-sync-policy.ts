@@ -25,12 +25,13 @@ export interface InterruptedSyncResumeState {
 }
 
 export async function getPeriodicSyncGap(state: PeriodicSyncActivityState): Promise<number | null> {
-  if (state.isWalletLocked && !state.hasPersistedSnapshot) return null
-  if (!state.isWalletLocked && (await state.hasActiveTransactions().catch(() => false))) return 1
-
-  const { currentHeight, job, lastProbe, now } = state
+  const { currentHeight, job, lastProbe, now, isWalletLocked } = state
+  if (isWalletLocked && !state.hasPersistedSnapshot) return null
   if (job && job.status !== 'completed' && job.targetHeight > currentHeight) return 1
-  const { BACKGROUND_MIN_GAP_BLOCKS: gap, TARGET_BLOCK_INTERVAL_MS: interval } = WALLET_CONFIG.SYNC
+  if (await state.hasActiveTransactions().catch(() => false)) return 1
+
+  const { SYNC } = WALLET_CONFIG
+  const gap = isWalletLocked ? SYNC.LOCKED_MIN_GAP_BLOCKS : SYNC.BACKGROUND_MIN_GAP_BLOCKS
   let observedAt = 0
   let height = currentHeight
   if (job?.status === 'completed') {
@@ -46,7 +47,9 @@ export async function getPeriodicSyncGap(state: PeriodicSyncActivityState): Prom
     height = lastProbe.height
   }
   const remaining = gap - Math.max(0, height - currentHeight)
-  if (observedAt > 0 && observedAt <= now && now - observedAt < remaining * interval) return null
+  const elapsed = now - observedAt
+  if (observedAt > 0 && elapsed >= 0 && elapsed < remaining * SYNC.TARGET_BLOCK_INTERVAL_MS)
+    return null
   return gap
 }
 
