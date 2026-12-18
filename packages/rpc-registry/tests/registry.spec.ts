@@ -31,11 +31,13 @@ test('serves broadcast nodes separately from sync RPC monitoring', async () => {
   )
   expect(response.status).toBe(200)
   await expect(response.json()).resolves.toEqual(ZERO_INDEXER_REGISTRY)
-  expect(ZERO_INDEXER_REGISTRY.networks.mainnet.map(endpoint => endpoint.url)).toEqual([
-    'https://tee.zknoir.com',
-    'https://tee.unsafe.zec.rocks'
-  ])
-  expect(ZERO_INDEXER_REGISTRY.networks.testnet).toHaveLength(1)
+  expect(Date.parse(ZERO_INDEXER_REGISTRY.updatedAt)).toBeGreaterThan(0)
+  for (const endpoints of Object.values(ZERO_INDEXER_REGISTRY.networks)) {
+    expect(endpoints.length).toBeGreaterThan(0)
+    expect(new Set(endpoints.map(endpoint => endpoint.id)).size).toBe(endpoints.length)
+    expect(new Set(endpoints.map(endpoint => endpoint.url)).size).toBe(endpoints.length)
+    for (const endpoint of endpoints) expect(new URL(endpoint.url).protocol).toBe('https:')
+  }
   const targets = getMonitorTargets()
   expect(new Set(targets.map(target => target.chainId))).toEqual(
     new Set(['zcash-mainnet', 'zcash-testnet'])

@@ -162,6 +162,7 @@ import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
   getZeroIndexerNodeStatus,
+  refreshZeroIndexerRegistry,
   removeCustomZeroIndexerNode,
   selectZeroIndexerNode
 } from './zero-indexer-node-settings'
@@ -2901,6 +2902,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
         })
       }
       if (alarm.name === BALANCE_SYNC_ALARM) {
+        void refreshManagedBroadcastNodes()
         void handlePeriodicBalanceSyncAlarm()
       }
       if (alarm.name === SYNC_KEEPALIVE_ALARM) {
@@ -2988,6 +2990,17 @@ const walletCleanupCoordinator = new WalletCleanupCoordinator(
 )
 
 const zeroIndexerUpdateQueue = new SerialTaskQueue()
+let zeroIndexerRuntimePending = false
+
+void runtimeNetworkReady.then(() => refreshManagedBroadcastNodes()).catch(() => {})
+
+async function refreshManagedBroadcastNodes(): Promise<void> {
+  if (networkRestartRequired) return
+  const changed = await refreshZeroIndexerRegistry().catch(() => false)
+  if ((changed || zeroIndexerRuntimePending) && !networkRestartRequired) {
+    await enqueueZeroIndexerUpdate(applyLatestZeroIndexerRuntime)
+  }
+}
 
 function enqueueZeroIndexerUpdate<T>(operation: () => Promise<T>): Promise<T> {
   return zeroIndexerUpdateQueue.run(operation)
@@ -3004,8 +3017,10 @@ async function getWorkerBroadcastOptions() {
 async function applyLatestZeroIndexerRuntime(): Promise<string | undefined> {
   try {
     await applyZeroIndexerOptionsToActiveWorker(DEFAULT_NETWORK, await getWorkerBroadcastOptions())
+    zeroIndexerRuntimePending = false
     return undefined
   } catch {
+    zeroIndexerRuntimePending = true
     return 'Saved. The active wallet will use this setting after it reconnects.'
   }
 }
@@ -4020,7 +4035,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
     void getZeroIndexerNodeStatus(message.refresh === true)
-      .then(status => sendResponse({ success: true, status }))
+      .then(async status => {
+        const warning = message.refresh
+          ? await enqueueZeroIndexerUpdate(applyLatestZeroIndexerRuntime)
+          : undefined
+        sendResponse({ success: true, status, ...(warning ? { warning } : {}) })
+      })
       .catch(() => sendResponse({ success: false, error: 'Could not load broadcast nodes' }))
     return true
   }
