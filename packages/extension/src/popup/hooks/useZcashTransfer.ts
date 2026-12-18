@@ -458,7 +458,8 @@ export function useZcashTransfer({
         : ''
       : (selfMove?.toAddress ?? '')
     : externalAddress
-  const paymentRecipient = extendedRecipient ? toAddress.trim() : effectiveToAddress
+  const paymentRecipient =
+    extendedRecipient || sendPrivately ? toAddress.trim() : effectiveToAddress
   const recipientFundingError =
     isNu8 && !canQuoteNu8
       ? 'This account cannot send to or from a Quantum-Safe address.'
@@ -1236,7 +1237,7 @@ export function useZcashTransfer({
   const feeCalculating = feeRequired && !feeReady && !feeError && selectedEstimate.loading
   const privatePreviewError =
     privateRouteUnavailable && paymentRecipient && isValidAmount && !recipientFundingError
-      ? NO_SWAP_ROUTE_NOTICE
+      ? 'This Zcash recipient is not supported by Send privately. Use a t1 or t3 address.'
       : privateQuoteError
   const actionLoading =
     active &&

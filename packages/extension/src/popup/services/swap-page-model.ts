@@ -254,9 +254,12 @@ export function resolveShieldDomainZecFundingSource(input: {
   readonly isZecSource: boolean
   readonly selectedFundingSource: FundingSource
   readonly publicPrivacySendRequested?: boolean
+  readonly publicPrivacyFundingSource?: FundingSource
   readonly privateSwapRequested?: boolean
 }): FundingSource {
-  if (!input.isZecSource || input.publicPrivacySendRequested) return input.selectedFundingSource
+  if (!input.isZecSource) return input.selectedFundingSource
+  if (input.publicPrivacySendRequested)
+    return input.publicPrivacyFundingSource ?? input.selectedFundingSource
   if (input.privateSwapRequested) return 'shielded'
   if (input.ordinarySwapRequested) {
     if (input.shieldZecSource === 'native-shielded') return 'shielded'
@@ -271,6 +274,25 @@ export function shieldConfidentialSwapActive(input: {
   readonly shieldZecSource: ShieldSwapZecSourceKind | null
 }): boolean {
   return input.shieldSwapSelected && input.shieldZecSource === 'intents'
+}
+
+export function resolveReviewedZcashDepositAmount(input: {
+  readonly reviewing: boolean
+  readonly quoteHandle: string | undefined
+  readonly review: RheaSwapReviewView | null
+  readonly depositAddress: string
+}): string | null {
+  const { reviewing, quoteHandle, review, depositAddress } = input
+  if (
+    !reviewing ||
+    !review ||
+    review.quoteHandle !== quoteHandle ||
+    review.execution.kind !== 'zcash-transfer' ||
+    review.execution.target !== depositAddress ||
+    review.execution.amountRaw !== review.amountIn
+  )
+    return null
+  return formatBaseUnitDecimalAmount(review.amountIn, 8)
 }
 
 export function resolveSwapReviewAction(input: {

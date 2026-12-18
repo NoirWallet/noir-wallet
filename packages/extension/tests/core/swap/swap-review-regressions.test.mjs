@@ -11,6 +11,7 @@ import {
 import {
   buildLiveSwapQuoteRequest,
   resolveNativeZecIntentsDestination,
+  resolveReviewedZcashDepositAmount,
   resolveScopedSwapZcashRecipient,
   resolveShieldDomainZecFundingSource,
   resolveShieldSwapZecRouteSource,
@@ -60,6 +61,31 @@ import {
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
 } from '../../../src/popup/services/public-private-send-preview.ts'
+
+it('uses the prepared Zcash input, not the exact-output target, for the reviewed deposit', () => {
+  const review = {
+    quoteHandle: 'rhea-quote:prepared',
+    amountIn: '210000',
+    execution: { kind: 'zcash-transfer', target: 'deposit', amountRaw: '210000' }
+  }
+  const input = {
+    reviewing: true,
+    quoteHandle: review.quoteHandle,
+    review,
+    depositAddress: review.execution.target
+  }
+  assert.equal(resolveReviewedZcashDepositAmount(input), '0.0021')
+  assert.equal(resolveReviewedZcashDepositAmount({ ...input, reviewing: false }), null)
+  assert.equal(resolveReviewedZcashDepositAmount({ ...input, quoteHandle: 'other' }), null)
+  assert.equal(resolveReviewedZcashDepositAmount({ ...input, depositAddress: 'other' }), null)
+  assert.equal(
+    resolveReviewedZcashDepositAmount({
+      ...input,
+      review: { ...review, execution: { ...review.execution, amountRaw: '200000' } }
+    }),
+    null
+  )
+})
 
 function combinedSwapFixture(t, executionMode) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 })
@@ -1327,6 +1353,23 @@ it('keeps public Send privately on its selected receiver type and private Swap o
   }
   assert.equal(
     resolveShieldDomainZecFundingSource({ ...source, publicPrivacySendRequested: true }),
+    'bonsai'
+  )
+  assert.equal(
+    resolveShieldDomainZecFundingSource({
+      ...source,
+      publicPrivacySendRequested: true,
+      publicPrivacyFundingSource: 'transparent'
+    }),
+    'transparent'
+  )
+  assert.equal(
+    resolveShieldDomainZecFundingSource({
+      ...source,
+      selectedFundingSource: 'shielded',
+      publicPrivacySendRequested: true,
+      publicPrivacyFundingSource: 'bonsai'
+    }),
     'bonsai'
   )
   assert.equal(

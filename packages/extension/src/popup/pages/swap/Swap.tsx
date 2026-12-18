@@ -311,6 +311,7 @@ import {
   resolveSwapExecutionSourceMode,
   resolveSwapSelectorBalanceMode,
   resolveSwapReviewAction,
+  resolveReviewedZcashDepositAmount,
   resolveSwapSourceExecutionTarget,
   resolveScopedSwapZcashRecipient,
   resolveSwapRecipientChainId,
@@ -1245,12 +1246,19 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
   const { sources: zecSourceRows, destinations: zecDestinationRows } = useMemo(
     () =>
       buildZcashSwapRows(
-        nativeZecShieldAvailable ? zcashOptions : [],
+        nativeZecShieldAvailable || publicPrivacySendRequested ? zcashOptions : [],
         storeBalance,
         currentNetwork,
         walletZecPrice
       ),
-    [nativeZecShieldAvailable, zcashOptions, storeBalance, currentNetwork, walletZecPrice]
+    [
+      nativeZecShieldAvailable,
+      publicPrivacySendRequested,
+      zcashOptions,
+      storeBalance,
+      currentNetwork,
+      walletZecPrice
+    ]
   )
   const shieldPickerRows = useMemo((): readonly ShieldTokenPickerItem[] => {
     return [
@@ -1560,7 +1568,8 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     isZecSource: swap.isZecSource,
     selectedFundingSource,
     privateSwapRequested,
-    publicPrivacySendRequested
+    publicPrivacySendRequested,
+    publicPrivacyFundingSource: publicPrivacySendRoute?.fundingSource
   })
   const requestedAddress =
     publicPrivacySendRoute?.sourceAddress ??
@@ -2969,25 +2978,42 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
     }
   }, [walletOwnedSource, swap.amountIn])
 
+  const reviewedZcashDepositAmount = resolveReviewedZcashDepositAmount({
+    reviewing: viewStep === 'review',
+    quoteHandle: quoteResult?.quoteHandle,
+    review: rheaReview,
+    depositAddress: swap.depositAddress
+  })
   const estimateDeposit = useCallback(
-    (tier: typeof preferredFeeTier, to = swap.depositAddress, debugRequestId?: string) => {
+    (
+      tier: typeof preferredFeeTier,
+      to = swap.depositAddress,
+      debugRequestId?: string,
+      amount = reviewedZcashDepositAmount ?? swap.amountIn
+    ) => {
       if (!swapFundingSource || !zcashSourceAddress)
         throw new Error('Select a Zcash funding source.')
       return zcashWalletRuntimeClient.estimateDeposit({
         sourceAddress: zcashSourceAddress,
         fundingSource: swapFundingSource,
-        amount: swap.amountIn,
+        amount,
         to,
         feeTier: tier,
         debugRequestId
       })
     },
-    [swapFundingSource, zcashSourceAddress, swap.depositAddress, swap.amountIn]
+    [
+      swapFundingSource,
+      zcashSourceAddress,
+      swap.depositAddress,
+      swap.amountIn,
+      reviewedZcashDepositAmount
+    ]
   )
   const feeEstimate = useFeeEstimate({
     type: 'send',
     to: swap.depositAddress,
-    amount: swap.amountIn,
+    amount: reviewedZcashDepositAmount ?? swap.amountIn,
     fundingSource: swapFundingSource,
     feeTier: preferredFeeTier,
     enabled: swap.isZecSource && !!zcashSourceAddress && !!swap.depositAddress,
@@ -3112,7 +3138,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           : {}),
       blocked:
         confidentialShieldSwapActive ||
-        !sharedPairMatches ||
+        (ordinarySwapRequested && !sharedPairMatches) ||
         !swap.selectionReady ||
         walletActionMode.loading ||
         destinationWalletActionMode.loading ||
@@ -3136,7 +3162,10 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         recipientError !== null ||
         hasInvalidWalletAmount ||
         (swap.isZecSource
-          ? !ordinarySwapRequested && !publicCrossChainCover && zcashAmountError !== null
+          ? !ordinarySwapRequested &&
+            !publicCrossChainCover &&
+            !(publicPrivacySendRequested && publicPrivacySwapType === 'EXACT_OUTPUT') &&
+            zcashAmountError !== null
           : walletSourcesLoading)
     })
   }, [
@@ -3201,7 +3230,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       )
     : inputAmountInsufficient
   const feeSelectionKey = JSON.stringify([
-    swap.amountIn,
+    reviewedZcashDepositAmount ?? swap.amountIn,
     swap.depositAddress,
     feeTier,
     fundingSource,
@@ -3685,8 +3714,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           }
 
           const transferTarget = review.execution.target
+          const preparedDepositAmount = formatBaseUnitDecimalAmount(review.amountIn, ZEC_DECIMALS)
           const preparedFeeEstimate = await measure('zcash-estimate-fee', () =>
-            estimateDeposit(feeTier, transferTarget, requestId)
+            estimateDeposit(feeTier, transferTarget, requestId, preparedDepositAmount)
           )
           if (requestSequence !== quoteRequestSequence.current) return
           const preparedFeeZats = Number(preparedFeeEstimate.feeZats)
@@ -3697,7 +3727,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
           )
             throw new Error('Invalid network fee estimate')
           if (
-            safeBig(swap.amountIn)
+            safeBig(preparedDepositAmount)
               .plus(formatBaseUnitDecimalAmount(preparedFeeEstimate.feeZats, ZEC_DECIMALS))
               .gt(zcashFundingBalance.available)
           ) {
@@ -4568,7 +4598,9 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
       if (!swapFundingSource || !zcashSourceAddress) return
       if (
         rheaReview?.execution.kind !== 'zcash-transfer' ||
-        rheaReview.execution.target !== swap.depositAddress
+        rheaReview.execution.target !== swap.depositAddress ||
+        rheaReview.quoteHandle !== quoteResult.quoteHandle ||
+        !reviewedZcashDepositAmount
       ) {
         await refreshExpiredReview()
         return
@@ -4639,7 +4671,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
             walletId: currentWalletId,
             accountId: currentAccount.id,
             to: swap.depositAddress,
-            amount: swap.amountIn,
+            amount: reviewedZcashDepositAmount,
             displayTo: quoteResult.recipient,
             quoteBinding,
             fundingSource: swapFundingSource,
@@ -4674,7 +4706,7 @@ function SwapWorkflow({ crossChainSend }: { crossChainSend?: CrossChainSendOptio
         try {
           result = await sendTransaction({
             to: swap.depositAddress,
-            amount: swap.amountIn,
+            amount: reviewedZcashDepositAmount,
             from: zcashSourceAddress,
             fromType: swapFundingSource,
             txType: 'swap',
