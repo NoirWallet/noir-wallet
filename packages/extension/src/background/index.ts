@@ -7653,7 +7653,7 @@ async function handleDAppDisconnect(origin: string): Promise<boolean> {
 
 function withZcashAccountOperation<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
   return accountContextTransition.runActiveOperationWhenReady(
-    whenReady => withTxSyncPause(walletId, whenReady),
+    whenReady => syncScheduler.withPaymentWindow(walletId, whenReady),
     operation
   )
 }
@@ -7916,8 +7916,7 @@ async function handleImportPrivateKeyWallet(input: {
 
 /**
  * Rehydrate state, unlock from the session if needed, restore the account into
- * the wallet core and return it ready for a transaction. Must run inside
- * withTxSyncPause so the account restore isn't blocked by an active sync.
+ * the wallet core and return it ready for a transaction.
  */
 async function prepareWalletCoreForTx(walletId?: string, accountId?: string, siteBound = false) {
   await rehydrateWalletStore()
@@ -8264,31 +8263,28 @@ const taskZcashFundingPort = createTaskZcashFundingPort({
   prepareSwap: input => requireNativeZecSwaps().prepareNativeZecIntentsSwap(input),
   getSwap: quoteId => requireNativeZecSwaps().getNativeZecIntentsSwap(quoteId),
   estimateFee: (account, to, amountZats) =>
-    accountContextTransition.runActiveOperationWhenReady(
-      whenReady => withTxSyncPause(account.walletId, whenReady),
-      async () => {
-        await prepareWalletCoreForTx(account.walletId, account.accountId)
-        const selected = useWalletStore.getState().getAccount(account.walletId, account.accountId)
-        if (!selected) throw new Error('Account is no longer available')
-        const client = getWorkerClient(account.walletId)
-        const quote = await client.getFeeQuote(undefined, selected.derivationIndex)
-        const fee = await client.estimateTransferFee({
-          accountIndex: selected.derivationIndex,
-          to,
-          value: amountZats,
-          memo: '',
-          marginalFeeZats: marginalFeeForTier('standard', quote.standardMarginalFeeZats),
-          feeQuoteId: quote.id,
-          fundingSource: 'shielded'
-        })
-        return {
-          feeZats: fee.feeZats,
-          marginalFeeZats: Number(fee.marginalFeeZats),
-          feeQuoteId: fee.feeQuote.id,
-          expiresAt: fee.feeQuote.expiresAt
-        }
+    withZcashAccountOperation(account.walletId, async () => {
+      await prepareWalletCoreForTx(account.walletId, account.accountId)
+      const selected = useWalletStore.getState().getAccount(account.walletId, account.accountId)
+      if (!selected) throw new Error('Account is no longer available')
+      const client = getWorkerClient(account.walletId)
+      const quote = await client.getFeeQuote(undefined, selected.derivationIndex)
+      const fee = await client.estimateTransferFee({
+        accountIndex: selected.derivationIndex,
+        to,
+        value: amountZats,
+        memo: '',
+        marginalFeeZats: marginalFeeForTier('standard', quote.standardMarginalFeeZats),
+        feeQuoteId: quote.id,
+        fundingSource: 'shielded'
+      })
+      return {
+        feeZats: fee.feeZats,
+        marginalFeeZats: Number(fee.marginalFeeZats),
+        feeQuoteId: fee.feeQuote.id,
+        expiresAt: fee.feeQuote.expiresAt
       }
-    ),
+    }),
   addTransaction: async (account, review, feeZec) =>
     (
       await transactionRecorder.addTransaction({
@@ -8381,6 +8377,17 @@ async function handleBackgroundZcashTx(params: {
 
   try {
     await assertActiveBackgroundAccountScope(walletId, accountId, accountKey)
+    const scope = createZcashRecoveryScope(walletId, accountId)
+    const assertPrepared =
+      action === 'send' && nu8
+        ? await backgroundZcashWalletRuntime.prepareNu8Send(
+            walletId,
+            accountId,
+            height =>
+              syncScheduler.runTransactionSettlement(scope.network, walletId, accountId, height),
+            scope.isCurrent
+          )
+        : undefined
     await withZcashAccountOperation(walletId, async () => {
       await assertActiveBackgroundAccountScope(walletId, accountId, accountKey)
       const approvedAccount = useWalletStore.getState().getAccount(walletId, accountId)
@@ -8407,6 +8414,7 @@ async function handleBackgroundZcashTx(params: {
           : undefined
       if (action === 'send' && !claim) return
       backgroundSendStarted = Boolean(claim)
+      assertPrepared?.()
       const pendingRecord =
         claim?.record ??
         (await transactionRecorder.requirePendingTransaction(accountKey, transactionId))
@@ -8498,6 +8506,7 @@ async function handleBackgroundZcashTx(params: {
         if (claim?.submissionDeadline !== undefined) {
           assertRheaSwapSubmissionDeadline(claim.submissionDeadline)
         }
+        assertPrepared?.()
         const transferResult = await walletCore.sendTransaction(
           { ...sendParams, marginalFeeZats, feeQuoteId },
           approvedFeeZats,

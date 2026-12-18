@@ -57,7 +57,10 @@ import {
   requireTransferFundingSource,
   zcashTransferOutputAddress
 } from '../zcash/address'
-import { resolveOneClickExpiryDeltaBlocks } from '../zcash/transaction-expiry'
+import {
+  assertBonsaiExpiryReady,
+  resolveOneClickExpiryDeltaBlocks
+} from '../zcash/transaction-expiry'
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet'
 import { runWithCommitmentTreeRecovery } from './commitment-tree-recovery'
 import { getSafeNewWalletBirthdayHeight } from '../wallet/birthday-height'
@@ -67,6 +70,7 @@ import {
   isZcashPreBroadcastError,
   parseTransferEstimate,
   parseTransferResult,
+  type TransferResult,
   ZcashFeeQuoteExpiredError,
   ZcashSyncRequiredError
 } from '../zcash/transfer-result'
@@ -505,6 +509,18 @@ async function getOneClickExpiryDeltaBlocks(walletId: string, wallet: WebWallet)
     networkTip,
     DEFAULT_EXPIRY_DELTA_BLOCKS
   )
+}
+
+async function checkBonsaiExpiry(walletId: string): Promise<void> {
+  const summary = await getSummaryOrCached(walletId, true).catch(() => null)
+  if (!summary) throw new ZcashSyncRequiredError()
+  const { network, lightwalletdUrl } = getWalletEntry(walletId)
+  const primaryTip = await lightwalletd({ id: network, rpcUrl: lightwalletdUrl })
+    .getLatestBlockHeight()
+    .catch(() => {
+      throw new ZcashSyncRequiredError()
+    })
+  assertBonsaiExpiryReady(summary, primaryTip)
 }
 
 function getWalletNet(walletId: string): 'main' | 'test' {
@@ -1831,18 +1847,30 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           ) {
             throw new Error('Invalid NU8 payment request')
           }
+          const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
+          const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)
+          const credential = sessionCredentials.get(walletId)
+          const submit = async (transfer: () => Promise<TransferResult>) => {
+            assertPaymentSession(walletId, w, credential)
+            assertRheaSwapSubmissionDeadline(submissionDeadline)
+            return parseTransferResult(await transfer())
+          }
+
           if (nu8?.kind === 'bonsai') {
             if (
               requestedFundingSource !== 'bonsai' ||
               !isZcashAccountIndex(nu8.receiverIndex) ||
-              !/^[a-f0-9]{64}$/.test(nu8.quoteId)
+              !isWasmTransferQuoteId(nu8.quoteId)
             ) {
               throw new Error('Invalid Bonsai payment review')
             }
             assertZcashTransferFunding(to, requestedFundingSource)
-            const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
-            const seed = resolveWalletMnemonic(walletId, seedPhrase)
-            const source = await w.bonsai_receive_address(accountId, seed, '', nu8.receiverIndex)
+            const source = await w.bonsai_receive_address(
+              accountId,
+              resolvedSeedPhrase,
+              '',
+              nu8.receiverIndex
+            )
             if (source !== nu8.sourceAddress) throw new ZcashFeeQuoteExpiredError()
             const amountZats = parsePositiveZats(amount, 'Invalid approved Bonsai amount')
             const value = nu8.max ? undefined : amountZats
@@ -1860,14 +1888,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
                 quote.feeZats !== approvedFeeZats
               )
                 throw new ZcashFeeQuoteExpiredError()
-              if (resolveWalletMnemonic(walletId, seedPhrase) !== seed) {
-                throw new Error('Wallet credential session changed during Bonsai payment')
-              }
-              assertRheaSwapSubmissionDeadline(submissionDeadline)
-              return parseTransferResult(
-                await w.bonsai_transfer(
+              await checkBonsaiExpiry(walletId)
+              return await submit(() =>
+                w.bonsai_transfer(
                   accountId,
-                  seed,
+                  resolvedSeedPhrase,
                   '',
                   nu8.receiverIndex,
                   to,
@@ -1895,11 +1920,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             memo,
             Boolean(nu8)
           )
-          const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
-          const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)
           const memoBytes = memo ? new TextEncoder().encode(memo) : undefined
           const reviewedTransparent = nu8 && fundingSource === 'transparent'
-          const credential = sessionCredentials.get(walletId)
 
           return runWithFreshCommitmentTrees(
             walletId,
@@ -1925,44 +1947,43 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
                   throw new ZcashFeeQuoteExpiredError()
                 }
               }
-              assertPaymentSession(walletId, w, credential)
-              assertRheaSwapSubmissionDeadline(submissionDeadline)
-              const usk = mnemonic_to_spending_key(
-                walletNetwork,
-                resolvedSeedPhrase,
-                '',
-                accountIndex
-              )
-
-              try {
-                const transfer = await w.oneclick_transfer(
-                  accountId,
-                  outputAddress,
-                  amountZats,
-                  usk,
-                  fundingSource,
-                  memoBytes,
-                  feeRate,
-                  approvedTotalFee,
-                  expiryDeltaBlocks,
-                  approvedQuoteId
+              return submit(async () => {
+                const usk = mnemonic_to_spending_key(
+                  walletNetwork,
+                  resolvedSeedPhrase,
+                  '',
+                  accountIndex
                 )
-                return parseTransferResult(transfer)
-              } catch (error) {
-                if (
-                  error instanceof Error &&
-                  (error.name === 'TransferFeeChanged' || error.name === 'TransferQuoteChanged')
-                ) {
-                  throw new ZcashFeeQuoteExpiredError()
-                }
-                throw error
-              } finally {
+
                 try {
-                  usk.free()
-                } catch {
-                  /* already freed or consumed */
+                  return await w.oneclick_transfer(
+                    accountId,
+                    outputAddress,
+                    amountZats,
+                    usk,
+                    fundingSource,
+                    memoBytes,
+                    feeRate,
+                    approvedTotalFee,
+                    expiryDeltaBlocks,
+                    approvedQuoteId
+                  )
+                } catch (error) {
+                  if (
+                    error instanceof Error &&
+                    (error.name === 'TransferFeeChanged' || error.name === 'TransferQuoteChanged')
+                  ) {
+                    throw new ZcashFeeQuoteExpiredError()
+                  }
+                  throw error
+                } finally {
+                  try {
+                    usk.free()
+                  } catch {
+                    /* already freed or consumed */
+                  }
                 }
-              }
+              })
             },
             { historyPrepared: reviewedTransparent }
           )

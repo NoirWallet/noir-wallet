@@ -59,15 +59,22 @@ export function isRetryableWalletRpcError(message: string): boolean {
   )
 }
 
-export function isNu8QuoteCatchUpError(error: unknown): boolean {
+export function bonsaiQueryFailure(
+  error: unknown
+): 'activation-unknown' | 'pq-unavailable' | undefined {
   const raw = error instanceof Error ? error.message : error
-  if (typeof raw !== 'string') return false
-  const message = raw.replace(/^An generic error occurred: /, '')
-  return message === 'Unable to confirm NU8 activation on the synced chain.'
+  if (typeof raw !== 'string') return
+  switch (raw.replace(/^An generic error occurred: /, '')) {
+    case 'Unable to confirm NU8 activation on the synced chain.':
+      return 'activation-unknown'
+    case 'The selected Lightwalletd cannot serve Bonsai queries.':
+      return 'pq-unavailable'
+  }
 }
 
 export function getRetryableWalletRpcUserMessage(message: string): string {
   if (isZcashTransactionExpired(message)) return ZCASH_TRANSACTION_EXPIRED_MESSAGE
+  if (bonsaiQueryFailure(message) === 'pq-unavailable') return RPC_ENDPOINT_UNAVAILABLE_MESSAGE
   if (/shield(?:ing)?[\s\S]*InsufficientFunds/i.test(message)) {
     return MIN_SHIELDING_BALANCE_MESSAGE
   }
