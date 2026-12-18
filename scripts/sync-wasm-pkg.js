@@ -36,6 +36,7 @@ const CAPABILITIES = Object.freeze(
     'zcash.address.unified',
     'zcash.bonsai.mainnet',
     'zcash.bonsai.testnet',
+    'zcash.message.bonsai.sign',
     'zcash.message.transparent.sign',
     'zcash.pczt',
     'zcash.sync',

@@ -1,13 +1,11 @@
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
-  connectionAuthorizesAccount,
   connectionHasEvmAuthorization,
   dappManager,
   getConnectionAccountRefs,
   getConnectionChainAuthorization,
-  type AccountRef,
-  type ConnectedDApp
+  type AccountRef
 } from '../core/dapp/dapp-manager'
 import { shouldAutoConnectDApp } from '@/core/dapp/first-party-policy'
 import {
@@ -17,6 +15,7 @@ import {
 import { syncScheduler, withTxSyncPause } from './sync-scheduler'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import type { AccountData, Network, SendTransactionParams, WalletItem } from '@/types'
+import type { ZcashProviderAddresses } from '@/types/wallet'
 import { toZcashProviderBalance } from '@/core/wallet/balance-summary'
 import { UI_CONFIG } from '@/config/extension'
 import { SIGNING_ACCOUNT_INDEX, WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
@@ -98,6 +97,7 @@ import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { ChromeWorkbenchConnectionStore } from './workbench-connections'
 
 type DAppTabInfo = {
+  readonly signal?: AbortSignal
   readonly title?: string
   readonly favIconUrl?: string
   readonly pageUrl?: string
@@ -205,7 +205,30 @@ interface BatchAccount {
   label: string
   walletId: string
   accountId: string
-  addresses: { transparent: string; shielded: string }
+  addresses: ZcashProviderAddresses
+}
+
+type ZcashAccountSnapshot = ZcashProviderAddresses & { accounts: BatchAccount[] }
+
+function supportsBonsaiIdentity(wallet: WalletItem) {
+  return (wallet.keySource ?? 'software') === 'software' && !wallet.privateKeyScope
+}
+
+async function providerAddresses(
+  wallet: WalletItem,
+  account: AccountData
+): Promise<ZcashProviderAddresses> {
+  const { transparent, shielded } = account.addresses
+  if (!supportsBonsaiIdentity(wallet)) return { transparent, shielded }
+  const bonsai =
+    account.networkAddresses?.[DEFAULT_NETWORK]?.bonsai ||
+    (await credentialSession
+      .getBonsaiSigner(wallet.id, DEFAULT_NETWORK, account.derivationIndex)
+      .then(
+        signer => signer.address,
+        () => undefined
+      ))
+  return { transparent, shielded, ...(bonsai && { bonsai }) }
 }
 
 interface BatchAccountBalance {
@@ -217,11 +240,19 @@ interface BatchAccountBalance {
 }
 
 interface BoundZcashAccount {
+  readonly authorizedAccounts: readonly AccountRef[]
   readonly walletId: string
   readonly accountId: string
   readonly wallet: WalletItem
   readonly account: AccountData
   readonly revision: number
+}
+
+interface ZcashApprovalContext {
+  readonly bound: BoundZcashAccount
+  readonly network: Network
+  readonly signal: AbortSignal
+  readonly assertAuthorized: () => Promise<void>
 }
 
 interface ExternalApprovalOptions {
@@ -398,13 +429,25 @@ export class DAppHandler {
       case 'zcash_sendTransaction':
         return this.sendTransaction(origin, request.params?.[0], request.tabInfo ?? {})
 
-      case 'zcash_signMessage':
-        return this.signMessage(
-          origin,
-          request.params?.[0],
-          request.params?.[1],
-          request.tabInfo ?? {}
-        )
+      case 'zcash_signMessage': {
+        const options = request.params?.[1]
+        if (
+          options != null &&
+          (typeof options !== 'object' ||
+            Array.isArray(options) ||
+            (options.signingMode !== undefined &&
+              !['current', 'legacy_index0', 'derived'].includes(options.signingMode)))
+        ) {
+          throw new Error('Invalid signing mode')
+        }
+        return this.signMessage(origin, request.params?.[0], options, request.tabInfo ?? {})
+      }
+
+      case 'zcash_signBonsaiMessage':
+        if (!Array.isArray(request.params) || request.params.length !== 1) {
+          throw new Error('Invalid params: expected a single message')
+        }
+        return this.signBonsaiMessage(origin, request.params[0], request.tabInfo ?? {})
 
       case 'zcash_getAddresses':
         return this.getAddresses(origin)
@@ -423,16 +466,12 @@ export class DAppHandler {
     }
   }
 
-  private async getAccounts(
-    origin: string
-  ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] } | null> {
+  private async getAccounts(origin: string): Promise<ZcashAccountSnapshot | null> {
     return this.getSilentAccounts(origin)
   }
 
   /** Restore first-party consent from public metadata without waking the Zcash core. */
-  async getSilentAccounts(
-    origin: string
-  ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] } | null> {
+  async getSilentAccounts(origin: string): Promise<ZcashAccountSnapshot | null> {
     if (!(await credentialSession.hasUnlockSession())) return null
     await rehydrateWalletStore()
     if (
@@ -447,21 +486,41 @@ export class DAppHandler {
 
   private async requestAccounts(
     origin: string,
-    tabInfo: {
-      readonly title?: string
-      readonly favIconUrl?: string
-      readonly pageUrl?: string
-    } = {}
-  ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] }> {
+    tabInfo: DAppTabInfo = {}
+  ): Promise<ZcashAccountSnapshot> {
     await rehydrateWalletStore()
     if (!(await this.hasActiveZcashAccount())) {
       throw new Error('The active wallet has no Zcash account.')
     }
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
-    const chosen = await this.runConnectApproval(origin, tabInfo)
-    await accountContextTransition.runActiveOperation(() =>
-      this.applyConnectApproval(origin, chosen, tabInfo, authorizationRevision)
+    const proposal = await this.prepareSessionAccountSelection(origin)
+    const { approved, selectedIds } = await this.requestUserApprovalWithId(
+      origin,
+      'connect',
+      {
+        accounts: proposal.accounts,
+        preselectedIds: proposal.preselectedIds,
+        ...dappApprovalMetadata(tabInfo)
+      },
+      promptSourceOptions(tabInfo)
     )
+    if (!approved) {
+      throw new Error('User rejected the request')
+    }
+    await accountContextTransition.runActiveOperation(async () => {
+      const { authorization } = await this.resolveSessionAccountSelection(
+        proposal,
+        selectedIds ?? []
+      )
+      const { accounts, binding } = authorization
+      const wallet = useWalletStore.getState().getWallet(binding.walletId)
+      if (!isZcashHardwareKeySource(wallet?.keySource)) {
+        await credentialSession.getCredentialBinding(binding.walletId)
+      }
+      await dappManager.setAuthorizedAccounts(origin, tabInfo, accounts, binding, {
+        expectedRevision: authorizationRevision
+      })
+    })
 
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) throw new Error('No authorized Zcash account available')
@@ -477,12 +536,12 @@ export class DAppHandler {
     if (
       state.currentWalletId === bound.walletId &&
       state.currentAccountId === bound.accountId &&
-      (!balance || (balance.transparent === '0' && balance.shielded === '0'))
+      (!balance || balance.total === '0')
     ) {
       syncScheduler.onRequestSync()
     }
 
-    const accounts = await this.resolveAccounts(origin, bound)
+    const snapshot = await this.resolveAccountSnapshot(bound)
     await this.assertApprovedAccountAuthorized(
       origin,
       bound.walletId,
@@ -490,11 +549,7 @@ export class DAppHandler {
       bound.revision
     )
     this.setPermissionForAccount(origin, bound.account)
-    return {
-      transparent: bound.account.addresses.transparent,
-      shielded: bound.account.addresses.shielded,
-      accounts
-    }
+    return snapshot
   }
 
   private async getBalance(origin: string, accountId?: string): Promise<any> {
@@ -559,33 +614,30 @@ export class DAppHandler {
       throw new Error('Zcash balance is unavailable. Try again after the wallet refreshes.')
     }
 
-    const accounts = await this.resolveAccountBalances(origin, bound)
-    const latestAuthorization = await dappManager.getAuthorization(origin)
+    const accounts = await this.resolveAccountBalances(bound)
     const currentState = useWalletStore.getState()
+    const enabledAccounts: BatchAccountBalance[] = []
+    for (const account of accounts) {
+      const wallet = currentState.wallets.find(item => item.id === account.walletId)
+      const storedAccount = wallet?.accounts.find(item => item.id === account.accountId)
+      if (wallet && storedAccount && (await this.isZcashEnabled(wallet, storedAccount))) {
+        enabledAccounts.push(account)
+      }
+    }
     const latestBound = await this.getBoundZcashAccount(origin)
     if (
-      currentState.currentNetwork !== network ||
-      latestAuthorization.revision !== bound.revision ||
-      latestBound?.accountId !== bound.accountId ||
+      useWalletStore.getState().currentNetwork !== network ||
+      latestBound?.revision !== bound.revision ||
+      latestBound.accountId !== bound.accountId ||
       latestBound.walletId !== bound.walletId
     ) {
       throw new Error('Wallet account or site connection changed. Reconnect and try again.')
     }
-    const authorizedAccounts: BatchAccountBalance[] = []
-    for (const account of accounts) {
-      const wallet = currentState.wallets.find(item => item.id === account.walletId)
-      const storedAccount = wallet?.accounts.find(item => item.id === account.accountId)
-      if (
-        wallet &&
-        storedAccount &&
-        (await this.isZcashEnabled(wallet, storedAccount)) &&
-        latestAuthorization.accounts.some(
-          ref => ref.walletId === account.walletId && ref.accountId === account.accountId
-        )
-      ) {
-        authorizedAccounts.push(account)
-      }
-    }
+    const authorizedAccounts = enabledAccounts.filter(account =>
+      latestBound.authorizedAccounts.some(
+        ref => ref.walletId === account.walletId && ref.accountId === account.accountId
+      )
+    )
 
     // `accountId` is the `${walletId}:${accountId}` key from `accounts`. When the
     // dApp targets a specific authorized account, surface that as the primary;
@@ -661,7 +713,11 @@ export class DAppHandler {
     account: AccountData,
     wallets: WalletItem[],
     displayNames: Record<string, string>,
-    multiAccount: boolean
+    multiAccount: boolean,
+    addresses: ZcashProviderAddresses = {
+      transparent: account.addresses.transparent,
+      shielded: account.addresses.shielded
+    }
   ): BatchAccount {
     const displayName = getAccountDisplayName(wallet.id, account.id, account.name, displayNames)
     const walletDisplayName = formatWalletName(wallet, wallets)
@@ -670,10 +726,7 @@ export class DAppHandler {
       label: multiAccount ? `${walletDisplayName} · ${displayName}` : walletDisplayName,
       walletId: wallet.id,
       accountId: account.id,
-      addresses: {
-        transparent: account.addresses.transparent,
-        shielded: account.addresses.shielded
-      }
+      addresses
     }
   }
 
@@ -702,65 +755,31 @@ export class DAppHandler {
     )
   }
 
-  private getZcashAccountReference(connection: ConnectedDApp | null) {
-    if (!connection) return null
-    const chainId = getZcashChainId(DEFAULT_NETWORK)
-    const scope = connection.caip25Session?.scopes.find(scope => scope.chainId === chainId)
-    const chainAuthorization = scope && getConnectionChainAuthorization(connection, chainId)
-    const isAuthorized = (reference: AccountRef) => {
-      const matches = (account: AccountRef) =>
-        account.walletId === reference.walletId && account.accountId === reference.accountId
-      return (
-        connectionAuthorizesAccount(connection, reference) &&
-        (!scope ||
-          (chainAuthorization?.accounts.some(matches) === true &&
-            (scope.accounts?.some(matches) ?? true)))
-      )
-    }
-
+  private getZcashAccountReference(accounts: readonly AccountRef[]) {
     const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    if (currentWalletId && currentAccountId) {
-      const active = { walletId: currentWalletId, accountId: currentAccountId }
-      if (isAuthorized(active)) return active
-    }
-    if (shouldAutoConnectDApp(connection.origin)) return null
-
-    const { boundWalletId: walletId, boundAccountId: accountId } = connection
-    const binding = walletId && accountId ? { walletId, accountId } : null
-    return binding && isAuthorized(binding) ? binding : null
+    return accounts.find(
+      ref => ref.walletId === currentWalletId && ref.accountId === currentAccountId
+    )
   }
 
   private async getBoundZcashAccount(origin: string): Promise<BoundZcashAccount | null> {
     if (!(await credentialSession.hasUnlockSession())) return null
     await rehydrateWalletStore()
-    const connection = await dappManager.getConnection(origin)
-    const authorization = await dappManager.getAuthorization(origin)
-    const reference = this.getZcashAccountReference(connection)
-    if (
-      !reference ||
-      !authorization.accounts.some(
-        ref => ref.walletId === reference.walletId && ref.accountId === reference.accountId
-      )
-    )
-      return null
+    const chainId = getZcashChainId(DEFAULT_NETWORK)
+    const authorization = await dappManager.getAuthorization(origin, chainId)
+    const reference = this.getZcashAccountReference(authorization.accounts)
+    if (!reference) return null
     const wallet = useWalletStore.getState().wallets.find(item => item.id === reference.walletId)
     const account = wallet?.accounts.find(item => item.id === reference.accountId)
     if (!wallet || !account || !(await this.isZcashEnabled(wallet, account))) return null
-    const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    if (!(await this.hasActiveZcashAccount())) return null
-    if (
-      !(await credentialSession.hasUnlockSession()) ||
-      (await dappManager.getAuthorizationRevision(origin)) !== authorization.revision
-    )
-      return null
-    const latestConnection = await dappManager.getConnection(origin)
-    const latest = useWalletStore.getState()
-    if (latest.currentWalletId !== currentWalletId || latest.currentAccountId !== currentAccountId)
-      return null
-    const latestReference = this.getZcashAccountReference(latestConnection)
+    if (!(await credentialSession.hasUnlockSession())) return null
+    const latest = await dappManager.getAuthorization(origin, chainId)
+    if (latest.revision !== authorization.revision) return null
+    const latestReference = this.getZcashAccountReference(latest.accounts)
     if (latestReference?.walletId !== wallet.id || latestReference.accountId !== account.id)
       return null
     return {
+      authorizedAccounts: latest.accounts,
       walletId: wallet.id,
       accountId: account.id,
       wallet,
@@ -778,7 +797,14 @@ export class DAppHandler {
       for (const account of visible) {
         if (!(await this.isZcashEnabled(wallet, account))) continue
         out.push(
-          this.mapToBatchAccount(wallet, account, wallets, accountDisplayNames, visible.length > 1)
+          this.mapToBatchAccount(
+            wallet,
+            account,
+            wallets,
+            accountDisplayNames,
+            visible.length > 1,
+            await providerAddresses(wallet, account)
+          )
         )
       }
     }
@@ -894,38 +920,48 @@ export class DAppHandler {
   }
 
   /** Resolve persisted batch authorization into live descriptors, skipping pruned accounts. */
-  private async buildBatchAccounts(origin: string): Promise<BatchAccount[]> {
-    const authorized = await dappManager.getAuthorizedAccounts(origin)
-    if (authorized.length === 0) return []
-
+  private async resolveAccounts(
+    bound: BoundZcashAccount,
+    includeBonsai = false
+  ): Promise<BatchAccount[]> {
     const { wallets, accountDisplayNames } = useWalletStore.getState()
     const out: BatchAccount[] = []
-    for (const { walletId, accountId } of authorized) {
+    for (const { walletId, accountId } of bound.authorizedAccounts) {
       const wallet = wallets.find(w => w.id === walletId)
       const account = wallet?.accounts.find(a => a.id === accountId)
       if (!wallet || !account) continue
       if (!(await this.isZcashEnabled(wallet, account))) continue
       const multiAccount = wallet.accounts.filter(a => !a.isHidden).length > 1
-      out.push(this.mapToBatchAccount(wallet, account, wallets, accountDisplayNames, multiAccount))
+      out.push(
+        this.mapToBatchAccount(
+          wallet,
+          account,
+          wallets,
+          accountDisplayNames,
+          multiAccount,
+          includeBonsai ? await providerAddresses(wallet, account) : undefined
+        )
+      )
     }
+    const primaryIndex = out.findIndex(
+      account => account.walletId === bound.walletId && account.accountId === bound.accountId
+    )
+    if (primaryIndex > 0) out.unshift(...out.splice(primaryIndex, 1))
     return out
   }
 
-  private async resolveAccounts(origin: string, bound: BoundZcashAccount): Promise<BatchAccount[]> {
-    const batch = await this.buildBatchAccounts(origin)
-    const primaryIndex = batch.findIndex(
-      account => account.walletId === bound.walletId && account.accountId === bound.accountId
-    )
-    if (primaryIndex > 0) batch.unshift(...batch.splice(primaryIndex, 1))
-    return batch
+  private async resolveAccountSnapshot(bound: BoundZcashAccount): Promise<ZcashAccountSnapshot> {
+    const accounts = await this.resolveAccounts(bound, true)
+    const primary = accounts[0]
+    if (primary?.walletId !== bound.walletId || primary.accountId !== bound.accountId) {
+      throw new Error('No authorized Zcash account available')
+    }
+    return { ...primary.addresses, accounts }
   }
 
   /** Cached balances for every authorized account; locked/unsynced report `synced: false`. */
-  private async resolveAccountBalances(
-    origin: string,
-    bound: BoundZcashAccount
-  ): Promise<BatchAccountBalance[]> {
-    const accounts = await this.resolveAccounts(origin, bound)
+  private async resolveAccountBalances(bound: BoundZcashAccount): Promise<BatchAccountBalance[]> {
+    const accounts = await this.resolveAccounts(bound)
     if (accounts.length === 0) return []
 
     const { currentNetwork: network } = useWalletStore.getState()
@@ -945,65 +981,6 @@ export class DAppHandler {
     })
   }
 
-  /**
-   * Drive the multi-select connect approval. Every account already associated
-   * with this connection (batch selection plus the single-account binding) is
-   * preselected, so re-auth defaults to the full explicit authorization set;
-   * valid pre-batch connections fall back to their single binding. Fresh
-   * connects preselect the current account (MetaMask-style "single by
-   * default, add more"). Returns the chosen accounts, or throws if the user
-   * rejects or selects none.
-   */
-  private async runConnectApproval(origin: string, tabInfo: DAppTabInfo): Promise<BatchAccount[]> {
-    await rehydrateWalletStore()
-    const available = await this.buildAllSelectableAccounts()
-    if (available.length === 0) {
-      throw new Error('No wallets available to authorize')
-    }
-
-    const existing = await dappManager.getAuthorizedAccounts(origin)
-    let preselectedIds = existing
-      .map(a => `${a.walletId}:${a.accountId}`)
-      .filter(id => available.some(a => a.id === id))
-    if (preselectedIds.length === 0) {
-      const currentWalletId = useWalletStore.getState().currentWalletId
-      const current = backgroundZcashWalletRuntime.getCurrentAccount()
-      const currentId = currentWalletId && current ? `${currentWalletId}:${current.id}` : null
-      if (currentId && available.some(a => a.id === currentId)) {
-        preselectedIds = [currentId]
-      } else {
-        preselectedIds = [available[0].id]
-      }
-    }
-
-    const { approved, selectedIds } = await this.requestUserApprovalWithId(
-      origin,
-      'connect',
-      {
-        accounts: available,
-        preselectedIds,
-        ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-        ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-      },
-      promptSourceOptions(tabInfo)
-    )
-    if (!approved) {
-      throw new Error('User rejected the request')
-    }
-
-    const chosen = available.filter(a => selectedIds?.includes(a.id))
-    if (chosen.length === 0) {
-      throw new Error('No accounts selected')
-    }
-    const stillAvailable = new Set(
-      (await this.buildAllSelectableAccounts()).map(account => account.id)
-    )
-    if (chosen.some(account => !stillAvailable.has(account.id))) {
-      throw new Error('The selected Zcash accounts changed. Review the connection request again.')
-    }
-    return chosen
-  }
-
   async prepareSessionAccountSelection(origin: string): Promise<DAppSessionAccountProposal> {
     await rehydrateWalletStore()
     if (!(await credentialSession.hasUnlockSession())) {
@@ -1016,13 +993,17 @@ export class DAppHandler {
     const active = available.find(
       account => account.walletId === currentWalletId && account.accountId === current.id
     )
-    if (!active) throw new Error('The active Zcash account is unavailable.')
-    const existing = await dappManager.getAuthorizedAccounts(origin)
+    if (!active) throw new Error('The active wallet has no Zcash account.')
+    const { accounts: existing } = await dappManager.getAuthorization(
+      origin,
+      getZcashChainId(DEFAULT_NETWORK)
+    )
     const accounts = available.map(account =>
       Object.freeze({
         id: account.id,
         label: account.label,
         address: account.addresses.shielded,
+        addresses: account.addresses,
         reference: Object.freeze({ walletId: account.walletId, accountId: account.accountId }),
         required: account.id === active.id
       })
@@ -1050,6 +1031,15 @@ export class DAppHandler {
     })
   }
 
+  async getSessionAccountAddresses({ walletId, accountId }: AccountRef) {
+    const wallet = useWalletStore.getState().getWallet(walletId)
+    const account = wallet?.accounts.find(item => item.id === accountId)
+    if (!wallet || !account || account.isHidden || !(await this.isZcashEnabled(wallet, account))) {
+      throw new Error('The selected Zcash accounts changed. Review the connection request again.')
+    }
+    return providerAddresses(wallet, account)
+  }
+
   async resolveSessionAccountSelection(
     proposal: DAppSessionAccountProposal,
     selectedIds: readonly string[]
@@ -1060,18 +1050,29 @@ export class DAppHandler {
     const currentWalletId = useWalletStore.getState().currentWalletId
     const current = backgroundZcashWalletRuntime.getCurrentAccount()
     if (
-      !currentWalletId ||
-      !current ||
-      !activeDAppSessionAccountMatches(proposal, {
-        reference: { walletId: currentWalletId, accountId: current.id },
-        address: current.addresses.shielded
-      })
+      proposal.activeReference &&
+      (!currentWalletId ||
+        !current ||
+        !activeDAppSessionAccountMatches(proposal, {
+          reference: { walletId: currentWalletId, accountId: current.id },
+          address: current.addresses.shielded
+        }))
     ) {
       throw new Error('The active Zcash account changed. Review the connection request again.')
     }
-    const available = new Set((await this.buildAllSelectableAccounts()).map(account => account.id))
-    if (selectedIds.some(id => !available.has(id))) {
-      throw new Error('The selected Zcash accounts changed. Review the connection request again.')
+    for (const id of selectedIds) {
+      const option = proposal.accounts.find(item => item.id === id)
+      const reviewed = option?.addresses
+      const actual = option && (await this.getSessionAccountAddresses(option.reference))
+      if (
+        !reviewed ||
+        !actual ||
+        reviewed.shielded !== actual.shielded ||
+        reviewed.transparent !== actual.transparent ||
+        reviewed.bonsai !== actual.bonsai
+      ) {
+        throw new Error('The selected Zcash accounts changed. Review the connection request again.')
+      }
     }
     return selectDAppSessionAccounts(proposal, selectedIds)
   }
@@ -1079,7 +1080,7 @@ export class DAppHandler {
   async getSessionAccounts(origin: string): Promise<readonly string[]> {
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) return Object.freeze([])
-    const accounts = await this.resolveAccounts(origin, bound)
+    const accounts = await this.resolveAccounts(bound)
     if (
       !(await this.isAuthorizedZcashAccountCurrent(
         origin,
@@ -1108,37 +1109,6 @@ export class DAppHandler {
       { walletId: binding.walletId, accountId: binding.accountId },
       authorization
     )
-  }
-
-  /** Persist the site selection without changing the wallet's active account. */
-  private async applyConnectApproval(
-    origin: string,
-    chosen: BatchAccount[],
-    tabInfo: { readonly title?: string; readonly favIconUrl?: string; readonly pageUrl?: string },
-    expectedRevision: number
-  ): Promise<void> {
-    const available = new Set((await this.buildAllSelectableAccounts()).map(account => account.id))
-    if (chosen.some(account => !available.has(account.id))) {
-      throw new Error('The selected Zcash accounts changed. Review the connection request again.')
-    }
-    const existing = await dappManager.getConnection(origin)
-    const { currentWalletId } = useWalletStore.getState()
-    const current = backgroundZcashWalletRuntime.getCurrentAccount()
-    const target =
-      chosen.find(
-        a => a.walletId === existing?.boundWalletId && a.accountId === existing.boundAccountId
-      ) ??
-      chosen.find(a => a.walletId === currentWalletId && a.accountId === current?.id) ??
-      chosen[0]
-
-    const wallet = useWalletStore.getState().getWallet(target.walletId)
-    if (!isZcashHardwareKeySource(wallet?.keySource)) {
-      await credentialSession.getCredentialBinding(target.walletId)
-    }
-    if (!(await this.hasActiveZcashAccount())) {
-      throw new Error('The active wallet has no Zcash account.')
-    }
-    await this.persistAuthorized(origin, chosen, target, tabInfo, { expectedRevision })
   }
 
   private async getPublicKey(origin: string, options?: { signingMode?: IdentitySigningMode }) {
@@ -1530,22 +1500,27 @@ export class DAppHandler {
     })
   }
 
-  async exportViewingKey(origin: string, signal: AbortSignal): Promise<string> {
+  private async withZcashApprovalContext<Result>(
+    origin: string,
+    signal: AbortSignal | undefined,
+    resolveAccount: () => Promise<BoundZcashAccount | null>,
+    operation: (context: ZcashApprovalContext) => Promise<Result>
+  ): Promise<Result> {
     const epoch = await credentialSession.getUnlockEpoch()
     if (!epoch) throw new Error('Wallet is locked. Unlock and try again.')
-    const bound = await this.getBoundZcashAccount(origin)
+    const bound = await resolveAccount()
     if (!bound) throw new Error('Not authorized. Connect this site to Zcash first.')
     const state = useWalletStore.getState()
-    const network = state.currentNetwork
-    if (!supportsZcashViewingKeyExport(bound.wallet, bound.account, network)) {
-      throw new Error('Zcash viewing key is unavailable for this account')
-    }
+    const { currentNetwork: network, currentWalletId, currentAccountId } = state
+    const { derivationIndex } = bound.account
     const accountContext = new AbortController()
-    const requestSignal = AbortSignal.any([signal, accountContext.signal])
+    const requestSignal = signal
+      ? AbortSignal.any([signal, accountContext.signal])
+      : accountContext.signal
     const matchesContext = (current: typeof state) =>
       current.currentNetwork === network &&
-      current.currentWalletId === state.currentWalletId &&
-      current.currentAccountId === state.currentAccountId
+      current.currentWalletId === currentWalletId &&
+      current.currentAccountId === currentAccountId
     const assertAuthorized = async () => {
       const current = await this.getBoundZcashAccount(origin)
       const currentEpoch = await credentialSession.getUnlockEpoch()
@@ -1556,7 +1531,9 @@ export class DAppHandler {
         current?.walletId !== bound.walletId ||
         current.accountId !== bound.accountId ||
         current.revision !== bound.revision ||
-        current.account.derivationIndex !== bound.account.derivationIndex
+        current.account.derivationIndex !== derivationIndex ||
+        current.wallet.keySource !== bound.wallet.keySource ||
+        Boolean(current.wallet.privateKeyScope) !== Boolean(bound.wallet.privateKeyScope)
       ) {
         throw new Error('Wallet account or site connection changed. Review a new request.')
       }
@@ -1569,31 +1546,106 @@ export class DAppHandler {
     })
     try {
       await assertAuthorized()
-      const decision = await this.createUserApprovalWithId(
-        origin,
-        'exportViewingKey',
-        {
-          accountName: getAccountDisplayName(
-            bound.walletId,
-            bound.accountId,
-            bound.account.name,
-            state.accountDisplayNames
-          )
-        },
-        { viewingKeyContext: { bound, network, signal: requestSignal, assertAuthorized } }
-      )
-      requestSignal.throwIfAborted()
-      if (!decision.approved) throw new Error('User rejected the viewing key request')
+      const result = await operation({ bound, network, signal: requestSignal, assertAuthorized })
       await assertAuthorized()
-      const key = await backgroundZcashWalletRuntime.exportViewingKey(
-        bound.walletId,
-        bound.accountId
-      )
-      await assertAuthorized()
-      return key
+      return result
     } finally {
       unsubscribe()
     }
+  }
+
+  async exportViewingKey(origin: string, signal: AbortSignal): Promise<string> {
+    return this.withZcashApprovalContext(
+      origin,
+      signal,
+      () => this.getBoundZcashAccount(origin),
+      async context => {
+        const { bound } = context
+        if (!supportsZcashViewingKeyExport(bound.wallet, bound.account, context.network)) {
+          throw new Error('Zcash viewing key is unavailable for this account')
+        }
+        const decision = await this.createUserApprovalWithId(
+          origin,
+          'exportViewingKey',
+          {
+            accountName: getAccountDisplayName(
+              bound.walletId,
+              bound.accountId,
+              bound.account.name,
+              useWalletStore.getState().accountDisplayNames
+            )
+          },
+          { zcashContext: context }
+        )
+        context.signal.throwIfAborted()
+        if (!decision.approved) throw new Error('User rejected the viewing key request')
+        await context.assertAuthorized()
+        return backgroundZcashWalletRuntime.exportViewingKey(bound.walletId, bound.accountId)
+      }
+    )
+  }
+
+  private async signBonsaiMessage(origin: string, message: unknown, tabInfo: DAppTabInfo) {
+    this.validateSignMessageParam(message)
+    if (/[\uD800-\uDFFF]/u.test(message)) throw new Error('Invalid Unicode message')
+    return this.withZcashApprovalContext(
+      origin,
+      tabInfo.signal,
+      () => this.ensurePermission(origin),
+      async context => {
+        const { walletId, accountId, wallet, account } = context.bound
+        if (!supportsBonsaiIdentity(wallet)) {
+          throw new Error('Quantum-Safe message signing requires a software seed wallet.')
+        }
+        const { network } = context
+        const signer = await credentialSession.getBonsaiSigner(
+          walletId,
+          network,
+          account.derivationIndex
+        )
+        const expectedAddress = account.networkAddresses?.[network]?.bonsai
+        if (expectedAddress && signer.address !== expectedAddress) {
+          throw new Error('Quantum-Safe address does not match the authorized account.')
+        }
+        const decision = await this.createUserApprovalWithId(
+          origin,
+          'signMessage',
+          {
+            ...dappApprovalMetadata(tabInfo),
+            message,
+            signingMode: 'bonsai',
+            network,
+            address: signer.address,
+            accountName: getAccountDisplayName(
+              walletId,
+              accountId,
+              account.name,
+              useWalletStore.getState().accountDisplayNames
+            )
+          },
+          { ...promptSourceOptions(tabInfo), zcashContext: context }
+        )
+        context.signal.throwIfAborted()
+        if (!decision.approved) throw new Error('User rejected the signature request')
+        return accountContextTransition.runActiveOperation(async () => {
+          await context.assertAuthorized()
+          const { address, pubkey, signature } = await signer.sign(
+            message,
+            context.assertAuthorized
+          )
+          if (address !== signer.address) throw new Error('Quantum-Safe signing address changed.')
+          return {
+            signingMode: 'bonsai',
+            algorithm: 'bonsai',
+            signatureEncoding: 'base64',
+            network,
+            address,
+            pubkey,
+            signature
+          }
+        })
+      }
+    )
   }
 
   private async signMessage(
@@ -1636,18 +1688,16 @@ export class DAppHandler {
     )
   }
 
-  private async getAddresses(origin: string): Promise<{ transparent: string; shielded: string }> {
+  private async getAddresses(origin: string): Promise<ZcashProviderAddresses> {
     const bound = await this.ensurePermission(origin)
+    const addresses = await providerAddresses(bound.wallet, bound.account)
     await this.assertApprovedAccountAuthorized(
       origin,
       bound.walletId,
       bound.accountId,
       bound.revision
     )
-    return {
-      transparent: bound.account.addresses.transparent,
-      shielded: bound.account.addresses.shielded
-    }
+    return addresses
   }
 
   private async shieldFunds(origin: string, tabInfo: DAppTabInfo): Promise<string> {
@@ -1886,12 +1936,10 @@ export class DAppHandler {
    * predate it may use their single-account binding; missing associations
    * fail closed and require a fresh approval.
    */
-  async getAuthorizedActiveAccountSnapshot(
-    origin: string
-  ): Promise<{ transparent: string; shielded: string; accounts: BatchAccount[] } | null> {
+  async getAuthorizedActiveAccountSnapshot(origin: string): Promise<ZcashAccountSnapshot | null> {
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) return null
-    const accounts = await this.resolveAccounts(origin, bound)
+    const snapshot = await this.resolveAccountSnapshot(bound)
     const latestBound = await this.getBoundZcashAccount(origin)
     if (
       latestBound?.revision !== bound.revision ||
@@ -1900,11 +1948,7 @@ export class DAppHandler {
     )
       return null
 
-    return {
-      transparent: bound.account.addresses.transparent,
-      shielded: bound.account.addresses.shielded,
-      accounts
-    }
+    return snapshot
   }
 
   async isAuthorizedZcashAccountCurrent(
@@ -2009,16 +2053,15 @@ export class DAppHandler {
     accountId: string,
     authorizationRevision?: number
   ): Promise<void> {
-    const authorization = await dappManager.getAuthorization(origin)
-    const connection = await dappManager.getConnection(origin)
-    const reference = this.getZcashAccountReference(connection)
+    const authorization = await dappManager.getAuthorization(
+      origin,
+      getZcashChainId(DEFAULT_NETWORK)
+    )
+    const reference = this.getZcashAccountReference(authorization.accounts)
     if (
       (authorizationRevision !== undefined && authorization.revision !== authorizationRevision) ||
       reference?.walletId !== walletId ||
-      reference.accountId !== accountId ||
-      !authorization.accounts.some(
-        account => account.walletId === walletId && account.accountId === accountId
-      )
+      reference.accountId !== accountId
     ) {
       this.permissions.delete(origin)
       throw new Error('Wallet account or site connection changed. Reconnect and try again.')
@@ -2158,18 +2201,13 @@ export class DAppHandler {
     action: string,
     data?: any,
     options?: ExternalApprovalOptions & {
-      readonly viewingKeyContext?: {
-        readonly bound: BoundZcashAccount
-        readonly network: Network
-        readonly signal: AbortSignal
-        readonly assertAuthorized: () => Promise<void>
-      }
+      readonly zcashContext?: ZcashApprovalContext
     },
     onWindowCreated?: (windowId: number) => void
   ): Promise<DAppApprovalDecision> {
-    const viewingKeyContext = options?.viewingKeyContext
+    const zcashContext = options?.zcashContext
     const bound =
-      viewingKeyContext?.bound ??
+      zcashContext?.bound ??
       (action !== 'connect' && APPROVAL_ACTION_PREFIXES.zcash.includes(action)
         ? await this.getBoundZcashAccount(origin)
         : null)
@@ -2179,7 +2217,7 @@ export class DAppHandler {
     const capturedWalletId = bound?.walletId ?? useWalletStore.getState().currentWalletId ?? ''
     const capturedAccountId =
       bound?.accountId ?? backgroundZcashWalletRuntime.getCurrentAccount()?.id ?? ''
-    const capturedNetwork = viewingKeyContext?.network ?? useWalletStore.getState().currentNetwork
+    const capturedNetwork = zcashContext?.network ?? useWalletStore.getState().currentNetwork
     let releaseLaunch = () => {}
     const nextLaunch = new Promise<void>(resolve => {
       releaseLaunch = resolve
@@ -2192,9 +2230,9 @@ export class DAppHandler {
     const windowWidth = UI_CONFIG.DAPP_WINDOW.WIDTH
     const windowHeight = UI_CONFIG.DAPP_WINDOW.HEIGHT
     try {
-      await viewingKeyContext?.assertAuthorized()
+      await zcashContext?.assertAuthorized()
       authorizationRevision =
-        viewingKeyContext?.bound.revision ?? (await dappManager.getAuthorizationRevision(origin))
+        zcashContext?.bound.revision ?? (await dappManager.getAuthorizationRevision(origin))
       const executionModeRequestToken =
         capturedWalletId &&
         capturedAccountId &&
@@ -2225,9 +2263,9 @@ export class DAppHandler {
         authorizationRevision
       )
 
-      viewingKeyContext?.signal.throwIfAborted()
+      zcashContext?.signal.throwIfAborted()
     } catch (error) {
-      if (requestId && viewingKeyContext) pendingRequestsManager.cancel(requestId)
+      if (requestId && zcashContext) pendingRequestsManager.cancel(requestId)
       releaseLaunch()
       throw error
     }
@@ -2274,7 +2312,7 @@ export class DAppHandler {
               if (finished) return
               finished = true
               clearTimeout(timeoutId)
-              viewingKeyContext?.signal.removeEventListener('abort', onSourceLeft)
+              zcashContext?.signal.removeEventListener('abort', onSourceLeft)
               removeCancellationListener()
               chrome.runtime.onMessage.removeListener(messageListener)
               pendingRequestsManager.complete(requestId)
@@ -2570,7 +2608,7 @@ export class DAppHandler {
               }
               if (shieldDeposit) feeUpdateInFlight = true
               void getApprovalContext(requestId)
-                .then(() => viewingKeyContext?.assertAuthorized())
+                .then(() => zcashContext?.assertAuthorized())
                 .then(async () => {
                   assertActive()
                   if (shieldDeposit && result.feeZats !== undefined) {
@@ -2626,8 +2664,8 @@ export class DAppHandler {
               },
               longApprovalTimeoutMs(action) ?? APPROVAL_WINDOW_TIMEOUT_MS
             )
-            viewingKeyContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
-            if (viewingKeyContext?.signal.aborted) finish(false)
+            zcashContext?.signal.addEventListener('abort', onSourceLeft, { once: true })
+            if (zcashContext?.signal.aborted) finish(false)
             releaseLaunch()
           })
         }
@@ -2726,22 +2764,32 @@ export class DAppHandler {
     })
     this.setPermissionForAccount(origin, account)
 
-    await this.broadcastEvent(origin, 'accountsChanged', {
-      transparent: account.addresses.transparent,
-      shielded: account.addresses.shielded
-    })
+    const bound = await this.getBoundZcashAccount(origin)
+    if (bound) await this.broadcastAccountAddresses(origin, bound)
+  }
+
+  private async broadcastAccountAddresses(origin: string, bound: BoundZcashAccount) {
+    const addresses = await providerAddresses(bound.wallet, bound.account)
+    if (
+      await this.isAuthorizedZcashAccountCurrent(
+        origin,
+        bound.walletId,
+        bound.accountId,
+        bound.revision
+      )
+    ) {
+      await this.broadcastEvent(origin, 'accountsChanged', addresses)
+    }
   }
 
   /**
    * Notify all connected dApps about account changes
    * @param accounts - Account info or lock/disconnect state
-   *   - { transparent, shielded } = connected and unlocked
+   *   - { transparent, shielded, bonsai? } = connected and unlocked
    *   - [] = connected but locked (EIP-1193 standard)
    *   - null = no authorized primary account
    */
-  async notifyAccountsChanged(
-    accounts: { transparent: string; shielded: string } | [] | null
-  ): Promise<void> {
+  async notifyAccountsChanged(accounts: ZcashProviderAddresses | [] | null): Promise<void> {
     const connectedDApps = (await dappManager.getAllConnections()).filter(
       dapp => getConnectionAccountRefs(dapp).length > 0
     )
@@ -2762,9 +2810,6 @@ export class DAppHandler {
     }
 
     for (const dapp of connectedDApps) {
-      if (dapp.boundWalletId == null) {
-        continue
-      }
       const bound = await this.getBoundZcashAccount(dapp.origin)
       if (!bound) {
         this.permissions.delete(dapp.origin)
@@ -2774,10 +2819,7 @@ export class DAppHandler {
       this.setPermissionForAccount(dapp.origin, bound.account)
 
       try {
-        await this.broadcastEvent(dapp.origin, 'accountsChanged', {
-          transparent: bound.account.addresses.transparent,
-          shielded: bound.account.addresses.shielded
-        })
+        await this.broadcastAccountAddresses(dapp.origin, bound)
       } catch (error) {
         console.error(`[DAppHandler] Failed to notify ${dapp.origin}:`, error)
       }
@@ -2792,12 +2834,8 @@ export class DAppHandler {
     const connectedDApps = await dappManager.getAllConnections()
 
     for (const dapp of connectedDApps) {
-      const reference = this.getZcashAccountReference(dapp)
-      if (
-        reference?.walletId !== params.walletId ||
-        reference.accountId !== params.accountId ||
-        !connectionAuthorizesAccount(dapp, reference)
-      ) {
+      const reference = await this.getBoundZcashAccount(dapp.origin)
+      if (reference?.walletId !== params.walletId || reference.accountId !== params.accountId) {
         continue
       }
 
@@ -2808,7 +2846,7 @@ export class DAppHandler {
       })
 
       try {
-        await this.broadcastEvent(dapp.origin, 'accountsChanged', params.accounts)
+        await this.broadcastAccountAddresses(dapp.origin, reference)
       } catch (error) {
         console.error(`[DAppHandler] Failed to notify ${dapp.origin}:`, error)
       }

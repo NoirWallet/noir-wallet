@@ -1,6 +1,7 @@
 import type { FeeQuote } from '@/config/fee'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { dappManager } from '@/core/dapp/dapp-manager'
+import { getZcashChainId } from '@/core/chains/registry'
 import { getWorkerClient } from '@/core/worker/client'
 import { safeBig } from '@/lib/big'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -25,8 +26,11 @@ export async function getApprovalContext(requestId: string): Promise<PendingRequ
   if (!ZCASH_APPROVAL_ACTIONS.includes(request.action)) return request
 
   await rehydrateWalletStore()
-  const authorization = await dappManager.getAuthorization(request.origin)
-  const connection = await dappManager.getConnection(request.origin)
+  const authorization = await dappManager.getAuthorization(
+    request.origin,
+    getZcashChainId(request.network)
+  )
+  const locked = !(await credentialSession.hasUnlockSession())
   const state = useWalletStore.getState()
   const accountAuthorized = authorization.accounts.some(
     account => account.walletId === request.walletId && account.accountId === request.accountId
@@ -38,10 +42,10 @@ export async function getApprovalContext(requestId: string): Promise<PendingRequ
       currentNetwork: state.currentNetwork,
       requestWalletId: request.walletId,
       requestAccountId: request.accountId,
-      boundWalletId: connection?.boundWalletId ?? null,
-      boundAccountId: connection?.boundAccountId ?? null,
+      currentWalletId: state.currentWalletId,
+      currentAccountId: state.currentAccountId,
       accountExists: !!state.getAccount(request.walletId, request.accountId),
-      locked: !(await credentialSession.hasUnlockSession()),
+      locked,
       authorizationRevision: request.authorizationRevision,
       currentAuthorizationRevision: authorization.revision,
       accountAuthorized,

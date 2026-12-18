@@ -82,6 +82,7 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcas
 import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
 import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
+import { getBonsaiSigningAddress, signBonsaiMessage } from './bonsai-message'
 import { CONCURRENT_WALLET_READS, WalletOperationQueue } from './wallet-operation-queue'
 import { MempoolObserver, type MempoolSubscription } from './mempool-observer'
 import {
@@ -347,6 +348,7 @@ const sessionPublicKeys = new Map<
   string,
   {
     globalUnlockEpoch: string
+    credentialGenerationId: string
     network: Network
     accounts: Map<number, ReturnType<typeof prepareAccountPublicKeys>>
   }
@@ -984,6 +986,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           }
           sessionPublicKeys.set(parsedWalletId, {
             globalUnlockEpoch: parsedEpoch,
+            credentialGenerationId: parsedGenerationId,
             network,
             accounts
           })
@@ -2185,6 +2188,20 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
 
       // --- Message Signing ---
+      case 'credential.getBonsaiSigningAddress': {
+        const input = payload as RPCSchema['credential.getBonsaiSigningAddress']['request']
+        result = getBonsaiSigningAddress(input, sessionPublicKeys.get(input.walletId))
+        break
+      }
+      case 'credential.signBonsaiMessage': {
+        const input = payload as RPCSchema['credential.signBonsaiMessage']['request']
+        result = signBonsaiMessage(
+          input,
+          sessionPublicKeys.get(input.walletId),
+          sessionCredentials.get(input.walletId)
+        )
+        break
+      }
       case 'message.sign': {
         const { walletId, accountIndex, seedPhrase, message, addressIndex } =
           payload as RPCSchema['message.sign']['request']

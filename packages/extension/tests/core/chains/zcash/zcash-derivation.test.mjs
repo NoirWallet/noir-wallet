@@ -39,7 +39,7 @@ test('Ledger shielded address requests keep change and address at zero', () => {
   }
 })
 
-test('a viewing key matches the WASM transparent identity only for its own network and receiver', async context => {
+async function loadZcashWasm(context) {
   globalThis.self = new EventTarget()
   context.after(() => delete globalThis.self)
   const wasm = await import('../../../../src/lib/wasm-pkg/zcash_wallet_wasm.js')
@@ -48,6 +48,11 @@ test('a viewing key matches the WASM transparent identity only for its own netwo
       new URL('../../../../src/lib/wasm-pkg/zcash_wallet_wasm_bg.wasm', import.meta.url)
     )
   })
+  return wasm
+}
+
+test('a viewing key matches the WASM transparent identity only for its own network and receiver', async context => {
+  const wasm = await loadZcashWasm(context)
   const phrase = 'abandon '.repeat(11) + 'about'
   const spendingKey = wasm.mnemonic_to_spending_key('test', phrase, '', 0)
   const viewingKey = spendingKey.to_unified_full_viewing_key()
@@ -72,6 +77,55 @@ test('a viewing key matches the WASM transparent identity only for its own netwo
   const other = mapWasmAccountAddresses(wasm.mnemonic_to_addresses('test', phrase, '', 1))
   assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'testnet', other), /unavailable/)
   assert.throws(() => deriveZcashViewingKeyIdentities(ufvk, 'mainnet', addresses), /unavailable/)
+})
+
+test('Bonsai signing binds the offline receiver to the approved account and unlock session', async context => {
+  const wasm = await loadZcashWasm(context)
+  const { getBonsaiSigningAddress, signBonsaiMessage } =
+    await import('../../../../src/core/worker/bonsai-message.ts')
+  const mnemonic = 'abandon '.repeat(11) + 'about'
+  const binding = { globalUnlockEpoch: 'global-unlock:1', credentialGenerationId: 'generation:1' }
+  const credential = { ...binding, keyDomainId: 'wallet-a', mnemonic }
+  const message = 'Noir\n\u7b7e\u540d \u{1F510}'
+  for (const [network, net] of [
+    ['mainnet', 'main'],
+    ['testnet', 'test']
+  ]) {
+    const accountIndex = 3
+    const bonsai = wasm.mnemonic_to_bonsai_address(net, mnemonic, '', accountIndex)
+    const session = { ...binding, network, accounts: new Map([[accountIndex, { bonsai }]]) }
+    const input = { ...binding, walletId: credential.keyDomainId, network, accountIndex }
+    const expectedAddress = getBonsaiSigningAddress(input, session)
+    const request = { ...input, expectedAddress, message }
+    const signed = signBonsaiMessage(request, session, credential)
+    assert.equal(signed.address, bonsai)
+    assert.equal(
+      wasm.verify_message_with_bonsai(net, bonsai, message, signed.pubkey, signed.signature),
+      true
+    )
+    if (network === 'testnet') continue
+
+    assert.throws(() => getBonsaiSigningAddress(input, undefined), /unavailable/)
+    for (const changed of [
+      { network: 'testnet' },
+      { accountIndex: 0 },
+      { globalUnlockEpoch: 'global-unlock:2' }
+    ]) {
+      assert.throws(() => getBonsaiSigningAddress({ ...input, ...changed }, session), /unavailable/)
+    }
+    for (const changed of [
+      undefined,
+      { ...credential, credentialGenerationId: 'generation:2' },
+      { ...credential, keyDomainId: 'wallet-b' }
+    ]) {
+      assert.throws(() => signBonsaiMessage(request, session, changed), /credential/)
+    }
+    const other = wasm.mnemonic_to_bonsai_address(net, mnemonic, '', 0)
+    const mismatched = { ...request, expectedAddress: other }
+    assert.throws(() => signBonsaiMessage(mismatched, session, credential), /approved address/)
+    session.accounts.set(accountIndex, { bonsai: other })
+    assert.throws(() => signBonsaiMessage(mismatched, session, credential), /approved address/)
+  }
 })
 
 test('primary transparent paths use the returned child index, including zero and nonzero', () => {

@@ -219,6 +219,7 @@ test.describe('WASM package integrity', () => {
     expect(zcashManifest.capabilities).not.toContain('credential.create-12')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.mainnet')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
+    expect(zcashManifest.capabilities).toContain('zcash.message.bonsai.sign')
     expect(zcashManifest.capabilities).toContain('zcash.sync.interruptible-batch')
     expect(zcashManifest.capabilities).toContain('zcash.lightwalletd.failover')
     expect(zcashManifest.capabilities).toContain('zcash.mempool.scan')

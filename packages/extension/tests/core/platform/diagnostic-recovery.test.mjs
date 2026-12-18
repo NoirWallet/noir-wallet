@@ -92,9 +92,10 @@ test('diagnostics retain native browser transport errors without invoking overri
 })
 
 test('diagnostics redact every Zcash pool in new and previously persisted messages', () => {
-  const message = 'WASM summary: sapling=111, orchard=222, ironwood=333, unshielded=444'
+  const message = 'WASM summary: sapling=111, orchard=222, ironwood=333, unshielded=444, bonsai=555'
+  assert.doesNotMatch(serializeDiagnosticArgs([{ bonsai: '555' }]), /555/)
   for (const safe of [serializeDiagnosticArgs([message]), sanitizeDiagnosticMessage(message)]) {
-    for (const pool of ['sapling', 'orchard', 'ironwood', 'unshielded']) {
+    for (const pool of ['sapling', 'orchard', 'ironwood', 'unshielded', 'bonsai']) {
       assert.match(safe, new RegExp(`${pool}=\\[Redacted\\]`))
     }
     assert.match(safe, /WASM summary/)

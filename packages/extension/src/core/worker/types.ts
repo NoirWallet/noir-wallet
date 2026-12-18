@@ -169,6 +169,22 @@ export interface RPCSchema {
     request: WalletRouted & { network: Network; globalUnlockEpoch: string }
     response: { walletId: string; accountIndex: number; bonsai: string }[]
   }
+  'credential.getBonsaiSigningAddress': {
+    request: WalletRouted & {
+      network: Network
+      accountIndex: number
+      globalUnlockEpoch: string
+      credentialGenerationId: string
+    }
+    response: string
+  }
+  'credential.signBonsaiMessage': {
+    request: RPCSchema['credential.getBonsaiSigningAddress']['request'] & {
+      message: string
+      expectedAddress: string
+    }
+    response: RPCSchema['message.sign']['response']
+  }
   'credential.getBonsaiAccountPage': {
     request: WalletRouted & {
       accountId: number

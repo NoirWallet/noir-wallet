@@ -1,4 +1,5 @@
 import type { BrowserContext, CDPSession, Page, Worker } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import {
   e2eNetworkMode,
   expect,
@@ -7,6 +8,10 @@ import {
 } from '../helpers/extension-fixtures'
 
 const TEST_MNEMONIC_12 = `${'abandon '.repeat(11)}about`
+const TEST_DEFAULT_BONSAI_ADDRESS_SHA256 = {
+  mainnet: '09871f13735d34ff6bf5618c1f7cb077d1a163b5e5d8c3b284c8dee06813675d',
+  testnet: '1dc50a4be671e2232575d57153e3974959081a768b4354ece17f5694c23a2af3'
+}
 
 type ExecutionContext = {
   id: number
@@ -127,8 +132,93 @@ async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Got it' }).click()
 }
 
-test('exports the account viewing key only after password verification or a fresh site approval', async ({
+async function openZcashDapp(popup: Page, extensionId: string) {
+  const context = popup.context()
+  const dapp = await context.newPage()
+  await openMaliciousPage(dapp, extensionId)
+  const request = (method: string, params?: string[]) =>
+    dapp.evaluate(
+      async payload => {
+        const provider = Reflect.get(window, 'noirwallet').zcash
+        try {
+          const result: unknown = await provider.request(payload)
+          return { result }
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
+      params ? { method, params } : { method }
+    )
+  const approve = () => context.waitForEvent('page', page => page !== popup && page !== dapp)
+  const connect = async () => {
+    const connectWindow = approve()
+    const connecting = request('zcash_requestAccounts')
+    await (await connectWindow).getByRole('button', { name: 'Connect', exact: true }).click()
+    expect(await connecting).toHaveProperty('result')
+  }
+  return { dapp, request, approve, connect }
+}
+
+test('binds offline Bonsai signatures to the approved Zcash identity without changing transparent signing', async ({
   context,
+  extensionId,
+  popup
+}) => {
+  test.setTimeout(120_000)
+  await importTestWallet(popup)
+  const { request, approve, connect } = await openZcashDapp(popup, extensionId)
+  await connect()
+  await context.setOffline(true)
+  const message = 'Noir Wallet\n签名测试 🔐'
+  const method = 'zcash_signBonsaiMessage'
+  const rejectionWindow = approve()
+  const rejected = request(method, [message])
+  await (await rejectionWindow).getByRole('button', { name: 'Reject', exact: true }).click()
+  expect((await rejected).error).toMatch(/rejected/i)
+
+  const sign = async (action: 'zcash_signMessage' | 'zcash_signBonsaiMessage') => {
+    const approvalWindow = approve()
+    const signing = request(action, [message])
+    const review = await approvalWindow
+    await expect(review.getByText(message, { exact: true })).toBeVisible()
+    let approvedAddress: string | undefined
+    if (action === method) {
+      await expect(review.getByText('Quantum-Safe', { exact: true })).toBeVisible()
+      const network = e2eNetworkMode === 'mainnet' ? 'Zcash Mainnet' : 'Zcash Testnet'
+      await expect(review.getByText(network, { exact: true })).toBeVisible()
+      const address = review.getByText(/^tu(?:test)?1[a-z0-9]+$/)
+      await expect(address).toBeVisible()
+      approvedAddress = await address.innerText()
+      expect(createHash('sha256').update(approvedAddress).digest('hex')).toBe(
+        TEST_DEFAULT_BONSAI_ADDRESS_SHA256[e2eNetworkMode]
+      )
+    }
+    await review.getByRole('button', { name: 'Sign message', exact: true }).click()
+    const response = await signing
+    expect(response.error).toBeUndefined()
+    const signed = response.result as Record<string, string>
+    if (approvedAddress) expect(signed.address === approvedAddress).toBe(true)
+    return signed
+  }
+
+  const bonsai = await sign(method)
+  expect(bonsai.signingMode).toBe('bonsai')
+  expect(bonsai.algorithm).toBe('bonsai')
+  expect(bonsai.signatureEncoding).toBe('base64')
+  expect(bonsai.network).toBe(e2eNetworkMode)
+  expect(/^[0-9a-f]{80}$/i.test(bonsai.pubkey)).toBe(true)
+  expect(/^[A-Za-z0-9+/]{10416}$/.test(bonsai.signature)).toBe(true)
+  expect('originAddress' in bonsai).toBe(false)
+
+  const identity = (await request('zcash_getPublicKey')).result as Record<string, string>
+  const transparent = await sign('zcash_signMessage')
+  expect(transparent.signingMode).toBe('current')
+  expect(transparent.address === identity.address).toBe(true)
+  expect(transparent.pubkey === identity.pubkey).toBe(true)
+  expect(/^[0-9a-f]{130}$/i.test(transparent.signature)).toBe(true)
+})
+
+test('exports the account viewing key only after password verification or a fresh site approval', async ({
   extensionId,
   popup
 }) => {
@@ -168,26 +258,11 @@ test('exports the account viewing key only after password verification or a fres
     typeof value === 'string' && new RegExp(`^${prefix}[a-z0-9]+$`).test(value)
   expect(isViewingKey(exported)).toBe(true)
 
-  const dapp = await context.newPage()
-  await openMaliciousPage(dapp, extensionId)
-  const request = (method: string) =>
-    dapp.evaluate(async action => {
-      const provider = Reflect.get(window, 'noirwallet').zcash
-      try {
-        const result: unknown = await provider.request({ method: action })
-        return { result }
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) }
-      }
-    }, method)
-  const approve = () => context.waitForEvent('page', page => page !== popup && page !== dapp)
+  const { dapp, request, approve, connect } = await openZcashDapp(popup, extensionId)
   const method = 'zcash_exportViewingKey'
   expect(await request(method)).toMatchObject({ error: expect.stringMatching(/not authorized/i) })
 
-  const connectWindow = approve()
-  const connecting = request('zcash_requestAccounts')
-  await (await connectWindow).getByRole('button', { name: 'Connect', exact: true }).click()
-  expect(await connecting).toHaveProperty('result')
+  await connect()
 
   expect(await request('zcash_getPublicKey')).toEqual({
     result: {

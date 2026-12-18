@@ -3051,7 +3051,14 @@ export class BackgroundZcashWalletRuntime {
         throw new Error('The authorized Zcash account could not be restored')
       }
     }
-    await this.ensureWalletCoreAccount(walletId, accountId)
+    try {
+      await this.ensureWalletCoreAccount(walletId, accountId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/^Account with given id not found: \d+$/.test(message)) throw error
+      await this.ensureAllAccountsRegistered(walletId)
+      await this.ensureWalletCoreAccount(walletId, accountId)
+    }
   }
 
   getCurrentAccount(): AccountData | null {

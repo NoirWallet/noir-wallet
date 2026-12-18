@@ -28,7 +28,7 @@ import { useFeeEstimate } from '../../hooks/useFeeEstimate'
 import { useSettingsStore } from '@/store/settings-store'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import type { FeeTier, QuotedFeeEstimate } from '@/config/fee'
-import type { AddressType } from '@/types/wallet'
+import type { AddressType, ZcashProviderAddresses } from '@/types/wallet'
 
 import { cn } from '@/lib/utils'
 import { classifyError, getResponseErrorMessage } from '@/lib/errors'
@@ -40,6 +40,7 @@ import { minimumShieldMessage } from '@/popup/services/zcash-send-validation'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import { MultichainConnectionAccounts } from '@/popup/components/dapp/MultichainConnectionAccounts'
+import { ZcashConnectionAddresses } from '@/popup/components/dapp/ZcashConnectionAddresses'
 import {
   toggleMultichainConnectionAccount,
   type MultichainConnectionScope as MultichainScopeOption
@@ -102,7 +103,8 @@ import {
 interface BatchAccountOption {
   id: string
   label: string
-  addresses: { transparent: string; shielded: string }
+  required: boolean
+  addresses: ZcashProviderAddresses
 }
 
 interface ChainAccountOption {
@@ -1213,22 +1215,11 @@ export function Approval() {
 
       case 'connect': {
         const accounts: BatchAccountOption[] = data.accounts || []
+        const requiredIds = accounts.filter(item => item.required).map(item => item.id)
         const multi = accounts.length > 0
         const allSelected = accounts.length > 0 && selectedIds.length === accounts.length
         const selectedAccounts = accounts.filter(a => selectedIds.includes(a.id))
         const canEdit = accounts.length > 1
-        const renderAddresses = (addrs: { transparent: string; shielded: string }) => (
-          <div className="mt-1.5 space-y-1">
-            {(['shielded', 'transparent'] as const).map(type => (
-              <div key={type} className="flex items-center gap-2">
-                <ZcashFundingBadge address={addrs[type]} />
-                <span className="text-[11px] text-muted-foreground font-mono truncate flex-1">
-                  {formatSortAddress(addrs[type])}
-                </span>
-              </div>
-            ))}
-          </div>
-        )
         return (
           <div className="space-y-4">
             <DAppConnectionHeader domain={dappDomain} pageUrl={dappPageUrl} />
@@ -1250,7 +1241,9 @@ export function Approval() {
                     </div>
                   </div>
                 </div>
-                {currentAccount && renderAddresses(currentAccount.addresses)}
+                {currentAccount && (
+                  <ZcashConnectionAddresses addresses={currentAccount.addresses} />
+                )}
               </div>
             ) : editingAccounts ? (
               <div className="space-y-3">
@@ -1266,9 +1259,11 @@ export function Approval() {
                   <button
                     type="button"
                     className="text-xs text-primary font-medium"
-                    onClick={() => setSelectedIds(allSelected ? [] : accounts.map(a => a.id))}
+                    onClick={() =>
+                      setSelectedIds(allSelected ? requiredIds : accounts.map(item => item.id))
+                    }
                   >
-                    {t(allSelected ? 'dapp.deselectAll' : 'dapp.selectAll')}
+                    {t(allSelected ? 'dapp.deselectOptional' : 'dapp.selectAll')}
                   </button>
                 </div>
                 <div className="space-y-2">
@@ -1278,8 +1273,9 @@ export function Approval() {
                       <button
                         key={acc.id}
                         type="button"
+                        disabled={acc.required}
                         data-dapp-account-option="true"
-                        data-dapp-account-required="false"
+                        data-dapp-account-required={acc.required ? 'true' : 'false'}
                         onClick={() => toggleAccount(acc.id)}
                         className={cn(
                           'w-full text-left rounded-xl p-3 border transition-colors',
@@ -1300,8 +1296,15 @@ export function Approval() {
                             )}
                           </div>
                           <div className="flex-1 overflow-hidden">
-                            <div className="font-medium text-sm truncate">{acc.label}</div>
-                            {renderAddresses(acc.addresses)}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-medium text-sm">{acc.label}</span>
+                              {acc.required && (
+                                <span className="shrink-0 text-[10px] text-muted-foreground">
+                                  Current
+                                </span>
+                              )}
+                            </div>
+                            <ZcashConnectionAddresses addresses={acc.addresses} />
                           </div>
                         </div>
                       </button>
@@ -1338,7 +1341,7 @@ export function Approval() {
                         className="w-full rounded-xl p-3 border border-primary bg-primary/5 overflow-hidden"
                       >
                         <div className="font-medium text-sm truncate">{acc.label}</div>
-                        {renderAddresses(acc.addresses)}
+                        <ZcashConnectionAddresses addresses={acc.addresses} />
                       </div>
                     ))
                   )}
@@ -1448,6 +1451,19 @@ export function Approval() {
               action={t('dapp.signMessage')}
             />
             <CopyToast show={showCopyToast} />
+            {data.signingMode === 'bonsai' && (
+              <ApprovalContextCard
+                rows={[
+                  { label: 'Account', value: data.accountName },
+                  {
+                    label: 'Network',
+                    value: NETWORKS[data.network === 'testnet' ? 'testnet' : 'mainnet'].name
+                  },
+                  { label: 'Signing', value: 'Quantum-Safe' },
+                  { label: 'Address', value: data.address, code: true }
+                ]}
+              />
+            )}
             <ApprovalDetailCard ariaLabel={t('dapp.message')}>
               <div className="flex items-center justify-between gap-3">
                 <h2 className="text-sm text-foreground/80">{t('dapp.message')}</h2>
@@ -1465,7 +1481,9 @@ export function Approval() {
                 {data.message}
               </p>
             </ApprovalDetailCard>
-            <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+            {data.signingMode !== 'bonsai' && (
+              <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+            )}
           </div>
         )
 

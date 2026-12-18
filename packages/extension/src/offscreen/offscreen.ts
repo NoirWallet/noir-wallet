@@ -2091,10 +2091,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   ;(async () => {
     const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
+    const sessionOnly =
+      message.method === 'credential.getState' ||
+      message.method === 'credential.getBonsaiSigningAddress' ||
+      message.method === 'credential.signBonsaiMessage'
     if (message.method === 'wallet.reset') invalidateWalletInstance(rpcWalletId)
     const resetGeneration = globalResetGeneration
     if (
       rpcWalletId &&
+      !sessionOnly &&
       !needsTransactionState &&
       message.method !== 'wallet.reset' &&
       isWalletDirty(rpcWalletId)
@@ -2194,6 +2199,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           error instanceof TimeoutError ||
           isTransactionSubmissionUnknown(error) ||
           isZcashPreBroadcastError(error) ||
+          sessionOnly ||
           !isWalletNotInitializedError(error.message) ||
           !rpcWalletId ||
           !initPayloadsByWallet.has(rpcWalletId)

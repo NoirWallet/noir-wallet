@@ -144,6 +144,8 @@ for (const account of connection.accounts) {
 }
 ```
 
+When available, `connection.bonsai` and `(await zcash.getAddresses()).bonsai` are the primary account's default Quantum-Safe address. Each `account.addresses.bonsai` belongs to that account. Older extensions may omit the field. Only a Bonsai signature response includes the corresponding public key.
+
 Use an account `id` when you need a specific authorized account's balance:
 
 ```ts
@@ -165,6 +167,8 @@ if (selected) {
 ### Amounts and available balance
 
 Amounts are decimal ZEC strings. Keep them as strings instead of converting them to JavaScript floating-point numbers.
+
+`bonsai` is the Quantum-Safe balance, including pending funds. It is already included in `total`, not in `spendable` or `available`. Older extensions may omit `bonsai`.
 
 `getBalance().available` is a destination-agnostic estimate. It cannot account for the final recipient, memo, fee tier, or transaction action count. Use `getMaxTransfer()` when you need an exact Max value.
 
@@ -218,7 +222,7 @@ Transparent funding can reveal and link selected UTXOs. It is not supported by K
 
 ## Sign and verify a message
 
-`derived` mode creates a privacy-preserving identity key that is unlinkable to the main transparent address. It is the recommended mode for off-chain identity binding.
+ECDSA signing defaults to `current`. Use `derived` for a separate signing key or `legacy_index0` for compatibility. The `derived` response also identifies the primary transparent address in `originAddress`.
 
 ```ts
 import { verifyMessageSignature } from '@noir-wallet/sdk'
@@ -241,7 +245,28 @@ if (!verification.valid) {
 }
 ```
 
-Available signing modes are `current`, `derived`, and `legacy_index0`. See the [Provider API reference](https://docs.zknoir.com/developers/provider-api) before choosing a compatibility mode.
+For a quantum-safe signature, explicitly request `bonsai`. The wallet signs with the authorized software account's default Bonsai address. An unsupported wallet rejects the request; do not retry with ECDSA. `getPublicKey()` does not accept `bonsai`.
+
+```ts
+const signed = await zcash.signMessage(challenge, { signingMode: 'bonsai' })
+```
+
+Install `@noir-wallet/zcash-verify` separately to verify either algorithm offline in Node.js or a browser. The SDK's synchronous `verifyMessageSignature()` supports only ECDSA.
+
+```ts
+import { verifyMessage } from '@noir-wallet/zcash-verify'
+
+const { valid } = await verifyMessage({
+  algorithm: 'bonsai',
+  network: expectedNetwork,
+  address: expectedAddress,
+  message: challenge,
+  pubkey: signed.pubkey,
+  signature: signed.signature
+})
+```
+
+For login, verify on the server using its expected algorithm (`bonsai` or `ecdsa-secp256k1`), network, registered address and one-time challenge. A Bonsai address is a separate identity. See the [Provider API reference](https://docs.zknoir.com/developers/provider-api) for the response formats.
 
 ## Listen for account changes
 
@@ -279,12 +304,12 @@ The methods below are available on `getNoirWallet().zcash`.
 | `connect()`                      |      Yes | Request access to one or more accounts                  |
 | `getAccounts()`                  |       No | Read the current authorization, or `null`               |
 | `disconnect()`                   |       No | Remove this site's wallet authorization                 |
-| `getAddresses()`                 |       No | Read the primary transparent and shielded addresses     |
+| `getAddresses()`                 |       No | Read the primary account's addresses                    |
 | `getBalance(accountId?)`         |       No | Read primary, selected, and authorized-account balances |
 | `getMaxTransfer(params)`         |       No | Calculate the exact Max amount and fee                  |
 | `sendTransaction(params)`        |      Yes | Approve and broadcast a Zcash transaction               |
 | `shieldFunds()`                  |      Yes | Move transparent funds into the shielded balance        |
-| `getPublicKey(options?)`         |       No | Read the public identity key for a signing mode         |
+| `getPublicKey(options?)`         |       No | Read a transparent identity key                         |
 | `signMessage(message, options?)` |      Yes | Approve and sign a message                              |
 | `checkLendingMcaAccount()`       |       No | Read lending MCA and signing-mode status                |
 | `on(event, handler)`             |       No | Subscribe to provider events                            |

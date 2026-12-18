@@ -1,21 +1,23 @@
-import { useCallback, useState, useEffect } from 'react'
+import { useCallback, useState, useEffect, useRef } from 'react'
 import {
   getNoirWallet,
   publicKeyToAddress,
-  verifyMessageSignature,
   type Caip25Session,
-  type ZcashAddress,
-  type ZcashAccount,
-  type ZcashAccountBalance,
+  type NoirWalletProvider,
+  type ZcashConnectResult,
+  type ZcashBalanceResult,
   type ZcashClient,
   type Balance,
   type FundingSource,
   type MaxTransferEstimate,
   type SignMessageResult,
+  type BonsaiSignMessageResult,
+  type MessageSigningMode,
   type LendingMcaStatus,
   type SigningMode,
   type Network
 } from '@noir-wallet/sdk'
+import { MessageVerification, type VerificationForm } from './MessageVerification'
 import {
   BitcoinExample,
   ExampleChainIcon,
@@ -34,25 +36,42 @@ import './App.css'
 
 type TabId = 'overview' | 'send' | 'signing' | 'tools' | 'batch'
 
-const SIGNING_MODES: { id: SigningMode; label: string }[] = [
+const ACCOUNT_ADDRESSES = [
+  { id: 'transparent', label: 'Transparent' },
+  { id: 'shielded', label: 'Shielded' },
+  { id: 'bonsai', label: 'Quantum-Safe Address' }
+] as const
+
+const PUBLIC_KEY_MODES: { id: SigningMode; label: string }[] = [
   { id: 'current', label: 'Current' },
   { id: 'derived', label: 'Derived' },
   { id: 'legacy_index0', label: 'Legacy Index0' }
 ]
 
-function SigningModeSelector({
+const MESSAGE_MODES: { id: MessageSigningMode; label: string }[] = [
+  ...PUBLIC_KEY_MODES,
+  { id: 'bonsai', label: 'Bonsai' }
+]
+
+function SigningModeSelector<Mode extends MessageSigningMode>({
+  modes,
   value,
-  onChange
+  onChange,
+  disabled
 }: {
-  value: SigningMode
-  onChange: (mode: SigningMode) => void
+  modes: { id: Mode; label: string }[]
+  value: Mode
+  onChange: (mode: Mode) => void
+  disabled?: boolean
 }) {
   return (
     <div className="mode-selector">
-      {SIGNING_MODES.map(mode => (
+      {modes.map(mode => (
         <button
           key={mode.id}
           type="button"
+          disabled={disabled}
+          aria-pressed={value === mode.id}
           className={`btn btn-xs ${value === mode.id ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => onChange(mode.id)}
         >
@@ -154,8 +173,37 @@ function ViewingKeyExample({ zcash }: { zcash: ZcashClient }) {
   )
 }
 
-function formatBalance(value: string): string {
-  return parseFloat(value).toFixed(8)
+function formatBalance(value?: string): string {
+  return value == null ? 'Not reported' : parseFloat(value).toFixed(8)
+}
+
+function BalanceGrid({ balance }: { balance: Balance }) {
+  return (
+    <div className="balance-grid balance-grid-compact">
+      <div className="balance-item">
+        <span className="balance-label">Transparent</span>
+        <span className="balance-value">{formatBalance(balance.transparent)}</span>
+      </div>
+      <div className="balance-item">
+        <span className="balance-label">Shielded</span>
+        <span className="balance-value">{formatBalance(balance.shielded)}</span>
+      </div>
+      <div className="balance-item">
+        <span className="balance-label">Bonsai (Quantum-Safe)</span>
+        <span className="balance-value">{formatBalance(balance.bonsai)}</span>
+      </div>
+      <div className="balance-item">
+        <span className="balance-label">Total (ZEC)</span>
+        <span className="balance-value highlight">{formatBalance(balance.total)}</span>
+      </div>
+      {balance.available != null && (
+        <div className="balance-item balance-item-full">
+          <span className="balance-label">Available</span>
+          <span className="balance-value">{formatBalance(balance.available)}</span>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function isTransparentRecipient(address: string): boolean {
@@ -217,7 +265,6 @@ function App() {
     onSyncEvmNetwork: handleSyncEvmNetwork
   }
   const [noirWallet, setNoirWallet] = useState(() => getNoirWallet())
-  const isInstalled = !!noirWallet
 
   useEffect(() => {
     if (noirWallet) return
@@ -225,12 +272,98 @@ function App() {
     window.addEventListener('noirwallet#initialized', onReady)
     return () => window.removeEventListener('noirwallet#initialized', onReady)
   }, [noirWallet])
-  const [connected, setConnected] = useState(false)
-  const [addresses, setAddresses] = useState<ZcashAddress | null>(null)
-  const [balance, setBalance] = useState<Balance | null>(null)
+  const [activeTab, setActiveTab] = useState<TabId>('overview')
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    if (!noirWallet) return
+    const { zcash, ethereum, bitcoin, solana, near, multichain } = noirWallet
+    const resetZcash = () => setRevision(current => current + 1)
+    const onZcash = (accounts: unknown) => {
+      resetZcash()
+      logAccountEvent('zcash.accountsChanged', accounts)
+    }
+    const onEvm = (accounts: unknown) => logAccountEvent('ethereum.accountsChanged', accounts)
+    const onBitcoin = (accounts: unknown) => logAccountEvent('bitcoin.accountsChanged', accounts)
+    const onSolana = (accounts: unknown) => logAccountEvent('solana.accountsChanged', accounts)
+    const onNear = (account: unknown) => logAccountEvent('near.accountChanged', account)
+    const onSession = (session: Caip25Session) => {
+      resetZcash()
+      const accountCounts = Object.fromEntries(
+        Object.entries(session.scopes).map(([chainId, scope]) => [chainId, scope.accounts.length])
+      )
+      console.info('[Noir SDK Demo] multichain.wallet_sessionChanged', accountCounts)
+    }
+
+    zcash.on('accountsChanged', onZcash)
+    zcash.on('chainChanged', resetZcash)
+    ethereum?.on('accountsChanged', onEvm)
+    bitcoin?.on('accountsChanged', onBitcoin)
+    solana?.on('accountsChanged', onSolana)
+    near?.on('accountChanged', onNear)
+    multichain?.on('wallet_sessionChanged', onSession)
+    return () => {
+      zcash.removeListener('accountsChanged', onZcash)
+      zcash.removeListener('chainChanged', resetZcash)
+      ethereum?.removeListener('accountsChanged', onEvm)
+      bitcoin?.removeListener('accountsChanged', onBitcoin)
+      solana?.removeListener('accountsChanged', onSolana)
+      near?.removeListener('accountChanged', onNear)
+      multichain?.removeListener('wallet_sessionChanged', onSession)
+    }
+  }, [noirWallet])
+
+  if (activeProvider === 'evm') {
+    return <EvmExample navigation={exampleNavigation} />
+  }
+  if (activeProvider === 'bitcoin') {
+    return <BitcoinExample navigation={exampleNavigation} />
+  }
+  if (activeProvider === 'solana' || activeProvider === 'near') {
+    return (
+      <NativeTransferExample
+        key={activeProvider}
+        navigation={exampleNavigation}
+        chain={activeProvider}
+      />
+    )
+  }
+
+  return (
+    <ZcashExample
+      key={revision}
+      noirWallet={noirWallet}
+      exampleNavigation={exampleNavigation}
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      onAuthorizationChanged={() =>
+        setRevision(current => (current === revision ? current + 1 : current))
+      }
+    />
+  )
+}
+
+function ZcashExample({
+  noirWallet,
+  exampleNavigation,
+  activeTab,
+  setActiveTab,
+  onAuthorizationChanged
+}: {
+  noirWallet: NoirWalletProvider | null
+  exampleNavigation: ExampleNavigationProps
+  activeTab: TabId
+  setActiveTab: (tab: TabId) => void
+  onAuthorizationChanged: () => void
+}) {
+  const isInstalled = !!noirWallet
+  const [addresses, setAddresses] = useState<ZcashConnectResult | null>(null)
+  const [balance, setBalance] = useState<ZcashBalanceResult | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<TabId>('overview')
+  const connected = !!addresses
+  const batchAccounts = addresses?.accounts ?? []
+  const batchBalances = balance?.accounts ?? []
 
   const [sendForm, setSendForm] = useState<{
     to: string
@@ -243,27 +376,24 @@ function App() {
   const [maxEstimate, setMaxEstimate] = useState<MaxTransferEstimate | null>(null)
   const [txResult, setTxResult] = useState<{ success: boolean; message: string } | null>(null)
 
-  const [signingMode, setSigningMode] = useState<SigningMode>('current')
+  const [signingMode, setSigningMode] = useState<MessageSigningMode>('current')
+  const [publicKeyMode, setPublicKeyMode] = useState<SigningMode>('current')
   const [signForm, setSignForm] = useState({ message: '' })
   const [signing, setSigning] = useState(false)
   const [signResult, setSignResult] = useState<{
     success: boolean
     message: string
-    data?: SignMessageResult
+    data?: (SignMessageResult | BonsaiSignMessageResult) & VerificationForm
   } | null>(null)
 
-  const [verifyForm, setVerifyForm] = useState({
+  const [verifyForm, setVerifyForm] = useState<VerificationForm>({
+    algorithm: 'ecdsa-secp256k1',
+    network: 'mainnet',
     message: '',
     signature: '',
     pubkey: '',
     address: ''
   })
-  const [verifying, setVerifying] = useState(false)
-  const [verifyResult, setVerifyResult] = useState<{
-    success: boolean
-    message: string
-    data?: ReturnType<typeof verifyMessageSignature>
-  } | null>(null)
 
   const [publicKeyInfo, setPublicKeyInfo] = useState<{
     pubkey: string
@@ -286,11 +416,6 @@ function App() {
   const [loadingMca, setLoadingMca] = useState(false)
   const [mcaError, setMcaError] = useState<string | null>(null)
 
-  const [batchAccounts, setBatchAccounts] = useState<ZcashAccount[]>([])
-  const [batchBalances, setBatchBalances] = useState<ZcashAccountBalance[]>([])
-  const [batchLoading, setBatchLoading] = useState(false)
-  const [batchError, setBatchError] = useState<string | null>(null)
-
   const [shielding, setShielding] = useState(false)
   const [shieldResult, setShieldResult] = useState<{ success: boolean; message: string } | null>(
     null
@@ -298,151 +423,65 @@ function App() {
 
   const zcashNetwork: Network = addresses?.transparent.startsWith('tm') ? 'testnet' : 'mainnet'
 
-  useEffect(() => {
-    if (!noirWallet) return
-    const { zcash, ethereum, bitcoin, solana, near, multichain } = noirWallet
-    const onZcash = (accounts: unknown) => logAccountEvent('zcash.accountsChanged', accounts)
-    const onEvm = (accounts: unknown) => logAccountEvent('ethereum.accountsChanged', accounts)
-    const onBitcoin = (accounts: unknown) => logAccountEvent('bitcoin.accountsChanged', accounts)
-    const onSolana = (accounts: unknown) => logAccountEvent('solana.accountsChanged', accounts)
-    const onNear = (account: unknown) => logAccountEvent('near.accountChanged', account)
-    const onSession = (session: Caip25Session) => {
-      const accountCounts = Object.fromEntries(
-        Object.entries(session.scopes).map(([chainId, scope]) => [chainId, scope.accounts.length])
-      )
-      console.info('[Noir SDK Demo] multichain.wallet_sessionChanged', accountCounts)
-    }
-
-    zcash.on('accountsChanged', onZcash)
-    ethereum?.on('accountsChanged', onEvm)
-    bitcoin?.on('accountsChanged', onBitcoin)
-    solana?.on('accountsChanged', onSolana)
-    near?.on('accountChanged', onNear)
-    multichain?.on('wallet_sessionChanged', onSession)
-    return () => {
-      zcash.removeListener('accountsChanged', onZcash)
-      ethereum?.removeListener('accountsChanged', onEvm)
-      bitcoin?.removeListener('accountsChanged', onBitcoin)
-      solana?.removeListener('accountsChanged', onSolana)
-      near?.removeListener('accountChanged', onNear)
-      multichain?.removeListener('wallet_sessionChanged', onSession)
-    }
-  }, [noirWallet])
-
-  useEffect(() => {
-    if (!noirWallet) return
-
-    const zcash = noirWallet.zcash
-
-    const onAccountsChanged = async (accounts: ZcashAddress | [] | null) => {
-      if (!accounts || Array.isArray(accounts)) {
-        setConnected(false)
-        setAddresses(null)
-        setBalance(null)
-        setBatchAccounts([])
-        setBatchBalances([])
-      } else {
-        setConnected(true)
-        setAddresses(accounts)
-        const result = await zcash.getAccounts()
-        setBatchAccounts(result?.accounts ?? [])
-        const bal = await zcash.getBalance()
-        setBalance(bal)
-        setBatchBalances(bal.accounts)
-      }
-    }
-
-    const onChainChanged = async () => {
-      const bal = await zcash.getBalance()
-      setBalance(bal)
-      setBatchBalances(bal.accounts)
-    }
-    const onSessionChanged = () => void autoConnect()
-
-    zcash.on('accountsChanged', onAccountsChanged)
-    zcash.on('chainChanged', onChainChanged)
-    noirWallet.multichain?.on('wallet_sessionChanged', onSessionChanged)
-
-    void autoConnect()
-    return () => {
-      zcash.removeListener('accountsChanged', onAccountsChanged)
-      zcash.removeListener('chainChanged', onChainChanged)
-      noirWallet.multichain?.removeListener('wallet_sessionChanged', onSessionChanged)
-    }
-  }, [noirWallet])
-
-  const autoConnect = async () => {
+  const balanceRequest = useRef<number | null>(null)
+  const refreshBalance = useCallback(async () => {
+    if (!noirWallet || balanceRequest.current === null) return
+    const request = ++balanceRequest.current
+    setError(null)
     try {
-      const zcash = noirWallet?.zcash
-      if (!zcash) return
-      const result = await zcash.getAccounts()
-      if (result) {
-        setConnected(true)
-        setAddresses(result)
-        setBatchAccounts(result.accounts)
-        try {
-          const bal = await zcash.getBalance()
-          setBalance(bal || { transparent: '0', shielded: '0' })
-          setBatchBalances(bal.accounts)
-        } catch (balanceError) {
-          console.warn('Balance fetch failed during autoConnect:', balanceError)
-          setBalance({ transparent: '0', shielded: '0' })
-        }
-      } else {
-        setConnected(false)
-        setAddresses(null)
-        setBalance(null)
-      }
+      const result = await noirWallet.zcash.getBalance()
+      if (request === balanceRequest.current) setBalance(result)
     } catch (err) {
-      console.error('Auto connect failed:', err)
-      setConnected(false)
-      setAddresses(null)
-      setBalance(null)
+      if (request === balanceRequest.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load balances')
+      }
     }
-  }
+  }, [noirWallet])
+
+  useEffect(() => {
+    if (!noirWallet) return
+    let active = true
+    void noirWallet.zcash
+      .getAccounts()
+      .then(result => {
+        if (!active || !result) return
+        setAddresses(result)
+        balanceRequest.current = 0
+        void refreshBalance()
+      })
+      .catch(() => {
+        if (active) setError('Failed to restore account access')
+      })
+    return () => {
+      active = false
+      balanceRequest.current = null
+    }
+  }, [noirWallet, refreshBalance])
 
   const connect = async () => {
     if (!noirWallet) return
     setLoading(true)
     setError(null)
     try {
-      const result = await noirWallet.zcash.connect()
-      setConnected(true)
-      setAddresses(result)
-      setBatchAccounts(result.accounts)
-      const bal = await noirWallet.zcash.getBalance()
-      setBalance(bal)
-      setBatchBalances(bal.accounts)
-    } catch (err: any) {
-      setError(err.message || 'Connection failed')
+      await noirWallet.zcash.connect()
+      onAuthorizationChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Connection failed')
     } finally {
       setLoading(false)
     }
   }
 
   const disconnect = async () => {
-    if (noirWallet) {
-      try {
-        await noirWallet.zcash.disconnect()
-      } catch (error) {
-        console.error('Disconnect failed:', error)
-      }
-    }
-    setConnected(false)
-    setAddresses(null)
-    setBalance(null)
-    setBatchAccounts([])
-    setBatchBalances([])
-  }
-
-  const refreshBalance = async () => {
     if (!noirWallet) return
+    setLoading(true)
     try {
-      const bal = await noirWallet.zcash.getBalance()
-      setBalance(bal)
-      setBatchBalances(bal.accounts)
-    } catch (err: any) {
-      console.error('Refresh balance failed:', err)
+      await noirWallet.zcash.disconnect()
+      onAuthorizationChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Disconnect failed')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -496,72 +535,28 @@ function App() {
     setSignResult(null)
     try {
       const result = await noirWallet.zcash.signMessage(signForm.message, { signingMode })
+      const { message } = signForm
+      const data =
+        result.signingMode === 'bonsai'
+          ? { ...result, message }
+          : { ...result, message, algorithm: 'ecdsa-secp256k1' as const, network: zcashNetwork }
       setSignResult({
         success: true,
         message: `Signed (${result.signingMode})`,
-        data: result
+        data
+      })
+      setVerifyForm({
+        message,
+        algorithm: data.algorithm,
+        network: data.network,
+        signature: data.signature,
+        address: data.address,
+        pubkey: data.pubkey
       })
     } catch (err: any) {
       setSignResult({ success: false, message: err.message || 'Signing Failed' })
     } finally {
       setSigning(false)
-    }
-  }
-
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!verifyForm.message || !verifyForm.signature) return
-    setVerifying(true)
-    setVerifyResult(null)
-    try {
-      const result = verifyMessageSignature({
-        message: verifyForm.message,
-        signature: verifyForm.signature,
-        pubkey: verifyForm.pubkey || undefined,
-        address: verifyForm.address || undefined,
-        network: zcashNetwork
-      })
-      if (result.error) {
-        setVerifyResult({ success: false, message: result.error, data: result })
-      } else {
-        setVerifyResult({
-          success: result.valid,
-          message: result.valid ? 'Signature is valid' : 'Signature verification failed',
-          data: result
-        })
-      }
-    } catch (err: any) {
-      setVerifyResult({ success: false, message: err.message || 'Verification Failed' })
-    } finally {
-      setVerifying(false)
-    }
-  }
-
-  const fillVerifyFromSign = () => {
-    if (!signResult?.data) return
-    setVerifyForm({
-      message: signForm.message,
-      signature: signResult.data.signature,
-      pubkey: signResult.data.pubkey,
-      address: signResult.data.address
-    })
-  }
-
-  const loadWalletPubkeyForVerify = async () => {
-    if (!noirWallet) return
-    try {
-      const result = await noirWallet.zcash.getPublicKey({ signingMode })
-      if (!result) {
-        setVerifyResult({ success: false, message: 'Failed to load public key' })
-        return
-      }
-      setVerifyForm(prev => ({
-        ...prev,
-        pubkey: result.pubkey,
-        address: result.address
-      }))
-    } catch (err: any) {
-      setVerifyResult({ success: false, message: err.message || 'Failed to load public key' })
     }
   }
 
@@ -579,7 +574,7 @@ function App() {
     if (!noirWallet) return
     setLoadingPublicKey(true)
     try {
-      const result = await noirWallet.zcash.getPublicKey({ signingMode })
+      const result = await noirWallet.zcash.getPublicKey({ signingMode: publicKeyMode })
       setPublicKeyInfo(result)
     } catch (err: any) {
       console.error('Get public key failed:', err)
@@ -601,36 +596,6 @@ function App() {
       setMcaStatus(null)
     } finally {
       setLoadingMca(false)
-    }
-  }
-
-  const authorizeMultiple = async () => {
-    if (!noirWallet) return
-    setBatchLoading(true)
-    setBatchError(null)
-    try {
-      const result = await noirWallet.zcash.connect()
-      setConnected(true)
-      setAddresses(result)
-      setBatchAccounts(result.accounts)
-      const bal = await noirWallet.zcash.getBalance()
-      setBalance(bal)
-      setBatchBalances(bal.accounts)
-    } catch (err: any) {
-      setBatchError(err.message || 'Authorization failed')
-    } finally {
-      setBatchLoading(false)
-    }
-  }
-
-  const refreshBatchBalances = async () => {
-    if (!noirWallet || batchAccounts.length === 0) return
-    setBatchError(null)
-    try {
-      const bal = await noirWallet.zcash.getBalance()
-      setBatchBalances(bal.accounts)
-    } catch (err: any) {
-      setBatchError(err.message || 'Failed to load balances')
     }
   }
 
@@ -660,6 +625,16 @@ function App() {
     }
   }
 
+  const verification = (
+    <MessageVerification
+      form={verifyForm}
+      onChange={setVerifyForm}
+      zcash={connected ? noirWallet?.zcash : undefined}
+      signingMode={signingMode}
+      network={zcashNetwork}
+    />
+  )
+
   const tabs: { id: TabId; label: string }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'send', label: 'Send' },
@@ -667,22 +642,6 @@ function App() {
     { id: 'tools', label: 'Tools' },
     { id: 'batch', label: 'Batch' }
   ]
-
-  if (activeProvider === 'evm') {
-    return <EvmExample navigation={exampleNavigation} />
-  }
-  if (activeProvider === 'bitcoin') {
-    return <BitcoinExample navigation={exampleNavigation} />
-  }
-  if (activeProvider === 'solana' || activeProvider === 'near') {
-    return (
-      <NativeTransferExample
-        key={activeProvider}
-        navigation={exampleNavigation}
-        chain={activeProvider}
-      />
-    )
-  }
 
   return (
     <div className="app">
@@ -725,8 +684,7 @@ function App() {
         {!isInstalled && (
           <div className="card install-prompt">
             <div className="empty-state-icon">N</div>
-            <h2>Wallet not detected</h2>
-            <p>Install the Noir Wallet extension to use this example.</p>
+            <p>Install Noir Wallet to sign messages and send transactions.</p>
           </div>
         )}
 
@@ -737,7 +695,6 @@ function App() {
               iconUrl={getExampleChainIconUrl('zcash')}
               label="Zcash"
             />
-            <h2>Connect Zcash provider</h2>
             <p>Authorize this example to access the selected Noir Wallet account.</p>
             <button className="btn btn-primary" onClick={connect} disabled={loading}>
               {loading ? (
@@ -752,6 +709,8 @@ function App() {
           </div>
         )}
 
+        {!connected && verification}
+
         {connected && (
           <>
             <nav className="tab-nav">
@@ -764,7 +723,11 @@ function App() {
                   {tab.label}
                 </button>
               ))}
-              <button className="btn btn-danger btn-xs tab-disconnect" onClick={disconnect}>
+              <button
+                className="btn btn-danger btn-xs tab-disconnect"
+                onClick={disconnect}
+                disabled={loading}
+              >
                 Disconnect
               </button>
             </nav>
@@ -774,30 +737,24 @@ function App() {
                 <div className="card card-compact">
                   <h2>Account</h2>
                   <div className="account-addresses">
-                    <div className="address-item">
-                      <label className="label">Transparent</label>
-                      <div className="address-display">
-                        <div className="address-text">{addresses?.transparent || ''}</div>
-                        <CopyButton
-                          text={addresses?.transparent || ''}
-                          id="transparent"
-                          copied={copiedAddress}
-                          onCopy={copyToClipboard}
-                        />
-                      </div>
-                    </div>
-                    <div className="address-item">
-                      <label className="label">Shielded</label>
-                      <div className="address-display">
-                        <div className="address-text">{addresses?.shielded || ''}</div>
-                        <CopyButton
-                          text={addresses?.shielded || ''}
-                          id="shielded"
-                          copied={copiedAddress}
-                          onCopy={copyToClipboard}
-                        />
-                      </div>
-                    </div>
+                    {ACCOUNT_ADDRESSES.map(({ id, label }) => {
+                      const address = addresses[id]
+                      if (!address) return null
+                      return (
+                        <div key={id} className="address-item">
+                          <label className="label">{label}</label>
+                          <div className="address-display">
+                            <div className="address-text">{address}</div>
+                            <CopyButton
+                              text={address}
+                              id={id}
+                              copied={copiedAddress}
+                              onCopy={copyToClipboard}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 </div>
 
@@ -808,28 +765,7 @@ function App() {
                       Refresh
                     </button>
                   </div>
-                  <div className="balance-grid balance-grid-compact">
-                    <div className="balance-item">
-                      <span className="balance-label">Transparent</span>
-                      <span className="balance-value">
-                        {formatBalance(balance?.transparent || '0')}
-                      </span>
-                    </div>
-                    <div className="balance-item">
-                      <span className="balance-label">Shielded</span>
-                      <span className="balance-value highlight">
-                        {formatBalance(balance?.shielded || '0')}
-                      </span>
-                    </div>
-                    {balance?.available && (
-                      <div className="balance-item balance-item-full">
-                        <span className="balance-label">Available (cached fallback)</span>
-                        <span className="balance-value highlight">
-                          {formatBalance(balance.available)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
+                  {balance && <BalanceGrid balance={balance} />}
                   {balance && parseFloat(balance.transparent) > 0 && (
                     <div className="shield-section">
                       <button
@@ -843,7 +779,7 @@ function App() {
                             Shielding...
                           </>
                         ) : (
-                          `🛡️ Shield ${formatBalance(balance.transparent)} ZEC`
+                          'Shield funds'
                         )}
                       </button>
                       {shieldResult && (
@@ -1001,7 +937,15 @@ function App() {
                   <h2>Sign message</h2>
                   <div className="form-group">
                     <label className="label">Signing Mode</label>
-                    <SigningModeSelector value={signingMode} onChange={setSigningMode} />
+                    <SigningModeSelector
+                      modes={MESSAGE_MODES}
+                      value={signingMode}
+                      disabled={signing}
+                      onChange={mode => {
+                        setSigningMode(mode)
+                        setSignResult(null)
+                      }}
+                    />
                   </div>
                   <form onSubmit={handleSign} className="form-stack">
                     <div className="form-group">
@@ -1011,7 +955,11 @@ function App() {
                         placeholder="Enter message..."
                         rows={3}
                         value={signForm.message}
-                        onChange={e => setSignForm({ message: e.target.value })}
+                        disabled={signing}
+                        onChange={event => {
+                          setSignForm({ message: event.target.value })
+                          setSignResult(null)
+                        }}
                         required
                       />
                     </div>
@@ -1035,8 +983,23 @@ function App() {
                       <div>{signResult.message}</div>
                       {signResult.data && (
                         <div className="signature-result">
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-xs"
+                            onClick={() =>
+                              copyToClipboard(JSON.stringify(signResult.data), 'signed-json')
+                            }
+                          >
+                            {copiedAddress === 'signed-json'
+                              ? 'Copied'
+                              : 'Copy signed message JSON'}
+                          </button>
                           <ResultField
-                            label="Signature"
+                            label={
+                              signResult.data.signingMode === 'bonsai'
+                                ? 'Signature (Base64)'
+                                : 'Signature (hex)'
+                            }
                             value={signResult.data.signature}
                             copyId="sig"
                             copied={copiedAddress}
@@ -1062,127 +1025,7 @@ function App() {
                   )}
                 </div>
 
-                <div className="card card-compact">
-                  <h2>Verify signature</h2>
-                  <p className="card-hint">
-                    Recovers signer from message + signature; optionally checks against pubkey or
-                    address.
-                  </p>
-                  <div className="btn-row">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={fillVerifyFromSign}
-                      disabled={!signResult?.data}
-                    >
-                      Fill from Sign
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      onClick={loadWalletPubkeyForVerify}
-                    >
-                      Load Wallet Pubkey
-                    </button>
-                  </div>
-                  <form onSubmit={handleVerify} className="form-stack">
-                    <div className="form-group">
-                      <label className="label">Message</label>
-                      <textarea
-                        className="input textarea textarea-sm"
-                        placeholder="Original message..."
-                        rows={2}
-                        value={verifyForm.message}
-                        onChange={e => setVerifyForm({ ...verifyForm, message: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Signature (hex)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="65-byte hex signature..."
-                        value={verifyForm.signature}
-                        onChange={e => setVerifyForm({ ...verifyForm, signature: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Public Key (optional)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="Expected public key..."
-                        value={verifyForm.pubkey}
-                        onChange={e => setVerifyForm({ ...verifyForm, pubkey: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="label">Address (optional)</label>
-                      <input
-                        type="text"
-                        className="input input-sm"
-                        placeholder="Expected address..."
-                        value={verifyForm.address}
-                        onChange={e => setVerifyForm({ ...verifyForm, address: e.target.value })}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="btn btn-primary btn-full"
-                      disabled={verifying || !verifyForm.message || !verifyForm.signature}
-                    >
-                      {verifying ? (
-                        <>
-                          <span className="spinner"></span>
-                          Verifying...
-                        </>
-                      ) : (
-                        'Verify Signature'
-                      )}
-                    </button>
-                  </form>
-                  {verifyResult && (
-                    <div className={`message ${verifyResult.success ? 'success' : 'error'}`}>
-                      <div>{verifyResult.message}</div>
-                      {verifyResult.data && !verifyResult.data.error && (
-                        <div className="signature-result">
-                          <ResultField
-                            label="Recovered Pubkey"
-                            value={verifyResult.data.recoveredPubkey}
-                            copyId="v-pubkey"
-                            copied={copiedAddress}
-                            onCopy={copyToClipboard}
-                          />
-                          <ResultField
-                            label="Recovered Address"
-                            value={verifyResult.data.recoveredAddress}
-                            copyId="v-addr"
-                            copied={copiedAddress}
-                            onCopy={copyToClipboard}
-                          />
-                          {verifyResult.data.pubkeyMatch !== undefined && (
-                            <div className="result-item">
-                              <label className="label">Pubkey Match</label>
-                              <code className="result-code">
-                                {verifyResult.data.pubkeyMatch ? 'Yes' : 'No'}
-                              </code>
-                            </div>
-                          )}
-                          {verifyResult.data.addressMatch !== undefined && (
-                            <div className="result-item">
-                              <label className="label">Address Match</label>
-                              <code className="result-code">
-                                {verifyResult.data.addressMatch ? 'Yes' : 'No'}
-                              </code>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                {verification}
               </div>
             )}
 
@@ -1193,7 +1036,15 @@ function App() {
                   <h2>Public key</h2>
                   <div className="form-group">
                     <label className="label">Signing Mode</label>
-                    <SigningModeSelector value={signingMode} onChange={setSigningMode} />
+                    <SigningModeSelector
+                      modes={PUBLIC_KEY_MODES}
+                      value={publicKeyMode}
+                      disabled={loadingPublicKey}
+                      onChange={mode => {
+                        setPublicKeyMode(mode)
+                        setPublicKeyInfo(null)
+                      }}
+                    />
                   </div>
                   <button
                     className="btn btn-primary btn-full"
@@ -1206,7 +1057,7 @@ function App() {
                         Loading...
                       </>
                     ) : (
-                      `Get Public Key (${signingMode})`
+                      `Get Public Key (${publicKeyMode})`
                     )}
                   </button>
                   {publicKeyInfo && (
@@ -1328,28 +1179,23 @@ function App() {
                     <div className="btn-row">
                       <button
                         className="btn btn-primary btn-xs"
-                        onClick={authorizeMultiple}
-                        disabled={batchLoading}
+                        onClick={connect}
+                        disabled={loading}
                       >
-                        {batchLoading
+                        {loading
                           ? 'Connecting...'
                           : batchAccounts.length
                             ? 'Re-authorize'
                             : 'Connect Multiple'}
                       </button>
                       {batchAccounts.length > 0 && (
-                        <button className="btn btn-secondary btn-xs" onClick={refreshBatchBalances}>
+                        <button className="btn btn-secondary btn-xs" onClick={refreshBalance}>
                           Refresh Balances
                         </button>
                       )}
                     </div>
                   </div>
-                  <p className="card-hint">
-                    Authorize several independent wallets in one approval. The dApp can then read
-                    each wallet's transparent &amp; shielded addresses and balances.
-                  </p>
-                  {batchError && <div className="message error">{batchError}</div>}
-                  {batchAccounts.length === 0 && !batchError && (
+                  {batchAccounts.length === 0 && !error && (
                     <div className="message">
                       No wallets authorized yet. Click "Connect Multiple" and pick wallets in the
                       popup.
@@ -1367,7 +1213,7 @@ function App() {
                                 <span
                                   className={`status-badge ${bal.synced ? 'connected' : 'disconnected'}`}
                                 >
-                                  {bal.synced ? 'synced' : 'cached'}
+                                  {bal.synced ? 'synced' : 'not synced'}
                                 </span>
                               )}
                             </div>
@@ -1385,22 +1231,16 @@ function App() {
                               copied={copiedAddress}
                               onCopy={copyToClipboard}
                             />
-                            {bal && (
-                              <div className="balance-grid balance-grid-compact">
-                                <div className="balance-item">
-                                  <span className="balance-label">Shielded</span>
-                                  <span className="balance-value highlight">
-                                    {formatBalance(bal.balance.shielded)}
-                                  </span>
-                                </div>
-                                <div className="balance-item">
-                                  <span className="balance-label">Transparent</span>
-                                  <span className="balance-value">
-                                    {formatBalance(bal.balance.transparent)}
-                                  </span>
-                                </div>
-                              </div>
+                            {acc.addresses.bonsai && (
+                              <ResultField
+                                label="Quantum-Safe Address"
+                                value={acc.addresses.bonsai}
+                                copyId={`batch-bonsai-${acc.id}`}
+                                copied={copiedAddress}
+                                onCopy={copyToClipboard}
+                              />
                             )}
+                            {bal?.synced && <BalanceGrid balance={bal.balance} />}
                           </div>
                         )
                       })}
