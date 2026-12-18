@@ -2035,6 +2035,7 @@ async function discoverIncomingEvmTokens(
     !coordinator ||
     networkRestartRequired ||
     walletLockCleanupPending ||
+    !(await coordinator.hasActivityWork(receipts)) ||
     !(await credentialSession.hasUnlockSession())
   )
     return

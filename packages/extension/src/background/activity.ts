@@ -1,6 +1,6 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
-  newEvmTokenReceipts,
+  incomingEvmTokenReceipts,
   type EvmTokenReceipt
 } from '@/services/tokens/detected-evm-asset-coordinator'
 import {
@@ -547,7 +547,7 @@ export function createBackgroundActivityCoordinator(
       }
     }
     if (onTokenReceipts && !locked && historyPageCount === 1) {
-      const receipts = newEvmTokenReceipts(items, fallbackItems, addresses)
+      const receipts = incomingEvmTokenReceipts(items, fallbackItems, addresses)
       if (receipts.length) void onTokenReceipts(scope, addresses.main, receipts).catch(() => {})
     }
     return historyPageCount > 1

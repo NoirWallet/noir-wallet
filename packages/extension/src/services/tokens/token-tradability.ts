@@ -131,7 +131,11 @@ export class TokenTradabilityService {
       readonly evmNetworks: readonly EvmNetworkConfig[]
       readonly refreshCatalog?: () => Promise<void>
     }
-  ): Promise<{ readonly candidates: readonly T[]; readonly visibilityChanged: boolean }> {
+  ): Promise<{
+    readonly candidates: readonly T[]
+    readonly visibilityChanged: boolean
+    readonly unresolvedAssetIds?: readonly string[]
+  }> {
     if (this.network !== 'mainnet' || candidates.length === 0) {
       return { candidates, visibilityChanged: false }
     }
@@ -140,7 +144,11 @@ export class TokenTradabilityService {
     const remaining = candidates.filter(candidate => !catalogAssetIds.has(candidate.assetId))
     const decisions = remaining.length > 0 ? await this.readDecisions().catch(() => null) : null
     const changed = decisions ? await this.recheck(remaining, decisions) : undefined
+    const unresolvedAssetIds = remaining
+      .filter(item => !decisions?.has(item.assetId))
+      .map(item => item.assetId)
     return {
+      ...(unresolvedAssetIds.length && { unresolvedAssetIds }),
       candidates: candidates.filter(({ assetId }) =>
         isAllowedAssetId(assetId, catalogAssetIds, decisions)
       ),
