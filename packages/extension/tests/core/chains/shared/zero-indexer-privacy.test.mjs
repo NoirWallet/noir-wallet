@@ -22,10 +22,14 @@ import {
   addCustomZeroIndexerNode,
   getZeroIndexerBroadcastOptions,
   getZeroIndexerNodeStatus,
+  refreshZeroIndexerRegistry,
   removeCustomZeroIndexerNode,
   selectZeroIndexerNode
 } from '../../../../src/background/zero-indexer-node-settings.ts'
-import { ZERO_INDEXER_REGISTRY_CACHE_KEY } from '../../../../src/infrastructure/chains/zero-indexer-preferences.ts'
+import {
+  ZERO_INDEXER_NODES_STORAGE_KEY,
+  ZERO_INDEXER_REGISTRY_CACHE_KEY
+} from '../../../../src/infrastructure/chains/zero-indexer-preferences.ts'
 import { SerialTaskQueue, TimeoutError } from '../../../../src/lib/async-utils.ts'
 import { createChromeStorageAdapter } from '../../../../src/lib/chrome-storage-adapter.ts'
 import {
@@ -45,7 +49,7 @@ test('privacy broadcast messages enforce their runtime contract and sender bound
     { type: 'SET_ZERO_INDEXER_ENABLED', enabled: false },
     { type: 'GET_ZERO_INDEXER_NODE_STATUS', refresh: true },
     { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: null },
-    { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: 'zero-indexer-mainnet' },
+    { type: 'SELECT_ZERO_INDEXER_NODE', endpointId: 'managed' },
     { type: 'ADD_CUSTOM_ZERO_INDEXER_NODE', label: 'Private node', url: 'https://zi.example' },
     { type: 'REMOVE_CUSTOM_ZERO_INDEXER_NODE', endpointId: 'custom:node' }
   ]
@@ -163,14 +167,22 @@ function lightwalletdResponse(chain) {
 test('automatic broadcast uses managed nodes and fixed custom node stays on its network', async () => {
   const originalChrome = globalThis.chrome
   const originalFetch = globalThis.fetch
-  const [noirNode, legacyNode] = DEFAULT_ZERO_INDEXER_REGISTRY.networks.mainnet
-  const managedUrls = [noirNode.url, legacyNode.url]
-  const oldRegistry = {
+  const noirNode = { id: 'primary', label: 'Primary', url: 'https://primary.example' }
+  const backupNode = { id: 'backup', label: 'Backup', url: 'https://backup.example' }
+  const managedUrls = [noirNode.url, backupNode.url]
+  const { networks, updatedAt } = DEFAULT_ZERO_INDEXER_REGISTRY
+  const registry = (revision, mainnet) => ({
     ...DEFAULT_ZERO_INDEXER_REGISTRY,
-    updatedAt: '2026-10-11T00:00:00.000Z',
-    networks: { ...DEFAULT_ZERO_INDEXER_REGISTRY.networks, mainnet: [legacyNode] }
-  }
-  const stored = new Map([[ZERO_INDEXER_REGISTRY_CACHE_KEY, oldRegistry]])
+    updatedAt: new Date(Date.parse(updatedAt) + revision * 1000).toISOString(),
+    networks: { ...networks, mainnet }
+  })
+  let published = registry(1, [noirNode])
+  let registryRequests = 0
+  const stored = new Map([[ZERO_INDEXER_REGISTRY_CACHE_KEY, registry(-1, [backupNode])]])
+  stored.set(ZERO_INDEXER_NODES_STORAGE_KEY, {
+    version: 1,
+    networks: { mainnet: { mode: 'fixed', selectedEndpointId: backupNode.id, customEndpoints: [] } }
+  })
   globalThis.chrome = {
     storage: {
       local: {
@@ -185,7 +197,10 @@ test('automatic broadcast uses managed nodes and fixed custom node stays on its 
   }
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input))
-    if (url.pathname === '/v1/zero-indexer-endpoints') return Response.json(oldRegistry)
+    if (url.pathname === '/v1/zero-indexer-endpoints') {
+      registryRequests++
+      return Response.json(published)
+    }
     if (url.origin === noirNode.url && url.pathname.endsWith('/GetTransaction')) {
       assert.deepEqual(
         new Uint8Array(init.body),
@@ -195,7 +210,7 @@ test('automatic broadcast uses managed nodes and fixed custom node stays on its 
         headers: { 'content-type': 'application/grpc-web+proto', 'grpc-status': '5' }
       })
     }
-    if (url.origin === legacyNode.url) {
+    if (url.origin === backupNode.url) {
       return new Response(null, {
         headers: { 'content-type': 'application/grpc-web+proto', 'grpc-status': '12' }
       })
@@ -206,10 +221,17 @@ test('automatic broadcast uses managed nodes and fixed custom node stays on its 
     throw new Error(`Unexpected ZeroIndexer request to ${url}`)
   }
   try {
-    assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, managedUrls)
+    assert.deepEqual((await getZeroIndexerNodeStatus()).managedEndpoints, networks.mainnet)
+    await Promise.all([refreshZeroIndexerRegistry(), refreshZeroIndexerRegistry()])
+    assert.equal((await getZeroIndexerNodeStatus()).mode, 'auto')
+    assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, [noirNode.url])
+    await refreshZeroIndexerRegistry()
+    assert.equal(registryRequests, 1)
+    await selectZeroIndexerNode(null)
+    published = registry(2, [backupNode, noirNode])
     const refreshed = await getZeroIndexerNodeStatus(true)
     assert.equal(refreshed.probes[noirNode.id].status, 'ok')
-    assert.equal(refreshed.probes[legacyNode.id].status, 'unreachable')
+    assert.equal(refreshed.probes[backupNode.id].status, 'unreachable')
     assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, managedUrls)
     const custom = await addCustomZeroIndexerNode('Private', 'https://private.example.com')
     const selected = await selectZeroIndexerNode(custom.customEndpoints[0].id)
@@ -217,12 +239,22 @@ test('automatic broadcast uses managed nodes and fixed custom node stays on its 
     assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, [
       'https://private.example.com'
     ])
-    assert.deepEqual((await getZeroIndexerBroadcastOptions('testnet', true)).urls, [
-      DEFAULT_ZERO_INDEXER_REGISTRY.networks.testnet[0].url
-    ])
+    assert.deepEqual(
+      (await getZeroIndexerBroadcastOptions('testnet', true)).urls,
+      networks.testnet.map(endpoint => endpoint.url)
+    )
     assert.equal(await getZeroIndexerBroadcastOptions('mainnet', false), null)
     await removeCustomZeroIndexerNode(custom.customEndpoints[0].id)
     assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, managedUrls)
+    await selectZeroIndexerNode(backupNode.id)
+    published = registry(3, [noirNode])
+    await refreshZeroIndexerRegistry(true)
+    assert.equal((await getZeroIndexerNodeStatus()).mode, 'auto')
+    published = registry(2, [backupNode, noirNode])
+    await refreshZeroIndexerRegistry(true)
+    published = registry(4, [])
+    await refreshZeroIndexerRegistry(true)
+    assert.deepEqual((await getZeroIndexerBroadcastOptions('mainnet', true)).urls, [noirNode.url])
   } finally {
     globalThis.chrome = originalChrome
     globalThis.fetch = originalFetch
@@ -260,7 +292,9 @@ test('broadcast node preferences remain partitioned by network', () => {
       selectedEndpointId: custom.id,
       managedEndpoints: DEFAULT_ZERO_INDEXER_REGISTRY.networks.testnet,
       customEndpoints: [],
-      orderedEndpointIds: ['zero-indexer-testnet'],
+      orderedEndpointIds: DEFAULT_ZERO_INDEXER_REGISTRY.networks.testnet.map(
+        endpoint => endpoint.id
+      ),
       probes: {}
     })
   )

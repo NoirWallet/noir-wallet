@@ -153,7 +153,12 @@ export function parseZeroIndexerRegistryDocument(
 ): ZeroIndexerRegistryDocument | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const document = value as Partial<ZeroIndexerRegistryDocument>
-  if (document.version !== 1 || typeof document.updatedAt !== 'string' || !document.networks) {
+  if (
+    document.version !== 1 ||
+    typeof document.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(document.updatedAt)) ||
+    !document.networks
+  ) {
     return null
   }
   const mainnet = parseEndpoints(document.networks.mainnet, false)

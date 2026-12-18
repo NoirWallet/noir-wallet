@@ -2,6 +2,7 @@ import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ZERO_INDEXER_NODES_STORAGE_KEY,
+  ZERO_INDEXER_REGISTRY_CACHE_KEY,
   ZERO_INDEXER_RUNTIME_STORAGE_KEY
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerEndpoint, ZeroIndexerNodeStatus } from '@/core/zcash/zero-indexer'
@@ -72,6 +73,7 @@ export function ZeroIndexerNodes() {
       if (
         (area === 'local' &&
           (changes[ZERO_INDEXER_NODES_STORAGE_KEY] ||
+            changes[ZERO_INDEXER_REGISTRY_CACHE_KEY] ||
             changes[ZERO_INDEXER_RUNTIME_STORAGE_KEY] ||
             changes[SETTINGS_STORAGE_KEY])) ||
         (area === 'session' && changes[ZERO_INDEXER_RUNTIME_STORAGE_KEY])

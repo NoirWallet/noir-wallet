@@ -1237,6 +1237,7 @@ self.addEventListener('message', async (event: MessageEvent<RPCRequest<RPCMethod
           await runForWallet(walletId, async () => {
             const current = wallets.get(walletId)
             if (!current || current.network !== network) return
+            if (JSON.stringify(current.zeroIndexerOptions) === JSON.stringify(options)) return
             await stopTransparentHistory(walletId)
             current.instance.set_zero_indexer_options(options)
             current.zeroIndexerOptions = options
