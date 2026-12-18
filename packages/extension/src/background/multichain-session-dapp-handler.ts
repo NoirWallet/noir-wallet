@@ -1,5 +1,3 @@
-import { ANALYTICS_EVENTS } from '../lib/analytics/constants'
-import { emitDAppEvent, observeDAppRequest, type DAppAnalyticsSink } from './dapp-analytics'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import {
@@ -42,6 +40,7 @@ export interface MultichainSessionRequest {
 }
 
 export interface MultichainSessionTabInfo {
+  readonly windowId?: number | undefined
   readonly title?: string
   readonly favIconUrl?: string
   readonly pageUrl?: string
@@ -148,8 +147,7 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
       enabled: boolean
     }>[]
   >
-  readonly openTokenManager?: () => Promise<void>
-  readonly analytics?: DAppAnalyticsSink
+  readonly openTokenManager?: (windowId?: number) => Promise<void>
   readonly network: Network
   readonly evmNetworks: readonly EvmNetworkConfig[]
   readonly manager: Pick<
@@ -407,16 +405,14 @@ export class BackgroundMultichainSessionDAppHandler {
   ): Promise<unknown> {
     switch (request.method) {
       case 'wallet_createSession':
-        return observeDAppRequest(this.options.analytics, 'zcash', request.method, () =>
-          this.createSession(request.params, origin, tabInfo)
-        )
+        return this.createSession(request.params, origin, tabInfo)
       case 'wallet_getSession':
         parseCaip25NoParams(request.params)
         return this.getSession(origin)
       case 'wallet_getTokenList':
       case 'wallet_openTokenManager':
         parseCaip25NoParams(request.params)
-        return this.handleTokenAccess(origin, request.method === 'wallet_openTokenManager')
+        return this.handleTokenAccess(origin, request.method === 'wallet_openTokenManager', tabInfo)
       case 'wallet_revokeSession':
         parseCaip25NoParams(request.params)
         await this.options.zcash.revokeAllPermissions(origin, 'site')
@@ -438,7 +434,11 @@ export class BackgroundMultichainSessionDAppHandler {
     )
   }
 
-  private async handleTokenAccess(origin: string, openManager: boolean): Promise<unknown> {
+  private async handleTokenAccess(
+    origin: string,
+    openManager: boolean,
+    tabInfo: MultichainSessionTabInfo
+  ): Promise<unknown> {
     const session = await this.getSession(origin)
     const snapshot = await this.options.readFirstPartySnapshot?.()
     const active = snapshot?.activeReference
@@ -477,7 +477,7 @@ export class BackgroundMultichainSessionDAppHandler {
     if (openManager) {
       if (!this.options.openTokenManager)
         throw new Caip25ProviderError(4200, 'Token Manager is unavailable.')
-      await this.options.openTokenManager()
+      await this.options.openTokenManager(tabInfo.windowId)
       return null
     }
     if (!result) throw new Caip25ProviderError(4200, 'Token list is unavailable.')
@@ -791,15 +791,6 @@ export class BackgroundMultichainSessionDAppHandler {
     const session = await this.getSession(origin)
     if (!session) throw new Caip25ProviderError(-32603, 'The session could not be persisted.')
     await this.notifySessionChanged(origin)
-    for (const [index, item] of approvedScopes.entries()) {
-      const selected = selections[index]!
-      emitDAppEvent(
-        this.options.analytics,
-        item.supported.family,
-        ANALYTICS_EVENTS.DAPP_CONNECTED,
-        { extra: { account_count: selected.authorization.accounts.length, source: 'session' } }
-      )
-    }
     return session
   }
 

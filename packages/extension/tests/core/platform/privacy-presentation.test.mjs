@@ -416,7 +416,12 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     sourceModel: model,
     network: 'mainnet',
     domain: 'shield',
-    sourcePrices: null,
+    sourcePrices: {
+      quotes: [
+        { assetId, priceUsd: '100' },
+        { assetId: evmAssetId, priceUsd: '200' }
+      ]
+    },
     selectedChainIds: null,
     enabledFlags: ['chain.zcash', 'chain.evm']
   }
@@ -424,10 +429,9 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
   expect(display.confidentialZec?.amount).toBe('1.25')
   expect(display.separateConfidential).toHaveLength(0)
   const groups = display.primaryAssetGroups
-  expect(groups.map(group => group.representativeAssetId).sort()).toEqual(
-    [assetId, evmAssetId].sort()
-  )
-  const zecGroup = groups.find(group => group.representativeAssetId === assetId)
+  expect(groups.map(group => group.representativeAssetId)).toEqual([assetId, evmAssetId])
+  const [zecGroup, evmGroup] = groups
+  expect(zecGroup.fiat).toBe('325')
   expect(zecGroup.entries[0].asset.balance.totalRaw).toBe('200000000')
   expect(getMergedZecProviderBalances(zecGroup.entries, display.confidentialZec, 'shield')).toEqual(
     [
@@ -439,12 +443,13 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     getMergedZecProviderBalances(zecGroup.entries, display.confidentialZec, 'public')
   ).toBeNull()
   expect(
-    getMergedZecProviderBalances(
-      groups.find(group => group.representativeAssetId === evmAssetId).entries,
-      display.confidentialZec,
-      'shield'
-    )
+    getMergedZecProviderBalances(evmGroup.entries, display.confidentialZec, 'shield')
   ).toBeNull()
+  const filtered = buildPortfolioDisplay({ ...input, selectedChainIds: [evmChainId] })
+  expect(filtered.primaryAssetGroups.map(group => group.representativeAssetId)).toEqual([
+    evmAssetId
+  ])
+  expect(filtered.visibleConfidential).toHaveLength(0)
   const zcashSection = getPortfolioChainSection(
     display.sortedChains.find(chain => chain.chain.id === chainId),
     display.prices,
@@ -466,13 +471,102 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
     model: withNearConfidentialZecChain(onlyProjected, 'mainnet'),
     sourceModel: confidentialOnly
   })
-  const onlyGroup = onlyDisplay.primaryAssetGroups.find(
-    group => group.representativeAssetId === assetId
-  )
-  expect(onlyGroup).toBeDefined()
+  const [onlyGroup] = onlyDisplay.primaryAssetGroups
+  expect(onlyGroup.representativeAssetId).toBe(assetId)
+  expect(onlyGroup.fiat).toBe('125')
+  expect(onlyDisplay.separateConfidential).toHaveLength(0)
   expect(
     getMergedZecProviderBalances(onlyGroup.entries, onlyDisplay.confidentialZec, 'shield')
   ).toBeNull()
+})
+
+test('Shield lists a Solana NEAR Confidential holding under its network', () => {
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const solAssetId = `${solanaChainId}/slip44:501`
+  const evmChainId = 'eip155:56'
+  const usdcAssetId = `${evmChainId}/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d`
+  const publicSol = {
+    asset: { id: solAssetId, chainId: solanaChainId, kind: 'native' },
+    metadata: { decimals: 9, symbol: 'SOL', name: 'Solana' },
+    source: 'bundled',
+    balance: { totalRaw: '2000000000', pendingRaw: '0' }
+  }
+  const usdc = {
+    asset: { id: usdcAssetId, chainId: evmChainId, kind: 'token' },
+    metadata: { decimals: 18, symbol: 'USDC', name: 'USD Coin' },
+    source: 'bundled',
+    balance: {
+      totalRaw: '0',
+      mainRaw: '0',
+      privateRaw: '0',
+      privateOnchainRaw: '0',
+      confidentialRaw: '0',
+      pendingRaw: '0'
+    }
+  }
+  const solHolding = {
+    tokenId: 'private-sol',
+    protocolAssetId: 'nep141:sol.omft.near',
+    assetId: solAssetId,
+    chainId: solanaChainId,
+    availableRaw: '99980000',
+    decimals: 9,
+    symbol: 'SOL'
+  }
+  const model = {
+    scope: { keyDomainId: 'wallet-a', accountId: 'account-a' },
+    status: 'ready',
+    assets: [usdc, publicSol],
+    chains: [
+      {
+        chain: { id: evmChainId, family: 'evm', displayName: 'BNB Chain' },
+        status: 'ready',
+        assets: [usdc],
+        errorCodes: []
+      },
+      {
+        chain: { id: solanaChainId, family: 'solana', displayName: 'Solana' },
+        status: 'ready',
+        assets: [publicSol],
+        errorCodes: []
+      }
+    ],
+    confidential: { status: 'ready', assets: [solHolding] }
+  }
+
+  const shield = projectPortfolioForDomain(model, 'shield')
+  const solanaView = shield.chains.find(chain => chain.chain.id === solanaChainId)
+  // The public SOL balance is not a Shield balance, so the chain carries no on-chain rows.
+  expect(solanaView?.assets).toEqual([])
+  expect(shield.assets.map(asset => asset.asset.id)).toEqual([usdcAssetId])
+
+  const display = buildPortfolioDisplay({
+    model: shield,
+    sourceModel: model,
+    network: 'mainnet',
+    domain: 'shield',
+    sourcePrices: null,
+    selectedChainIds: null,
+    enabledFlags: ['chain.evm', 'chain.solana']
+  })
+  expect(display.selectedChainIds).toContain(solanaChainId)
+  expect(
+    display.visibleConfidential.map(({ entry, chain }) => [entry.asset.tokenId, chain?.chain.id])
+  ).toEqual([['private-sol', solanaChainId]])
+  expect(display.sortedChains.map(chain => chain.chain.id)).toContain(solanaChainId)
+
+  const empty = {
+    ...model,
+    confidential: { status: 'ready', assets: [{ ...solHolding, availableRaw: '0' }] }
+  }
+  expect(projectPortfolioForDomain(empty, 'shield').chains.map(chain => chain.chain.id)).toEqual([
+    evmChainId
+  ])
+  expect(
+    projectPortfolioForDomain(model, 'public').chains.find(
+      chain => chain.chain.id === solanaChainId
+    )?.assets[0].balance.totalRaw
+  ).toBe('2000000000')
 })
 
 test('Home domain projection keeps pending balances on their own networks', () => {
@@ -860,8 +954,8 @@ test('home asset domains count each EVM and Zcash balance once', () => {
       getPortfolioAssetUsdValue(asset, prices)
     ])
   ).toEqual([
-    ['bonsai', zcashAsset.asset.id, '2', '6'],
-    ['transparent', zcashAsset.asset.id, '4', '12']
+    ['transparent', zcashAsset.asset.id, '4', '12'],
+    ['bonsai', zcashAsset.asset.id, '2', '6']
   ])
   expect(getAssetDomainRaw(zcashAsset, 'private')).toBe('0')
   expect(projectPortfolioForDomain(model, 'public').chains[1].assets[0].balance.totalRaw).toBe('4')

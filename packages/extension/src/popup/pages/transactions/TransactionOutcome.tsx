@@ -34,7 +34,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { resolveSwapStatusPollingProvider } from '@/popup/services/swap-page-model'
-import { homeActivityPath } from '@/popup/services/home-navigation'
+import { homeActivityPath } from '@/lib/wallet-entry'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import {
   confidentialFundingClient,
@@ -122,10 +122,15 @@ export function TransactionOutcome() {
   const resultActivityView = (() => {
     if (!resultTransaction || !effectiveWalletId || !effectiveAccountId) return null
     try {
-      const item = mapZcashV1TransactionToActivityItem(resultTransaction, {
-        keyDomainId: parseKeyDomainId(effectiveWalletId),
-        accountId: parseAccountId(effectiveAccountId)
-      })
+      const item = mapZcashV1TransactionToActivityItem(
+        resultTransaction,
+        {
+          keyDomainId: parseKeyDomainId(effectiveWalletId),
+          accountId: parseAccountId(effectiveAccountId)
+        },
+        undefined,
+        true
+      )
       const catalog = buildActivityPresentationCatalog({
         network: currentNetwork,
         endpointSettings,
@@ -741,7 +746,7 @@ export function TransactionOutcome() {
 
   if (data.type === 'zcash') {
     const recordCopy =
-      resultStep === data.step
+      resultStep === data.step && !resultTransaction?.failureReason
         ? undefined
         : resultStep === 'failed'
           ? getConfirmationFailureResultCopy(resultTransaction?.failureReason)
@@ -791,8 +796,9 @@ export function TransactionOutcome() {
           txHash={resultView?.txHash}
           timestamp={resultView?.timestamp}
           error={data.error}
-          customTitle={recordCopy?.title ?? data.customTitle}
-          customDescription={recordCopy?.description ?? pendingDescription}
+          resultCopy={recordCopy}
+          customTitle={data.customTitle}
+          customDescription={pendingDescription}
           showFrom={data.showFrom}
           showTo={data.showTo}
           showTxHash={data.showTxHash}

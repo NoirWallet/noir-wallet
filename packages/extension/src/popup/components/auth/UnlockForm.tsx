@@ -16,6 +16,7 @@ import {
   getUnlockFailureFeedback,
   type UnlockFeedback
 } from '@/popup/services/unlock-failure-message'
+import { useTranslation } from '@/i18n'
 
 interface UnlockFormProps {
   onUnlockSuccess?: () => void | Promise<void>
@@ -36,10 +37,11 @@ export function UnlockForm({
   showCancelButton = false,
   showForgotPassword = true,
   showWalletIcon = true,
-  title = 'Enter your password',
+  title,
   description,
   headerContent
 }: UnlockFormProps) {
+  const { t } = useTranslation()
   const { replace } = useNavigate()
   const [password, setPassword] = useState('')
   const [feedback, setFeedback] = useState<UnlockFeedback | null>(null)
@@ -112,7 +114,7 @@ export function UnlockForm({
   const handleUnlock = async () => {
     if (isLoading || isAccountLocked) return
     if (!password) {
-      setFeedback({ kind: 'password', message: 'Please enter your password' })
+      setFeedback({ kind: 'password', key: 'onboarding.emptyPassword' })
       return
     }
 
@@ -149,20 +151,16 @@ export function UnlockForm({
 
   const handleForgotPassword = async () => {
     const confirmed = await openModal<boolean>({
-      title: 'Reset Wallet',
+      title: t('onboarding.resetWallet'),
+      closeLabel: t('common.close'),
       body: resolve => (
         <div className="space-y-4">
           <div className="space-y-2">
-            <p className="text-sm text-muted">
-              If you forgot your password, you'll need to reset your wallet using your Secret
-              Recovery Phrase.
-            </p>
-            <p className="text-sm text-muted">
-              This will remove your current wallet from this device.
-            </p>
+            <p className="text-sm text-muted">{t('onboarding.resetRemovesWallet')}</p>
+            <p className="text-sm text-muted">{t('onboarding.resetRestore')}</p>
           </div>
 
-          <WarningBox>Make sure you have your Secret Recovery Phrase before proceeding.</WarningBox>
+          <WarningBox>{t('onboarding.resetWarning')}</WarningBox>
 
           <DialogFooter className="pt-2">
             <Button
@@ -171,7 +169,7 @@ export function UnlockForm({
                 resolve(false)
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -179,7 +177,7 @@ export function UnlockForm({
                 resolve(true)
               }}
             >
-              Reset Wallet
+              {t('onboarding.resetWallet')}
             </Button>
           </DialogFooter>
         </div>
@@ -193,12 +191,15 @@ export function UnlockForm({
         await zcashWalletRuntimeClient.reset()
         replace('/onboarding')
       } catch {
-        setFeedback({ kind: 'form', message: 'Unable to reset wallet. Please try again.' })
+        setFeedback({ kind: 'form', key: 'onboarding.resetFailed' })
       } finally {
         setIsLoading(false)
       }
     }
   }
+
+  const feedbackText =
+    feedback && 'key' in feedback ? t(feedback.key, feedback.values) : feedback?.message
 
   return (
     <div className="flex flex-col h-full">
@@ -207,11 +208,13 @@ export function UnlockForm({
 
         {showWalletIcon && !headerContent && (
           <div className="mb-6">
-            <img src={WalletIcon} alt="Wallet" />
+            <img src={WalletIcon} alt={t('onboarding.wallet')} />
           </div>
         )}
 
-        <h1 className="text-lg font-semibold text-center mb-2">{title}</h1>
+        <h1 className="text-lg font-semibold text-center mb-2">
+          {title ?? t('onboarding.enterPasswordTitle')}
+        </h1>
         {description && (
           <p className="text-sm text-muted-foreground text-center mb-6">{description}</p>
         )}
@@ -221,14 +224,14 @@ export function UnlockForm({
             <PasswordInput
               value={password}
               onChange={setPassword}
-              placeholder="Enter Password"
-              error={feedback?.kind === 'password' ? feedback.message : undefined}
+              placeholder={t('onboarding.enterPassword')}
+              error={feedback?.kind === 'password' ? feedbackText : undefined}
               onEnter={handleUnlock}
               disabled={isAccountLocked || isLoading}
             />
             <div role="status">
               {feedback?.kind === 'form' && (
-                <p className="mt-2 text-sm text-muted-foreground">{feedback.message}</p>
+                <p className="mt-2 text-sm text-muted-foreground">{feedbackText}</p>
               )}
             </div>
           </div>
@@ -236,7 +239,8 @@ export function UnlockForm({
           {isAccountLocked && lockRemainingSeconds > 0 && (
             <div className="p-3 bg-destructive/10 rounded-lg border border-destructive/20">
               <p className="text-sm text-destructive text-center">
-                🔒 Account locked. Try again in {lockRemainingSeconds}s
+                <span aria-hidden="true">🔒 </span>
+                {t('onboarding.lockCountdown', { seconds: lockRemainingSeconds })}
               </p>
             </div>
           )}
@@ -252,7 +256,7 @@ export function UnlockForm({
               disabled={isLoading}
               className="flex-1 h-[45px]"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           )}
           <Button
@@ -261,7 +265,9 @@ export function UnlockForm({
             isLoading={isLoading}
             className={`h-[45px] ${showCancelButton ? 'flex-1' : 'w-full'}`}
           >
-            {isAccountLocked ? `Locked (${lockRemainingSeconds}s)` : 'Unlock'}
+            {isAccountLocked
+              ? t('onboarding.lockedButton', { seconds: lockRemainingSeconds })
+              : t('onboarding.unlock')}
           </Button>
         </div>
 
@@ -270,7 +276,7 @@ export function UnlockForm({
             onClick={handleForgotPassword}
             className="w-full text-center text-sm text-primary hover:text-primary/80 transition-colors py-2 disabled:pointer-events-none disabled:opacity-50"
           >
-            Forgot password?
+            {t('onboarding.forgotPassword')}
           </button>
         )}
       </div>

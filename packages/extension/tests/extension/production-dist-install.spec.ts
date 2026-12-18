@@ -15,8 +15,12 @@ test('installs the production dist without test-only extension surfaces', async 
   test.setTimeout(90_000)
   const manifest = JSON.parse(
     readFileSync(path.join(productionExtensionDirectory, 'manifest.json'), 'utf8')
-  ) as { name?: unknown; manifest_version?: unknown }
-  expect(manifest).toMatchObject({ name: 'Noir Wallet', manifest_version: 3 })
+  ) as { name?: unknown; short_name?: unknown; manifest_version?: unknown }
+  expect(manifest).toMatchObject({
+    name: 'Noir Wallet: Zcash & Multichain Crypto Privacy Wallet',
+    short_name: 'Noir Wallet',
+    manifest_version: 3
+  })
   expect(existsSync(path.join(productionExtensionDirectory, 'e2e-build-profile.json'))).toBe(false)
   expect(existsSync(path.join(productionExtensionDirectory, 'tests'))).toBe(false)
 

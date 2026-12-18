@@ -1,4 +1,5 @@
 import { InlineError } from '@/popup/components/common/InlineError'
+import { useTranslation, type MessageKey, type Translator } from '@/i18n'
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { ChainIcon } from '../../components/common/ChainIcon'
@@ -94,6 +95,15 @@ function shortenAddress(address: string): string {
   return `${address.slice(0, 12)}…${address.slice(-10)}`
 }
 
+function previewLabel(t: Translator, preview?: LedgerAccountPreview): string {
+  if (!preview) return t('common.loading')
+  if (preview.status === 'unavailable') return t('hardware.unavailable')
+  if (preview.used && (preview.balanceRaw === undefined || preview.decimals === undefined)) {
+    return t('hardware.activityFound')
+  }
+  return ledgerAccountPreviewLabel(preview)
+}
+
 function nearBoundBalance(balanceYocto: string): string {
   if (!/^(0|[1-9][0-9]*)$/.test(balanceYocto)) return '—'
   const exact = formatBaseUnitDecimalAmount(balanceYocto, 24)
@@ -148,12 +158,13 @@ export function LedgerAccountPicker(props: {
   readonly onToggleNearAccount: (accountId: string) => void
   readonly onRetryNearBound: () => void
 }) {
+  const { t } = useTranslation()
   const [pageText, setPageText] = useState(String(props.page))
   const [indexText, setIndexText] = useState(String(props.pagedIndex))
-  const [indexError, setIndexError] = useState('')
+  const [indexError, setIndexError] = useState(false)
   const [editingPath, setEditingPath] = useState(false)
   const [pathText, setPathText] = useState('')
-  const [pathError, setPathError] = useState('')
+  const [pathError, setPathError] = useState<MessageKey | ''>('')
   const parsedPage = parseLedgerPageNumber(pageText)
   const parsedIndex = parseLedgerDerivationIndex(indexText)
   const modes = LEDGER_PATH_MODES[props.family]
@@ -172,7 +183,7 @@ export function LedgerAccountPicker(props: {
 
   useEffect(() => {
     setIndexText(String(props.pagedIndex))
-    setIndexError('')
+    setIndexError(false)
   }, [props.pagedIndex, props.family, props.mode])
 
   useEffect(() => {
@@ -199,7 +210,25 @@ export function LedgerAccountPicker(props: {
     if (!draft) return
     const result = confirmLedgerPathText(draft, props.page, pathText)
     if (!result.ok) {
-      setPathError(result.message)
+      switch (result.code) {
+        case 'empty':
+          setPathError('hardware.emptyPath')
+          break
+        case 'non-canonical':
+          setPathError('hardware.invalidAccountField')
+          break
+        case 'out-of-range':
+          setPathError('hardware.accountIndexRange')
+          break
+        case 'disallowed-field':
+          setPathError(
+            'account' in draft
+              ? 'hardware.onlyThirdAndIndex'
+              : draft.templateId === 'evm-ledger-live'
+                ? 'hardware.onlyAccountIndex'
+                : 'hardware.onlyIndex'
+          )
+      }
       return
     }
     setPathError('')
@@ -213,7 +242,7 @@ export function LedgerAccountPicker(props: {
     if (!isLedgerDerivationIndex(next)) return
     const result = stepLedgerPagedIndex(draft, props.page, parseLedgerDerivationIndex(String(next)))
     if (!result.ok) {
-      setPathError(result.message)
+      setPathError('hardware.indexRange')
       return
     }
     setPathError('')
@@ -224,14 +253,14 @@ export function LedgerAccountPicker(props: {
     if (!draft || props.busy) return
     const result = stepLedgerPagedIndex(draft, props.page, parseLedgerDerivationIndex(indexText))
     if (!result.ok) {
-      setIndexError(result.message)
+      setIndexError(true)
       return
     }
     if (result.draft.paged === props.pagedIndex && result.page === props.page) {
-      setIndexError('')
+      setIndexError(false)
       return
     }
-    setIndexError('')
+    setIndexError(false)
     commit(result)
   }
 
@@ -239,7 +268,7 @@ export function LedgerAccountPicker(props: {
     <div className="page-content min-h-0 w-full max-w-[440px] space-y-2">
       <div className="flex items-center gap-2">
         <ChainIcon chain={props.family} showTooltip={false} className="size-6 rounded-full" />
-        <h2 className="text-sm font-medium">Select an account</h2>
+        <h2 className="text-sm font-medium">{t('hardware.selectAccount')}</h2>
         <span className="ml-auto max-w-32 truncate text-xs text-muted">
           {props.family === 'zcash'
             ? props.network === 'mainnet'
@@ -250,7 +279,7 @@ export function LedgerAccountPicker(props: {
       </div>
       {showMode && (
         <select
-          aria-label="Derivation mode"
+          aria-label={t('hardware.derivationMode')}
           value={props.mode}
           disabled={props.busy}
           className="h-8 w-full rounded-md border border-input bg-card px-3 text-xs"
@@ -261,7 +290,9 @@ export function LedgerAccountPicker(props: {
         >
           {modes.map(mode => (
             <option key={mode.value} value={mode.value}>
-              {mode.label}
+              {mode.value === 'ledger-live' || mode.value === 'noir'
+                ? mode.label
+                : t(`hardware.${mode.value}`)}
             </option>
           ))}
         </select>
@@ -321,7 +352,7 @@ export function LedgerAccountPicker(props: {
                     </span>
                     {candidate.kind === 'public' && (
                       <span className="shrink-0 text-muted">
-                        {added ? 'Added' : ledgerAccountPreviewLabel(props.previews[path])}
+                        {added ? t('hardware.added') : previewLabel(t, props.previews[path])}
                       </span>
                     )}
                   </span>
@@ -351,11 +382,11 @@ export function LedgerAccountPicker(props: {
                 if (isLedgerPageNumber(previousPage)) props.onPage(previousPage)
               }}
             >
-              Previous
+              {t('hardware.previousPage')}
             </Button>
             <div className="flex items-center gap-1 justify-center">
               <Input
-                aria-label="Page"
+                aria-label={t('hardware.page')}
                 inputMode="numeric"
                 autoComplete="off"
                 className="h-8 w-20 px-2 text-xs"
@@ -377,7 +408,7 @@ export function LedgerAccountPicker(props: {
                   if (parsedPage.ok) props.onPage(parsedPage.page)
                 }}
               >
-                Go
+                {t('hardware.go')}
               </Button>
               <span className="shrink-0 text-xs text-muted">/ {LEDGER_PAGE_COUNT}</span>
             </div>
@@ -391,17 +422,21 @@ export function LedgerAccountPicker(props: {
                 if (isLedgerPageNumber(nextPage)) props.onPage(nextPage)
               }}
             >
-              Next
+              {t('hardware.nextPage')}
             </Button>
           </div>
-          {!parsedPage.ok && <p className="text-xs text-danger">{parsedPage.message}</p>}
+          {!parsedPage.ok && (
+            <p className="text-xs text-danger">
+              {t('hardware.pageRange', { max: LEDGER_PAGE_COUNT })}
+            </p>
+          )}
         </div>
       )}
       {editor && draft && !indexLocked && (
         <div className="space-y-1">
           <div className="flex items-center gap-1">
             <Input
-              aria-label="Derivation path"
+              aria-label={t('hardware.derivationPath')}
               autoComplete="off"
               className="h-8 min-w-0 flex-1 px-2 font-mono text-xs"
               value={editingPath ? pathText : editor.text}
@@ -418,7 +453,7 @@ export function LedgerAccountPicker(props: {
               variant="outline"
               className="h-8 w-8 shrink-0 px-0"
               disabled={props.busy}
-              aria-label={editingPath ? 'Confirm derivation path' : 'Edit derivation path'}
+              aria-label={editingPath ? t('hardware.confirmPath') : t('hardware.editPath')}
               onClick={() => {
                 if (!editingPath) {
                   setPathText(editor.text)
@@ -439,7 +474,7 @@ export function LedgerAccountPicker(props: {
               )}
             >
               <Input
-                aria-label="Index"
+                aria-label={t('hardware.index')}
                 inputMode="numeric"
                 autoComplete="off"
                 className="h-8 w-28 shrink-0 border-0 bg-transparent px-2 font-mono text-xs shadow-none focus-visible:ring-0 md:text-xs"
@@ -459,7 +494,7 @@ export function LedgerAccountPicker(props: {
                 <button
                   type="button"
                   className="flex min-h-0 flex-1 items-center justify-center text-muted hover:text-foreground disabled:opacity-40"
-                  aria-label="Increase index"
+                  aria-label={t('hardware.increaseIndex')}
                   disabled={props.busy || props.pagedIndex === LEDGER_PAGED_INDEX_LIMIT}
                   onMouseDown={event => event.preventDefault()}
                   onClick={() => stepIndex(1)}
@@ -469,7 +504,7 @@ export function LedgerAccountPicker(props: {
                 <button
                   type="button"
                   className="flex min-h-0 flex-1 items-center justify-center border-t border-input text-muted hover:text-foreground disabled:opacity-40"
-                  aria-label="Decrease index"
+                  aria-label={t('hardware.decreaseIndex')}
                   disabled={props.busy || props.pagedIndex === 0}
                   onMouseDown={event => event.preventDefault()}
                   onClick={() => stepIndex(-1)}
@@ -482,8 +517,14 @@ export function LedgerAccountPicker(props: {
               <span className="shrink-0 font-mono text-xs text-muted">{editor.suffix}</span>
             )}
           </div>
-          {pathError !== '' && <p className="text-xs text-danger">{pathError}</p>}
-          {indexError !== '' && <p className="text-xs text-danger">{indexError}</p>}
+          {pathError !== '' && (
+            <p className="text-xs text-danger">{t(pathError, { max: LEDGER_PAGED_INDEX_LIMIT })}</p>
+          )}
+          {indexError && (
+            <p className="text-xs text-danger">
+              {t('hardware.indexRange', { max: LEDGER_PAGED_INDEX_LIMIT })}
+            </p>
+          )}
         </div>
       )}
       {showBound && props.nearBound.status === 'open' && (
@@ -491,7 +532,7 @@ export function LedgerAccountPicker(props: {
           {props.nearBound.load.status === 'pending' && (
             <div
               role="status"
-              aria-label="Loading NEAR accounts"
+              aria-label={t('hardware.loadingNear')}
               className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2"
             >
               <Skeleton className="size-4 shrink-0 rounded-sm" />
@@ -525,7 +566,7 @@ export function LedgerAccountPicker(props: {
                       {shortenAddress(row.accountId)}
                     </span>
                     <span className="shrink-0 text-muted">
-                      {row.imported ? 'Added' : nearBoundBalance(row.balanceYocto)}
+                      {row.imported ? t('hardware.added') : nearBoundBalance(row.balanceYocto)}
                     </span>
                   </span>
                 </span>
@@ -534,7 +575,7 @@ export function LedgerAccountPicker(props: {
           })}
           {props.nearBound.load.status === 'failed' && (
             <InlineError
-              message={props.nearBound.load.message}
+              message={t('hardware.nearUnavailable')}
               retrying={props.busy}
               onRetry={props.onRetryNearBound}
             />
@@ -543,7 +584,7 @@ export function LedgerAccountPicker(props: {
       )}
       {Object.values(props.previews).some(preview => preview.status === 'unavailable') && (
         <InlineError
-          message="Some balances are unavailable"
+          message={t('hardware.balancesUnavailable')}
           retrying={props.busy}
           onRetry={props.onRetryPreview}
         />

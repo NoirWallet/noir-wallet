@@ -7,7 +7,7 @@ import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-s
 import type { TransactionAccountScope } from '@/core/transactions/domain'
 import { DedupPromise } from '@/lib/async-utils'
 import {
-  createConfiguredEvmActivityHistorySource,
+  createEvmHistoryRoutes,
   createConfiguredEvmRpcClient,
   EvmTransactionMonitor,
   type EvmTransactionMonitorResult
@@ -60,9 +60,9 @@ export class BackgroundEvmTransactionMonitor {
   }>[]
 
   constructor(networks: readonly EvmNetworkConfig[] = getEvmNetworkConfigs(DEFAULT_NETWORK)) {
+    const history = createEvmHistoryRoutes(networks)
     this.monitors = Object.freeze(
       networks.map(network => {
-        const replacementSource = createConfiguredEvmActivityHistorySource(DEFAULT_NETWORK, network)
         return Object.freeze({
           network,
           monitor: new EvmTransactionMonitor({
@@ -70,7 +70,13 @@ export class BackgroundEvmTransactionMonitor {
             chainId: network.chainId,
             rpc: createConfiguredEvmRpcClient(DEFAULT_NETWORK, network),
             ...(network.chainId === 'eip155:1' ? { concurrency: 2 } : {}),
-            ...(replacementSource === undefined ? {} : { replacementSource })
+            replacementSource: {
+              async findConfirmedReplacement(input) {
+                const { sources } = await history.resolve()
+                const entry = sources.find(candidate => candidate.chainId === network.chainId)
+                return entry?.source.findConfirmedReplacement(input) ?? null
+              }
+            }
           })
         })
       })

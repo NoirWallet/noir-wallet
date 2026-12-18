@@ -9,7 +9,6 @@ const transaction = 'AQ=='
 
 function harness({ approved = true, hardware = false } = {}) {
   const calls = []
-  const analyticsEvents = []
   let authorized = true
   const active = {
     context: {
@@ -89,7 +88,6 @@ function harness({ approved = true, hardware = false } = {}) {
     }
   }
   const handler = new BackgroundSolanaDAppHandler({
-    analytics: (name, options) => analyticsEvents.push({ name, options }),
     native,
     network: { chainId, displayName: 'Solana Devnet' },
     signer,
@@ -104,7 +102,7 @@ function harness({ approved = true, hardware = false } = {}) {
     },
     runActiveOperation: operation => operation()
   })
-  return { handler, calls, analyticsEvents, signer, rpc, revoke: () => (authorized = false) }
+  return { handler, calls, signer, rpc, revoke: () => (authorized = false) }
 }
 
 test('signs and broadcasts an authorized serialized Solana transaction', async () => {
@@ -250,14 +248,7 @@ test('rejects malformed transactions and hardware signing before preparation', a
   expect(hardware.calls).toEqual([])
 })
 
-test('analytics separates signed bytes, rejected requests, broadcast and confirmation failures', async () => {
-  const signedOnly = harness()
-  await signedOnly.handler.request(
-    { method: 'signTransaction', params: [transaction] },
-    'https://dapp.example',
-    {}
-  )
-  expect(signedOnly.analyticsEvents).toEqual([])
+test('propagates Solana approval, signing, broadcast and confirmation errors', async () => {
   const rejected = harness({ approved: false })
   await expect(
     rejected.handler.request(
@@ -266,7 +257,8 @@ test('analytics separates signed bytes, rejected requests, broadcast and confirm
       {}
     )
   ).rejects.toMatchObject({ code: 4001 })
-  expect(rejected.analyticsEvents.map(event => event.name)).toEqual(['dapp_request_rejected'])
+  expect(rejected.calls.some(call => call[0] === 'broadcast')).toBe(false)
+
   const failed = harness()
   failed.signer.confirm = async () => {
     throw new Error('private signing failure')
@@ -277,15 +269,9 @@ test('analytics separates signed bytes, rejected requests, broadcast and confirm
       'https://dapp.example',
       {}
     )
-  ).rejects.toThrow()
-  expect(failed.analyticsEvents.map(event => event.name)).toEqual(['dapp_transaction_failed'])
-  const sent = harness()
-  await sent.handler.request(
-    { method: 'signAndSendTransaction', params: [transaction] },
-    'https://dapp.example',
-    {}
-  )
-  expect(sent.analyticsEvents.map(event => event.name)).toEqual(['dapp_transaction_sent'])
+  ).rejects.toThrow('private signing failure')
+  expect(failed.calls.some(call => call[0] === 'broadcast')).toBe(false)
+
   const confirmationFailed = harness()
   confirmationFailed.rpc.getSignatureStatus = async () => ({ status: 'failed' })
   await expect(
@@ -294,10 +280,9 @@ test('analytics separates signed bytes, rejected requests, broadcast and confirm
       'https://dapp.example',
       {}
     )
-  ).rejects.toThrow()
-  expect(confirmationFailed.analyticsEvents.map(event => event.name)).toEqual([
-    'dapp_transaction_sent'
-  ])
+  ).rejects.toMatchObject({ code: -32603 })
+  expect(confirmationFailed.calls.filter(call => call[0] === 'broadcast')).toHaveLength(1)
+
   const broadcastFailed = harness()
   broadcastFailed.rpc.broadcastSignedTransaction = async () => {
     throw new Error('RPC failed')
@@ -308,16 +293,5 @@ test('analytics separates signed bytes, rejected requests, broadcast and confirm
       'https://dapp.example',
       {}
     )
-  ).rejects.toThrow()
-  expect(broadcastFailed.analyticsEvents.map(event => event.name)).toEqual([
-    'dapp_transaction_failed'
-  ])
-  expect(sent.analyticsEvents[0].options).toMatchObject({
-    chain: 'solana',
-    pageId: 'noir_dapp',
-    hasTransaction: 1
-  })
-  expect(JSON.stringify([...failed.analyticsEvents, ...sent.analyticsEvents])).not.toMatch(
-    /private signing|dapp.example/
-  )
+  ).rejects.toThrow('RPC failed')
 })

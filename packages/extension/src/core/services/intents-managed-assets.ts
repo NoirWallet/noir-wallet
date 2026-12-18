@@ -119,27 +119,3 @@ export function resolveManagedIntentsAsset(
     ) ?? null
   )
 }
-
-function normalizedManagedAssetReference(asset: IntentsManagedAsset, reference: string): string {
-  const trimmed = reference.trim()
-  if (asset.namespace === 'token') return trimmed
-  if (asset.namespace === 'nep141') return trimmed.replace(/_/g, '%5F').toLowerCase()
-  return trimmed.toLowerCase()
-}
-
-export function findManagedIntentsAssetByReference(
-  assets: readonly IntentsManagedAsset[],
-  chainId: string,
-  reference: string
-): IntentsManagedAsset | null {
-  const trimmed = reference.trim()
-  if (!trimmed) return null
-  return (
-    assets.find(
-      asset =>
-        asset.chainId === chainId &&
-        normalizedManagedAssetReference(asset, asset.reference) ===
-          normalizedManagedAssetReference(asset, trimmed)
-    ) ?? null
-  )
-}

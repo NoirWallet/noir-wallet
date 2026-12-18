@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { formatSortAddress } from '@/lib/format'
@@ -28,10 +29,11 @@ export function TransferMaximumButton({
   title,
   appearance = 'neutral'
 }: TransferMaximumControl & { readonly appearance?: 'neutral' | 'compact' }) {
+  const { t } = useTranslation()
   return (
     <button
       type="button"
-      aria-label="Max"
+      aria-label={t('send.max')}
       aria-pressed={selected}
       aria-busy={loading || undefined}
       disabled={disabled}
@@ -44,7 +46,7 @@ export function TransferMaximumButton({
       )}
     >
       {loading && <Icon icon="lucide:loader-circle" className="size-3 animate-spin" aria-hidden />}
-      Max
+      {t('send.max')}
     </button>
   )
 }
@@ -130,15 +132,21 @@ export function SendFormActions({
   readonly onContinue: () => void
   readonly disabled: boolean
   readonly loading?: boolean
-  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
+  readonly privacy?: {
+    readonly checked: boolean
+    readonly onChange: () => void
+    readonly label?: string
+  }
 }) {
+  const { t } = useTranslation()
+  const privacyLabel = privacy?.label ?? t('send.sendPrivately')
   return (
     <>
       {privacy && (
         <button
           type="button"
           role="switch"
-          aria-label="Send privately"
+          aria-label={privacyLabel}
           aria-checked={privacy.checked}
           onClick={privacy.onChange}
           className={cn(
@@ -147,7 +155,7 @@ export function SendFormActions({
           )}
         >
           <Icon icon="lucide:shield-check" width={15} height={15} className="text-primary" />
-          Send privately
+          {privacyLabel}
           <Switch checked={privacy.checked} size="sm" />
         </button>
       )}
@@ -158,7 +166,7 @@ export function SendFormActions({
         isLoading={loading}
         onClick={onContinue}
       >
-        Continue
+        {t('send.continue')}
       </Button>
     </>
   )
@@ -182,6 +190,7 @@ function SendRecipientSection({
   ...field
 }: SendFormAdapter['recipient'] & { readonly zcashLayout: boolean }) {
   const noticeId = notice ? `${field.id}-error` : undefined
+  const { t } = useTranslation()
   const networkLabel = (
     <>
       {network.icon && (
@@ -204,11 +213,11 @@ function SendRecipientSection({
           zcashLayout && 'min-h-6'
         )}
       >
-        <SendFieldLabel>Send to</SendFieldLabel>
+        <SendFieldLabel>{t('send.sendTo')}</SendFieldLabel>
         {network.onSelect ? (
           <button
             type="button"
-            aria-label={network.selectorLabel ?? `Select destination network, ${network.name}`}
+            aria-label={network.selectorLabel ?? t('send.selectNetwork', { network: network.name })}
             onClick={network.onSelect}
             disabled={network.disabled}
             className="wallet-interactive inline-flex min-w-0 items-center gap-1.5 hover:text-primary disabled:opacity-50"
@@ -238,16 +247,17 @@ export function SendAmountRow({
   balance,
   maximum
 }: Pick<SendFormAdapter, 'amount' | 'asset' | 'balance' | 'maximum'>) {
+  const { t } = useTranslation()
   const noticeId = notice ? `${amount.testId ?? 'send-amount-card'}-error` : undefined
   const twoLineAsset = Boolean(asset.sourceLabel)
   const hasFiat = fiatValue !== undefined && (!twoLineAsset || Boolean(amount.value))
   return (
     <div className="space-y-2">
       <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
-        <SendFieldLabel>Amount</SendFieldLabel>
+        <SendFieldLabel>{t('send.amount')}</SendFieldLabel>
         <div className="flex max-w-[70%] min-w-0 items-center gap-2 text-xs text-muted">
           <span className="min-w-0 truncate">
-            Bal.{' '}
+            {t('send.balance')}{' '}
             <span
               data-testid={balance.testId}
               title={balance.hidden ? undefined : (balance.value ?? undefined)}
@@ -310,16 +320,17 @@ function SendMemoSection({
   onChange,
   notice
 }: NonNullable<SendFormAdapter['memo']>) {
+  const { t } = useTranslation()
   const noticeId = notice ? `${id}-error` : undefined
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between px-1">
         <label htmlFor={id} className="text-xs text-muted">
-          Memo (optional)
+          {t('send.addMemoOptional')}
         </label>
         {invalid && (
           <button type="button" onClick={() => onChange('')} className="text-xs text-primary">
-            Clear
+            {t('send.clear')}
           </button>
         )}
       </div>
@@ -330,7 +341,7 @@ function SendMemoSection({
         aria-invalid={invalid || undefined}
         aria-describedby={noticeId}
         onChange={event => onChange(event.target.value)}
-        placeholder="Add a private memo"
+        placeholder={t('send.addMemo')}
         rows={2}
         className="w-full resize-none rounded-xl border border-border/60 bg-card/50 px-4 py-3 text-sm placeholder:text-muted/50 focus:border-primary/50 focus:outline-none disabled:opacity-40"
       />
@@ -339,7 +350,7 @@ function SendMemoSection({
       )}
       {value && (
         <p className="mt-1 px-1 text-right text-xs text-muted">
-          {byteLength}/{maxBytes} bytes
+          {t('send.memoBytes', { count: byteLength, limit: maxBytes })}
         </p>
       )}
     </div>
@@ -361,39 +372,46 @@ export function SendRouteInfoCard({
   readonly networkFeeNotice?: TransactionNoticeContent | null
   readonly time?: ReactNode
   readonly extra?: ReactNode
-  readonly estimatedReceive?: { readonly value: string; readonly symbol: string }
+  readonly estimatedReceive?: {
+    readonly value: string
+    readonly symbol: string
+    readonly payAtMost?: boolean
+  }
 }) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-3 rounded-lg border border-white/15 px-4 py-4 text-xs">
       {provider !== undefined && (
         <div className="flex min-h-5 items-center justify-between gap-3">
-          <span className="text-muted">Provider</span>
+          <span className="text-muted">{t('send.provider')}</span>
           <div className="min-w-0 text-right">{provider}</div>
         </div>
       )}
       {fee !== undefined && (
         <div className="flex min-h-5 items-center justify-between gap-3">
-          <span className="text-muted">Fee</span>
+          <span className="text-muted">{t('send.fee')}</span>
           <div className="min-w-0 text-right">{fee}</div>
         </div>
       )}
       {networkFee !== undefined && (
         <div className="flex min-h-5 items-center justify-between gap-3">
-          <span className="text-muted">Network fee</span>
+          <span className="text-muted">{t('send.networkFee')}</span>
           <div className="min-w-0 text-right">{networkFee}</div>
         </div>
       )}
       {networkFeeNotice && <TransactionNotice {...networkFeeNotice} presentation="field" />}
       {time !== undefined && (
         <div className="flex min-h-5 items-center justify-between gap-3">
-          <span className="text-muted">Est. time</span>
+          <span className="text-muted">{t('send.estimatedTime')}</span>
           <div className="min-w-0 text-right">{time}</div>
         </div>
       )}
       {extra}
       {estimatedReceive && (
         <div className="flex justify-between gap-3 border-t border-white/10 pt-3">
-          <span className="text-muted">Est. receive</span>
+          <span className="text-muted">
+            {estimatedReceive.payAtMost ? t('send.youPayAtMost') : t('send.estimatedReceive')}
+          </span>
           <AmountDisplay value={estimatedReceive.value} symbol={estimatedReceive.symbol} />
         </div>
       )}
@@ -406,7 +424,7 @@ export function SendRecipientInputCard({
   value,
   onChange,
   placeholder,
-  label = 'Send to',
+  label,
   hideLabel = false,
   variant = 'outline',
   invalid = false,
@@ -432,6 +450,8 @@ export function SendRecipientInputCard({
   readonly selectedName?: string
   readonly onSelectRecipient?: () => void
 }) {
+  const { t } = useTranslation()
+  const recipientLabel = label ?? t('send.sendTo')
   return (
     <div className={cn('space-y-1.5', variant === 'filled' && 'space-y-3')}>
       <div
@@ -448,7 +468,7 @@ export function SendRecipientInputCard({
             hideLabel && 'sr-only'
           )}
         >
-          {label}
+          {recipientLabel}
         </label>
         {selectedName && (
           <span className="min-w-0 truncate text-xs text-muted" title={selectedName}>
@@ -458,7 +478,7 @@ export function SendRecipientInputCard({
       </div>
       <Input
         id={id}
-        aria-label={label}
+        aria-label={recipientLabel}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         disabled={disabled}
@@ -478,8 +498,8 @@ export function SendRecipientInputCard({
           onSelectRecipient ? (
             <button
               type="button"
-              aria-label="Select Recipient"
-              title="Select Recipient"
+              aria-label={t('send.selectRecipient')}
+              title={t('send.selectRecipient')}
               onClick={onSelectRecipient}
               className={cn(
                 'flex size-10 items-center justify-center rounded-xl text-foreground transition-colors',
@@ -589,6 +609,7 @@ function SendAssetHeader({
   readonly disabled?: boolean
   readonly ariaLabel?: string
 }) {
+  const { t } = useTranslation()
   const content = (
     <>
       <TokenIcon
@@ -616,7 +637,7 @@ function SendAssetHeader({
         <button
           type="button"
           onClick={onSelectAsset}
-          aria-label={ariaLabel ?? `Select send asset, ${symbol} on ${networkName}`}
+          aria-label={ariaLabel ?? t('send.selectAsset', { symbol, network: networkName })}
           disabled={disabled}
           className={cn(
             'wallet-interactive inline-flex h-9 max-w-full min-w-0 items-center gap-2 bg-wallet-surface text-sm font-medium enabled:hover:bg-wallet-selected focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',

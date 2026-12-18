@@ -49,6 +49,7 @@ const ISSUE_CODES = new Set<SigningReviewIssueCode>([
   'multisign',
   'token-approval',
   'unlimited-token-approval',
+  'authority-change',
   'opaque-message'
 ])
 

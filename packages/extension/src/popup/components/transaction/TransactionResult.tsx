@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Icon } from '@iconify/react'
 
@@ -30,7 +31,7 @@ interface TransactionResultProps {
 const statusConfig = {
   loading: { icon: null, className: 'bg-foreground/10' },
   submitted: { icon: 'lucide:send', className: 'bg-foreground/10 text-foreground/70' },
-  neutral: { icon: 'lucide:circle-minus', className: 'bg-foreground/10 text-foreground/70' },
+  neutral: { icon: 'lucide:info', className: 'bg-foreground/10 text-foreground/70' },
   success: { icon: 'lucide:check', className: 'bg-primary/20 text-primary' },
   failed: { icon: 'lucide:triangle-alert', className: 'bg-foreground/10 text-warning' },
   warning: { icon: 'lucide:rotate-ccw', className: 'bg-warning-surface text-warning' }
@@ -50,6 +51,7 @@ export function TransactionResult({
   className,
   bodyClassName
 }: TransactionResultProps) {
+  const { t } = useTranslation()
   const config = statusConfig[status]
   const singleAsset = layout === 'single-asset'
 
@@ -64,7 +66,7 @@ export function TransactionResult({
       {onClose && (
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t('common.close')}
           onClick={onClose}
           disabled={closeDisabled}
           className="absolute right-5 top-3 z-10 flex size-8 items-center justify-center rounded-md bg-background hover:bg-accent disabled:opacity-50"

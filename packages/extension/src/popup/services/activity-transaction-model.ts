@@ -1,4 +1,5 @@
 import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
+import { english, type Translator } from '@/i18n/translator'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
 import { formatBaseUnitAmount } from '@/lib/number-format'
@@ -95,20 +96,23 @@ export interface ActivityTransactionView {
   readonly actionSide: 'source' | 'destination' | 'none'
 }
 
-export function buildActivityTransactionView(input: {
-  readonly item: ActivityItem
-  readonly network: Network
-  readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
-  readonly chainMetadata: ReadonlyMap<string, ActivityChainMetadata>
-  readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
-  readonly perspective?: ActivityPerspective
-  readonly fallback?: ActivityTransactionFallback
-  readonly refunded?: boolean
-  readonly replacementHash?: string
-  readonly statusLabel?: string
-  readonly statusTone?: ActivityStatus['tone']
-  readonly confidentialPlan?: ConfidentialFundingPlan | null
-}): ActivityTransactionView {
+export function buildActivityTransactionView(
+  input: {
+    readonly item: ActivityItem
+    readonly network: Network
+    readonly assetMetadata: ReadonlyMap<string, ActivityAssetMetadata>
+    readonly chainMetadata: ReadonlyMap<string, ActivityChainMetadata>
+    readonly executionAddressModes?: ReadonlyMap<string, 'Public' | 'Confidential'>
+    readonly perspective?: ActivityPerspective
+    readonly fallback?: ActivityTransactionFallback
+    readonly refunded?: boolean
+    readonly replacementHash?: string
+    readonly statusLabel?: string
+    readonly statusTone?: ActivityStatus['tone']
+    readonly confidentialPlan?: ConfidentialFundingPlan | null
+  },
+  t: Translator = english
+): ActivityTransactionView {
   const { item, network, assetMetadata, chainMetadata, fallback } = input
   const plan = input.confidentialPlan
   const confidentialPlan =
@@ -216,7 +220,7 @@ export function buildActivityTransactionView(input: {
   const chain = primaryChainId
     ? resolveActivityChainMetadata(primaryChainId, chainMetadata)
     : undefined
-  const status = getActivityStatusPresentation(item)
+  const status = getActivityStatusPresentation(item, t)
   const direction = item.snapshot?.direction
   const isShieldMove = Boolean(
     item.snapshot?.shield && direction === 'self' && item.snapshot.shield.operation !== 'swap'
@@ -272,10 +276,10 @@ export function buildActivityTransactionView(input: {
     fee = {
       value: formatBaseUnitAmount(feeLimit.amountRaw, feeMetadata.decimals),
       symbol: feeMetadata.symbol,
-      label: item.snapshot?.evm ? 'Max network fee' : 'Network fee'
+      label: t(item.snapshot?.evm ? 'send.maxNetworkFee' : 'send.networkFee')
     }
   } else if (fallback?.fee) {
-    fee = { ...fallback.fee, label: fallback.fee.label ?? 'Network fee' }
+    fee = { ...fallback.fee, label: fallback.fee.label ?? t('send.networkFee') }
   }
   const sender = item.snapshot?.sender
   const recipient = swap?.recipientAddress ?? getActivityTransferRecipient(item)
@@ -334,7 +338,7 @@ export function buildActivityTransactionView(input: {
     isShieldSend,
     isMove,
     isRefunded: input.refunded === true || item.failureCode === 'refunded',
-    shieldFundsNotice: getShieldFundsNotice(confidentialPlan, item),
+    shieldFundsNotice: getShieldFundsNotice(confidentialPlan, item, t),
     actionSide: action.side
   }
 }

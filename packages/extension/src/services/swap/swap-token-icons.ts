@@ -5,7 +5,9 @@ import {
   readTokenString,
   isCoinGeckoImageUrl
 } from '@/core/services/intents-api'
-import { fetchWithTimeout } from '@/lib/fetch-utils'
+import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
+
+const ICON_REQUEST = { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 8_000 }
 
 const COINGECKO_MARKETS_API = 'https://api.coingecko.com/api/v3/coins/markets'
 export const MAX_COINGECKO_ICON_COUNT = 250
@@ -49,8 +51,8 @@ export async function fetchRheaTokenIcons(chain: string): Promise<ReadonlyMap<st
   const url = new URL(
     `${RHEA_CATALOG_BASE_URL}/get_multichain_lending_tokens_data/${encodeURIComponent(chain)}.json`
   )
-  const response = await fetchWithTimeout(url, { timeoutMs: 8_000, credentials: 'omit' })
-  return parseRheaIconCatalogResponse(await response.json())
+  const data = await request(url, ICON_REQUEST)
+  return parseRheaIconCatalogResponse(data)
 }
 
 export async function fetchCoinGeckoTokenIcons(
@@ -62,6 +64,6 @@ export async function fetchCoinGeckoTokenIcons(
   url.searchParams.set('per_page', String(MAX_COINGECKO_ICON_COUNT))
   url.searchParams.set('page', '1')
   url.searchParams.set('sparkline', 'false')
-  const response = await fetchWithTimeout(url, { timeoutMs: 8_000 })
-  return parseCoinGeckoIconCatalogResponse(await response.json())
+  const data = await request(url, ICON_REQUEST)
+  return parseCoinGeckoIconCatalogResponse(data)
 }

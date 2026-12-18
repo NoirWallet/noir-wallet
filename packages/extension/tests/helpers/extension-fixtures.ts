@@ -90,7 +90,7 @@ export async function selectImportedZcashHistory(
     await page.getByRole('radio', { name: 'Restore Zcash Account' }).click()
     await page.getByRole('radio', { name: 'Block height' }).click()
     await page
-      .getByRole('textbox', { name: 'Zcash birthday height' })
+      .getByRole('textbox', { name: 'Zcash scan start block height' })
       .fill(String(options.birthdayHeight))
   }
   await page.getByRole('button', { name: 'Continue' }).click()

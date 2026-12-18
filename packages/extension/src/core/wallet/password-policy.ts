@@ -4,22 +4,29 @@ export function getPasswordCharacterCount(password: string): number {
   return Array.from(password).length
 }
 
-export function getNewPasswordValidationError(password: string): string | null {
+export function getNewPasswordIssue(password: string) {
   const length = getPasswordCharacterCount(password)
-  if (length < PASSWORD_POLICY.MIN_LENGTH) {
-    return `Password must be at least ${PASSWORD_POLICY.MIN_LENGTH} characters`
-  }
-  if (length > PASSWORD_POLICY.MAX_LENGTH) {
-    return `Password must be no more than ${PASSWORD_POLICY.MAX_LENGTH} characters`
-  }
-  if (/^\s+$/u.test(password)) {
-    return 'Password cannot contain only whitespace'
-  }
+  if (length < PASSWORD_POLICY.MIN_LENGTH) return 'tooShort'
+  if (length > PASSWORD_POLICY.MAX_LENGTH) return 'tooLong'
+  if (/^\s+$/u.test(password)) return 'whitespaceOnly'
   return null
 }
 
+export function getNewPasswordValidationError(password: string): string | null {
+  switch (getNewPasswordIssue(password)) {
+    case 'tooShort':
+      return `Password must be at least ${PASSWORD_POLICY.MIN_LENGTH} characters`
+    case 'tooLong':
+      return `Password must be no more than ${PASSWORD_POLICY.MAX_LENGTH} characters`
+    case 'whitespaceOnly':
+      return 'Password cannot contain only whitespace'
+    case null:
+      return null
+  }
+}
+
 export function isNewPasswordValid(password: string): boolean {
-  return getNewPasswordValidationError(password) === null
+  return getNewPasswordIssue(password) === null
 }
 
 export type PasswordStrength = 'Too Weak' | 'Weak' | 'Medium' | 'Strong'

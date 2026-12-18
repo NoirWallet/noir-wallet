@@ -2,7 +2,6 @@ import manifest from '../../lib/wasm-pkg/wasm-integrity.json' with { type: 'json
 import type { Network, Transaction, TransactionDetail } from '../../types/wallet'
 import { ZEC_DECIMALS } from '../../config/wallet.ts'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '../../lib/number-format.ts'
-import { normalizeTxHash } from '../../lib/tx-history-dedup.ts'
 import { resolveMinedTransactionStatus } from '../../lib/transaction-status.ts'
 import { mapWithConcurrency } from '../../lib/zcash-node-rpc.ts'
 import type {
@@ -11,6 +10,10 @@ import type {
 } from '../../lib/wasm-pkg/zcash_wallet_wasm'
 
 type BonsaiCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
+
+export function bonsaiTransactionId(txHash: string, outputIndex?: number): string {
+  return `wasm_bonsai_${txHash}${outputIndex === undefined ? '' : `:output:${outputIndex}`}`
+}
 
 export async function projectBonsaiHistory(
   receivers: readonly Pick<BonsaiDiscoveredReceiver, 'address' | 'history'>[],
@@ -71,9 +74,8 @@ export async function projectBonsaiHistory(
     if (delta === 0n) continue
     const debit = delta < 0n
     const type = debit ? 'send' : 'receive'
-    const id = `wasm_bonsai_${txHash}`
     const row: TransactionDetail = {
-      id,
+      id: bonsaiTransactionId(txHash),
       txHash,
       network,
       type,
@@ -91,7 +93,7 @@ export async function projectBonsaiHistory(
       for (const [address, { index, value }] of to) {
         transactions.push({
           ...row,
-          id: `${id}:output:${index}`,
+          id: bonsaiTransactionId(txHash, index),
           to: address,
           amount: formatBaseUnitDecimalAmount(value, ZEC_DECIMALS)
         })
@@ -117,43 +119,47 @@ export type BonsaiAccountProjection = BonsaiBalance & {
   receivers: BonsaiReceiverProjection[]
 }
 
-export function applyPendingBonsaiSpends(
+export function projectBonsaiBalance({
+  totalBalance,
+  spendableBalance,
+  pendingBalance
+}: BonsaiDiscoveredReceiver['balance']): BonsaiBalance {
+  if (
+    ![totalBalance, spendableBalance, pendingBalance].every(
+      value => typeof value === 'string' && /^(0|[1-9]\d{0,15})$/.test(value)
+    ) ||
+    BigInt(spendableBalance) + BigInt(pendingBalance) !== BigInt(totalBalance)
+  ) {
+    throw new Error('Invalid Bonsai balance')
+  }
+  return { confirmedZats: spendableBalance, pendingZats: pendingBalance }
+}
+
+export function reserveBonsaiBroadcast(
   account: BonsaiAccountProjection,
-  transactions: readonly Transaction[],
-  scanned: readonly Pick<BonsaiDiscoveredReceiver, 'history'>[] = []
+  tx: Transaction
 ): BonsaiAccountProjection {
-  const pending = new Map<string, { address: string; debit: bigint }>()
-  for (const tx of transactions) {
-    if (
-      tx.fromType === 'bonsai' &&
-      tx.nu8 &&
-      tx.txHash &&
-      !tx.submissionUnknown &&
-      (tx.status === 'pending' || tx.status === 'confirming')
-    ) {
-      pending.set(normalizeTxHash(tx.txHash), {
-        address: tx.from,
-        debit: BigInt(parseDisplayUnitAmount(tx.amount, ZEC_DECIMALS)) + BigInt(tx.nu8.feeZats)
-      })
-    }
-  }
-  if (!pending.size) return account
-  for (const receiver of scanned) {
-    for (const entry of receiver.history) pending.delete(normalizeTxHash(entry.txid))
-  }
-  if (!pending.size) return account
+  if (
+    tx.fromType !== 'bonsai' ||
+    !tx.nu8 ||
+    !tx.txHash ||
+    tx.submissionUnknown ||
+    (tx.status !== 'pending' && tx.status !== 'confirming')
+  )
+    return account
+  const index = account.receivers.findIndex(receiver => receiver.address === tx.from)
+  if (index < 0) return account
   const receivers = [...account.receivers]
-  let total = BigInt(account.confirmedZats)
-  for (const { address, debit } of pending.values()) {
-    const index = receivers.findIndex(receiver => receiver.address === address)
-    if (index < 0) continue
-    const receiver = receivers[index]
-    const available = BigInt(receiver.confirmedZats)
-    const reserved = debit < available ? debit : available
-    total -= reserved
-    receivers[index] = { ...receiver, confirmedZats: (available - reserved).toString() }
+  const receiver = receivers[index]
+  const available = BigInt(receiver.confirmedZats)
+  const debit = BigInt(parseDisplayUnitAmount(tx.amount, ZEC_DECIMALS)) + BigInt(tx.nu8.feeZats)
+  const reserved = debit < available ? debit : available
+  receivers[index] = { ...receiver, confirmedZats: (available - reserved).toString() }
+  return {
+    ...account,
+    receivers,
+    confirmedZats: (BigInt(account.confirmedZats) - reserved).toString()
   }
-  return { ...account, receivers, confirmedZats: total.toString() }
 }
 
 export function findBonsaiReceiverIndex(
@@ -177,20 +183,15 @@ export function getBonsaiReceiverIndex(
 
 export async function discoverBonsaiAccount(
   getPage: (startIndex: number, checkpoint?: BonsaiCheckpoint) => Promise<BonsaiDiscovery>,
-  canApply: () => boolean,
-  confirmations: number
+  canApply: () => boolean
 ): Promise<BonsaiAccountProjection | undefined> {
-  if (!Number.isSafeInteger(confirmations) || confirmations < 1) {
-    throw new Error('Invalid Bonsai confirmation depth')
-  }
-
   let startIndex = 0
   let checkpoint: BonsaiCheckpoint | undefined
   let defaultAddress: string | undefined
   let confirmedZats = 0n
   let pendingZats = 0n
   const receivers: BonsaiReceiverProjection[] = []
-  const seenOutputs = new Set<string>()
+  const seen = new Set<string>()
 
   while (canApply()) {
     let page: BonsaiDiscovery
@@ -204,37 +205,18 @@ export async function discoverBonsaiAccount(
 
     const { height, blockHash, nextReceiverIndex } = page
     if (checkpoint && (height !== checkpoint.height || blockHash !== checkpoint.blockHash)) {
-      const error = new Error('Bonsai discovery checkpoint changed')
-      error.name = 'BonsaiDiscoveryReorg'
-      throw error
+      throw new Error('Bonsai discovery checkpoint changed')
     }
 
-    for (const { index, address, utxos, history } of page.receivers) {
+    for (const { index, address, balance, history } of page.receivers) {
+      if (seen.has(address)) throw new Error('Duplicate Bonsai receiver')
+      seen.add(address)
       if (index === 0) defaultAddress = address
-      if (utxos.length === 0 && history.length === 0) continue
-
-      let receiverConfirmed = 0n
-      let receiverPending = 0n
-      for (const { txid, outputIndex, valueZats, minedHeight } of utxos) {
-        const outpoint = `${txid}:${outputIndex}`
-        if (seenOutputs.has(outpoint)) continue
-        seenOutputs.add(outpoint)
-
-        const value = BigInt(valueZats)
-        if (minedHeight > 0 && height - minedHeight + 1 >= confirmations) {
-          receiverConfirmed += value
-        } else {
-          receiverPending += value
-        }
-      }
-      confirmedZats += receiverConfirmed
-      pendingZats += receiverPending
-      receivers.push({
-        index,
-        address,
-        confirmedZats: receiverConfirmed.toString(),
-        pendingZats: receiverPending.toString()
-      })
+      const projected = projectBonsaiBalance(balance)
+      if (balance.totalBalance === '0' && history.length === 0) continue
+      confirmedZats += BigInt(projected.confirmedZats)
+      pendingZats += BigInt(projected.pendingZats)
+      receivers.push({ index, address, ...projected })
     }
 
     if (nextReceiverIndex === undefined) {

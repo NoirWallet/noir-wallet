@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { QRCodeSVG } from 'qrcode.react'
@@ -6,6 +7,7 @@ import { cn } from '@/lib/utils'
 interface ReceivingAddressLayoutProps {
   readonly onClose?: () => void
   readonly sheet?: boolean
+  readonly closeLabel?: string
   readonly title?: string
   readonly identity?: ReactNode
   readonly headerAction?: ReactNode
@@ -22,22 +24,25 @@ interface ReceivingAddressLayoutProps {
 export function ReceivingAddressLayout({
   onClose,
   sheet = false,
-  title = 'Receiving Address',
+  closeLabel,
+  title,
   identity,
   headerAction,
   beforeQr,
   qrValue,
-  qrLabel = 'Receiving address QR code',
+  qrLabel,
   qrSize = 208,
   qrClassName,
   warning,
   children,
   footer
 }: ReceivingAddressLayoutProps) {
+  const { t } = useTranslation()
+  const displayTitle = title ?? t('account.receivingTitle')
   return (
     <div
       role="region"
-      aria-label={title}
+      aria-label={displayTitle}
       className="flex min-h-0 w-full flex-1 flex-col bg-background text-foreground"
     >
       {onClose && (
@@ -45,12 +50,12 @@ export function ReceivingAddressLayout({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close receiving address"
+            aria-label={closeLabel ?? t('portfolio.closeReceivingAddress')}
             className="wallet-interactive absolute left-3 flex size-8 items-center justify-center rounded-lg text-foreground hover:bg-accent active:brightness-90 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
           >
             <Icon icon="lucide:x" width={20} height={20} />
           </button>
-          <h1 className="truncate text-lg font-medium leading-[23px]">{title}</h1>
+          <h1 className="truncate text-lg font-medium leading-[23px]">{displayTitle}</h1>
           {headerAction && <div className="absolute right-3">{headerAction}</div>}
         </header>
       )}
@@ -84,7 +89,7 @@ export function ReceivingAddressLayout({
                 size={qrSize}
                 level="M"
                 includeMargin={false}
-                aria-label={qrLabel}
+                aria-label={qrLabel ?? t('account.receivingQr')}
               />
             </div>
           )}

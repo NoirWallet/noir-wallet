@@ -1,6 +1,6 @@
 import { getNearNetworkConfigs } from '@/config/networks'
 import { parseChainId } from '@/core/chains/registry'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, request } from '@/lib/fetch'
 
 import { readNearAccountId } from './near-rpc-codecs'
 
@@ -97,16 +97,15 @@ export function createFastNearAccountTokenClient(
   return Object.freeze({
     getFungibleTokenBalances: async (accountIdValue: string, signal?: AbortSignal) => {
       const accountId = readNearAccountId(accountIdValue, 'FastNear account ID')
-      const response = await fetchWithTimeout(
-        `${origin}/v1/account/${encodeURIComponent(accountId)}/ft`,
-        {
-          ...jsonRequestInit({ method: 'GET', cache: 'no-store', credentials: 'omit', signal }),
-          timeoutMs: REQUEST_TIMEOUT_MS,
-          maxBytes: MAXIMUM_RESPONSE_BYTES,
-          fetcher: config.fetchImpl,
-          acceptHttpErrors: 'status-only'
-        }
-      ).catch(error => {
+      const response = await request(`${origin}/v1/account/${encodeURIComponent(accountId)}/ft`, {
+        headers: { Accept: 'application/json' },
+        signal,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        maxBytes: MAXIMUM_RESPONSE_BYTES,
+        fetcher: config.fetchImpl,
+        responseType: 'response',
+        acceptHttpErrors: 'status-only'
+      }).catch(error => {
         if (error instanceof FetchResponseTooLargeError) {
           throw new Error('FastNear fungible token response is too large')
         }

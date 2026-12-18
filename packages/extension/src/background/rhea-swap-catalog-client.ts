@@ -100,14 +100,9 @@ export class RheaSwapCatalogClient {
     request: QuoteRequest,
     options: ApiRequestOptions & { scope?: PublicConfidentialBuildScope } = {}
   ): Promise<Quote> {
-    const raw =
-      request.confidentiality === 'basic'
-        ? await this.requirePublicConfidentialTransfer().quote(
-            request,
-            options.signal,
-            options.scope
-          )
-        : await this.pricingApi(options.scope).quote(serializeQuoteRequest(request), options.signal)
+    const raw = this.usesNearIntentsQuote(request)
+      ? await this.requirePublicConfidentialTransfer().quote(request, options.signal, options.scope)
+      : await this.pricingApi(options.scope).quote(serializeQuoteRequest(request), options.signal)
     return normalizeQuote(request, raw, this.now())
   }
 
@@ -130,14 +125,9 @@ export class RheaSwapCatalogClient {
         'Confidential route changed. Get a new quote.'
       )
     }
-    const raw =
-      request.confidentiality === 'basic'
-        ? await this.requirePublicConfidentialTransfer().build(
-            input.quote,
-            input.signal,
-            input.scope
-          )
-        : await this.pricingApi(input.scope).build(request, input.signal)
+    const raw = this.usesNearIntentsQuote(request)
+      ? await this.requirePublicConfidentialTransfer().build(input.quote, input.signal, input.scope)
+      : await this.pricingApi(input.scope).build(request, input.signal)
     return normalizeBuild(raw, crypto.randomUUID(), request)
   }
 
@@ -147,6 +137,13 @@ export class RheaSwapCatalogClient {
     signal?: AbortSignal
   ): Promise<SwapOrderStatusDataRaw | null> {
     return this.requirePublicConfidentialTransfer().getStatus(order, scope, signal)
+  }
+
+  private usesNearIntentsQuote(request: {
+    readonly confidentiality?: 'basic'
+    readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  }): boolean {
+    return request.confidentiality === 'basic' || request.swapType === 'EXACT_OUTPUT'
   }
 
   private requirePublicConfidentialTransfer() {

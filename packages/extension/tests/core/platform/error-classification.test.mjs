@@ -1,8 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { classifyError, isRpcEndpointError, isUnmappedError, isWalletLockedError } from '../../../src/lib/errors.ts'
-import { fetchWithTimeout } from '../../../src/lib/fetch-utils.ts'
+import {
+  classifyError,
+  isRpcEndpointError,
+  isUnmappedError,
+  isWalletLockedError
+} from '../../../src/lib/errors.ts'
+import { request } from '../../../src/lib/fetch/index.ts'
 
 test.describe('Error classification', () => {
   test('shows actionable backup failures and hides unmapped details', () => {
@@ -86,25 +91,20 @@ test.describe('Error classification', () => {
   })
 
   test('classifies upstream HTTP failures without exposing an HTML error page', async () => {
-    const originalFetch = globalThis.fetch
-    try {
-      for (const status of [429, 503]) {
-        globalThis.fetch = async () =>
-          new Response('<html><body>proxy diagnostic</body></html>', {
-            status,
-            headers: { 'content-type': 'text/html' }
-          })
-        const error = await fetchWithTimeout('https://rpc.example').catch(cause => cause)
-        expect(error.message).toBe(`HTTP ${status}: Request failed`)
-        expect(isRpcEndpointError(error)).toBe(true)
-        expect(classifyError(error)).toEqual({
-          userMessage: 'Try again in a moment.',
-          technicalMessage: error.message,
-          retryable: true
+    for (const status of [429, 503]) {
+      const fetcher = async () =>
+        new Response('<html><body>proxy diagnostic</body></html>', {
+          status,
+          headers: { 'content-type': 'text/html' }
         })
-      }
-    } finally {
-      globalThis.fetch = originalFetch
+      const error = await request('https://rpc.example', { fetcher }).catch(cause => cause)
+      expect(error.message).toBe(`HTTP ${status}: Request failed`)
+      expect(isRpcEndpointError(error)).toBe(true)
+      expect(classifyError(error)).toEqual({
+        userMessage: 'Try again in a moment.',
+        technicalMessage: error.message,
+        retryable: true
+      })
     }
   })
 })

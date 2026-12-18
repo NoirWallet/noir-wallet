@@ -109,6 +109,21 @@ export function rheaSwapReferral(purpose?: PrivateQuotePurpose): string {
   return NOIR_SWAP_REFERRAL
 }
 
+/** Referral persisted on a quote. Cross-chain cover matches same-chain Public Send. */
+export function rheaSwapQuoteReferral(
+  purpose: PrivateQuotePurpose | undefined,
+  request: Pick<RheaSwapQuoteRequest, 'confidentiality' | 'swapType'>
+): string {
+  if (
+    purpose === 'public-cross-chain-send' &&
+    request.confidentiality === 'basic' &&
+    request.swapType === 'EXACT_OUTPUT'
+  ) {
+    return NOIR_PRIVATELY_REFERRAL
+  }
+  return rheaSwapReferral(purpose)
+}
+
 export function rheaFeePurpose(purpose?: PrivateQuotePurpose): RheaFeePurpose {
   return !purpose || purpose === 'wallet-swap' || purpose === 'private-swap' ? 'swap' : 'send'
 }
@@ -549,6 +564,30 @@ export interface RheaSwapToken extends SwapToken {
   readonly isDisplaySeed?: true
 }
 
+/**
+ * Catalog identity shared by catalog loading and cached-catalog parsing. Native rows are keyed by
+ * protocol asset because routes can share one native RHEA address: the OKX and NEAR Intents SOL
+ * rows both use the wrapped SOL mint.
+ */
+export function rheaSwapCatalogTokenKey(
+  token: Pick<RheaSwapToken, 'rheaChainId' | 'rheaAddress' | 'isNative' | 'assetId'>
+): string {
+  return token.isNative
+    ? `${token.rheaChainId}:native:${token.assetId}`
+    : `${token.rheaChainId}:${token.rheaAddress}`
+}
+
+const RHEA_SWAP_WALLET_ASSET_SOURCES: ReadonlySet<string> = new Set(['nearIntents', 'rhea'])
+
+/**
+ * RHEA merges NEAR Intents and its own NEAR pools with DEX aggregator catalogs. Only rows from the
+ * first two become wallet protocol assets; aggregator-only rows such as the thousands of Jupiter
+ * and OKX tokens on Solana stay swap-only.
+ */
+export function isRheaSwapWalletAssetToken(token: Pick<RheaSwapToken, 'sources'>): boolean {
+  return token.sources.some(source => RHEA_SWAP_WALLET_ASSET_SOURCES.has(source))
+}
+
 export interface RheaSwapCatalogResult {
   readonly tokens: readonly RheaSwapToken[]
   readonly failedChainIds: readonly number[]
@@ -578,6 +617,7 @@ export interface RheaSwapQuoteRequest {
   readonly sender: string
   readonly recipient: string
   readonly quoteMode?: RheaSwapQuoteMode
+  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   readonly confidentiality?: 'basic'
 }
 
@@ -589,6 +629,8 @@ export interface RheaSwapQuoteView {
   readonly recipient: string
   readonly estimatedOut: string
   readonly minAmountOut: string
+  /** Actual amount debited from the sender. For EXACT_OUTPUT this is larger than the requested receive amount. */
+  readonly amountIn?: string
   readonly router: string
   readonly routerName?: string
   readonly alternatives?: readonly RheaSwapRouteView[]
@@ -816,7 +858,7 @@ export function parseRheaSwapQuoteRequest(value: unknown): RheaSwapQuoteRequest 
       'sender',
       'recipient'
     ],
-    ['confidentiality', 'quoteMode'],
+    ['confidentiality', 'quoteMode', 'swapType'],
     'RHEA Swap quote request'
   )
   const fromChain = readChainRef(value.fromChain, 'RHEA Swap source chain')
@@ -835,6 +877,13 @@ export function parseRheaSwapQuoteRequest(value: unknown): RheaSwapQuoteRequest 
     throw new Error('RHEA Swap confidentiality is invalid')
   }
   if (
+    value.swapType !== undefined &&
+    value.swapType !== 'EXACT_INPUT' &&
+    value.swapType !== 'EXACT_OUTPUT'
+  ) {
+    throw new Error('RHEA Swap quote type is invalid')
+  }
+  if (
     value.quoteMode !== undefined &&
     value.quoteMode !== 'fast' &&
     value.quoteMode !== 'best-price'
@@ -851,6 +900,9 @@ export function parseRheaSwapQuoteRequest(value: unknown): RheaSwapQuoteRequest 
     sender: readString(value.sender, 'RHEA Swap sender'),
     recipient: readString(value.recipient, 'RHEA Swap recipient'),
     ...(value.quoteMode === undefined ? {} : { quoteMode: value.quoteMode as RheaSwapQuoteMode }),
+    ...(value.swapType === 'EXACT_INPUT' || value.swapType === 'EXACT_OUTPUT'
+      ? { swapType: value.swapType }
+      : {}),
     ...(value.confidentiality === undefined ? {} : { confidentiality: 'basic' as const })
   })
 }
@@ -865,7 +917,7 @@ export function toRheaSwapProtocolRequest(
     ...quoteFields,
     tokenIn: toRheaSwapProtocolAsset(value.tokenIn),
     tokenOut: toRheaSwapProtocolAsset(value.tokenOut),
-    extensions: Object.freeze({ referral: rheaSwapReferral(purpose) }),
+    extensions: Object.freeze({ referral: rheaSwapQuoteReferral(purpose, value) }),
     quoteWaitingTimeMs: fast ? 2_000 : 6_000,
     sameChainTimeoutMs: fast ? 1_000 : 1_500,
     crossChainTimeoutMs: fast ? 2_000 : 6_000

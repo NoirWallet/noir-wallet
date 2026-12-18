@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import type { CustomEvmNetwork } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useSettingsStore } from '@/store/settings-store'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -38,20 +39,20 @@ import { PreferredExplorer } from './PreferredExplorer'
 
 const fields: readonly {
   key: CustomEvmNetworkField
-  label: string
-  placeholder?: string
+  label: MessageKey
   inputMode?: 'numeric' | 'url'
 }[] = [
-  { key: 'name', label: 'Network name' },
-  { key: 'chainId', label: 'Chain ID', inputMode: 'numeric' },
-  { key: 'currencyName', label: 'Native currency name' },
-  { key: 'currencySymbol', label: 'Symbol' },
-  { key: 'decimals', label: 'Decimals', inputMode: 'numeric' },
-  { key: 'rpcUrl', label: 'Default RPC URL', inputMode: 'url', placeholder: 'https://rpc.example' },
-  { key: 'explorerUrl', label: 'Explorer URL', inputMode: 'url', placeholder: 'Optional' }
+  { key: 'name', label: 'networks.networkName' },
+  { key: 'chainId', label: 'networks.chainId', inputMode: 'numeric' },
+  { key: 'currencyName', label: 'networks.currencyName' },
+  { key: 'currencySymbol', label: 'networks.symbol' },
+  { key: 'decimals', label: 'networks.decimals', inputMode: 'numeric' },
+  { key: 'rpcUrl', label: 'networks.defaultRpcUrl', inputMode: 'url' },
+  { key: 'explorerUrl', label: 'networks.explorerUrl', inputMode: 'url' }
 ]
 
 export function Networks() {
+  const { t } = useTranslation()
   const { goBack } = useNavigate()
   const settings = useSettingsStore(state => state.chainEndpointSettings)
   const setSettings = useSettingsStore(state => state.setChainEndpointSettings)
@@ -64,7 +65,9 @@ export function Networks() {
   const [errors, setErrors] = useState<CustomEvmNetworkErrors>({})
   const [deleteTarget, setDeleteTarget] = useState<CustomEvmNetwork | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failureMessage, setError] = useState<string | { key: MessageKey } | null>(null)
+  const error =
+    failureMessage && typeof failureMessage !== 'string' ? t(failureMessage.key) : failureMessage
   const operation = useRef(0)
   const options = useMemo(() => buildNetworkSettingsOptions(settings), [settings])
   const detail = options.find(option => option.chainId === detailChainId)
@@ -90,7 +93,7 @@ export function Networks() {
         },
         failure => {
           if (!alive) return
-          setError(failure instanceof Error ? failure.message : 'Could not load networks')
+          setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
           setLoading(false)
         }
       )
@@ -109,7 +112,7 @@ export function Networks() {
       setSettings(result)
       setReady(true)
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not load networks')
+      setError(failure instanceof Error ? failure.message : { key: 'networks.loadFailed' })
     } finally {
       setLoading(false)
     }
@@ -136,7 +139,7 @@ export function Networks() {
       !editing &&
       settings.customEvmNetworks.some(item => item.chainId === built.network?.chainId)
     ) {
-      nextErrors.chainId = 'This chain is already added'
+      nextErrors.chainId = t('networks.alreadyAdded')
     }
     setErrors(nextErrors)
     if (!built.network || Object.keys(nextErrors).length > 0) return
@@ -155,7 +158,7 @@ export function Networks() {
       }
     } catch (failure) {
       if (token === operation.current)
-        setError(failure instanceof Error ? failure.message : 'Could not save network')
+        setError(failure instanceof Error ? failure.message : { key: 'networks.saveFailed' })
     } finally {
       if (token === operation.current) setBusy(false)
     }
@@ -175,7 +178,7 @@ export function Networks() {
       }
     } catch (failure) {
       if (token === operation.current)
-        setError(failure instanceof Error ? failure.message : 'Could not remove network')
+        setError(failure instanceof Error ? failure.message : { key: 'networks.removeFailed' })
     } finally {
       if (token === operation.current) setBusy(false)
     }
@@ -194,11 +197,11 @@ export function Networks() {
         title={
           editing !== undefined
             ? editing
-              ? 'Edit Network'
-              : 'Add Network'
+              ? t('networks.editNetwork')
+              : t('networks.addNetwork')
             : detail
-              ? 'Network Details'
-              : 'Networks'
+              ? t('networks.details')
+              : t('settings.networks')
         }
         showBack
         onBack={back}
@@ -209,7 +212,7 @@ export function Networks() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label="Network options"
+                  aria-label={t('networks.options')}
                   disabled={busy}
                   className="flex size-8 items-center justify-center rounded-full text-muted hover:bg-card hover:text-foreground"
                 >
@@ -219,7 +222,7 @@ export function Networks() {
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => openEditor(customNetwork)}>
                   <Icon icon="lucide:pencil" />
-                  Edit Network
+                  {t('networks.editNetwork')}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   className="text-danger focus:text-danger"
@@ -229,7 +232,7 @@ export function Networks() {
                   }}
                 >
                   <Icon icon="lucide:trash-2" />
-                  Remove Network
+                  {t('networks.removeNetwork')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -244,7 +247,7 @@ export function Networks() {
         )}
         {!ready && !loading && (
           <Button size="sm" variant="outline" onClick={() => void retryLoad()}>
-            Retry
+            {t('common.retry')}
           </Button>
         )}
         {editing !== undefined ? (
@@ -253,13 +256,19 @@ export function Networks() {
               .filter(field => !editing || (field.key !== 'rpcUrl' && field.key !== 'explorerUrl'))
               .map(field => (
                 <label key={field.key} className="block space-y-1.5 text-sm">
-                  <span>{field.label}</span>
+                  <span>{t(field.label)}</span>
                   <Input
                     value={form[field.key]}
                     onChange={event => updateField(field.key, event.target.value)}
                     disabled={busy || (field.key === 'chainId' && !!editing)}
                     inputMode={field.inputMode}
-                    placeholder={field.placeholder}
+                    placeholder={
+                      field.key === 'explorerUrl'
+                        ? t('networks.optional')
+                        : field.key === 'rpcUrl'
+                          ? 'https://rpc.example'
+                          : undefined
+                    }
                     maxLength={field.key === 'rpcUrl' || field.key === 'explorerUrl' ? 2048 : 64}
                     aria-invalid={!!errors[field.key]}
                     className="h-10"
@@ -287,12 +296,12 @@ export function Networks() {
             <dl className="space-y-3 rounded-xl bg-card p-4 text-sm">
               {detail.numericChainId !== undefined && (
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-muted">Chain ID</dt>
+                  <dt className="text-muted">{t('networks.chainId')}</dt>
                   <dd className="font-mono text-xs">{detail.numericChainId}</dd>
                 </div>
               )}
               <div className="flex items-center justify-between gap-4">
-                <dt className="text-muted">Currency</dt>
+                <dt className="text-muted">{t('networks.currency')}</dt>
                 <dd className="break-all text-right">{detail.currencySymbol}</dd>
               </div>
             </dl>
@@ -312,18 +321,20 @@ export function Networks() {
                 <section
                   key={source}
                   className="space-y-2"
-                  aria-label={source === 'custom' ? 'Custom networks' : 'Built-in networks'}
+                  aria-label={t(
+                    source === 'custom' ? 'networks.customNetworks' : 'networks.builtInNetworks'
+                  )}
                 >
                   {options.some(option => option.source === 'custom') && (
                     <h2 className="text-xs font-medium text-muted">
-                      {source === 'custom' ? 'Custom' : 'Built in'}
+                      {t(source === 'custom' ? 'send.customToken' : 'networks.builtIn')}
                     </h2>
                   )}
                   {group.map(network => (
                     <button
                       key={network.chainId}
                       type="button"
-                      aria-label={`Configure ${network.label} network`}
+                      aria-label={t('networks.configure', { name: network.label })}
                       disabled={!ready || busy}
                       onClick={() => {
                         setError(null)
@@ -361,7 +372,7 @@ export function Networks() {
               disabled={!ready}
               onClick={() => void save()}
             >
-              Save Network
+              {t('networks.saveNetwork')}
             </Button>
           ) : (
             <Button
@@ -370,7 +381,7 @@ export function Networks() {
               onClick={() => openEditor(null)}
             >
               <Icon icon="lucide:plus" className="mr-2 size-4" />
-              Add Network
+              {t('networks.addNetwork')}
             </Button>
           )}
         </div>
@@ -381,11 +392,13 @@ export function Networks() {
       >
         <DialogContent position="bottom">
           <DialogHeader>
-            <DialogTitle>Remove {deleteTarget?.displayName}?</DialogTitle>
+            <DialogTitle>
+              {t('networks.confirmRemoval', { name: deleteTarget?.displayName ?? '' })}
+            </DialogTitle>
             <DialogDescription>
               {deleteTarget?.chainId === settings.activeEvmChainId
-                ? 'Connected sites will be disconnected and the default EVM network will become active.'
-                : 'This removes the network and disconnects its connected sites.'}
+                ? t('networks.removeActiveNetwork')
+                : t('networks.removeNetworkDescription')}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -395,10 +408,10 @@ export function Networks() {
           )}
           <DialogFooter>
             <Button variant="outline" disabled={busy} onClick={() => setDeleteTarget(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="destructive" isLoading={busy} onClick={() => void remove()}>
-              Remove
+              {t('common.remove')}
             </Button>
           </DialogFooter>
         </DialogContent>

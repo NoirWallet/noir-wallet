@@ -4,7 +4,7 @@ import type { Network } from '@/types'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
 import { createMarketAssetId, type MarketAssetId } from '@/core/prices'
 import { parseNearAccountId } from '@/core/chains/near'
-import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana'
 
 import { resolveSwapTokenIconUrl, type SwapToken } from './intents-api'
 import { isDeprecatedIntentsToken } from './intents-evm-assets'
@@ -131,6 +131,18 @@ export function resolveIntentsWalletAsset(
     })
   }
   return null
+}
+
+/** Shield moves SOL and Solana USDC only; other Solana assets have no Shield route. */
+export function resolveShieldSolanaAsset(
+  token: SwapToken,
+  network: Network
+): IntentsWalletAssetDescriptor | null {
+  const descriptor = resolveIntentsWalletAsset(token, network)
+  return descriptor?.chainId.startsWith('solana:') &&
+    (descriptor.kind === 'native' || descriptor.reference === SOLANA_USDC_MINT)
+    ? descriptor
+    : null
 }
 
 export function createIntentsWalletAssetCatalog(

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { formatFiatAmount } from '@/lib/number-format'
 
@@ -10,26 +11,25 @@ export function AccountTotalValue({
   readonly hidden: boolean
   readonly className?: string
 }) {
+  const { t } = useTranslation()
   const value = hidden
     ? '••••'
     : snapshot
       ? formatFiatAmount(snapshot.totalUsd, { showSign: true })
       : '—'
   const accessibleValue = hidden
-    ? 'Account total hidden'
+    ? t('account.totalHidden')
     : !snapshot
-      ? 'Account total unavailable'
+      ? t('account.totalUnavailable')
       : snapshot.complete
-        ? `Account total ${value}`
-        : `Account total approximately ${value}`
+        ? t('account.total', { value })
+        : t('account.estimatedTotal', { value })
 
   return (
     <span
       aria-label={accessibleValue}
       className={`tabular-nums ${className}`}
-      title={
-        !hidden && snapshot && !snapshot.complete ? 'Based on loaded account balances' : undefined
-      }
+      title={!hidden && snapshot && !snapshot.complete ? t('account.partialTotal') : undefined}
     >
       {value}
     </span>

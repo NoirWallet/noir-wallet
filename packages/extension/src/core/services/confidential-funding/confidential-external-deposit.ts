@@ -33,6 +33,8 @@ export interface ExternalShieldDeposit {
     amountRaw: string
   }>
   readonly destinationAssetId: string
+  // Only when the deposit lands in Shield as another asset, such as BNB arriving as ZEC.
+  readonly destinationProtocolAssetId?: string
   readonly sourceSymbol: string
   readonly sourceDecimals: number
   readonly signerId: string
@@ -68,6 +70,8 @@ export interface CreateExternalShieldDepositInput {
   readonly source: Omit<ExternalShieldDeposit['source'], 'amountRaw'> &
     Readonly<{ amountRaw?: string }>
   readonly refundAddress: string
+  // Lands in Shield as this asset instead of the source asset. Needs an exact amount.
+  readonly destination?: Readonly<{ assetId: string; protocolAssetId: string }>
   readonly slippageBps?: number
   readonly requestId?: string
 }
@@ -92,13 +96,14 @@ export function matchesExternalShieldDepositRequest(
 
 export function externalShieldDepositQuoteRoute(input: {
   readonly protocolAssetId: string
+  readonly destinationProtocolAssetId?: string
   readonly signerId: string
   readonly refundAddress: string
   readonly slippageBps: number
 }) {
   return {
     originAsset: input.protocolAssetId,
-    destinationAsset: input.protocolAssetId,
+    destinationAsset: input.destinationProtocolAssetId ?? input.protocolAssetId,
     signerId: input.signerId,
     refundTo: input.refundAddress,
     recipient: input.signerId,
@@ -339,7 +344,7 @@ export function createExternalShieldDepositGraph(record: ExternalShieldDeposit):
           amountRaw: record.amountRaw
         },
         counterAmount: {
-          assetId: parseAssetId(record.source.assetId).id,
+          assetId: parseAssetId(record.destinationAssetId).id,
           amountRaw: record.expectedOutputRaw
         },
         recipient: { chainId: sourceChainId, address: record.depositAddress }

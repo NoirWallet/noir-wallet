@@ -1,9 +1,11 @@
-import type { SwapToken } from '@/core/services/intents-api'
+import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import { parseTokenBalanceDecimal } from './token-balance-format'
+import { compareTokenPickerPins } from './token-selector-visibility'
 
 interface RankedToken {
   readonly token: SwapToken
   readonly index: number
+  readonly pinned: boolean
   readonly tier: number
   readonly amount: ReturnType<typeof parseTokenBalanceDecimal>
   readonly fiatValue: ReturnType<typeof parseTokenBalanceDecimal>
@@ -26,7 +28,7 @@ function rankToken(
   const price = amount?.gt(0) ? parseTokenBalanceDecimal(priceForToken?.(token)) : null
   const fiatValue = price?.gt(0) ? (amount?.times(price) ?? null) : null
   const tier = fiatValue?.gt(0) ? 0 : amount?.gt(0) ? 1 : hasBalance ? 2 : 3
-  return Object.freeze({ token, index, tier, amount, fiatValue })
+  return Object.freeze({ token, index, tier, amount, fiatValue, pinned: isZecToken(token) })
 }
 
 /** Keeps held assets ahead of unowned assets and preserves prior order within balance tiers. */
@@ -35,12 +37,15 @@ export function sortTokensByBalanceValue(
   options: TokenBalanceOrderOptions = {}
 ): readonly SwapToken[] {
   const { balances, previousOrder, defaultOrder } = options
-  if (!balances && !previousOrder && !defaultOrder) return tokens
+  const rankBalances = Boolean(balances || previousOrder || defaultOrder)
+  if (!rankBalances && !tokens.some(isZecToken)) return tokens
 
   return Object.freeze(
     tokens
       .map((token, index) => rankToken(token, index, options))
       .sort((left, right) => {
+        const pinOrder = compareTokenPickerPins(left, right)
+        if (pinOrder !== 0 || !rankBalances) return pinOrder
         if (left.tier !== right.tier) return left.tier - right.tier
         if (previousOrder) {
           const leftIndex = previousOrder.get(`${left.token.blockchain}:${left.token.assetId}`)

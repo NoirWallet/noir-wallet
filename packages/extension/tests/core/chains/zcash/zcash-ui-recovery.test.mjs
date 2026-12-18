@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { requireSuccessfulTransfer } from '../../../../src/core/zcash/transfer-result.ts'
+import { zcashSubmissionFailure } from '../../../../src/core/zcash/wallet-rpc-errors.ts'
+import { getConfirmationFailureResultCopy } from '../../../../src/lib/transaction-status-copy.ts'
+import { resolveMinedTransactionStatus } from '../../../../src/lib/transaction-status.ts'
+import { resolveZcashResultView } from '../../../../src/lib/transaction-result-model.ts'
 import { resolveScopedZcashActivityTransaction } from '../../../../src/popup/services/zcash-activity-detail.ts'
 import { isWalletSnapshotIntegrityError } from '../../../../src/lib/wallet-snapshot-errors.ts'
 import { isWalletSnapshotRecoveryError, classifyError } from '../../../../src/lib/errors.ts'
@@ -17,9 +22,16 @@ import {
   buildMyWalletRecipientGroups
 } from '../../../../src/popup/services/recipient-selector-model.ts'
 import { formatWalletNameAtIndex } from '../../../../src/lib/format.ts'
-import { mapZcashV1TransactionToActivityItem } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
-import { getActivityFailureLabel } from '../../../../src/popup/services/multichain-activity-presentation.ts'
-import { isActivityModelForScope } from '../../../../src/popup/services/activity-list-model.ts'
+import { projectZcashV1Activity } from '../../../../src/infrastructure/activity/zcash-v1-activity-source.ts'
+import {
+  getActivityFailureLabel,
+  getActivityProgressSteps,
+  getActivityStatusPresentation
+} from '../../../../src/popup/services/multichain-activity-presentation.ts'
+import {
+  filterActivityItems,
+  isActivityModelForScope
+} from '../../../../src/popup/services/activity-list-model.ts'
 
 const expiredSend = {
   id: 'tx-1',
@@ -77,6 +89,7 @@ test('Activity recovery resolves only the original transaction in the active sco
 test('Speed Up confirmation requires the original account, network, and eligible transaction', () => {
   const original = {
     ...expiredSend,
+    txHash: 'ab'.repeat(32),
     amount: '0.05',
     from: 'u1sender',
     fromType: 'shielded'
@@ -120,30 +133,80 @@ test('Speed Up confirmation requires the original account, network, and eligible
   )
 })
 
-test('Zcash Activity preserves a known mined-expiry reason without changing approval expiry copy', () => {
+test('Zcash Activity distinguishes terminal confirmation failures from pending and actual failures', () => {
+  const txHash = 'ab'.repeat(32)
+  const rejection = 'failed to validate tx: transaction must not be mined at a block Height(3686612) greater than its expiry Height(3686606)'
+  let rejected
+  try {
+    requireSuccessfulTransfer({
+      status: 'failed', finalTxId: txHash, txIds: [txHash],
+      transactions: [{ txId: txHash, status: 'rejected', errorCode: -25, errorMessage: rejection }]
+    })
+  } catch (error) {
+    rejected = zcashSubmissionFailure(error)
+  }
+  assert.equal(rejected?.failureReason, 'expired')
+  assert.equal(zcashSubmissionFailure(new Error('Network fee expired')).failureReason, undefined)
+  assert.equal(getConfirmationFailureResultCopy(rejected.failureReason).title, 'Transaction cancelled')
   const transaction = {
-    ...expiredSend,
+    id: 'rejected', type: 'send', network: 'mainnet', txHash: '', to: 'u1recipient', fee: '0.0001',
+    ...rejected,
     amount: '0.01',
     from: 't1sender',
     fromType: 'transparent',
     timestamp: 1_000
   }
   const scope = { keyDomainId: 'key-domain:zcash-v1', accountId: 'account:zcash-v1' }
-  const expired = mapZcashV1TransactionToActivityItem(transaction, scope)
-  assert.equal(expired.failureCode, 'expired')
-  assert.equal(expired.segments[0].failureCode, 'expired')
+  const uncertain = { ...transaction, id: 'unknown', txHash: 'ef'.repeat(32), status: 'pending', failureReason: undefined, submissionUnknown: true }
+  assert.equal(resolveZcashResultView({ step: 'pending' }, uncertain).step, 'pending')
+  const { items } = projectZcashV1Activity(
+    [
+      transaction,
+      { ...transaction, id: 'timeout', txHash: 'cd'.repeat(32), failureReason: 'timeout' },
+      { ...transaction, id: `wasm_${txHash}`, txHash, ...resolveMinedTransactionStatus('expired', null, 200) },
+      { ...transaction, id: `wasm_${'12'.repeat(32)}`, txHash: '12'.repeat(32), failureReason: undefined, expiryHeight: 100 },
+      { ...transaction, id: 'pending', txHash: 'tx-3', status: 'pending', expiryHeight: 100 },
+      uncertain
+    ],
+    scope,
+    true
+  )
+  const [expired, timeout, history, failed, pending, unknown] = items
+  const [original] = projectZcashV1Activity([transaction], scope).items
+  assert.equal(original.failureCode, 'expired')
+  assert.equal(original.segments[0].failureCode, 'expired')
   assert.equal(
     getActivityFailureLabel(expired.failureCode, expired.segments[0].evidence, expired.source),
     'Expired before it was mined'
   )
   assert.equal(getActivityFailureLabel('expired'), 'Approval expired')
 
-  const timeout = mapZcashV1TransactionToActivityItem(
-    { ...transaction, failureReason: 'timeout' },
-    scope
+  assert.equal(
+    getActivityFailureLabel(timeout.failureCode, undefined, timeout.source, 'timeout'),
+    'Confirmation timed out'
   )
-  assert.equal(timeout.failureCode, 'unknown')
-  assert.equal(timeout.segments[0].failureCode, 'unknown')
+  for (const cancelled of [expired, timeout, history]) {
+    assert.equal(cancelled.status, 'failed')
+    assert.deepEqual(getActivityStatusPresentation(cancelled), {
+      label: 'Cancelled',
+      tone: 'neutral'
+    })
+    assert.equal(getActivityProgressSteps(cancelled, () => 'Zcash')[0].statusLabel, 'Cancelled')
+  }
+  const selectedChainIds = [expired.segments[0].target.chainId]
+  assert.deepEqual(filterActivityItems({ items, selectedChainIds, status: 'cancelled' }), [
+    expired,
+    timeout,
+    history
+  ])
+  assert.deepEqual(filterActivityItems({ items, selectedChainIds, status: 'failed' }), [failed])
+  assert.equal(getActivityStatusPresentation(failed).label, 'Failed')
+  assert.equal(getActivityStatusPresentation(pending).label, 'Submitted')
+  assert.equal(getActivityStatusPresentation(unknown).label, 'Pending')
+  assert.equal(
+    getActivityStatusPresentation({ ...failed, source: 'wallet-v2', failureCode: 'expired' }).label,
+    'Failed'
+  )
 })
 
 test('snapshot recovery accepts a matching unbroadcast record and isolates corruption from RPC errors', () => {

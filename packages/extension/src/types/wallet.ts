@@ -132,11 +132,6 @@ export type ZcashBalance = Record<AddressType, string> & {
   available?: string
   /** Transparent funds currently eligible for a wallet-internal shielding transaction. */
   shieldable?: string
-  shieldedPools?: {
-    sapling: string
-    orchard: string
-    ironwood: string
-  }
   /** Per-source amounts selectable under the current WASM confirmation policy. */
   confirmed?: Record<FundingSource, string>
   pending?: Record<FundingSource, string> & { total: string }
@@ -211,6 +206,7 @@ export interface Transaction {
   /** Destination-chain transaction hash reported by an Intents or RHEA order. */
   destinationTxHash?: string
   settledSelfTransferAmount?: string
+  blockHeight?: number
   /** Current destination-chain confirmation count when known. */
   confirmations?: number
   /** Confirmations required before this transaction is final or spendable. */
@@ -240,8 +236,6 @@ export interface SendTransactionParams {
  * Transaction detail (extended info)
  */
 export interface TransactionDetail extends Transaction {
-  confirmations?: number
-  blockHeight?: number
   networkFee?: string
 }
 

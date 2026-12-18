@@ -1,7 +1,9 @@
 import { Icon } from '@iconify/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import {
   ZERO_INDEXER_NODES_STORAGE_KEY,
+  ZERO_INDEXER_REGISTRY_CACHE_KEY,
   ZERO_INDEXER_RUNTIME_STORAGE_KEY
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerEndpoint, ZeroIndexerNodeStatus } from '@/core/zcash/zero-indexer'
@@ -31,8 +33,11 @@ import {
 } from '../../services/zero-indexer-node-model'
 
 export function ZeroIndexerNodes() {
+  const { t } = useTranslation()
   const [status, setStatus] = useState<ZeroIndexerNodeStatus | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [failureMessage, setError] = useState<string | { key: MessageKey } | null>(null)
+  const error =
+    failureMessage && typeof failureMessage !== 'string' ? t(failureMessage.key) : failureMessage
   const [refreshing, setRefreshing] = useState(false)
   const [applyingKey, setApplyingKey] = useState<string | null>(null)
   const [addOpen, setAddOpen] = useState(false)
@@ -59,7 +64,7 @@ export function ZeroIndexerNodes() {
       }
     } catch (cause) {
       if (mounted.current && currentRevision === revision.current) {
-        setError(cause instanceof Error ? cause.message : 'Could not load broadcast nodes')
+        setError(cause instanceof Error ? cause.message : { key: 'networks.loadNodesFailed' })
       }
     } finally {
       if (mounted.current && currentRevision === revision.current) setRefreshing(false)
@@ -72,6 +77,7 @@ export function ZeroIndexerNodes() {
       if (
         (area === 'local' &&
           (changes[ZERO_INDEXER_NODES_STORAGE_KEY] ||
+            changes[ZERO_INDEXER_REGISTRY_CACHE_KEY] ||
             changes[ZERO_INDEXER_RUNTIME_STORAGE_KEY] ||
             changes[SETTINGS_STORAGE_KEY])) ||
         (area === 'session' && changes[ZERO_INDEXER_RUNTIME_STORAGE_KEY])
@@ -107,7 +113,7 @@ export function ZeroIndexerNodes() {
       }
       return { saved: true }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Could not update broadcast node'
+      const message = cause instanceof Error ? cause.message : t('networks.updateNodeFailed')
       if (mounted.current && key !== 'add') setError(message)
       return { saved: false, error: message }
     } finally {
@@ -121,7 +127,7 @@ export function ZeroIndexerNodes() {
   const addNode = async () => {
     const validationError = validateZeroIndexerNodeUrl(url)
     if (validationError) {
-      setUrlError(validationError)
+      setUrlError(t(url.trim() ? 'networks.invalidNodeUrl' : 'networks.enterUrl'))
       return
     }
     setNameError(null)
@@ -177,7 +183,7 @@ export function ZeroIndexerNodes() {
               <span className="truncate">{endpoint.label}</span>
               {custom && (
                 <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                  Custom
+                  {t('send.customToken')}
                 </span>
               )}
             </span>
@@ -196,8 +202,8 @@ export function ZeroIndexerNodes() {
         {custom && (
           <button
             type="button"
-            title={`Remove ${endpoint.label}`}
-            aria-label={`Remove ${endpoint.label}`}
+            title={t('networks.removeNamed', { name: endpoint.label })}
+            aria-label={t('networks.removeNamed', { name: endpoint.label })}
             disabled={applyingKey !== null}
             onClick={() => setDeleteTarget(endpoint)}
             className="mr-2 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted hover:text-danger disabled:opacity-50"
@@ -212,10 +218,10 @@ export function ZeroIndexerNodes() {
   return (
     <div className="page-container">
       <PageHeader
-        title="ZeroIndexer Nodes"
+        title={t('networks.zeroIndexerNodes')}
         showBack
         action={{
-          ariaLabel: 'Refresh broadcast nodes',
+          ariaLabel: t('networks.refreshNodes'),
           icon: (
             <Icon icon="lucide:refresh-cw" className={cn('size-4', refreshing && 'animate-spin')} />
           ),
@@ -234,13 +240,15 @@ export function ZeroIndexerNodes() {
           error ? (
             <InlineError message={error} onRetry={() => void loadStatus()} retrying={refreshing} />
           ) : (
-            <ListSkeleton rows={4} label="Loading broadcast nodes" card />
+            <ListSkeleton rows={4} label={t('networks.loadingNodes')} card />
           )
         ) : (
           <>
             <section className="space-y-2">
               <h2 className="px-1 text-xs text-muted">
-                {status.network === 'testnet' ? 'Zcash Testnet' : 'Zcash Mainnet'}
+                {t(
+                  status.network === 'testnet' ? 'networks.zcashTestnet' : 'networks.zcashMainnet'
+                )}
               </h2>
               <div className="overflow-hidden rounded-lg border border-white/10 bg-card">
                 <button
@@ -254,7 +262,7 @@ export function ZeroIndexerNodes() {
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-2 text-sm">
-                      <span>Auto</span>
+                      <span>{t('networks.auto')}</span>
                       {status.mode === 'auto' && preferred && (
                         <span className="truncate text-xs text-muted">{preferred.label}</span>
                       )}
@@ -279,7 +287,7 @@ export function ZeroIndexerNodes() {
             </section>
             <section className="space-y-2">
               <div className="flex items-center justify-between px-1">
-                <h2 className="text-xs text-muted">Custom Nodes</h2>
+                <h2 className="text-xs text-muted">{t('networks.customNodes')}</h2>
                 <Button
                   size="sm"
                   variant="outline"
@@ -287,7 +295,7 @@ export function ZeroIndexerNodes() {
                   disabled={applyingKey !== null}
                   onClick={() => setAddOpen(true)}
                 >
-                  <Icon icon="lucide:plus" className="size-4" /> Add
+                  <Icon icon="lucide:plus" className="size-4" /> {t('common.add')}
                 </Button>
               </div>
               {status.customEndpoints.length > 0 && (
@@ -305,13 +313,15 @@ export function ZeroIndexerNodes() {
       <Dialog open={addOpen} onOpenChange={open => !applyingKey && setAddOpen(open)}>
         <DialogContent position="bottom">
           <DialogHeader>
-            <DialogTitle>Add Broadcast Node</DialogTitle>
-            <DialogDescription className="sr-only">Add a private broadcast node</DialogDescription>
+            <DialogTitle>{t('networks.addNode')}</DialogTitle>
+            <DialogDescription className="sr-only">
+              {t('networks.addPrivateNode')}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             <div>
               <Input
-                aria-label="Node name"
+                aria-label={t('networks.nodeName')}
                 aria-invalid={!!nameError}
                 value={name}
                 maxLength={64}
@@ -319,7 +329,7 @@ export function ZeroIndexerNodes() {
                   setName(event.target.value)
                   setNameError(null)
                 }}
-                placeholder="Name (optional)"
+                placeholder={t('networks.nameOptional')}
                 className="h-11 rounded-lg"
               />
               {nameError && (
@@ -330,7 +340,7 @@ export function ZeroIndexerNodes() {
             </div>
             <div>
               <Input
-                aria-label="Node URL"
+                aria-label={t('networks.nodeUrl')}
                 aria-invalid={!!urlError}
                 type="url"
                 value={url}
@@ -359,7 +369,7 @@ export function ZeroIndexerNodes() {
               disabled={applyingKey !== null || !url.trim()}
               onClick={() => void addNode()}
             >
-              Verify & Add
+              {t('networks.verifyAdd')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -371,11 +381,13 @@ export function ZeroIndexerNodes() {
       >
         <DialogContent position="bottom">
           <DialogHeader>
-            <DialogTitle>Remove {deleteTarget?.label}?</DialogTitle>
+            <DialogTitle>
+              {t('networks.confirmRemoval', { name: deleteTarget?.label ?? '' })}
+            </DialogTitle>
             <DialogDescription>
               {status?.mode === 'fixed' && status.selectedEndpointId === deleteTarget?.id
-                ? 'Auto will be selected.'
-                : 'Remove this saved node?'}
+                ? t('networks.switchToAuto')
+                : t('networks.removeSavedNode')}
             </DialogDescription>
           </DialogHeader>
           {error && (
@@ -389,7 +401,7 @@ export function ZeroIndexerNodes() {
               disabled={!!applyingKey}
               onClick={() => setDeleteTarget(null)}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="destructive"
@@ -397,7 +409,7 @@ export function ZeroIndexerNodes() {
               disabled={applyingKey !== null}
               onClick={() => void removeNode()}
             >
-              Remove
+              {t('common.remove')}
             </Button>
           </DialogFooter>
         </DialogContent>

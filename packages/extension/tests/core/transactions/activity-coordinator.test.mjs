@@ -2,6 +2,13 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import {
+  pruneMempoolReceives,
+  loadMempoolActivity,
+  reconcileMempoolReceives
+} from '../../../src/background/zcash-mempool-activity.ts'
+import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '../../../src/core/wallet/credential-session-state.ts'
+import { parseActivityReadModel } from '../../../src/core/activity/activity-read-model.ts'
+import {
   createAssetRegistry,
   createEvmBitcoinChainRegistry,
   getBundledEvmAssetDefinitions,
@@ -16,6 +23,8 @@ import { mergeTransactionsWithWasmHistory } from '../../../src/core/wallet/trans
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/index.ts'
 import { createEvmTransferGraph } from '../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
+import { selectActivityObservation } from '../../../src/popup/services/activity-observation.ts'
 import { getActivityStatusPresentation } from '../../../src/popup/services/multichain-activity-presentation.ts'
 import { resolveScopedZcashActivityTransaction } from '../../../src/popup/services/zcash-activity-detail.ts'
 
@@ -68,6 +77,112 @@ function zcashTransaction(overrides = {}) {
     network: 'mainnet',
     ...overrides
   }
+}
+
+async function mempoolActivity(context, network = 'mainnet', addresses, siblingSends = []) {
+  const previous = globalThis.chrome
+  context.after(() => {
+    globalThis.chrome = previous
+  })
+  const descriptor = {
+    schemaVersion: 1,
+    globalUnlockEpoch: 'global-unlock:1',
+    offscreenInstanceId: 'offscreen:1',
+    unlockedCredentials: [],
+    startedAt: 1_000,
+    lastUserActivityAt: 1_000
+  }
+  const session = { [CREDENTIAL_SESSION_DESCRIPTOR_KEY]: descriptor }
+  const messages = []
+  globalThis.chrome = {
+    storage: {
+      local: { get: async () => ({}) },
+      onChanged: { addListener() {} },
+      session: {
+        get: async () => structuredClone(session),
+        set: async values => Object.assign(session, structuredClone(values)),
+        remove: async key => delete session[key]
+      }
+    },
+    runtime: { sendMessage: async message => messages.push(message) }
+  }
+  const { acceptMempoolHits } = await import('../../../src/background/zcash-mempool.ts')
+  const history = []
+  const local = addresses && {
+    account: { id: scope.accountId, networkAddresses: { [network]: addresses } },
+    siblingSends
+  }
+  const sources = {
+    loadProvisionalItems: (...args) => loadMempoolActivity(network, ...args, local),
+    storageRepository: storage(),
+    transactionRepository: new InMemoryTransactionRepository(),
+    loadZcashTransactions: async () => history
+  }
+  const subscription = { id: 'current', network, walletId: scope.keyDomainId }
+  const target = {
+    subscription,
+    supportsBonsai: true,
+    epoch: descriptor.globalUnlockEpoch,
+    accounts: new Map([
+      [7, scope.accountId],
+      [8, 'other']
+    ])
+  }
+  const hit = { accountIndex: 7, txid: 'a'.repeat(64), amountZatoshis: '1', expiryHeight: 120 }
+  const receive = (
+    entries = [hit],
+    { isActive = () => true, source = target, id = subscription.id } = {}
+  ) => acceptMempoolHits(source, { subscriptionId: id, entries }, 119, isActive)
+  const scan = (height = hit.expiryHeight, bonsai = false) =>
+    reconcileMempoolReceives({ ...subscription, accountId: scope.accountId }, history, {
+      scan: { height, isActive: () => true, bonsai }
+    })
+  const coordinator = new ActivityCoordinator(sources)
+  const read = async (options = {}) =>
+    (await coordinator.readActive({ forDisplay: true, ...options })).items
+  const credits = async options => (await read(options)).filter(item => item.kind === 'receive')
+  return { descriptor, messages, history, sources, target, hit, read, receive, credits, scan }
+}
+
+async function receiptMonitor(context) {
+  const activity = await mempoolActivity(context)
+  globalThis.location = new URL('chrome-extension://test/index.html')
+  context.after(() => delete globalThis.location)
+  const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const { network, walletId } = activity.target.subscription
+  const { accountId } = scope
+  const wallet = { id: walletId, accounts: [{ id: 'other' }, { id: accountId }] }
+  const selection = {
+    ...useWalletStore.getState(),
+    currentAccountId: accountId,
+    getCurrentWallet: () => wallet
+  }
+  context.mock.method(useWalletStore, 'getState', () => selection)
+  const balance = {}
+  const sync = {}
+  const data = useAccountDataStore.getState()
+  context.mock.method(data, 'getBalance', (chain, wallet, account) =>
+    chain === network && wallet === walletId && account === accountId ? balance : null
+  )
+  context.mock.method(data, 'getSyncState', () => sync)
+  context.mock.method(data, 'setSyncStateFor', (_network, _wallet, _account, patch) =>
+    Object.assign(sync, patch)
+  )
+  const createMonitor = () => {
+    const monitor = new ZcashTxMonitor()
+    const observe = (transactions, id = accountId) =>
+      monitor.observeReceives(
+        { walletId, accountId: id, accountKey: `${network}_${walletId}_${id}` },
+        transactions
+      )
+    for (const account of wallet.accounts) observe([], account.id)
+    const active = (height, unlocked = true, now = Date.now()) =>
+      monitor.hasActiveTransactions(network, walletId, height, now, unlocked)
+    return { observe, active }
+  }
+  return { ...activity, createMonitor, selection, balance, sync }
 }
 
 async function repositoryWithEvmTransfer(transactionHash) {
@@ -153,6 +268,305 @@ function rpcActivity(transactionHash, overrides = {}) {
 }
 
 test.describe('Activity coordinator', () => {
+  test('isolates concurrent shielded receipts by account, network and unlock session', async context => {
+    const { hit, read, messages, descriptor, history, target, receive } =
+      await mempoolActivity(context)
+    context.mock.timers.enable({ apis: ['Date'], now: 1_500 })
+    const earlier = receive([{ ...hit, txid: 'b'.repeat(64), amountZatoshis: '100000001' }])
+    context.mock.timers.tick(100)
+    await Promise.all([
+      earlier,
+      receive([
+        { ...hit, txid: hit.txid.toUpperCase() },
+        { ...hit, accountIndex: 8, txid: 'd'.repeat(64) },
+        { ...hit, accountIndex: 9, txid: 'f'.repeat(64) },
+        { ...hit, amountZatoshis: '-1', txid: 'c'.repeat(64) },
+        { ...hit, expiryHeight: 119, txid: 'e'.repeat(64) }
+      ]),
+      receive()
+    ])
+    expect(messages).toEqual([{ type: 'TRANSACTION_UPDATED' }, { type: 'TRANSACTION_UPDATED' }])
+    for (const [change, hash] of [
+      [{ walletId: 'other' }, 'c'],
+      [{ network: 'testnet' }, 'e']
+    ]) {
+      const other = { ...target, subscription: { ...target.subscription, ...change } }
+      const entries = [{ ...hit, txid: hash.repeat(64) }]
+      await receive(entries, { source: other })
+    }
+    const items = await read({ includeSupplemental: false })
+    const parsed = parseActivityReadModel({ scope, items, partialItemCount: 0 })
+    expect(getActivityStatusPresentation(parsed.items[0]).label).toBe('Pending')
+    expect(items).toMatchObject([
+      {
+        id: `wasm_${hit.txid}`,
+        kind: 'receive',
+        source: 'zcash-v1',
+        status: 'broadcast',
+        segments: [{ evidence: { transactionHash: hit.txid } }],
+        assetDomains: ['shield'],
+        createdAt: 1_600,
+        snapshot: { direction: 'incoming', primaryAmount: { amountRaw: '1' } }
+      },
+      { createdAt: 1_500, snapshot: { primaryAmount: { amountRaw: '100000001' } } }
+    ])
+    context.mock.timers.tick(100)
+    await receive()
+    expect(await read()).toEqual(items)
+    expect(
+      filterActivityItems({
+        items,
+        selectedChainIds: [items[1].segments[0].target.chainId],
+        domain: 'shield',
+        status: 'pending'
+      })
+    ).toEqual(items)
+    expect(await read({ forDisplay: false })).toEqual([])
+    expect(await read({ accountMode: 'private' })).toEqual([])
+    expect(history).toEqual([])
+    descriptor.globalUnlockEpoch = 'global-unlock:2'
+    await receive()
+    expect(await read()).toEqual([])
+    descriptor.globalUnlockEpoch = 'global-unlock:1'
+    await pruneMempoolReceives(() => false)
+    await receive([hit], { isActive: () => false })
+    await receive([hit], { id: 'old' })
+    expect(await read()).toEqual([])
+  })
+
+  test('bounds unmined acceleration and keeps scanning through receipt settlement', async context => {
+    const { hit, history, read, receive, scan, createMonitor, selection, balance } =
+      await receiptMonitor(context)
+    context.mock.timers.enable({ apis: ['Date'], now: 1_500 })
+    const { active, observe } = createMonitor()
+    await receive()
+    expect(await active(119)).toBe(true)
+    expect(await active(119, false)).toBe(false)
+    context.mock.timers.tick(600_000)
+    await receive()
+    expect(await active(119)).toBe(false)
+    expect((await read())[0].provisional).toBe(true)
+    history.push(
+      zcashTransaction({
+        id: `wasm_${hit.txid}`,
+        txHash: hit.txid,
+        blockHeight: 120,
+        status: 'confirming',
+        confirmations: 1
+      })
+    )
+    observe(history)
+    expect((await read())[0].provisional).toBeFalsy()
+    expect(await active(121, false)).toBe(true)
+    expect(await active(122, false)).toBe(false)
+    balance.bonsaiAccount = { pendingZats: '5' }
+    expect(await active(122)).toBe(true)
+    expect(await active(122, false)).toBe(false)
+    selection.currentAccountId = 'other'
+    expect(await active(122)).toBe(false)
+    selection.currentAccountId = scope.accountId
+    balance.bonsaiAccount.pendingZats = '0'
+    expect(await active(123)).toBe(false)
+    await receive([{ ...hit, txid: 'b'.repeat(64), expiryHeight: 124 }])
+    expect(await active(123)).toBe(true)
+    await scan(124)
+    expect(await active(124)).toBe(false)
+  })
+
+  test('keeps Legacy receipts active through balance refresh and bounds missing-height recovery across restarts', async context => {
+    const { createMonitor, sync, balance } = await receiptMonitor(context)
+    const active = (height, now, blockHeight, unlocked = true) => {
+      const monitor = createMonitor()
+      monitor.observe([
+        zcashTransaction({ fromType: 'transparent', confirmations: 8, blockHeight })
+      ])
+      return monitor.active(height, unlocked, now)
+    }
+    sync.balanceHeight = 101
+    expect(await active(102, 1000, 100)).toBe(true)
+    sync.balanceHeight = 102
+    balance.pending = { transparent: '0.005428' }
+    expect(await active(102, 2000, 100)).toBe(true)
+    balance.pending.transparent = '0'
+    expect(await active(102, 3000, 100)).toBe(false)
+    balance.pending.transparent = '0.005428'
+    expect(await active(102, 4000, undefined, false)).toBe(false)
+    expect(await active(102, 4000)).toBe(true)
+    expect(await active(104, 603999)).toBe(true)
+    expect(await active(104, 604000)).toBe(false)
+    expect(await active(104, 605000, 104)).toBe(true)
+  })
+
+  test('keeps EVM confirmation evidence and new shielded receipts in a full history window', async context => {
+    const { hit, read, history, sources, receive } = await mempoolActivity(context)
+    const localHash = `0x${'f'.repeat(64)}`
+    sources.transactionRepository = await repositoryWithEvmTransfer(localHash)
+    for (let index = 0; index < 200; index++) {
+      const txHash = index.toString(16).padStart(64, '0')
+      history.push(zcashTransaction({ id: `wasm_${txHash}`, txHash }))
+    }
+    sources.loadSupplementalItems = async () => [
+      ...Array.from({ length: 9_999 }, (_, index) =>
+        rpcActivity(`0x${index.toString(16).padStart(64, '0')}`, { createdAt: 1_000 })
+      ),
+      rpcActivity(localHash, { createdAt: 900 })
+    ]
+    await receive()
+    const items = await read({ chainIds: ['eip155:1'] })
+    expect(items[0]).toMatchObject({ id: `wasm_${hit.txid}`, provisional: true })
+    expect(items.find(item => item.source === 'wallet-v2')).toMatchObject({ status: 'final' })
+    expect(items).toHaveLength(2_000)
+  })
+
+  test('settles Bonsai outputs individually and cancels only on a Bonsai expiry scan', async context => {
+    const { hit, read, history, target, receive, scan } = await mempoolActivity(context, 'testnet')
+    const outputs = [0, 1].map(outputIndex => ({
+      ...hit,
+      bonsaiAddress: `utest1receiver${outputIndex}`,
+      outputIndex
+    }))
+    await receive(outputs, { source: { ...target, supportsBonsai: false } })
+    expect(await read()).toEqual([])
+    await receive([hit, ...outputs, ...outputs])
+    expect(await read()).toHaveLength(3)
+    history.push(zcashTransaction({ network: 'testnet', txHash: hit.txid, id: `wasm_${hit.txid}` }))
+    await scan(121)
+    const pending = (await read()).filter(item => item.provisional)
+    expect(pending.map(item => item.id).sort()).toEqual(
+      [0, 1].map(index => `wasm_bonsai_${hit.txid}:output:${index}`)
+    )
+    expect(
+      pending.every(item => item.assetDomains[0] === 'public' && item.status === 'broadcast')
+    ).toBe(true)
+    for (const [index, item] of pending.entries()) {
+      history.push(
+        zcashTransaction({
+          network: 'testnet',
+          txHash: hit.txid,
+          id: item.id,
+          fromType: 'bonsai',
+          to: item.snapshot.recipient.address
+        })
+      )
+      expect((await read()).filter(row => row.provisional).map(row => row.id)).toEqual(
+        pending.slice(index + 1).map(row => row.id)
+      )
+    }
+    await receive([...outputs, { ...hit, txid: 'c'.repeat(64), bonsaiAddress: 'utest1receiver0' }])
+    expect((await read()).filter(item => item.provisional)).toHaveLength(1)
+    await scan(121, true)
+    expect((await read()).filter(item => item.provisional)).toMatchObject([
+      { status: 'failed', failureCode: 'cancelled' }
+    ])
+  })
+
+  test('credits only the broadcast recipient, then defers to its own pool history', async context => {
+    const network = 'testnet'
+    const addresses = { shielded: 'utest1shield', bonsai: 'utest1pq' }
+    const siblingSends = []
+    const { hit, read, history, receive, credits } = await mempoolActivity(
+      context,
+      network,
+      addresses,
+      siblingSends
+    )
+    const send = zcashTransaction({
+      id: 'local:send',
+      network,
+      txHash: hit.txid,
+      type: 'send',
+      status: 'pending',
+      to: addresses.bonsai
+    })
+    history.push(send)
+    await receive([hit, { ...hit, bonsaiAddress: addresses.bonsai }])
+    expect(await credits()).toMatchObject([
+      {
+        id: `wasm_bonsai_${hit.txid}`,
+        provisional: true,
+        assetDomains: ['public'],
+        snapshot: { primaryAmount: { amountRaw: '50000000' } }
+      }
+    ])
+    expect(await read({ forDisplay: false })).toHaveLength(1)
+    history.push(
+      zcashTransaction({
+        network,
+        txHash: hit.txid,
+        id: `wasm_bonsai_${hit.txid}`,
+        fromType: 'bonsai',
+        to: addresses.bonsai
+      })
+    )
+    expect(await credits()).toMatchObject([{ status: 'final' }])
+    history.length = 0
+    siblingSends.push({ ...send, to: addresses.shielded })
+    expect(await credits()).toMatchObject([{ provisional: true, assetDomains: ['shield'] }])
+    siblingSends.length = 0
+    history.push(
+      { ...send, submissionUnknown: true },
+      { ...send, id: 'other', to: 'utest1external' }
+    )
+    expect(await credits()).toEqual([])
+  })
+
+  test('defers to formal Zcash history and suppresses change from multistep sends', async context => {
+    const { hit, read, history, receive } = await mempoolActivity(context)
+    const change = 'b'.repeat(64)
+    const add = () => receive([hit, { ...hit, txid: change }])
+    await add()
+    const pending = (await read()).find(item => item.id === `wasm_${hit.txid}`)
+    history.push(
+      zcashTransaction({
+        id: `wasm_${hit.txid}`,
+        txHash: hit.txid,
+        confirmations: 10,
+        timestamp: 1_200
+      }),
+      zcashTransaction({
+        id: 'local:send',
+        type: 'send',
+        chainHashes: [{ chain: 'zcash', hash: change.toUpperCase() }]
+      })
+    )
+    const formal = await read({ forDisplay: false })
+    const confirmed = formal.find(item => item.id === pending.id)
+    expect(selectActivityObservation(pending, confirmed)).toBe(confirmed)
+    expect(selectActivityObservation(confirmed, pending)).toBe(confirmed)
+    expect(await read()).toEqual(formal)
+    await add()
+    expect(await read()).toEqual(formal)
+    history.length = 0
+    expect(await read()).toEqual([])
+  })
+
+  test('rejects stale writes and retains expired receipts as cancelled during a slow refresh', async context => {
+    const { hit, read, sources, messages, receive, scan } = await mempoolActivity(context)
+    let active = true
+    const session = chrome.storage.session
+    const save = session.set
+    session.set = async values => {
+      await save(values)
+      active = false
+    }
+    await receive([hit], { isActive: () => active })
+    expect(await read()).toEqual([])
+    expect(messages).toEqual([])
+    session.set = save
+    const unbounded = { ...hit, txid: 'c'.repeat(64), expiryHeight: undefined }
+    await receive([hit, unbounded])
+    sources.loadSupplementalItems = () => scan()
+    const { items } = parseActivityReadModel({ scope, items: await read(), partialItemCount: 0 })
+    const cancelled = items.find(item => item.id === `wasm_${hit.txid}`)
+    expect(getActivityStatusPresentation(cancelled).label).toBe('Cancelled')
+    expect(items.find(item => item.id === `wasm_${unbounded.txid}`).status).toBe('broadcast')
+    await receive()
+    expect(await read()).toEqual(items)
+    expect(messages).toEqual([{ type: 'TRANSACTION_UPDATED' }, { type: 'TRANSACTION_UPDATED' }])
+    await pruneMempoolReceives(() => false)
+    expect(await read({ includeSupplemental: false })).toEqual([])
+  })
+
   test('reads the active Account partition and combines Zcash V1 with non-Zcash V2', async () => {
     const loadedScopes = []
     const coordinator = new ActivityCoordinator({
@@ -306,32 +720,40 @@ test.describe('Activity coordinator', () => {
     ).toEqual({ assetId: destinationAsset, amountRaw: '144660' })
   })
 
-  test('shows a native Shield credit once the wallet observes its amount', async () => {
-    const shield = zcashTransaction({ id: 'tx_shield', type: 'shield', status: 'pending' })
+  test('replaces the display-only Shield estimate with the observed credit', async context => {
+    const { hit, history, credits } = await mempoolActivity(context, 'mainnet', {
+      shielded: 'u1recipient'
+    })
+    const shield = zcashTransaction({
+      id: 'tx_shield',
+      txHash: hit.txid,
+      type: 'shield',
+      status: 'pending',
+      fromType: 'transparent',
+      fee: '0.01'
+    })
+    history.push(shield)
+    expect(await credits({ forDisplay: false })).toEqual([])
+    expect(await credits()).toMatchObject([
+      { provisional: true, snapshot: { primaryAmount: { amountRaw: '49000000' } } }
+    ])
     const observed = {
       ...shield,
       id: `wasm_${shield.txHash}`,
       status: 'confirming',
       confirmations: 1,
-      amount: '0.49'
+      amount: '0.48'
     }
-    let transactions = [shield]
-    const coordinator = new ActivityCoordinator({
-      storageRepository: storage(),
-      transactionRepository: new InMemoryTransactionRepository(),
-      loadZcashTransactions: async () => transactions
-    })
-    const readCredits = async () =>
-      (await coordinator.readActive()).items.filter(item => item.kind === 'receive')
-
-    expect(await readCredits()).toEqual([])
-    transactions = mergeTransactionsWithWasmHistory([shield], [observed], []).transactions
-    expect(await readCredits()).toMatchObject([
+    const { transactions } = mergeTransactionsWithWasmHistory(history, [observed], [])
+    history.splice(0, history.length, ...transactions)
+    const settled = await credits({ forDisplay: false })
+    expect(await credits()).toEqual(settled)
+    expect(settled).toMatchObject([
       {
         id: `receive:${shield.id}`,
         status: 'confirming',
         assetDomains: ['shield'],
-        snapshot: { primaryAmount: { amountRaw: '49000000' } }
+        snapshot: { primaryAmount: { amountRaw: '48000000' } }
       }
     ])
   })

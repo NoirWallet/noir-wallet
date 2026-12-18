@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getBitcoinChainId, parseChainId } from '@/core/chains/registry'
-import { FetchResponseTooLargeError, FetchTimeoutError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError, request as httpRequest } from '@/lib/fetch'
 import type { ChainId } from '@/core/chains/domain'
 import type {
   BitcoinAddressActivity,
@@ -317,16 +317,13 @@ export function createBitcoinEsploraClient(
       throw new BitcoinRpcError('cancelled', 'Bitcoin RPC request was cancelled')
     }
     try {
-      const response = await fetchWithTimeout(new URL(path, baseUrl).toString(), {
+      const response = await httpRequest(new URL(path, baseUrl).toString(), {
         ...init,
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
         signal: externalSignal,
         timeoutMs,
         maxBytes: maximumResponseBytes,
         fetcher: fetchImplementation,
+        responseType: 'response',
         acceptHttpErrors: 'status-only'
       })
       if (!response.ok) throw mapHttpError(response)
@@ -347,7 +344,9 @@ export function createBitcoinEsploraClient(
           'Bitcoin RPC response exceeds the allowed size'
         )
       }
-      throw new BitcoinRpcError('network-unavailable', 'Bitcoin RPC request failed')
+      throw new BitcoinRpcError('network-unavailable', 'Bitcoin RPC request failed', undefined, {
+        cause: error
+      })
     }
   }
 

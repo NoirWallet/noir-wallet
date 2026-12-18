@@ -19,7 +19,7 @@ export default tseslint.config(
   {
     files: ['packages/extension/src/**/*.{js,jsx,ts,tsx}'],
     ignores: [
-      'packages/extension/src/lib/fetch-utils.ts',
+      'packages/extension/src/lib/fetch/index.ts',
       'packages/extension/src/infrastructure/generated/**'
     ],
     languageOptions: {
@@ -30,10 +30,10 @@ export default tseslint.config(
         'error',
         {
           globals: [
-            { name: 'fetch', message: 'Use the shared request helpers in src/lib/fetch-utils.ts.' },
+            { name: 'fetch', message: 'Use request from @/lib/fetch.' },
             {
               name: 'XMLHttpRequest',
-              message: 'Use the shared request helpers in src/lib/fetch-utils.ts.'
+              message: 'Use request from @/lib/fetch.'
             }
           ],
           checkGlobalObject: true
@@ -44,13 +44,13 @@ export default tseslint.config(
         {
           object: 'navigator',
           property: 'sendBeacon',
-          message: 'Use the shared request helpers in src/lib/fetch-utils.ts.'
+          message: 'Use request from @/lib/fetch.'
         }
       ]
     }
   },
   {
-    files: ['packages/extension/src/**/*.{ts,tsx}'],
+    files: ['packages/extension/src/**/*.{ts,tsx}', 'packages/bsc-trade/src/**/*.ts'],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {

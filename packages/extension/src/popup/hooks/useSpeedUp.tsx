@@ -1,5 +1,5 @@
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { useTransaction } from './useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useNavigate } from '../provider/Router'
@@ -51,6 +51,7 @@ function getActiveAccountScope(): Omit<SpeedUpSelection, 'tx'> | null {
  * from transient surfaces like the transaction-detail modal.
  */
 export function useSpeedUp() {
+  const { t } = useTranslation()
   const { sendTransaction } = useTransaction()
   const { setResult } = useTransactionResultStore()
   const { navigate } = useNavigate()
@@ -97,7 +98,7 @@ export function useSpeedUp() {
       ])
       try {
         if (getActiveAccountScope()?.accountKey !== opened.accountKey) {
-          toast.error('Account changed. Reopen Speed Up.')
+          toast.error(t('activity.reopenSpeedUp'))
           return
         }
 
@@ -106,7 +107,7 @@ export function useSpeedUp() {
           transactions = await loadTransactions(opened.accountKey)
           await rehydrateWalletStore()
         } catch {
-          toast.error('Unable to verify this transaction')
+          toast.error(t('activity.cannotVerify'))
           return
         }
         const active = getActiveAccountScope()
@@ -119,8 +120,8 @@ export function useSpeedUp() {
         if (confirmationError) {
           toast.error(
             confirmationError === 'account_changed'
-              ? 'Account changed. Reopen Speed Up.'
-              : 'This transaction is no longer eligible for Speed Up'
+              ? t('activity.reopenSpeedUp')
+              : t('activity.cannotSpeedUp')
           )
           return
         }
@@ -185,12 +186,6 @@ export function useSpeedUp() {
         }
         zcashWalletRuntimeClient.requestSync()
 
-        const eventOptions = {
-          chain: 'zcash' as const,
-          inputSymbol: 'ZEC',
-          extra: { funding_source: fundingSource, kind: 'send' }
-        }
-        sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, eventOptions)
         const result = await sendTransaction({
           to: tx.to,
           amount,
@@ -202,8 +197,7 @@ export function useSpeedUp() {
           feeQuoteId,
           feeTier,
           replacesTransactionId: tx.id,
-          expectedAccountKey: opened.accountKey,
-          analytics: { fundingSource }
+          expectedAccountKey: opened.accountKey
         })
         if (
           revision !== openRevision.current ||
@@ -229,7 +223,7 @@ export function useSpeedUp() {
         setIsConfirming(false)
       }
     },
-    [selection, sendTransaction, setResult, navigate]
+    [selection, sendTransaction, setResult, navigate, t]
   )
 
   const speedUpSheet = (

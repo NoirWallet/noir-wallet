@@ -1,10 +1,5 @@
 import type { Network } from '@/types'
-import {
-  BUILD_DEFAULT_NETWORK,
-  getZcashTestnetExplorerUrl,
-  NETWORKS,
-  type NetworkConfig
-} from '@/config/networks'
+import { BUILD_DEFAULT_NETWORK, NETWORKS, type NetworkConfig } from '@/config/networks'
 import { SETTINGS_STORAGE_KEY, resolvePersistedNetworkMode } from './wallet-settings-storage'
 import { getZcashRpcUrlsForNetwork } from '@/infrastructure/chains/rpc-endpoints'
 import {
@@ -64,7 +59,6 @@ export const getNetworkConfig = (
   return {
     ...config,
     rpcUrl,
-    explorerUrl: config.id === 'testnet' ? getZcashTestnetExplorerUrl(rpcUrl) : config.explorerUrl,
     lightwalletdFallbackUrls,
     compactBlockCdn: custom?.protocol === 'zcash-lightwalletd' ? null : config.compactBlockCdn
   }

@@ -16,6 +16,13 @@ import * as sessionAccounts from '../../../src/background/dapp-session-accounts.
 import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
 import { isAccountProjected } from '../../../src/core/wallet/account-network-selection.ts'
 import { toZcashProviderBalance } from '../../../src/core/wallet/balance-summary.ts'
+import {
+  parseZcashRecipient,
+  resolveZcashTransferFundingSource
+} from '../../../src/core/zcash/address.ts'
+import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
+import { formatBaseUnitDecimalAmount } from '../../../src/lib/number-format.ts'
+import { ZEC_DECIMALS } from '../../../src/config/wallet.ts'
 import { clearIdentityCache, fetchCachedIdentity } from '../../../src/core/wallet/identity-cache.ts'
 
 const require = createRequire(import.meta.url)
@@ -301,6 +308,9 @@ function balanceHandlerFixture(manager) {
     '@/core/dapp/first-party-policy': { shouldAutoConnectDApp },
     '@/core/wallet/account-network-selection': { isAccountProjected },
     '@/core/wallet/balance-summary': { toZcashProviderBalance },
+    '@/core/zcash/address': { parseZcashRecipient, resolveZcashTransferFundingSource },
+    '@/core/zcash/fee-policy': { marginalFeeForTier },
+    '@/lib/number-format': { formatBaseUnitDecimalAmount },
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
     },
@@ -317,6 +327,8 @@ function balanceHandlerFixture(manager) {
       }
     },
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    // Requests in these tests come from no window, so prompts open without a source window.
+    './extension-prompt-surface': { readPromptSourceWindowId: () => undefined },
     './sync-scheduler': {
       syncScheduler: sync,
       withTxSyncPause: (_walletId, operation) => {
@@ -351,6 +363,7 @@ function balanceHandlerFixture(manager) {
       }
     },
     '@/config/wallet': {
+      ZEC_DECIMALS,
       WALLET_CONFIG: {
         SYNC: {
           DAPP_BALANCE_SYNC_STALE_MS: 30_000,
@@ -362,8 +375,7 @@ function balanceHandlerFixture(manager) {
       getAccountDisplayName: (_walletId, _accountId, name) => name,
       formatWalletName: item => item.name
     },
-    '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false },
-    '@/background/analytics/reporter': { trackEvent() {}, ANALYTICS_EVENTS: {}, PAGE_IDS: {} }
+    '@/core/zcash/wallet-rpc-errors': { isRetryableWalletRpcError: () => false }
   }
   new Function('require', 'module', 'exports', outputText)(
     specifier => dependencies[specifier] ?? {},
@@ -759,6 +771,45 @@ test('ordinary Zcash reconnect replaces only the previous Zcash session selectio
     [second.accountId]
   )
   assert.deepEqual((await manager.getConnection(origin)).caip25Session.scopes, [evm])
+})
+
+test('Zcash Max uses the site-bound account and requested tier only after authorization', async () => {
+  const { manager } = managerFixture()
+  const bound = { walletId: account.walletId, accountId: 'account-2' }
+  await manager.setAuthorizedAccounts(origin, {}, [bound], bound)
+  const { handler, runtime, state } = balanceHandlerFixture(manager)
+  state.currentAccountId = bound.accountId
+  await handler.initialize()
+  const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  const params = [{ to, fundingSource: 'transparent', feeTier: 'fast' }]
+  const request = { method: 'zcash_getMaxTransfer', origin, params }
+  await assert.rejects(
+    handler.handleRequest({ ...request, origin: 'https://other.example' }),
+    /Not authorized/
+  )
+  const quote = { id: 'quote', standardMarginalFeeZats: 7300, expiresAt: Date.now() + 60000 }
+  runtime.getWalletCore = async () => ({ getFeeQuote: async () => quote })
+  runtime.estimateMaxTransferFor = async (
+    walletId,
+    accountId,
+    destination,
+    memo,
+    rate,
+    source,
+    _debug,
+    quoteId
+  ) => {
+    assert.deepEqual({ walletId, accountId }, bound)
+    assert.equal(destination, to)
+    assert.equal(source, 'transparent')
+    assert.equal(rate, marginalFeeForTier('fast', quote.standardMarginalFeeZats))
+    assert.equal(quoteId, quote.id)
+    return { maxAmountZats: '123456', feeZats: '87600' }
+  }
+  assert.deepEqual(await handler.handleRequest(request), {
+    maxAmount: '0.00123456',
+    fee: '0.000876'
+  })
 })
 
 test('during sync a site reads its bound balance and only pauses for a cache miss', async () => {

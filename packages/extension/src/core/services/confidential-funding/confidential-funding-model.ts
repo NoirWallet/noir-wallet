@@ -47,6 +47,10 @@ export interface ConfidentialQuote {
   }>
 }
 
+export type ConfidentialSwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
+
+export type ConfidentialSendSwapType = Exclude<ConfidentialSwapType, 'FLEX_INPUT'>
+
 export interface ConfidentialQuoteBinding {
   readonly originAsset: string
   readonly destinationAsset: string
@@ -58,6 +62,38 @@ export interface ConfidentialQuoteBinding {
   readonly refundType: 'ORIGIN_CHAIN' | 'CONFIDENTIAL_INTENTS'
   readonly recipientType: 'CONFIDENTIAL_INTENTS' | 'DESTINATION_CHAIN'
   readonly slippageBps: number
+  /** Defaults to EXACT_INPUT. EXACT_OUTPUT fixes `amountRaw` as the recipient amount. */
+  readonly swapType?: ConfidentialSwapType
+  /** Public Near Intents quotes omit confidentiality. Every other quote must be basic. */
+  readonly requireConfidentiality?: boolean
+}
+
+/** Express the same whole-token quantity in another asset's base units. */
+export function scaleConfidentialBaseAmount(
+  raw: string,
+  fromDecimals: number,
+  toDecimals: number
+): string {
+  if (!/^[1-9]\d*$/.test(raw)) throw new Error('Confidential amount is invalid')
+  if (
+    !Number.isSafeInteger(fromDecimals) ||
+    !Number.isSafeInteger(toDecimals) ||
+    fromDecimals < 0 ||
+    toDecimals < 0 ||
+    fromDecimals > 255 ||
+    toDecimals > 255
+  ) {
+    throw new Error('Confidential amount precision is invalid')
+  }
+  if (fromDecimals === toDecimals) return raw
+  if (toDecimals > fromDecimals) {
+    const scaled = (BigInt(raw) * 10n ** BigInt(toDecimals - fromDecimals)).toString()
+    if (scaled.length > 78) throw new Error('Confidential amount is invalid')
+    return scaled
+  }
+  const scaled = BigInt(raw) / 10n ** BigInt(fromDecimals - toDecimals)
+  if (scaled <= 0n) throw new Error('Confidential amount is too small')
+  return scaled.toString()
 }
 
 export function confidentialQuoteAppFeeBps(
@@ -286,6 +322,8 @@ export interface ConfidentialFundingReview {
 
 export interface ConfidentialFundingPreview {
   readonly amountOutRaw: string
+  /** Origin-asset amount required to fund the quote. Present for direct send and swap previews. */
+  readonly amountInRaw?: string
   readonly minimumOutputRaw: string
   readonly expiresAt: number
   readonly appFeeBps?: number
@@ -511,8 +549,39 @@ function collectScalarStrings(value: unknown, output: string[]): void {
   }
 }
 
+// EVM hex addresses compare without case; every other encoding here (Solana base58, Zcash) is
+// case-sensitive, so a differently cased echo names a different account.
 function equalAddress(left: unknown, right: string): boolean {
-  return typeof left === 'string' && left.toLowerCase() === right.toLowerCase()
+  if (typeof left !== 'string') return false
+  return /^0x[0-9a-fA-F]{40}$/.test(right) && /^0x[0-9a-fA-F]{40}$/.test(left)
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right
+}
+
+function positiveRawAmount(value: string | undefined): boolean {
+  return typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
+}
+
+function quotedAmountMatches(
+  swapType: Exclude<ConfidentialSwapType, 'EXACT_OUTPUT'>,
+  quote: ConfidentialQuote['quote'],
+  amountRaw: string
+): boolean {
+  if (!positiveRawAmount(quote.amountIn)) return false
+  if (swapType === 'FLEX_INPUT') return positiveRawAmount(quote.minAmountIn)
+  return quote.amountIn === amountRaw
+}
+
+function exactOutputQuoteCovers(quote: ConfidentialQuote, amountRaw: string): boolean {
+  const minimumInput = quote.quote.minAmountIn
+  return (
+    quote.quote.amountOut === amountRaw &&
+    quote.quote.minAmountOut === amountRaw &&
+    /^[1-9]\d*$/.test(quote.quote.amountIn) &&
+    typeof minimumInput === 'string' &&
+    /^[1-9]\d*$/.test(minimumInput) &&
+    BigInt(minimumInput) <= BigInt(quote.quote.amountIn)
+  )
 }
 
 export function assertConfidentialQuoteBinding(
@@ -522,13 +591,18 @@ export function assertConfidentialQuoteBinding(
 ): void {
   const request = quote.quoteRequest
   const deadline = Date.parse(quote.quote.deadline)
+  const swapType = expected.swapType ?? 'EXACT_INPUT'
+  const amountMatches =
+    swapType === 'EXACT_OUTPUT'
+      ? request.swapType === 'EXACT_OUTPUT' && exactOutputQuoteCovers(quote, expected.amountRaw)
+      : request.swapType === swapType &&
+        quotedAmountMatches(swapType, quote.quote, expected.amountRaw)
   if (
-    request.swapType !== 'EXACT_INPUT' ||
-    request.confidentiality !== 'basic' ||
+    !amountMatches ||
+    (expected.requireConfidentiality !== false && request.confidentiality !== 'basic') ||
     request.originAsset !== expected.originAsset ||
     request.destinationAsset !== expected.destinationAsset ||
     request.amount !== expected.amountRaw ||
-    quote.quote.amountIn !== expected.amountRaw ||
     !equalAddress(request.refundTo, expected.refundTo ?? expected.signerId) ||
     request.depositType !== expected.depositType ||
     request.refundType !== expected.refundType ||

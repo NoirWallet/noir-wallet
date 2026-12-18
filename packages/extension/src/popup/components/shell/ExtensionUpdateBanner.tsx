@@ -1,8 +1,10 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { useExtensionUpdate } from '../../hooks/useExtensionUpdate'
 import { useNavigate } from '../../provider/Router'
 
 export function ExtensionUpdateBanner() {
+  const { t } = useTranslation()
   const { state, isLoading } = useExtensionUpdate()
   const { navigate } = useNavigate()
 
@@ -12,7 +14,7 @@ export function ExtensionUpdateBanner() {
     <div className="px-4 pb-2">
       <button
         type="button"
-        onClick={() => navigate('/update?from=wallet')}
+        onClick={() => navigate('/update')}
         className="w-full rounded-xl border border-primary/25 bg-primary/10 px-3 py-2.5 text-left hover:bg-primary/15 transition-colors"
       >
         <div className="flex items-center gap-3">
@@ -20,8 +22,10 @@ export function ExtensionUpdateBanner() {
             <Icon icon="lucide:download" width={16} />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Version {state.version} is ready</p>
-            <p className="text-xs text-muted">Restart Noir Wallet to update</p>
+            <p className="text-sm font-medium">
+              {t('settings.versionReady', { version: state.version })}
+            </p>
+            <p className="text-xs text-muted">{t('settings.restartToUpdate')}</p>
           </div>
           <Icon icon="lucide:chevron-right" width={16} className="shrink-0 text-muted" />
         </div>

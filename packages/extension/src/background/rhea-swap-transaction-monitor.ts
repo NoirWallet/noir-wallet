@@ -30,15 +30,6 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { getRheaSwapProgressStatus } from '@/core/services/swap-progress'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { ANALYTICS_EVENTS, trackEvent } from '@/background/analytics/reporter'
-import {
-  transactionAnalyticsAssetAmount,
-  transactionAnalyticsAssetMetadata,
-  transactionAnalyticsFamily,
-  transactionAnalyticsInputAmount,
-  transactionAnalyticsInputMetadata
-} from '@/core/transactions/transaction-analytics'
-import { sanitizeAnalyticsAmount } from '@/lib/analytics/collector-metrics'
 
 export const RHEA_SWAP_TRANSACTION_MONITOR_ALARM = 'rhea-swap-transaction-monitor-alarm'
 
@@ -470,28 +461,6 @@ export class RheaSwapTransactionMonitor {
         notified: true
       })
     }
-    if (!isTransfer && classificationResolved) {
-      trackEvent(ANALYTICS_EVENTS.SWAP_COMPLETED, {
-        chain: 'zcash',
-        hasTransaction: 1,
-        idempotencyKey: `rhea-completed:${value.quoteHandle}`,
-        inputSymbol: 'ZEC',
-        collector: {
-          ...(status === 'completed' && sanitizeAnalyticsAmount(transaction.amount)
-            ? { inputAmount: transaction.amount }
-            : {}),
-          sourceDomain: transaction.fromType === 'shielded' ? 'shield' : 'public',
-          activityType: 'swap',
-          transferType: 'unknown',
-          ...(status === 'completed' ? { settlement: 'confirmed' } : {})
-        },
-        extra: {
-          status:
-            status === 'completed' ? 'SUCCESS' : status === 'refunded' ? 'REFUNDED' : 'FAILED',
-          action: 'Swap'
-        }
-      })
-    }
     if (reported) {
       await this.finish(value)
     } else {
@@ -800,37 +769,6 @@ export class RheaSwapTransactionMonitor {
     const latest = await this.repository.get(graph.root.scope, graph.root.id)
     const binding = latest?.root.intent?.protocol
     if (!latest || binding?.provider !== 'rhea-cross-chain-dex') return
-    if (
-      (status === 'SUCCESS' || status === 'FAILED' || status === 'REFUNDED') &&
-      binding.userAction !== 'transfer' &&
-      graph.root.status !== 'final' &&
-      graph.root.status !== 'failed'
-    ) {
-      const chain = transactionAnalyticsFamily(binding.origin.chainId)
-      if (chain) {
-        const settledAmount = latest.segments.find(segment => segment.role === 'destination')
-          ?.evidence?.settledAmount
-        trackEvent(ANALYTICS_EVENTS.SWAP_COMPLETED, {
-          chain,
-          hasTransaction: 1,
-          idempotencyKey: `rhea-terminal:${binding.quoteHandle}`,
-          inputSymbol: transactionAnalyticsInputMetadata(latest)?.symbol,
-          outputSymbol: transactionAnalyticsAssetMetadata(settledAmount)?.symbol,
-          collector: {
-            ...(status === 'SUCCESS'
-              ? {
-                  inputAmount: transactionAnalyticsInputAmount(latest),
-                  outputAmount: transactionAnalyticsAssetAmount(settledAmount),
-                  settlement: 'confirmed' as const
-                }
-              : {}),
-            activityType: 'swap',
-            transferType: 'unknown'
-          },
-          extra: { status, action: 'Swap', sourceFamily: chain }
-        })
-      }
-    }
     const value = getRheaSwapProgressStatus(latest.segments, {
       status,
       originAsset: binding.origin.assetId,

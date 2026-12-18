@@ -1,10 +1,11 @@
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
+import { useState, useCallback, useMemo, useEffect, useRef, useReducer } from 'react'
 import { isZecToken } from '@/core/services/intents-api'
 import { type RheaSwapToken } from '@/core/services/rhea-swap'
 import { findAssetPrice } from '@/core/prices/asset-price'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
-import { useSwapPreferences } from '@/store/swap-store'
+import { useSwapPreferences, type SavedSwapTokenSelection } from '@/store/swap-store'
+import { swapSessionReducer, type SwapSession } from '@/popup/services/swap-page-model'
 import {
   getSwapCatalogDisplaySeeds,
   getNativeZecSwapToken,
@@ -54,20 +55,47 @@ function useSelectedSwapTokenPrice(
   }, [network, assetId, decimals, fresh])
 }
 
+export function useSwapSession(entry: SwapSession, scope: string | null, remember: boolean) {
+  const [state, dispatch] = useReducer(swapSessionReducer, entry)
+  const [snapshot, setSnapshot] = useState<{
+    scope: string
+    pair?: SavedSwapTokenSelection
+  } | null>(null)
+  useEffect(() => {
+    if (!scope) return
+    const read = () =>
+      setSnapshot({ scope, pair: useSwapPreferences.getState().tokenSelections[scope] })
+    if (useSwapPreferences.persist.hasHydrated()) read()
+    else return useSwapPreferences.persist.onFinishHydration(read)
+  }, [scope])
+  const hydrated = snapshot?.scope === scope
+  useEffect(() => {
+    if (remember && scope && hydrated && state.pair)
+      useSwapPreferences.getState().setSavedTokenSelection(scope, state.pair)
+  }, [scope, hydrated, state.pair, remember])
+  const setAmount = useCallback((value: string) => dispatch({ type: 'amount', value }), [])
+  return {
+    state,
+    dispatch,
+    setAmount,
+    hydrated,
+    saved: state.pair ?? (hydrated ? snapshot?.pair : undefined)
+  }
+}
+
 export function useSwapState(
   preferenceScope: string | null,
   options: SwapInitialCatalogOptions & { readonly allowSameZecAssetPair?: boolean },
   network: Network,
-  fastPricesActive: boolean
+  fastPricesActive: boolean,
+  session: ReturnType<typeof useSwapSession>
 ) {
   const allowSameZecAssetPair = options.allowSameZecAssetPair === true
   const enabledChainKey = options.enabledChains?.map(chain => chain.id).join('|')
   const catalogScope = options.catalogScope === undefined ? preferenceScope : options.catalogScope
   const initializedCatalogContext = useRef<string | null>(null)
   const [initialState] = useState(() => {
-    const stored = preferenceScope
-      ? useSwapPreferences.getState().tokenSelections[preferenceScope]
-      : undefined
+    const stored = preferenceScope ? session.saved : undefined
     const selection = {
       tokenInId: stored?.tokenInId ?? options.savedSourceAssetId ?? null,
       tokenOutId: stored?.tokenOutId ?? options.savedDestinationAssetId ?? null
@@ -118,7 +146,11 @@ export function useSwapState(
   useEffect(() => {
     selectorSourceCatalog.current = []
   }, [selectorContextKey])
-  const [amountIn, setAmountIn] = useState('')
+  const {
+    dispatch,
+    setAmount: setAmountIn,
+    state: { amount: amountIn }
+  } = session
   const [amountOut, setAmountOut] = useState('')
   const [recipientAddress, setRecipientAddressState] = useState('')
   const [depositAddress, setDepositAddress] = useState('')
@@ -140,9 +172,6 @@ export function useSwapState(
   const addressType = useSwapPreferences(state => state.addressType)
   const slippage = useSwapPreferences(state => state.slippage)
   const persistAddressType = useSwapPreferences(state => state.setAddressType)
-  const setSavedTokenSelection = useSwapPreferences(state => state.setSavedTokenSelection)
-  const setSavedSwapToken = useSwapPreferences(state => state.setSavedSwapToken)
-
   const [areTokensLoading, setAreTokensLoading] = useState(true)
   const [destinationTokensLoading, setDestinationTokensLoading] = useState(true)
 
@@ -214,8 +243,7 @@ export function useSwapState(
       )
     }
     const readActiveSelection = () => {
-      const scope = activePreferenceScope.current
-      const stored = scope ? useSwapPreferences.getState().tokenSelections[scope] : undefined
+      const stored = preferenceScope ? session.saved : undefined
       return {
         tokenInId: stored?.tokenInId ?? options.savedSourceAssetId ?? null,
         tokenOutId: stored?.tokenOutId ?? options.savedDestinationAssetId ?? null
@@ -539,17 +567,14 @@ export function useSwapState(
     },
     [markSelectionEdited, persistAddressType]
   )
-  const activePair = useRef({ tokenIn, tokenOut })
-  activePair.current = { tokenIn, tokenOut }
   useEffect(
     () => () => {
-      activePair.current = { tokenIn: null, tokenOut: null }
       switchRequestSequence.current += 1
     },
     []
   )
   const switchTokens = useCallback(
-    async (options?: { isCancelled?: () => boolean; onReversed?: () => void }) => {
+    async (options: { isCancelled: () => boolean; onReversed: () => void }) => {
       if (!tokenIn || !tokenOut || switchingTokens.current) return
       markSelectionEdited()
       const revision = inputRevision.current
@@ -560,9 +585,9 @@ export function useSwapState(
         const isCancelled = () =>
           sequence !== switchRequestSequence.current ||
           revision !== inputRevision.current ||
-          !isSameSwapTokenRouteIdentity(activePair.current.tokenIn, tokenIn) ||
-          !isSameSwapTokenRouteIdentity(activePair.current.tokenOut, tokenOut) ||
-          options?.isCancelled?.() === true
+          !isSameSwapTokenRouteIdentity(currentSelectionContext.current.tokenIn, tokenIn) ||
+          !isSameSwapTokenRouteIdentity(currentSelectionContext.current.tokenOut, tokenOut) ||
+          options.isCancelled()
         const pair = await loadReversedSwapPair({
           tokenIn,
           tokenOut,
@@ -586,23 +611,11 @@ export function useSwapState(
             )
         })
         if (!pair || isCancelled()) return
-        options?.onReversed?.()
+        options.onReversed()
         setTokenIn(pair.tokenIn)
         setSelectedSourceAssetId(pair.tokenIn.assetId)
         setTokenOut(pair.tokenOut)
-        if (preferenceScope)
-          setSavedTokenSelection(preferenceScope, {
-            tokenInId: pair.tokenIn.assetId,
-            tokenOutId: pair.tokenOut.assetId,
-            tokenInSymbol: pair.tokenIn.symbol,
-            tokenOutSymbol: pair.tokenOut.symbol
-          })
-
-        setAmountIn('')
-        setAmountOut('')
-        setRecipientAddressState('')
-        setDepositAddress('')
-        setQuoteError(null)
+        if (preferenceScope) dispatch({ type: 'pair', from: pair.tokenIn, to: pair.tokenOut })
       } finally {
         if (sequence === switchRequestSequence.current) {
           switchingTokens.current = false
@@ -610,7 +623,7 @@ export function useSwapState(
         }
       }
     },
-    [markSelectionEdited, preferenceScope, tokenIn, tokenOut, setSavedTokenSelection]
+    [markSelectionEdited, preferenceScope, tokenIn, tokenOut, dispatch]
   )
 
   const resetSwap = useCallback(() => {
@@ -658,15 +671,6 @@ export function useSwapState(
     [setTokenPair]
   )
 
-  const setProvisionalTokenIn = useCallback((token: RheaSwapToken) => {
-    inputRevision.current += 1
-    setTokenIn(token)
-    setTokenOut(null)
-    setAmountIn('')
-    setAmountOut('')
-    setQuoteError(null)
-  }, [])
-
   const selectTokenIn = useCallback(
     (token: RheaSwapToken, remember = true) => {
       const current = currentSelectionContext.current
@@ -678,11 +682,15 @@ export function useSwapState(
       setTokenIn(token)
       setSelectedSourceAssetId(token.assetId)
       if (remember && current.preferenceScope)
-        setSavedSwapToken(current.preferenceScope, 'in', token)
+        dispatch({
+          type: 'pair',
+          from: token,
+          to: current.tokenOut?.assetId === token.assetId ? null : current.tokenOut
+        })
       setAmountOut('')
       setQuoteError(null)
     },
-    [catalogScope, markSelectionEdited, setSavedSwapToken]
+    [catalogScope, markSelectionEdited, dispatch]
   )
 
   const selectTokenOut = useCallback(
@@ -700,20 +708,12 @@ export function useSwapState(
         )
       }
       setTokenOut(token)
-      if (current.preferenceScope && current.tokenIn) {
-        setSavedTokenSelection(current.preferenceScope, {
-          tokenInId: current.tokenIn.assetId,
-          tokenInSymbol: current.tokenIn.symbol,
-          tokenOutId: token.assetId,
-          tokenOutSymbol: token.symbol
-        })
-      } else if (current.preferenceScope) {
-        setSavedSwapToken(current.preferenceScope, 'out', token)
-      }
+      if (current.preferenceScope)
+        dispatch({ type: 'pair', from: current.tokenIn, to: token, keepAmount: true })
       setAmountOut('')
       setQuoteError(null)
     },
-    [catalogScope, markSelectionEdited, setSavedSwapToken, setSavedTokenSelection]
+    [catalogScope, markSelectionEdited, dispatch]
   )
 
   const selectTokenOutForFlow = useCallback((token: RheaSwapToken) => {
@@ -754,6 +754,7 @@ export function useSwapState(
 
   const restoreSelection = useCallback(
     (selection: {
+      sourceMode: 'main' | 'private'
       sourceAssetId: string
       destinationAssetId: string
       amountIn: string
@@ -776,14 +777,20 @@ export function useSwapState(
       setTokenIn(pair.tokenIn)
       setSelectedSourceAssetId(pair.tokenIn.assetId)
       setTokenOut(pair.tokenOut)
-      setAmountIn(selection.amountIn.replace(/[^0-9.]/g, ''))
+      dispatch({
+        type: 'restore',
+        domain: selection.sourceMode === 'private' ? 'private' : 'public',
+        from: pair.tokenIn,
+        to: pair.tokenOut,
+        amount: selection.amountIn.replace(/[^0-9.]/g, '')
+      })
       setAmountOut('')
       setRecipientAddressState(selection.recipientAddress)
       setDepositAddress('')
       setQuoteError(null)
       return true
     },
-    [destinationTokens, preferenceScope, sourceCatalog]
+    [destinationTokens, preferenceScope, sourceCatalog, dispatch]
   )
 
   return {
@@ -834,7 +841,6 @@ export function useSwapState(
     setTokenPair,
     getNativeZecSource,
     selectTokenPair,
-    setProvisionalTokenIn,
     selectTokenIn,
     selectTokenOut,
     selectTokenOutForFlow,

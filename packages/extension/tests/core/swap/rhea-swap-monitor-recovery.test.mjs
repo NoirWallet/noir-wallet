@@ -609,6 +609,17 @@ it('retains older quote timing budgets when saving new sessions and rejects inva
     (await new ChromeRheaSwapQuoteStore().get(legacy.quoteHandle)).request,
     legacy.request
   )
+  const exactInput = {
+    ...current,
+    quoteHandle: 'rhea-quote:exact-input',
+    request: {
+      ...current.request,
+      confidentiality: 'basic',
+      swapType: 'EXACT_INPUT'
+    }
+  }
+  await store.put(exactInput)
+  assert.equal((await store.get(exactInput.quoteHandle)).request.swapType, 'EXACT_INPUT')
   assert.deepEqual((await store.get(current.quoteHandle)).request, current.request)
   assert.deepEqual(
     (await store.get(current.quoteHandle)).privateSwapScope,

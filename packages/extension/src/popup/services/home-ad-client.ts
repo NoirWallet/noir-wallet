@@ -1,9 +1,9 @@
 import { DedupPromise } from '@/lib/async-utils'
-import { fetchJsonWithTimeout, fetchWithTimeout } from '@/lib/fetch-utils'
+import { PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
 
 const HOME_AD_URL = 'https://api.zknoir.com/v1/ad'
 const CACHE_KEY = 'home_ad_cache_v1'
-const REQUEST_OPTIONS = { timeoutMs: 10_000, credentials: 'omit' } as const
+const REQUEST_OPTIONS = { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 10_000 }
 
 interface HomeAd {
   title: string
@@ -59,7 +59,7 @@ function readCachedAd(value: unknown): LoadedHomeAd | null {
 }
 
 async function fetchHomeAd(): Promise<HomeAd | null> {
-  const response = await fetchJsonWithTimeout(HOME_AD_URL, {
+  const response = await request(HOME_AD_URL, {
     ...REQUEST_OPTIONS,
     maxBytes: 256 * 1024
   })
@@ -76,7 +76,11 @@ async function fetchHomeAd(): Promise<HomeAd | null> {
 }
 
 async function loadImage(url: string): Promise<string> {
-  const response = await fetchWithTimeout(url, { ...REQUEST_OPTIONS, maxBytes: 5 * 1024 * 1024 })
+  const response = await request(url, {
+    ...REQUEST_OPTIONS,
+    responseType: 'response',
+    maxBytes: 5 * 1024 * 1024
+  })
   const blob = await response.blob()
   if (!blob.type.startsWith('image/')) throw new Error('Invalid home banner image type')
 

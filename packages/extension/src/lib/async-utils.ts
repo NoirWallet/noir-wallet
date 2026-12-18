@@ -37,15 +37,15 @@ export class DedupPromise<T> {
       this.rejectPending = err => reject(err)
       operation()
         .then(result => {
-          onComplete?.(result)
+          if (this.pending === promise) onComplete?.(result)
           resolve(result)
         })
         .catch(reject)
     }).finally(() => {
       if (this.pending === promise) {
         this.pending = null
+        this.rejectPending = null
       }
-      this.rejectPending = null
     })
 
     this.pending = promise

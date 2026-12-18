@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -63,6 +64,7 @@ function AccountProfile({ walletId, name }: { walletId: string; name: string }) 
 }
 
 function AccountAddressLink({ walletId, accountId }: { walletId: string; accountId: string }) {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   return (
     <button
@@ -71,7 +73,7 @@ function AccountAddressLink({ walletId, accountId }: { walletId: string; account
       onClick={() => navigate(`/addresses-list?${new URLSearchParams({ walletId, accountId })}`)}
     >
       <Icon icon="lucide:layers-3" width={20} height={20} className="shrink-0 text-muted" />
-      <span className="flex-1 text-lg leading-[23px]">Address</span>
+      <span className="flex-1 text-lg leading-[23px]">{t('portfolio.address')}</span>
       <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
     </button>
   )
@@ -84,6 +86,7 @@ function CatalogAccountDetail({
   walletId: string | null
   accountId: string | null
 }) {
+  const { t } = useTranslation()
   const { catalog, publicCatalog, loading } = useActiveAccountNetworks()
   const names = useWalletStore(state => state.accountDisplayNames)
   const account = (catalog ?? publicCatalog)?.accounts.find(
@@ -100,7 +103,7 @@ function CatalogAccountDetail({
   }
   return (
     <div className="page-container">
-      <PageHeader title="Account Details" showBack />
+      <PageHeader title={t('account.detailsTitle')} showBack />
       {account ? (
         <div className="page-content min-h-0 !px-0 !pt-4">
           <AccountProfile
@@ -111,7 +114,9 @@ function CatalogAccountDetail({
         </div>
       ) : (
         <div className="flex flex-1 items-center justify-center px-5" role="status">
-          <p className="text-center text-muted">{loading ? 'Loading…' : 'No account available'}</p>
+          <p className="text-center text-muted">
+            {loading ? t('common.loading') : t('portfolio.noAccount')}
+          </p>
         </div>
       )}
     </div>
@@ -149,6 +154,7 @@ function AccountDetails({
   accountName: string
   retained?: { wallet: WalletItem; account: AccountData }
 }) {
+  const { t } = useTranslation()
   const { navigate, goBack } = useNavigate()
   const { alert, confirm } = useDialog()
   const { currentWalletId, currentAccountId } = useWalletStore()
@@ -168,48 +174,50 @@ function AccountDetails({
   const menuItems = [
     zcashEnabled
       ? {
-          label: 'Zcash settings',
+          label: t('portfolio.zcashSettings'),
           icon: 'lucide:settings',
           action: () => navigate(zcashSettingsPath(walletId, accountId))
         }
       : null,
     wallet?.keySource === 'ledger'
       ? {
-          label: 'Add networks',
+          label: t('account.addNetworks'),
           icon: 'lucide:hard-drive',
           action: () =>
             openHardwareConnectTab('ledger', { walletId: walletId, accountId: accountId })
         }
       : wallet && !isHardwareWallet && wallet.keySource !== 'private-key'
         ? {
-            label: 'Networks',
+            label: t('settings.networks'),
             icon: 'lucide:network',
             action: () => navigate(`/account-networks?${query}`)
           }
         : null,
     wallet && account && supportsZcashViewingKeyExport(wallet, account, DEFAULT_NETWORK)
       ? {
-          label: 'Export Zcash Viewing Key',
+          label: t('account.exportViewingKey'),
           icon: 'lucide:key-round',
           action: () => navigate(`/export-viewing-key?${query}`)
         }
       : null,
     isHardwareWallet
       ? {
-          label: 'Wallet type',
+          label: t('account.walletType'),
           icon: 'lucide:hard-drive',
-          value: `${wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'} (hardware)`
+          value: t('account.hardwareType', {
+            vendor: wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'
+          })
         }
       : wallet && wallet.keySource !== 'private-key'
         ? {
-            label: 'Seed Phrase',
+            label: t('account.seedPhrase'),
             icon: 'lucide:panel-left',
             action: () => navigate(`/view-seed-phrase?${query}`)
           }
         : null,
     !isHardwareWallet
       ? {
-          label: 'Private Key',
+          label: t('account.privateKeyMenu'),
           icon: 'lucide:key-round',
           action: () => navigate(`/export-private-key?${query}`)
         }
@@ -225,15 +233,15 @@ function AccountDetails({
             item => item.walletId === walletId && item.accountId === accountId
           )
         ) {
-          throw new Error('Wallet inventory is unavailable')
+          throw new Error(t('account.inventoryUnavailable'))
         }
         if (!catalog.accounts.some(item => item.walletId !== walletId)) {
-          throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
+          throw new Error(t('account.lastWallet'))
         }
       } catch (error) {
         await alert({
-          title: 'Unable to remove wallet',
-          message: error instanceof Error ? error.message : 'Wallet inventory is unavailable'
+          title: t('account.removeWalletFailed'),
+          message: error instanceof Error ? error.message : t('account.inventoryUnavailable')
         })
         return
       }
@@ -243,11 +251,11 @@ function AccountDetails({
       return
     }
     const ok = await confirm({
-      title: 'Remove account',
+      title: t('account.removeAccount'),
       message: wallet
-        ? `Remove "${accountName}"? This cannot be undone. If this is the only account in the wallet, the wallet will also be removed.`
-        : `Remove "${accountName}" from this device? You will need its private key to import it again.`,
-      confirmText: 'Remove',
+        ? t('account.removeAccountWarning', { name: accountName })
+        : t('account.removeImportedWarning', { name: accountName }),
+      confirmText: t('common.remove'),
       variant: 'danger'
     })
     if (!ok) return
@@ -266,8 +274,8 @@ function AccountDetails({
       goBack()
     } catch (error) {
       await alert({
-        title: 'Unable to remove account',
-        message: error instanceof Error ? error.message : 'The account could not be removed.'
+        title: t('account.removeAccountFailed'),
+        message: error instanceof Error ? error.message : t('account.accountNotRemoved')
       })
     }
   }
@@ -275,14 +283,14 @@ function AccountDetails({
   return (
     <div className="page-container">
       <PageHeader
-        title="Account Details"
+        title={t('account.detailsTitle')}
         showBack
         rightContent={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label="More account actions"
+                aria-label={t('account.moreActions')}
                 className="flex size-7 items-center justify-center text-muted hover:text-foreground"
               >
                 <Icon icon="lucide:ellipsis" width={18} height={18} />
@@ -301,7 +309,7 @@ function AccountDetails({
                   onSelect={() => openResyncZcash(walletId, accountId, account.birthdayHeight || 0)}
                 >
                   <Icon icon="lucide:refresh-cw" width={16} height={16} />
-                  <span className="ml-2">Resync Zcash</span>
+                  <span className="ml-2">{t('account.resyncZcash')}</span>
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -327,7 +335,7 @@ function AccountDetails({
               height={20}
               className="shrink-0 text-muted"
             />
-            <span className="flex-1 text-lg leading-[23px]">Rename</span>
+            <span className="flex-1 text-lg leading-[23px]">{t('common.rename')}</span>
             <Icon icon="lucide:chevron-right" width={16} height={16} className="text-muted" />
           </button>
           <AccountAddressLink walletId={walletId} accountId={accountId} />
@@ -382,15 +390,15 @@ function AccountDetails({
           <span className="flex size-5 shrink-0 items-center justify-center">
             <Icon icon="lucide:trash-2" width={16} height={16} />
           </span>
-          <span className="text-lg leading-[23px]">Delete Account</span>
+          <span className="text-lg leading-[23px]">{t('account.deleteAccount')}</span>
         </button>
       </div>
       {wallet && (
         <Dialog open={removeWalletOpen} onOpenChange={setRemoveWalletOpen}>
           <DialogContent position="bottom">
             <DialogHeader>
-              <DialogTitle>Remove wallet</DialogTitle>
-              <DialogDescription className="sr-only">Verify your secret phrase</DialogDescription>
+              <DialogTitle>{t('account.removeWallet')}</DialogTitle>
+              <DialogDescription className="sr-only">{t('account.verifyPhrase')}</DialogDescription>
             </DialogHeader>
             <RemoveWalletContent
               walletId={walletId}
@@ -409,10 +417,10 @@ function AccountDetails({
       <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
         <DialogContent position="bottom" className="gap-4 p-5">
           <DialogHeader>
-            <DialogTitle>Rename account</DialogTitle>
+            <DialogTitle>{t('account.renameAccount')}</DialogTitle>
           </DialogHeader>
           <Input
-            aria-label="Account name"
+            aria-label={t('onboarding.accountName')}
             value={renameDraft}
             maxLength={128}
             onChange={event => setRenameDraft(event.target.value)}
@@ -431,13 +439,15 @@ function AccountDetails({
                   )
                   setRenameOpen(false)
                 } catch (error) {
-                  toast.error(error instanceof Error ? error.message : 'Unable to rename account')
+                  toast.error(
+                    error instanceof Error ? error.message : t('account.renameAccountFailed')
+                  )
                 } finally {
                   setRenaming(false)
                 }
               }}
             >
-              Save
+              {t('common.save')}
             </Button>
           </DialogFooter>
         </DialogContent>

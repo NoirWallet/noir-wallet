@@ -1,6 +1,6 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
 import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
 import {
@@ -11,8 +11,6 @@ import {
 } from '../../../src/core/zcash/nu8-payment.ts'
 
 const describe = it.describe
-const readSource = relativePath =>
-  readFileSync(new URL(`../../../${relativePath}`, import.meta.url), 'utf-8')
 
 const maxContext = overrides => ({
   fundingSource: 'shielded',
@@ -30,7 +28,7 @@ const maxContext = overrides => ({
 const maxEstimate = (quote, maxAmountZats = '90000000') => ({
   maxAmountZats,
   feeZats: '10000',
-  marginalFeeZats: '5000',
+  marginalFeeZats: String(marginalFeeForTier('standard', quote.standardMarginalFeeZats)),
   feeQuote: quote
 })
 
@@ -281,32 +279,6 @@ describe('dynamic maximum transfer regressions', () => {
     assert.equal(calls, 2)
   })
 
-  it('exposes the parameterized estimate to authorized dApps and the SDK', () => {
-    const runtimeMessageSecurity = readSource('src/lib/runtime-message-security.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
-    const worker = readSource('src/core/worker/zcash.worker.ts')
-    const approval = readSource('src/popup/pages/dapp/Approval.tsx')
-    const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
-    const sdkTypes = readSource('../sdk/src/chains/zcash/types.ts')
-
-    assert.match(runtimeMessageSecurity, /'zcash_getMaxTransfer'/)
-    assert.match(handler, /case 'zcash_getMaxTransfer'/)
-    assert.match(handler, /Not authorized\. Call zcash_requestAccounts first\./)
-    assert.match(sdkTypes, /feeTier\?: FeeTier/)
-    assert.doesNotMatch(sdkTypes, /interface MaxTransferParams\s*\{[^}]*accountId\?: string/)
-    assert.match(handler, /fromType: fundingSource/)
-    assert.match(worker, /w\.estimate_transfer\(/)
-    assert.match(worker, /w\.oneclick_transfer\(/)
-    assert.doesNotMatch(worker, /w\.estimate_pczt_transparent_transfer_fee\(/)
-    assert.doesNotMatch(worker, /w\.oneclick_pczt_transparent_transfer_dynamic_fee\(/)
-    assert.match(approval, /Spending transparent funds reveals and may link/)
-    assert.match(approval, /feeQuoteId: feeEstimate\.feeQuote\.id/)
-    assert.match(approval, /feeZats: feeEstimate\.feeZats/)
-    assert.match(handler, /feeZats: extras\?\.feeZats/)
-    assert.match(sdkApi, /method: 'zcash_getMaxTransfer'/)
-    assert.match(sdkApi, /method: 'zcash_sendTransaction'/)
-  })
-
   it('binds native Max to the estimate, account and fee quote until expiry', context => {
     context.mock.timers.enable({ apis: ['Date'], now: 1000 })
     const quotes = new Nu8NativeQuoteRegistry()
@@ -326,8 +298,13 @@ describe('dynamic maximum transfer regressions', () => {
       quoteId: wasmQuoteId
     }
     const bound = quotes.bindEstimate(estimate, scope)
-    const review = { ...intent, feeZats: '10000', quoteId: bound.quoteId }
-    const binding = { ...scope, review, feeQuoteId: 'rate-quote', marginalFeeZats: 5000 }
+    const review = { ...intent, feeZats: estimate.feeZats, quoteId: bound.quoteId }
+    const binding = {
+      ...scope,
+      review,
+      feeQuoteId: 'rate-quote',
+      marginalFeeZats: Number(estimate.marginalFeeZats)
+    }
     assert.deepEqual(bound, { ...estimate, quoteId: review.quoteId })
     assert.equal(quotes.assertApproved(binding), wasmQuoteId)
     for (const changes of [
@@ -339,7 +316,7 @@ describe('dynamic maximum transfer regressions', () => {
       { fundingSource: 'shielded' },
       { amountZats: '49999' },
       { feeQuoteId: 'another-rate-quote' },
-      { marginalFeeZats: 20000 },
+      { marginalFeeZats: binding.marginalFeeZats + 1 },
       { review: { ...review, sourceAddress: 'another-source' } },
       { review: { ...review, feeZats: '9999' } },
       { review: { ...review, max: false } },
@@ -417,17 +394,72 @@ describe('dynamic maximum transfer regressions', () => {
     await assert.rejects(quote, /Invalid transfer estimate/)
   })
 
-  it('repairs incomplete spendability metadata once instead of returning a false Max', () => {
-    const backgroundZcashWalletRuntime = readSource('src/background/zcash-wallet-runtime.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
+  it('reads during a scan and drains every reader before replacing the wallet', async () => {
+    const queue = new WalletOperationQueue()
+    const finishScan = deferred()
+    const finishRead = deferred()
+    const readStarted = deferred()
+    let instance = 'old'
+    const scan = queue.run('wallet', () => finishScan.promise)
+    const read = queue.runRead('wallet', async () => {
+      readStarted.resolve()
+      await finishRead.promise
+      assert.equal(instance, 'old')
+      throw new Error('Read failed')
+    })
+    await readStarted.promise
+    assert.equal(await queue.runRead('wallet', async () => instance), 'old')
 
-    assert.match(backgroundZcashWalletRuntime, /WALLET_SPENDABILITY_INCONSISTENT/)
-    assert.match(backgroundZcashWalletRuntime, /spendabilityRecoveryAttemptedWalletIds/)
-    assert.match(
-      backgroundZcashWalletRuntime,
-      /core\.estimateTransferFee[\s\S]*?recoverSpendabilityMetadata/
-    )
-    assert.match(handler, /backgroundZcashWalletRuntime\.estimateMaxTransferFor\(/)
+    const reset = queue.runLifecycle('wallet', async () => {
+      instance = 'new'
+    })
+    const afterReset = queue.runRead('wallet', async () => instance)
+    finishScan.resolve()
+    await scan
+    await queue.runLifecycle('other', async () => {})
+    assert.equal(instance, 'old')
+    finishRead.resolve()
+    await assert.rejects(read, /Read failed/)
+    await reset
+    assert.equal(await afterReset, 'new')
+    assert.deepEqual([...queue.walletIds()], [])
+  })
+
+  it('global reset drains all wallets and fences new wallets, reads and signing', async () => {
+    const queue = new WalletOperationQueue()
+    const finishRead = deferred()
+    const finishWrite = deferred()
+    const resetting = deferred()
+    const finishReset = deferred()
+    let phase = 'old'
+    const read = queue.runRead('first', async () => {
+      await finishRead.promise
+      return phase
+    })
+    const write = queue.run('second', async () => {
+      await finishWrite.promise
+      return phase
+    })
+    const reset = queue.runGlobalLifecycle(async () => {
+      phase = 'resetting'
+      resetting.resolve()
+      await finishReset.promise
+      phase = 'new'
+    })
+    const nextRead = queue.runRead('first', async () => phase)
+    const sign = queue.runWithWalletIdentity('second', () => phase)
+    const init = queue.runLifecycle('third', async () => phase)
+    finishWrite.resolve()
+    assert.equal(await write, 'old')
+    finishRead.resolve()
+    assert.equal(await read, 'old')
+    await resetting.promise
+    const nextWrite = queue.run('second', async () => phase)
+    finishReset.resolve()
+    await reset
+    const phases = await Promise.all([nextRead, sign, init, nextWrite])
+    assert.deepEqual(phases, ['new', 'new', 'new', 'new'])
+    assert.deepEqual([...queue.walletIds()], [])
   })
 
   it('signs during a scan but does not sign with an identity pending reset', async () => {

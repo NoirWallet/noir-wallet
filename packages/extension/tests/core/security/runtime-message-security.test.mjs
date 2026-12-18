@@ -160,6 +160,27 @@ test.describe('Runtime message security', () => {
     expect(() => parseTrustedExtensionRuntimeMessage({ ...message, request: null })).toThrow()
   })
 
+  test('lets only the wallet’s own pages continue a paused task', () => {
+    const message = { type: 'TASK_FUNDING_CONTINUE', loopId: 'task-loop:1' }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: message.type })).toThrow()
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, legIndex: 0 })).toThrow()
+    expect(
+      isTrustedRuntimeMessageSender(
+        message.type,
+        { id: extensionId, url: `chrome-extension://${extensionId}/index.html` },
+        extensionId
+      )
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender(
+        message.type,
+        { id: extensionId, url: 'https://app.zknoir.com/' },
+        extensionId
+      )
+    ).toBe(false)
+  })
+
   test('restricts native ZEC Intents quote lifecycle to bounded extension-page requests', () => {
     const prepare = {
       type: 'PREPARE_NATIVE_ZEC_INTENTS_SWAP',
@@ -378,6 +399,22 @@ test.describe('Runtime message security', () => {
         debugRequestId: 'swap-prepare-1'
       })
     ).toMatchObject({ debugRequestId: 'swap-prepare-1' })
+  })
+
+  test('accepts workbench task methods only on the multichain provider', () => {
+    const request = {
+      type: 'DAPP_REQUEST',
+      requestId: 'workbench-1',
+      chainId: 'multichain',
+      request: {
+        method: 'noir_signTaskTransactions',
+        params: { taskSequence: 0, transactions: [{ legIndex: 0, transaction: 'AQ==' }] }
+      }
+    }
+    expect(parseDAppRuntimeRequestMessage(request).request.method).toBe('noir_signTaskTransactions')
+    for (const chainId of ['solana', 'evm', 'shield']) {
+      expect(() => parseDAppRuntimeRequestMessage({ ...request, chainId })).toThrow()
+    }
   })
 
   test('accepts bounded CAIP-25 requests and multichain session events', () => {
@@ -1901,6 +1938,17 @@ test.describe('Runtime message security', () => {
         walletId: 'forged-wallet'
       })
     ).toThrow(/schema/i)
+    const lock = { type: 'WALLET_LOCKED' }
+    expect(parseTrustedExtensionRuntimeMessage(lock)).toEqual(lock)
+    for (const extra of [
+      { reason: 'manual' },
+      { reason: 'auto' },
+      { reason: 'other' },
+      { reason: null },
+      { reason: 'manual', walletId: 'another-wallet' }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...lock, ...extra })).toThrow(/schema/i)
+    }
     expect(
       parseTrustedExtensionRuntimeMessage({
         type: 'WALLET_UNLOCK',

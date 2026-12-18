@@ -30,6 +30,7 @@ import {
   assertPrivateQuoteRoute,
   parseRheaSwapQuoteRequest,
   resolveNewRheaQuoteFundingSource,
+  rheaSwapQuoteReferral,
   toRheaSwapProtocolRequest,
   toRheaSwapToken
 } from '../../../src/core/services/rhea-swap/index.ts'
@@ -49,6 +50,7 @@ const destinationAsset = Object.freeze({
   isNative: true
 })
 const zcashDeposit = 't1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs'
+const tex = 'tex16dn6q2he97g552dq5e8ll8p6cnecatcnh8jxqp'
 const quantumSafe = 'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
 const shielded = 'u1nvgt6yr35mhc9wdf4wckvl38476vqy96dx3cwkfdwy4jet9300l5v8l2yg27ql7w9qwm0lf8kncnj9nus4mgete06j3cu3mhrqvstg6swvdya6xgzwhh6a9xxdhxkavvvmztqeuaurjtqfk3dzetuzgnu0zjvmdpe8ehvj53sy6yhzxj'
 const quoteRequest = Object.freeze({
@@ -370,21 +372,21 @@ test('Quantum-Safe RHEA funding uses the selected receiver for refunds and the e
     tokenIn: zecToken,
     tokenOut: zecToken,
     sender,
-    recipient: quantumSafe,
     confidentiality: 'basic'
   }
-  const refundRoute = { signerId: sender, refundType: 'ORIGIN_CHAIN', recipient: quantumSafe }
-  for (const purpose of ['wallet-swap', 'public-private-send']) {
+  for (const [purpose, recipient] of [['wallet-swap', quantumSafe], ['public-private-send', tex]]) {
     const quoteScope = { ...scope, purpose }
-    const checkRoute = (route = request, scopedQuote = quoteScope) =>
-      assertPrivateQuoteRoute(route, account, purpose, scopedQuote, zcashChecks)
+    const route = { ...request, recipient }
+    const refundRoute = { signerId: sender, refundType: 'ORIGIN_CHAIN', recipient }
+    const checkRoute = (candidate = route, scopedQuote = quoteScope) =>
+      assertPrivateQuoteRoute(candidate, account, purpose, scopedQuote, zcashChecks)
     expect(resolveNewRheaQuoteFundingSource('zcash', purpose, 'bonsai')).toBe('bonsai')
     expect(() => checkRoute()).not.toThrow()
-    expect(() => assertPrivateQuoteRoute(request, account, purpose, quoteScope)).toThrow(/funding source/)
-    expect(() => checkRoute({ ...request, sender: shield })).toThrow(/funding source/)
-    expect(() => checkRoute(request, { ...quoteScope, walletId: 'other' })).toThrow(/account changed/)
+    expect(() => assertPrivateQuoteRoute(route, account, purpose, quoteScope)).toThrow(/funding source/)
+    expect(() => checkRoute({ ...route, sender: shield })).toThrow(/funding source/)
+    expect(() => checkRoute(route, { ...quoteScope, walletId: 'other' })).toThrow(/account changed/)
 
-    const { quoteHandle } = await service.quote(request, undefined, quoteScope)
+    const { quoteHandle } = await service.quote(route, undefined, quoteScope)
     const { executionId } = await service.prepare(quoteHandle)
     expect(pricingRequests.splice(0)).toMatchObject([
       { ...refundRoute, dry: true },
@@ -1029,7 +1031,6 @@ test('Private Swap quote remains bound to the same Account and its managed desti
   expect(() =>
     assertPrivateQuoteRoute(publicZcash, publicZcashAccount, 'public-private-send')
   ).not.toThrow()
-  const tex = 'tex16dn6q2he97g552dq5e8ll8p6cnecatcnh8jxqp'
   for (const recipient of [`t3${'B'.repeat(33)}`, tex]) {
     expect(() =>
       assertPrivateQuoteRoute(
@@ -1095,6 +1096,101 @@ test('Private Swap quote remains bound to the same Account and its managed desti
 test('RHEA Swap quote sends the Noir Swap referral', () => {
   const request = toRheaSwapProtocolRequest(parseRheaSwapQuoteRequest(quoteRequest))
   expect(serializeQuoteRequest(request)).toMatchObject({ referral: 'noir_swap' })
+})
+
+test('public cross-chain cover quotes through 1click with the same-chain cover body', async () => {
+  const usdcAddress = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+  const arbitrumAddress = '0xaf88d065e77c8cc2239327c5edb3a432268e5831'
+  const usdc = { assetId: `nep141:base-${usdcAddress}.omft.near`, symbol: 'USDC', decimals: 6 }
+  const arbitrumUsdc = {
+    assetId: `nep141:arb-${arbitrumAddress}.omft.near`,
+    symbol: 'USDC',
+    decimals: 6
+  }
+  const asset = { chain: '8453', address: usdcAddress, symbol: 'USDC', decimals: 6 }
+  const request = {
+    fromChain: '8453',
+    toChain: '42161',
+    tokenIn: asset,
+    tokenOut: { ...asset, chain: '42161', address: arbitrumAddress },
+    amountIn: '1000000',
+    slippageBps: 50,
+    sender: '0x1111111111111111111111111111111111111111',
+    recipient: '0x2222222222222222222222222222222222222222',
+    confidentiality: 'basic',
+    swapType: 'EXACT_OUTPUT'
+  }
+  const protocol = toRheaSwapProtocolRequest(
+    parseRheaSwapQuoteRequest(request),
+    'public-cross-chain-send'
+  )
+  expect(protocol.extensions?.referral).toBe('noir_privately')
+  expect(rheaSwapQuoteReferral('public-cross-chain-send', protocol)).toBe(protocol.extensions?.referral)
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
+    expect(new Headers(init.headers).get('Authentication')).toBe('Bearer send-jwt')
+    const body = JSON.parse(init.body)
+    expect(body).toMatchObject({
+      dry: true,
+      swapType: 'EXACT_OUTPUT',
+      confidentiality: 'basic',
+      referral: 'noir_privately',
+      depositType: 'ORIGIN_CHAIN',
+      refundType: 'ORIGIN_CHAIN',
+      recipientType: 'DESTINATION_CHAIN',
+      originAsset: usdc.assetId,
+      destinationAsset: arbitrumUsdc.assetId,
+      amount: request.amountIn,
+      recipient: request.recipient,
+      refundTo: request.sender
+    })
+    expect(body.settlement).toBeUndefined()
+    return Response.json({
+      correlationId: 'public-cross-chain-cover',
+      quoteRequest: { ...body, appFees: [{ recipient: 'noir_swap.near', fee: 2 }] },
+      quote: {
+        amountIn: '1005000',
+        minAmountIn: '1005000',
+        amountOut: request.amountIn,
+        minAmountOut: request.amountIn,
+        deadline: body.deadline
+      }
+    })
+  }
+  try {
+    const adapter = new PublicConfidentialTransfer(
+      new ConfidentialFundingApi(
+        {
+          oneClickApiUrl: 'https://example.test/1click',
+          oneClickDirectApiUrl: 'https://example.test/1click',
+          rheaSwapApiUrl: 'https://example.test'
+        },
+        '',
+        { send: 'send-jwt', swap: 'swap-jwt' }
+      ),
+      async () => null,
+      async () => [usdc, arbitrumUsdc]
+    )
+    const client = new RheaSwapCatalogClient({
+      baseUrl: 'https://example.test',
+      accessTokens: { send: 'send-jwt', swap: 'swap-jwt' },
+      publicConfidentialTransfer: adapter
+    })
+    const service = new RheaSwapService(client, new MemoryRheaSwapQuoteSessionStore())
+    const quote = await service.quote(request, undefined, {
+      walletId: 'wallet',
+      accountId: 'account',
+      purpose: 'public-cross-chain-send'
+    })
+    expect(quote).toMatchObject({
+      amountIn: '1005000',
+      estimatedOut: request.amountIn,
+      router: 'nearintents'
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('ZEC payouts preserve provider routes for valid addresses on the active network', async () => {

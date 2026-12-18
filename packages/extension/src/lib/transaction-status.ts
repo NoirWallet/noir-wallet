@@ -4,6 +4,7 @@ import { normalizeTxHash } from './tx-history-dedup.ts'
 
 export interface ConfirmationState {
   status: TransactionStatus
+  failureReason?: Transaction['failureReason']
   confirmations?: number
   requiredConfirmations?: number
 }
@@ -53,7 +54,7 @@ export function resolveMinedTransactionStatus(
   chainTip: number,
   scannedHeight: number = chainTip
 ): ConfirmationState {
-  if (status === 'expired') return { status: 'failed' }
+  if (status === 'expired') return { status: 'failed', failureReason: 'expired' }
   if (status !== 'mined') return { status: 'pending' }
 
   const requiredConfirmations = ZCASH_CONFIRMATIONS
@@ -121,6 +122,10 @@ export function mergeTransactionUpdate(
   return { ...transaction, ...updates }
 }
 
+export function isMinedZcashHeight(height: number | undefined): height is number {
+  return height != null && Number.isSafeInteger(height) && height > 0 && height < 0xffffffff
+}
+
 export function mergeZcashReceiveObservation(
   transaction: Transaction,
   observation: Transaction
@@ -154,6 +159,10 @@ export function mergeZcashReceiveObservation(
     transaction,
     {
       ...observation,
+      ...(isMinedZcashHeight(transaction.blockHeight) &&
+      (preserveConfirmation || !isMinedZcashHeight(observation.blockHeight))
+        ? { blockHeight: transaction.blockHeight }
+        : {}),
       ...(transaction.depositAddress ? { depositAddress: transaction.depositAddress } : {}),
       ...(preserveConfirmation
         ? {

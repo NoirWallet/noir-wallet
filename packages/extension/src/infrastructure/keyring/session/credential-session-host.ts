@@ -137,6 +137,10 @@ export class CredentialSessionHost {
     return this.enqueue(() => this.unlockInternal(parseCredentialSessionUnlockInput(input)))
   }
 
+  get sessionLifetime() {
+    return this.descriptor && { expiresAt: this.descriptor.expiresAt }
+  }
+
   attest(expected: unknown): Promise<KeyringSessionDescriptor> {
     return this.enqueue(async () => {
       const descriptor = parseKeyringSessionDescriptor(expected)

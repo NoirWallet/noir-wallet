@@ -43,8 +43,6 @@ export const WALLET_CONFIG = {
   DUST_THRESHOLD: 0.0001,
   /** Minimum confirmed transparent balance accepted by the WASM shielding proposal */
   SHIELDING_THRESHOLD: SHIELDING_THRESHOLD_ZATOSHIS / 10 ** ZEC_DECIMALS,
-  /** ZIP-317 standard fee (15,000 Zatoshis) */
-  NETWORK_FEE: 0.00015,
 
   SECURITY: {
     MIN_PASSWORD_LENGTH: PASSWORD_POLICY.MIN_LENGTH,
@@ -69,6 +67,23 @@ export const WALLET_CONFIG = {
     }
   },
 
+  /**
+   * A task whose next scheduled step runs this late pauses until the user continues it or returns
+   * it to Shield. Under 2 minutes a healthy wallet would pause itself; past an hour the approved
+   * plan is stale. There is no "never".
+   */
+  TASK_PAUSE_AFTER: {
+    DEFAULT_MS: 5 * 60 * 1000,
+    OPTIONS: [
+      { value: 2 * 60 * 1000, label: '2 minutes' },
+      { value: 5 * 60 * 1000, label: '5 minutes' },
+      { value: 10 * 60 * 1000, label: '10 minutes' },
+      { value: 15 * 60 * 1000, label: '15 minutes' },
+      { value: 30 * 60 * 1000, label: '30 minutes' },
+      { value: 60 * 60 * 1000, label: '1 hour' }
+    ] as const
+  },
+
   /** On-chain transaction confirmation monitor (via self-hosted node RPC) */
   ZCASH_TX_MONITOR: {
     TX_MONITOR_POLL_MS: 20_000,
@@ -84,6 +99,7 @@ export const WALLET_CONFIG = {
    * Each batch is a checkpoint where user operations can take priority.
    */
   SYNC: {
+    MEMPOOL_RECEIVES: true,
     BATCH_MAX_BLOCKS: 100,
     SCAN_BATCH_MIN_BLOCKS: 50,
     SCAN_BATCH_MAX_BLOCKS: 5000,
@@ -93,12 +109,13 @@ export const WALLET_CONFIG = {
      *  batch. We still re-run it every N batches so a long-running session keeps
      *  advancing toward the live tip and refreshes transparent UTXOs. */
     SESSION_SETUP_REFRESH_EVERY_N_BATCHES: 20,
-    /** Base interval for background chain-tip probes (minutes) */
     BACKGROUND_POLL_MINUTES: 0.5,
     BACKGROUND_POLL_MAX_BACKOFF_MINUTES: 2,
-    BACKGROUND_MIN_GAP_BLOCKS: 2,
-    ROUTINE_MAX_LAG_MS: 5 * 60 * 1000,
-    ROUTINE_TIP_CACHE_MS: 15_000,
+    BACKGROUND_MIN_GAP_BLOCKS: 10,
+    LOCKED_MIN_GAP_BLOCKS: 100,
+    UNMINED_RECEIVE_SYNC_MS: 10 * 60 * 1000,
+    BONSAI_HISTORY_CACHE_MS: 5 * 60 * 1000,
+    TARGET_BLOCK_INTERVAL_MS: 25_000,
     BACKGROUND_SYNC_BUDGET_MS: 90 * 1000,
     BACKGROUND_SILENT_SYNC_MAX_BLOCKS: 10,
     /** Minimum age of cached wallet state before a dApp balance read requests a sync */
@@ -139,3 +156,4 @@ export const WALLET_CONFIG = {
 } as const
 
 export type AutoLockMs = (typeof WALLET_CONFIG.SECURITY.AUTO_LOCK.OPTIONS)[number]['value']
+export type TaskPauseAfterMs = (typeof WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS)[number]['value']

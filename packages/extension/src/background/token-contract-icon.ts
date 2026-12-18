@@ -3,7 +3,7 @@ import {
   CoinGeckoCatalogUnavailable,
   COIN_GECKO_ASSET_PLATFORMS_URL
 } from '@/core/prices/coingecko-platform-catalog'
-import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, PUBLIC_ASSET_OPTIONS, request } from '@/lib/fetch'
 
 const MAX_REQUESTS_PER_MINUTE = 20
 const MAX_PENDING_REQUESTS = 20
@@ -30,11 +30,11 @@ const pending = new Map<
 >()
 const platformResolver = new CoinGeckoPlatformResolver(async () => {
   try {
-    const response = await fetchWithTimeout(COIN_GECKO_ASSET_PLATFORMS_URL, {
+    return await request(COIN_GECKO_ASSET_PLATFORMS_URL, {
+      ...PUBLIC_ASSET_OPTIONS,
       timeoutMs: 8_000,
       maxBytes: 1024 * 1024
     })
-    return response.json()
   } catch (error) {
     const delay = retryDelay(error instanceof FetchHttpError ? (error.retryAfter ?? null) : null)
     if (error instanceof FetchHttpError && (error.status === 429 || error.status === 503)) {
@@ -117,7 +117,7 @@ export function lookupTokenContractIcon(
   const scheduledAt = Math.max(now, nextRequestAt)
   nextRequestAt = scheduledAt + REQUEST_SPACING_MS
   const activeCallbacks = new Set([isActive])
-  const request = (async () => {
+  const promise = (async () => {
     try {
       const delay = scheduledAt - Date.now()
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
@@ -125,11 +125,11 @@ export function lookupTokenContractIcon(
       if (![...activeCallbacks].some(active => active())) return null
       const platform = await platformResolver.resolve(chainId)
       if (!platform || ![...activeCallbacks].some(active => active())) return null
-      const response = await fetchWithTimeout(
+      const data = await request(
         `https://api.coingecko.com/api/v3/coins/${platform}/contract/${address}`,
-        { timeoutMs: 8_000, maxBytes: 256 * 1_024 }
+        { ...PUBLIC_ASSET_OPTIONS, timeoutMs: 8_000, maxBytes: 256 * 1_024 }
       )
-      const icon = parseContractIcon(await response.json(), platform, address)
+      const icon = parseContractIcon(data, platform, address)
       rememberIcon(key, icon)
       return icon
     } catch (error) {
@@ -142,6 +142,6 @@ export function lookupTokenContractIcon(
       pending.delete(key)
     }
   })()
-  pending.set(key, { promise: request, isActive: activeCallbacks })
-  return request
+  pending.set(key, { promise, isActive: activeCallbacks })
+  return promise
 }

@@ -205,6 +205,29 @@ test('persists external Shield deposit quote bindings across a restart', async (
         }
       })
     ).rejects.toThrow('Stored external Shield deposit is invalid')
+    // A deposit that lands in Shield as another asset keeps both, bound to its quote.
+    const zec = 'nep141:zec.omft.near'
+    const crossAsset = {
+      ...record,
+      destinationAssetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
+      destinationProtocolAssetId: zec,
+      quote: {
+        ...record.quote,
+        quoteRequest: { ...record.quote.quoteRequest, destinationAsset: zec }
+      }
+    }
+    await store.putExternalDeposit(crossAsset)
+    expect(await new ChromeConfidentialFundingStore().getExternalDeposit('one')).toEqual(crossAsset)
+    for (const invalid of [
+      { ...crossAsset, destinationProtocolAssetId: source.protocolAssetId },
+      { ...crossAsset, destinationAssetId: source.assetId },
+      { ...crossAsset, quote: record.quote },
+      { ...record, destinationAssetId: crossAsset.destinationAssetId }
+    ]) {
+      await expect(store.putExternalDeposit(invalid)).rejects.toThrow(
+        'Stored external Shield deposit is invalid'
+      )
+    }
     await store.putExternalDeposit(record)
     const partial = { ...record, fundingObservedAt: 2_000, providerStatus: 'EXPIRED' }
     const originalSet = local.set

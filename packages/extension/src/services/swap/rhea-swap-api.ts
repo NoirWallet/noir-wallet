@@ -1,10 +1,11 @@
 import { RHEA_CATALOG_BASE_URL } from '@/config/intents'
 import {
+  FetchError,
   FetchResponseTooLargeError,
   FetchTimeoutError,
-  fetchWithTimeout,
-  jsonRequestInit
-} from '@/lib/fetch-utils'
+  PUBLIC_ASSET_OPTIONS,
+  request
+} from '@/lib/fetch'
 import { classifyRheaBuildFailure, classifyRheaQuoteFailure } from './rhea-swap-quote-failure'
 import { logger } from '@/lib/logger'
 import {
@@ -119,11 +120,8 @@ export class RheaSwapApi {
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.requestOnce(url, stage, method, options)
-      } catch (error) {
-        const failure =
-          error instanceof RheaSwapHttpError
-            ? error
-            : new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true, error)
+      } catch (failure) {
+        if (!(failure instanceof RheaSwapHttpError)) throw failure
         if (!options.signal?.aborted)
           logger.error(`[Swap] ${stage} request failed`, undefined, undefined, failure)
         if (
@@ -155,51 +153,44 @@ export class RheaSwapApi {
     }
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS
     try {
-      const response = await fetchWithTimeout(url.toString(), {
-        ...jsonRequestInit(
-          {
-            method,
-            signal: options.signal,
-            ...(stage === 'tokens' ? { credentials: 'omit' } : {})
-          },
-          options.body,
+      const {
+        ok,
+        status,
+        body: payload,
+        byteLength,
+        parseError
+      } = await request(url.toString(), {
+        method,
+        signal: options.signal,
+        ...(stage === 'tokens' ? PUBLIC_ASSET_OPTIONS : {}),
+        headers:
           stage !== 'tokens' && this.config.apiKey
             ? { Authorization: `Bearer ${this.config.apiKey}` }
-            : undefined
-        ),
+            : undefined,
+        json: options.body,
+        responseType: 'jsonResponse',
         fetcher: this.config.fetch,
         timeoutMs,
-        maxBytes:
-          stage === 'tokens' ? MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES : MAXIMUM_RESPONSE_BYTES,
-        acceptHttpErrors: true
+        maxBytes: stage === 'tokens' ? MAXIMUM_TOKEN_CATALOG_RESPONSE_BYTES : MAXIMUM_RESPONSE_BYTES
       })
-      let payload: unknown
-      const bytes = await response.arrayBuffer()
-      const text = new TextDecoder().decode(bytes)
-      try {
-        payload = JSON.parse(text)
-      } catch (error) {
-        if (response.ok) {
-          throw new RheaSwapHttpError(
-            'INVALID_API_RESPONSE',
-            stage,
-            'RHEA Swap returned invalid JSON',
-            false,
-            error
-          )
-        }
-        payload = text
+      if (ok && parseError) {
+        throw new RheaSwapHttpError(
+          'INVALID_API_RESPONSE',
+          stage,
+          'RHEA Swap returned invalid JSON',
+          false,
+          parseError
+        )
       }
       if (stage === 'quote') {
-        const failure = classifyRheaQuoteFailure(payload, response.status, bytes.byteLength)
+        const failure = classifyRheaQuoteFailure(payload, status, byteLength)
         if (failure) throw failure
       } else if (stage === 'build') {
-        const failure = classifyRheaBuildFailure(payload, response.status)
+        const failure = classifyRheaBuildFailure(payload, status)
         if (failure) throw failure
       }
       const minimum = safeProviderMessage(payload)
-      if (!response.ok) {
-        const status = response.status
+      if (!ok) {
         const code =
           status === 401 || status === 403
             ? 'AUTH_FAILED'
@@ -264,7 +255,14 @@ export class RheaSwapApi {
           error
         )
       }
-      throw new RheaSwapHttpError('HTTP_ERROR', stage, 'Network request failed', true, error)
+      const message = error instanceof FetchError ? error.userMessage : undefined
+      throw new RheaSwapHttpError(
+        'HTTP_ERROR',
+        stage,
+        message ?? 'Network request failed',
+        FetchError.canRetry(error),
+        error
+      )
     }
   }
 

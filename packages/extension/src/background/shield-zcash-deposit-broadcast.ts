@@ -15,6 +15,7 @@ import {
   ZcashFeeQuoteExpiredError
 } from '@/core/zcash/transfer-result'
 import { marginalFeeForTier } from '@/core/zcash/fee-policy'
+import { zcashSubmissionFailure } from '@/core/zcash/wallet-rpc-errors'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { loadTransactions } from '@/lib/indexed-db'
 import { logger } from '@/lib/logger'
@@ -195,6 +196,7 @@ export async function broadcastShieldZcashDeposit(
         await transactionRecorder
           .updateTransaction(accountKey, tx.id, {
             txHash: broadcastHash,
+            ...(unknownSubmission && { submissionUnknown: true }),
             ...(expiryHeight !== undefined ? { expiryHeight } : {})
           })
           .catch(() => undefined)
@@ -222,12 +224,9 @@ export async function broadcastShieldZcashDeposit(
     .catch(async error => {
       if (!broadcastHash && transactionId && !(error instanceof TimeoutError)) {
         await transactionRecorder
-          .updateTransaction(
-            accountKey,
-            transactionId,
-            { status: 'failed', notified: true },
-            { onlyIfUnsubmitted: true }
-          )
+          .updateTransaction(accountKey, transactionId, zcashSubmissionFailure(error), {
+            onlyIfUnsubmitted: true
+          })
           .catch(() => undefined)
       }
       throw error instanceof Error ? error : new Error('ZEC deposit payment failed')

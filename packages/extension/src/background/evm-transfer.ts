@@ -33,7 +33,6 @@ import {
 } from './evm-transfer-controller'
 import { BackgroundEvmTransferRouter } from './evm-transfer-router'
 import { recordRheaSwapGraphBroadcast } from './rhea-swap'
-import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import { readEvmTokenAllowance } from '@/infrastructure/chains/evm/evm-token-allowance'
 import { createBackgroundEvmTransferAssetRegistry } from './evm-transfer-assets'
 import { requireSelectedTransferNetwork } from './transfer-account-network-selection'
@@ -80,11 +79,7 @@ export function createBackgroundEvmTransferOrchestrator(
     networkMode: DEFAULT_NETWORK,
     assertSpeedUpAllowed,
     onPendingBroadcast: scheduleMonitor,
-    onBroadcastAccepted: (graph, recovered) => {
-      if (recovered || graph.root.intent?.protocol?.provider === 'rhea-cross-chain-dex')
-        reportBackgroundSendBroadcast(graph)
-      return recordRheaSwapGraphBroadcast(graph)
-    },
+    onBroadcastAccepted: recordRheaSwapGraphBroadcast,
     onMonitoringRequired: scheduleMonitor
   })
 }

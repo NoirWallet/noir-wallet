@@ -137,7 +137,7 @@ export function unclaimedWins(entries: readonly ShieldWinEntry[]): ShieldWinEntr
 
 export function rewardTransactionUrl(entry: ShieldWinEntry): string | null {
   return entry.draw_result === 'WON' && entry.reward_status === 'COMPLETED' && entry.transfer_hash
-    ? `https://blockchair.com/zcash/transaction/${entry.transfer_hash}`
+    ? `https://private.zecblock.com/#tx=${entry.transfer_hash}`
     : null
 }
 

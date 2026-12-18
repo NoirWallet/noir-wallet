@@ -1,6 +1,8 @@
 import { test } from 'node:test'
+import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { privateKeyToAccount } from 'viem/accounts'
+import { FetchError } from '../../../src/lib/fetch/errors.ts'
 import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
@@ -10,6 +12,8 @@ import { ConfidentialFundingSigner } from '../../../src/background/confidential-
 import { createBackgroundConfidentialFundingCoordinator } from '../../../src/background/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import {
@@ -27,6 +31,7 @@ import {
   assertConfidentialQuoteBinding,
   fingerprintConfidentialValue,
   mergeConfidentialWithdrawObservation,
+  scaleConfidentialBaseAmount,
   splitConfidentialFundingAmount
 } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
 import { confidentialPrivateTokenId } from '../../../src/core/services/confidential-funding/confidential-funding-portfolio.ts'
@@ -508,6 +513,12 @@ test.describe('confidential funding safety rules', () => {
     let accountDeleted = false
     let deleteAfterPrecheck = false
     const repository = new (class extends InMemoryTransactionRepository {
+      // The wallet's IndexedDB store saves only graphs that pass this rule.
+      async create(graph) {
+        assertPersistableTransactionGraph(graph)
+        return super.create(graph)
+      }
+
       async applySegmentEvent(input) {
         const result = await super.applySegmentEvent(input)
         if (result.status === 'applied' && verifyNotificationLockBoundary && metadataLockHeld) {
@@ -1068,6 +1079,98 @@ test.describe('confidential funding safety rules', () => {
     await expect(
       coordinator.createExternalDeposit({ ...minimumRequest, slippageBps: 200 })
     ).rejects.toThrow('request ID was reused')
+    // A deposit may land in Shield as another asset, such as a task's BNB coming back as ZEC.
+    const zec = {
+      assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
+      protocolAssetId: 'nep141:zec.omft.near'
+    }
+    await expect(
+      coordinator.createExternalDeposit({ ...request, requestId: 'to-zec', destination: zec })
+    ).rejects.toThrow('destination is invalid')
+    const crossAsset = new ConfidentialFundingCoordinator({
+      ...coordinatorOptions,
+      assetMappings: [...coordinatorOptions.assetMappings, zec],
+      createId: () => 'external-zec'
+    })
+    for (const refused of [
+      { ...minimumRequest, requestId: 'to-zec', destination: zec },
+      {
+        ...request,
+        requestId: 'to-zec',
+        destination: { assetId: source.assetId, protocolAssetId: source.protocolAssetId }
+      }
+    ]) {
+      await expect(crossAsset.createExternalDeposit(refused)).rejects.toThrow(
+        'destination is invalid'
+      )
+    }
+    // The stub quotes expire at 60 seconds.
+    const clock = now
+    now = 1_000
+    const quotedBefore = quotedDepositAddress
+    quotedDepositAddress = '0x6666666666666666666666666666666666666666'
+    const toZec = await crossAsset.createExternalDeposit({
+      ...request,
+      requestId: 'to-zec',
+      destination: zec
+    })
+    expect(toZec).toMatchObject({
+      source: { assetId: source.assetId, protocolAssetId: source.protocolAssetId },
+      destinationAssetId: zec.assetId,
+      destinationProtocolAssetId: zec.protocolAssetId,
+      quote: {
+        quoteRequest: {
+          originAsset: source.protocolAssetId,
+          destinationAsset: zec.protocolAssetId
+        }
+      }
+    })
+    // Its history names ZEC as what arrives, so a settled amount in ZEC is accepted.
+    expect(createExternalShieldDepositGraph(toZec).root.intent.counterAmount.assetId).toBe(
+      zec.assetId
+    )
+    await expect(
+      crossAsset.createExternalDeposit({ ...request, requestId: 'to-zec' })
+    ).rejects.toThrow('request ID was reused')
+    // Once paid it settles like any other: a task's withdrawal is over only when this read succeeds.
+    serviceStatus = 'SUCCESS'
+    serviceErrorStatus = undefined
+    settledAmountOutRaw = '985'
+    const settledZec = await crossAsset.refreshExternalDeposit(toZec.depositId)
+    expect(settledZec).toMatchObject({ phase: 'ready', settledOutputRaw: '985' })
+    const zecGraph = await repository.get(
+      { keyDomainId: 'wallet:one', accountId: 'account:one' },
+      toZec.transactionId
+    )
+    expect(zecGraph.root.status).toBe('final')
+    expect(
+      zecGraph.segments.find(segment => segment.role === 'destination').evidence.settledAmount
+    ).toEqual({ assetId: zec.assetId, amountRaw: '985' })
+    // One settled while its history could not be saved has the result on record and no history: the
+    // next read completes it.
+    const stuck = {
+      ...settledZec,
+      depositId: 'external-zec-stuck',
+      transactionId: 'tx:confidential-external:external-zec-stuck'
+    }
+    delete stuck.balanceRefreshedAt
+    records.set(stuck.depositId, stuck)
+    expect(await crossAsset.refreshExternalDeposit(stuck.depositId, false)).toMatchObject({
+      phase: 'ready',
+      settledOutputRaw: '985'
+    })
+    expect(
+      (
+        await repository.get(
+          { keyDomainId: 'wallet:one', accountId: 'account:one' },
+          stuck.transactionId
+        )
+      ).root.status
+    ).toBe('final')
+    records.delete(stuck.depositId)
+    records.delete(toZec.depositId)
+    now = clock
+    quotedDepositAddress = quotedBefore
     const deletionRace = {
       ...created,
       depositId: 'deletion-race',
@@ -1652,6 +1755,145 @@ test.describe('confidential funding safety rules', () => {
     )
   })
 
+  test('binds a Shield quote to the requested swap type', () => {
+    const deadline = new Date(Date.now() + 60_000).toISOString()
+    const sharedRequest = {
+      confidentiality: 'basic',
+      originAsset: 'nep141:eth.omft.near',
+      destinationAsset: 'nep141:eth.omft.near',
+      refundTo: '0x1111111111111111111111111111111111111111',
+      depositType: 'ORIGIN_CHAIN',
+      refundType: 'ORIGIN_CHAIN',
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      slippageTolerance: 50,
+      recipient: '0x1111111111111111111111111111111111111111'
+    }
+    const binding = {
+      originAsset: sharedRequest.originAsset,
+      destinationAsset: sharedRequest.destinationAsset,
+      signerId: sharedRequest.recipient,
+      recipient: sharedRequest.recipient,
+      depositType: 'ORIGIN_CHAIN',
+      refundType: 'ORIGIN_CHAIN',
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      slippageBps: 50
+    }
+    const quoted = (swapType, amount, quote) => ({
+      correlationId: 'quote-1',
+      quoteRequest: { ...sharedRequest, swapType, amount },
+      quote: {
+        depositAddress: '0x2222222222222222222222222222222222222222',
+        deadline,
+        ...quote
+      }
+    })
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_INPUT', '1000', {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980'
+        }),
+        { ...binding, amountRaw: '1000' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_OUTPUT', '990', {
+          amountIn: '1000',
+          minAmountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '990'
+        }),
+        { ...binding, amountRaw: '990', swapType: 'EXACT_OUTPUT' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('EXACT_OUTPUT', '990', {
+          amountIn: '1000',
+          amountOut: '980',
+          minAmountOut: '980'
+        }),
+        { ...binding, amountRaw: '990', swapType: 'EXACT_OUTPUT' }
+      )
+    ).toThrow('requested funding route')
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('FLEX_INPUT', '1000', {
+          amountIn: '1100',
+          minAmountIn: '900',
+          amountOut: '990',
+          minAmountOut: '900'
+        }),
+        { ...binding, amountRaw: '1000', swapType: 'FLEX_INPUT' }
+      )
+    ).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        quoted('FLEX_INPUT', '1000', {
+          amountIn: '1100',
+          amountOut: '990',
+          minAmountOut: '900'
+        }),
+        { ...binding, amountRaw: '1000', swapType: 'FLEX_INPUT' }
+      )
+    ).toThrow('requested funding route')
+  })
+
+  test('accepts an exact-output quote only when the recipient amount stays fixed', () => {
+    const deadline = new Date(Date.now() + 60_000).toISOString()
+    const quote = {
+      correlationId: 'quote-output',
+      quoteRequest: {
+        swapType: 'EXACT_OUTPUT',
+        confidentiality: 'basic',
+        originAsset: 'nep141:usdc.omft.near',
+        destinationAsset: 'nep141:usdc.omft.near',
+        amount: '1000',
+        refundTo: '0x1111111111111111111111111111111111111111',
+        depositType: 'CONFIDENTIAL_INTENTS',
+        refundType: 'CONFIDENTIAL_INTENTS',
+        recipientType: 'DESTINATION_CHAIN',
+        slippageTolerance: 100,
+        recipient: '0x2222222222222222222222222222222222222222'
+      },
+      quote: {
+        amountIn: '1025',
+        minAmountIn: '1000',
+        amountOut: '1000',
+        minAmountOut: '1000',
+        depositAddress: 'deposit.near',
+        deadline
+      }
+    }
+    const binding = {
+      originAsset: 'nep141:usdc.omft.near',
+      destinationAsset: 'nep141:usdc.omft.near',
+      amountRaw: '1000',
+      signerId: '0x1111111111111111111111111111111111111111',
+      recipient: '0x2222222222222222222222222222222222222222',
+      depositType: 'CONFIDENTIAL_INTENTS',
+      refundType: 'CONFIDENTIAL_INTENTS',
+      recipientType: 'DESTINATION_CHAIN',
+      slippageBps: 100,
+      swapType: 'EXACT_OUTPUT'
+    }
+    expect(() => assertConfidentialQuoteBinding(quote, binding)).not.toThrow()
+    expect(() =>
+      assertConfidentialQuoteBinding(quote, { ...binding, swapType: 'EXACT_INPUT' })
+    ).toThrow('requested funding route')
+    expect(() =>
+      assertConfidentialQuoteBinding(
+        { ...quote, quote: { ...quote.quote, minAmountOut: '990' } },
+        binding
+      )
+    ).toThrow('requested funding route')
+    expect(scaleConfidentialBaseAmount('1000000', 6, 6)).toBe('1000000')
+    expect(scaleConfidentialBaseAmount('1000000', 6, 18)).toBe('1000000000000000000')
+    expect(scaleConfidentialBaseAmount('1000000000000000000', 18, 6)).toBe('1000000')
+  })
+
   test('binds the only Shield withdraw action to the approved receiver, asset, and amount', () => {
     const deadline = new Date(Date.now() + 60_000).toISOString()
     const sourceAsset = 'nep141:eth.omft.near'
@@ -1776,6 +2018,28 @@ test.describe('confidential funding safety rules', () => {
         signer_chain_family: 'evm',
         withdraws: [{ sequence: 0 }]
       })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('distinguishes unsent withdrawals from an unconfirmed submission', async () => {
+    const originalFetch = globalThis.fetch
+    try {
+      const api = new ConfidentialFundingApi(apiConfig, 'https://near.example.test', quoteTokens)
+      for (const [delivery, ambiguous] of [
+        ['unsent', false],
+        ['unknown', true]
+      ]) {
+        const cause = FetchError.transport(delivery)
+        globalThis.fetch = async () => {
+          throw cause
+        }
+        await expect(api.submitWithdraws({ withdraws: [{}] })).rejects.toMatchObject({
+          ambiguous,
+          cause
+        })
+      }
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -2198,3 +2462,167 @@ test('confidential account transfer freezes the signed-intent quote for the othe
 function coordinatorOptionsPlan(plans, planId) {
   return plans.get(planId)
 }
+
+test('a Solana Shield deposit refunds only to a Solana address of the same account', async () => {
+  const now = 1_700_000_000_000
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
+  const main = solanaKey('main')
+  const leg = solanaKey('task-leg')
+  let created = 0
+  const source = {
+    chainId: solanaChainId,
+    chainName: 'sol',
+    assetId: `${solanaChainId}/slip44:501`,
+    protocolAssetId: 'nep141:sol.omft.near'
+  }
+  const signer = '0x1111111111111111111111111111111111111111'
+  const quotes = []
+  const records = new Map()
+  const coordinator = new ConfidentialFundingCoordinator({
+    network: 'mainnet',
+    evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
+    now: () => now,
+    createId: () => `deposit-solana-${++created}`,
+    api: {
+      async quoteFlexibleDeposit(request) {
+        quotes.push(request)
+        return {
+          correlationId: 'synthetic',
+          quoteRequest: {
+            dry: false,
+            swapType: 'FLEX_INPUT',
+            confidentiality: 'basic',
+            originAsset: request.originAsset,
+            destinationAsset: request.originAsset,
+            amount: '11000000',
+            refundTo: request.refundTo,
+            depositType: 'ORIGIN_CHAIN',
+            refundType: 'ORIGIN_CHAIN',
+            recipient: request.signerId,
+            recipientType: 'CONFIDENTIAL_INTENTS',
+            slippageTolerance: request.slippageBps
+          },
+          quote: {
+            amountIn: '11000000',
+            minAmountIn: '10000000',
+            amountOut: '11000000',
+            minAmountOut: '11000000',
+            depositAddress: solanaKey(`deposit-address-${quotes.length}`),
+            deadline: new Date(now + 600_000).toISOString()
+          }
+        }
+      }
+    },
+    store: {
+      listExternalDeposits: async () => [...records.values()],
+      putExternalDeposit: async record => {
+        records.set(record.depositId, record)
+      },
+      getSession: async () => ({ accessToken: 'synthetic', expiresAt: now + 1_000_000 })
+    },
+    signer: {
+      resolveIdentity: async () => ({
+        address: signer,
+        addressIndex: 0,
+        context: {
+          keyDomainSource: { kind: 'software' },
+          chainAccount: {
+            scope: { keyDomainId: 'wallet:one', accountId: 'account:one', chainId: 'eip155:1' }
+          }
+        }
+      })
+    },
+    assets: {
+      get: () => ({ asset: { namespace: 'slip44' }, metadata: { symbol: 'SOL', decimals: 9 } })
+    },
+    protocolTokens: [{ assetId: source.protocolAssetId, blockchain: 'sol', decimals: 9 }],
+    assetMappings: [{ assetId: source.assetId, protocolAssetId: source.protocolAssetId }],
+    isOwnSolanaAddress: async (scope, address) =>
+      scope.keyDomainId === 'wallet:one' &&
+      scope.accountId === 'account:one' &&
+      (address === main || address === leg),
+    scheduleMonitoring: async () => {}
+  })
+  const request = {
+    network: 'mainnet',
+    keyDomainId: 'wallet:one',
+    accountId: 'account:one',
+    source
+  }
+  // A refund to any other Solana key, even a valid one, is refused before a quote exists.
+  for (const refundAddress of [solanaKey('stranger'), main.toLowerCase(), leg.toLowerCase()]) {
+    await expect(coordinator.createExternalDeposit({ ...request, refundAddress })).rejects.toThrow(
+      'refund address is invalid'
+    )
+  }
+  expect(quotes).toHaveLength(0)
+  // The account's own address funds Shield and a task leg sweeps back; each owns its order and
+  // signs its status challenge.
+  for (const [index, refundAddress] of [main, leg].entries()) {
+    const record = await coordinator.createExternalDeposit({ ...request, refundAddress })
+    expect(record).toMatchObject({ refundAddress, signerId: signer, amountMode: 'minimum' })
+    expect(quotes[index]).toMatchObject({
+      refundTo: refundAddress,
+      viewer: { chainFamily: 'solana', walletAddress: refundAddress }
+    })
+  }
+})
+
+test('Shield routes only SOL and Solana USDC, and only in builds with Solana', t => {
+  for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value: '', configurable: true })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else delete globalThis[key]
+    })
+  }
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const priceUpdatedAt = new Date(1_700_000_000_000).toISOString()
+  const catalog = [
+    { assetId: 'nep141:sol.omft.near', blockchain: 'sol', decimals: 9, symbol: 'SOL' },
+    {
+      assetId: 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near',
+      blockchain: 'sol',
+      contractAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      decimals: 6,
+      symbol: 'USDC'
+    },
+    {
+      assetId: 'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near',
+      blockchain: 'sol',
+      contractAddress: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+      decimals: 6,
+      symbol: 'USDT'
+    }
+  ].map(token => ({ price: 1, priceUpdatedAt, ...token }))
+  const create = solanaShield =>
+    createBackgroundConfidentialFundingCoordinator(
+      [],
+      [],
+      [],
+      createIntentsWalletAssetCatalog(catalog, 'mainnet').definitions,
+      catalog,
+      getActiveChainEndpointSettings(),
+      async () => {},
+      undefined,
+      undefined,
+      { solanaShield }
+    )
+  const routes = catalog.map(token => ({
+    chainId: solanaChainId,
+    assetId: token.contractAddress
+      ? `${solanaChainId}/token:${token.contractAddress}`
+      : `${solanaChainId}/slip44:501`,
+    protocolAssetId: token.assetId
+  }))
+  const withSolana = create(true)
+  expect(routes.map(route => withSolana.hasExternalDepositAsset(route))).toEqual([
+    true,
+    true,
+    false
+  ])
+  const withoutSolana = create(false)
+  expect(routes.some(route => withoutSolana.hasExternalDepositAsset(route))).toBe(false)
+})

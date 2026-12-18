@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { createContext, useContext } from 'react'
 import type { FundingSource } from '@/types'
 import { cn } from '@/lib/utils'
@@ -24,11 +25,12 @@ export function LegacyAddressToggle({
   expanded: boolean
   onToggle: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <button
       type="button"
-      aria-label="Legacy Zcash addresses"
-      title={expanded ? 'Hide Legacy address' : 'Show Legacy address'}
+      aria-label={t('transaction.legacyAddresses')}
+      title={t(expanded ? 'transaction.hideLegacy' : 'transaction.showLegacy')}
       aria-expanded={expanded}
       onClick={onToggle}
       className="wallet-interactive -ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-expanded:[&>svg]:rotate-180"

@@ -1,18 +1,17 @@
 import {
-  MAX_GRPC_WEB_RESPONSE_BYTES,
-  RPC_PROBE_TIMEOUT_MS,
   RPC_REGISTRY_FETCH_TIMEOUT_MS,
   RPC_REGISTRY_URL,
   type RpcEndpointOption
 } from '@/config/rpc-endpoints'
 import type { Network } from '@/types'
-import { isValidMarginalFeeZats } from '@/config/fee'
-import { hexToBytes } from '@/lib/bytes'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { parseExplorer, type CustomChainExplorer } from '@/core/chains/chain-endpoint-settings'
+import { request } from '@/lib/fetch'
 
 export interface RpcRegistryChain {
   id: string
   bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
+  explorers?: CustomChainExplorer[]
+  bonsaiExplorers?: CustomChainExplorer[]
   chain: string
   network: string
   label: string
@@ -36,6 +35,29 @@ let activeRegistry: RpcRegistryDocument | null = null
 
 export function setActiveRpcRegistryDocument(registry: RpcRegistryDocument | null): void {
   activeRegistry = registry
+}
+
+export function getZcashRegistryChain(network: Network) {
+  return activeRegistry?.chains.find(entry => entry.id === `zcash-${network}`)
+}
+
+function parseExplorers(value: unknown): CustomChainExplorer[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > 16) return undefined
+  try {
+    const seen = new Set<string>()
+    const explorers: CustomChainExplorer[] = []
+    for (const entry of value) {
+      if (typeof entry?.transactionPath !== 'string') return undefined
+      const explorer = parseExplorer(entry)
+      const key = `${explorer.baseUrl}/${explorer.transactionPath}`
+      if (!isSafeRpcUrl(explorer.baseUrl) || seen.has(key)) return undefined
+      seen.add(key)
+      explorers.push(explorer)
+    }
+    return explorers
+  } catch {
+    return undefined
+  }
 }
 
 export function getManagedRpcEndpointOptions(
@@ -99,12 +121,20 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
     }
 
     chainIds.add(chain.id)
+    const isZcash =
+      chain.chain === 'zcash' &&
+      (chain.network === 'mainnet' || chain.network === 'testnet') &&
+      chain.id === `zcash-${chain.network}` &&
+      chain.probe === 'zcash-lightwalletd-grpc-web'
+    const explorers = isZcash && parseExplorers(chain.explorers)
+    const bonsaiExplorers =
+      isZcash && chain.network === 'testnet' && parseExplorers(chain.bonsaiExplorers)
     chains.push({
       id: chain.id,
-      ...(chain.id === 'zcash-mainnet' &&
-        chain.chain === 'zcash' &&
+      ...(explorers && { explorers }),
+      ...(bonsaiExplorers && { bonsaiExplorers }),
+      ...(isZcash &&
         chain.network === 'mainnet' &&
-        chain.probe === 'zcash-lightwalletd-grpc-web' &&
         chain.bonsaiEnabled &&
         typeof chain.bonsaiEnabled === 'object' && {
           bonsaiEnabled: {
@@ -125,347 +155,18 @@ export function parseRpcRegistryDocument(value: unknown): RpcRegistryDocument | 
 }
 
 export async function fetchRpcRegistry(fetchFunction?: typeof fetch): Promise<RpcRegistryDocument> {
-  const response = await fetchWithTimeout(RPC_REGISTRY_URL, {
-    ...jsonRequestInit({ cache: 'no-store' }),
+  const response = await request(RPC_REGISTRY_URL, {
+    redirect: 'follow',
+    headers: { Accept: 'application/json' },
     timeoutMs: RPC_REGISTRY_FETCH_TIMEOUT_MS,
     fetcher: fetchFunction,
+    responseType: 'response',
     acceptHttpErrors: 'status-only'
   })
   if (!response.ok) throw new Error(`RPC registry returned HTTP ${response.status}`)
   const registry = parseRpcRegistryDocument(await response.json())
   if (!registry) throw new Error('RPC registry returned an invalid document')
   return registry
-}
-
-export async function probeRpcEndpoint(
-  endpoint: RpcEndpointOption,
-  fetchFunction?: typeof fetch,
-  timeoutMs = RPC_PROBE_TIMEOUT_MS
-): Promise<number> {
-  const startedAt = performance.now()
-  await fetchGrpcWebData(
-    endpoint.url,
-    'GetLatestBlock',
-    new Uint8Array(5),
-    fetchFunction,
-    timeoutMs,
-    undefined,
-    'probe'
-  )
-  return Math.round(performance.now() - startedAt)
-}
-
-export async function fetchTransactionHeight(
-  rpcUrl: string,
-  txid: string,
-  signal?: AbortSignal
-): Promise<number | null> {
-  if (!/^[0-9a-f]{64}$/i.test(txid)) throw new Error('Invalid Zcash transaction ID')
-  const request = Uint8Array.from([0, 0, 0, 0, 34, 0x1a, 32, ...hexToBytes(txid).reverse()])
-  const frames = await fetchGrpcWebData(
-    rpcUrl,
-    'GetTransaction',
-    request,
-    undefined,
-    RPC_PROBE_TIMEOUT_MS,
-    signal
-  )
-  if (!frames.length) return null
-  const message = frames[0]
-  if (frames.length !== 1 || message[0] !== 0x0a) throw new Error('Invalid Zcash transaction')
-  const size = readVarint(message, 1)
-  const end = size.next + size.value
-  if (!size.value || end > message.length) throw new Error('Invalid Zcash transaction data')
-  if (end === message.length) return 0
-  if (message[end] !== 0x10) throw new Error('Missing Zcash transaction height')
-  const height = readVarint(message, end + 1)
-  if (height.next !== message.length || height.value > 0xffffffff)
-    throw new Error('Invalid Zcash transaction height')
-  return height.value
-}
-
-export async function fetchLatestBlockHeight(
-  rpcUrl: string,
-  fetchFunction?: typeof fetch,
-  timeoutMs = RPC_PROBE_TIMEOUT_MS,
-  signal?: AbortSignal
-): Promise<number> {
-  const dataFrames = await fetchGrpcWebData(
-    rpcUrl,
-    'GetLatestBlock',
-    new Uint8Array(5),
-    fetchFunction,
-    timeoutMs,
-    signal
-  )
-  if (dataFrames.length !== 1) throw new Error('RPC latest block returned multiple data frames')
-  return readLatestBlockHeight(dataFrames[0])
-}
-
-export async function fetchStandardMarginalFee(
-  rpcUrl: string,
-  fetchFunction?: typeof fetch,
-  timeoutMs = RPC_PROBE_TIMEOUT_MS,
-  signal?: AbortSignal
-): Promise<number> {
-  const frames = await fetchGrpcWebData(
-    rpcUrl,
-    'GetStandardFee',
-    new Uint8Array(5),
-    fetchFunction,
-    timeoutMs,
-    signal
-  )
-  if (frames.length !== 1) throw new Error('RPC standard fee returned multiple data frames')
-  const message = frames[0]
-  let offset = 0
-  let fee: number | undefined
-  while (offset < message.length) {
-    const tag = readVarint(message, offset)
-    offset = tag.next
-    if (tag.value > 0xffffffff) throw new Error('RPC standard fee returned an invalid field')
-    const field = Math.floor(tag.value / 8)
-    const wireType = tag.value % 8
-    if (field === 0) throw new Error('RPC standard fee returned an invalid field')
-    if (wireType === 0) {
-      let value = 0n
-      let count = 0
-      while (true) {
-        if (offset >= message.length || count >= 10) throw new Error('Invalid standard fee varint')
-        const byte = message[offset++]
-        if (count === 9 && byte > 1) throw new Error('Invalid standard fee varint')
-        value |= BigInt(byte & 0x7f) << BigInt(count++ * 7)
-        if ((byte & 0x80) === 0) break
-      }
-      if (field === 1) {
-        if (fee !== undefined) throw new Error('RPC standard fee returned duplicate fees')
-        fee = Number(value)
-        if (!isValidMarginalFeeZats(fee)) throw new Error('RPC returned an invalid standard fee')
-      }
-    } else if (field === 1) {
-      throw new Error('RPC returned an invalid standard fee field')
-    } else if (wireType === 1) {
-      offset += 8
-    } else if (wireType === 5) {
-      offset += 4
-    } else if (wireType === 2) {
-      const length = readVarint(message, offset)
-      offset = length.next + length.value
-    } else {
-      throw new Error('RPC standard fee returned an unsupported field')
-    }
-    if (offset > message.length) throw new Error('RPC standard fee returned a truncated response')
-  }
-  if (fee === undefined) throw new Error('RPC returned no standard fee')
-  return fee
-}
-
-export async function fetchBlockTime(
-  rpcUrl: string,
-  height: number,
-  fetchFunction?: typeof fetch,
-  timeoutMs = RPC_PROBE_TIMEOUT_MS,
-  signal?: AbortSignal
-): Promise<number> {
-  if (!Number.isSafeInteger(height) || height <= 0 || height > 0xffffffff) {
-    throw new Error('Invalid block height')
-  }
-  const blockId = Uint8Array.from([0x08, ...encodeVarint(height)])
-  const request = new Uint8Array(5 + blockId.length)
-  new DataView(request.buffer).setUint32(1, blockId.length)
-  request.set(blockId, 5)
-  const dataFrames = await fetchGrpcWebData(
-    rpcUrl,
-    'GetBlock',
-    request,
-    fetchFunction,
-    timeoutMs,
-    signal
-  )
-  if (dataFrames.length !== 1) throw new Error('RPC block returned multiple data frames')
-  return readBlockTime(dataFrames[0], height)
-}
-
-async function fetchGrpcWebData(
-  rpcUrl: string,
-  method: string,
-  body: Uint8Array,
-  fetchFunction: typeof fetch | undefined,
-  timeoutMs: number,
-  signal?: AbortSignal,
-  requestLabel = method
-): Promise<Uint8Array[]> {
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('RPC request timed out')
-  try {
-    const baseUrl = rpcUrl.replace(/\/+$/, '')
-    const response = await fetchWithTimeout(
-      `${baseUrl}/cash.z.wallet.sdk.rpc.CompactTxStreamer/${method}`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/grpc-web+proto',
-          'x-grpc-web': '1'
-        },
-        body: new Uint8Array(body),
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        signal,
-        timeoutMs,
-        maxBytes: MAX_GRPC_WEB_RESPONSE_BYTES,
-        fetcher: fetchFunction,
-        acceptHttpErrors: 'status-only'
-      }
-    )
-    if (response.status !== 200) {
-      throw new Error(`RPC ${requestLabel} returned HTTP ${response.status}`)
-    }
-    const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
-    if (!/^application\/grpc-web(?:\+proto)?(?:;|$)/.test(contentType)) {
-      throw new Error(`RPC ${requestLabel} returned ${contentType || 'no content type'}`)
-    }
-
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    const headerStatus = response.headers.get('grpc-status')
-    if (headerStatus && headerStatus !== '0') {
-      if (method === 'GetTransaction' && headerStatus === '5' && !bytes.length) return []
-      throw new Error(`RPC ${requestLabel} returned gRPC status ${headerStatus}`)
-    }
-    return parseSuccessfulGrpcWebResponse(bytes, method === 'GetTransaction')
-  } catch (error) {
-    if (error instanceof FetchResponseTooLargeError) throw new Error('RPC response is too large')
-    throw error
-  }
-}
-
-function parseSuccessfulGrpcWebResponse(body: Uint8Array, allowNotFound: boolean): Uint8Array[] {
-  let offset = 0
-  const dataFrames: Uint8Array[] = []
-  let grpcStatus: string | undefined
-  while (offset < body.length) {
-    if (body.length - offset < 5) throw new Error('RPC probe returned a truncated frame')
-    const flags = body[offset]
-    if (flags !== 0 && flags !== 0x80) throw new Error('RPC probe returned invalid frame flags')
-    const length = new DataView(body.buffer, body.byteOffset + offset + 1, 4).getUint32(0)
-    offset += 5
-    if (length > body.length - offset) throw new Error('RPC probe returned a truncated payload')
-    const payload = body.subarray(offset, offset + length)
-    offset += length
-
-    if ((flags & 0x80) === 0) {
-      dataFrames.push(payload)
-      continue
-    }
-    const trailers = new TextDecoder().decode(payload)
-    grpcStatus = trailers.match(/(?:^|\r?\n)grpc-status:\s*([^\r\n]+)/i)?.[1]?.trim()
-  }
-
-  if (allowNotFound && grpcStatus === '5' && dataFrames.length === 0) return []
-  if (dataFrames.length === 0) throw new Error('RPC probe returned no data frame')
-  if (grpcStatus !== '0')
-    throw new Error(`RPC probe returned gRPC status ${grpcStatus ?? 'missing'}`)
-  return dataFrames
-}
-
-function readVarint(bytes: Uint8Array, start: number): { value: number; next: number } {
-  let value = 0
-  let shift = 0
-  for (let offset = start; offset < bytes.length && offset < start + 5; offset += 1) {
-    const byte = bytes[offset]
-    value += (byte & 0x7f) * 2 ** shift
-    if ((byte & 0x80) === 0) return { value, next: offset + 1 }
-    shift += 7
-  }
-  throw new Error('RPC endpoint returned an invalid protobuf response')
-}
-
-function encodeVarint(value: number): number[] {
-  const bytes: number[] = []
-  do {
-    const byte = value % 128
-    value = Math.floor(value / 128)
-    bytes.push(value > 0 ? byte | 0x80 : byte)
-  } while (value > 0)
-  return bytes
-}
-
-function readBlockTime(message: Uint8Array, expectedHeight: number): number {
-  let offset = 0
-  let height: number | undefined
-  let time: number | undefined
-  while (offset < message.length) {
-    const tag = readVarint(message, offset)
-    offset = tag.next
-    const field = tag.value >>> 3
-    const wireType = tag.value & 7
-    if (field === 0) throw new Error('RPC endpoint returned an invalid protobuf response')
-    if (field === 2 || field === 5) {
-      if (wireType !== 0) throw new Error('RPC endpoint returned an invalid block field')
-      const result = readVarint(message, offset)
-      offset = result.next
-      if (field === 2) {
-        if (height !== undefined) throw new Error('RPC endpoint returned duplicate block height')
-        height = result.value
-      } else {
-        if (time !== undefined) throw new Error('RPC endpoint returned duplicate block time')
-        time = result.value
-      }
-      continue
-    }
-    if (wireType === 0) {
-      offset = readVarint(message, offset).next
-    } else if (wireType === 1) {
-      offset += 8
-    } else if (wireType === 5) {
-      offset += 4
-    } else if (wireType === 2) {
-      const length = readVarint(message, offset)
-      offset = length.next + length.value
-    } else {
-      throw new Error('RPC endpoint returned an unsupported protobuf field')
-    }
-    if (offset > message.length)
-      throw new Error('RPC endpoint returned a truncated protobuf response')
-  }
-  if (height !== expectedHeight) throw new Error('RPC endpoint returned the wrong block height')
-  if (time === undefined || time <= 0 || time > 0xffffffff) {
-    throw new Error('RPC endpoint returned an invalid block time')
-  }
-  return time
-}
-
-function readLatestBlockHeight(message: Uint8Array): number {
-  let offset = 0
-  while (offset < message.length) {
-    const tag = readVarint(message, offset)
-    offset = tag.next
-    const field = tag.value >>> 3
-    const wireType = tag.value & 7
-    if (wireType === 0) {
-      const value = readVarint(message, offset)
-      offset = value.next
-      if (field === 1 && Number.isSafeInteger(value.value) && value.value > 0) {
-        return value.value
-      }
-      continue
-    }
-    if (wireType === 1) {
-      offset += 8
-      continue
-    }
-    if (wireType === 5) {
-      offset += 4
-      continue
-    }
-    if (wireType !== 2) throw new Error('RPC endpoint returned an unsupported protobuf field')
-    const length = readVarint(message, offset)
-    offset = length.next + length.value
-    if (offset > message.length) {
-      throw new Error('RPC endpoint returned a truncated protobuf response')
-    }
-  }
-  throw new Error('RPC endpoint did not report its latest block height')
 }
 
 function isNonEmptyString(value: unknown): value is string {

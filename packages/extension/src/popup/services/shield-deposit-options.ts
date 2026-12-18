@@ -1,4 +1,8 @@
+import { getSolanaNetworkConfig } from '@/config/networks'
+import { english, type Translator } from '@/i18n/translator'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import {
   createBuildAddressGatedChainRegistry,
@@ -37,6 +41,8 @@ const bundledAssetMappings = getAssetProtocolSourceMappings(
 
 export function depositSourceAssetId(token: SwapToken, network: ChainDefinition): string | null {
   if (depositTokenChainId(token) !== network.id) return null
+  if (network.family === 'solana')
+    return resolveShieldSolanaAsset(token, 'mainnet')?.assetId ?? null
   const bundled = bundledAssetMappings.find(
     mapping =>
       mapping.protocolAssetId === token.assetId && mapping.assetId.startsWith(`${network.id}/`)
@@ -49,6 +55,7 @@ export function depositSourceAssetId(token: SwapToken, network: ChainDefinition)
 export function depositTokenChainId(token: SwapToken): string | null {
   const blockchain = token.blockchain.trim().toLowerCase()
   if (blockchain === 'zec' || blockchain === 'zcash') return getZcashChainId('mainnet')
+  if (blockchain === 'sol') return getSolanaNetworkConfig('mainnet').chainId
   return resolveIntentsEvmChainId(
     blockchain,
     resolveEvmNetworkCatalog('mainnet', getActiveChainEndpointSettings())
@@ -60,9 +67,12 @@ export function depositSourceNetworks(): readonly ChainDefinition[] {
   const custom = resolveEvmNetworkCatalog('mainnet', getActiveChainEndpointSettings()).filter(
     network => network.source === 'custom'
   )
+  // The build-gated registry lists Solana only in builds with chain.solana.
   return createBuildAddressGatedChainRegistry(createInitialProductChainRegistry('mainnet', custom))
     .list()
-    .filter(chain => chain.family === 'evm' || chain.family === 'zcash')
+    .filter(
+      chain => chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'solana'
+    )
 }
 
 export function availableDepositTokens(
@@ -163,6 +173,14 @@ export function depositRefundAddressError(
       return 'Enter a valid transparent Zcash address'
     }
   }
+  if (network.family === 'solana') {
+    try {
+      parseSolanaPublicKey(value)
+      return null
+    } catch {
+      return 'Enter a valid Solana address'
+    }
+  }
   return 'Select a supported network'
 }
 
@@ -211,33 +229,39 @@ export function hasDepositSettlementShortfall(record: ExternalShieldDeposit): bo
   )
 }
 
-export function depositStatusLabel(record: ExternalShieldDeposit, now: number): string {
+export function depositStatusLabel(
+  record: ExternalShieldDeposit,
+  now: number,
+  t: Translator = english
+): string {
   if (record.phase === 'awaiting-payment' && depositRemainingRaw(record) === '0') {
-    return 'Awaiting confirmation'
+    return t('portfolio.awaitingConfirmation')
   }
   if (
     record.phase === 'awaiting-payment' &&
     (record.providerStatus === 'INCOMPLETE_DEPOSIT' ||
       BigInt(record.depositedAmountRaw ?? '0') > 0n)
   ) {
-    return 'Partial deposit'
+    return t('portfolio.partialDeposit')
   }
   if (record.phase === 'awaiting-payment' && hasExternalShieldDepositFunding(record)) {
-    return 'Deposit detected'
+    return t('portfolio.depositDetected')
   }
   if (record.phase === 'awaiting-payment' && isExternalShieldDepositExpired(record, now))
-    return 'Quote expired'
+    return t('portfolio.quoteExpired')
   switch (record.phase) {
     case 'awaiting-payment':
-      return 'Awaiting deposit'
+      return t('portfolio.awaitingDeposit')
     case 'processing':
-      return 'Processing'
+      return t('portfolio.processing')
     case 'ready':
-      return hasDepositSettlementShortfall(record) ? 'Received less than minimum' : 'Received'
+      return t(
+        hasDepositSettlementShortfall(record) ? 'portfolio.shortfall' : 'portfolio.receivedAmount'
+      )
     case 'refunded':
-      return 'Refunded'
+      return t('activity.refunded')
     case 'failed':
-      return 'Failed'
+      return t('activity.failed')
   }
 }
 

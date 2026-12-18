@@ -1,8 +1,10 @@
 import { PasswordForm } from '../../components/auth/PasswordForm'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
+import { useTranslation } from '@/i18n'
 
 export function ImportPassword() {
+  const { t } = useTranslation()
   const { navigate, goBack } = useNavigate()
   const { setPassword, importWallet } = useOnboardingStore()
 
@@ -24,9 +26,9 @@ export function ImportPassword() {
   return (
     <PasswordForm
       mode="import"
-      title="Create Password"
-      description="Create a password to unlock your wallet. We cannot recover this password."
-      submitText="Import Wallet"
+      title={t('onboarding.createPassword')}
+      description={t('onboarding.importPasswordDescription')}
+      submitText={t('onboarding.importWalletButton')}
       showTerms={true}
       onSubmit={handleSubmit}
       onBack={handleBack}

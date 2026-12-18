@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { formatTokenQuantity } from '@/lib/number-format'
@@ -99,13 +100,17 @@ export function BalanceTransferAccountCard({
   provider?: ShieldProvider | null
   external?: boolean
 }) {
+  const { t } = useTranslation()
+  const direction = label === 'From' ? t('swap.from') : t('swap.to')
   const AccountControl = onAccountClick ? 'button' : 'div'
   const NetworkControl = onNetworkClick ? 'button' : 'div'
   const accountLabel = external
-    ? 'External transfer'
+    ? t('swap.externalTransfer')
     : domain === 'shield' && provider
       ? SHIELD_PROVIDERS[provider].detailName
-      : balanceTransferDomainLabel(domain)
+      : domain === 'public'
+        ? t('portfolio.public')
+        : balanceTransferDomainLabel(domain)
   return (
     <div className="w-full rounded-xl border border-white/5 bg-wallet-surface px-4 py-4">
       <AccountControl
@@ -113,7 +118,7 @@ export function BalanceTransferAccountCard({
           type: 'button',
           onClick: onAccountClick,
           disabled,
-          'aria-label': `${label}: ${accountLabel}. Change account`
+          'aria-label': t('swap.changeAccount', { direction, account: accountLabel })
         })}
         className="wallet-interactive flex w-full min-w-0 items-center gap-3 rounded text-left focus-visible:outline-2 focus-visible:outline-primary"
       >
@@ -138,22 +143,22 @@ export function BalanceTransferAccountCard({
           {domain === 'shield' ? (
             <>
               <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
-                <span className="shrink-0">{label}</span>
+                <span className="shrink-0">{direction}</span>
                 <span>Shield</span>
               </span>
               <span className="block truncate text-base font-medium">
-                {provider ? SHIELD_PROVIDERS[provider].detailName : 'Select provider'}
+                {provider ? SHIELD_PROVIDERS[provider].detailName : t('swap.selectProvider')}
               </span>
             </>
           ) : external ? (
             <>
-              <span className="block text-xs text-muted">{label}</span>
-              <span className="block text-base font-medium">External transfer</span>
+              <span className="block text-xs text-muted">{direction}</span>
+              <span className="block text-base font-medium">{accountLabel}</span>
             </>
           ) : (
             <>
               <span className="flex min-w-0 items-center gap-2 text-xs text-muted">
-                <span className="shrink-0">{label}</span>
+                <span className="shrink-0">{direction}</span>
                 <span className="truncate">{accountName}</span>
                 {domain === 'public' && network === 'zec' && address ? (
                   <ZcashFundingBadge address={address} />
@@ -184,7 +189,7 @@ export function BalanceTransferAccountCard({
             type: 'button',
             onClick: onNetworkClick,
             disabled,
-            'aria-label': `Select ${label.toLowerCase()} network`
+            'aria-label': label === 'From' ? t('swap.selectFromNetwork') : t('swap.selectToNetwork')
           })}
           className={cn(
             'mt-4 flex w-full items-center gap-3 rounded text-left',
@@ -196,7 +201,7 @@ export function BalanceTransferAccountCard({
             <Icon icon="lucide:globe" width={19} height={19} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-xs text-muted">Network</span>
+            <span className="block text-xs text-muted">{t('send.network')}</span>
             <span className="mt-1 flex items-center gap-1.5 text-base font-medium">
               <ChainIcon
                 chain={network}
@@ -207,7 +212,7 @@ export function BalanceTransferAccountCard({
                 aria-hidden="true"
                 className="shrink-0 rounded"
               />
-              <span className="truncate">{networkName || 'Select network'}</span>
+              <span className="truncate">{networkName || t('common.selectNetwork')}</span>
             </span>
           </span>
           {onNetworkClick && (
@@ -239,6 +244,7 @@ export function BalanceTransferAccounts({
   readonly className?: string
   readonly privateMode?: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <div className={className}>
       {source}
@@ -246,8 +252,8 @@ export function BalanceTransferAccounts({
         {onReverse && (
           <button
             type="button"
-            aria-label="Switch transfer direction"
-            title="Switch transfer direction"
+            aria-label={t('swap.reverse')}
+            title={t('swap.reverse')}
             onClick={onReverse}
             disabled={disabled}
             className={cn(

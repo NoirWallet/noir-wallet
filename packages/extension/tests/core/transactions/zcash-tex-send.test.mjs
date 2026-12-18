@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bech32, bech32m } from '@scure/base'
 import {
+  assertZcashTransferFunding,
   hasTransparentIncludingUnifiedEncoding,
   parseZcashRecipient,
   resolveZcashTransferFundingSource,
@@ -45,6 +46,7 @@ test('both networks route Bonsai addresses through NU8 and require that path for
     [bonsaiTestnet, 'testnet']
   ]) {
     assert.equal(hasTransparentIncludingUnifiedEncoding(address), true)
+    assert.doesNotThrow(() => assertZcashTransferFunding(address, 'bonsai'))
     assert.throws(() => zcashTransferOutputAddress(address, network, 'transparent'))
     const { prefix, words } = bech32m.decode(address, false)
     for (const malformed of [
@@ -105,12 +107,15 @@ test('unknown checksummed address formats cannot be resolved as ZNS names or sen
   }
 })
 
-test('TEX permits only transparent funding and maps to the matching P2PKH output', () => {
-  assert.equal(zcashTransferOutputAddress(mainnet, 'mainnet', 'transparent'), transparentMainnet)
-  assert.equal(
-    zcashTransferOutputAddress(testnet, 'testnet', 'transparent'),
-    'tm9ogR9KukTCiTKvrsSxQwFv2x1vhZTydav'
-  )
+test('only Legacy payments can spend directly to TEX recipients on either network', () => {
+  for (const [address, network, output] of [
+    [mainnet, 'mainnet', transparentMainnet],
+    [testnet.toUpperCase(), 'testnet', 'tm9ogR9KukTCiTKvrsSxQwFv2x1vhZTydav']
+  ]) {
+    assert.equal(zcashTransferOutputAddress(address, network, 'transparent'), output)
+    assert.throws(() => assertZcashTransferFunding(address, 'bonsai'), /Legacy/)
+  }
+  assert.doesNotThrow(() => assertZcashTransferFunding(transparentMainnet, 'bonsai'))
   assert.throws(() => zcashTransferOutputAddress(mainnet, 'mainnet', 'shielded'), /transparent/)
   assert.throws(() => zcashTransferOutputAddress(mainnet, 'mainnet', undefined), /transparent/)
   assert.throws(() => zcashTransferOutputAddress(mainnet, 'mainnet', 'transparent', 'memo'), /memo/)
@@ -120,13 +125,13 @@ test('TEX permits only transparent funding and maps to the matching P2PKH output
   )
 })
 
-test('omitted funding defaults to transparent only for a TEX recipient', () => {
+test('the provider defaults TEX to transparent without enabling Bonsai funding', () => {
   const tex = parseZcashRecipient(mainnet, 'mainnet')
   const regular = parseZcashRecipient(transparentMainnet, 'mainnet')
   assert.equal(resolveZcashTransferFundingSource(tex, undefined), 'transparent')
   assert.equal(resolveZcashTransferFundingSource(regular, undefined), 'shielded')
   assert.equal(resolveZcashTransferFundingSource(regular, 'transparent'), 'transparent')
-  assert.throws(() => resolveZcashTransferFundingSource(tex, 'shielded'), /transparent/)
+  assert.throws(() => resolveZcashTransferFundingSource(tex, 'bonsai'), /fundingSource/)
   assert.throws(() => resolveZcashTransferFundingSource(tex, null), /fundingSource/)
 })
 

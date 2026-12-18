@@ -180,8 +180,13 @@ export function projectShieldDappCatalog(input: {
 
 export function projectShieldDappQuote(input: {
   readonly action: 'receive' | 'transfer'
+  readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
   readonly amountRaw: string
+  readonly amountInRaw: string
   readonly amountOutRaw: string
+  readonly minAmountInRaw?: string
+  readonly minAmountOutRaw?: string
+  readonly depositAddress: string
   readonly sourceDecimals: number
   readonly destinationDecimals: number
   readonly sameAsset: boolean
@@ -191,21 +196,40 @@ export function projectShieldDappQuote(input: {
 }): Readonly<{
   layer: 'near-confidential'
   action: 'receive' | 'transfer'
+  swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
   amount: string
+  amountIn: string
+  minAmountIn?: string
+  minAmountOut?: string
   fee: string
   expectedReceive: string
   expiresAt: number
   source: Readonly<{ chainId: string; assetId: string; symbol: string }>
   destination: Readonly<{ chainId: string; assetId: string; symbol: string }>
 }> {
-  const inputRaw = BigInt(input.amountRaw)
+  if (input.depositAddress.length === 0 || input.depositAddress.length > 256) {
+    throw new Error('Shield deposit address is invalid.')
+  }
+  const paidRaw = BigInt(input.amountInRaw)
   const outputRaw = BigInt(input.amountOutRaw)
-  const feeRaw = input.sameAsset && inputRaw > outputRaw ? (inputRaw - outputRaw).toString() : '0'
+  const feeRaw = input.sameAsset && paidRaw > outputRaw ? (paidRaw - outputRaw).toString() : '0'
   const feeDecimals = input.sameAsset ? input.sourceDecimals : input.destinationDecimals
+  const amountDecimals =
+    input.swapType === 'EXACT_OUTPUT' ? input.destinationDecimals : input.sourceDecimals
+  const minAmountIn = input.minAmountInRaw
+    ? formatBaseUnitDecimalAmount(input.minAmountInRaw, input.sourceDecimals)
+    : undefined
+  const minAmountOut = input.minAmountOutRaw
+    ? formatBaseUnitDecimalAmount(input.minAmountOutRaw, input.destinationDecimals)
+    : undefined
   return Object.freeze({
     layer: 'near-confidential',
     action: input.action,
-    amount: formatBaseUnitDecimalAmount(input.amountRaw, input.sourceDecimals),
+    swapType: input.swapType,
+    amount: formatBaseUnitDecimalAmount(input.amountRaw, amountDecimals),
+    amountIn: formatBaseUnitDecimalAmount(input.amountInRaw, input.sourceDecimals),
+    ...(minAmountIn ? { minAmountIn } : {}),
+    ...(minAmountOut ? { minAmountOut } : {}),
     fee: formatBaseUnitDecimalAmount(feeRaw, feeDecimals),
     expectedReceive: formatBaseUnitDecimalAmount(input.amountOutRaw, input.destinationDecimals),
     expiresAt: input.expiresAt,

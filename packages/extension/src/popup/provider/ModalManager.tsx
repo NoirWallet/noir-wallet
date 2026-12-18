@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { useTranslation } from '@/i18n'
 import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
 import {
   Dialog,
@@ -13,6 +14,7 @@ export interface OpenModalOptions<T = any> {
   body: (resolve: (value: T) => void, close: () => void) => React.ReactNode
   position?: React.ComponentProps<typeof DialogContent>['position']
   showCloseButton?: boolean
+  closeLabel?: string
   className?: string
   scroll?: React.ComponentProps<typeof DialogContent>['scroll']
   fixedHeight?: boolean
@@ -27,6 +29,7 @@ interface ModalConfig extends Omit<OpenModalOptions, 'body'> {
 let globalOpenModal: (<T>(options: OpenModalOptions<T>) => Promise<T>) | null = null
 
 export function ModalProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation()
   const [modals, setModals] = useState<ModalConfig[]>([])
   const pending = useRef(new Map<string, () => void>())
 
@@ -54,6 +57,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
           title: options.title,
           position: options.position || 'bottom',
           showCloseButton: options.showCloseButton !== false,
+          closeLabel: options.closeLabel,
           className: options.className,
           scroll: options.scroll,
           fixedHeight: options.fixedHeight,
@@ -104,6 +108,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
           <DialogContent
             position={modal.position}
             showCloseButton={modal.showCloseButton}
+            closeLabel={modal.closeLabel}
             className={modal.className}
             scroll={modal.scroll}
             fixedHeight={modal.fixedHeight}
@@ -111,11 +116,11 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
             {modal.title && (
               <DialogHeader>
                 <DialogTitle>{modal.title}</DialogTitle>
-                <DialogDescription className="sr-only">Modal dialog</DialogDescription>
+                <DialogDescription className="sr-only">{t('common.modal')}</DialogDescription>
               </DialogHeader>
             )}
             {!modal.title && (
-              <DialogDescription className="sr-only">Modal dialog</DialogDescription>
+              <DialogDescription className="sr-only">{t('common.modal')}</DialogDescription>
             )}
             {modal.body}
           </DialogContent>

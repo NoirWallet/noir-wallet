@@ -2,8 +2,6 @@ import { bech32, bech32m } from '@scure/base'
 import bs58check from 'bs58check'
 import type { FundingSource, Network } from '../../types/wallet'
 
-export const TEX_TRANSPARENT_ONLY_MESSAGE = 'This TEX address only accepts transparent ZEC.'
-
 const BASE58_RECEIVER = /^[a-km-zA-HJ-NP-Z1-9]{33}$/
 const UNIFIED_RECEIVER = /^[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{50,}$/
 const TRANSPARENT_INCLUDING_UNIFIED_PREFIX = /^tu(?:test)?1/i
@@ -14,6 +12,7 @@ type AddressFormat = Readonly<{
   prefix: string
   network: Network
   scheme: string
+  requiredFundingSource?: 'transparent'
   receiver?: RegExp
   /** Bech32 payload length; the decoded HRP must equal `prefix` exactly. */
   bech32Bytes?: number
@@ -35,8 +34,13 @@ const ADDRESS_FORMATS: readonly AddressFormat[] = [
     receiver: BASE58_RECEIVER
   },
   { prefix: 't2', network: 'testnet', scheme: 'zcash-transparent-p2sh', receiver: BASE58_RECEIVER },
-  { prefix: 'tex1', network: 'mainnet', scheme: 'zcash-tex' },
-  { prefix: 'textest1', network: 'testnet', scheme: 'zcash-tex' },
+  { prefix: 'tex1', network: 'mainnet', scheme: 'zcash-tex', requiredFundingSource: 'transparent' },
+  {
+    prefix: 'textest1',
+    network: 'testnet',
+    scheme: 'zcash-tex',
+    requiredFundingSource: 'transparent'
+  },
   {
     prefix: 'u1',
     network: 'mainnet',
@@ -127,7 +131,7 @@ export type ZcashRecipientAddress = Readonly<{
   scheme: string
   outputAddress: string
   supportsMemo: boolean
-  requiredFundingSource?: 'transparent'
+  requiredFundingSource?: AddressFormat['requiredFundingSource']
 }>
 
 export function parseZcashRecipient(value: unknown, network: Network): ZcashRecipientAddress
@@ -158,8 +162,8 @@ export function parseZcashRecipient(
       address: value,
       scheme: format.scheme,
       outputAddress: encodeZcashP2pkh(network, bytes),
-      supportsMemo: false,
-      requiredFundingSource: 'transparent'
+      requiredFundingSource: format.requiredFundingSource,
+      supportsMemo: false
     }
   }
 
@@ -205,8 +209,8 @@ export function parseZcashAddress(
   value: unknown,
   network: Network
 ): Readonly<{ address: string; scheme: string }> {
-  const { address, scheme, requiredFundingSource } = parseZcashRecipient(value, network)
-  if (requiredFundingSource) throw new Error('Unsupported Zcash address for this operation.')
+  const { address, scheme } = parseZcashRecipient(value, network)
+  if (scheme === 'zcash-tex') throw new Error('Unsupported Zcash address for this operation.')
   return { address, scheme }
 }
 
@@ -225,6 +229,20 @@ export function requireTransferFundingSource(source: unknown = 'shielded') {
   return source
 }
 
+export function getZcashTransferFundingError(address: string, source: FundingSource) {
+  if (typeof address !== 'string' || !address || /\s/u.test(address)) {
+    return 'Invalid Zcash recipient.'
+  }
+  const required = getAddressFormat(address)?.requiredFundingSource
+  if (!required || source === required) return
+  return 'Some exchanges only accept deposits from transparent (Legacy) addresses.'
+}
+
+export function assertZcashTransferFunding(address: string, source: FundingSource): void {
+  const error = getZcashTransferFundingError(address, source)
+  if (error) throw new Error(error)
+}
+
 export function resolveZcashTransferFundingSource(
   recipient: ZcashRecipientAddress,
   requested: unknown
@@ -233,9 +251,7 @@ export function resolveZcashTransferFundingSource(
     throw new Error('Invalid params: "fundingSource" must be "shielded" or "transparent"')
   }
   const source = requested ?? recipient.requiredFundingSource ?? 'shielded'
-  if (recipient.requiredFundingSource && source !== recipient.requiredFundingSource) {
-    throw new Error(TEX_TRANSPARENT_ONLY_MESSAGE)
-  }
+  assertZcashTransferFunding(recipient.address, source)
   return source
 }
 

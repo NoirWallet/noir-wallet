@@ -80,6 +80,7 @@ export function buildZcashPublicPrivateSendPreviewRequest(input: {
   readonly recipient: string
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
+  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
 }): ReturnType<typeof buildLiveSwapQuoteRequest> {
   if (input.fundingSource === 'shielded') return null
   const tokenIn = input.sourceTokens.find(
@@ -98,6 +99,7 @@ export function buildZcashPublicPrivateSendPreviewRequest(input: {
     refundAddress: input.sender,
     recipientAddress: input.recipient,
     confidentiality: 'basic',
+    ...(input.swapType === undefined ? {} : { swapType: input.swapType }),
     blocked: false
   })
 }
@@ -118,6 +120,7 @@ interface PublicPrivateSendPreviewIdentity {
   readonly amountRaw: string
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
+  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   readonly feeSelectionKey: string
 }
 
@@ -156,6 +159,7 @@ export function createPublicPrivateSendPreviewKey(
     input.amountRaw,
     input.slippage,
     input.quoteMode,
+    input.swapType ?? 'EXACT_INPUT',
     input.feeSelectionKey
   ])
 }
@@ -187,6 +191,7 @@ export function buildPublicPrivateSendPreviewRequest(
     refundAddress: input.sender,
     recipientAddress: input.recipient,
     confidentiality: 'basic',
+    swapType: input.swapType ?? 'EXACT_INPUT',
     blocked: false
   })
   if (!quote || quote.amount !== input.amountRaw) return null
@@ -230,11 +235,24 @@ type PublicPrivateSendScope = Readonly<{
   network: Network
   assetId: string
 }>
+type PublicPrivacySwapType = 'EXACT_INPUT' | 'EXACT_OUTPUT'
+
+export function readPublicPrivacySwapType(
+  searchParams: URLSearchParams
+): PublicPrivacySwapType | undefined | null {
+  const values = searchParams.getAll('swapType')
+  if (values.length === 0) return undefined
+  return values.length === 1 && (values[0] === 'EXACT_INPUT' || values[0] === 'EXACT_OUTPUT')
+    ? values[0]
+    : null
+}
+
 type PublicPrivateSendDraft = Readonly<{
   recipient: string
   amount: string
   maximum: boolean
   sendPrivately: true
+  swapType?: PublicPrivacySwapType
 }> &
   Readonly<PublicPrivateFunding>
 
@@ -254,6 +272,7 @@ export function buildPublicPrivateSendPath(
     readonly recipient: string
     readonly amount: string
     readonly maximum?: boolean
+    readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   } & PublicPrivateSendScope &
     PublicPrivateFunding
 ): string {
@@ -283,7 +302,8 @@ export function buildPublicPrivateSendPath(
     source: input.assetId,
     recipient,
     amount: input.amount,
-    review: '1'
+    review: '1',
+    swapType: input.swapType ?? 'EXACT_INPUT'
   })
   if (funding.fundingSource) query.set('fundingSource', funding.fundingSource)
   if (funding.sourceAddress) query.set('sourceAddress', funding.sourceAddress)
@@ -321,7 +341,9 @@ function parseScopedPublicPrivacyDraft(
   )
   const isZec = scope.assetId === ZEC_ZCASH_ASSET
   const from = isZec && privacyKey === 'sendPrivately' ? searchParams.getAll('from') : []
+  const swapType = readPublicPrivacySwapType(searchParams)
   if (
+    swapType === null ||
     !funding ||
     searchParams.getAll('fundingSource').length > 1 ||
     searchParams.getAll('sourceAddress').length > 1 ||
@@ -344,7 +366,8 @@ function parseScopedPublicPrivacyDraft(
     recipient,
     amount,
     maximum: searchParams.get('maximum') === '1',
-    sendPrivately: true as const
+    sendPrivately: true as const,
+    ...(swapType === undefined ? {} : { swapType })
   })
 }
 

@@ -19,7 +19,6 @@ const readSource = path => readFileSync(new URL(path, import.meta.url), 'utf-8')
 
 const walletConfigSource = readSource('../../../src/config/wallet.ts')
 const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
-const zcashTransferHookSource = readSource('../../../src/popup/hooks/useZcashTransfer.ts')
 const approvalSource = readSource('../../../src/popup/pages/dapp/Approval.tsx')
 const backgroundSource = readSource('../../../src/background/index.ts')
 const dappHandlerSource = readSource('../../../src/background/dapp-handler.ts')
@@ -49,7 +48,7 @@ describe('Shielding minimum balance regressions', () => {
     assert.equal(balance.transparent, '0.001443')
     assert.equal(balance.shieldable, '0')
     assert.equal(canShieldTransparentFunds(balance), false)
-    assert.match(zcashTransferHookSource, /getShieldableTransparentBalance\(balance\)/)
+    assert.equal(resolveZcashTransparentShieldFundingBalance(balance).available, '0')
   })
 
   it('uses the inputs selected by the broadcast shield transaction', () => {

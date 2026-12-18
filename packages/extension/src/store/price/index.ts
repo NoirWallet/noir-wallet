@@ -14,8 +14,9 @@ import {
   type AssetMarketHistoryReadModel
 } from '@/core/prices'
 import { isFreshWalletAssetPrice } from '@/core/prices/asset-price'
-import { supportsRheaBatchPrice } from '@/services/market/rhea-batch-prices'
+import { supportsBatchPrice } from './batch-price-requests'
 import type { Network } from '@/types'
+import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 
 type PriceMessenger = (message: Readonly<Record<string, unknown>>) => Promise<unknown>
 
@@ -84,6 +85,7 @@ function parseAssetPriceSnapshot(value: unknown): AssetPriceSnapshot {
 export class AssetPriceClient {
   private snapshot: AssetPriceSnapshot | null = null
   private closeConnection: (() => void) | undefined
+  private stopWatching: (() => void) | undefined
   private notifyDemand: (() => void) | undefined
   private reconnect: ReturnType<typeof setTimeout> | undefined
   private readonly listeners = new Set<() => void>()
@@ -133,6 +135,12 @@ export class AssetPriceClient {
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
+    if (typeof document !== 'undefined') {
+      this.stopWatching ??= watchWalletActivity(() => {
+        if (this.notifyDemand) this.notifyDemand()
+        else if (isWalletPageActive()) this.connect()
+      })
+    }
     this.connect()
     return () => {
       this.listeners.delete(listener)
@@ -141,9 +149,8 @@ export class AssetPriceClient {
       this.pickerRequests.clear()
       clearTimeout(this.reconnect)
       this.reconnect = undefined
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', this.resume)
-      }
+      this.stopWatching?.()
+      this.stopWatching = undefined
     }
   }
 
@@ -164,7 +171,7 @@ export class AssetPriceClient {
     if (network !== 'mainnet') return null
     const assetIds = new Set<string>()
     for (const id of candidates) {
-      if (id && supportsRheaBatchPrice(id)) assetIds.add(id)
+      if (id && supportsBatchPrice(id)) assetIds.add(id)
       if (assetIds.size === MAXIMUM_PICKER_PRICE_ITEMS) break
     }
     if (assetIds.size === 0) return null
@@ -223,14 +230,13 @@ export class AssetPriceClient {
     ) {
       return
     }
-    document.removeEventListener('visibilitychange', this.resume)
     const port = chrome.runtime.connect({ name: ASSET_PRICE_PORT })
     let revision = -1
     let network: Network | undefined
     let previousDemand: string | undefined
     const notify = () => {
       if (this.closeConnection !== close || !network) return
-      const visible = document.visibilityState === 'visible'
+      const visible = isWalletPageActive()
       const swapAssetIds = new Set<string>()
       let assets = false
       if (visible) {
@@ -239,7 +245,7 @@ export class AssetPriceClient {
           if (entry.demand.kind === 'assets') assets = true
           else
             for (const id of entry.demand.assetIds) {
-              if (id && supportsRheaBatchPrice(id)) swapAssetIds.add(id)
+              if (id && supportsBatchPrice(id)) swapAssetIds.add(id)
             }
         }
       }
@@ -268,7 +274,6 @@ export class AssetPriceClient {
     const detach = () => {
       this.closeConnection = undefined
       this.notifyDemand = undefined
-      document.removeEventListener('visibilitychange', notify)
     }
     const close = () => {
       detach()
@@ -291,7 +296,6 @@ export class AssetPriceClient {
         this.listeners.forEach(listener => listener())
       } catch {}
     })
-    document.addEventListener('visibilitychange', notify)
     port.onDisconnect.addListener(() => {
       void chrome.runtime.lastError
       if (this.closeConnection !== close) return
@@ -299,15 +303,10 @@ export class AssetPriceClient {
       if (this.listeners.size > 0) {
         this.reconnect = setTimeout(() => {
           this.reconnect = undefined
-          if (document.visibilityState === 'visible') this.connect()
-          else document.addEventListener('visibilitychange', this.resume)
+          if (isWalletPageActive()) this.connect()
         }, 1_000)
       }
     })
-  }
-
-  private resume = () => {
-    if (document.visibilityState === 'visible') this.connect()
   }
 }
 

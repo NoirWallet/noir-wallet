@@ -3,11 +3,9 @@ import type {
   TronTransactionSummary,
   TronSignMessageV2Summary
 } from '@/core/keyring/domain'
+import type { Translator } from '@/i18n/translator'
 import {
-  canonicalContentRows,
-  messageSection,
-  payloadDigestRows,
-  reviewRow,
+  createReviewRows,
   type SigningSummaryReviewPresentation,
   type SigningSummaryReviewSection
 } from './review-model'
@@ -16,82 +14,92 @@ function assertNever(value: never): never {
   throw new Error(`Unsupported TRON contract: ${JSON.stringify(value)}`)
 }
 
-function contractPresentation(contract: TronContractSummary): SigningSummaryReviewPresentation {
+function contractPresentation(
+  contract: TronContractSummary,
+  t: Translator
+): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, canonicalContentRows } = createReviewRows(t)
   switch (contract.type) {
     case 'transfer':
       return {
-        title: 'Send TRX',
+        title: t('signing.sendTrx'),
         sections: [
           {
-            title: 'Transfer',
+            title: t('activity.transfer'),
             rows: [
-              reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-              reviewRow('Recipient', contract.to, { code: true, breakAll: true }),
-              reviewRow('Amount', `${contract.amountSun} SUN`, { code: true })
+              reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+              reviewRow(t('send.recipient'), contract.to, { code: true, breakAll: true }),
+              reviewRow(t('send.amount'), `${contract.amountSun} SUN`, { code: true })
             ]
           }
         ]
       }
     case 'transfer-asset':
       return {
-        title: 'Send TRC-10 token',
+        title: t('signing.sendTrc10'),
         sections: [
           {
-            title: 'TRC-10 transfer',
+            title: t('signing.trc10Transfer'),
             rows: [
-              reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-              reviewRow('Recipient', contract.to, { code: true, breakAll: true }),
-              reviewRow('Raw amount', contract.amountRaw, { code: true }),
-              ...canonicalContentRows('Asset name', contract.assetName)
+              reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+              reviewRow(t('send.recipient'), contract.to, { code: true, breakAll: true }),
+              reviewRow(t('signing.rawAmount'), contract.amountRaw, { code: true }),
+              ...canonicalContentRows(t('signing.assetName'), contract.assetName)
             ]
           }
         ]
       }
     case 'vote-witness':
       return {
-        title: 'Vote for witnesses',
-        description: 'Voting changes how this account allocates TRON Power.',
+        title: t('signing.voteWitnesses'),
+        description: t('signing.voteDetail'),
         sections: [
           {
-            title: 'Vote',
-            rows: [reviewRow('Owner', contract.owner, { code: true, breakAll: true })]
+            title: t('signing.vote'),
+            rows: [reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true })]
           },
           {
-            title: `Witnesses (${contract.votes.length})`,
+            title: t('signing.witnesses', { count: contract.votes.length }),
             rows: contract.votes.flatMap((vote, index) => [
-              reviewRow(`Witness ${index + 1}`, vote.voteAddress, { code: true, breakAll: true }),
-              reviewRow(`Votes ${index + 1}`, vote.voteCount, { code: true })
+              reviewRow(t('signing.witness', { number: index + 1 }), vote.voteAddress, {
+                code: true,
+                breakAll: true
+              }),
+              reviewRow(t('signing.votes', { number: index + 1 }), vote.voteCount, { code: true })
             ])
           }
         ]
       }
     case 'trigger-smart-contract': {
       const commonRows = [
-        reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-        reviewRow('Contract', contract.contractAddress, { code: true, breakAll: true }),
-        reviewRow('TRX call value', `${contract.callValueSun} SUN`, { code: true }),
-        reviewRow('Token call value', contract.callTokenValue, { code: true }),
-        reviewRow('Token ID', contract.tokenId, { code: true }),
-        reviewRow('Method selector', contract.methodSelector, { code: true })
+        reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+        reviewRow(t('signing.contract'), contract.contractAddress, { code: true, breakAll: true }),
+        reviewRow(t('signing.trxCallValue'), `${contract.callValueSun} SUN`, { code: true }),
+        reviewRow(t('signing.tokenCallValue'), contract.callTokenValue, { code: true }),
+        reviewRow(t('signing.tokenId'), contract.tokenId, { code: true }),
+        advancedRow(t('signing.selector'), contract.methodSelector, { code: true })
       ]
       const rawSection: SigningSummaryReviewSection = {
-        title: 'Contract data',
-        rows: [...canonicalContentRows('Calldata', contract.calldata)]
+        title: t('signing.contractData'),
+        advanced: true,
+        rows: [...canonicalContentRows(t('signing.calldata'), contract.calldata)]
       }
       switch (contract.interpretation.kind) {
         case 'trc20-transfer':
           return {
-            title: 'Send TRC-20 token',
-            description: 'Token metadata is unavailable, so amounts are shown in raw units.',
+            title: t('signing.sendTrc20'),
+            description: t('signing.rawAmountDetail'),
             sections: [
               {
-                title: 'TRC-20 transfer',
+                title: t('signing.trc20Transfer'),
                 rows: [
-                  reviewRow('Recipient', contract.interpretation.to, {
+                  reviewRow(t('send.recipient'), contract.interpretation.to, {
                     code: true,
                     breakAll: true
                   }),
-                  reviewRow('Raw amount', contract.interpretation.amountRaw, { code: true }),
+                  reviewRow(t('signing.rawAmount'), contract.interpretation.amountRaw, {
+                    code: true
+                  }),
                   ...commonRows
                 ]
               },
@@ -100,18 +108,18 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
           }
         case 'trc20-approve':
           return {
-            title: 'Approve token spending',
-            description: 'This changes how much of the token another address may spend.',
+            title: t('signing.approveToken'),
+            description: t('signing.approveTokenDetail'),
             sections: [
               {
-                title: 'TRC-20 approval',
+                title: t('signing.trc20Approval'),
                 rows: [
-                  reviewRow('Spender', contract.interpretation.spender, {
+                  reviewRow(t('dapp.spender'), contract.interpretation.spender, {
                     code: true,
                     breakAll: true,
                     tone: 'warning'
                   }),
-                  reviewRow('Raw allowance', contract.interpretation.amountRaw, {
+                  reviewRow(t('signing.rawAllowance'), contract.interpretation.amountRaw, {
                     code: true,
                     tone: 'warning'
                   }),
@@ -123,21 +131,23 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
           }
         case 'trc20-transfer-from':
           return {
-            title: 'Transfer approved tokens',
-            description: 'This spends an existing TRC-20 allowance.',
+            title: t('signing.transferApproved'),
+            description: t('signing.transferApprovedDetail'),
             sections: [
               {
-                title: 'TRC-20 transferFrom',
+                title: t('signing.transferFrom'),
                 rows: [
-                  reviewRow('Token owner', contract.interpretation.from, {
+                  reviewRow(t('signing.tokenOwner'), contract.interpretation.from, {
                     code: true,
                     breakAll: true
                   }),
-                  reviewRow('Recipient', contract.interpretation.to, {
+                  reviewRow(t('send.recipient'), contract.interpretation.to, {
                     code: true,
                     breakAll: true
                   }),
-                  reviewRow('Raw amount', contract.interpretation.amountRaw, { code: true }),
+                  reviewRow(t('signing.rawAmount'), contract.interpretation.amountRaw, {
+                    code: true
+                  }),
                   ...commonRows
                 ]
               },
@@ -146,9 +156,9 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
           }
         case 'unrecognized':
           return {
-            title: 'Unknown smart contract call',
-            description: 'Noir Wallet cannot explain this calldata and will not allow signing.',
-            sections: [{ title: 'Smart contract', rows: commonRows }, rawSection]
+            title: t('signing.unknownSmartCall'),
+            description: t('signing.unknownSmartCallDetail'),
+            sections: [{ title: t('signing.smartContract'), rows: commonRows }, rawSection]
           }
         default:
           return assertNever(contract.interpretation)
@@ -157,18 +167,18 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
     case 'freeze-balance-v2':
     case 'unfreeze-balance-v2':
       return {
-        title: contract.type === 'freeze-balance-v2' ? 'Freeze TRX' : 'Unfreeze TRX',
+        title: contract.type === 'freeze-balance-v2' ? t('signing.freeze') : t('signing.unfreeze'),
         description:
           contract.type === 'freeze-balance-v2'
-            ? 'Freezing TRX obtains network resources and may affect availability.'
-            : 'Unfreezing TRX starts the protocol withdrawal process.',
+            ? t('signing.freezeDetail')
+            : t('signing.unfreezeDetail'),
         sections: [
           {
-            title: 'Resource action',
+            title: t('signing.resourceAction'),
             rows: [
-              reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-              reviewRow('Resource', contract.resource),
-              reviewRow('Amount', `${contract.amountSun} SUN`, { code: true })
+              reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+              reviewRow(t('signing.resource'), t(`signing.${contract.resource}`)),
+              reviewRow(t('send.amount'), `${contract.amountSun} SUN`, { code: true })
             ]
           }
         ]
@@ -178,49 +188,49 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
       return {
         title:
           contract.type === 'withdraw-expire-unfreeze'
-            ? 'Withdraw unfrozen TRX'
-            : 'Cancel all unfreezes',
+            ? t('signing.withdrawUnfrozen')
+            : t('signing.cancelUnfreezes'),
         description:
           contract.type === 'withdraw-expire-unfreeze'
-            ? 'Withdraw every currently matured unfreeze balance.'
-            : 'Cancel every pending unfreeze for this owner.',
+            ? t('signing.withdrawUnfrozenDetail')
+            : t('signing.cancelUnfreezesDetail'),
         sections: [
           {
-            title: 'Resource action',
-            rows: [reviewRow('Owner', contract.owner, { code: true, breakAll: true })]
+            title: t('signing.resourceAction'),
+            rows: [reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true })]
           }
         ]
       }
     case 'delegate-resource':
       return {
-        title: 'Delegate resources',
-        description: "Give another address access to this account's TRON resources.",
+        title: t('signing.delegateResources'),
+        description: t('signing.delegateResourcesDetail'),
         sections: [
           {
-            title: 'Delegation',
+            title: t('signing.delegation'),
             rows: [
-              reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-              reviewRow('Receiver', contract.receiver, { code: true, breakAll: true }),
-              reviewRow('Resource', contract.resource),
-              reviewRow('Amount', `${contract.amountSun} SUN`, { code: true }),
-              reviewRow('Locked', contract.locked),
-              reviewRow('Lock period', contract.lockPeriod, { code: true })
+              reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+              reviewRow(t('signing.receiver'), contract.receiver, { code: true, breakAll: true }),
+              reviewRow(t('signing.resource'), t(`signing.${contract.resource}`)),
+              reviewRow(t('send.amount'), `${contract.amountSun} SUN`, { code: true }),
+              reviewRow(t('signing.locked'), contract.locked),
+              reviewRow(t('signing.lockPeriod'), contract.lockPeriod, { code: true })
             ]
           }
         ]
       }
     case 'undelegate-resource':
       return {
-        title: 'Undelegate resources',
-        description: 'Remove delegated TRON resources from another address.',
+        title: t('signing.undelegateResources'),
+        description: t('signing.undelegateResourcesDetail'),
         sections: [
           {
-            title: 'Undelegation',
+            title: t('signing.undelegation'),
             rows: [
-              reviewRow('Owner', contract.owner, { code: true, breakAll: true }),
-              reviewRow('Receiver', contract.receiver, { code: true, breakAll: true }),
-              reviewRow('Resource', contract.resource),
-              reviewRow('Amount', `${contract.amountSun} SUN`, { code: true })
+              reviewRow(t('signing.owner'), contract.owner, { code: true, breakAll: true }),
+              reviewRow(t('signing.receiver'), contract.receiver, { code: true, breakAll: true }),
+              reviewRow(t('signing.resource'), t(`signing.${contract.resource}`)),
+              reviewRow(t('send.amount'), `${contract.amountSun} SUN`, { code: true })
             ]
           }
         ]
@@ -231,56 +241,58 @@ function contractPresentation(contract: TronContractSummary): SigningSummaryRevi
 }
 
 export function tronTransactionReview(
-  summary: TronTransactionSummary
+  summary: TronTransactionSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
-  const presentation = contractPresentation(summary.fields.contract)
+  const { reviewRow, advancedRow, payloadDigestRows, canonicalContentRows } = createReviewRows(t)
+  const presentation = contractPresentation(summary.fields.contract, t)
   return {
     ...presentation,
     sections: [
       ...presentation.sections,
       {
-        title: 'TRON authorization',
+        title: t('signing.tronAuthorization'),
         rows: [
-          reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true }),
-          reviewRow('Contract owner', summary.fields.owner, {
+          advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true }),
+          reviewRow(t('signing.contractOwner'), summary.fields.owner, {
             code: true,
             breakAll: true,
             tone: summary.fields.ownerMatchesSigner ? 'default' : 'danger'
           }),
           reviewRow(
-            'Permission',
+            t('signing.permission'),
             summary.fields.permissionId === 0
-              ? 'Owner permission (0)'
-              : `Active permission (${summary.fields.permissionId})`,
+              ? t('signing.ownerPermission')
+              : t('signing.activePermissionId', { id: summary.fields.permissionId }),
             { tone: summary.fields.permissionId === 0 ? 'default' : 'warning' }
           ),
           reviewRow(
-            'Existing signers',
+            t('signing.existingSigners'),
             summary.fields.existingSigners.length === 0
-              ? 'None'
+              ? t('dapp.none')
               : summary.fields.existingSigners.join('\n'),
             { code: true, breakAll: true }
           )
         ]
       },
       {
-        title: 'Transaction details',
+        title: t('signing.transactionDetails'),
         rows: [
-          reviewRow('Transaction ID', summary.fields.transactionId, {
+          reviewRow(t('signing.transactionId'), summary.fields.transactionId, {
             code: true,
             breakAll: true
           }),
-          reviewRow('Fee limit', `${summary.fields.feeLimitSun} SUN`, { code: true }),
-          reviewRow('Timestamp', `${summary.fields.timestampMs} ms`, { code: true }),
-          reviewRow('Expiration', `${summary.fields.expirationMs} ms`, { code: true }),
-          reviewRow('Reference block', summary.fields.refBlockNum, { code: true }),
-          reviewRow('Reference bytes', summary.fields.refBlockBytes, { code: true }),
-          reviewRow('Reference hash', summary.fields.refBlockHash, {
+          reviewRow(t('signing.feeLimit'), `${summary.fields.feeLimitSun} SUN`, { code: true }),
+          advancedRow(t('signing.timestamp'), `${summary.fields.timestampMs} ms`, { code: true }),
+          advancedRow(t('signing.expiration'), `${summary.fields.expirationMs} ms`, { code: true }),
+          advancedRow(t('signing.referenceBlock'), summary.fields.refBlockNum, { code: true }),
+          advancedRow(t('signing.referenceBytes'), summary.fields.refBlockBytes, { code: true }),
+          advancedRow(t('signing.referenceHash'), summary.fields.refBlockHash, {
             code: true,
             breakAll: true
           }),
-          ...payloadDigestRows('Raw data', summary.fields.rawData),
-          ...canonicalContentRows('Memo', summary.fields.memo)
+          ...payloadDigestRows(t('signing.rawData'), summary.fields.rawData),
+          ...canonicalContentRows(t('activity.memo'), summary.fields.memo)
         ]
       }
     ]
@@ -288,16 +300,21 @@ export function tronTransactionReview(
 }
 
 export function tronMessageReview(
-  summary: TronSignMessageV2Summary
+  summary: TronSignMessageV2Summary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { advancedRow, messageSection } = createReviewRows(t)
   return {
-    title: 'Sign TRON message',
-    description: 'Signing proves control of the address but does not submit a transaction.',
+    title: t('signing.tronMessage'),
+    description: t('signing.tronMessageDetail'),
     sections: [
       messageSection(summary.fields.message, [
-        reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true }),
-        reviewRow('TRON prefix', JSON.stringify(summary.fields.prefix), { code: true }),
-        reviewRow('Signing hash', summary.fields.signingHash, { code: true, breakAll: true })
+        advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true }),
+        advancedRow(t('signing.tronPrefix'), JSON.stringify(summary.fields.prefix), { code: true }),
+        advancedRow(t('signing.signingHash'), summary.fields.signingHash, {
+          code: true,
+          breakAll: true
+        })
       ])
     ]
   }

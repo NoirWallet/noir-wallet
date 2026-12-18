@@ -13,11 +13,9 @@ import type {
   ZcashMessageSummary,
   ZcashTransactionSummary
 } from '@/core/keyring/domain'
+import type { Translator, MessageKey } from '@/i18n/translator'
 import {
-  canonicalContentRows,
-  messageSection,
-  payloadDigestRows,
-  reviewRow,
+  createReviewRows,
   type SigningSummaryReviewPresentation,
   type SigningSummaryReviewRow,
   type TokenAuthorizationReview
@@ -52,8 +50,10 @@ const MAX_UINT256 = ((1n << 256n) - 1n).toString()
 
 function evmRequestedTokenCallRows(
   summary: EvmTransactionSummary,
-  options: EvmReviewPresentationOptions
+  options: EvmReviewPresentationOptions,
+  t: Translator
 ): readonly SigningSummaryReviewRow[] {
+  const { reviewRow } = createReviewRows(t)
   const contract = summary.fields.to
   if (contract === null || summary.fields.calldata.encoding !== 'hex') return []
   const request = decodeErc20CalldataRequest(summary.fields.calldata.value)
@@ -72,33 +72,52 @@ function evmRequestedTokenCallRows(
   }
   const amount = (raw: string) => {
     if (request.kind === 'approve' && raw === MAX_UINT256) {
-      return 'Unlimited'
+      return t('dapp.unlimited')
     }
     return `${formatAmount(raw, knownToken.decimals)} ${knownToken.symbol}`
   }
   const addressRow = (label: string, value: string) =>
     reviewRow(label, formatSortAddress(value), { code: true, title: value })
   return [
-    reviewRow('Requested method', request.kind, { code: true }),
+    reviewRow(t('signing.requestedMethod'), request.kind, { code: true }),
     ...(request.kind === 'approve'
       ? [
-          addressRow('Requested spender', request.spender),
-          reviewRow('Requested allowance', amount(request.amountRaw), {
+          addressRow(t('signing.requestedSpender'), request.spender),
+          reviewRow(t('signing.requestedAllowance'), amount(request.amountRaw), {
             code: true,
             breakAll: true
           })
         ]
       : request.kind === 'transfer'
         ? [
-            addressRow('Requested recipient', request.recipient),
-            reviewRow('Requested amount', amount(request.amountRaw), { code: true, breakAll: true })
+            addressRow(t('signing.requestedRecipient'), request.recipient),
+            reviewRow(t('signing.requestedAmount'), amount(request.amountRaw), {
+              code: true,
+              breakAll: true
+            })
           ]
         : [
-            addressRow('Requested sender', request.sender),
-            addressRow('Requested recipient', request.recipient),
-            reviewRow('Requested amount', amount(request.amountRaw), { code: true, breakAll: true })
+            addressRow(t('signing.requestedSender'), request.sender),
+            addressRow(t('signing.requestedRecipient'), request.recipient),
+            reviewRow(t('signing.requestedAmount'), amount(request.amountRaw), {
+              code: true,
+              breakAll: true
+            })
           ])
   ]
+}
+
+// SPL Token AuthorityType codes; Token-2022 extension types fall back to their raw code.
+const SPL_TOKEN_AUTHORITY_TYPES: readonly MessageKey[] = Object.freeze([
+  'signing.mintTokens',
+  'signing.freezeAccount',
+  'signing.accountOwner',
+  'signing.closeAccount'
+])
+
+function splTokenAuthorityTypeLabel(code: number, t: Translator): string {
+  const key = SPL_TOKEN_AUTHORITY_TYPES[code]
+  return key ? t(key) : t('signing.typeCode', { code })
 }
 
 function assertNever(value: never): never {
@@ -112,25 +131,28 @@ function formatWeiPerGasAsGwei(value: string | null): string | null {
 
 function typedDataRows(
   label: string,
-  value: EvmTypedDataValue
+  value: EvmTypedDataValue,
+  t: Translator
 ): readonly SigningSummaryReviewRow[] {
   switch (value.kind) {
     case 'scalar':
       const breakAll = value.solidityType === 'address' || value.solidityType.startsWith('bytes')
       return [
-        reviewRow(label, `${value.solidityType} · ${value.value}`, {
+        {
+          label,
+          value: `${value.solidityType} · ${value.value}`,
           code: true,
           ...(breakAll ? { breakAll: true } : {})
-        })
+        }
       ]
     case 'struct':
       return value.fields.length === 0
-        ? [reviewRow(label, `${value.typeName} (empty)`)]
-        : value.fields.flatMap(field => typedDataRows(`${label}.${field.name}`, field.value))
+        ? [{ label, value: `${value.typeName} ${t('signing.empty')}` }]
+        : value.fields.flatMap(field => typedDataRows(`${label}.${field.name}`, field.value, t))
     case 'array':
       return value.items.length === 0
-        ? [reviewRow(label, `${value.itemType}[] (empty)`)]
-        : value.items.flatMap((item, index) => typedDataRows(`${label}[${index}]`, item))
+        ? [{ label, value: `${value.itemType}[] ${t('signing.empty')}` }]
+        : value.items.flatMap((item, index) => typedDataRows(`${label}[${index}]`, item, t))
     default:
       return assertNever(value)
   }
@@ -138,61 +160,63 @@ function typedDataRows(
 
 function nearActionRows(
   action: NearActionSummary,
-  index: number
+  index: number,
+  t: Translator
 ): readonly SigningSummaryReviewRow[] {
-  const prefix = `Action ${index + 1}`
+  const { reviewRow, advancedRow, payloadDigestRows, canonicalContentRows } = createReviewRows(t)
+  const prefix = t('signing.actionNumber', { number: index + 1 })
   switch (action.kind) {
     case 'create-account':
-      return [reviewRow(prefix, 'Create account')]
+      return [reviewRow(prefix, t('signing.createAccount'))]
     case 'deploy-contract':
       return [
-        reviewRow(prefix, 'Deploy contract'),
-        ...payloadDigestRows('Contract code', action.code)
+        reviewRow(prefix, t('signing.deployContract')),
+        ...payloadDigestRows(t('signing.contractCode'), action.code)
       ]
     case 'function-call':
       return [
-        reviewRow(prefix, 'Function call'),
-        reviewRow('Method', action.methodName, { code: true }),
-        reviewRow('Gas', action.gas, { code: true }),
-        reviewRow('Deposit', `${action.depositYocto} yoctoNEAR`, { code: true }),
-        ...canonicalContentRows('Arguments', action.args)
+        reviewRow(prefix, t('signing.functionCall')),
+        reviewRow(t('dapp.method'), action.methodName, { code: true }),
+        reviewRow(t('signing.gas'), action.gas, { code: true }),
+        reviewRow(t('signing.deposit'), `${action.depositYocto} yoctoNEAR`, { code: true }),
+        ...canonicalContentRows(t('signing.arguments'), action.args)
       ]
     case 'transfer':
       return [
-        reviewRow(prefix, 'Transfer'),
-        reviewRow('Deposit', `${action.depositYocto} yoctoNEAR`, { code: true })
+        reviewRow(prefix, t('activity.transfer')),
+        reviewRow(t('signing.deposit'), `${action.depositYocto} yoctoNEAR`, { code: true })
       ]
     case 'stake':
       return [
-        reviewRow(prefix, 'Stake'),
-        reviewRow('Stake', `${action.stakeYocto} yoctoNEAR`, { code: true }),
-        reviewRow('Validator key', action.publicKey, { code: true, breakAll: true })
+        reviewRow(prefix, t('signing.stake')),
+        reviewRow(t('signing.stake'), `${action.stakeYocto} yoctoNEAR`, { code: true }),
+        reviewRow(t('signing.validatorKey'), action.publicKey, { code: true, breakAll: true })
       ]
     case 'add-key':
       return [
-        reviewRow(prefix, 'Add access key'),
-        reviewRow('Public key', action.publicKey, { code: true, breakAll: true }),
-        reviewRow('Nonce', action.nonce, { code: true }),
+        reviewRow(prefix, t('signing.addKey')),
+        advancedRow(t('signing.publicKey'), action.publicKey, { code: true, breakAll: true }),
+        advancedRow(t('signing.nonce'), action.nonce, { code: true }),
         reviewRow(
-          'Permission',
+          t('signing.permission'),
           action.permission.kind === 'full-access'
-            ? 'Full access'
-            : `Function call · ${action.permission.receiverId}`,
+            ? t('signing.fullAccess')
+            : `${t('signing.functionCall')} · ${action.permission.receiverId}`,
           { tone: action.permission.kind === 'full-access' ? 'warning' : 'default' }
         ),
         ...(action.permission.kind === 'function-call'
           ? [
               reviewRow(
-                'Allowance',
+                t('signing.allowance'),
                 action.permission.allowanceYocto === null
-                  ? 'Unlimited'
+                  ? t('dapp.unlimited')
                   : `${action.permission.allowanceYocto} yoctoNEAR`,
                 { code: true }
               ),
               reviewRow(
-                'Methods',
+                t('signing.methods'),
                 action.permission.methodNames.length === 0
-                  ? 'All methods'
+                  ? t('signing.allMethods')
                   : action.permission.methodNames.join(', '),
                 { code: true, breakAll: true }
               )
@@ -201,18 +225,18 @@ function nearActionRows(
       ]
     case 'delete-key':
       return [
-        reviewRow(prefix, 'Delete access key'),
-        reviewRow('Public key', action.publicKey, { code: true, breakAll: true })
+        reviewRow(prefix, t('signing.deleteKey')),
+        advancedRow(t('signing.publicKey'), action.publicKey, { code: true, breakAll: true })
       ]
     case 'delete-account':
       return [
-        reviewRow(prefix, 'Delete account', { tone: 'danger' }),
-        reviewRow('Beneficiary', action.beneficiaryId, { code: true, breakAll: true })
+        reviewRow(prefix, t('signing.deleteAccount'), { tone: 'danger' }),
+        reviewRow(t('signing.beneficiary'), action.beneficiaryId, { code: true, breakAll: true })
       ]
     case 'unrecognized':
       return [
-        reviewRow(prefix, `Unknown action tag ${action.actionTag}`, { tone: 'danger' }),
-        ...payloadDigestRows('Action payload', action.payload)
+        reviewRow(prefix, t('signing.unknownTag', { tag: action.actionTag }), { tone: 'danger' }),
+        ...payloadDigestRows(t('signing.actionPayload'), action.payload)
       ]
     default:
       return assertNever(action)
@@ -220,49 +244,68 @@ function nearActionRows(
 }
 
 export function zcashTransactionReview(
-  summary: ZcashTransactionSummary
+  summary: ZcashTransactionSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, canonicalContentRows } = createReviewRows(t)
   return {
-    title: summary.fields.kind === 'shield' ? 'Shield Zcash' : 'Send Zcash',
-    ...(summary.fields.kind === 'shield'
-      ? { description: 'Moves transparent funds into the shielded pool.' }
-      : {}),
+    title: summary.fields.kind === 'shield' ? t('signing.shieldZcash') : t('signing.sendZcash'),
+    ...(summary.fields.kind === 'shield' ? { description: t('signing.shieldDetail') } : {}),
     sections: [
       {
-        title: 'Transaction',
+        title: t('dapp.transaction'),
         rows: [
-          reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true }),
-          reviewRow('Funding source', summary.fields.fundingSource),
-          reviewRow('Fee', `${summary.fields.feeZats} zats`, { code: true }),
-          reviewRow('Transparent inputs', `${summary.fields.transparentInputZats} zats`, {
+          advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true }),
+          reviewRow(t('signing.fundingSource'), t(`signing.${summary.fields.fundingSource}`)),
+          reviewRow(t('send.fee'), `${summary.fields.feeZats} zats`, { role: 'fee', code: true }),
+          reviewRow(t('signing.transparentInputs'), `${summary.fields.transparentInputZats} zats`, {
             code: true
           }),
-          reviewRow('Shielded inputs', `${summary.fields.shieldedInputZats} zats`, { code: true }),
-          reviewRow('Transparent outputs', `${summary.fields.transparentOutputZats} zats`, {
+          reviewRow(t('signing.shieldedInputs'), `${summary.fields.shieldedInputZats} zats`, {
             code: true
           }),
-          reviewRow('Shielded outputs', `${summary.fields.shieldedOutputZats} zats`, { code: true })
+          reviewRow(
+            t('signing.transparentOutputs'),
+            `${summary.fields.transparentOutputZats} zats`,
+            {
+              code: true
+            }
+          ),
+          reviewRow(t('signing.shieldedOutputs'), `${summary.fields.shieldedOutputZats} zats`, {
+            code: true
+          })
         ]
       },
       {
-        title: `Recipients (${summary.fields.recipients.length})`,
+        title: t('signing.recipients', { count: summary.fields.recipients.length }),
         rows: summary.fields.recipients.flatMap((recipient, index) => [
-          reviewRow(`Address ${index + 1}`, recipient.address, { code: true, breakAll: true }),
-          reviewRow(`Amount ${index + 1}`, `${recipient.amountZats} zats`, { code: true }),
-          ...(recipient.memo ? canonicalContentRows(`Memo ${index + 1}`, recipient.memo) : [])
+          reviewRow(`${t('portfolio.address')} ${index + 1}`, recipient.address, {
+            code: true,
+            breakAll: true
+          }),
+          reviewRow(`${t('send.amount')} ${index + 1}`, `${recipient.amountZats} zats`, {
+            code: true
+          }),
+          ...(recipient.memo
+            ? canonicalContentRows(`${t('activity.memo')} ${index + 1}`, recipient.memo)
+            : [])
         ])
       }
     ]
   }
 }
 
-export function zcashMessageReview(summary: ZcashMessageSummary): SigningSummaryReviewPresentation {
+export function zcashMessageReview(
+  summary: ZcashMessageSummary,
+  t: Translator
+): SigningSummaryReviewPresentation {
+  const { advancedRow, messageSection } = createReviewRows(t)
   return {
-    title: 'Sign Zcash message',
-    description: 'Signing proves control of this address and does not move funds.',
+    title: t('signing.zcashMessage'),
+    description: t('signing.zcashMessageDetail'),
     sections: [
       messageSection(summary.fields.message, [
-        reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true })
+        advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true })
       ])
     ]
   }
@@ -270,38 +313,42 @@ export function zcashMessageReview(summary: ZcashMessageSummary): SigningSummary
 
 export function evmTransactionReview(
   summary: EvmTransactionSummary,
-  options: EvmReviewPresentationOptions = {}
+  options: EvmReviewPresentationOptions,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, canonicalContentRows } = createReviewRows(t)
   const currency = options.nativeCurrency
-  const requestedTokenCallRows = evmRequestedTokenCallRows(summary, options)
-  const amountRow = (label: string, raw: string) => {
-    if (!currency) return reviewRow(label, `${raw} wei`, { code: true })
+  const requestedTokenCallRows = evmRequestedTokenCallRows(summary, options, t)
+  const amountRow = (label: string, raw: string, profile: 'fee' | 'review' = 'review') => {
+    const role = profile === 'fee' ? 'fee' : undefined
+    if (!currency) return reviewRow(label, `${raw} wei`, { code: true, role })
     const value = formatAmount(raw, currency.decimals)
-    const profile = label === 'Maximum fee' ? 'fee' : 'review'
     return reviewRow(
       label,
       `${profile === 'fee' ? formatFeeAmount(value) : formatReviewAmount(value).display} ${currency.symbol}`,
       {
         code: true,
+        role,
         amount: { value, symbol: currency.symbol, profile }
       }
     )
   }
   return {
-    title: summary.fields.to === null ? 'Create contract' : 'Review EVM transaction',
-    ...(summary.fields.to === null ? { description: 'Deploys a new smart contract.' } : {}),
+    title: summary.fields.to === null ? t('signing.createContract') : t('signing.evmTransaction'),
+    ...(summary.fields.to === null ? { description: t('signing.deployDetail') } : {}),
     sections: [
       {
-        title: 'Transaction',
+        title: t('dapp.transaction'),
         rows: [
-          reviewRow('From', formatSortAddress(summary.fields.from), {
+          reviewRow(t('send.from'), formatSortAddress(summary.fields.from), {
+            role: 'from',
             code: true,
             title: summary.fields.from
           }),
           reviewRow(
             summary.fields.to !== null && summary.fields.calldata.value !== '0x'
-              ? 'Contract'
-              : 'To',
+              ? t('signing.contract')
+              : t('send.to'),
             summary.fields.to === null ? null : formatSortAddress(summary.fields.to),
             {
               code: true,
@@ -310,35 +357,44 @@ export function evmTransactionReview(
           ),
           amountRow(
             summary.fields.to === null || summary.fields.calldata.value !== '0x'
-              ? 'Native value'
-              : 'Value',
+              ? t('signing.nativeValue')
+              : t('dapp.value'),
             summary.fields.valueWei
           ),
-          amountRow('Maximum fee', summary.fields.maximumFeeWei),
-          ...(options.directContract ? [reviewRow('Execution', 'Public on-chain')] : []),
-          reviewRow('Gas limit', summary.fields.gasLimit, { code: true }),
-          reviewRow('Nonce', summary.fields.nonce, { code: true }),
-          reviewRow('Transaction type', summary.fields.transactionType),
-          reviewRow('Method selector', summary.fields.methodSelector, { code: true }),
-          reviewRow('Gas price', formatWeiPerGasAsGwei(summary.fields.gasPriceWei), { code: true }),
-          reviewRow('Max fee per gas', formatWeiPerGasAsGwei(summary.fields.maxFeePerGasWei), {
+          amountRow(t('signing.maxFee'), summary.fields.maximumFeeWei, 'fee'),
+          ...(options.directContract
+            ? [advancedRow(t('signing.execution'), t('signing.publicOnChain'))]
+            : []),
+          advancedRow(t('signing.gasLimit'), summary.fields.gasLimit, { code: true }),
+          advancedRow(t('signing.nonce'), summary.fields.nonce, { code: true }),
+          advancedRow(t('signing.transactionType'), summary.fields.transactionType),
+          advancedRow(t('signing.selector'), summary.fields.methodSelector, { code: true }),
+          advancedRow(t('signing.gasPrice'), formatWeiPerGasAsGwei(summary.fields.gasPriceWei), {
             code: true
           }),
-          reviewRow(
-            'Priority fee per gas',
+          advancedRow(
+            t('signing.maxGasFee'),
+            formatWeiPerGasAsGwei(summary.fields.maxFeePerGasWei),
+            {
+              code: true
+            }
+          ),
+          advancedRow(
+            t('signing.priorityGasFee'),
             formatWeiPerGasAsGwei(summary.fields.maxPriorityFeePerGasWei),
             { code: true }
           )
         ]
       },
       ...(requestedTokenCallRows.length > 0
-        ? [{ title: 'Calldata request', rows: requestedTokenCallRows }]
+        ? [{ title: t('signing.calldataRequest'), rows: requestedTokenCallRows }]
         : []),
       {
-        title: 'Contract data',
+        title: t('signing.contractData'),
+        advanced: true,
         rows: [
-          ...canonicalContentRows('Calldata', summary.fields.calldata),
-          reviewRow('Access list entries', summary.fields.accessList.length)
+          ...canonicalContentRows(t('signing.calldata'), summary.fields.calldata),
+          reviewRow(t('signing.accessListEntries'), summary.fields.accessList.length)
         ]
       }
     ]
@@ -346,21 +402,22 @@ export function evmTransactionReview(
 }
 
 export function evmPersonalMessageReview(
-  summary: EvmPersonalMessageSummary
+  summary: EvmPersonalMessageSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { messageSection } = createReviewRows(t)
   return {
-    title: 'Sign EVM message',
-    description:
-      'A signature can authorize off-chain actions. It does not directly submit a transaction.',
+    title: t('signing.evmMessage'),
+    description: t('signing.evmMessageDetail'),
     sections: [messageSection(summary.fields.message)]
   }
 }
 
-function permitTime(raw: string, expiration = false): string {
+function permitTime(raw: string, t: Translator, expiration = false): string {
   const seconds = BigInt(raw)
-  if (expiration && seconds === 0n) return 'On submission'
+  if (expiration && seconds === 0n) return t('signing.onSubmission')
   // Keep timestamps outside the Date range exact instead of rendering an invalid date.
-  if (seconds > 8_640_000_000_000n) return `Unix time ${raw}`
+  if (seconds > 8_640_000_000_000n) return t('signing.unixTime', { time: raw })
   return `${new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'medium',
@@ -396,7 +453,8 @@ function erc20PresentationMetadata(
 
 function evmTokenAuthorization(
   summary: EvmTypedDataSummary,
-  options: EvmReviewPresentationOptions
+  options: EvmReviewPresentationOptions,
+  t: Translator
 ): TokenAuthorizationReview | undefined {
   const permit = decodeEvmPermitReview(summary)
   if (!permit) return undefined
@@ -405,7 +463,7 @@ function evmTokenAuthorization(
     kind: permit.kind,
     owner: permit.owner,
     spender: permit.spender,
-    signatureDeadline: permitTime(permit.signatureDeadlineRaw),
+    signatureDeadline: permitTime(permit.signatureDeadlineRaw, t),
     tokens: permit.tokens.map(token => {
       const metadata = erc20PresentationMetadata(options, token.contractAddress)
       return {
@@ -420,7 +478,7 @@ function evmTokenAuthorization(
           BigInt(token.amountRaw) === (1n << BigInt(token.amountBits)) - 1n,
         chainRead: metadata?.source === 'display',
         ...(token.expirationRaw !== undefined
-          ? { expiration: permitTime(token.expirationRaw, true) }
+          ? { expiration: permitTime(token.expirationRaw, t, true) }
           : {})
       }
     })
@@ -429,66 +487,91 @@ function evmTokenAuthorization(
 
 export function evmTypedDataReview(
   summary: EvmTypedDataSummary,
-  options: EvmReviewPresentationOptions = {}
+  options: EvmReviewPresentationOptions,
+  t: Translator
 ): SigningSummaryReviewPresentation {
-  const tokenAuthorization = evmTokenAuthorization(summary, options)
+  const { reviewRow } = createReviewRows(t)
+  const tokenAuthorization = evmTokenAuthorization(summary, options, t)
   return {
     title: tokenAuthorization
       ? tokenAuthorization.kind === 'transfer'
-        ? 'Token transfer authorization'
-        : 'Token authorization'
-      : 'Sign typed data',
+        ? t('signing.tokenTransferAuthorization')
+        : t('signing.tokenAuthorization')
+      : t('signing.signTypedData'),
     ...(tokenAuthorization
       ? { tokenAuthorization }
-      : { description: 'This signature may authorize off-chain or on-chain actions.' }),
+      : { description: t('signing.typedDataDetail') }),
     sections: [
       {
-        title: 'Typed data',
+        title: t('signing.typedData'),
         rows: [
-          reviewRow('Primary type', summary.fields.primaryType, { code: true }),
-          ...typedDataRows('Domain', summary.fields.domain),
-          ...typedDataRows('Message', summary.fields.message),
-          reviewRow('Digest', summary.fields.digestHex, { code: true, breakAll: true })
+          reviewRow(t('signing.primaryType'), summary.fields.primaryType, { code: true }),
+          ...typedDataRows('Domain', summary.fields.domain, t),
+          ...typedDataRows('Message', summary.fields.message, t),
+          reviewRow(t('signing.digest'), summary.fields.digestHex, { code: true, breakAll: true })
         ]
       }
     ]
   }
 }
 
-export function bitcoinPsbtReview(summary: BitcoinPsbtSummary): SigningSummaryReviewPresentation {
+export function bitcoinPsbtReview(
+  summary: BitcoinPsbtSummary,
+  t: Translator
+): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow } = createReviewRows(t)
   return {
-    title: 'Sign Bitcoin transaction',
+    title: t('signing.bitcoinTransaction'),
     sections: [
       {
-        title: 'Transaction',
+        title: t('dapp.transaction'),
         rows: [
-          reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true }),
-          reviewRow('PSBT version', summary.fields.psbtVersion),
-          reviewRow('Total input', `${summary.fields.totalInputSats} sats`, { code: true }),
-          reviewRow('Total output', `${summary.fields.totalOutputSats} sats`, { code: true }),
-          reviewRow('Fee', `${summary.fields.feeSats} sats`, { code: true }),
-          reviewRow('Signing inputs', summary.fields.signingInputIndexes.join(', '), { code: true })
+          advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true }),
+          advancedRow(t('signing.psbtVersion'), summary.fields.psbtVersion),
+          reviewRow(t('signing.totalInput'), `${summary.fields.totalInputSats} sats`, {
+            code: true
+          }),
+          reviewRow(t('signing.totalOutput'), `${summary.fields.totalOutputSats} sats`, {
+            code: true
+          }),
+          reviewRow(t('send.fee'), `${summary.fields.feeSats} sats`, { role: 'fee', code: true }),
+          advancedRow(t('signing.signingInputs'), summary.fields.signingInputIndexes.join(', '), {
+            code: true
+          })
         ]
       },
       {
-        title: `Outputs (${summary.fields.outputs.length})`,
+        title: t('signing.outputs', { count: summary.fields.outputs.length }),
         rows: summary.fields.outputs.flatMap(output => [
-          reviewRow(`Output ${output.index + 1}`, output.classification),
-          reviewRow('Address', output.address, { code: true, breakAll: true }),
-          reviewRow('Amount', `${output.amountSats} sats`, { code: true }),
-          reviewRow('Script', output.scriptPubKeyHex, { code: true, breakAll: true })
+          reviewRow(
+            t('signing.output', { number: output.index + 1 }),
+            t(
+              output.classification === 'recipient'
+                ? 'signing.recipientOutput'
+                : output.classification === 'change'
+                  ? 'signing.changeOutput'
+                  : 'signing.unknownOutputType'
+            )
+          ),
+          reviewRow(t('portfolio.address'), output.address, { code: true, breakAll: true }),
+          reviewRow(t('send.amount'), `${output.amountSats} sats`, { code: true }),
+          advancedRow(t('signing.script'), output.scriptPubKeyHex, { code: true, breakAll: true })
         ])
       },
       {
-        title: `Inputs (${summary.fields.inputs.length})`,
+        title: t('signing.inputs', { count: summary.fields.inputs.length }),
+        advanced: true,
         rows: summary.fields.inputs.flatMap(input => [
-          reviewRow(`Input ${input.index + 1}`, input.ownership),
-          reviewRow('Outpoint', `${input.transactionId}:${input.outputIndex}`, {
+          reviewRow(
+            t('signing.input', { number: input.index + 1 }),
+            t(input.ownership === 'signing-account' ? 'signing.signingInput' : 'signing.external')
+          ),
+          advancedRow(t('signing.outpoint'), `${input.transactionId}:${input.outputIndex}`, {
             code: true,
             breakAll: true
           }),
-          reviewRow('Amount', `${input.amountSats} sats`, { code: true }),
-          reviewRow('Sighash', input.sighashType, { code: true })
+          reviewRow(t('send.amount'), `${input.amountSats} sats`, { code: true }),
+          advancedRow('Sighash', input.sighashType, { code: true })
         ])
       }
     ]
@@ -496,152 +579,244 @@ export function bitcoinPsbtReview(summary: BitcoinPsbtSummary): SigningSummaryRe
 }
 
 export function bitcoinMessageReview(
-  summary: BitcoinBip322MessageSummary
+  summary: BitcoinBip322MessageSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, messageSection } = createReviewRows(t)
   return {
-    title: 'Sign Bitcoin message',
-    description: 'BIP-322 proves control of the selected Bitcoin address.',
+    title: t('signing.bitcoinMessage'),
+    description: t('signing.bitcoinMessageDetail'),
     sections: [
       messageSection(summary.fields.message, [
-        reviewRow('Address', summary.fields.address, { code: true, breakAll: true })
+        reviewRow(t('portfolio.address'), summary.fields.address, { code: true, breakAll: true })
       ])
     ]
   }
 }
 
 export function solanaTransactionReview(
-  summary: SolanaTransactionSummary
+  summary: SolanaTransactionSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, canonicalContentRows } = createReviewRows(t)
   return {
-    title: 'Sign Solana transaction',
+    title: t('signing.solanaTransaction'),
     sections: [
       {
-        title: 'Transaction',
+        title: t('dapp.transaction'),
         rows: [
-          reviewRow('Message version', summary.fields.messageVersion),
-          reviewRow('Fee payer', summary.fields.feePayer, { code: true, breakAll: true }),
-          reviewRow('Recent blockhash', summary.fields.recentBlockhash, {
+          advancedRow(t('signing.messageVersion'), summary.fields.messageVersion),
+          reviewRow(t('signing.feePayer'), summary.fields.feePayer, { code: true, breakAll: true }),
+          advancedRow(t('signing.recentBlockhash'), summary.fields.recentBlockhash, {
             code: true,
             breakAll: true
           }),
-          reviewRow('Required signers', summary.fields.requiredSigners.join('\n'), {
+          advancedRow(t('signing.requiredSigners'), summary.fields.requiredSigners.join('\n'), {
             code: true,
             breakAll: true
           }),
-          reviewRow('Address table lookups', summary.fields.addressTableLookups.length),
+          advancedRow(t('signing.addressTableLookups'), summary.fields.addressTableLookups.length),
           reviewRow(
-            'RPC total fee',
+            t('signing.rpcFee'),
             summary.fields.feeLamports === null
-              ? 'Unavailable'
+              ? t('signing.unavailable')
               : `${summary.fields.feeLamports} lamports`,
-            { code: true }
+            { code: true, role: 'rpc-fee' }
           ),
-          reviewRow('Compute unit limit', summary.fields.computeUnitLimit, { code: true }),
-          reviewRow(
-            'CU price',
+          advancedRow(t('signing.computeUnitLimit'), summary.fields.computeUnitLimit, {
+            code: true
+          }),
+          advancedRow(
+            t('signing.cuPrice'),
             summary.fields.computeUnitPriceMicroLamports === null
               ? null
               : `${summary.fields.computeUnitPriceMicroLamports} micro-lamports/CU`,
             { code: true }
           ),
-          reviewRow(
-            'Max priority fee',
+          advancedRow(
+            t('signing.maxPriorityFee'),
             summary.fields.maximumPriorityFeeLamports === null
               ? null
               : `${summary.fields.maximumPriorityFeeLamports} lamports`,
             { code: true }
           ),
-          reviewRow('Simulation', summary.fields.simulationStatus),
-          reviewRow('Simulated units', summary.fields.simulationUnitsConsumed, { code: true })
+          advancedRow(
+            t('signing.simulation'),
+            t(
+              summary.fields.simulationStatus === 'succeeded'
+                ? 'signing.simulationSuccess'
+                : summary.fields.simulationStatus === 'failed'
+                  ? 'signing.simulationFailure'
+                  : 'signing.simulationNotRun'
+            )
+          ),
+          advancedRow(t('signing.simulatedUnits'), summary.fields.simulationUnitsConsumed, {
+            code: true
+          })
         ]
       },
       {
-        title: `Instructions (${summary.fields.instructions.length})`,
+        title: t('signing.instructions', { count: summary.fields.instructions.length }),
         rows: summary.fields.instructions.flatMap(instruction => {
           const interpretation = instruction.interpretation
           const interpretedRows: SigningSummaryReviewRow[] = []
           switch (interpretation.kind) {
             case 'system-transfer':
               interpretedRows.push(
-                reviewRow('Action', 'System transfer'),
-                reviewRow('From', interpretation.from, { code: true, breakAll: true }),
-                reviewRow('To', interpretation.to, { code: true, breakAll: true }),
-                reviewRow('Amount', `${interpretation.lamports} lamports`, { code: true })
+                reviewRow(t('signing.action'), t('signing.systemTransfer')),
+                reviewRow(t('send.from'), interpretation.from, {
+                  role: 'from',
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('send.to'), interpretation.to, { code: true, breakAll: true }),
+                reviewRow(t('send.amount'), `${interpretation.lamports} lamports`, { code: true })
               )
               break
             case 'spl-token-transfer':
               interpretedRows.push(
-                reviewRow('Action', 'SPL token transfer'),
-                reviewRow('Source', interpretation.source, { code: true, breakAll: true }),
-                reviewRow('Destination', interpretation.destination, {
+                reviewRow(t('signing.action'), t('signing.splTransfer')),
+                reviewRow(t('signing.source'), interpretation.source, {
                   code: true,
                   breakAll: true
                 }),
-                reviewRow('Authority', interpretation.authority, { code: true, breakAll: true }),
-                reviewRow('Raw amount', interpretation.amountRaw, { code: true }),
-                reviewRow('Mint', interpretation.mint, { code: true, breakAll: true })
+                reviewRow(t('signing.destination'), interpretation.destination, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.authority'), interpretation.authority, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.rawAmount'), interpretation.amountRaw, { code: true }),
+                reviewRow(t('signing.mint'), interpretation.mint, { code: true, breakAll: true })
               )
               break
             case 'associated-token-create-idempotent':
               interpretedRows.push(
-                reviewRow('Action', 'Create associated token account if needed'),
-                reviewRow('Payer', interpretation.payer, { code: true, breakAll: true }),
-                reviewRow('Owner', interpretation.owner, { code: true, breakAll: true }),
-                reviewRow('Token account', interpretation.associatedAccount, {
+                reviewRow(t('signing.action'), t('signing.createAssociatedAccount')),
+                reviewRow(t('signing.payer'), interpretation.payer, { code: true, breakAll: true }),
+                reviewRow(t('signing.owner'), interpretation.owner, { code: true, breakAll: true }),
+                reviewRow(t('signing.tokenAccount'), interpretation.associatedAccount, {
                   code: true,
                   breakAll: true
                 }),
-                reviewRow('Mint', interpretation.mint, { code: true, breakAll: true })
+                reviewRow(t('signing.mint'), interpretation.mint, { code: true, breakAll: true })
+              )
+              break
+            case 'spl-token-approve':
+              interpretedRows.push(
+                reviewRow(t('signing.action'), t('signing.approveDelegate'), { tone: 'danger' }),
+                reviewRow(t('signing.tokenAccount'), interpretation.source, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.delegate'), interpretation.delegate, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.owner'), interpretation.owner, { code: true, breakAll: true }),
+                reviewRow(t('signing.rawAmount'), interpretation.amountRaw, { code: true }),
+                reviewRow(t('signing.mint'), interpretation.mint, { code: true, breakAll: true })
+              )
+              break
+            case 'spl-token-set-authority':
+              interpretedRows.push(
+                reviewRow(t('signing.action'), t('signing.changeAuthority'), { tone: 'danger' }),
+                reviewRow(t('signing.target'), interpretation.target, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(
+                  t('signing.authorityType'),
+                  splTokenAuthorityTypeLabel(interpretation.authorityType, t)
+                ),
+                reviewRow(t('signing.currentAuthority'), interpretation.currentAuthority, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(
+                  t('signing.newAuthority'),
+                  interpretation.newAuthority ?? t('signing.removed'),
+                  {
+                    code: interpretation.newAuthority !== null,
+                    breakAll: true
+                  }
+                )
+              )
+              break
+            case 'spl-token-close-account':
+              interpretedRows.push(
+                reviewRow(t('signing.action'), t('signing.closeTokenAccount')),
+                reviewRow(t('signing.tokenAccount'), interpretation.account, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.rentDestination'), interpretation.destination, {
+                  code: true,
+                  breakAll: true
+                }),
+                reviewRow(t('signing.owner'), interpretation.owner, { code: true, breakAll: true })
               )
               break
             case 'compute-unit-limit':
               interpretedRows.push(
-                reviewRow('Action', 'Set compute unit limit'),
-                reviewRow('Units', interpretation.units, { code: true })
+                reviewRow(t('signing.action'), t('signing.setUnitLimit')),
+                reviewRow(t('signing.units'), interpretation.units, { code: true })
               )
               break
             case 'compute-unit-price':
               interpretedRows.push(
-                reviewRow('Action', 'Set compute unit price'),
-                reviewRow('Price', `${interpretation.microLamports} micro-lamports/CU`, {
+                reviewRow(t('signing.action'), t('signing.setUnitPrice')),
+                reviewRow(t('signing.price'), `${interpretation.microLamports} micro-lamports/CU`, {
                   code: true
                 })
               )
               break
             case 'compute-request-heap-frame':
               interpretedRows.push(
-                reviewRow('Action', 'Request heap frame'),
-                reviewRow('Bytes', interpretation.bytes, { code: true })
+                reviewRow(t('signing.action'), t('signing.requestHeap')),
+                reviewRow(t('signing.bytes'), interpretation.bytes, { code: true })
               )
               break
             case 'compute-loaded-accounts-data-size-limit':
               interpretedRows.push(
-                reviewRow('Action', 'Set loaded account data limit'),
-                reviewRow('Bytes', interpretation.bytes, { code: true })
+                reviewRow(t('signing.action'), t('signing.setDataLimit')),
+                reviewRow(t('signing.bytes'), interpretation.bytes, { code: true })
               )
               break
             case 'compute-request-units-deprecated':
               interpretedRows.push(
-                reviewRow('Action', 'Request compute units (legacy)'),
-                reviewRow('Units', interpretation.units, { code: true }),
-                reviewRow('Additional fee', `${interpretation.additionalFeeLamports} lamports`, {
-                  code: true
-                })
+                reviewRow(t('signing.action'), t('signing.requestUnits')),
+                reviewRow(t('signing.units'), interpretation.units, { code: true }),
+                reviewRow(
+                  t('signing.additionalFee'),
+                  `${interpretation.additionalFeeLamports} lamports`,
+                  {
+                    code: true
+                  }
+                )
               )
               break
             case 'unrecognized':
-              interpretedRows.push(reviewRow('Action', 'Unknown instruction', { tone: 'danger' }))
+              interpretedRows.push(
+                reviewRow(t('signing.action'), t('signing.unknownInstruction'), { tone: 'danger' })
+              )
               break
             default:
               assertNever(interpretation)
           }
           return [
-            reviewRow(`Instruction ${instruction.index + 1}`, instruction.programId, {
-              code: true,
-              breakAll: true
-            }),
+            advancedRow(
+              t('signing.instruction', { number: instruction.index + 1 }),
+              instruction.programId,
+              {
+                code: true,
+                breakAll: true
+              }
+            ),
             ...interpretedRows,
-            ...canonicalContentRows('Instruction data', instruction.data)
+            ...canonicalContentRows(t('signing.instructionData'), instruction.data)
           ]
         })
       }
@@ -650,57 +825,75 @@ export function solanaTransactionReview(
 }
 
 export function solanaMessageReview(
-  summary: SolanaMessageSummary
+  summary: SolanaMessageSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, messageSection } = createReviewRows(t)
   return {
-    title: 'Sign Solana message',
-    description: 'Signing proves control of this account and does not submit a transaction.',
+    title: t('signing.solanaMessage'),
+    description: t('signing.solanaMessageDetail'),
     sections: [
       messageSection(summary.fields.message, [
-        reviewRow('Signer', summary.fields.signer, { code: true, breakAll: true }),
-        reviewRow('Domain', summary.fields.domain, { code: true, breakAll: true })
+        advancedRow(t('signing.signer'), summary.fields.signer, { code: true, breakAll: true }),
+        reviewRow(t('signing.domain'), summary.fields.domain, { code: true, breakAll: true })
       ])
     ]
   }
 }
 
 export function nearTransactionReview(
-  summary: NearTransactionSummary
+  summary: NearTransactionSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow } = createReviewRows(t)
   return {
-    title: 'Sign NEAR transaction',
+    title: t('signing.nearTransaction'),
     sections: [
       {
-        title: 'Transaction',
+        title: t('dapp.transaction'),
         rows: [
-          reviewRow('Signer', summary.fields.signerId, { code: true, breakAll: true }),
-          reviewRow('Receiver', summary.fields.receiverId, { code: true, breakAll: true }),
-          reviewRow('Public key', summary.fields.publicKey, { code: true, breakAll: true }),
-          reviewRow('Nonce', summary.fields.nonce, { code: true }),
-          reviewRow('Block hash', summary.fields.blockHash, { code: true, breakAll: true })
+          advancedRow(t('signing.signer'), summary.fields.signerId, { code: true, breakAll: true }),
+          reviewRow(t('signing.receiver'), summary.fields.receiverId, {
+            code: true,
+            breakAll: true
+          }),
+          advancedRow(t('signing.publicKey'), summary.fields.publicKey, {
+            code: true,
+            breakAll: true
+          }),
+          advancedRow(t('signing.nonce'), summary.fields.nonce, { code: true }),
+          reviewRow(t('signing.blockHash'), summary.fields.blockHash, {
+            code: true,
+            breakAll: true
+          })
         ]
       },
       {
-        title: `Actions (${summary.fields.actions.length})`,
-        rows: summary.fields.actions.flatMap(nearActionRows)
+        title: t('signing.actions', { count: summary.fields.actions.length }),
+        rows: summary.fields.actions.flatMap((action, index) => nearActionRows(action, index, t))
       }
     ]
   }
 }
 
 export function nearMessageReview(
-  summary: NearNep413MessageSummary
+  summary: NearNep413MessageSummary,
+  t: Translator
 ): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow, messageSection } = createReviewRows(t)
   return {
-    title: 'Sign NEP-413 message',
-    description: 'This signature may authorize actions for the stated recipient.',
+    title: t('signing.nearMessage'),
+    description: t('signing.nearMessageDetail'),
     sections: [
       messageSection(summary.fields.message, [
-        reviewRow('Signer', summary.fields.signerId, { code: true, breakAll: true }),
-        reviewRow('Public key', summary.fields.publicKey, { code: true, breakAll: true }),
-        reviewRow('Recipient', summary.fields.recipient, { code: true, breakAll: true }),
-        reviewRow('Callback URL', summary.fields.callbackUrl, { breakAll: true }),
-        reviewRow('Nonce', summary.fields.nonceBase64, { code: true, breakAll: true })
+        advancedRow(t('signing.signer'), summary.fields.signerId, { code: true, breakAll: true }),
+        advancedRow(t('signing.publicKey'), summary.fields.publicKey, {
+          code: true,
+          breakAll: true
+        }),
+        reviewRow(t('send.recipient'), summary.fields.recipient, { code: true, breakAll: true }),
+        reviewRow(t('signing.callbackUrl'), summary.fields.callbackUrl, { breakAll: true }),
+        advancedRow(t('signing.nonce'), summary.fields.nonceBase64, { code: true, breakAll: true })
       ])
     ]
   }

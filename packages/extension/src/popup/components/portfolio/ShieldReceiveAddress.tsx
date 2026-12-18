@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -82,8 +83,9 @@ function sameScope(
 }
 
 export function ShieldReceiveAddressSkeleton() {
+  const { t } = useTranslation()
   return (
-    <div role="status" aria-label="Loading receive address" className="pb-5">
+    <div role="status" aria-label={t('portfolio.loadingReceive')} className="pb-5">
       <Skeleton className="mx-auto mt-14 size-[184px] rounded-xl" />
       <Skeleton className="mt-12 h-4 w-44" />
       <Skeleton className="mt-2 h-[62px] w-full rounded-xl" />
@@ -103,6 +105,7 @@ export function ShieldReceiveAddress({
   enabled,
   inline = false
 }: ShieldReceiveAddressProps) {
+  const { t } = useTranslation()
   const hardwareShield =
     provider === 'near-confidential' && account?.walletSource.kind === 'hardware'
   const walletId = account?.walletId ?? ''
@@ -251,7 +254,7 @@ export function ShieldReceiveAddress({
           })
         )
       } catch {
-        setError('Could not open the wallet tab.')
+        setError(t('portfolio.openWalletFailed'))
       } finally {
         busyRef.current = false
         setBusy(false)
@@ -356,7 +359,7 @@ export function ShieldReceiveAddress({
       setChecked(true)
     } catch {
       if (mounted.current && scopeRef.current === requestScope)
-        setCheckError('Could not check deposit status')
+        setCheckError(t('portfolio.checkFailed'))
     } finally {
       if (mounted.current && scopeRef.current === requestScope) setRefreshing(false)
     }
@@ -391,7 +394,7 @@ export function ShieldReceiveAddress({
     currentRecord?.source.chainName ??
     account?.networks.find(item => item.chain.family === 'zcash')?.chain.displayName ??
     'Zcash'
-  const receiveWarning = `Only send ${symbol} on ${displayNetwork}. Using a different asset or network can result in loss of funds.`
+  const receiveWarning = t('portfolio.receiveWarning', { symbol, network: displayNetwork })
   const networkMinimum =
     currentRecord?.amountMode === 'minimum'
       ? formatShieldReceiveNetworkMinimum(
@@ -401,13 +404,19 @@ export function ShieldReceiveAddress({
             : undefined
         )
       : null
+  const exactAmount =
+    currentRecord && currentRecord.amountMode !== 'minimum'
+      ? formatDepositAmount(currentRecord.amountRaw, currentRecord.sourceDecimals)
+      : null
   const paymentRequirement =
     currentRecord && canPay && !payment?.hasDeposit
       ? currentRecord.amountMode === 'minimum'
         ? networkMinimum
-          ? `Minimum deposit $1 (at least ${networkMinimum} ${symbol} on this network)`
-          : 'Minimum deposit $1'
-        : `Send exactly ${formatDepositAmount(currentRecord.amountRaw, currentRecord.sourceDecimals)} ${symbol}`
+          ? t('portfolio.minimumOnNetwork', { amount: networkMinimum, symbol })
+          : t('portfolio.minimumDeposit')
+        : exactAmount === null
+          ? t('portfolio.amountUnavailable')
+          : t('portfolio.exactDeposit', { amount: exactAmount, symbol })
       : null
   const inlineWarning = (
     <div className="mt-4 flex items-start gap-2 text-xs leading-4 text-muted">
@@ -419,8 +428,8 @@ export function ShieldReceiveAddress({
   const statusAction = currentRecord && (
     <button
       type="button"
-      aria-label="Check deposit status"
-      title="Check deposit status"
+      aria-label={t('portfolio.checkDeposit')}
+      title={t('portfolio.checkDeposit')}
       onClick={() => void checkStatus()}
       disabled={refreshing}
       aria-busy={refreshing || undefined}
@@ -470,11 +479,7 @@ export function ShieldReceiveAddress({
         ) : undefined
       }
       qrValue={currentRecord ? (canPay ? currentRecord.depositAddress : undefined) : zcashAddress}
-      qrLabel={
-        currentRecord
-          ? 'One-time receiving address QR code'
-          : 'Zcash shielded receiving address QR code'
-      }
+      qrLabel={currentRecord ? t('portfolio.oneTimeQr') : t('portfolio.zcashQr')}
       warning={
         !inline &&
         (!currentRecord || canPay) && <TransactionNotice tone="warning" message={receiveWarning} />
@@ -486,9 +491,11 @@ export function ShieldReceiveAddress({
             <>
               <p
                 className="text-warning"
-                title={`Valid until ${new Date(currentRecord.expiresAt).toLocaleString()}`}
+                title={t('portfolio.validUntil', {
+                  time: new Date(currentRecord.expiresAt).toLocaleString()
+                })}
               >
-                One-time receive address
+                {t('portfolio.oneTimeAddress')}
               </p>
               <div
                 className={cn(
@@ -506,7 +513,7 @@ export function ShieldReceiveAddress({
                 </span>
                 <button
                   type="button"
-                  aria-label="Copy address"
+                  aria-label={t('common.copyAddress')}
                   disabled={!canPayShieldDeposit(currentRecord, now)}
                   onClick={() => {
                     if (canPayShieldDeposit(currentRecord, Date.now()))
@@ -521,7 +528,9 @@ export function ShieldReceiveAddress({
                     copied={isCopied(`deposit-address:${currentRecord.depositId}`)}
                     width={14}
                   />
-                  {isCopied(`deposit-address:${currentRecord.depositId}`) ? 'Copied' : 'Copy'}
+                  {isCopied(`deposit-address:${currentRecord.depositId}`)
+                    ? t('common.copied')
+                    : t('common.copy')}
                 </button>
               </div>
               {currentRecord.depositMemo && (
@@ -530,11 +539,11 @@ export function ShieldReceiveAddress({
                     className="min-w-0 flex-1 truncate font-mono text-xs"
                     title={currentRecord.depositMemo}
                   >
-                    Memo: {currentRecord.depositMemo}
+                    {t('activity.memo')}: {currentRecord.depositMemo}
                   </span>
                   <button
                     type="button"
-                    aria-label="Copy memo"
+                    aria-label={t('portfolio.copyMemo')}
                     disabled={!canPayShieldDeposit(currentRecord, now)}
                     onClick={() => {
                       if (
@@ -552,7 +561,9 @@ export function ShieldReceiveAddress({
                       copied={isCopied(`deposit-memo:${currentRecord.depositId}`)}
                       width={14}
                     />
-                    {isCopied(`deposit-memo:${currentRecord.depositId}`) ? 'Copied' : 'Copy'}
+                    {isCopied(`deposit-memo:${currentRecord.depositId}`)
+                      ? t('common.copied')
+                      : t('common.copy')}
                   </button>
                 </div>
               )}
@@ -569,12 +580,12 @@ export function ShieldReceiveAddress({
             )}
           >
             <span className="flex shrink-0 items-center gap-1 text-muted">
-              Refund address
+              {t('swap.refundAddress')}
               <button
                 type="button"
-                aria-label="About refund address"
+                aria-label={t('portfolio.aboutRefund')}
                 aria-expanded={showRefundInfo}
-                title="About refund address"
+                title={t('portfolio.aboutRefund')}
                 onClick={() => setShowRefundInfo(value => !value)}
                 className="wallet-interactive flex size-5 items-center justify-center rounded-full"
               >
@@ -589,7 +600,7 @@ export function ShieldReceiveAddress({
                     <ZcashFundingBadge address={currentRecord.refundAddress} />
                   ) : (
                     <span className="shrink-0 text-xs text-muted">
-                      {refundIsPrivate ? 'Incognito' : 'Public'}
+                      {refundIsPrivate ? 'Incognito' : t('portfolio.public')}
                     </span>
                   )}
                 </span>
@@ -603,13 +614,11 @@ export function ShieldReceiveAddress({
             </span>
           </div>
           {showRefundInfo && (!inline || !canPay || payment?.hasDeposit) && (
-            <p className="mt-2 text-xs text-muted">
-              If this deposit cannot complete, funds return to this address on the sending network.
-            </p>
+            <p className="mt-2 text-xs text-muted">{t('portfolio.refundInfo')}</p>
           )}
           {canPay && appFeeBps > 0 && currentRecord.amountMode !== 'minimum' && (
             <p className="mt-2 flex justify-between gap-3 text-xs">
-              <span className="text-muted">Fee</span>
+              <span className="text-muted">{t('send.fee')}</span>
               <span className="text-right">
                 <QuoteFeeAmount
                   sourceAmountRaw={currentRecord.amountRaw}
@@ -626,7 +635,7 @@ export function ShieldReceiveAddress({
                 role="status"
                 className={`text-base font-medium ${hasDepositSettlementShortfall(currentRecord) ? 'text-warning' : ''}`}
               >
-                {depositStatusLabel(currentRecord, now)}
+                {depositStatusLabel(currentRecord, now, t)}
               </h2>
               <button
                 type="button"
@@ -641,7 +650,7 @@ export function ShieldReceiveAddress({
                 }}
                 className="wallet-interactive text-sm text-primary hover:underline"
               >
-                New address
+                {t('portfolio.newAddress')}
               </button>
             </div>
           )}
@@ -649,14 +658,14 @@ export function ShieldReceiveAddress({
             hasExternalShieldDepositFunding(currentRecord) &&
             now >= currentRecord.expiresAt && (
               <p role="status" className="mt-1 text-xs text-muted">
-                Payment window closed
+                {t('portfolio.paymentClosed')}
               </p>
             )}
           {(!canPay || payment?.hasDeposit || currentRecord.settledOutputRaw) && (
             <div className="mt-5 space-y-2 border-t border-white/10 pt-4">
               {!canPay && (
                 <p className="flex justify-between gap-4">
-                  <span className="text-muted">Amount</span>
+                  <span className="text-muted">{t('send.amount')}</span>
                   <span className="break-all text-right">
                     {formatDepositAmount(
                       payment?.paymentAmountRaw ?? currentRecord.amountRaw,
@@ -669,7 +678,7 @@ export function ShieldReceiveAddress({
               {payment?.hasDeposit && currentRecord.phase === 'awaiting-payment' && (
                 <>
                   <p className="flex justify-between gap-4">
-                    <span className="text-muted">Deposited</span>
+                    <span className="text-muted">{t('portfolio.deposited')}</span>
                     <span className="break-all text-right">
                       {formatDepositAmount(
                         currentRecord.depositedAmountRaw ?? '0',
@@ -679,7 +688,7 @@ export function ShieldReceiveAddress({
                     </span>
                   </p>
                   <p className="flex justify-between gap-4">
-                    <span className="text-muted">Remaining</span>
+                    <span className="text-muted">{t('portfolio.remaining')}</span>
                     <span className="break-all text-right">
                       {formatDepositAmount(payment.remainingRaw, currentRecord.sourceDecimals) ??
                         '-'}{' '}
@@ -691,7 +700,7 @@ export function ShieldReceiveAddress({
               {!canPay && (
                 <>
                   <p className="flex justify-between gap-4">
-                    <span className="text-muted">Estimated receive</span>
+                    <span className="text-muted">{t('swap.estimatedReceive')}</span>
                     <span className="break-all text-right">
                       {formatDepositAmount(
                         currentRecord.expectedOutputRaw,
@@ -701,7 +710,7 @@ export function ShieldReceiveAddress({
                     </span>
                   </p>
                   <p className="flex justify-between gap-4">
-                    <span className="text-muted">Minimum receive</span>
+                    <span className="text-muted">{t('swap.minimumReceive')}</span>
                     <span className="break-all text-right">
                       {formatDepositAmount(
                         currentRecord.minimumOutputRaw,
@@ -714,7 +723,7 @@ export function ShieldReceiveAddress({
               )}
               {currentRecord.settledOutputRaw && (
                 <p className="flex justify-between gap-4">
-                  <span className="text-muted">Received</span>
+                  <span className="text-muted">{t('portfolio.receivedAmount')}</span>
                   <span className="break-all text-right">
                     {formatDepositAmount(
                       currentRecord.settledOutputRaw,
@@ -728,7 +737,7 @@ export function ShieldReceiveAddress({
           )}
           {checked && (
             <p role="status" className="mt-3 text-xs text-muted">
-              Checked: {depositStatusLabel(currentRecord, now)}
+              {t('portfolio.checked', { status: depositStatusLabel(currentRecord, now, t) })}
             </p>
           )}
           <TransactionNotice
@@ -743,14 +752,14 @@ export function ShieldReceiveAddress({
         </div>
       ) : (
         <div className={inline ? 'mt-12 w-full' : 'mt-8 w-full'}>
-          <p className="mb-2 text-base text-muted">Receive address</p>
+          <p className="mb-2 text-base text-muted">{t('portfolio.receiveAddress')}</p>
           <div className="flex min-h-12 items-center gap-2 rounded-lg bg-wallet-surface px-3">
             <span className="min-w-0 flex-1 truncate font-mono text-sm" title={zcashAddress}>
               {zcashAddress ? formatSortAddress(zcashAddress) : ''}
             </span>
             <button
               type="button"
-              aria-label="Copy Zcash shielded address"
+              aria-label={t('portfolio.copyNetworkAddress', { network: 'Zcash Shield' })}
               disabled={!zcashAddress}
               onClick={() =>
                 zcashAddress && void copyToClipboard(zcashAddress, 'zcash-shield-address')
@@ -758,7 +767,7 @@ export function ShieldReceiveAddress({
               className="wallet-interactive flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-wallet-selected px-3 disabled:opacity-45"
             >
               <CopyFeedbackIcon copied={isCopied('zcash-shield-address')} width={16} />
-              {isCopied('zcash-shield-address') ? 'Copied' : 'Copy'}
+              {isCopied('zcash-shield-address') ? t('common.copied') : t('common.copy')}
             </button>
           </div>
           {inline && inlineWarning}
@@ -781,10 +790,10 @@ export function ShieldReceiveAddress({
             className="wallet-interactive mt-5 h-11 w-full rounded-lg bg-primary text-sm font-medium text-background enabled:hover:brightness-110 enabled:active:brightness-95 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-45"
           >
             {busy
-              ? 'Generating...'
+              ? t('portfolio.generating')
               : needsShieldHardwareTab(hardwareShield)
-                ? 'Open wallet tab'
-                : 'Generate QR Code'}
+                ? t('portfolio.openWalletTab')
+                : t('portfolio.generateQr')}
           </button>
         ) : !error && canGenerate ? (
           <ShieldReceiveAddressSkeleton />
@@ -797,7 +806,7 @@ export function ShieldReceiveAddress({
                 retrying={busy}
               />
             ) : (
-              <TransactionNotice tone="muted" message="Receiving address unavailable" />
+              <TransactionNotice tone="muted" message={t('portfolio.noReceiveAddress')} />
             )}
           </div>
         )}
@@ -815,7 +824,7 @@ export function ShieldReceiveAddress({
         onClick={() => void createAddress()}
         className="wallet-interactive h-11 w-full rounded-lg bg-primary text-sm font-medium text-background enabled:hover:brightness-110 enabled:active:brightness-95 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-45"
       >
-        {busy ? 'Generating...' : 'Generate QR Code'}
+        {busy ? t('portfolio.generating') : t('portfolio.generateQr')}
       </button>
       {error && <TransactionNotice message={error} className="mt-2" />}
       <Dialog open={open} onOpenChange={setOpen}>
@@ -825,10 +834,8 @@ export function ShieldReceiveAddress({
           scroll="body"
           className="gap-0 p-0"
         >
-          <DialogTitle className="sr-only">Receiving Address</DialogTitle>
-          <DialogDescription className="sr-only">
-            Address and QR code for the selected asset
-          </DialogDescription>
+          <DialogTitle className="sr-only">{t('portfolio.receiveAddress')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('portfolio.addressAndQr')}</DialogDescription>
           {addressContent}
         </DialogContent>
       </Dialog>

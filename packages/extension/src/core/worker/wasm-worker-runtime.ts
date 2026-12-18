@@ -1,8 +1,9 @@
-import { createStreamingFetch } from '@/lib/fetch-utils'
+import { createStreamingFetch } from '@/lib/fetch'
+import type { TransportResolver } from '@/core/transport/fetch-router'
+import { isGrpcWeb, MAX_TRAILER_BYTES, trailerStatus } from '@/infrastructure/chains/zcash/grpc-web'
+import { TRANSPARENT_HISTORY_RPC } from '@/infrastructure/chains/zcash/lightwalletd-client'
 
 const WASM_REQUEST_TIMEOUT_MS = 90_000
-const TRANSPARENT_HISTORY_RPC = '/cash.z.wallet.sdk.rpc.CompactTxStreamer/GetTaddressTxids'
-const MAX_TRAILER_BYTES = 8_192
 
 interface WasmWorkerRuntime {
   Window?: unknown
@@ -19,10 +20,7 @@ function requireSuccessfulHistoryStream(response: Response): Response {
   if (status !== null && (status !== '0' || response.headers.get('content-length') === '0')) {
     return response
   }
-  if (
-    !response.body ||
-    !/^application\/grpc-web(?:\+proto)?(?:;|$)/i.test(response.headers.get('content-type') ?? '')
-  ) {
+  if (!response.body || !isGrpcWeb(response)) {
     throw new Error('Invalid transparent history stream')
   }
 
@@ -65,9 +63,7 @@ function requireSuccessfulHistoryStream(response: Response): Response {
       },
       flush(controller) {
         if (!trailer || remaining !== 0) throw new Error('Incomplete transparent history stream')
-        const text = new TextDecoder().decode(trailer.subarray(header.length))
-        const statuses = [...text.matchAll(/^grpc-status:[ \t]*([^\r\n]*)/gim)]
-        if (statuses.length !== 1 || statuses[0][1].trim() !== '0') {
+        if (trailerStatus(trailer.subarray(header.length)) !== '0') {
           throw new Error('Transparent history stream failed')
         }
         controller.enqueue(trailer)
@@ -82,7 +78,10 @@ function requireSuccessfulHistoryStream(response: Response): Response {
 }
 
 /** Supply the Window APIs requested by voting WASM inside the dedicated worker. */
-export function installWasmWorkerWindowCompatibility(runtime: WasmWorkerRuntime): void {
+export function installWasmWorkerWindowCompatibility(
+  runtime: WasmWorkerRuntime,
+  resolve?: TransportResolver
+): void {
   if (runtime.window != null) return
   if (
     typeof runtime.fetch !== 'function' ||
@@ -94,14 +93,17 @@ export function installWasmWorkerWindowCompatibility(runtime: WasmWorkerRuntime)
   }
 
   const WasmWorkerWindow = function WasmWorkerWindow() {}
-  const fetch = runtime.fetch.bind(runtime)
-  const wasmFetch = createStreamingFetch(async (input, init) => {
-    const response = await fetch(input, init)
-    const url = input instanceof Request ? input.url : input
-    return new URL(url, globalThis.location?.href).pathname.endsWith(TRANSPARENT_HISTORY_RPC)
-      ? requireSuccessfulHistoryStream(response)
-      : response
-  }, WASM_REQUEST_TIMEOUT_MS)
+  const wasmFetch = createStreamingFetch(
+    runtime.fetch.bind(runtime),
+    WASM_REQUEST_TIMEOUT_MS,
+    resolve,
+    (input, response) => {
+      const url = input instanceof Request ? input.url : input
+      return new URL(url, globalThis.location?.href).pathname.endsWith(TRANSPARENT_HISTORY_RPC)
+        ? requireSuccessfulHistoryStream(response)
+        : response
+    }
+  )
   runtime.fetch = wasmFetch
   let compatibilityWindow: object
   Object.defineProperty(WasmWorkerWindow, Symbol.hasInstance, {

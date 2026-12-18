@@ -1,6 +1,7 @@
 import type { Network } from '@/types'
 
 export const ONE_CLICK_TOKEN_CATALOG_URL = 'https://api.zknoir.com/v1/1click/v0/tokens'
+export const ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS = 60_000
 export const RHEA_CATALOG_BASE_URL = 'https://assets.zknoir.com/data'
 export const RHEA_ONE_CLICK_PROXY_URL = 'https://api.rhea.finance/proxy/1click'
 

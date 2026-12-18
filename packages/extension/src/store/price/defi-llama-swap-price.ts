@@ -19,15 +19,11 @@ export async function readDefiLlamaSwapPrice(
 ): Promise<AssetPriceQuote | null> {
   const coinId = defiLlamaContractId(assetId)
   if (!coinId) return null
-  const coins = await readDefiLlamaPrices(
-    [coinId],
-    {
-      maxBytes: 16 * 1024,
-      timeoutMs: 4_000,
-      fetcher
-    },
-    'point'
-  )
+  const coins = await readDefiLlamaPrices([coinId], {
+    maxBytes: 16 * 1024,
+    timeoutMs: 4_000,
+    fetcher
+  })
   if (!coins || !Object.prototype.hasOwnProperty.call(coins, coinId)) return null
   const row = coins[coinId]
   if (

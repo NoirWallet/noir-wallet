@@ -1,6 +1,7 @@
 import { WALLET_CONFIG, ZEC_DECIMALS } from '../../config/wallet.ts'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
 import type { ZcashBalance } from '../../types/wallet.ts'
+import { previewFeeZats } from '../zcash/fee-policy.ts'
 
 export type WasmAccountBalanceSummary = {
   sapling_balance?: bigint | number | string
@@ -34,7 +35,8 @@ function formatZatoshis(value: bigint): string {
 export function getMaxSpendableZec(shieldedBalance: string | number): string {
   const rawBalance =
     typeof shieldedBalance === 'number' ? shieldedBalance : Number(shieldedBalance || 0)
-  const reserve = WALLET_CONFIG.NETWORK_FEE * 2 + WALLET_CONFIG.DUST_THRESHOLD
+  const reserve =
+    (previewFeeZats('standard') * 2) / 10 ** ZEC_DECIMALS + WALLET_CONFIG.DUST_THRESHOLD
   return Math.max(0, rawBalance - reserve).toFixed(ZEC_DECIMALS)
 }
 
@@ -105,11 +107,6 @@ export function mapWasmAccountBalanceToZcashBalance(
         ? transparentConfirmed
         : zatoshiValue(wasmBalance.unshielded_shieldable_balance)
     ),
-    shieldedPools: {
-      sapling: formatZatoshis(saplingTotal),
-      orchard: formatZatoshis(orchardTotal),
-      ironwood: formatZatoshis(ironwoodTotal)
-    },
     confirmed: {
       shielded: formatZatoshis(shieldedConfirmed),
       transparent: formatZatoshis(transparentConfirmed),

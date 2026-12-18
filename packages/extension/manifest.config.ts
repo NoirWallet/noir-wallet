@@ -1,7 +1,13 @@
 import { defineManifest } from '@crxjs/vite-plugin'
+import { providers } from './scripts/lib/transport-providers'
+import { execFileSync } from 'node:child_process'
 import packageJson from './package.json'
 import { DAPP_CONTENT_SCRIPT_MATCHES, EXTENSION_SIDE_PANEL_PATH } from './src/config/extension'
-import { resolveDevelopmentExtensionKey } from './scripts/lib/extension-build-config'
+import {
+  isMarkedTestBuild,
+  resolveDevelopmentExtensionKey,
+  testBuildVersionName
+} from './scripts/lib/extension-build-config'
 import {
   ALL_CHAIN_FEATURE_FLAGS,
   EVM_CHAIN_FEATURE_FLAG,
@@ -9,25 +15,49 @@ import {
 } from './src/config/multichain-feature-flags'
 
 const { version, description } = packageJson
+const transportSources = [...new Set(providers.flatMap(provider => provider.connectSrc ?? []))]
 
 const extensionVersion = version.split('-')[0]
-const isTestnet = process.env.NETWORK_MODE === 'testnet'
 const developmentExtensionKey = resolveDevelopmentExtensionKey(process.env)
+const markedTestBuild = isMarkedTestBuild(process.env)
+const iconDir = markedTestBuild ? 'icons/dev' : 'icons'
+
+function currentCommit(): string | undefined {
+  try {
+    const commit = execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim()
+    return /^[0-9a-f]{8}$/.test(commit) ? commit : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Test builds also say when and from which commit they were built, so testers can tell builds apart.
+const versionName = markedTestBuild
+  ? testBuildVersionName(version, new Date(), currentCommit())
+  : version !== extensionVersion
+    ? version
+    : undefined
+const icons = {
+  '16': `${iconDir}/icon16.png`,
+  '32': `${iconDir}/icon32.png`,
+  '48': `${iconDir}/icon48.png`,
+  '128': `${iconDir}/icon128.png`
+}
 const earlyEvmProviderEnabled = parseEnabledChainFeatureFlags(
   process.env.ENABLED_CHAIN_FEATURE_FLAGS,
   ALL_CHAIN_FEATURE_FLAGS
 ).includes(EVM_CHAIN_FEATURE_FLAG)
 
-export default defineManifest(async env => ({
+export default defineManifest(() => ({
   manifest_version: 3,
   ...(developmentExtensionKey ? { key: developmentExtensionKey } : {}),
-  name: isTestnet
-    ? '[Testnet] Noir Wallet'
-    : env.mode === 'staging'
-      ? '[Staging] Noir Wallet'
-      : 'Noir Wallet',
+  name: 'Noir Wallet: Zcash & Multichain Crypto Privacy Wallet',
+  short_name: 'Noir Wallet',
   version: extensionVersion,
-  ...(version !== extensionVersion ? { version_name: version } : {}),
+  ...(versionName ? { version_name: versionName } : {}),
   description,
   permissions: ['storage', 'offscreen', 'notifications', 'alarms', 'sidePanel', 'favicon'],
   host_permissions: ['https://*/*', 'http://localhost/*'],
@@ -36,22 +66,12 @@ export default defineManifest(async env => ({
     type: 'module'
   },
   action: {
-    default_icon: {
-      '16': 'icons/icon16.png',
-      '32': 'icons/icon32.png',
-      '48': 'icons/icon48.png',
-      '128': 'icons/icon128.png'
-    }
+    default_icon: icons
   },
   side_panel: {
     default_path: EXTENSION_SIDE_PANEL_PATH
   },
-  icons: {
-    '16': 'icons/icon16.png',
-    '32': 'icons/icon32.png',
-    '48': 'icons/icon48.png',
-    '128': 'icons/icon128.png'
-  },
+  icons,
   content_scripts: [
     ...(earlyEvmProviderEnabled
       ? [
@@ -82,8 +102,7 @@ export default defineManifest(async env => ({
     }
   ],
   content_security_policy: {
-    extension_pages:
-      "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*;"
+    extension_pages: `script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*${transportSources.map(source => ` ${source}`).join('')};`
   },
   cross_origin_embedder_policy: {
     value: 'credentialless'

@@ -256,7 +256,8 @@ function isExternalShieldDepositAwaitingPayment(graph: TransactionGraph): boolea
     intent.shield.destinationDomain !== 'shield' ||
     !intent.primaryAmount ||
     intent.primaryAmount.amountRaw === '0' ||
-    intent.counterAmount?.assetId !== intent.primaryAmount.assetId ||
+    // Shield may credit another asset than the one sent: a task's BNB comes back as ZEC.
+    !intent.counterAmount ||
     !intent.recipient ||
     graph.segments.length !== 3 ||
     graph.root.segmentIds.length !== 3 ||

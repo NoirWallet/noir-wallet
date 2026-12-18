@@ -1,10 +1,12 @@
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseDetectedEvmAssetRecord, type DetectedEvmAssetRecord } from '@/core/chains/user-assets'
+import { SerialTaskQueue } from '@/lib/async-utils'
 import type { Network } from '@/types'
 import { createStoredEvmAssetValidationRegistry } from './stored-evm-asset-validation'
 
 const CATALOG_VERSION = 1
 const MAXIMUM_ASSET_COUNT = 512
+const catalogQueues = { mainnet: new SerialTaskQueue(), testnet: new SerialTaskQueue() }
 
 export function getDetectedEvmAssetCatalogStorageKey(network: Network): string {
   return `detected_evm_asset_catalog_${network}_v1`
@@ -48,22 +50,14 @@ export function parseDetectedEvmAssetCatalogSnapshot(
 
 export class ChromeDetectedEvmAssetCatalogRepository {
   private readonly storageKey: string
-  private mutationQueue: Promise<void> = Promise.resolve()
+  private readonly queue: SerialTaskQueue
 
   constructor(
     network: Network,
     private readonly chains: ChainRegistry
   ) {
     this.storageKey = getDetectedEvmAssetCatalogStorageKey(network)
-  }
-
-  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.mutationQueue.then(operation)
-    this.mutationQueue = result.then(
-      () => {},
-      () => {}
-    )
-    return result
+    this.queue = catalogQueues[network]
   }
 
   private async readSnapshot(): Promise<DetectedEvmAssetCatalogSnapshot> {
@@ -75,11 +69,9 @@ export class ChromeDetectedEvmAssetCatalogRepository {
   }
 
   async list(): Promise<readonly DetectedEvmAssetRecord[]> {
-    await this.mutationQueue
     const activeChainIds: ReadonlySet<string> = new Set(this.chains.list().map(chain => chain.id))
-    return Object.freeze(
-      (await this.readSnapshot()).assets.filter(asset => activeChainIds.has(asset.chainId))
-    )
+    const snapshot = await this.queue.run(() => this.readSnapshot())
+    return Object.freeze(snapshot.assets.filter(asset => activeChainIds.has(asset.chainId)))
   }
 
   upsert(records: readonly DetectedEvmAssetRecord[]): Promise<boolean> {
@@ -87,13 +79,14 @@ export class ChromeDetectedEvmAssetCatalogRepository {
     if (new Set(parsed.map(record => record.assetId)).size !== parsed.length) {
       throw new Error('Duplicate detected EVM Token update')
     }
-    return this.enqueue(async () => {
+    return this.queue.run(async () => {
       const snapshot = await this.readSnapshot()
       const byId = new Map(snapshot.assets.map(asset => [asset.assetId, asset]))
       let runtimeChanged = false
       let shouldWrite = false
       for (const record of parsed) {
         const previous = byId.get(record.assetId)
+        if (previous && previous.lastSeenAt > record.lastSeenAt) continue
         if (
           !previous ||
           previous.metadata.name !== record.metadata.name ||
@@ -104,7 +97,7 @@ export class ChromeDetectedEvmAssetCatalogRepository {
           runtimeChanged = true
         }
         shouldWrite ||= !previous || previous.lastSeenAt !== record.lastSeenAt || runtimeChanged
-        byId.set(record.assetId, record)
+        byId.set(record.assetId, previous ? { ...record, detectedAt: previous.detectedAt } : record)
       }
       if (!shouldWrite) return false
       const assets = [...byId.values()]

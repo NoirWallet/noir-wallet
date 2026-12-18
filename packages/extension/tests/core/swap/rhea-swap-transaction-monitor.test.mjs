@@ -11,6 +11,10 @@ import {
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import {
+  createStoredTransactionGraphRecord,
+  parseStoredTransactionGraphRecord
+} from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
@@ -614,6 +618,46 @@ function graph() {
     now: 1_000
   })
 }
+
+test('reads legacy NEAR swap progress labels without weakening graph validation', () => {
+  const stored = structuredClone(createStoredTransactionGraphRecord(graph()))
+  const legacy = {
+    ...stored,
+    graph: {
+      ...stored.graph,
+      segments: stored.graph.segments.map((segment, index) =>
+        index < 2
+          ? { ...segment, evidence: { ...segment.evidence, progressLabel: `Step ${index + 1}` } }
+          : segment
+      )
+    }
+  }
+  const recovered = parseStoredTransactionGraphRecord(legacy).graph
+  assert.deepEqual(recovered, stored.graph)
+  assert.equal(legacy.graph.segments[0].evidence.progressLabel, 'Step 1')
+
+  for (const evidence of [
+    { ...legacy.graph.segments[0].evidence, progressLabel: 1 },
+    { ...legacy.graph.segments[0].evidence, progressLabel: 'Step 1', unexpected: true }
+  ]) {
+    const invalid = {
+      ...legacy,
+      graph: {
+        ...legacy.graph,
+        segments: [{ ...legacy.graph.segments[0], evidence }, ...legacy.graph.segments.slice(1)]
+      }
+    }
+    assert.throws(() => parseStoredTransactionGraphRecord(invalid))
+  }
+  const wrongOrigin = {
+    ...legacy,
+    graph: {
+      ...legacy.graph,
+      root: { ...legacy.graph.root, intent: { ...legacy.graph.root.intent, protocol: undefined } }
+    }
+  }
+  assert.throws(() => parseStoredTransactionGraphRecord(wrongOrigin))
+})
 
 async function broadcast(repository, current, segmentIndex, observedAt) {
   const segment = current.segments.filter(candidate => candidate.role === 'origin')[segmentIndex]

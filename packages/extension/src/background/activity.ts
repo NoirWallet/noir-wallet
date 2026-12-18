@@ -1,5 +1,9 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
+  incomingEvmTokenReceipts,
+  type EvmTokenReceipt
+} from '@/services/tokens/detected-evm-asset-coordinator'
+import {
   hasExternalShieldDepositFunding,
   isLegacyShieldWithdrawActivityGraph,
   isLegacyUnifiedZecMoveActivityGraph,
@@ -50,6 +54,7 @@ import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { credentialSession } from './credential-session'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { recoverRheaWithdrawActivity } from './rhea-swap'
+import { loadMempoolActivity, type LocalReceiptContext } from './zcash-mempool-activity'
 
 const ACTIVITY_REFRESH_TTL_MS = 5 * 60_000
 const PENDING_ACTIVITY_REFRESH_TTL_MS = 30_000
@@ -232,11 +237,17 @@ function solanaSignature(item: ActivityItem): string | null {
 }
 
 export function createBackgroundActivityCoordinator(
+  loadLocalReceiptContext: (scope: ActivityScope) => Promise<LocalReceiptContext | undefined>,
   bitcoinCustomRpcUrl?: string,
   endpointSettings?: ChainEndpointSettings,
   onHistoryRead?: (scope: ActivityScope, chainId: string, mode?: 'main' | 'private') => void,
   discoverZcashReceipts?: (scope: ActivityScope) => Promise<void>,
-  onSwapReceiptObserved?: () => void
+  onSwapReceiptObserved?: () => void,
+  onTokenReceipts?: (
+    scope: ActivityScope,
+    main: string,
+    receipts: readonly EvmTokenReceipt[]
+  ) => Promise<void>
 ) {
   const storageRepository = new IndexedDbStorageV2Repository()
   const peaSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -245,9 +256,8 @@ export function createBackgroundActivityCoordinator(
   const {
     bitcoinNetwork,
     bitcoinHistory,
-    evmBatchHistory,
+    evmHistory,
     baseAcrossHistory,
-    evmHistorySources,
     solanaNetwork,
     solanaHistory,
     nearNetwork,
@@ -267,8 +277,11 @@ export function createBackgroundActivityCoordinator(
     recipient: string,
     hash: string
   ) {
-    const entry = evmHistorySources.find(candidate => candidate.chainId === chainId)
-    if (!entry || !/^0x[0-9a-f]{40}$/i.test(recipient) || !/^0x[0-9a-f]{64}$/i.test(hash)) {
+    if (
+      !evmHistory.chainIds.has(chainId) ||
+      !/^0x[0-9a-f]{40}$/i.test(recipient) ||
+      !/^0x[0-9a-f]{64}$/i.test(hash)
+    ) {
       return Promise.resolve()
     }
     const address = recipient.toLowerCase()
@@ -293,6 +306,9 @@ export function createBackgroundActivityCoordinator(
           main => address !== main
         )
         if (!owned || (address !== owned.main && address !== owned.privateAddress)) return
+        const { sources } = await evmHistory.resolve()
+        const entry = sources.find(candidate => candidate.chainId === chainId)
+        if (!entry) return
         const items = await entry.source
           .readAddressActivity({ scope, address, receiptTransactionHash })
           .catch(() => [])
@@ -367,7 +383,7 @@ export function createBackgroundActivityCoordinator(
     historyPageCount = 1,
     hasMoreKeys: ReadonlySet<string> = new Set()
   ): Promise<readonly ActivityItem[]> => {
-    if (evmHistorySources.length === 0) return Object.freeze([])
+    if (![...evmHistory.chainIds].some(chainId => chainIds.has(chainId))) return Object.freeze([])
     const addresses = await resolveEvmExecutionAddresses(
       storageRepository,
       peaSigner,
@@ -390,12 +406,17 @@ export function createBackgroundActivityCoordinator(
         ? [Object.freeze({ address: addresses.privateAddress, accountMode: 'private' as const })]
         : [])
     ]
+    const { sources: evmHistorySources, batch: evmBatchHistory } = selectedAddresses.length
+      ? await evmHistory.resolve()
+      : { sources: [], batch: undefined }
     const batchEntries =
       historyPageCount > 1
         ? []
-        : evmHistorySources.filter(
-            entry => chainIds.has(entry.chainId) && evmBatchHistory?.chainIds.has(entry.chainId)
-          )
+        : evmHistorySources.filter(entry => chainIds.has(entry.chainId) && entry.kind === 'proxy')
+    const locked =
+      batchEntries.length > 0 &&
+      !addresses.privateAddress &&
+      !(await credentialSession.hasUnlockSession())
     const baseAcrossResults =
       baseAcrossHistory && historyPageCount === 1 && chainIds.has(BASE_ACROSS_CHAIN_ID)
         ? Promise.allSettled(
@@ -413,7 +434,8 @@ export function createBackgroundActivityCoordinator(
             chainId: entry.chainId,
             address: selected.address,
             scope
-          }))
+          })),
+          { locked }
         )
       }))
     )
@@ -446,8 +468,7 @@ export function createBackgroundActivityCoordinator(
       }
     }
     const targets = evmHistorySources.flatMap(entry =>
-      chainIds.has(entry.chainId) &&
-      (historyPageCount > 1 || !evmBatchHistory?.chainIds.has(entry.chainId))
+      chainIds.has(entry.chainId) && (historyPageCount > 1 || entry.kind !== 'proxy')
         ? selectedAddresses
             .filter(
               selected =>
@@ -469,9 +490,11 @@ export function createBackgroundActivityCoordinator(
     for (let i = 0; i < targets.length; i += MAX_CONCURRENCY) {
       const batch = targets.slice(i, i + MAX_CONCURRENCY)
       const results = await Promise.allSettled(
-        batch.map(({ source, address }) =>
-          source.readAddressActivity({ scope, address, historyPageCount })
-        )
+        batch.map(async ({ source, kind, address }) => {
+          if (kind === 'cache' && historyPageCount > 1)
+            throw new Error('EVM history source is unavailable')
+          return source.readAddressActivity({ scope, address, historyPageCount })
+        })
       )
       for (let j = 0; j < results.length; j++) {
         const r = results[j]
@@ -523,6 +546,10 @@ export function createBackgroundActivityCoordinator(
         if (selected) onHistoryRead(scope, record.chainId, selected.accountMode)
       }
     }
+    if (onTokenReceipts && !locked && historyPageCount === 1) {
+      const receipts = incomingEvmTokenReceipts(items, fallbackItems, addresses)
+      if (receipts.length) void onTokenReceipts(scope, addresses.main, receipts).catch(() => {})
+    }
     return historyPageCount > 1
       ? mergeActivityHistoryItems([], items, 10_000)
       : Object.freeze(items)
@@ -543,17 +570,16 @@ export function createBackgroundActivityCoordinator(
       hasMoreByChainId: new Set<string>(),
       hasMoreKeys: new Set<string>()
     }
-    if (evmHistorySources.length === 0) return empty
+    if (evmHistory.chainIds.size === 0) return empty
     const account = await resolveEvmMainAddress(storageRepository, scope)
     if (!account) return empty
-    const supportedChains = new Set<string>(evmHistorySources.map(source => source.chainId))
     const records = await listEvmHistoryCacheByScope(scope)
     const items: ActivityItem[] = []
     const retryAfterByChainId: Record<string, number> = {}
     const hasMoreByChainId = new Set<string>()
     const hasMoreKeys = new Set<string>()
     for (const record of records) {
-      if (!supportedChains.has(record.chainId)) continue
+      if (!evmHistory.chainIds.has(record.chainId)) continue
       const mode = record.address === account.main ? 'main' : 'private'
       if (mode === 'private' && !account.privateAvailable) continue
       if (accountMode !== 'all' && mode !== accountMode) continue
@@ -672,7 +698,7 @@ export function createBackgroundActivityCoordinator(
     const currentTime = Date.now()
     const supportedChainIds = Object.freeze([
       ...(bitcoinHistory ? [bitcoinNetwork.chainId] : []),
-      ...evmHistorySources.map(source => source.chainId),
+      ...evmHistory.chainIds,
       ...(solanaHistory ? [solanaNetwork.chainId] : []),
       ...(nearHistory ? [nearNetwork.chainId] : [])
     ])
@@ -920,6 +946,14 @@ export function createBackgroundActivityCoordinator(
   }
 
   const coordinator = new ActivityCoordinator({
+    loadProvisionalItems: async (scope, history, records) =>
+      loadMempoolActivity(
+        DEFAULT_NETWORK,
+        scope,
+        history,
+        records,
+        await loadLocalReceiptContext(scope)
+      ),
     storageRepository,
     transactionRepository: new IndexedDbTransactionRepository(),
     loadZcashTransactions: async (scope, options) => {
@@ -935,7 +969,7 @@ export function createBackgroundActivityCoordinator(
     loadSupplementalItems,
     loadCachedSupplementalItems,
     loadSupplementalHasMore,
-    ...(evmHistorySources.length > 0
+    ...(evmHistory.chainIds.size > 0
       ? {
           loadPrivateExecutionAddresses: async (
             scope: ActivityScope,

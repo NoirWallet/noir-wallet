@@ -1,5 +1,5 @@
 import { parseAssetId } from '@/core/chains/registry'
-import { FetchHttpError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import type { MarketAssetId } from '@/core/prices'
 
 export const DEFI_LLAMA_PERCENTAGE_URL = 'https://coins.llama.fi/percentage'
@@ -66,30 +66,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function readCoins(
   url: string | URL,
-  options: RequestOptions,
-  method?: 'GET'
+  options: RequestOptions
 ): Promise<Record<string, unknown> | null> {
-  const response = await fetchWithTimeout(url, {
-    ...options,
-    ...(method ? { method } : {}),
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
-    acceptHttpErrors: 'status-only'
-  })
-  if (!response.ok) throw new FetchHttpError(response.status, response.statusText)
-  const payload: unknown = await response.json()
+  const payload = await request(url, { ...options, errorDetails: false })
   return isRecord(payload) && isRecord(payload.coins) ? payload.coins : null
 }
 
 export function readDefiLlamaPrices(
   coinIds: readonly string[],
-  options: RequestOptions,
-  requestMode: 'batch' | 'point' = 'batch'
+  options: RequestOptions
 ): Promise<Record<string, unknown> | null> {
-  const url = `${DEFI_LLAMA_CURRENT_PRICE_URL}/${coinIds.join(',')}`
-  return requestMode === 'batch' ? readCoins(new URL(url), options, 'GET') : readCoins(url, options)
+  return readCoins(`${DEFI_LLAMA_CURRENT_PRICE_URL}/${coinIds.join(',')}`, options)
 }
 
 export function readDefiLlamaChanges(
@@ -98,5 +85,5 @@ export function readDefiLlamaChanges(
 ): Promise<Record<string, unknown> | null> {
   const url = new URL(`${DEFI_LLAMA_PERCENTAGE_URL}/${coinIds.join(',')}`)
   url.searchParams.set('period', '24h')
-  return readCoins(url, options, 'GET')
+  return readCoins(url, options)
 }

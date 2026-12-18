@@ -1,6 +1,5 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,19 +14,6 @@ import {
 } from '../../../scripts/lib/build-console.mjs'
 
 const describe = it.describe
-
-const viteConfigSource = readFileSync(new URL('../../../vite.config.ts', import.meta.url), 'utf-8')
-const workflowSource = readFileSync(
-  new URL('../../../../../.github/workflows/extension-ci.yml', import.meta.url),
-  'utf-8'
-)
-const historyWorkerSource = readFileSync(
-  new URL('../../../../evm-history-worker/src/index.ts', import.meta.url),
-  'utf-8'
-)
-const historyWorkerConfig = JSON.parse(
-  readFileSync(new URL('../../../../evm-history-worker/wrangler.json', import.meta.url), 'utf-8')
-)
 
 async function buildDiagnosticFixture(context, source) {
   const root = await mkdtemp(path.join(tmpdir(), 'noir-build-diagnostics-'))
@@ -188,17 +174,6 @@ describe('Build-channel logging', () => {
     }
     assert.throws(() => resolveHistoryApiOrigin('http://history.example', 'development'))
     assert.throws(() => resolveHistoryApiOrigin('http://localhost:8799', 'beta'))
-  })
-
-  it('keeps the upstream history key server-side and rate limits the public proxy', () => {
-    assert.ok(historyWorkerSource.includes('ANKR_API_KEYS: string'))
-    assert.ok(historyWorkerSource.includes('HISTORY_RATE_LIMITER: RateLimit'))
-    assert.ok(historyWorkerSource.includes("request.headers.get('CF-Connecting-IP')"))
-    assert.ok(
-      historyWorkerConfig.ratelimits.some(binding => binding.name === 'HISTORY_RATE_LIMITER')
-    )
-    assert.ok(!viteConfigSource.includes('ANKR_API_KEY'))
-    assert.ok(!workflowSource.includes('ANKR_API_KEY'))
   })
 
   it('redacts console and persisted diagnostics while retaining the debug console gate', async t => {

@@ -1,9 +1,9 @@
 import init, { WalletEngine } from '../../generated/wasm/multichain/wallet_wasm.js'
 import manifest from '../../generated/wasm/multichain/wasm-integrity.json'
-import { fetchArrayBufferWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 
-export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-cbd8ffb-v5'
-export const PINNED_MULTICHAIN_SOURCE_COMMIT = 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
+export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-b399aa5-v7'
+export const PINNED_MULTICHAIN_SOURCE_COMMIT = 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
 export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
   [
     'account.bitcoin.batch-derive',
@@ -14,6 +14,7 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'account.near.derive',
     'account.near.imported',
     'account.pea-v1.derive',
+    'account.pea-v2-solana.derive',
     'account.solana.derive',
     'account.solana.imported',
     'bitcoin.bip322.full.sign',
@@ -42,6 +43,8 @@ export const PINNED_MULTICHAIN_CAPABILITIES = Object.freeze(
     'near.transaction.sign',
     'solana.message.sign',
     'solana.message.verify',
+    'solana.pea-v2.message.sign',
+    'solana.pea-v2.transaction.sign',
     'solana.transaction.sign',
     'vault.argon2id-xchacha20poly1305',
     'vault.private-key-v2'
@@ -77,7 +80,7 @@ async function sha256(bytes: ArrayBuffer): Promise<string> {
 export async function createPinnedMultichainEngine(): Promise<WalletEngine> {
   const binary = parseStaticManifest()
   const wasmUrl = new URL('../../generated/wasm/multichain/wallet_wasm_bg.wasm', import.meta.url)
-  const bytes = await fetchArrayBufferWithTimeout(wasmUrl, { maxBytes: binary.bytes })
+  const bytes = await request(wasmUrl, { responseType: 'arrayBuffer', maxBytes: binary.bytes })
   if (bytes.byteLength !== binary.bytes || (await sha256(bytes)) !== binary.sha256) {
     throw new Error('Multichain WASM binary integrity check failed')
   }

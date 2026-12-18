@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   clearHomeTransactionFocus,
-  homeActivityPath,
   resolveHomeAssetDomain,
-  resolveHomeDefaultTab,
-  resolveWalletEntryRoute
+  resolveHomeDefaultTab
 } from '../../../src/popup/services/home-navigation.ts'
+import { homeActivityPath, resolveWalletEntryRoute } from '../../../src/lib/wallet-entry.ts'
 
 test('one-time Activity focus removes only transactionId from the current history entry', () => {
   assert.equal(clearHomeTransactionFocus('?tab=activity&transactionId=tx-1'), '/?tab=activity')

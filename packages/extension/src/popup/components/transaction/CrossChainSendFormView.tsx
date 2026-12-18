@@ -1,13 +1,19 @@
 import { useState } from 'react'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
-import { formatChainName, formatInsufficientBalance, formatSymbol } from '@/lib/format'
+import { useTranslation } from '@/i18n'
+import { formatChainName, formatSymbol } from '@/lib/format'
+import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
+import {
+  ConfidentialFeeCoverage,
+  type ConfidentialFeeCoverageMode
+} from './ConfidentialFeeCoverage'
 
 interface CrossChainSendFormViewProps {
   readonly shareForm: boolean
@@ -18,6 +24,7 @@ interface CrossChainSendFormViewProps {
   readonly onSelectDestination: (chainId: string) => void
   readonly amount: string
   readonly estimatedOut: string
+  readonly payAtMost?: { readonly value: string; readonly symbol: string }
   readonly routeCost?: string | null
   readonly appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   readonly recipient: string
@@ -48,6 +55,14 @@ interface CrossChainSendFormViewProps {
   readonly onRetryCatalog: () => void
   readonly onRetryQuote?: () => void
   readonly onReview: () => void
+  readonly feeCoverage?: {
+    readonly value: ConfidentialFeeCoverageMode
+    readonly onValueChange: (value: ConfidentialFeeCoverageMode) => void
+    readonly coveredAmount: string | null
+    readonly deductedAmount: string | null
+    readonly symbol: string | null
+    readonly disabled?: boolean
+  }
 }
 
 export function CrossChainSendFormView({
@@ -59,6 +74,7 @@ export function CrossChainSendFormView({
   onSelectDestination,
   amount,
   estimatedOut,
+  payAtMost,
   routeCost,
   appFee,
   recipient,
@@ -88,17 +104,19 @@ export function CrossChainSendFormView({
   onSelectRecipient,
   onRetryCatalog,
   onRetryQuote,
-  onReview
+  onReview,
+  feeCoverage
 }: CrossChainSendFormViewProps) {
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
-  const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || 'Token'
-  const quoteNotice = getSwapQuoteNotice(quoteError)
+  const { t } = useTranslation()
+  const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || t('portfolio.token')
+  const quoteNotice = getSwapQuoteNotice(quoteError, t)
   const destinationId = selectedDestinationChainId ?? tokenOut?.rheaChainId ?? null
   const destination = destinationOptions.find(option => option.id === destinationId)
   const destinationName =
     destination?.name ??
     destinationNameFallback ??
-    (tokenOut ? formatChainName(tokenOut.blockchain) : 'Select network')
+    (tokenOut ? formatChainName(tokenOut.blockchain) : t('common.selectNetwork'))
 
   return (
     <>
@@ -109,7 +127,7 @@ export function CrossChainSendFormView({
             id: 'cross-chain-send-recipient',
             value: recipient,
             onChange: onRecipientChange,
-            placeholder: 'Enter address',
+            placeholder: t('send.enterAddress'),
             readOnly: initializing,
             invalid: Boolean(recipientError),
             onSelectRecipient,
@@ -129,7 +147,7 @@ export function CrossChainSendFormView({
             disabled: initializing || sourceAssetsLoading,
             invalid: hasInsufficientFunds,
             notice: hasInsufficientFunds
-              ? { message: formatInsufficientBalance(tokenIn?.symbol), tone: 'warning' }
+              ? { message: insufficientBalanceLabel(t, tokenIn?.symbol), tone: 'warning' }
               : null
           },
           asset: {
@@ -146,17 +164,17 @@ export function CrossChainSendFormView({
           maximum: {
             onClick: onMaxClick,
             disabled: initializing || !onMaxClick || maxDisabled,
-            title: maxDisabled ? maxDisabledReason : 'Max'
+            title: maxDisabled ? maxDisabledReason : t('send.max')
           }
         }}
         globalNotice={
           catalogError
-            ? { message: 'Unable to load assets', onRetry: onRetryCatalog }
+            ? { message: t('swap.assetsFailed'), onRetry: onRetryCatalog }
             : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
               ? {
                   message: quoteNotice ?? quoteError,
                   tone: quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error',
-                  onRetry: quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
+                  onRetry: quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
                 }
               : null
         }
@@ -168,6 +186,16 @@ export function CrossChainSendFormView({
           />
         }
       >
+        {feeCoverage ? (
+          <ConfidentialFeeCoverage
+            value={feeCoverage.value}
+            onValueChange={feeCoverage.onValueChange}
+            coveredAmount={feeCoverage.coveredAmount}
+            deductedAmount={feeCoverage.deductedAmount}
+            symbol={feeCoverage.symbol}
+            disabled={feeCoverage.disabled}
+          />
+        ) : null}
         <SendRouteInfoCard
           provider={
             !isQuoting && providerName ? (
@@ -187,15 +215,17 @@ export function CrossChainSendFormView({
             ) : isQuoting || routeCost === undefined ? (
               '—'
             ) : routeCost === null ? (
-              'Unavailable'
+              t('portfolio.unavailable')
             ) : (
               <AmountDisplay value={routeCost} symbol={sourceSymbol} profile="fee" />
             )
           }
           estimatedReceive={
-            !isQuoting && tokenOut && estimatedOut
-              ? { value: estimatedOut, symbol: formatSymbol(tokenOut.symbol) || sourceSymbol }
-              : undefined
+            !isQuoting && feeCoverage?.value === 'cover' && payAtMost
+              ? { ...payAtMost, payAtMost: true }
+              : !isQuoting && tokenOut && estimatedOut
+                ? { value: estimatedOut, symbol: formatSymbol(tokenOut.symbol) || sourceSymbol }
+                : undefined
           }
         />
       </SendFormSlot>

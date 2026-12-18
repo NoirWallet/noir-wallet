@@ -384,15 +384,18 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
   extensionId,
   popup
 }) => {
+  // Recreating the Worker reloads Zcash WASM, which can exceed the default poll time under parallel suites.
   await expect
-    .poll(() =>
-      popup.evaluate(() =>
-        chrome.runtime.sendMessage({
-          type: 'WORKER_RPC',
-          method: 'worker.recreate',
-          payload: {}
-        })
-      )
+    .poll(
+      () =>
+        popup.evaluate(() =>
+          chrome.runtime.sendMessage({
+            type: 'WORKER_RPC',
+            method: 'worker.recreate',
+            payload: {}
+          })
+        ),
+      { timeout: 30_000 }
     )
     .toEqual({ result: true })
 

@@ -1,8 +1,8 @@
 import { DedupPromise } from '../../lib/async-utils.ts'
 import {
   FEE_QUOTE_TTL_MS,
-  MARGINAL_FEE_ZATS,
-  MAX_MARGINAL_FEE_ZATS,
+  ZCASH_FEE_POLICY,
+  MAX_QUOTED_MARGINAL_FEE_ZATS,
   isValidMarginalFeeZats,
   type FeeQuote
 } from '../../config/fee.ts'
@@ -20,8 +20,6 @@ interface QuoteEntry {
   context: FeeQuoteContext
   quote: FeeQuote
 }
-
-const MAX_FAST_MARGINAL_FEE_ZATS = marginalFeeForTier('fast', MAX_MARGINAL_FEE_ZATS)
 
 function contextKey(context: FeeQuoteContext): string {
   return JSON.stringify([context.network, context.walletId, context.accountId, context.rpcUrl])
@@ -59,7 +57,7 @@ export class FeeQuoteRegistry {
     }
     try {
       return await dedup.run(async () => {
-        let standardMarginalFeeZats = MARGINAL_FEE_ZATS.standard
+        let standardMarginalFeeZats: number = ZCASH_FEE_POLICY.fallbackMarginalFeeZats
         try {
           const recommended = await recommend()
           if (isValidMarginalFeeZats(recommended)) standardMarginalFeeZats = recommended
@@ -92,7 +90,7 @@ export class FeeQuoteRegistry {
       typeof marginalFeeZats === 'number' &&
       Number.isSafeInteger(marginalFeeZats) &&
       marginalFeeZats > 0 &&
-      marginalFeeZats <= MAX_FAST_MARGINAL_FEE_ZATS
+      marginalFeeZats <= MAX_QUOTED_MARGINAL_FEE_ZATS
     ) {
       throw new ZcashFeeQuoteExpiredError()
     }

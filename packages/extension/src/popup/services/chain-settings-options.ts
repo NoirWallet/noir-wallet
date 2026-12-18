@@ -6,20 +6,20 @@ import {
   NETWORKS,
   getSolanaNetworkConfig
 } from '@/config/networks'
-import {
-  getBlockExplorerBaseUrl,
-  getBlockExplorerTransactionPath
-} from '@/lib/block-explorer-preferences'
-import { BLOCK_EXPLORER_GROUPS } from '@/config/block-explorers'
+import { getZcashExplorerOptions } from '@/lib/block-explorer-preferences'
 import {
   resolveBitcoinFeatureRuntimePolicy,
   resolveEvmFeatureRuntimePolicy,
   resolveNearFeatureRuntimePolicy,
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
-import type { ChainEndpointSettings, ChainRpcProtocol } from '@/core/chains/chain-endpoint-settings'
+import type {
+  ChainEndpointSettings,
+  ChainRpcProtocol,
+  CustomChainExplorer
+} from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   getEvmRpcEndpointOptions,
   resolveBitcoinRpcEndpointOptions,
@@ -50,12 +50,7 @@ export interface ExplorerChainOption {
   readonly iconChain: string
   readonly defaultUrl: string
   readonly defaultTransactionPath: string
-  readonly presets?: readonly {
-    readonly id: string
-    readonly label: string
-    readonly baseUrl: string
-    readonly transactionPath: string
-  }[]
+  readonly presets?: readonly CustomChainExplorer[]
 }
 
 export interface NetworkSettingsOption {
@@ -200,7 +195,7 @@ export function buildRpcChainOptions(settings: ChainEndpointSettings): readonly 
 export function buildExplorerChainOptions(
   settings: ChainEndpointSettings
 ): readonly ExplorerChainOption[] {
-  const zcash = getNetworkConfig(DEFAULT_NETWORK, settings)
+  const { defaultExplorer, presets } = getZcashExplorerOptions(DEFAULT_NETWORK, settings)
   const bitcoin = getBitcoinNetworkConfig(DEFAULT_NETWORK)
   const solana = getSolanaNetworkConfig(DEFAULT_NETWORK === 'mainnet' ? 'mainnet' : 'devnet')
   const near = getNearNetworkConfig(DEFAULT_NETWORK)
@@ -223,13 +218,9 @@ export function buildExplorerChainOptions(
       chainId: getZcashChainId(DEFAULT_NETWORK),
       label: DEFAULT_NETWORK === 'testnet' ? 'Zcash Testnet' : 'Zcash',
       iconChain: 'zec',
-      defaultUrl:
-        DEFAULT_NETWORK === 'mainnet' ? getBlockExplorerBaseUrl('zcash') : zcash.explorerUrl,
-      defaultTransactionPath:
-        DEFAULT_NETWORK === 'mainnet' ? getBlockExplorerTransactionPath('zcash') : 'tx',
-      ...(DEFAULT_NETWORK === 'mainnet'
-        ? { presets: BLOCK_EXPLORER_GROUPS.find(group => group.chain === 'zcash')?.options }
-        : {})
+      defaultUrl: defaultExplorer.baseUrl,
+      defaultTransactionPath: defaultExplorer.transactionPath,
+      presets
     }),
     ...(bitcoinEnabled
       ? [

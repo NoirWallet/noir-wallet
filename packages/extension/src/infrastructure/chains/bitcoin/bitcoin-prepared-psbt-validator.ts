@@ -218,9 +218,9 @@ export function parsePreparedBitcoinPsbt(value: PreparedBitcoinPsbt): {
       addressType === 'p2pkh'
         ? ['nonWitnessUtxo', 'bip32Derivation']
         : addressType === 'p2sh-p2wpkh'
-          ? ['witnessUtxo', 'bip32Derivation', 'redeemScript']
+          ? ['witnessUtxo', 'nonWitnessUtxo', 'bip32Derivation', 'redeemScript']
           : addressType === 'p2wpkh'
-            ? ['witnessUtxo', 'bip32Derivation']
+            ? ['witnessUtxo', 'nonWitnessUtxo', 'bip32Derivation']
             : ['witnessUtxo', 'tapBip32Derivation', 'tapInternalKey']
     if (
       !hasOwnExactKeys(input, expectedInputKeys) ||
@@ -234,7 +234,8 @@ export function parsePreparedBitcoinPsbt(value: PreparedBitcoinPsbt): {
           input.tapBip32Derivation[0].leafHashes.length !== 0 ||
           !bufferEquals(input.tapInternalKey, input.tapBip32Derivation[0].pubkey))) ||
       (addressType === 'p2pkh' && input.witnessUtxo !== undefined) ||
-      (addressType !== 'p2pkh' && (!input.witnessUtxo || input.nonWitnessUtxo !== undefined)) ||
+      (addressType !== 'p2pkh' && !input.witnessUtxo) ||
+      (addressType === 'p2tr' && input.nonWitnessUtxo !== undefined) ||
       (addressType !== 'p2sh-p2wpkh' && input.redeemScript !== undefined) ||
       !derivation ||
       derivation.masterFingerprint.length !== 4 ||
@@ -269,7 +270,7 @@ export function parsePreparedBitcoinPsbt(value: PreparedBitcoinPsbt): {
     }
     let spendValue: number
     let spendScript: Buffer
-    if (addressType === 'p2pkh') {
+    if (addressType !== 'p2tr') {
       if (!input.nonWitnessUtxo) return failSigned()
       let previous: Transaction
       try {
@@ -283,6 +284,14 @@ export function parsePreparedBitcoinPsbt(value: PreparedBitcoinPsbt): {
       }
       const previousOutput = previous.outs[transactionInput.index]
       if (!previousOutput) return failSigned()
+      // SegWit v0 inputs carry both forms; they must describe the same output.
+      if (
+        addressType !== 'p2pkh' &&
+        (input.witnessUtxo?.value !== previousOutput.value ||
+          !bufferEquals(input.witnessUtxo?.script, previousOutput.script))
+      ) {
+        return failSigned()
+      }
       spendValue = previousOutput.value
       spendScript = previousOutput.script
     } else {

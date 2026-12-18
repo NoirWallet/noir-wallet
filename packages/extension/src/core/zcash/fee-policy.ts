@@ -1,5 +1,10 @@
-import { MARGINAL_FEE_ZATS, isValidMarginalFeeZats, type FeeTier } from '../../config/fee.ts'
-import type { FeeQuote, QuotedFeeEstimate } from '../../config/fee'
+import {
+  ZCASH_FEE_POLICY,
+  isValidMarginalFeeZats,
+  type FeeTier,
+  type FeeQuote,
+  type QuotedFeeEstimate
+} from '../../config/fee.ts'
 import type { Nu8PaymentReview } from '../../types/wallet'
 
 export type DepositEstimate =
@@ -75,21 +80,17 @@ export function resolveReviewedPayment(
   }
 }
 
-/** Typical logical action count for a 1-in/1-out shielded transfer. */
-const TYPICAL_ACTIONS = 3
-
-export function marginalFeeForTier(
-  tier: FeeTier,
-  standardMarginalFeeZats = MARGINAL_FEE_ZATS.standard
-): number {
-  if (!isValidMarginalFeeZats(standardMarginalFeeZats)) {
+export function marginalFeeForTier(tier: FeeTier, baseZats: number): number {
+  if (!isValidMarginalFeeZats(baseZats)) {
     throw new Error('Invalid recommended network fee')
   }
   if (tier !== 'standard' && tier !== 'fast') throw new Error('Invalid network fee tier')
-  return standardMarginalFeeZats * (tier === 'fast' ? 4 : 1)
+  return tier === 'fast'
+    ? baseZats * ZCASH_FEE_POLICY.fastMultiplier
+    : baseZats + Math.ceil((baseZats * ZCASH_FEE_POLICY.standardUpliftPercent) / 100)
 }
 
-/** Coarse fee estimate (zatoshis) used before live estimation resolves. */
-export function staticFeeFallbackZats(tier: FeeTier): number {
-  return marginalFeeForTier(tier) * TYPICAL_ACTIONS
+export function previewFeeZats(tier: FeeTier, estimatedZats: number | null = null): number {
+  const { fallbackMarginalFeeZats, fallbackActions } = ZCASH_FEE_POLICY
+  return estimatedZats ?? marginalFeeForTier(tier, fallbackMarginalFeeZats) * fallbackActions
 }

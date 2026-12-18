@@ -6,7 +6,7 @@ import {
 } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
 import {
   createCachedEvmActivityHistorySource,
-  createCachedEvmAnkrHistoryBatchSource,
+  createCachedEvmHistoryBatchSource,
   createCachedOnlyEvmActivityHistorySource
 } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
 
@@ -70,16 +70,13 @@ function map(normalTransactions, tokenTransfers) {
 
 function memoryCache(initial) {
   let record = initial
-  const writes = []
   return {
     repository: {
       read: async () => record,
       write: async value => {
-        writes.push(value)
         record = value
       }
     },
-    writes,
     record: () => record
   }
 }
@@ -283,7 +280,7 @@ test('cached zero RPC token transfers are removed without affecting other activi
     ...cacheRecord([oldZero, nonzero, approve]),
     retryAfter: 1_500
   })
-  const batch = createCachedEvmAnkrHistoryBatchSource({
+  const batch = createCachedEvmHistoryBatchSource({
     cache: batchCache.repository,
     now: () => 2_000,
     source: {

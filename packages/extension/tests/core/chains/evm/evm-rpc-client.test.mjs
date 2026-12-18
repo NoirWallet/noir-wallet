@@ -6,6 +6,7 @@ import {
   EvmSequentialSimulationRevertedError,
   createEvmRpcClient
 } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
+import { FetchError } from '../../../../src/lib/fetch/errors.ts'
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 const USDC = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
@@ -46,7 +47,10 @@ function simulationResponse({
 
 function sequentialSimulationClient(responses, config = ETHEREUM_RPC) {
   const { fetch, requests } = scriptedFetch(
-    [{ result: '0x29' }, ...responses].map(body => request => rpcResponse(request, body))
+    [{ result: '0x29' }, ...responses].map(body => request => {
+      if (body instanceof Error) throw body
+      return rpcResponse(request, body)
+    })
   )
   const client = createEvmRpcClient(config, fetch)
   return { requests, estimate: () => client.estimateGasAfterCall(APPROVAL_CALL, SWAP_CALL) }
@@ -179,6 +183,7 @@ test.describe('EVM RPC client', () => {
       [simulationResponse({ swap: wideRevert }), wideRevert.error],
       [simulationResponse({ number: '0x29' }), capped.error],
       [{ error: { code: -32601, message: 'Method not found' } }, capped.error],
+      [FetchError.transport('unknown'), capped.error],
       [{ error: sequenceError }, sequenceError]
     ]) {
       const { estimate, requests } = sequentialSimulationClient(

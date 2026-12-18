@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import type { AccountRef, ConnectedDApp } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import {
@@ -36,6 +37,7 @@ export function ConnectedDAppBar({
   readonly onManage: () => void
   readonly onDisconnect: (origin: string) => Promise<void>
 }) {
+  const { t } = useTranslation()
   const [disconnecting, setDisconnecting] = useState(false)
   const network = useWalletStore(state => state.currentNetwork)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
@@ -46,7 +48,7 @@ export function ConnectedDAppBar({
   const walletPalette = resolveDAppFooterPalette(darkPalette, hasEvm ? executionMode : null)
   return (
     <footer
-      aria-label="Current dApp connection"
+      aria-label={t('dapp.currentConnection')}
       data-wallet-palette={walletPalette}
       className="dapp-connection-bar relative z-10 flex h-[66px] shrink-0 items-start gap-2.5 px-4 pt-2.5 text-foreground"
     >
@@ -101,7 +103,7 @@ export function ConnectedDAppBar({
       )}
       <button
         type="button"
-        aria-label={`Disconnect ${dapp.name}`}
+        aria-label={t('dapp.disconnect', { name: dapp.name })}
         disabled={disconnecting}
         className="dapp-connection-control wallet-interactive flex h-10 w-[42px] shrink-0 items-center justify-center rounded-lg text-muted hover:text-foreground active:brightness-90 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         onClick={async () => {
@@ -109,7 +111,7 @@ export function ConnectedDAppBar({
           try {
             await onDisconnect(dapp.origin)
           } catch {
-            toast.error('Unable to disconnect dApp')
+            toast.error(t('dapp.disconnectFailed'))
           } finally {
             setDisconnecting(false)
           }
@@ -133,11 +135,12 @@ function DAppNetworkSelector({
   readonly origin: string
   readonly account: AccountRef | null
 }) {
+  const { t } = useTranslation()
   const [state, setState] = useState<CurrentDAppEvmNetworkState | null>(null)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState<string | null>(null)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | { key: MessageKey }>('')
   const request = useRef(0)
   const refresh = useCallback(async () => {
     const current = ++request.current
@@ -154,7 +157,7 @@ function DAppNetworkSelector({
       )
       setError('')
     } catch {
-      if (current === request.current) setError('Unable to load networks')
+      if (current === request.current) setError({ key: 'dapp.loadNetworksFailed' })
     } finally {
       if (current === request.current) setLoading(false)
     }
@@ -189,7 +192,11 @@ function DAppNetworkSelector({
     <>
       <button
         type="button"
-        aria-label={`Switch site network${active ? `: ${active.displayName}` : ''}`}
+        aria-label={
+          active
+            ? t('dapp.switchCurrentNetwork', { network: active.displayName })
+            : t('dapp.switchSiteNetwork')
+        }
         aria-haspopup="dialog"
         title={active?.displayName}
         onClick={() => {
@@ -224,9 +231,9 @@ function DAppNetworkSelector({
         }}
         options={options}
         selectedId={state?.activeChainId}
-        title="Site network"
+        title={t('dapp.siteNetwork')}
         loading={loading && !state}
-        error={error}
+        error={typeof error === 'string' ? error : t(error.key)}
         onRetry={() => void refresh()}
         onSelect={async id => {
           if (!state || id === state.activeChainId) return
@@ -237,7 +244,7 @@ function DAppNetworkSelector({
             setOpen(false)
             await refresh()
           } catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'Unable to switch network')
+            setError(cause instanceof Error ? cause.message : { key: 'dapp.switchFailed' })
             throw cause
           } finally {
             setSwitching(null)

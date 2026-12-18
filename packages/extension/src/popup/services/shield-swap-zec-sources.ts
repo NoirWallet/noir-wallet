@@ -71,11 +71,11 @@ export function buildZcashSwapRows(
 
 export function parseShieldSwapZecSourceParam(
   value: string | null | undefined
-): ShieldSwapZecSourceKind | null {
+): FundingSource | 'intents' | null {
   if (value === 'intents') return 'intents'
-  if (value === 'native' || value === 'native-shielded') return 'native-shielded'
-  if (value === 'native-transparent') return 'native-transparent'
-  if (value === 'native-bonsai') return 'native-bonsai'
+  if (value === 'native' || value === 'native-shielded') return 'shielded'
+  if (value === 'native-transparent') return 'transparent'
+  if (value === 'native-bonsai') return 'bonsai'
   return null
 }
 

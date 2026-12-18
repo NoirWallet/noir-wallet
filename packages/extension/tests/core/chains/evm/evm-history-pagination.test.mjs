@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { createEvmAnkrHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-ankr-history-client.ts'
+import { createEvmHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-history-client.ts'
 import { createCachedEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
 import { mergeEvmHistoryCacheRecords } from '../../../../src/infrastructure/chains/evm/evm-activity-history-cache.ts'
 import { mapEvmIndexedActivity } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
@@ -20,67 +20,63 @@ const hash = number => `0x${number.toString(16).padStart(64, '0')}`
 
 function transaction(number) {
   return {
-    blockchain: 'eth',
-    hash: hash(number),
+    chainId: 'eip155:1',
+    transactionHash: hash(number),
     blockHash: hash(500),
-    blockNumber: '0x64',
+    blockHeight: 100,
     from: address,
     to: recipient,
-    value: '0x1',
-    gasPrice: '0x1',
-    gasUsed: '0x5208',
-    nonce: `0x${number.toString(16)}`,
-    timestamp: '0x6553f100',
-    status: '0x1',
+    valueRaw: '1',
+    gasPriceRaw: '1',
+    gasUsed: '21000',
+    nonce: String(number),
+    timestamp: 1_700_000_000_000,
+    failed: false,
     input: '0x'
   }
 }
 
 function transfer(number) {
   return {
-    blockchain: 'eth',
+    chainId,
     transactionHash: hash(number),
     blockHeight: 100,
-    timestamp: 1_700_000_000,
-    fromAddress: address,
-    toAddress: recipient,
+    timestamp: 1_700_000_000_000,
+    from: address,
+    to: recipient,
     contractAddress: contract,
-    tokenDecimals: 6,
-    valueRawInteger: '1000000'
+    decimals: 6,
+    amountRaw: '1000000'
   }
 }
 
 function response(result) {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }), {
+  return new Response(JSON.stringify({ version: 1, ...result }), {
     headers: { 'Content-Type': 'application/json' }
   })
 }
 
 test('deeper history advances independent native and token cursors within the requested bound', async () => {
   const requests = []
-  const client = createEvmAnkrHistoryClient(
-    'https://history.example/',
-    [chain],
-    async (_, init) => {
-      const request = JSON.parse(init.body)
-      requests.push(request)
-      const cursor = request.params.pageToken
-      if (request.method === 'ankr_getTransactionsByAddress') {
-        return response(
-          cursor === 'native-2'
-            ? { transactions: [transaction(2)] }
-            : { transactions: [transaction(1)], nextPageToken: 'native-2' }
-        )
-      }
+  const client = createEvmHistoryClient('https://history.example/', [chain], async (_, init) => {
+    const request = JSON.parse(init.body)
+    requests.push(request)
+    const cursor = request.cursor
+    if (request.kind === 'transactions') {
       return response(
-        cursor === 'token-3'
-          ? { transfers: [transfer(13)] }
-          : cursor === 'token-2'
-            ? { transfers: [transfer(12)], nextPageToken: 'token-3' }
-            : { transfers: [transfer(11)], nextPageToken: 'token-2' }
+        cursor === 'native-2'
+          ? { items: [transaction(2)] }
+          : { items: [transaction(1)], nextCursor: 'native-2' }
       )
     }
-  )
+    return response(
+      cursor === 'token-3'
+        ? { items: [transfer(13)] }
+        : cursor === 'token-2'
+          ? { items: [transfer(12)], nextCursor: 'token-3' }
+          : { items: [transfer(11)], nextCursor: 'token-2' }
+    )
+  })
 
   const pageTwo = (
     await client.readAddressActivities([{ chainId, scope, address, historyPageCount: 2 }])
@@ -89,15 +85,11 @@ test('deeper history advances independent native and token cursors within the re
   assert.equal(pageTwo.items.length, 4)
   assert.equal(requests.length, 4)
   assert.deepEqual(
-    requests
-      .filter(request => request.method === 'ankr_getTransactionsByAddress')
-      .map(request => request.params.pageToken),
+    requests.filter(request => request.kind === 'transactions').map(request => request.cursor),
     [undefined, 'native-2']
   )
   assert.deepEqual(
-    requests
-      .filter(request => request.method === 'ankr_getTokenTransfers')
-      .map(request => request.params.pageToken),
+    requests.filter(request => request.kind === 'transfers').map(request => request.cursor),
     [undefined, 'token-2']
   )
 
@@ -115,16 +107,12 @@ test('deeper history advances independent native and token cursors within the re
 })
 
 test('a failed older page does not count as a successful partial history load', async () => {
-  const client = createEvmAnkrHistoryClient(
-    'https://history.example/',
-    [chain],
-    async (_, init) => {
-      const request = JSON.parse(init.body)
-      if (request.method === 'ankr_getTokenTransfers') return response({ transfers: [] })
-      if (request.params.pageToken) return new Response('', { status: 503 })
-      return response({ transactions: [transaction(1)], nextPageToken: 'native-2' })
-    }
-  )
+  const client = createEvmHistoryClient('https://history.example/', [chain], async (_, init) => {
+    const request = JSON.parse(init.body)
+    if (request.kind === 'transfers') return response({ items: [] })
+    if (request.cursor) return new Response('', { status: 503 })
+    return response({ items: [transaction(1)], nextCursor: 'native-2' })
+  })
   const result = (
     await client.readAddressActivities([{ chainId, scope, address, historyPageCount: 2 }])
   ).get(chainId)

@@ -19,14 +19,15 @@ import type {
   HardwarePcztPair,
   JournalReplayOptions,
   WalletSnapshotOptions,
+  WalletSummaryOptions,
   LedgerPcztSignatures,
+  MaxTransferEstimate,
   RPCSchema,
   VotingMethod,
   ZcashTransactionContext
 } from '../worker/types'
 import type { TransferEstimate, TransferResult } from './transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import type { MaxTransferEstimate } from '../worker/types'
 import type {
   Network,
   ZcashBalance,
@@ -305,6 +306,10 @@ export class ZcashWalletCore {
 
   async getAccountHdIndex(accountId: number): Promise<number | null> {
     return this.client.getAccountHdIndex(accountId)
+  }
+
+  getBonsaiBalance(address: string) {
+    return this.client.getBonsaiBalance(address)
   }
 
   getBonsaiStatus() {
@@ -740,10 +745,6 @@ export class ZcashWalletCore {
     return this.client.replayJournalEntries(network, journalWalletId, options)
   }
 
-  async getLatestHeight(): Promise<number> {
-    return this.client.getLatestHeight()
-  }
-
   processTransparentHistory(signal: AbortSignal) {
     return this.client.processTransparentHistory(signal)
   }
@@ -760,7 +761,7 @@ export class ZcashWalletCore {
     return this.client.getTransactionHistory(accountId)
   }
 
-  async getWalletSummary(options?: { allowDuringSync?: boolean }) {
+  async getWalletSummary(options?: WalletSummaryOptions) {
     return this.client.getWalletSummary(options)
   }
 

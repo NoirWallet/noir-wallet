@@ -3,6 +3,7 @@ import type {
   PortfolioReadModel,
   ConfidentialPortfolioView
 } from '@/core/portfolio'
+import { getSolanaNetworkConfig } from '@/config/networks'
 import type { AssetRegistry } from '@/core/chains/registry'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
@@ -22,11 +23,16 @@ export interface ConfidentialPortfolioAssetMapping {
 
 export function filterConfidentialPortfolioMappings(
   mappings: readonly ConfidentialPortfolioAssetMapping[],
-  network: Network
+  network: Network,
+  options?: Readonly<{ solana?: boolean }>
 ): readonly ConfidentialPortfolioAssetMapping[] {
   const zcashAssetId = `${getZcashChainId(network)}/slip44:133`
+  const solanaPrefix = `${getSolanaNetworkConfig(network).chainId}/`
   return mappings.filter(
-    mapping => mapping.assetId.startsWith('eip155:') || mapping.assetId === zcashAssetId
+    mapping =>
+      mapping.assetId.startsWith('eip155:') ||
+      mapping.assetId === zcashAssetId ||
+      (options?.solana === true && mapping.assetId.startsWith(solanaPrefix))
   )
 }
 

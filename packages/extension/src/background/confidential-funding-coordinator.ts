@@ -7,14 +7,9 @@ import {
   NOIR_SWAP_REFERRAL,
   type NoirIntentsReferral
 } from '@/config/intents'
-import { trackEvent } from '@/background/analytics/reporter'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { developmentErrorArgs, logger } from '@/lib/logger'
 import { withMetadataLock } from '@/lib/wallet-metadata-storage'
-import {
-  projectConfidentialPlanResult,
-  projectExternalDepositResult
-} from '@/lib/analytics/operations'
 import {
   assertExternalShieldDepositQuoteFresh,
   assertReviewedShieldZcashDeposit,
@@ -77,6 +72,7 @@ import {
   needsConfidentialSubmissionCheck,
   normalizeConfidentialWithdrawRequest,
   splitConfidentialFundingAmount,
+  scaleConfidentialBaseAmount,
   type ConfidentialFundingPlan,
   type ConfidentialFundingPreview,
   type ConfidentialFundingReview,
@@ -263,6 +259,8 @@ interface ConfidentialFundingRouteInput {
   readonly externalRecipient?: string
   readonly confidentialRecipient?: string
   readonly purpose?: ConfidentialFundingPurpose
+  /** Shield send only. Cover uses EXACT_OUTPUT; fee deducted uses EXACT_INPUT. */
+  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
 }
 
 export type PrepareConfidentialFundingInput = ConfidentialFundingRouteInput &
@@ -364,6 +362,17 @@ export interface ConfidentialFundingCoordinatorOptions {
     payment: ReviewedShieldZcashDeposit,
     verifySite: () => Promise<void>
   ) => Promise<{ txHash: string }>
+  // Solana deposit refunds and Shield payouts of SOL or Solana USDC go only to the account's own
+  // Solana address or its task legs.
+  readonly isOwnSolanaAddress?: (
+    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>,
+    address: string
+  ) => Promise<boolean>
+  // An EVM task leg of this account may sweep into Shield; it is its own deposit's refund address.
+  readonly isOwnEvmTaskLeg?: (
+    scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>,
+    address: string
+  ) => Promise<boolean>
   readonly scheduleMonitoring?: (delayInMinutes?: number) => Promise<void>
   readonly refreshPortfolio?: (
     target: Readonly<{
@@ -419,15 +428,6 @@ function shieldDepositHasArrived(input: {
     isRawAmount(input.minimumOutputRaw) &&
     BigInt(input.settledAmountOutRaw) >= BigInt(input.minimumOutputRaw)
   )
-}
-
-function quotedPrivacyFeeBps(quote: ConfidentialQuote | undefined): number | undefined {
-  if (!quote) return undefined
-  try {
-    return readConfidentialQuoteAppFees(quote).reduce((sum, fee) => sum + fee.fee, 0)
-  } catch {
-    return undefined
-  }
 }
 
 function externalDepositSettlementError(
@@ -990,13 +990,15 @@ export class ConfidentialFundingCoordinator {
   ): Promise<ExternalShieldDeposit> {
     const chain = parseChainId(input.source.chainId)
     const isZcash = chain.id === getZcashChainId(this.options.network)
+    // Solana sources are the account's own deposits and task-leg sweeps; refunds return to them.
+    const isSolana = chain.namespace === 'solana'
     const asset = this.options.assets.get(input.source.assetId)
     const requestedAmountRaw = input.source.amountRaw
     const minimumMode = requestedAmountRaw === undefined
     const slippageBps = input.slippageBps === undefined ? (minimumMode ? 0 : 50) : input.slippageBps
     if (
       input.network !== this.options.network ||
-      (!isZcash && chain.namespace !== 'eip155') ||
+      (!isZcash && !isSolana && chain.namespace !== 'eip155') ||
       parseAssetId(input.source.assetId).chainId !== chain.id ||
       !asset ||
       !this.hasExternalDepositAsset(input.source) ||
@@ -1010,19 +1012,45 @@ export class ConfidentialFundingCoordinator {
       (input.requestId !== undefined && !isBoundedLabel(input.requestId, 160))
     )
       throw new Error('External Shield deposit request is invalid')
+    const destination = input.destination
+    if (
+      destination &&
+      (minimumMode ||
+        destination.protocolAssetId === input.source.protocolAssetId ||
+        !this.options.assets.get(destination.assetId) ||
+        !this.options.assetMappings.some(
+          mapping =>
+            mapping.assetId === destination.assetId &&
+            mapping.protocolAssetId === destination.protocolAssetId
+        ))
+    )
+      throw new Error('External Shield deposit destination is invalid')
     const catalog = this.options.getProtocolTokens?.() ?? this.options.protocolTokens
     const token = catalog?.find(item => item.assetId === input.source.protocolAssetId)
     if (catalog) {
-      const tokenChainId = token
-        ? ['zec', 'zcash'].includes(token.blockchain.trim().toLowerCase())
-          ? getZcashChainId(this.options.network)
-          : resolveIntentsEvmChainId(token.blockchain, this.options.evmNetworks)
-        : null
+      const blockchain = token?.blockchain.trim().toLowerCase()
+      const tokenChainId =
+        blockchain === undefined
+          ? null
+          : ['zec', 'zcash'].includes(blockchain)
+            ? getZcashChainId(this.options.network)
+            : ['sol', 'solana'].includes(blockchain)
+              ? isSolana
+                ? chain.id
+                : null
+              : resolveIntentsEvmChainId(token!.blockchain, this.options.evmNetworks)
       if (tokenChainId !== chain.id || token?.decimals !== asset.metadata.decimals) {
         throw new Error('External Shield deposit asset catalog changed')
       }
     }
-    if (isZcash) {
+    if (isSolana) {
+      if (
+        !isValidExternalRecipient(input.refundAddress, chain.id, input.network) ||
+        !(await this.options.isOwnSolanaAddress?.(input, input.refundAddress))
+      ) {
+        throw new Error('External Shield deposit refund address is invalid')
+      }
+    } else if (isZcash) {
       const active = this.options.getNativeZecActiveAccount?.()
       if (
         parseZcashAddress(input.refundAddress, input.network).scheme !==
@@ -1038,9 +1066,10 @@ export class ConfidentialFundingCoordinator {
       throw new Error('External Shield deposit refund address is invalid')
     }
     setStage('account')
-    const identity = isZcash
-      ? await this.resolveShieldAccountIdentity()
-      : await this.options.signer.resolveIdentity(chain.id)
+    const identity =
+      chain.namespace === 'eip155'
+        ? await this.options.signer.resolveIdentity(chain.id)
+        : await this.resolveShieldAccountIdentity()
     const identityChain = identity.context.chainAccount.scope.chainId
     if (
       identity.context.chainAccount.scope.keyDomainId !== input.keyDomainId ||
@@ -1072,6 +1101,7 @@ export class ConfidentialFundingCoordinator {
           : existing.amountMode === 'minimum' ||
             existing.source.amountRaw !== requestedAmountRaw) ||
         existing.refundAddress !== input.refundAddress ||
+        existing.destinationProtocolAssetId !== destination?.protocolAssetId ||
         existing.slippageBps !== slippageBps ||
         existing.signerId !== identity.address
       ) {
@@ -1081,9 +1111,12 @@ export class ConfidentialFundingCoordinator {
     }
     const viewer: OneClickViewer = isZcash
       ? { chainFamily: 'zcash', walletAddress: input.refundAddress, signingMode: 'transparent' }
-      : evmRefundViewer(input.refundAddress, identity)
+      : isSolana
+        ? { chainFamily: 'solana', walletAddress: input.refundAddress }
+        : await this.externalEvmRefundViewer(input, identity)
     const route = externalShieldDepositQuoteRoute({
       protocolAssetId: input.source.protocolAssetId,
+      ...(destination ? { destinationProtocolAssetId: destination.protocolAssetId } : {}),
       signerId: identity.address,
       refundAddress: input.refundAddress,
       slippageBps
@@ -1111,8 +1144,15 @@ export class ConfidentialFundingCoordinator {
       isZcash,
       now: this.now()
     })
+    if (isSolana && quote.quoteRequest.refundTo !== input.refundAddress) {
+      throw new Error('External Shield quote changed its refund address')
+    }
     if (isZcash) {
       parseZcashAddress(quote.quote.depositAddress, input.network)
+    } else if (isSolana) {
+      if (!isValidExternalRecipient(quote.quote.depositAddress, chain.id, input.network)) {
+        throw new Error('External Shield quote has an invalid deposit address')
+      }
     } else if (
       !isAddress(quote.quote.depositAddress) ||
       /^0x0{40}$/i.test(quote.quote.depositAddress)
@@ -1124,7 +1164,7 @@ export class ConfidentialFundingCoordinator {
         record =>
           record.network === input.network &&
           record.source.chainId === input.source.chainId &&
-          (isZcash
+          (isZcash || isSolana
             ? record.depositAddress === quote.quote.depositAddress
             : record.depositAddress.toLowerCase() === quote.quote.depositAddress.toLowerCase()) &&
           record.depositMemo === quote.quote.depositMemo
@@ -1166,7 +1206,8 @@ export class ConfidentialFundingCoordinator {
       keyDomainId: input.keyDomainId,
       accountId: input.accountId,
       source: Object.freeze({ ...input.source, amountRaw }),
-      destinationAssetId: input.source.assetId,
+      destinationAssetId: destination?.assetId ?? input.source.assetId,
+      ...(destination ? { destinationProtocolAssetId: destination.protocolAssetId } : {}),
       sourceSymbol: token?.symbol ?? asset.metadata.symbol,
       sourceDecimals: asset.metadata.decimals,
       signerId: identity.address,
@@ -1353,7 +1394,6 @@ export class ConfidentialFundingCoordinator {
           status.settledAmountOutRaw &&
           isPositiveRaw(status.settledAmountOutRaw)
         ) {
-          const previous = record
           record = Object.freeze({
             ...record,
             settledOutputRaw: status.settledAmountOutRaw,
@@ -1364,13 +1404,6 @@ export class ConfidentialFundingCoordinator {
             updatedAt: this.now()
           })
           await this.options.store.putExternalDeposit(record)
-          const event = projectExternalDepositResult(
-            previous,
-            record,
-            this.options.assets,
-            quotedPrivacyFeeBps(record.quote)
-          )
-          if (event) trackEvent(event.name, event.options)
         } else {
           await this.scheduleMonitoring()
         }
@@ -1471,7 +1504,6 @@ export class ConfidentialFundingCoordinator {
       fundingObservedAt !== record.fundingObservedAt ||
       newlySettled
     ) {
-      const previous = record
       record = Object.freeze({
         ...record,
         phase: nextPhase,
@@ -1490,13 +1522,6 @@ export class ConfidentialFundingCoordinator {
         updatedAt: this.now()
       })
       await this.options.store.putExternalDeposit(record)
-      const event = projectExternalDepositResult(
-        previous,
-        record,
-        this.options.assets,
-        quotedPrivacyFeeBps(record.quote)
-      )
-      if (event) trackEvent(event.name, event.options)
     }
     await this.updateExternalDepositGraph(record)
     if (record.phase === 'ready') record = await this.refreshExternalDepositBalance(record)
@@ -1568,7 +1593,9 @@ export class ConfidentialFundingCoordinator {
         .refreshPortfolio?.({
           keyDomainId: record.keyDomainId,
           accountId: record.accountId,
-          chainIds: [record.source.chainId],
+          chainIds: [
+            ...new Set([record.source.chainId, parseAssetId(record.destinationAssetId).chainId])
+          ],
           domain: 'confidential',
           balanceUpdated: true
         })
@@ -1734,10 +1761,11 @@ export class ConfidentialFundingCoordinator {
       (input.destinationDomain === 'private'
         ? requireConfidentialPea(destinationIdentity)
         : destinationIdentity.address)
+    const quotedAmount = this.quotedFundingAmount(input)
     const binding = {
       originAsset: input.source.protocolAssetId,
       destinationAsset: input.destination.protocolAssetId,
-      amountRaw: input.source.amountRaw,
+      amountRaw: quotedAmount.amountRaw,
       signerId: sourceIdentity.address,
       recipient,
       depositType: 'CONFIDENTIAL_INTENTS' as const,
@@ -1746,7 +1774,8 @@ export class ConfidentialFundingCoordinator {
         input.operation === 'swap'
           ? ('CONFIDENTIAL_INTENTS' as const)
           : ('DESTINATION_CHAIN' as const),
-      slippageBps: input.slippageBps
+      slippageBps: input.slippageBps,
+      swapType: quotedAmount.swapType
     }
     const quote = await this.options.api.quote({
       ...binding,
@@ -1766,6 +1795,7 @@ export class ConfidentialFundingCoordinator {
     const appFeeBps = confidentialQuoteAppFeeBps(quote)
     return Object.freeze({
       amountOutRaw: quote.quote.amountOut,
+      amountInRaw: quote.quote.amountIn,
       minimumOutputRaw: quote.quote.minAmountOut,
       expiresAt,
       ...(appFeeBps === 0 ? {} : { appFeeBps }),
@@ -1947,6 +1977,19 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
+  /** The account's own EVM addresses refund as before; a task leg answers for its own sweep. */
+  private async externalEvmRefundViewer(
+    input: CreateExternalShieldDepositInput,
+    identity: ConfidentialSigningIdentity
+  ): Promise<OneClickViewer> {
+    try {
+      return evmRefundViewer(input.refundAddress, identity)
+    } catch (error) {
+      if (!(await this.options.isOwnEvmTaskLeg?.(input, input.refundAddress))) throw error
+      return { chainFamily: 'evm', walletAddress: input.refundAddress, signingMode: 'private' }
+    }
+  }
+
   async prepare(value: PrepareConfidentialFundingInput): Promise<ConfidentialFundingReview> {
     return this.prepareQueue.run(() => this.prepareExclusive(value))
   }
@@ -1955,6 +1998,14 @@ export class ConfidentialFundingCoordinator {
     value: PrepareConfidentialFundingInput
   ): Promise<ConfidentialFundingReview> {
     const input = this.parseInput(value)
+    if (
+      input.externalRecipient !== undefined &&
+      parseChainId(input.destination.chainId).namespace === 'solana' &&
+      (input.operation === undefined ||
+        !(await this.options.isOwnSolanaAddress?.(input, input.externalRecipient)))
+    ) {
+      throw new Error('Shield withdrawal recipient is invalid')
+    }
     const destinationSigningChain = await this.resolveFundingSigningChain(input)
     const sourceSigningChain = input.source.chainId.startsWith('eip155:')
       ? input.source.chainId
@@ -2294,13 +2345,14 @@ export class ConfidentialFundingCoordinator {
           ? requireConfidentialPea(destinationIdentity)
           : destinationIdentity.address))
     const isSwap = input.operation === 'swap'
+    const quotedAmount = this.quotedFundingAmount(input)
     const quote = await this.options.api.quote({
       originAsset: input.source.protocolAssetId,
       referral: input.operation === 'deposit' ? NOIR_RECEIVE_REFERRAL : withdrawalReferral(input),
       destinationAsset: isDeposit
         ? input.source.protocolAssetId
         : input.destination.protocolAssetId,
-      amountRaw: input.source.amountRaw,
+      amountRaw: isDeposit ? input.source.amountRaw : quotedAmount.amountRaw,
       signerId: sourceIdentity.address,
       ...(isDeposit
         ? {
@@ -2316,6 +2368,7 @@ export class ConfidentialFundingCoordinator {
           ? 'CONFIDENTIAL_INTENTS'
           : 'DESTINATION_CHAIN',
       slippageBps: input.slippageBps,
+      ...(!isDeposit ? { swapType: quotedAmount.swapType } : {}),
       dry: false
     })
     assertConfidentialQuoteBinding(
@@ -2325,7 +2378,7 @@ export class ConfidentialFundingCoordinator {
         destinationAsset: isDeposit
           ? input.source.protocolAssetId
           : input.destination.protocolAssetId,
-        amountRaw: input.source.amountRaw,
+        amountRaw: isDeposit ? input.source.amountRaw : quotedAmount.amountRaw,
         signerId: sourceIdentity.address,
         ...(isDeposit ? { refundTo: sourceAddress } : {}),
         recipient: isDeposit ? sourceIdentity.address : destinationAddress,
@@ -2335,7 +2388,8 @@ export class ConfidentialFundingCoordinator {
           isDeposit || isSwap || isConfidentialTransfer
             ? 'CONFIDENTIAL_INTENTS'
             : 'DESTINATION_CHAIN',
-        slippageBps: input.slippageBps
+        slippageBps: input.slippageBps,
+        ...(!isDeposit ? { swapType: quotedAmount.swapType } : {})
       },
       this.now()
     )
@@ -2350,6 +2404,16 @@ export class ConfidentialFundingCoordinator {
             ? 'Shield swap quote has no active destination'
             : 'Shield withdraw quote has no active destination'
       )
+    }
+    const spendRaw =
+      quotedAmount.swapType === 'EXACT_OUTPUT' && !isDeposit
+        ? quote.quote.amountIn
+        : input.source.amountRaw
+    if (quotedAmount.swapType === 'EXACT_OUTPUT' && !isDeposit) {
+      if (BigInt(spendRaw) < BigInt(input.source.amountRaw)) {
+        throw new Error('Confidential quote input does not cover the recipient amount')
+      }
+      this.assertUnreservedBalance(plans, input.source.protocolAssetId, spendRaw, baseline)
     }
 
     const prepared = isDeposit
@@ -2409,7 +2473,8 @@ export class ConfidentialFundingCoordinator {
       phase: 'prepared',
       source: Object.freeze({
         ...input.source,
-        address: isDeposit ? sourceAddress : sourceIdentity.address
+        address: isDeposit ? sourceAddress : sourceIdentity.address,
+        amountRaw: spendRaw
       }),
       destination: Object.freeze({ ...input.destination, address: destinationAddress }),
       signerId: sourceIdentity.address,
@@ -2424,14 +2489,14 @@ export class ConfidentialFundingCoordinator {
       approvalExpiresAt,
       expectedOutputRaw: quote.quote.amountOut,
       minimumOutputRaw: quote.quote.minAmountOut,
-      splitSourceAmounts: Object.freeze(isDeposit ? [] : [input.source.amountRaw]),
+      splitSourceAmounts: Object.freeze(isDeposit ? [] : [spendRaw]),
       withdraws: Object.freeze(
         isDeposit
           ? []
           : [
               {
                 sequence: 0,
-                sourceAmountRaw: input.source.amountRaw,
+                sourceAmountRaw: spendRaw,
                 amountRaw: quote.quote.amountOut,
                 depositAddress: '',
                 destinationAddress,
@@ -2767,7 +2832,10 @@ export class ConfidentialFundingCoordinator {
         {
           originAsset: plan.source.protocolAssetId,
           destinationAsset: plan.destination.protocolAssetId,
-          amountRaw: plan.source.amountRaw,
+          amountRaw:
+            plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT'
+              ? String(plan.swapQuote.quoteRequest.amount)
+              : plan.source.amountRaw,
           signerId: plan.signerId,
           recipient: plan.destination.address,
           depositType: 'CONFIDENTIAL_INTENTS',
@@ -2775,10 +2843,19 @@ export class ConfidentialFundingCoordinator {
           recipientType: directConfidentialRecipientType(
             plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
           ),
-          slippageBps: plan.slippageBps
+          slippageBps: plan.slippageBps,
+          ...(plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT'
+            ? { swapType: 'EXACT_OUTPUT' as const }
+            : {})
         },
         this.now()
       )
+      if (
+        plan.swapQuote.quoteRequest.swapType === 'EXACT_OUTPUT' &&
+        plan.source.amountRaw !== plan.swapQuote.quote.amountIn
+      ) {
+        throw new Error('Shield quote input does not match the prepared transfer')
+      }
     }
     const approvalExpiresAt =
       plan.phase === 'prepared' || resumingUnsigned ? plan.approvalExpiresAt : undefined
@@ -3055,9 +3132,11 @@ export class ConfidentialFundingCoordinator {
           return []
         }
       })()
+      // Solana mappings exist only in builds with Solana, where SOL and Solana USDC can leave Shield.
       const portfolioMappings = filterConfidentialPortfolioMappings(
         this.options.assetMappings,
-        this.options.network
+        this.options.network,
+        { solana: true }
       )
       const merged =
         balances === null
@@ -3885,6 +3964,26 @@ export class ConfidentialFundingCoordinator {
     return plan
   }
 
+  private quotedFundingAmount(input: PrepareConfidentialFundingInput): {
+    readonly amountRaw: string
+    readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  } {
+    if (input.swapType !== 'EXACT_OUTPUT') {
+      return { amountRaw: input.source.amountRaw, swapType: 'EXACT_INPUT' }
+    }
+    const source = this.options.assets.get(input.source.assetId)
+    const destination = this.options.assets.get(input.destination.assetId)
+    if (!source || !destination) throw new Error('Confidential funding asset catalog changed')
+    return {
+      amountRaw: scaleConfidentialBaseAmount(
+        input.source.amountRaw,
+        source.metadata.decimals,
+        destination.metadata.decimals
+      ),
+      swapType: 'EXACT_OUTPUT'
+    }
+  }
+
   private parseInput(value: PrepareConfidentialFundingInput): PrepareConfidentialFundingInput & {
     readonly source: PrepareConfidentialFundingInput['source'] & {
       readonly chainId: ChainId
@@ -3904,7 +4003,18 @@ export class ConfidentialFundingCoordinator {
         value.operation === 'confidential-transfer')
     const sourceIsEvm = sourceChain.namespace === 'eip155'
     const destinationIsEvm = destinationChain.namespace === 'eip155'
-    const sourceAllowed = sourceIsEvm || (shieldSpend && sourceChain.id === zcashChainId)
+    // Shield pays Solana task legs only as a withdrawal to an explicit recipient: Solana has no
+    // account-wide execution address that Shield could fund by default.
+    const solanaWithdraw =
+      shieldSpend &&
+      value.operation === 'withdraw' &&
+      value.destinationDomain === 'public' &&
+      value.externalRecipient !== undefined &&
+      destinationChain.namespace === 'solana'
+    const sourceAllowed =
+      sourceIsEvm ||
+      (shieldSpend && sourceChain.id === zcashChainId) ||
+      (solanaWithdraw && sourceChain.namespace === 'solana')
     const destinationAllowed =
       destinationIsEvm ||
       (shieldSpend &&
@@ -3913,11 +4023,15 @@ export class ConfidentialFundingCoordinator {
         destinationChain.id === zcashChainId) ||
       ((value.operation === 'swap' || value.operation === 'confidential-transfer') &&
         value.destinationDomain === 'shield' &&
-        destinationChain.id === zcashChainId)
+        destinationChain.id === zcashChainId) ||
+      solanaWithdraw
     if (
       !sourceAllowed ||
       !destinationAllowed ||
-      (!sourceIsEvm && !destinationIsEvm && !(shieldSpend && destinationChain.id === zcashChainId))
+      (!sourceIsEvm &&
+        !destinationIsEvm &&
+        !(shieldSpend && destinationChain.id === zcashChainId) &&
+        !solanaWithdraw)
     ) {
       throw new Error('Confidential funding requires an EVM signing chain')
     }
@@ -3988,6 +4102,11 @@ export class ConfidentialFundingCoordinator {
       (value.feeSelection !== undefined &&
         (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||
       (value.dedupKey !== undefined && !isBoundedLabel(value.dedupKey, 160)) ||
+      (value.swapType !== undefined &&
+        (value.operation !== 'withdraw' ||
+          value.sourceDomain !== 'shield' ||
+          value.destinationDomain !== 'public' ||
+          (value.swapType !== 'EXACT_INPUT' && value.swapType !== 'EXACT_OUTPUT'))) ||
       (value.externalRecipient !== undefined &&
         (value.operation !== 'withdraw' ||
           !isValidExternalRecipient(
@@ -4033,7 +4152,8 @@ export class ConfidentialFundingCoordinator {
       ...(value.purpose ? { purpose: value.purpose } : {}),
       ...(value.feeTier ? { feeTier: value.feeTier } : {}),
       ...(value.feeSelection ? { feeSelection: parseEvmFeeSelection(value.feeSelection) } : {}),
-      ...(value.dedupKey ? { dedupKey: value.dedupKey } : {})
+      ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
+      ...(value.swapType ? { swapType: value.swapType } : {})
     }) as PrepareConfidentialFundingInput & {
       readonly source: PrepareConfidentialFundingInput['source'] & { readonly chainId: ChainId }
       readonly destination: PrepareConfidentialFundingInput['destination'] & {
@@ -4472,7 +4592,10 @@ export class ConfidentialFundingCoordinator {
         {
           originAsset: plan.source.protocolAssetId,
           destinationAsset: plan.destination.protocolAssetId,
-          amountRaw: plan.source.amountRaw,
+          amountRaw:
+            frozenQuote?.quoteRequest.swapType === 'EXACT_OUTPUT'
+              ? String(frozenQuote.quoteRequest.amount)
+              : plan.source.amountRaw,
           signerId: plan.signerId,
           recipient: plan.destination.address,
           depositType: 'CONFIDENTIAL_INTENTS',
@@ -4480,7 +4603,10 @@ export class ConfidentialFundingCoordinator {
           recipientType: directConfidentialRecipientType(
             plan.purpose === 'native-zec-swap' ? 'withdraw' : plan.operation
           ),
-          slippageBps: plan.slippageBps
+          slippageBps: plan.slippageBps,
+          ...(frozenQuote?.quoteRequest.swapType === 'EXACT_OUTPUT'
+            ? { swapType: 'EXACT_OUTPUT' as const }
+            : {})
         },
         this.now()
       )
@@ -5882,17 +6008,6 @@ export class ConfidentialFundingCoordinator {
   ): Promise<ConfidentialFundingPlan> {
     const next = Object.freeze({ ...plan, ...changes, updatedAt: this.now() })
     await this.options.store.putPlan(next)
-    const event = projectConfidentialPlanResult(
-      plan,
-      next,
-      this.options.assets,
-      next.operation === 'deposit'
-        ? quotedPrivacyFeeBps(next.depositQuote)
-        : next.operation === 'swap' || next.operation === 'confidential-transfer'
-          ? quotedPrivacyFeeBps(next.swapQuote)
-          : undefined
-    )
-    if (event) trackEvent(event.name, event.options)
     this.notifyActivityChanged(next)
     return next
   }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { formatSortAddress } from '@/lib/format'
 import {
@@ -28,6 +29,7 @@ export function MultichainConnectionAccounts({
   onToggleAccount,
   onTogglePermission
 }: MultichainConnectionAccountsProps) {
+  const { t } = useTranslation()
   const [expandedKey, setExpandedKey] = useState<string | null>(null)
   const accounts = groupMultichainConnectionAccounts(scopes)
   const selectedCount = accounts.filter(
@@ -36,13 +38,15 @@ export function MultichainConnectionAccounts({
 
   return (
     <section
-      aria-label="Accounts"
+      aria-label={t('portfolio.accounts')}
       className="overflow-hidden rounded-2xl border border-border bg-card/35"
     >
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 className="text-sm font-medium">Accounts</h2>
+        <h2 className="text-sm font-medium">{t('portfolio.accounts')}</h2>
         <span className="text-xs text-muted">
-          {selectedCount} {selectedCount === 1 ? 'account' : 'accounts'} selected
+          {selectedCount === 1
+            ? t('onboarding.accountSelected')
+            : t('dapp.accountsSelected', { count: selectedCount })}
         </span>
       </div>
       {accounts.map(account => {
@@ -64,7 +68,7 @@ export function MultichainConnectionAccounts({
               <button
                 type="button"
                 role="checkbox"
-                aria-label={`Connect ${account.label}`}
+                aria-label={t('dapp.connectAccount', { account: account.label })}
                 aria-checked={selection === 'some' ? 'mixed' : selection === 'all'}
                 disabled={current && selection === 'all'}
                 onClick={() => onToggleAccount(account)}
@@ -83,7 +87,7 @@ export function MultichainConnectionAccounts({
               </button>
               <button
                 type="button"
-                aria-label={`View ${account.label} networks`}
+                aria-label={t('dapp.viewNetworks', { account: account.label })}
                 aria-expanded={expanded}
                 onClick={() => setExpandedKey(expanded ? null : account.key)}
                 className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
@@ -91,7 +95,9 @@ export function MultichainConnectionAccounts({
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{account.label}</span>
-                    {current && <span className="shrink-0 text-[10px] text-muted">Current</span>}
+                    {current && (
+                      <span className="shrink-0 text-[10px] text-muted">{t('dapp.current')}</span>
+                    )}
                   </span>
                   <span className="mt-1.5 flex items-center gap-2">
                     <span className="flex items-center gap-1" aria-hidden="true">
@@ -107,9 +113,10 @@ export function MultichainConnectionAccounts({
                       ))}
                     </span>
                     <span className="text-[11px] text-muted">
-                      {account.networks.length}{' '}
-                      {account.networks.length === 1 ? 'network' : 'networks'}
-                      {selection === 'some' && ' · Partial access'}
+                      {t(account.networks.length === 1 ? 'dapp.oneNetwork' : 'dapp.networks', {
+                        count: account.networks.length
+                      })}
+                      {selection === 'some' && ` · ${t('dapp.partialAccess')}`}
                     </span>
                   </span>
                 </span>
@@ -135,7 +142,10 @@ export function MultichainConnectionAccounts({
                       <button
                         type="button"
                         role="checkbox"
-                        aria-label={`${scope.chainName} for ${account.label}`}
+                        aria-label={t('dapp.accountNetwork', {
+                          network: scope.chainName,
+                          account: account.label
+                        })}
                         aria-checked={selected}
                         disabled={option.required}
                         data-caip25-account={option.id}

@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import { BITCOIN_NETWORKS } from '../../../../src/config/networks.ts'
 import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints.ts'
+import { FetchError } from '../../../../src/lib/fetch/errors.ts'
 import { BitcoinRpcError } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-client.ts'
 import { createBitcoinEsploraFailoverClient } from '../../../../src/infrastructure/chains/bitcoin/bitcoin-esplora-failover-client.ts'
 import {
@@ -505,6 +506,23 @@ test.describe('Bitcoin Esplora failover', () => {
     expect(error).toBeInstanceOf(BitcoinRpcError)
     expect(error.code).toBe('chain-mismatch')
     expect(transport.requests).toHaveLength(3)
+  })
+
+  test('does not replay or cool down the primary after a transport failure', async () => {
+    const failure = FetchError.transport('unsent')
+    const transport = createTransport(url => {
+      if (url.endsWith('/block-height/0')) return new Response(MAINNET_GENESIS)
+      if (url.endsWith('/tx')) throw failure
+      return new Response('123')
+    })
+    const client = createClient(transport)
+    expect((await captureError(client.broadcastRawTransaction('02000000'))).cause).toBe(failure)
+    await expect(client.getTipHeight()).resolves.toBe(123)
+    expect(transport.requests.map(request => request.url)).toEqual([
+      'https://primary.example/api/block-height/0',
+      'https://primary.example/api/tx',
+      'https://primary.example/api/blocks/tip/height'
+    ])
   })
 
   test('rebroadcasts the exact same raw transaction only after an explicit 429', async () => {

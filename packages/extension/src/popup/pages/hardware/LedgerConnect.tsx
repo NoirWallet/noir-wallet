@@ -1,6 +1,7 @@
 import { InlineError } from '@/popup/components/common/InlineError'
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation, type Translator } from '@/i18n'
+import { PASSWORD_POLICY } from '@/config/wallet'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import { Button } from '../../components/ui/button'
@@ -83,7 +84,7 @@ import {
   type LedgerDeviceStatus
 } from '../../services/ledger-device-status'
 import { cn } from '@/lib/utils'
-import { getNewPasswordValidationError, isNewPasswordValid } from '@/core/wallet/password-policy'
+import { getNewPasswordIssue, isNewPasswordValid } from '@/core/wallet/password-policy'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { nextHardwareWalletName } from '@/lib/hardware-connect-options'
@@ -128,18 +129,37 @@ async function openNearBoundRpc(
   return rpc
 }
 
-const LEDGER_PATH_REUSE_ERROR = "This account's derivation path cannot be reused."
 const EXISTING_LEDGER_WALLET_ERROR = 'Ledger Wallet already exists; select it to add accounts'
 
 function isLedgerChainFamily(family: string): family is LedgerChainFamily {
   return (LEDGER_CHAIN_FAMILIES as readonly string[]).includes(family)
 }
 
-function ledgerDuplicateImportMessage(walletName?: string | null): string {
-  if (walletName) {
-    return `This account is already imported in "${walletName}". Choose another account, or add a network from that wallet.`
+function ledgerDuplicateImportMessage(t: Translator, wallet?: string | null): string {
+  return wallet ? t('hardware.alreadyImportedIn', { wallet }) : t('hardware.alreadyImported')
+}
+
+function ledgerPrompt(t: Translator, app: string, interaction?: string): string {
+  switch (interaction) {
+    case undefined:
+      return t('hardware.connectingApp', { app })
+    case 'none':
+      return t('hardware.readingAccounts')
+    case 'unlock-device':
+      return t('hardware.unlockLedger')
+    case 'confirm-open-app':
+      return t('hardware.confirmApp', { app })
+    case 'verify-address':
+    case 'verify-safe-address':
+      return t('hardware.confirmAddress')
+    case 'allow-secure-connection':
+    case 'grant-consent':
+      return t('hardware.allowAccess')
+    case 'register-wallet':
+      return t('hardware.confirmWallet')
+    default:
+      return t('hardware.checkLedger')
   }
-  return 'This account is already imported. Choose another account, or add a network from that wallet.'
 }
 
 function ledgerImportedLookups(
@@ -230,6 +250,7 @@ const CHAIN_NAMES: Record<LedgerChainFamily, string> = {
   near: 'NEAR'
 }
 export function LedgerConnect() {
+  const { t } = useTranslation()
   const { replace } = useNavigate()
   const [searchParams] = useSearchParams()
   const requestedWalletId = searchParams.get('walletId')
@@ -240,7 +261,7 @@ export function LedgerConnect() {
   const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [credentialLoading, setCredentialLoading] = useState(false)
-  const [catalogReadError, setCatalogReadError] = useState('')
+  const [catalogReadError, setCatalogReadError] = useState<string | true>('')
   const [credentialReadError, setCredentialReadError] = useState('')
   const [catalogLoadAttempt, setCatalogLoadAttempt] = useState(0)
   const [credentialLoadAttempt, setCredentialLoadAttempt] = useState(0)
@@ -265,11 +286,21 @@ export function LedgerConnect() {
   const [syncStart, setSyncStart] = useState<SyncStart>()
   const birthdayHeight = syncStart?.height
   const [password, setPassword] = useState('')
+  const passwordIssue = password ? getNewPasswordIssue(password) : null
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [deviceStatus, setDeviceStatus] = useState<LedgerDeviceStatus>({
-    message: 'Select your Ledger',
-    awaitingDevice: false
-  })
+  const [devicePrompt, setDevicePrompt] = useState<
+    'select' | 'dialog' | { app: string; interaction?: string }
+  >('select')
+  const deviceStatus: LedgerDeviceStatus =
+    devicePrompt === 'select'
+      ? { message: t('hardware.selectLedger'), awaitingDevice: false }
+      : devicePrompt === 'dialog'
+        ? { message: t('hardware.selectLedgerDialog'), awaitingDevice: true }
+        : {
+            awaitingDevice: ledgerDeviceStatus(devicePrompt.app, devicePrompt.interaction)
+              .awaitingDevice,
+            message: ledgerPrompt(t, devicePrompt.app, devicePrompt.interaction)
+          }
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
   const [pickerConstraint, setPickerConstraint] = useState<LedgerPickerConstraint>({ kind: 'free' })
@@ -362,8 +393,7 @@ export function LedgerConnect() {
         }
       })
       .catch(cause => {
-        if (!disposed)
-          setCatalogReadError(cause instanceof Error ? cause.message : 'Wallet check failed')
+        if (!disposed) setCatalogReadError(cause instanceof Error ? cause.message : true)
       })
       .finally(() => {
         if (!disposed) setCatalogLoading(false)
@@ -558,7 +588,7 @@ export function LedgerConnect() {
     setPathFixed(fixed)
     setPagedIndex(selectIndex ?? ledgerPageStart(page))
     const app = ledgerAppName(family, network)
-    setDeviceStatus(ledgerDeviceStatus(app))
+    setDevicePrompt({ app })
     if (showWaiting) setStep('waiting')
     try {
       controller.signal.throwIfAborted()
@@ -574,7 +604,7 @@ export function LedgerConnect() {
         existing: existingCredential,
         fixed,
         onInteraction: interaction => {
-          if (!controller.signal.aborted) setDeviceStatus(ledgerDeviceStatus(app, interaction))
+          if (!controller.signal.aborted) setDevicePrompt({ app, interaction })
         }
       })
       controller.signal.throwIfAborted()
@@ -636,7 +666,7 @@ export function LedgerConnect() {
         existing: existingCredential,
         signal: controller.signal,
         onStep: (app, interaction) => {
-          if (!controller.signal.aborted) setDeviceStatus(ledgerDeviceStatus(app, interaction))
+          if (!controller.signal.aborted) setDevicePrompt({ app, interaction })
         }
       })
       controller.signal.throwIfAborted()
@@ -775,10 +805,7 @@ export function LedgerConnect() {
     nearAccountIds.current = undefined
     setExported(null)
     setError('')
-    setDeviceStatus({
-      message: 'Select your Ledger in the browser dialog',
-      awaitingDevice: true
-    })
+    setDevicePrompt('dialog')
     setStep('waiting')
     let deviceSelected = false
     try {
@@ -849,7 +876,7 @@ export function LedgerConnect() {
   }
   const chooseBirthday = async () => {
     const result = await openModal<SyncStart | undefined>({
-      title: 'Sync Optimization',
+      title: t('hardware.syncOptions'),
       body: (resolve, close) => (
         <SyncOptionsModal
           initialSelection={syncStart}
@@ -884,6 +911,7 @@ export function LedgerConnect() {
       if (!targetWalletId && provisioned.status === 'already-committed') {
         setError(
           ledgerDuplicateImportMessage(
+            t,
             credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
           )
         )
@@ -892,17 +920,6 @@ export function LedgerConnect() {
       useSettingsStore
         .getState()
         .setLedgerSigningTransport(provisioned.keyDomainId, lastTransport.current)
-      sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
-        chain: selectedFamilies[0] ?? 'zcash',
-        extra: { is_existing_wallet: Boolean(targetWalletId), hardware: 'ledger' }
-      })
-      if (!targetWalletId) {
-        sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-          chain: selectedFamilies[0] ?? 'zcash',
-          params: { method: 'hardware' },
-          extra: { hardware: 'ledger' }
-        })
-      }
       setPassword('')
       setConfirmPassword('')
       setStep('success')
@@ -915,6 +932,7 @@ export function LedgerConnect() {
       setError(
         existingWallet
           ? ledgerDuplicateImportMessage(
+              t,
               credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
             )
           : (ledgerUserErrorMessage(cause) ?? diagnostic)
@@ -930,15 +948,19 @@ export function LedgerConnect() {
     nearBound,
     targetWalletId
   )
-  const duplicateMessage = duplicateWallet ? ledgerDuplicateImportMessage(duplicateWallet) : ''
-  const connectError = pathReuseBlocked ? LEDGER_PATH_REUSE_ERROR : error
+  const duplicateMessage = duplicateWallet ? ledgerDuplicateImportMessage(t, duplicateWallet) : ''
+  const connectError = pathReuseBlocked ? t('hardware.pathReuseBlocked') : error
   const selectedRowAdded =
     picked?.kind === 'public' && picked.account.family !== 'near' && picked.registered
   return (
     <div className="page-container page-container--tab">
       <PageHeader
         title={
-          scoped ? 'Add Ledger Networks' : targetWalletId ? 'Add Ledger Accounts' : 'Connect Ledger'
+          scoped
+            ? t('hardware.addLedgerNetworks')
+            : targetWalletId
+              ? t('hardware.addLedgerAccounts')
+              : t('hardware.connectLedger')
         }
         showBack={step === 'connect' || step === 'configure' || step === 'accounts'}
         backDisabled={creating}
@@ -955,7 +977,7 @@ export function LedgerConnect() {
               <div className={cn('grid gap-3', target && 'grid-cols-2')}>
                 <div className="min-w-0">
                   <label htmlFor="ledger-wallet" className="mb-2 block text-sm text-muted">
-                    Wallet
+                    {t('onboarding.wallet')}
                   </label>
                   <select
                     id="ledger-wallet"
@@ -972,7 +994,7 @@ export function LedgerConnect() {
                       else setWalletName(newWalletName.current)
                     }}
                   >
-                    <option value="">New Ledger Wallet</option>
+                    <option value="">{t('hardware.newLedgerWallet')}</option>
                     {wallets.map(wallet => (
                       <option key={wallet.id} value={wallet.id}>
                         {wallet.name}
@@ -986,7 +1008,7 @@ export function LedgerConnect() {
                       htmlFor="ledger-logical-account"
                       className="mb-2 block text-sm text-muted"
                     >
-                      Account
+                      {t('portfolio.account')}
                     </label>
                     <select
                       id="ledger-logical-account"
@@ -1003,14 +1025,14 @@ export function LedgerConnect() {
                           {ledgerAccountChoiceLabel(target.name, account)}
                         </option>
                       ))}
-                      <option value="new">Add account</option>
+                      <option value="new">{t('account.addAccountMenu')}</option>
                     </select>
                   </div>
                 )}
               </div>
             )}
             <fieldset>
-              <legend className="mb-3 text-sm font-medium">Chains</legend>
+              <legend className="mb-3 text-sm font-medium">{t('hardware.chains')}</legend>
               <div
                 className={cn(
                   'grid grid-cols-3 gap-2 overflow-y-auto',
@@ -1053,11 +1075,13 @@ export function LedgerConnect() {
                         <span className="block font-medium leading-4">{CHAIN_NAMES[family]}</span>
                         {!enabled ? (
                           <span className="block text-[10px] leading-3 text-muted">
-                            Coming soon
+                            {t('common.comingSoon')}
                           </span>
                         ) : (
                           registered && (
-                            <span className="block text-[10px] leading-3 text-muted">Added</span>
+                            <span className="block text-[10px] leading-3 text-muted">
+                              {t('hardware.added')}
+                            </span>
                           )
                         )}
                       </span>
@@ -1068,24 +1092,28 @@ export function LedgerConnect() {
             </fieldset>
             {catalogReadError && (
               <InlineError
-                message={`Wallet check: ${catalogReadError}`}
+                message={
+                  catalogReadError === true
+                    ? t('hardware.walletCheckFailed')
+                    : t('hardware.walletCheck', { error: catalogReadError })
+                }
                 retrying={loading}
                 onRetry={() => setCatalogLoadAttempt(value => value + 1)}
               />
             )}
             {credentialReadError && (
               <InlineError
-                message={`Ledger wallet: ${credentialReadError}`}
+                message={t('hardware.ledgerWalletError', { error: credentialReadError })}
                 retrying={loading}
                 onRetry={() => setCredentialLoadAttempt(value => value + 1)}
               />
             )}
             {scoped && catalogAvailable && !requestedAccount && (
-              <p className="text-sm text-danger">Ledger account unavailable</p>
+              <p className="text-sm text-danger">{t('hardware.ledgerAccountUnavailable')}</p>
             )}
             {connectError === LEDGER_DEVICE_BUSY_MESSAGE ? (
               <InlineError
-                message={connectError}
+                message={t('hardware.ledgerBusy')}
                 onRetry={() => void detect(lastTransport.current)}
               />
             ) : (
@@ -1105,7 +1133,7 @@ export function LedgerConnect() {
               }
               onClick={() => void detect('usb')}
             >
-              Connect Ledger
+              {t('hardware.connectLedger')}
             </Button>
             <button
               type="button"
@@ -1120,7 +1148,7 @@ export function LedgerConnect() {
               }
               onClick={() => void detect('bluetooth')}
             >
-              Use Bluetooth instead
+              {t('hardware.useBluetooth')}
             </button>
           </div>
         </>
@@ -1202,10 +1230,10 @@ export function LedgerConnect() {
               }
               onClick={() => void continueAccounts()}
             >
-              Continue
+              {t('common.continue')}
             </Button>
             <Button className="w-full" variant="outline" onClick={cancelConnection}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -1226,7 +1254,7 @@ export function LedgerConnect() {
           </div>
           <div className="page-footer space-y-2">
             <Button className="w-full" variant="outline" onClick={cancelConnection}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -1240,7 +1268,7 @@ export function LedgerConnect() {
             </div>
             <div>
               <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
-                Wallet name
+                {t('account.walletName')}
               </label>
               {targetWalletId ? (
                 <Input id="ledger-wallet-name" value={target?.name ?? ''} readOnly />
@@ -1259,28 +1287,33 @@ export function LedgerConnect() {
             {selectedFamilies.includes('zcash') && (
               <Button variant="outline" onClick={() => void chooseBirthday()}>
                 {birthdayHeight === undefined
-                  ? 'Restore from sync date'
-                  : `Sync from block ${birthdayHeight.toLocaleString()}`}
+                  ? t('hardware.restoreFromDate')
+                  : t('hardware.syncFromBlock', { height: birthdayHeight.toLocaleString() })}
               </Button>
             )}
             {firstWallet && (
               <div className="space-y-3">
                 <PasswordInput
-                  placeholder="Password"
+                  placeholder={t('onboarding.password')}
                   value={password}
                   onChange={setPassword}
                   error={
-                    password ? (getNewPasswordValidationError(password) ?? undefined) : undefined
+                    passwordIssue
+                      ? t(`onboarding.${passwordIssue}`, {
+                          min: PASSWORD_POLICY.MIN_LENGTH,
+                          max: PASSWORD_POLICY.MAX_LENGTH
+                        })
+                      : undefined
                   }
                 />
                 <PasswordStrength password={password} />
                 <PasswordInput
-                  placeholder="Confirm password"
+                  placeholder={t('onboarding.confirmPasswordPlaceholder')}
                   value={confirmPassword}
                   onChange={setConfirmPassword}
                   error={
                     confirmPassword && password !== confirmPassword
-                      ? 'Passwords do not match'
+                      ? t('onboarding.passwordsMismatch')
                       : undefined
                   }
                 />
@@ -1299,7 +1332,7 @@ export function LedgerConnect() {
               }
               onClick={() => void create()}
             >
-              {targetWalletId ? 'Add Accounts' : 'Add Wallet'}
+              {targetWalletId ? t('hardware.addAccounts') : t('account.addWalletButton')}
             </Button>
           </div>
         </>
@@ -1308,11 +1341,11 @@ export function LedgerConnect() {
         <>
           <div className="page-content flex flex-col items-center justify-center gap-4">
             <Icon icon="lucide:check-circle-2" width={40} className="text-primary" />
-            <p>Ledger accounts added</p>
+            <p>{t('hardware.ledgerAccountsAdded')}</p>
           </div>
           <div className="page-footer">
             <Button className="h-[45px] w-full" onClick={() => window.close()}>
-              Done
+              {t('common.done')}
             </Button>
           </div>
         </>

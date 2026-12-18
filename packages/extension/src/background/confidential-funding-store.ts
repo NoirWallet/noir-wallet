@@ -397,7 +397,12 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
     value.amountRaw !== value.source.amountRaw ||
     (value.amountMode !== undefined && value.amountMode !== 'minimum') ||
     !isBoundedString(value.destinationAssetId) ||
-    value.destinationAssetId !== value.source.assetId ||
+    (value.destinationProtocolAssetId === undefined
+      ? value.destinationAssetId !== value.source.assetId
+      : !isBoundedString(value.destinationProtocolAssetId) ||
+        value.destinationAssetId === value.source.assetId ||
+        value.destinationProtocolAssetId === value.source.protocolAssetId ||
+        value.amountMode !== undefined) ||
     !isBoundedString(value.sourceSymbol, 32) ||
     !Number.isSafeInteger(value.sourceDecimals) ||
     (value.sourceDecimals as number) < 0 ||
@@ -446,7 +451,8 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
     value.quote.quoteRequest.confidentiality !== 'basic' ||
     Number(value.quote.quoteRequest.slippageTolerance) !== value.slippageBps ||
     value.quote.quoteRequest.originAsset !== value.source.protocolAssetId ||
-    value.quote.quoteRequest.destinationAsset !== value.source.protocolAssetId ||
+    value.quote.quoteRequest.destinationAsset !==
+      (value.destinationProtocolAssetId ?? value.source.protocolAssetId) ||
     value.quote.quoteRequest.amount !== value.amountRaw ||
     !sameQuotedAddress(value.quote.quoteRequest.refundTo, value.refundAddress) ||
     !sameQuotedAddress(value.quote.quoteRequest.recipient, value.signerId) ||

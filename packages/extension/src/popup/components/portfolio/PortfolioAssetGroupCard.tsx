@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation, type Translator } from '@/i18n'
 import type { ReactNode } from 'react'
 import Big from '@/lib/big'
 import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
@@ -21,7 +22,6 @@ import { formatDisplayAmount } from '@/popup/services/portfolio-format'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import { PortfolioUnitPrice } from './PortfolioUnitPrice'
 import {
-  getAvailablePortfolioAssetGroupUsdValue,
   getMergedZecProviderBalances,
   getPortfolioAssetGroupUnitQuote,
   type PortfolioAssetGroup,
@@ -53,6 +53,7 @@ function PortfolioAssetActions({
   readonly onMoveToQuantumSafe?: () => void
   readonly children: ReactNode
 }) {
+  const { t } = useTranslation()
   if (!onShield && !onMoveToQuantumSafe) return children
   return (
     <div
@@ -64,7 +65,7 @@ function PortfolioAssetActions({
         {onMoveToQuantumSafe && (
           <button
             type="button"
-            aria-label="Move to Quantum-Safe"
+            aria-label={t('portfolio.moveToQuantumSafe')}
             onClick={onMoveToQuantumSafe}
             className="wallet-interactive flex rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
           >
@@ -78,7 +79,7 @@ function PortfolioAssetActions({
         {onShield && (
           <button
             type="button"
-            aria-label={`Shield ${formatSymbol(symbol)}`}
+            aria-label={t('transaction.shieldAsset', { symbol: formatSymbol(symbol) })}
             aria-haspopup="dialog"
             onClick={event => onShield(event.currentTarget)}
             className="wallet-interactive flex h-7 items-center gap-1 rounded-lg border border-foreground/15 bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-primary"
@@ -216,12 +217,20 @@ function PortfolioAssetQuantity({
   )
 }
 
-function PendingAssetAmount({ amount, symbol }: { readonly amount: Big; readonly symbol: string }) {
+function PendingAssetAmount({
+  amount,
+  symbol,
+  t
+}: {
+  readonly amount: Big
+  readonly symbol: string
+  readonly t: Translator
+}) {
   if (amount.lte(0)) return null
   return (
     <div className="flex min-w-0 items-center justify-end gap-1 px-3 pb-2.5 text-[11px] text-muted">
       <span className="min-w-0 break-all text-right">
-        {formatDisplayAmount(amount)} {formatSymbol(symbol)} pending
+        {t('portfolio.pendingAssetAmount', { amount: `${formatDisplayAmount(amount)} ${symbol}` })}
       </span>
       <BalanceHelp kind="pending" />
     </div>
@@ -244,6 +253,7 @@ function PortfolioAssetBalanceRow({
   swapCatalog
 }: PortfolioAssetBalanceRowProps) {
   const zcashFundingLabels = useZcashFundingLabels()
+  const { t } = useTranslation()
   const amount = assetAmount(entry.asset)
   const pendingAmount = assetPendingAmount(entry.asset)
   const zec = confidentialZec?.assetId === entry.asset.asset.id ? confidentialZec : null
@@ -264,7 +274,18 @@ function PortfolioAssetBalanceRow({
       >
         <button
           type="button"
-          aria-label={`View ${fundingSource ? `${zcashFundingLabels[fundingSource]} ` : ''}${formatSymbol(entry.asset.metadata.symbol)} details on ${entry.chain.chain.displayName}`}
+          aria-label={
+            fundingSource
+              ? t('portfolio.viewFundingDetailsOnNetwork', {
+                  source: zcashFundingLabels[fundingSource],
+                  symbol: formatSymbol(entry.asset.metadata.symbol),
+                  network: entry.chain.chain.displayName
+                })
+              : t('portfolio.viewDetailsOnNetwork', {
+                  symbol: formatSymbol(entry.asset.metadata.symbol),
+                  network: entry.chain.chain.displayName
+                })
+          }
           onClick={() => onSelectAsset?.(entry.asset.asset.id, fundingSource)}
           className={cn(
             'home-list-row wallet-interactive flex min-h-[72px] w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
@@ -331,6 +352,7 @@ function PortfolioAssetBalanceRow({
         <PendingAssetAmount
           amount={pendingAmount}
           symbol={formatSymbol(entry.asset.metadata.symbol)}
+          t={t}
         />
       )}
     </div>
@@ -372,6 +394,7 @@ export function PortfolioAssetGroupCard({
   onMoveToQuantumSafe,
   swapCatalog
 }: PortfolioAssetGroupCardProps) {
+  const { t } = useTranslation()
   const rows =
     directAsset && domain === 'public' && group.entries[0] && publicZecRows(group.entries[0].asset)
   if (rows) {
@@ -390,19 +413,12 @@ export function PortfolioAssetGroupCard({
       />
     )
   }
-  const totalAmount = group.entries.reduce(
-    (sum, entry) => sum.plus(assetAmount(entry.asset)),
-    new Big(0)
-  )
+  const { amount, fiat } = group
   const pendingAmount = group.entries.reduce(
     (sum, entry) => sum.plus(assetPendingAmount(entry.asset)),
     new Big(0)
   )
   const zec = group.representativeAssetId === confidentialZec?.assetId ? confidentialZec : null
-  const fiat = addNearConfidentialZecFiat(
-    getAvailablePortfolioAssetGroupUsdValue(group, prices),
-    zec
-  )
   const unitQuote = getPortfolioAssetGroupUnitQuote(group, prices)
   const representativeAsset = group.entries[0]?.asset
   const chainBadge =
@@ -425,8 +441,13 @@ export function PortfolioAssetGroupCard({
           type="button"
           aria-label={
             directAsset
-              ? `View ${formatSymbol(group.symbol)} details on ${group.entries[0]?.chain.chain.displayName}`
-              : `${expanded ? 'Collapse' : 'Expand'} ${formatSymbol(group.symbol)} networks`
+              ? t('portfolio.viewDetailsOnNetwork', {
+                  symbol: formatSymbol(group.symbol),
+                  network: String(group.entries[0]?.chain.chain.displayName)
+                })
+              : t(expanded ? 'portfolio.collapseTokenNetworks' : 'portfolio.expandTokenNetworks', {
+                  name: formatSymbol(group.symbol)
+                })
           }
           aria-expanded={directAsset ? undefined : expanded}
           onClick={() =>
@@ -490,7 +511,7 @@ export function PortfolioAssetGroupCard({
                 )}
                 <PortfolioAssetQuantity
                   balancesHidden={balancesHidden}
-                  amount={totalAmount.plus(zec?.amount ?? '0')}
+                  amount={amount}
                   symbol={group.symbol}
                   providerBalances={getMergedZecProviderBalances(group.entries, zec, domain)}
                 />
@@ -508,12 +529,12 @@ export function PortfolioAssetGroupCard({
         </button>
       </PortfolioAssetActions>
       {!balancesHidden && (
-        <PendingAssetAmount amount={pendingAmount} symbol={formatSymbol(group.symbol)} />
+        <PendingAssetAmount amount={pendingAmount} symbol={formatSymbol(group.symbol)} t={t} />
       )}
       {!directAsset && expanded && (
         <div
           role="region"
-          aria-label={`${formatSymbol(group.symbol)} network balances`}
+          aria-label={t('portfolio.tokenNetworkBalances', { name: formatSymbol(group.symbol) })}
           className="divide-y divide-border/70 border-t border-border/70"
         >
           {group.entries.map(entry => (

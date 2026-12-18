@@ -5,6 +5,7 @@ import {
   resolveShieldDappScope
 } from '../../../src/background/shield-dapp-handler.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
+import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
 import { TransactionSubmissionUnknownError, ZcashFeeQuoteExpiredError } from '../../../src/core/zcash/transfer-result.ts'
 
@@ -569,6 +570,8 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   const accountIndex = 2
   const accountKey = `${scope.network}_${scope.keyDomainId}_${scope.accountId}`
   const feeQuote = { id: 'reviewed-fee-rate', standardMarginalFeeZats: 5000, expiresAt: Date.now() + 60_000 }
+  const marginalFeeZats = marginalFeeForTier('standard', feeQuote.standardMarginalFeeZats)
+  const estimate = { feeQuote, marginalFeeZats: String(marginalFeeZats), feeZats: '20000' }
   const deposit = shieldDeposit(feeQuote.expiresAt + 60_000)
   const transactions = []
   replaceProperty(globalThis, 'indexedDB', {
@@ -618,8 +621,8 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   const workerSend = testContext.mock.fn(async () => ({ status: 'success', finalTxId: txHash, txIds: [txHash] }))
   workerSend.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
   const getFeeQuote = testContext.mock.fn(async () => feeQuote)
-  const estimateTransferFee = testContext.mock.fn(async () => ({ feeZats: '20000', marginalFeeZats: '5000', feeQuote }))
-  estimateTransferFee.mock.mockImplementationOnce(async () => ({ feeZats: '15000', marginalFeeZats: '5000', feeQuote }))
+  const estimateTransferFee = testContext.mock.fn(async () => estimate)
+  estimateTransferFee.mock.mockImplementationOnce(async () => ({ ...estimate, feeZats: '15000' }))
   testContext.mock.method(backgroundZcashWalletRuntime, 'getWalletCore', async () => ({
     syncSessionSetup: async () => {},
     getBalance: async () => ({ transparent: '1', confirmed: { transparent: '1' } }),
@@ -632,12 +635,12 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   const payment = await quoteShieldZcashDeposit(deposit)
   await assert.rejects(broadcastShieldZcashDeposit(payment, async () => {}), ZcashFeeQuoteExpiredError)
   assert.equal(getFeeQuote.mock.callCount(), 1)
-  assert.deepEqual(estimateTransferFee.mock.calls[0].arguments, [depositAddress, '0.1', undefined, 5000, 'transparent', undefined, feeQuote.id])
+  assert.deepEqual(estimateTransferFee.mock.calls[0].arguments, [depositAddress, '0.1', undefined, marginalFeeZats, 'transparent', undefined, feeQuote.id])
   assert.equal(estimateTransferFee.mock.callCount(), 1)
   assert.equal(transactions[0].fee, '0.00015')
   assert.equal(workerSend.mock.callCount(), 1)
   assert.deepEqual(workerSend.mock.calls[0].arguments, [
-    { to: depositAddress, amount: '0.1', fundingSource: 'transparent', marginalFeeZats: 5000, feeQuoteId: feeQuote.id },
+    { to: depositAddress, amount: '0.1', fundingSource: 'transparent', marginalFeeZats, feeQuoteId: feeQuote.id },
     '15000', feeQuote.expiresAt, accountIndex, { accountKey, transactionId: 'deposit-transaction-1' }, true
   ])
   assert.deepEqual(update.mock.calls[0].arguments.slice(2), [{ status: 'failed', notified: true }, { onlyIfUnsubmitted: true }])
@@ -657,7 +660,7 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
     getFeeQuote.mock.mockImplementationOnce(async () => renewedQuote, getFeeQuote.mock.callCount() + 1)
     estimateTransferFee.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
     estimateTransferFee.mock.mockImplementationOnce(
-      async () => ({ feeZats: '20000', marginalFeeZats: '5000', feeQuote: renewedQuote }),
+      async () => ({ ...estimate, feeQuote: renewedQuote }),
       estimateTransferFee.mock.callCount() + 1
     )
 
@@ -974,6 +977,89 @@ test('Shield scope stays empty when neither active nor retained account is selec
       retainedAccountId: null
     }),
     null
+  )
+})
+
+test('Shield quote accepts a swap type and rejects an unsupported one', async () => {
+  const calls = []
+  const quote = {
+    layer: 'near-confidential',
+    action: 'receive',
+    swapType: 'EXACT_INPUT',
+    amount: '0.10',
+    amountIn: '0.10',
+    fee: '0',
+    expectedReceive: '0.099',
+    depositAddress: '0x1111111111111111111111111111111111111111',
+    expiresAt: 1,
+    source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' },
+    destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
+  }
+  for (const swapType of ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT']) {
+    await handleShieldDAppRequest(
+      grantedSite({
+        method: 'shield_getQuote',
+        params: {
+          layer: 'near-confidential',
+          action: 'receive',
+          amount: '0.10',
+          swapType,
+          source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
+        },
+        coordinator: {
+          quoteShieldDapp: async input => {
+            calls.push(input.swapType)
+            return { ...quote, swapType }
+          }
+        },
+        scope
+      })
+    )
+  }
+  const omitted = await handleShieldDAppRequest(
+    grantedSite({
+      method: 'shield_getQuote',
+      params: {
+        layer: 'near-confidential',
+        action: 'transfer',
+        token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
+        amount: '0.10',
+        destination: {
+          kind: 'confidential',
+          accountId: '0x3333333333333333333333333333333333333333'
+        }
+      },
+      coordinator: {
+        quoteShieldDapp: async input => {
+          calls.push(input.swapType ?? 'omitted')
+          return { ...quote, action: 'transfer' }
+        }
+      },
+      scope
+    })
+  )
+  assert.deepEqual(calls, ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT', 'omitted'])
+  assert.equal(omitted.amountIn, quote.amountIn)
+  await assert.rejects(
+    handleShieldDAppRequest(
+      grantedSite({
+        method: 'shield_getQuote',
+        params: {
+          layer: 'near-confidential',
+          action: 'receive',
+          amount: '0.10',
+          swapType: 'ANY_INPUT',
+          source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' }
+        },
+        coordinator: {
+          quoteShieldDapp: async () => {
+            throw new Error('not called')
+          }
+        },
+        scope
+      })
+    ),
+    error => error instanceof ShieldProviderError && /swap type is invalid/i.test(error.message)
   )
 })
 

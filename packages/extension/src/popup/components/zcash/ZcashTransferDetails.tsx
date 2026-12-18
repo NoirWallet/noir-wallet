@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import {
   TransactionNotice,
@@ -13,7 +14,7 @@ import {
   TransactionReviewDialog,
   TransactionReviewView
 } from '@/popup/components/transaction/TransactionReviewView'
-import nearLogo from '@/images/figma-near-confidential.svg'
+import { NearConfidentialProviderLabel } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import zcashShieldLogo from '@/images/figma-zcash-shield.svg'
 import { NetworkFeeTierPicker } from '@/popup/components/transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
@@ -26,9 +27,10 @@ function FixedNetworkFee({
   amount,
   loading
 }: Readonly<{ amount: string | null; loading: boolean }>) {
+  const { t } = useTranslation()
   if (loading) {
     return (
-      <span role="status" aria-label="Estimating network fee">
+      <span role="status" aria-label={t('send.estimateFee')}>
         <Skeleton className="h-4 w-24" />
       </span>
     )
@@ -46,25 +48,20 @@ export function ZcashTransferRoute({
   return (
     <SendRouteInfoCard
       provider={
-        <span className="inline-flex items-center gap-1.5">
-          <img
-            src={route.confidential ? nearLogo : zcashShieldLogo}
-            alt=""
-            className="size-5 rounded"
-          />
-          {route.confidential ? 'NEAR Confidential Intents' : 'Zcash'}
-        </span>
+        route.confidential ? (
+          <NearConfidentialProviderLabel />
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <img src={zcashShieldLogo} alt="" className="size-5 rounded" />
+            Zcash
+          </span>
+        )
       }
       networkFee={
         route.fixedFee ? (
           <FixedNetworkFee {...route.fixedFee} />
         ) : route.feeControl ? (
-          <NetworkFeeTierPicker
-            chainFamily="zcash"
-            {...route.feeControl}
-            allowFallback={route.allowFeeFallback}
-            hideLabel
-          />
+          <NetworkFeeTierPicker chainFamily="zcash" {...route.feeControl} hideLabel />
         ) : undefined
       }
       networkFeeNotice={networkFeeNotice}
@@ -95,15 +92,17 @@ export function ZcashTransferSyncStatus({
 }
 
 export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTransferState }) {
+  const { t } = useTranslation()
   const { review, networkName, action } = transfer
   const { quote } = review
   const chain = { name: networkName, icon: 'zcash' }
-  const title = `Confirm ${action.label}`
+  const title = t(`send.confirm${action.label}`)
   return (
     <TransactionReviewDialog
       open={review.open}
       title={title}
-      description="Review the amount, destination, and fee."
+      description={t('send.reviewDescription')}
+      fullHeight={review.submitting}
       onOpenChange={review.onOpenChange}
     >
       <TransactionReviewView
@@ -117,7 +116,8 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
         network={networkName}
         rows={[
           {
-            label: review.selfTransfer ? 'From' : 'Send from',
+            label: t(review.selfTransfer ? 'swap.from' : 'send.sendFrom'),
+            showDuringSubmission: true,
             content: (
               <TransactionReviewParty
                 accountName={review.from.accountDisplayName}
@@ -128,7 +128,8 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
             )
           },
           {
-            label: review.selfTransfer ? 'To' : 'Recipient',
+            label: t(review.selfTransfer ? 'swap.to' : 'send.recipient'),
+            showDuringSubmission: true,
             content: (
               <TransactionReviewParty
                 accountName={review.confidential ? undefined : review.to.name}
@@ -147,7 +148,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
           ...(review.confidential && quote
             ? [
                 {
-                  label: 'You receive',
+                  label: t('send.youReceive'),
                   content: (
                     <AmountDisplay
                       value={formatBaseUnitDecimalAmount(quote.expectedOutputRaw, ZEC_DECIMALS)}
@@ -156,7 +157,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
                   )
                 },
                 {
-                  label: 'Minimum receive',
+                  label: t('swap.minimumReceive'),
                   content: (
                     <AmountDisplay
                       value={formatBaseUnitDecimalAmount(quote.minimumOutputRaw, ZEC_DECIMALS)}
@@ -165,16 +166,16 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
                   )
                 },
                 {
-                  label: 'Refund address',
+                  label: t('swap.refundAddress'),
                   content: <TransactionReviewParty address={quote.refundAddress} chain={chain} />
                 }
               ]
             : []),
-          ...(review.memo ? [{ label: 'Memo', content: review.memo }] : []),
+          ...(review.memo ? [{ label: t('activity.memo'), content: review.memo }] : []),
           ...(review.confidential && quote?.appFeeBps
             ? [
                 {
-                  label: 'Fee',
+                  label: t('send.fee'),
                   content: (
                     <QuoteFeeAmount
                       sourceAmountRaw={quote.amountZats}
@@ -187,16 +188,11 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
               ]
             : []),
           {
-            label: 'Network fee',
+            label: t('send.networkFee'),
             content: review.fixedFee ? (
               <FixedNetworkFee {...review.fixedFee} />
             ) : (
-              <NetworkFeeTierPicker
-                chainFamily="zcash"
-                {...review.feeControl}
-                allowFallback={false}
-                hideLabel
-              />
+              <NetworkFeeTierPicker chainFamily="zcash" {...review.feeControl} hideLabel />
             )
           }
         ]}
@@ -213,6 +209,7 @@ export function ZcashTransferReview({ transfer }: { readonly transfer: ZcashTran
         confirmTone={review.confirmTone}
         preparing={review.preparing}
         confirming={review.confirming}
+        submitting={review.submitting}
         confirmDisabled={review.confirmDisabled}
         cancelDisabled={review.cancelDisabled}
         onCancel={review.onCancel}

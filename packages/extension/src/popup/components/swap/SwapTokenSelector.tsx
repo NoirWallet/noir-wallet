@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { findCatalogPrice } from '@/core/prices/catalog-price-identity'
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
@@ -23,7 +24,7 @@ import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { retrySwapRead } from '@/popup/services/rhea-swap-client'
 import { buildWalletSwapSourceBalances } from '@/popup/services/swap-page-model'
 import { resolveAccountAvailableRaw } from '@/popup/services/transfer-availability'
-import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-visibility'
+import { filterManuallyHiddenSwapTokens } from '@/popup/services/swap-token-selection'
 import { useManagedTokenCatalog } from '@/popup/hooks/useManagedTokenCatalog'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
@@ -64,7 +65,7 @@ interface SwapBalanceScope {
 
 interface SwapTokenSelectorProps extends Omit<
   SwapCatalogTokenPickerProps,
-  'tokens' | 'onSelect' | 'balances' | 'onDiscoveredToken'
+  'tokens' | 'onSelect' | 'balances' | 'onDiscoveredToken' | 'acceptsDiscoveredToken'
 > {
   readonly accountScope?: Readonly<{ walletId: string; accountId: string }> | null
   readonly initialTokens: readonly RheaSwapToken[]
@@ -100,6 +101,7 @@ export function SwapTokenSelector({
   accountScope,
   ...props
 }: SwapTokenSelectorProps) {
+  const { t } = useTranslation()
   const scopeInvalidated = useRef(false)
   const openingScope = useRef(
     (() => {
@@ -428,12 +430,23 @@ export function SwapTokenSelector({
         pricesByTokenKey={pricesByTokenKey}
         catalogLoading={loadingNetwork === filter.network}
         onFilterChange={handleFilterChange}
+        acceptsDiscoveredToken={({ chainId, token }) => {
+          if (!managedReady || !token.contractAddress || hiddenAssetIds.has(token.assetId))
+            return false
+          const route = toWalletEvmSwapToken({
+            chainId,
+            assetId: token.assetId,
+            contractAddress: token.contractAddress,
+            metadata: token
+          })
+          return Boolean(route && (!filterLocalTokens || filterLocalTokens([route]).length))
+        }}
         onDiscoveredToken={result => {
-          if (scopeInvalidated.current) return 'Account changed'
+          if (scopeInvalidated.current) return t('swap.accountChanged')
           const matched =
             findVerifiedRheaSwapToken(result.candidate, tokens) ??
             toWalletEvmSwapToken(result.candidate)
-          if (!matched) return 'Select an available EVM network'
+          if (!matched) return t('swap.selectEvm')
           if (!scopeInvalidated.current) onSelect(matched)
         }}
         onSelect={token => {

@@ -2,13 +2,9 @@ import { decodeFunctionResult, encodeFunctionData, parseAbi } from 'viem'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { parseChainId } from '@/core/chains/registry'
-import {
-  FetchResponseTooLargeError,
-  FetchTimeoutError,
-  fetchWithTimeout,
-  jsonRequestInit
-} from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
+import { fetchJsonRpcResponse } from '../json-rpc-failover-fetch'
 import { padEvmGasEstimate } from './evm-fee-tier'
 
 export const EVM_RPC_ERROR_CODES = Object.freeze([
@@ -87,7 +83,7 @@ export interface EvmBalanceRpc {
 
 export interface EvmContractRpc {
   readonly assertExpectedChain: (signal?: AbortSignal) => Promise<void>
-  readonly getCode: (address: string, signal?: AbortSignal) => Promise<string>
+  readonly getCode: (address: string, signal?: AbortSignal, purpose?: 'metadata') => Promise<string>
   readonly callContract: (address: string, data: string, signal?: AbortSignal) => Promise<string>
 }
 
@@ -111,9 +107,10 @@ export interface EvmDAppReadRpc {
   readonly requestDAppRead: (
     method: EvmDAppReadMethod,
     params: readonly unknown[] | Readonly<Record<string, unknown>>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    purpose?: 'history'
   ) => Promise<unknown>
-  readonly getCode: (address: string, signal?: AbortSignal) => Promise<string>
+  readonly getCode: EvmContractRpc['getCode']
   readonly call: (
     call: EvmDAppRpcCall,
     blockTag: EvmRpcBlockTag,
@@ -444,7 +441,8 @@ export function createEvmRpcClient(
       | 'eth_getTransactionByHash'
       | 'eth_getTransactionReceipt',
     params: readonly unknown[] | Readonly<Record<string, unknown>>,
-    externalSignal?: AbortSignal
+    externalSignal?: AbortSignal,
+    purpose?: 'metadata' | 'history'
   ): Promise<unknown> => {
     if (externalSignal?.aborted) {
       throw new EvmRpcError('cancelled', 'EVM RPC request was cancelled', undefined, method)
@@ -453,33 +451,20 @@ export function createEvmRpcClient(
     const id = requestId
 
     try {
-      const response = await fetchWithTimeout(rpcUrl, {
-        ...jsonRequestInit(
-          {
-            method: 'POST',
-            cache: 'no-store',
-            credentials: 'omit',
-            redirect: 'error',
-            referrerPolicy: 'no-referrer',
-            signal: externalSignal
-          },
-          { jsonrpc: '2.0', id, method, params }
-        ),
-        timeoutMs,
-        maxBytes: maximumResponseBytes,
-        fetcher: fetchImplementation,
-        acceptHttpErrors: 'status-only'
-      })
+      const response = await fetchJsonRpcResponse(
+        rpcUrl,
+        { jsonrpc: '2.0', id, method, params },
+        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal, purpose },
+        fetchImplementation
+      )
       if (!response.ok) throw mapHttpError(response.status, method)
-      let decoded: unknown
-      try {
-        decoded = await response.json()
-      } catch (error) {
+      if (!response.validJson) {
         if (method !== 'eth_simulateV1') {
-          console.error(`[EVM RPC] ${method} returned invalid JSON`, error)
+          console.error(`[EVM RPC] ${method} returned invalid JSON`)
         }
         throw new EvmRpcError('invalid-response', 'EVM RPC response is not valid JSON')
       }
+      const decoded = response.body
       if (!isRecord(decoded) || decoded.jsonrpc !== '2.0' || decoded.id !== id) {
         throw new EvmRpcError('invalid-response', 'Invalid EVM RPC response envelope')
       }
@@ -589,8 +574,9 @@ export function createEvmRpcClient(
     requestDAppRead: async (
       method: EvmDAppReadMethod,
       params: readonly unknown[] | Readonly<Record<string, unknown>>,
-      signal?: AbortSignal
-    ) => request(method, params, signal),
+      signal?: AbortSignal,
+      purpose?: 'history'
+    ) => request(method, params, signal, purpose),
     getNativeBalance: async (address: string, signal?: AbortSignal) =>
       parseQuantity(
         await request('eth_getBalance', [parseAddress(address, 'EVM address'), 'latest'], signal),
@@ -606,11 +592,12 @@ export function createEvmRpcClient(
       }
       return BigInt(result).toString()
     },
-    getCode: async (address: string, signal?: AbortSignal) => {
+    getCode: async (address: string, signal?: AbortSignal, purpose?: 'metadata') => {
       const result = await request(
         'eth_getCode',
         [parseAddress(address, 'EVM contract'), 'latest'],
-        signal
+        signal,
+        purpose
       )
       if (
         typeof result !== 'string' ||

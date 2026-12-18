@@ -6,6 +6,7 @@ import {
   readRheaSwapRouterName,
   RHEA_SWAP_CHAIN_CATALOG,
   normalizeRheaSwapEvmTokenAssetId,
+  rheaSwapCatalogTokenKey,
   type RheaSwapCatalogResult,
   type RheaSwapExecutionView,
   type RheaSwapEvmCallView,
@@ -434,8 +435,7 @@ export function parseRheaSwapCatalogResult(value: unknown): RheaSwapCatalogResul
   })
   const tokens = value.tokens.map(parseRheaSwapToken)
   if (
-    new Set(tokens.map(token => `${token.rheaChainId}:${token.rheaAddress}`)).size !==
-      tokens.length ||
+    new Set(tokens.map(rheaSwapCatalogTokenKey)).size !== tokens.length ||
     new Set(failedChainIds).size !== failedChainIds.length
   ) {
     throw new Error('RHEA Swap catalog contains duplicates')
@@ -459,7 +459,7 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
       'receivedAt',
       'expiresAt'
     ],
-    ['alternatives', 'appFeeBps', 'routerName'],
+    ['alternatives', 'appFeeBps', 'routerName', 'amountIn'],
     'RHEA Swap quote result'
   )
   if (
@@ -511,6 +511,9 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
     recipient: readString(value.recipient, 'RHEA Swap recipient'),
     estimatedOut: readRawAmount(value.estimatedOut, 'RHEA Swap estimated output'),
     minAmountOut: readRawAmount(value.minAmountOut, 'RHEA Swap minimum output'),
+    ...(value.amountIn === undefined
+      ? {}
+      : { amountIn: readRawAmount(value.amountIn, 'RHEA Swap input amount') }),
     ...(appFeeBps === undefined ? {} : { appFeeBps }),
     router: readString(value.router, 'RHEA Swap router', 128),
     routerName: readRheaSwapRouterName(value.routerName),

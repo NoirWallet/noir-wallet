@@ -108,7 +108,7 @@ test.describe('Zcash wallet Background client', () => {
       feeQuote,
       maxAmountZats: '188000',
       feeZats: '4000',
-      marginalFeeZats: '1000'
+      marginalFeeZats: String(reviewed.payment.marginalFeeZats)
     }
     globalThis.chrome = {
       runtime: {

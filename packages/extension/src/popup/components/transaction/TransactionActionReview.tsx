@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { Button } from '../ui/button'
 import { DialogFooter } from '../ui/dialog'
@@ -6,7 +7,7 @@ import { DialogFooter } from '../ui/dialog'
 export function TransactionActionReview({
   children,
   notice,
-  backLabel = 'Back',
+  backLabel,
   onBack,
   confirmLabel,
   onConfirm,
@@ -26,6 +27,7 @@ export function TransactionActionReview({
   readonly backDisabled?: boolean
   readonly destructive?: boolean
 }) {
+  const { t } = useTranslation()
   return (
     <div className="flex min-h-0 flex-col">
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain pb-3">
@@ -43,7 +45,7 @@ export function TransactionActionReview({
       </div>
       <DialogFooter className="gap-2.5 border-t border-border/60 pt-3">
         <Button type="button" variant="outline" disabled={backDisabled} onClick={onBack}>
-          {backLabel}
+          {backLabel ?? t('common.back')}
         </Button>
         <Button
           type="button"
@@ -80,15 +82,16 @@ export function TransactionActionRow({
 
 export function TransactionActionDetails({
   children,
-  label = 'Advanced'
+  label
 }: {
   readonly children: ReactNode
   readonly label?: string
 }) {
+  const { t } = useTranslation()
   return (
     <details className="group">
       <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-md text-xs font-medium text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-        {label}
+        {label ?? t('dapp.advanced')}
         <Icon
           icon="lucide:chevron-down"
           className="size-4 shrink-0 transition-transform group-open:rotate-180"

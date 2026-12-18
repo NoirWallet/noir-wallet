@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { useNavigate } from '../../provider/Router'
 import { PageHeader } from '../../components/common/PageHeader'
 import { InlineError } from '../../components/common/InlineError'
 import { TransactionNotice } from '../../components/transaction/TransactionNotice'
 import { ReceivingAddressLayout } from '../../components/account/ReceivingAddressLayout'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../../components/common/CopyToast'
-import {
-  PRIVATE_ADDRESS_WARNING,
-  PrivateAddressWarningDialog
-} from '../../components/account/PrivateAddressWarningDialog'
+import { PrivateAddressWarningDialog } from '../../components/account/PrivateAddressWarningDialog'
 import {
   accountNetworkAddressLabel,
   accountNetworkIconChain,
@@ -61,11 +59,12 @@ interface AddressQrTarget {
 }
 
 function PrivateAddressRisk() {
+  const { t } = useTranslation()
   return (
-    <Tooltip content={PRIVATE_ADDRESS_WARNING} side="bottom">
+    <Tooltip content={t('portfolio.incognitoAddressWarning')} side="bottom">
       <button
         type="button"
-        aria-label="Incognito address privacy risk"
+        aria-label={t('portfolio.incognitoAddressRisk')}
         className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
       >
         <Icon icon="lucide:info" width={15} height={15} />
@@ -89,14 +88,18 @@ function AddressValue({
 }
 
 function AddressActionButtons({
-  label,
-  copyTitle = `Copy ${label}`,
+  copyLabel,
+  copyTitle = copyLabel,
+  qrLabel,
+  qrTitle = 'Show QR code',
   copied = false,
   onCopy,
   onShowQr
 }: {
-  readonly label: string
+  readonly copyLabel: string
   readonly copyTitle?: string
+  readonly qrLabel: string
+  readonly qrTitle?: string
   readonly copied?: boolean
   readonly onCopy: () => void
   readonly onShowQr: () => void
@@ -107,7 +110,7 @@ function AddressActionButtons({
     <div className="ml-auto flex shrink-0 items-center">
       <button
         type="button"
-        aria-label={`Copy ${label}`}
+        aria-label={copyLabel}
         title={copyTitle}
         className={buttonClass}
         onClick={onCopy}
@@ -116,8 +119,8 @@ function AddressActionButtons({
       </button>
       <button
         type="button"
-        aria-label={`Show ${label} QR code`}
-        title="Show QR code"
+        aria-label={qrLabel}
+        title={qrTitle}
         className={buttonClass}
         onClick={onShowQr}
       >
@@ -143,12 +146,19 @@ function AddressActions({
   readonly onShowQr: (target: AddressQrTarget) => void
 }) {
   const labels = useZcashFundingLabels()
-  const type = accountNetworkAddressLabel(network, address, labels)
+  const { t } = useTranslation()
+  const type =
+    network.chain.family === 'evm'
+      ? t('portfolio.addressModePublic')
+      : accountNetworkAddressLabel(network, address, labels)
   const networkName = displayName ?? network.chain.displayName
+  const copyLabel = t('portfolio.copyTypedAddress', { network: networkName, type })
   const copyKey = `${network.chain.id}-${address.scheme}`
   return (
     <AddressActionButtons
-      label={`${networkName} ${type} address`}
+      copyLabel={copyLabel}
+      qrLabel={t('portfolio.showTypedAddressQr', { network: networkName, type })}
+      qrTitle={t('portfolio.showQr')}
       copied={isCopied(copyKey)}
       onCopy={() => onCopy(address.value, copyKey)}
       onShowQr={() => onShowQr({ network, address, displayName })}
@@ -173,6 +183,7 @@ function AddressRow({
   readonly isCopied: (key: string) => boolean
   readonly onShowQr: (target: AddressQrTarget) => void
 }) {
+  const { t } = useTranslation()
   const zcashType = zcashAddressSource(address)
   const bitcoinType =
     network.chain.family === 'bitcoin' ? accountNetworkAddressLabel(network, address) : null
@@ -181,7 +192,7 @@ function AddressRow({
     <div className={cn('flex min-w-0 items-center gap-2', zcashType ? 'min-h-9' : 'min-h-10')}>
       {network.chain.family === 'evm' && (
         <span className="shrink-0 rounded bg-white/7 px-1.5 py-0.5 text-[10px] font-medium text-muted">
-          Public
+          {t('portfolio.public')}
         </span>
       )}
       {bitcoinType && (
@@ -229,6 +240,7 @@ function AddressNetworkGroup({
   readonly onOpenSettings?: () => void
 }) {
   const [legacyExpanded, setLegacyExpanded] = useState(false)
+  const { t } = useTranslation()
   const { addresses, preferredAddress, legacyToggleAddress } = receivingAddresses(
     network,
     bonsai,
@@ -257,7 +269,7 @@ function AddressNetworkGroup({
     return (
       <section
         className="flex min-h-[72px] min-w-0 items-center gap-[13px] border-b border-border/40 py-2"
-        aria-label={`${displayName} Incognito address`}
+        aria-label={t('portfolio.typedAddress', { network: displayName, type: 'Incognito' })}
       >
         {icon}
         <div className="min-w-0 flex-1">
@@ -274,8 +286,10 @@ function AddressNetworkGroup({
           />
         </div>
         <AddressActionButtons
-          label={`${displayName} Incognito address`}
-          copyTitle="Copy Incognito address"
+          copyLabel={t('portfolio.copyTypedAddress', { network: displayName, type: 'Incognito' })}
+          copyTitle={t('portfolio.copyAddress')}
+          qrLabel={t('portfolio.showTypedAddressQr', { network: displayName, type: 'Incognito' })}
+          qrTitle={t('portfolio.showQr')}
           onCopy={() => onCopyPrivateExecution(privateExecutionAddress)}
           onShowQr={() =>
             onShowQr({
@@ -342,8 +356,8 @@ function AddressNetworkGroup({
         {onOpenSettings && (
           <button
             type="button"
-            aria-label="Open Zcash settings"
-            title="Zcash settings"
+            aria-label={t('portfolio.openZcashSettings')}
+            title={t('portfolio.zcashSettings')}
             className="wallet-interactive ml-auto flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/5 hover:text-foreground active:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
             onClick={onOpenSettings}
           >
@@ -354,7 +368,7 @@ function AddressNetworkGroup({
       <div className={network.chain.family === 'zcash' ? 'pl-[45px]' : 'mt-2 space-y-0.5'}>
         {preferredReceiveScheme && !preferredAddress && (
           <p role="status" className="py-2 text-xs text-muted">
-            The selected receiving address is unavailable.
+            {t('portfolio.selectedReceivingAddressUnavailable')}
           </p>
         )}
         {addresses.map(address => (
@@ -388,6 +402,7 @@ export function AddressesList({
   readonly receive?: boolean
   readonly receiveAccount?: ActiveAccountIdentity
 }) {
+  const { t } = useTranslation()
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const activeWalletId = useWalletStore(state => state.currentWalletId)
@@ -407,9 +422,9 @@ export function AddressesList({
   if (!walletId || !accountId) {
     return (
       <div className="page-container">
-        <PageHeader title="Address" showBack />
+        <PageHeader title={t('portfolio.address')} showBack />
         <div className="flex flex-1 items-center justify-center px-5">
-          <p className="text-center text-muted">No account available</p>
+          <p className="text-center text-muted">{t('portfolio.noAccount')}</p>
         </div>
       </div>
     )
@@ -476,11 +491,14 @@ function AccountAddressesList({
     : []
   const [selectedMode, setMode] = useState<'public' | 'private' | null>(null)
   const mode = privateExecutionSupported ? (selectedMode ?? defaultMode) : 'public'
+  const { t } = useTranslation()
   const [evmExpanded, setEvmExpanded] = useState(false)
   const [networks, setNetworks] = useState<readonly AccountNetworkView[]>([])
   const [accountIdentity, setAccountIdentity] = useState<{ name: string } | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<
+    'noEnabledNetworkAddresses' | 'loadAccountAddressesFailed' | null
+  >(null)
   const [canRetry, setCanRetry] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const bonsai = useBonsaiAddress(walletId, accountId)
@@ -512,7 +530,7 @@ function AccountAddressesList({
           candidate => candidate.walletId === walletId && candidate.accountId === accountId
         )
         if (!entry || entry.networks.length === 0) {
-          setError('No enabled network addresses are available for this account.')
+          setError('noEnabledNetworkAddresses')
           return
         }
         const canUsePrivate = supportsEvmPrivateExecution(entry.walletSource)
@@ -528,7 +546,7 @@ function AccountAddressesList({
         setAccountIdentity({ name: entry.accountDisplayName })
       } catch {
         if (!cancelled) {
-          setError('Unable to load addresses for this account.')
+          setError('loadAccountAddressesFailed')
           setCanRetry(true)
         }
       } finally {
@@ -580,6 +598,9 @@ function AccountAddressesList({
         : undefined
       : firstEvm.addresses[0]?.value)
 
+  const qrTitle = t(
+    qrTarget?.confidential ? 'portfolio.incognitoAddress' : 'portfolio.receivingAddress'
+  )
   const renderNetwork = (network: AccountNetworkView) => (
     <AddressNetworkGroup
       key={network.chain.id}
@@ -620,7 +641,7 @@ function AccountAddressesList({
         type="button"
         variant="secondary"
         size="sm"
-        aria-label={`Add ${family === 'evm' ? 'EVM' : 'Zcash'} network`}
+        aria-label={t('portfolio.addNamedNetwork', { network: family === 'evm' ? 'EVM' : 'Zcash' })}
         className="shrink-0"
         onClick={() =>
           navigate(
@@ -631,7 +652,7 @@ function AccountAddressesList({
         }
       >
         <Icon icon="lucide:plus" width={16} height={16} />
-        Add {family === 'evm' ? 'EVM' : 'Zcash'}
+        {t('portfolio.addNetwork', { network: family === 'evm' ? 'EVM' : 'Zcash' })}
       </Button>
     </div>
   )
@@ -640,41 +661,50 @@ function AccountAddressesList({
 
   return (
     <div className="page-container">
-      <CopyToast show={showToast} error={copyFailed} message="Address copied" />
-      <PageHeader title="Address" showBack />
+      <CopyToast show={showToast} error={copyFailed} message={t('portfolio.addressCopied')} />
+      <PageHeader title={t('portfolio.address')} showBack />
 
       <div className="page-content min-h-0 !px-4 !pt-2">
         <SearchInput
           value={networkQuery}
           onChange={event => setNetworkQuery(event.target.value)}
-          placeholder="Search Network"
-          aria-label="Search Network"
+          placeholder={t('portfolio.searchNetwork')}
+          aria-label={t('portfolio.searchNetwork')}
           className="h-[46px] rounded-lg text-sm font-normal leading-[18px]"
           iconSize={18}
         />
 
         {loading ? (
-          <ListSkeleton rows={4} label="Loading addresses" className="mt-5" card />
+          <ListSkeleton rows={4} label={t('portfolio.loadingAddresses')} className="mt-5" card />
         ) : error ? (
           <AddressLoadError
-            message={error}
+            message={t(`portfolio.${error}`)}
+            retryLabel={t(receive ? 'portfolio.tryAgain' : 'common.retry')}
             onRetry={canRetry ? () => setLoadAttempt(value => value + 1) : undefined}
             className="mt-5"
           />
         ) : filteredNetworks.length === 0 && missingFamilies.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted">No matching networks</p>
+          <p className="py-10 text-center text-sm text-muted">
+            {t('portfolio.noMatchingNetworks')}
+          </p>
         ) : (
-          <div role="region" className="mt-3 pb-4" aria-label="Account network addresses">
+          <div
+            role="region"
+            className="mt-3 pb-4"
+            aria-label={t('portfolio.accountNetworkAddresses')}
+          >
             {missingFamilies.includes('zcash') && renderMissingFamily('zcash')}
             {otherNetworks.filter(network => network.chain.family === 'zcash').map(renderNetwork)}
             {missingFamilies.includes('evm') && renderMissingFamily('evm')}
             {showOtherChains && (
               <div className="mt-3 flex min-h-10 min-w-0 items-center justify-between gap-2">
-                <h2 className="min-w-0 text-sm text-wallet-secondary">Other networks</h2>
+                <h2 className="min-w-0 text-sm text-wallet-secondary">
+                  {t('portfolio.otherChains')}
+                </h2>
                 <div className="flex shrink-0 items-center gap-1">
                   <div
                     role="group"
-                    aria-label="Other networks address mode"
+                    aria-label={t('portfolio.otherChainsAddressMode')}
                     className="flex h-8 shrink-0 gap-0.5 rounded-md bg-card p-0.5"
                   >
                     <button
@@ -686,7 +716,7 @@ function AccountAddressesList({
                         mode === 'public' ? 'bg-foreground/15 text-foreground' : 'text-muted'
                       )}
                     >
-                      Public
+                      {t('portfolio.public')}
                     </button>
                     <button
                       type="button"
@@ -698,7 +728,7 @@ function AccountAddressesList({
                         mode === 'private' ? 'bg-wallet-mode text-white' : 'text-muted'
                       )}
                     >
-                      Private
+                      Incognito
                     </button>
                   </div>
                   {mode === 'private' && !privateEvmClosed && <PrivateAddressRisk />}
@@ -721,10 +751,10 @@ function AccountAddressesList({
                       </span>
                       {incognitoSetup.status === 'error' ? (
                         <Button type="button" variant="outline" onClick={incognitoSetup.retry}>
-                          Retry
+                          {t('common.retry')}
                         </Button>
                       ) : incognitoSetup.status === 'loading' ? (
-                        <div role="status" aria-label="Loading Incognito setup">
+                        <div role="status" aria-label={t('portfolio.loadingIncognitoSetup')}>
                           <Skeleton className="h-8 w-14" />
                         </div>
                       ) : incognitoSetup.status === 'available' ? (
@@ -778,8 +808,16 @@ function AccountAddressesList({
                     </button>
                     {evmAddress && (
                       <AddressActionButtons
-                        label={`EVM ${mode} address`}
-                        copyTitle="Copy address"
+                        copyLabel={t('portfolio.copyTypedAddress', {
+                          network: 'EVM',
+                          type: mode === 'public' ? t('portfolio.addressModePublic') : 'Incognito'
+                        })}
+                        copyTitle={t('portfolio.copyAddress')}
+                        qrLabel={t('portfolio.showTypedAddressQr', {
+                          network: 'EVM',
+                          type: mode === 'public' ? t('portfolio.addressModePublic') : 'Incognito'
+                        })}
+                        qrTitle={t('portfolio.showQr')}
                         copied={isCopied('evm-header')}
                         onCopy={() =>
                           mode === 'private'
@@ -825,16 +863,17 @@ function AccountAddressesList({
         >
           {qrTarget && (
             <>
-              <DialogTitle className="sr-only">
-                {qrTarget.confidential ? 'Incognito Address' : 'Receiving Address'}
-              </DialogTitle>
+              <DialogTitle className="sr-only">{qrTitle}</DialogTitle>
               <ReceivingAddressLayout
-                title={qrTarget.confidential ? 'Incognito Address' : 'Receiving Address'}
+                title={qrTitle}
+                closeLabel={t('portfolio.closeReceivingAddress')}
                 sheet={quantumSafeQr}
                 onClose={quantumSafeQr ? undefined : () => setQrTarget(null)}
                 qrValue={qrTarget.address.value}
                 qrSize={quantumSafeQr ? 164 : undefined}
-                qrLabel={`${qrTarget.displayName ?? qrTarget.network.chain.displayName} address QR code`}
+                qrLabel={t('portfolio.namedAddressQr', {
+                  name: qrTarget.displayName ?? qrTarget.network.chain.displayName
+                })}
                 identity={
                   <div
                     className={cn('flex min-w-0 items-center', quantumSafeQr ? 'gap-2' : 'gap-3')}
@@ -860,7 +899,7 @@ function AccountAddressesList({
                               accountIdentity.name,
                               accountDisplayNames
                             )
-                          : 'Account'}
+                          : t('portfolio.account')}
                       </p>
                       <p
                         className={cn(
@@ -896,32 +935,36 @@ function AccountAddressesList({
                         tone="warning"
                         message={
                           qrTarget.confidential
-                            ? PRIVATE_ADDRESS_WARNING
-                            : 'This address and its activity are publicly visible on-chain.'
+                            ? t('portfolio.incognitoAddressWarning')
+                            : t('portfolio.publicAddressWarning')
                         }
                       />
                     </DialogDescription>
                   ) : (
                     <DialogDescription className="sr-only">
-                      Scan this code to receive funds.
+                      {t('portfolio.scanToReceive')}
                     </DialogDescription>
                   )
                 }
               >
                 {quantumSafeQr ? (
                   <DialogDescription className="mt-4 text-center text-sm leading-[18px] text-muted">
-                    {preferredReceiveScheme !== 'zcash-transparent-p2pkh' &&
-                      'Default receiving address. '}
-                    Spending from this address uses post-quantum signatures. The address and its
-                    activity are public on-chain.
+                    {t(
+                      preferredReceiveScheme !== 'zcash-transparent-p2pkh'
+                        ? 'portfolio.defaultQuantumSafeAddressDescription'
+                        : 'portfolio.quantumSafeAddressDescription'
+                    )}
                   </DialogDescription>
                 ) : (
                   <h2 className="mt-5 text-center text-xl font-medium leading-7">
-                    {qrTarget.displayName ?? accountNetworkLabel(qrTarget.network)}{' '}
-                    {qrTarget.confidential
-                      ? 'Incognito'
-                      : accountNetworkAddressLabel(qrTarget.network, qrTarget.address, labels)}{' '}
-                    address
+                    {t('portfolio.typedAddress', {
+                      network: qrTarget.displayName ?? accountNetworkLabel(qrTarget.network),
+                      type: qrTarget.confidential
+                        ? 'Incognito'
+                        : qrTarget.network.chain.family === 'evm'
+                          ? t('portfolio.addressModePublic')
+                          : accountNetworkAddressLabel(qrTarget.network, qrTarget.address, labels)
+                    })}
                   </h2>
                 )}
                 <div
@@ -958,7 +1001,7 @@ function AccountAddressesList({
                     }
                   >
                     <CopyFeedbackIcon copied={isCopied('qr-address')} width={17} height={17} />
-                    {isCopied('qr-address') ? 'Copied' : 'Copy'}
+                    {t(isCopied('qr-address') ? 'portfolio.copied' : 'common.copy')}
                   </Button>
                 </div>
                 {quantumSafeQr && (
@@ -974,8 +1017,9 @@ function AccountAddressesList({
                           aria-hidden="true"
                         />
                         <span>
-                          Receiving here never changes the sender’s address type. Funds land on the
-                          quantum-safe receiver even if the sender is legacy.
+                          {t('portfolio.quantumSafeReceiveWarning', {
+                            source: labels.transparent
+                          })}
                         </span>
                       </div>
                     }

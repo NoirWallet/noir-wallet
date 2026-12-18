@@ -1,4 +1,5 @@
 import type { FundingSource } from '@/types'
+import { useTranslation } from '@/i18n'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
@@ -21,6 +22,7 @@ export function FundingSourceSelector({
   readonly onSelect: (type: FundingSource) => void
 }) {
   const zcashFundingLabels = useZcashFundingLabels()
+  const { t } = useTranslation()
   return (
     <div className="space-y-2 py-1">
       {options.map(option => {
@@ -73,7 +75,9 @@ export function FundingSourceSelector({
                 </span>
                 {safeBig(option.pending).gt(0) && (
                   <span className="mt-0.5 block text-[11px] text-muted">
-                    {formatTokenQuantity(option.pending)} ZEC pending
+                    {t('portfolio.pendingAssetAmount', {
+                      amount: `${formatTokenQuantity(option.pending)} ZEC`
+                    })}
                   </span>
                 )}
               </span>

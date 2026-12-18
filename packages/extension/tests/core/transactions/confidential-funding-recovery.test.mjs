@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import { OneClickAuthorizationRequired } from '../../../src/background/one-click-status-client.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
@@ -27,6 +29,8 @@ import {
 } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
+const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
 const signerId = '0x1111111111111111111111111111111111111111'
 const peaAddress = '0x2222222222222222222222222222222222222222'
 const now = 1_000
@@ -417,7 +421,7 @@ async function harness(
   return { initial, state, store, repository, restart, api, signer }
 }
 
-function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
+function directPreparationHarness(protocolTokens, getNativeZecActiveAccount, solana) {
   const plans = new Map()
   const state = {
     now: 1_000,
@@ -456,6 +460,8 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near'
   const zcashAssetId = `${ZCASH_CHAIN_IDS.mainnet}/slip44:133`
   const zcashProtocolId = 'nep141:zec.omft.near'
+  const solanaAssetId = `${SOLANA_CHAIN_ID}/slip44:501`
+  const solanaProtocolId = 'nep141:sol.omft.near'
   const nativeAsset = {
     asset: { id: assetId, chainId: 'eip155:1', kind: 'native', namespace: 'slip44' },
     metadata: { symbol: 'ETH', decimals: 18 },
@@ -471,7 +477,16 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
       tokenId: confidentialPrivateTokenId(zcashProtocolId),
       available: '140000',
       source: 'intents'
-    }
+    },
+    ...(solana
+      ? [
+          {
+            tokenId: confidentialPrivateTokenId(solanaProtocolId),
+            available: '500000000',
+            source: 'intents'
+          }
+        ]
+      : [])
   ]
   const store = {
     getPlan: async id => structuredClone(plans.get(id) ?? null),
@@ -626,7 +641,7 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
           ? nativeAsset
           : {
               asset: { id, chainId: id.split('/')[0] },
-              metadata: { decimals: id === zcashAssetId ? 8 : 18 }
+              metadata: { decimals: id === zcashAssetId ? 8 : id === solanaAssetId ? 9 : 18 }
             },
       list: () => [nativeAsset]
     },
@@ -635,8 +650,10 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
     assetMappings: [
       { assetId, protocolAssetId },
       { assetId: swapDestinationAssetId, protocolAssetId: swapDestinationProtocolId },
-      { assetId: zcashAssetId, protocolAssetId: zcashProtocolId }
+      { assetId: zcashAssetId, protocolAssetId: zcashProtocolId },
+      ...(solana ? [{ assetId: solanaAssetId, protocolAssetId: solanaProtocolId }] : [])
     ],
+    ...(solana ? { isOwnSolanaAddress: solana.isOwnSolanaAddress } : {}),
     now: () => state.now,
     createId: () => `direct-${plans.size}-${state.now}`,
     scheduleMonitoring: async () => {}
@@ -678,7 +695,9 @@ function directPreparationHarness(protocolTokens, getNativeZecActiveAccount) {
       }
     },
     zcashAssetId,
-    zcashProtocolId
+    zcashProtocolId,
+    solanaAssetId,
+    solanaProtocolId
   }
 }
 
@@ -952,6 +971,58 @@ test.describe('confidential funding persisted recovery', () => {
     expect(graph.segments.find(segment => segment.role === 'destination').evidence).toMatchObject({
       settledAmount: { assetId: h.zcashAssetId, amountRaw: '11000' }
     })
+  })
+
+  test('pays SOL out of Shield only to an own Solana address or task leg', async () => {
+    const own = solanaKey('own')
+    const leg = solanaKey('task-leg')
+    const checkedAccounts = []
+    const h = directPreparationHarness(undefined, undefined, {
+      isOwnSolanaAddress: async (checkedScope, address) => {
+        checkedAccounts.push(checkedScope.accountId)
+        return address === own || address === leg
+      }
+    })
+    const sol = {
+      chainId: SOLANA_CHAIN_ID,
+      chainName: 'sol',
+      assetId: h.solanaAssetId,
+      protocolAssetId: h.solanaProtocolId
+    }
+    const request = {
+      ...h.request('100000000'),
+      source: { ...sol, amountRaw: '100000000' },
+      destination: sol,
+      destinationDomain: 'public',
+      externalRecipient: own
+    }
+    // A valid key that belongs to nobody in this account is refused before any quote.
+    await expect(
+      h.coordinator.prepare({ ...request, externalRecipient: solanaKey('stranger') })
+    ).rejects.toThrow('Shield withdrawal recipient is invalid')
+    expect(h.state.quoteCalls).toHaveLength(0)
+    for (const recipient of [own, leg]) {
+      const reviewedRequest = { ...request, externalRecipient: recipient }
+      const review = await h.coordinator.prepare(reviewedRequest)
+      expect(review).toMatchObject({ destinationAddress: recipient, externalRecipient: recipient })
+      expect(h.state.lastQuoteRequest).toMatchObject({
+        originAsset: h.solanaProtocolId,
+        destinationAsset: h.solanaProtocolId,
+        recipient
+      })
+      const stored = await h.coordinator.getPlan(review.planId)
+      const client = createConfidentialFundingClient(async message => ({
+        success: true,
+        result: message.type === 'PREPARE_CONFIDENTIAL_FUNDING' ? review : stored
+      }))
+      await expect(client.prepare(reviewedRequest)).resolves.toMatchObject({
+        destinationAddress: recipient
+      })
+      await expect(client.get(review.planId)).resolves.toMatchObject({
+        externalRecipient: recipient
+      })
+    }
+    expect(new Set(checkedAccounts)).toEqual(new Set([scope.accountId]))
   })
 
   test('binds a Confidential swap withdrawal to the current account native ZEC recipient', async () => {

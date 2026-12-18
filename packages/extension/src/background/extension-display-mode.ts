@@ -37,6 +37,18 @@ export function enqueueExtensionDisplayModeUpdate<T>(update: () => Promise<T>): 
   return result
 }
 
+export function openWalletPopup(windowId: number): Promise<void> {
+  return enqueueExtensionDisplayModeUpdate(async () => {
+    if (!appliedSidePanelMode) return chrome.action.openPopup({ windowId })
+    await chrome.action.setPopup({ popup: EXTENSION_POPUP_PATH })
+    try {
+      await chrome.action.openPopup({ windowId })
+    } finally {
+      await chrome.action.setPopup({ popup: '' })
+    }
+  })
+}
+
 export async function persistSidePanelMode(enabled: boolean): Promise<void> {
   await chrome.storage.local.set({
     [EXTENSION_DISPLAY_MODE_STORAGE_KEY]: { sidePanelMode: enabled }

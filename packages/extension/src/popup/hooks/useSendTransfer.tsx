@@ -19,11 +19,6 @@ import {
   estimateNativeTransferMaximum
 } from '@/popup/services/transfer-maximum'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
-import {
-  recordSendApprovalFailure,
-  recordSendResult,
-  recordSendSubmission
-} from '@/popup/services/send-transaction-analytics'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
 import { useWalletStore } from '@/store/wallet-store'
 
@@ -269,7 +264,6 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
     if (!review) return
     setApproving(true)
     setError(null)
-    recordSendSubmission(review.value.graph, asset.metadata.symbol)
     try {
       const submission = await config.approve(
         review.value.graph.root.id,
@@ -277,10 +271,8 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
       )
       pendingReview.current = null
       setReview(null)
-      recordSendResult(submission.graph, asset.metadata.symbol)
       config.onSubmitted(submission)
     } catch (approvalError) {
-      recordSendApprovalFailure(review.value.graph, asset.metadata.symbol)
       const current = review
       pendingReview.current = null
       setReview(null)

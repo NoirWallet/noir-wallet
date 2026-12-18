@@ -14,6 +14,7 @@ import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
+import { useTranslation } from '@/i18n'
 import { getAccountDisplayName, formatSortAddress } from '@/lib/format'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
 import {
@@ -158,6 +159,7 @@ function AccountAddressPopover({
   readonly className?: string
   readonly addressesStatus: 'loading' | 'ready' | 'error'
 }) {
+  const { t } = useTranslation()
   const [selectedEvmMode, setEvmMode] = useState<'public' | 'private' | null>(null)
   const keyPrefix = `${copyScope}-${account.walletId}-${account.accountId}`
   const zcash = account.networks.find(network => network.chain.family === 'zcash')
@@ -209,7 +211,7 @@ function AccountAddressPopover({
             {account.name}
           </span>
           <Icon icon="lucide:chevron-right" width={14} className="shrink-0" />
-          <span className="sr-only">Account details</span>
+          <span className="sr-only">{t('portfolio.accountDetails')}</span>
         </span>
         {total}
       </button>
@@ -220,8 +222,8 @@ function AccountAddressPopover({
             <p className="flex-1 truncate text-sm leading-[18px]">Zcash</p>
             <button
               type="button"
-              aria-label="Open Zcash settings"
-              title="Zcash settings"
+              aria-label={t('portfolio.openZcashSettings')}
+              title={t('portfolio.zcashSettings')}
               onClick={onOpenZcashSettings}
               className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
             >
@@ -248,8 +250,11 @@ function AccountAddressPopover({
                   </span>
                   <button
                     type="button"
-                    aria-label={`Copy Zcash ${source ? zcashFundingLabels[source] : address.privacy} address`}
-                    title="Copy address"
+                    aria-label={t('portfolio.copyTypedAddress', {
+                      network: 'Zcash',
+                      type: source ? zcashFundingLabels[source] : address.privacy
+                    })}
+                    title={t('portfolio.copyAddress')}
                     onClick={() => onCopy(address.value, `${keyPrefix}-zcash-${address.scheme}`)}
                     className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
                   >
@@ -268,11 +273,13 @@ function AccountAddressPopover({
       {evm.length > 0 && (
         <div className="pt-1">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-sm leading-[18px] text-wallet-secondary">Other chains</span>
+            <span className="text-sm leading-[18px] text-wallet-secondary">
+              {t('portfolio.otherChains')}
+            </span>
             {evmAddresses.privateAddress && (
               <div
                 role="group"
-                aria-label="EVM address mode"
+                aria-label={t('portfolio.evmAddressMode')}
                 className="flex h-7 rounded-md bg-background p-0.5"
               >
                 <button
@@ -286,7 +293,7 @@ function AccountAddressPopover({
                       : 'text-muted hover:bg-white/6 hover:text-foreground'
                   )}
                 >
-                  Public
+                  {t('portfolio.public')}
                 </button>
                 <button
                   type="button"
@@ -333,7 +340,10 @@ function AccountAddressPopover({
                   />
                 )}
                 {incognitoSetup.status === 'loading' && (
-                  <Skeleton className="h-7 w-20" aria-label="Loading Incognito setup" />
+                  <Skeleton
+                    className="h-7 w-20"
+                    aria-label={t('portfolio.loadingIncognitoSetup')}
+                  />
                 )}
                 {incognitoSetup.status === 'error' && (
                   <button
@@ -341,7 +351,7 @@ function AccountAddressPopover({
                     className="text-xs text-primary"
                     onClick={incognitoSetup.retry}
                   >
-                    Retry
+                    {t('common.retry')}
                   </button>
                 )}
               </div>
@@ -349,8 +359,11 @@ function AccountAddressPopover({
             {evmAddress && (
               <button
                 type="button"
-                aria-label={`Copy EVM ${evmMode === 'private' ? 'Incognito' : 'Public'} address`}
-                title="Copy address"
+                aria-label={t('portfolio.copyTypedAddress', {
+                  network: 'EVM',
+                  type: evmMode === 'private' ? 'Incognito' : t('portfolio.public')
+                })}
+                title={t('portfolio.copyAddress')}
                 onClick={() =>
                   (evmMode === 'private' ? onCopyPrivate : onCopy)(
                     evmAddress,
@@ -388,8 +401,8 @@ function AccountAddressPopover({
           </span>
           <button
             type="button"
-            aria-label={`Copy ${network.chain.displayName} address`}
-            title="Copy address"
+            aria-label={t('portfolio.copyNetworkAddress', { network: network.chain.displayName })}
+            title={t('portfolio.copyAddress')}
             onClick={() => onCopy(address.value, `${keyPrefix}-${network.chain.id}`)}
             className="wallet-interactive flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12 focus-visible:outline-2 focus-visible:outline-primary"
           >
@@ -403,7 +416,11 @@ function AccountAddressPopover({
       ))}
       {account.networks.length === 0 &&
         (addressesStatus === 'loading' ? (
-          <div role="status" aria-label="Loading addresses" className="flex items-start gap-2 py-2">
+          <div
+            role="status"
+            aria-label={t('portfolio.loadingAddresses')}
+            className="flex items-start gap-2 py-2"
+          >
             <Skeleton className="size-[26px] shrink-0 rounded-[5px]" />
             <div className="min-w-0 flex-1 space-y-2.5 pt-1">
               <Skeleton className="h-3 w-14 max-w-full" />
@@ -415,7 +432,11 @@ function AccountAddressPopover({
           </div>
         ) : (
           <p className="py-2 text-center text-xs text-muted" role="status">
-            {addressesStatus === 'error' ? 'Addresses unavailable' : 'No addresses available'}
+            {t(
+              addressesStatus === 'error'
+                ? 'portfolio.addressesUnavailable'
+                : 'portfolio.noAddresses'
+            )}
           </p>
         ))}
       <button
@@ -423,7 +444,7 @@ function AccountAddressPopover({
         onClick={onViewAll}
         className="wallet-interactive mt-2 flex h-8 w-full items-center justify-center gap-1 rounded-sm border-t border-white/10 pt-1 text-xs text-wallet-secondary hover:bg-white/6 hover:text-white active:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary"
       >
-        View all <Icon icon="lucide:chevron-right" width={13} height={13} />
+        {t('portfolio.viewAll')} <Icon icon="lucide:chevron-right" width={13} height={13} />
       </button>
     </div>
   )
@@ -452,6 +473,7 @@ export function AccountSwitcher({
   readonly defaultEvmMode?: 'public' | 'private'
 }) {
   const { navigate } = useNavigate()
+  const { t } = useTranslation()
   const { copyToClipboard, showToast, isCopied, copyFailed } = useCopyToClipboard()
   const [privateCopy, setPrivateCopy] = useState<{ address: string; key: string } | null>(null)
   const { wallets, accountDisplayNames, currentWalletId, currentAccountId, currentNetwork } =
@@ -615,7 +637,7 @@ export function AccountSwitcher({
           accountDisplayNames
         )
       : accountName) ??
-    'Accounts'
+    t('portfolio.accounts')
   const activeAccount =
     active ??
     (selectedWalletId && selectedAccountId
@@ -648,7 +670,12 @@ export function AccountSwitcher({
 
   return (
     <div className={cn('flex min-w-0 items-center gap-[7px]', className)}>
-      <CopyToast show={showToast} error={copyFailed} message="Address copied" />
+      <CopyToast
+        show={showToast}
+        error={copyFailed}
+        message={t('portfolio.addressCopied')}
+        errorMessage={t('common.copyFailed')}
+      />
       {activeSetupScope && (
         <IncognitoSetupDialog
           complete={() => useIncognitoSetupStore.getState().complete(activeSetupScope)}
@@ -679,8 +706,8 @@ export function AccountSwitcher({
         <DialogPrimitive.Trigger asChild>
           <button
             type="button"
-            aria-label="Choose wallet"
-            title="Choose wallet"
+            aria-label={t('portfolio.chooseWallet')}
+            title={t('portfolio.chooseWallet')}
             className="group wallet-interactive flex size-8 shrink-0 items-center justify-center rounded-full hover:brightness-110 active:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <AccountAvatar
@@ -696,11 +723,13 @@ export function AccountSwitcher({
             aria-describedby={undefined}
             className="fixed inset-y-0 left-0 z-[61] flex w-24 flex-col bg-wallet-surface outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 duration-180 motion-reduce:animate-none"
           >
-            <DialogPrimitive.Title className="sr-only">Accounts</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="sr-only">
+              {t('portfolio.accounts')}
+            </DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
-                aria-label="Close account drawer"
+                aria-label={t('portfolio.closeAccountDrawer')}
                 className="wallet-interactive flex h-14 shrink-0 items-center justify-center text-foreground hover:bg-white/6 active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
               >
                 <SidebarIcon kind="back" />
@@ -726,7 +755,7 @@ export function AccountSwitcher({
                     <button
                       key={`${account.walletId}:${account.accountId}`}
                       type="button"
-                      aria-label={`Switch to ${account.name}`}
+                      aria-label={t('portfolio.switchAccount', { name: account.name })}
                       aria-current={account.active ? 'true' : undefined}
                       onPointerEnter={event => {
                         if (event.pointerType !== 'touch') showPreview(account, event.currentTarget)
@@ -763,8 +792,8 @@ export function AccountSwitcher({
             >
               <button
                 type="button"
-                aria-label="Accounts"
-                title="Accounts"
+                aria-label={t('portfolio.accounts')}
+                title={t('portfolio.accounts')}
                 onClick={() => {
                   setDrawerOpen(false)
                   navigate('/account-list')
@@ -775,8 +804,8 @@ export function AccountSwitcher({
               </button>
               <button
                 type="button"
-                aria-label="Settings"
-                title="Settings"
+                aria-label={t('portfolio.settings')}
+                title={t('portfolio.settings')}
                 onClick={() => {
                   setDrawerOpen(false)
                   navigate('/settings')
@@ -790,7 +819,7 @@ export function AccountSwitcher({
               <div
                 ref={previewElement}
                 role="group"
-                aria-label={`${previewAccount.name} address preview`}
+                aria-label={t('portfolio.addressPreview', { name: previewAccount.name })}
                 className="fixed left-[102px] top-0 z-[62] motion-safe:transition-transform motion-safe:duration-180 motion-safe:ease-out"
                 style={{ transform: `translateY(${previewTop}px)` }}
               >
@@ -836,7 +865,7 @@ export function AccountSwitcher({
           <button
             ref={addressTrigger}
             type="button"
-            aria-label={`Choose account, current: ${activeName}`}
+            aria-label={t('portfolio.chooseAccount', { name: activeName })}
             onPointerEnter={event => {
               if (!switching && event.pointerType === 'mouse') {
                 cancelAddressesClose()
@@ -864,7 +893,7 @@ export function AccountSwitcher({
         <PopoverContent
           align="start"
           sideOffset={6}
-          aria-label={`${activeName} addresses`}
+          aria-label={t('portfolio.namedAddresses', { name: activeName })}
           onOpenAutoFocus={event => {
             if (addressesOpenedByHover.current) event.preventDefault()
           }}

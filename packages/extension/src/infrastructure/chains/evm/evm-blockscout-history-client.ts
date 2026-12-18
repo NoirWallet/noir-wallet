@@ -1,5 +1,5 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
-import { FetchResponseTooLargeError, FetchTimeoutError, fetchWithTimeout } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError, request as httpRequest } from '@/lib/fetch'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { EvmRpcError } from './evm-rpc-client'
 import {
@@ -23,7 +23,6 @@ interface EvmBlockscoutHistoryClientConfig {
   readonly chainId: string
   readonly apiUrl: string
   readonly nativeAssetId: string
-  readonly readFinalizedBlockNumber: (signal?: AbortSignal) => Promise<string>
   readonly timeoutMs?: number
   readonly maximumResponseBytes?: number
 }
@@ -215,9 +214,6 @@ export function createEvmBlockscoutHistoryClient(
   if (nativeAssetId.chainId !== chain.id || nativeAssetId.namespace !== 'slip44') {
     throw new Error('EVM history native asset does not match its chain')
   }
-  if (typeof config.readFinalizedBlockNumber !== 'function') {
-    throw new Error('Invalid EVM finalized block source')
-  }
   const timeoutMs = config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   const maximumResponseBytes = config.maximumResponseBytes ?? DEFAULT_MAXIMUM_RESPONSE_BYTES
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAXIMUM_TIMEOUT_MS) {
@@ -254,16 +250,12 @@ export function createEvmBlockscoutHistoryClient(
     url.searchParams.set('sort', 'desc')
 
     try {
-      const response = await fetchWithTimeout(url.toString(), {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
+      const response = await httpRequest(url.toString(), {
         signal,
         timeoutMs,
         maxBytes: maximumResponseBytes,
         fetcher: fetchImplementation,
+        responseType: 'response',
         acceptHttpErrors: 'status-only'
       })
       if (!response.ok) throw mapHttpError(response.status)

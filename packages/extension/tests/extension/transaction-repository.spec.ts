@@ -384,14 +384,9 @@ test('reads unified Activity through the real MV3 service worker', async ({
 }) => {
   await waitForBackgroundWalletInitialization(popup)
   await context.route('https://history-proxy.zknoir.com/**', async route => {
-    const request = route.request().postDataJSON() as { id: number }
+    const capabilities = new URL(route.request().url()).pathname === '/v1/history/capabilities'
     await route.fulfill({
-      contentType: 'application/json',
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: request.id,
-        result: { transactions: [], transfers: [] }
-      })
+      json: capabilities ? { version: 1, chainIds: ['eip155:1'] } : { version: 1, items: [] }
     })
   })
   await popup.goto(
@@ -450,7 +445,7 @@ test('reads unified Activity through the real MV3 service worker', async ({
   await popup.evaluate(() => window.transactionRepositoryIntegration!.resetProductionActivity())
 })
 
-test('detects a new external receipt with the wallet tab closed', async ({
+test('defers an external receipt until the wallet reopens', async ({
   context,
   popup,
   extensionId
@@ -459,7 +454,7 @@ test('detects a new external receipt with the wallet tab closed', async ({
     !process.env.ENABLED_CHAIN_FEATURE_FLAGS?.split(',').includes('chain.evm'),
     'Requires a build with the EVM Activity history source enabled'
   )
-  test.setTimeout(90_000)
+  test.setTimeout(180_000)
   const worker = await getExtensionWorker(context)
   await waitForBackgroundWalletInitialization(popup)
   await worker.evaluate(() => {
@@ -475,90 +470,132 @@ test('detects a new external receipt with the wallet tab closed', async ({
     }) as typeof chrome.notifications.create
   })
   const baselineKey =
-    'activity-notifications:["mainnet","key-domain:portfolio","account:portfolio"]'
+    'activity-notifications:["mainnet","wallet:retained-v1-e2e","account:retained-v1-e2e:0"]'
   const incoming = (timestamp: number, character: string) => ({
-    blockchain: 'eth',
-    hash: `0x${character.repeat(64)}`,
+    chainId: 'eip155:1',
+    transactionHash: `0x${character.repeat(64)}`,
     blockHash: `0x${'b'.repeat(64)}`,
-    blockNumber: '0x64',
+    blockHeight: 100,
     from: `0x${'2'.repeat(40)}`,
-    to: `0x${'1'.repeat(40)}`,
-    value: '0x16345785d8a0000',
-    gasPrice: '0x2',
-    gasUsed: '0x5208',
-    nonce: '0x1',
-    timestamp: `0x${Math.floor(timestamp / 1000).toString(16)}`,
-    status: '0x1',
+    valueRaw: '100000000000000000',
+    gasPriceRaw: '2',
+    gasUsed: '21000',
+    nonce: '1',
+    timestamp,
+    failed: false,
     input: '0x'
   })
   const transactions = [incoming(Date.now() - 86_400_000, 'a')]
   let historyAvailable = false
+  let mainAddress: string | undefined
+  let failedRequests = 0
+  const requestedChains: string[][] = []
   await context.route('https://history-proxy.zknoir.com/**', async route => {
-    if (!historyAvailable) {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/v1/history/capabilities') {
+      await route.fulfill({
+        json: { version: 1, chainIds: ['eip155:1', 'eip155:11155111', 'eip155:999999'] }
+      })
+      return
+    }
+    if (!historyAvailable || path !== '/v1/history') {
+      if (path === '/v1/history') failedRequests++
       await route.fulfill({ status: 503 })
       return
     }
     const request = route.request().postDataJSON() as {
-      id: number
-      method: string
-      params?: { blockchain?: string[] }
+      kind: string
+      chainIds: string[]
+      address: string
     }
+    requestedChains.push(request.chainIds)
     await route.fulfill({
       json: {
-        jsonrpc: '2.0',
-        id: request.id,
-        result:
-          request.method === 'ankr_getTransactionsByAddress'
-            ? { transactions: request.params?.blockchain?.includes('eth') ? transactions : [] }
-            : { transfers: [] }
+        version: 1,
+        items:
+          request.kind === 'transactions' &&
+          request.chainIds.includes('eip155:1') &&
+          request.address === mainAddress
+            ? transactions.map(item => ({ ...item, to: request.address }))
+            : []
       }
     })
   })
+  const walletUrl = `chrome-extension://${extensionId}/index.html`
+  const password = 'production-v1-unlock-password'
   await popup.goto(
-    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
+    `chrome-extension://${extensionId}/tests/extension/credential-repository-integration.html`
   )
-  await expect
-    .poll(() => popup.evaluate(() => Boolean(window.transactionRepositoryIntegration)))
-    .toBe(true)
+  await popup.evaluate(
+    password => window.credentialRepositoryIntegration!.prepareProductionV1Migration(password),
+    password
+  )
   await popup.evaluate(() =>
-    window.transactionRepositoryIntegration!.initializeProductionActivity()
-  )
-  const alarm = () =>
-    worker.evaluate(async () => {
-      const name = 'activity-receipts'
-      const fired = new Promise<void>(resolve => {
-        const listener = (alarm: chrome.alarms.Alarm) => {
-          if (alarm.name !== name) return
-          chrome.alarms.onAlarm.removeListener(listener)
-          resolve()
-        }
-        chrome.alarms.onAlarm.addListener(listener)
-      })
-      await chrome.alarms.create(name, { when: Date.now() + 1_000 })
-      await fired
+    chrome.storage.local.set({
+      wallet_settings: JSON.stringify({ state: { balancesHidden: true }, version: 0 })
     })
-  await expect
-    .poll(() =>
-      worker.evaluate(async () => (await chrome.alarms.get('activity-receipts'))?.periodInMinutes)
+  )
+  await popup.goto(walletUrl)
+  await waitForBackgroundWalletInitialization(popup)
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'REFRESH_ACTIVE_WALLET' }))
+  expect(
+    await worker.evaluate(async key => (await chrome.storage.local.get(key))[key], baselineKey)
+  ).toBeUndefined()
+  expect(
+    await popup.evaluate(
+      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password
     )
-    .toBe(5)
-  await alarm()
+  ).toMatchObject({ success: true })
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'REFRESH_ACTIVE_WALLET' }))
+  expect(
+    await popup.evaluate(() =>
+      chrome.runtime.sendMessage({
+        type: 'SET_ACCOUNT_NETWORK_SELECTION',
+        walletId: 'wallet:retained-v1-e2e',
+        accountId: 'account:retained-v1-e2e:0',
+        families: ['evm'],
+        chainIds: ['eip155:1']
+      })
+    )
+  ).toMatchObject({ success: true })
+  await popup.goto(walletUrl)
+  await expect.poll(() => failedRequests, { timeout: 15_000 }).toBeGreaterThan(0)
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'REFRESH_ACTIVE_WALLET' }))
   await expect
     .poll(
       () =>
-        worker.evaluate(
-          async key => (await chrome.storage.local.get(key))[key]?.receiptBaselines,
-          baselineKey
-        ),
+        worker.evaluate(async key => {
+          const baselines = (await chrome.storage.local.get(key))[key]?.receiptBaselines
+          return baselines && Object.keys(baselines).filter(source => source.startsWith('eip155:'))
+        }, baselineKey),
       { timeout: 35_000 }
     )
-    .toEqual({})
+    .toEqual([])
   transactions.push(incoming(Date.now(), 'd'))
-  historyAvailable = true
-  await popup.evaluate(() =>
-    window.transactionRepositoryIntegration!.expireProductionActivityHistory()
+  const fixture = await context.newPage()
+  await fixture.goto(
+    `chrome-extension://${extensionId}/tests/extension/credential-repository-integration.html`
   )
-  await alarm()
+  mainAddress = await fixture.evaluate(async () => {
+    const snapshot = await window.credentialRepositoryIntegration!.inspectProductionV2Provisioning()
+    return snapshot.chainAccounts
+      .find(chain => chain.chainId === 'eip155:1')
+      ?.identity.toLowerCase()
+  })
+  expect(mainAddress).toBeDefined()
+  historyAvailable = true
+  await fixture.goto(
+    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
+  )
+  const expire = () =>
+    fixture.evaluate(() =>
+      window.transactionRepositoryIntegration!.expireProductionActivityHistory()
+    )
+  await expire()
+  await popup.bringToFront()
+  await popup.reload()
+  await expect.poll(() => requestedChains.length, { timeout: 15_000 }).toBeGreaterThan(0)
   await expect
     .poll(
       () =>
@@ -570,13 +607,19 @@ test('detects a new external receipt with the wallet tab closed', async ({
       { timeout: 35_000 }
     )
     .toEqual(expect.any(Number))
+  for (const chainIds of requestedChains) expect(chainIds).toEqual(['eip155:1'])
   expect(await getActivityNotifications(popup)).toEqual([])
-  await popup.evaluate(() =>
-    window.transactionRepositoryIntegration!.expireProductionActivityHistory()
-  )
   await popup.close()
+  await expire()
   transactions.push(incoming(Math.ceil(Date.now() / 1000) * 1000, 'c'))
-  await alarm()
+  const alarms = await worker.evaluate(async () =>
+    (await chrome.alarms.getAll()).map(alarm => alarm.name)
+  )
+  expect(alarms).not.toContain('activity-receipts')
+  expect(alarms).not.toContain('swap-token-catalog-refresh')
+  expect(await getActivityNotifications(fixture)).toEqual([])
+  const reopened = await context.newPage()
+  await reopened.goto(walletUrl)
   await expect
     .poll(
       () =>
@@ -593,26 +636,16 @@ test('detects a new external receipt with the wallet tab closed', async ({
     message: 'Open Activity for details.'
   })
 
-  const fixture = await context.newPage()
-  await fixture.goto(
-    `chrome-extension://${extensionId}/tests/extension/transaction-repository-integration.html`
-  )
   const [noticeId] = await getActivityNotifications(fixture)
   expect(noticeId).toBeTruthy()
-  const [activityTab] = await Promise.all([
-    context.waitForEvent('page'),
-    fixture.evaluate(
-      id => window.transactionRepositoryIntegration!.openProductionActivityNotification(id),
-      noticeId
-    )
-  ])
-  await expect(activityTab).toHaveURL(url => {
-    const query = new URLSearchParams(url.hash.slice(3))
-    return (
-      query.get('tab') === 'activity' &&
-      query.get('transactionId') === `rpc:evm:eip155:1:0x${'c'.repeat(64)}:native`
-    )
-  })
+  const target = await fixture.evaluate(
+    id => window.transactionRepositoryIntegration!.openProductionActivityNotification(id),
+    noticeId
+  )
+  const query = new URL(target, fixture.url()).searchParams
+  expect(query.get('tab')).toBe('activity')
+  expect(query.get('transactionId')).toBe(`rpc:evm:eip155:1:0x${'c'.repeat(64)}:native`)
+  expect(await getActivityNotifications(fixture)).toEqual([])
 })
 
 test('runs the persisted EVM receipt monitor inside the real MV3 service worker', async ({

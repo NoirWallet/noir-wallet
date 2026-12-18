@@ -19,10 +19,15 @@ import {
 } from '../transaction/SendInputCards'
 import { SendTransferScreen } from '../transaction/SendTransferView'
 import type { SendReview } from '../transaction/TransactionReviewView'
-import nearLogo from '@/images/figma-near-confidential.svg'
+import {
+  NearConfidentialFeeChoice,
+  NearConfidentialProviderLabel
+} from '@/popup/components/transaction/NearConfidentialFeeChoice'
+import { confidentialFeeCoverageAmounts } from '@/popup/services/near-confidential-send'
 import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'
+import { useTranslation, type Translator } from '@/i18n'
 
 export type EvmSendAdapterProps = Parameters<typeof useEvmSendTransfer>[0] & {
   readonly shieldModeRequest?: number
@@ -39,9 +44,10 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
     state.selectShield('shield')
   }, [props.shieldModeRequest, state])
 
-  const fields = getEvmSendFields(state)
-  const actions = getEvmSendActions(state)
-  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state)
+  const { t } = useTranslation()
+  const fields = getEvmSendFields(state, t)
+  const actions = getEvmSendActions(state, t('send.sendPrivately'))
+  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state, t)
   return (
     <SendTransferScreen
       form={{
@@ -63,9 +69,9 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
       review={{
         active: state.active,
         approving: state.approving,
-        review: getEvmSendReview(state),
+        review: getEvmSendReview(state, t),
         titleId: 'evm-send-review-title',
-        description: 'Review the asset, recipient, and maximum network fee before sending.',
+        description: t('send.reviewEvm'),
         onCancel: () => void state.handleCloseReview(),
         onConfirm: state.handleApprove
       }}
@@ -84,7 +90,7 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
   )
 }
 
-function getEvmSendFields(state: EvmSendTransferState): SendFormAdapter {
+function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormAdapter {
   const { asset, chain, maximum, route, sendPrivately } = state
   const symbol = asset.metadata.symbol
   const network = chain.chain.displayName
@@ -93,12 +99,14 @@ function getEvmSendFields(state: EvmSendTransferState): SendFormAdapter {
     !sendPrivately && (state.destinationNetworks.length > 1 || state.networkPickerOpen)
   const recipientInvalid = Boolean(state.recipient && !state.validRecipient)
   const insufficientBalance =
-    state.domainAvailableRaw !== null &&
-    state.amountRaw !== null &&
-    BigInt(state.amountRaw) > BigInt(state.availableRaw)
+    state.coverDebitExceedsBalance ||
+    (state.domainAvailableRaw !== null &&
+      state.amountRaw !== null &&
+      !(sendPrivately && state.feeCoverage === 'cover') &&
+      BigInt(state.amountRaw) > BigInt(state.availableRaw))
   return {
     amount: {
-      ariaLabel: `${symbol} amount`,
+      ariaLabel: t('send.assetAmount', { symbol }),
       value: state.amount,
       invalid: insufficientBalance,
       onChange: state.setInputAmount,
@@ -137,7 +145,7 @@ function getEvmSendFields(state: EvmSendTransferState): SendFormAdapter {
       id: 'evm-send-recipient',
       value: state.recipient,
       onChange: state.setInputRecipient,
-      placeholder: 'Enter address',
+      placeholder: t('send.enterAddress'),
       invalid: recipientInvalid,
       network: {
         name: network,
@@ -147,26 +155,29 @@ function getEvmSendFields(state: EvmSendTransferState): SendFormAdapter {
       onSelectRecipient: () => void state.handleSelectRecipient(),
       notice: recipientInvalid
         ? {
-            message: state.recipientPolicyError ?? 'Enter a valid non-zero EVM address.',
+            message: state.recipientPolicyError ?? t('transaction.nonZeroEvmAddress'),
             onRetry:
               state.canMoveRecipient && state.recipientPolicyError
                 ? () => void state.handleMoveRecipient()
                 : undefined,
-            retryLabel: 'Deposit'
+            retryLabel: t('portfolio.deposit')
           }
         : null
     }
   }
 }
 
-function getEvmSendActions(state: EvmSendTransferState): ComponentProps<typeof SendFormActions> {
+function getEvmSendActions(
+  state: EvmSendTransferState,
+  privacyLabel: string
+): ComponentProps<typeof SendFormActions> {
   const { route, sendPrivately, feePreview, maximum } = state
   return {
     privacy:
       state.sourceMode === 'main' &&
       state.networkMode === 'mainnet' &&
       state.support.support !== 'unsupported'
-        ? { checked: sendPrivately, onChange: state.togglePrivacyRoute }
+        ? { checked: sendPrivately, onChange: state.togglePrivacyRoute, label: privacyLabel }
         : undefined,
     disabled:
       !state.validAmount ||
@@ -174,7 +185,7 @@ function getEvmSendActions(state: EvmSendTransferState): ComponentProps<typeof S
       state.maximumPending ||
       !state.sourceAddress ||
       route === 'pending' ||
-      (sendPrivately && !state.privatePreviewReady) ||
+      (sendPrivately && (!state.privatePreviewReady || state.coverDebitExceedsBalance)) ||
       state.tokenFeeBalanceError !== null ||
       (route === 'onchain' && feePreview.loading),
     loading:
@@ -186,7 +197,7 @@ function getEvmSendActions(state: EvmSendTransferState): ComponentProps<typeof S
   }
 }
 
-function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
+function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendReview | null {
   const {
     approving,
     review,
@@ -228,8 +239,8 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
               {review.privacyWarning}
               {summary.review.level === 'caution' && !bundledAsset && (
                 <>
-                  {review.privacyWarning ? ' ' : ''}This transfer calls a custom Token contract you
-                  added. Verify the network, Token, and recipient.
+                  {review.privacyWarning ? ' ' : ''}
+                  {t('send.reviewCustomToken')}
                 </>
               )}
             </>
@@ -238,7 +249,8 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
       ) : undefined,
     rows: [
       {
-        label: 'Send from',
+        label: t('send.sendFrom'),
+        showDuringSubmission: true,
         content: (
           <TransactionReviewParty
             accountName={accountDisplayName}
@@ -249,7 +261,8 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
         )
       },
       {
-        label: 'Recipient',
+        label: t('send.recipient'),
+        showDuringSubmission: true,
         content: (
           <TransactionReviewParty
             accountName={recipientContactName}
@@ -266,7 +279,7 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
         )
       },
       {
-        label: 'Network fee',
+        label: t('send.networkFee'),
         content: (
           <NetworkFeeTierPicker
             chainFamily="evm"
@@ -288,12 +301,12 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
             details={
               <div className="space-y-2 border-t border-border/60 pt-3 text-xs">
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted">Gas limit</span>
+                  <span className="text-muted">{t('send.gasLimit')}</span>
                   <span>{summary.fields.gasLimit}</span>
                 </div>
                 {summary.fields.transactionType === 'legacy' ? (
                   <div className="flex justify-between gap-3">
-                    <span className="text-muted">Gas price</span>
+                    <span className="text-muted">{t('send.gasPrice')}</span>
                     <AmountDisplay
                       value={formatEvmWeiAsGwei(summary.fields.gasPriceWei ?? '0')}
                       symbol="GWEI"
@@ -303,7 +316,7 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
                 ) : (
                   <>
                     <div className="flex justify-between gap-3">
-                      <span className="text-muted">Max fee per gas</span>
+                      <span className="text-muted">{t('send.feePerGas')}</span>
                       <AmountDisplay
                         value={formatEvmWeiAsGwei(summary.fields.maxFeePerGasWei ?? '0')}
                         symbol="GWEI"
@@ -311,7 +324,7 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
                       />
                     </div>
                     <div className="flex justify-between gap-3">
-                      <span className="text-muted">Priority fee per gas</span>
+                      <span className="text-muted">{t('send.priorityFeePerGas')}</span>
                       <AmountDisplay
                         value={formatEvmWeiAsGwei(summary.fields.maxPriorityFeePerGasWei ?? '0')}
                         symbol="GWEI"
@@ -326,30 +339,29 @@ function getEvmSendReview(state: EvmSendTransferState): SendReview | null {
         )
       },
       {
-        label: 'Est. time',
-        content: (
-          <span title="Estimated first confirmation based on recent blocks.">
-            {confirmationTime}
-          </span>
-        )
+        label: t('send.estimatedTime'),
+        content: <span title={t('send.estimateFirstConfirmation')}>{confirmationTime}</span>
       },
       ...(maximumTotal
         ? [
             {
-              label: 'Maximum total',
+              label: t('send.maximumTotal'),
               content: <AmountDisplay value={maximumTotal} symbol={nativeSymbol} />
             }
           ]
         : [])
     ],
-    confirmLabel: review.privacyWarning ? 'Send anyway' : 'Confirm',
+    confirmLabel: t(review.privacyWarning ? 'send.sendAnyway' : 'send.confirm'),
     preparing: updatingFee,
     confirmDisabled: review.intentKey !== intentKey,
     error: error ? <TransactionNotice message={error} className="mt-3" /> : undefined
   }
 }
 
-function getEvmSendGlobalNotice(state: EvmSendTransferState): TransactionNoticeContent | null {
+function getEvmSendGlobalNotice(
+  state: EvmSendTransferState,
+  t: Translator
+): TransactionNoticeContent | null {
   const {
     error,
     tokenFeeBalanceError,
@@ -362,19 +374,19 @@ function getEvmSendGlobalNotice(state: EvmSendTransferState): TransactionNoticeC
   } = state
   if (error && error !== tokenFeeBalanceError) return { message: error }
   if (sendPrivately && !privatePreviewLoading && privatePreviewError) {
-    const quoteNotice = getSwapQuoteNotice(privatePreviewError)
+    const quoteNotice = getSwapQuoteNotice(privatePreviewError, t)
     return {
       message: quoteNotice ?? privatePreviewError,
       tone: quoteNotice ? 'muted' : 'warning',
-      onRetry: quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+      onRetry: privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
     }
   }
   if (route === 'pending' && !support.loading) {
     return {
       message:
         support.support === 'unsupported'
-          ? 'Confidential transfers are unavailable for this asset.'
-          : 'Unable to check Confidential availability.',
+          ? t('transaction.confidentialUnsupported')
+          : t('transaction.confidentialCheckFailed'),
       onRetry: support.retry
     }
   }
@@ -388,6 +400,7 @@ function EvmSendRouteDetails({
   readonly state: EvmSendTransferState
   readonly networkFeeNotice: TransactionNoticeContent | null
 }) {
+  const { t } = useTranslation()
   const {
     sendPrivately,
     privatePreviewLoading,
@@ -404,15 +417,28 @@ function EvmSendRouteDetails({
     handleFormFeeSelectionChange,
     confirmationTime
   } = state
+  const coverageAmounts = confidentialFeeCoverageAmounts({
+    entered: state.amount,
+    quotedReceive: privatePreviewReady && privatePreview ? privatePreview.estimatedReceive : null,
+    exactInput: state.feeCoverage === 'deduct'
+  })
   return (
     <>
+      {sendPrivately && (
+        <NearConfidentialFeeChoice
+          showProvider={false}
+          value={state.feeCoverage}
+          onValueChange={state.changeFeeCoverage}
+          coveredAmount={coverageAmounts.coveredAmount}
+          deductedAmount={coverageAmounts.deductedAmount}
+          symbol={asset.metadata.symbol}
+        />
+      )}
       {sendPrivately && (
         <SendRouteInfoCard
           networkFeeNotice={networkFeeNotice}
           provider={
-            <span className="inline-flex items-center gap-2">
-              <img src={nearLogo} alt="" className="size-5 rounded" />
-              NEAR Confidential Intents
+            <NearConfidentialProviderLabel>
               {privatePreviewLoading && (
                 <Icon
                   icon="lucide:loader-circle"
@@ -421,7 +447,7 @@ function EvmSendRouteDetails({
                   className="animate-spin text-muted"
                 />
               )}
-            </span>
+            </NearConfidentialProviderLabel>
           }
           fee={
             privatePreviewReady && privatePreview ? (
@@ -450,7 +476,18 @@ function EvmSendRouteDetails({
           }
           estimatedReceive={
             privatePreviewReady && privatePreview
-              ? { value: privatePreview.estimatedReceive, symbol: asset.metadata.symbol }
+              ? state.feeCoverage === 'cover'
+                ? privatePreview.quote.amountIn
+                  ? {
+                      value: formatBaseUnitDecimalAmount(
+                        privatePreview.quote.amountIn,
+                        asset.metadata.decimals
+                      ),
+                      symbol: asset.metadata.symbol,
+                      payAtMost: true
+                    }
+                  : undefined
+                : { value: privatePreview.estimatedReceive, symbol: asset.metadata.symbol }
               : undefined
           }
         />
@@ -479,9 +516,7 @@ function EvmSendRouteDetails({
           }
           time={
             confirmationTime === '—' ? undefined : (
-              <span title="Approximate first confirmation; actual time depends on network conditions.">
-                {confirmationTime}
-              </span>
+              <span title={t('send.confirmationDependsOnNetwork')}>{confirmationTime}</span>
             )
           }
         />

@@ -2,8 +2,10 @@ import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from 
 import type { ActivityItem } from '@/core/activity'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { SwapToken } from '@/core/services/intents-api'
+import { resolveSwapTokenIconUrl, type SwapToken } from '@/core/services/intents-api'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
+import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { findAssetPrice, type AssetPriceReadModel } from '@/core/prices'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import Big from '@/lib/big'
@@ -24,15 +26,17 @@ import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type {
-  ConfidentialFundingPlan,
-  ConfidentialFundingReview
+import {
+  scaleConfidentialBaseAmount,
+  type ConfidentialFundingPlan,
+  type ConfidentialFundingReview
 } from '@/core/services/confidential-funding'
 import { getConfidentialAvailableForAsset } from '@/core/services/confidential-funding'
 import type { TransferDomain } from './private-balance-transfer'
 import type { TokenPickerBalance } from './token-selector-visibility'
 import { getCrossChainSendAssetGroup } from './cross-chain-send-assets'
 import { formatIntentsConfirmationTime } from './confirmation-time-format'
+import { english, type Translator } from '@/i18n/translator'
 import type { AccountNetworksView } from './account-networks-client'
 
 type ShieldTransferAsset = Pick<
@@ -87,12 +91,7 @@ export function shieldTokenPickerBalance(row: ShieldTokenPickerItem): TokenPicke
     ...row,
     amount: row.displayBalance,
     isNative: row.isNative ?? row.assetId.startsWith(`${row.chainId}/slip44:`),
-    pinOrder:
-      row.zcashFundingSource === 'shielded'
-        ? 0
-        : row.zcashFundingSource === 'transparent'
-          ? 1
-          : undefined
+    pinned: row.zcashFundingSource !== undefined || row.pinned
   }
 }
 
@@ -112,8 +111,8 @@ export function listShieldTokenPickerNetworks(
   return [...networks.values()]
 }
 
-export function formatShieldQuoteTime(seconds: number): string {
-  return formatIntentsConfirmationTime(seconds)
+export function formatShieldQuoteTime(seconds: number, t: Translator): string {
+  return formatIntentsConfirmationTime(seconds, undefined, t)
 }
 
 function confidentialHolding(
@@ -264,6 +263,44 @@ export function listShieldFundingAssets(
     if (!asset) return []
     seen.add(managed.protocolAssetId)
     return [{ asset, chain, managed, marketAssetId: token.coingeckoId?.trim() || undefined }]
+  })
+}
+
+/** SOL and Solana USDC in Shield, which can leave it for this account's own Solana address. */
+export function listShieldSolanaWithdrawAssets(
+  model: PortfolioReadModel | null,
+  catalogTokens: readonly SwapToken[],
+  network: Network
+): readonly ShieldFundingAsset[] {
+  if (!model) return []
+  const seen = new Set<string>()
+  return catalogTokens.flatMap(token => {
+    const descriptor = isDeprecatedIntentsToken(token)
+      ? null
+      : resolveShieldSolanaAsset(token, network)
+    const chain = model.chains.find(item => item.chain.id === descriptor?.chainId)
+    if (
+      !descriptor ||
+      seen.has(descriptor.assetId) ||
+      chain?.chain.family !== 'solana' ||
+      chain.chain.capabilities.transaction.status !== 'available'
+    )
+      return []
+    const iconUrl = resolveSwapTokenIconUrl(token)
+    const managed = {
+      assetId: descriptor.assetId,
+      chainId: descriptor.chainId,
+      protocolAssetId: token.assetId,
+      blockchain: token.blockchain,
+      symbol: token.symbol,
+      decimals: token.decimals,
+      ...(iconUrl ? { iconUrl } : {})
+    }
+    const holding = confidentialHolding(model, token.assetId)
+    const asset = fundingAssetView(model, managed, token.symbol, holding)
+    if (!asset) return []
+    seen.add(descriptor.assetId)
+    return [{ asset, chain, managed }]
   })
 }
 
@@ -603,7 +640,8 @@ export function shieldQuoteFeeRaw(review: ConfidentialFundingReview): string | n
 
 export function getShieldFundsNotice(
   plan: ConfidentialFundingPlan | null,
-  item?: ActivityItem
+  item?: ActivityItem,
+  t: Translator = english
 ): string | null {
   if (
     plan?.operation === 'cluster' &&
@@ -611,26 +649,26 @@ export function getShieldFundsNotice(
     (!plan.requiresDeposit || plan.preparedDeposit?.transactionHash)
   ) {
     if (plan.errorStatus === 'QUOTE_CHANGED' && !hasShieldWithdrawSubmission(plan)) {
-      return 'Your funds are in your Shield account. Start a new transfer from Shield.'
+      return t('activity.restartFromShield')
     }
     if (
       plan.errorStatus === 'APP_FEE_REJECTED_2002' ||
       plan.errorStatus === 'HISTORY_AUTH_REJECTED'
     ) {
-      return 'Your funds are still in your Shield account.'
+      return t('activity.stillInShield')
     }
   }
 
   const protocol = item?.snapshot?.protocol
   if (item && protocol?.provider === 'rhea-cross-chain-dex' && protocol.refundDomain === 'shield') {
     if (item.segments.some(segment => segment.role === 'refund' && segment.status === 'final')) {
-      return 'Your funds were returned to your Shield account.'
+      return t('activity.returnedToShield')
     }
     if (
       item.status === 'failed' &&
       item.segments.some(segment => segment.role === 'relay' && segment.status === 'failed')
     ) {
-      return 'Any refund will go to your Shield account.'
+      return t('activity.refundToShield')
     }
   }
 
@@ -645,8 +683,8 @@ export function getShieldFundsNotice(
     : observedWithdraws?.map(segment => segment.failureCode === 'refunded')
   if (withdraws?.some(Boolean)) {
     return withdraws.every(Boolean)
-      ? 'Your funds were returned to your Shield account.'
-      : 'The refunded portion was returned to your Shield account.'
+      ? t('activity.returnedToShield')
+      : t('activity.partialRefundToShield')
   }
   return null
 }
@@ -699,6 +737,7 @@ export function buildExternalShieldWithdrawRequest(
     source: ShieldFundingAsset
     destination: ShieldFundingAsset
     slippageBps: number
+    swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   }>
 ): PrepareConfidentialFundingRequest {
   if (
@@ -707,6 +746,9 @@ export function buildExternalShieldWithdrawRequest(
     (input.source.chain.chain.family !== 'evm' &&
       input.source.chain.chain.id !== getZcashChainId(input.network)) ||
     !isShieldSendDestination(input.source, input.destination, input.network) ||
+    (input.swapType !== undefined &&
+      input.swapType !== 'EXACT_INPUT' &&
+      input.swapType !== 'EXACT_OUTPUT') ||
     input.source.asset.asset.id !== input.source.managed.assetId ||
     input.destination.asset.asset.id !== input.destination.managed.assetId ||
     input.source.chain.chain.id !== input.source.managed.chainId ||
@@ -735,14 +777,27 @@ export function buildExternalShieldWithdrawRequest(
       protocolAssetId: input.destination.managed.protocolAssetId
     }),
     externalRecipient: input.recipient,
-    slippageBps: input.slippageBps
+    slippageBps: input.slippageBps,
+    ...(input.swapType ? { swapType: input.swapType } : {})
   })
 }
 
 export function matchesExternalShieldWithdrawReview(
   review: ConfidentialFundingReview,
-  request: PrepareConfidentialFundingRequest
+  request: PrepareConfidentialFundingRequest,
+  outputDecimals?: { readonly source: number; readonly destination: number }
 ): boolean {
+  const exactOutput = request.swapType === 'EXACT_OUTPUT'
+  const amountMatches = exactOutput
+    ? outputDecimals !== undefined &&
+      BigInt(review.sourceAmountRaw) >= BigInt(request.source.amountRaw) &&
+      review.expectedOutputRaw ===
+        scaleConfidentialBaseAmount(
+          request.source.amountRaw,
+          outputDecimals.source,
+          outputDecimals.destination
+        )
+    : review.sourceAmountRaw === request.source.amountRaw
   return (
     request.operation === 'withdraw' &&
     review.operation === 'withdraw' &&
@@ -751,12 +806,62 @@ export function matchesExternalShieldWithdrawReview(
     review.network === request.network &&
     review.keyDomainId === request.keyDomainId &&
     review.accountId === request.accountId &&
-    review.sourceAmountRaw === request.source.amountRaw &&
+    amountMatches &&
     review.externalRecipient?.toLowerCase() === request.externalRecipient?.toLowerCase() &&
     review.destinationAddress.toLowerCase() === request.externalRecipient?.toLowerCase() &&
     review.withdrawCount === 1 &&
     !review.requiresDeposit
   )
+}
+
+/** Shield pays SOL and Solana USDC back only to this account's own Solana address. */
+export function buildOwnSolanaShieldWithdrawRequest(
+  input: Readonly<{
+    network: Network
+    keyDomainId: string
+    accountId: string
+    amountRaw: string
+    ownSolanaAddress: string
+    holding: ShieldFundingAsset
+    slippageBps: number
+    dedupKey?: string
+  }>
+): PrepareConfidentialFundingRequest {
+  const { asset, chain, managed } = input.holding
+  let recipient: string | null
+  try {
+    recipient = parseSolanaPublicKey(input.ownSolanaAddress)
+  } catch {
+    recipient = null
+  }
+  if (
+    recipient !== input.ownSolanaAddress ||
+    !/^[1-9]\d*$/.test(input.amountRaw) ||
+    chain.chain.family !== 'solana' ||
+    asset.asset.id !== managed.assetId ||
+    chain.chain.id !== managed.chainId
+  ) {
+    throw new Error('Shield withdrawal is unavailable')
+  }
+  const route = Object.freeze({
+    chainId: managed.chainId,
+    chainName: managed.blockchain,
+    assetId: managed.assetId,
+    protocolAssetId: managed.protocolAssetId
+  })
+  return Object.freeze({
+    network: input.network,
+    keyDomainId: input.keyDomainId,
+    accountId: input.accountId,
+    operation: 'withdraw',
+    sourceDomain: 'shield',
+    destinationDomain: 'public',
+    source: Object.freeze({ ...route, amountRaw: input.amountRaw }),
+    destination: route,
+    externalRecipient: input.ownSolanaAddress,
+    slippageBps: input.slippageBps,
+    ...(input.dedupKey ? { dedupKey: input.dedupKey } : {})
+  })
 }
 
 export function buildShieldTransferRequest(

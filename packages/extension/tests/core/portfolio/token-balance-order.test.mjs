@@ -13,7 +13,8 @@ test('ranks held tokens using shared prices even when catalog prices disagree', 
     token('zero', 'ZERO', 100),
     token('unpriced', 'UNPRICED', 200),
     token('second', 'SECOND', 100),
-    token('first', 'FIRST', 1)
+    token('first', 'FIRST', 1),
+    token('native-zec', 'ZEC', 1, 'zec')
   ]
   const balances = new Map([
     ['zero', '0'],
@@ -32,7 +33,7 @@ test('ranks held tokens using shared prices even when catalog prices disagree', 
       balances,
       priceForToken: item => prices.get(item.assetId)
     }).map(item => item.assetId)
-  ).toEqual(['first', 'second', 'unpriced', 'zero', 'missing'])
+  ).toEqual(['native-zec', 'first', 'second', 'unpriced', 'zero', 'missing'])
 })
 
 test('does not mutate provider order when balances are unavailable', () => {

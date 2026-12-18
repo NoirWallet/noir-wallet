@@ -140,10 +140,23 @@ function isCrossChain(type: TransactionType): type is 'swap' | 'supply' | 'withd
   return type === 'swap' || type === 'supply' || type === 'withdraw' || type === 'claim'
 }
 
-function crossChainFailure(transaction: Transaction): TransactionFailureCode | undefined {
+function activityFailure(
+  transaction: Transaction,
+  forDisplay: boolean
+): TransactionFailureCode | undefined {
   if (transaction.status !== 'failed') return undefined
-  if (/refunded/i.test(transaction.memo ?? '')) return 'refunded'
-  return transaction.depositAddress || transaction.txHash ? 'relay-failed' : 'unknown'
+  const crossChain = isCrossChain(transaction.type)
+  if (crossChain && /refunded/i.test(transaction.memo ?? '')) return 'refunded'
+  if (
+    forDisplay &&
+    (transaction.failureReason === 'expired' || transaction.failureReason === 'timeout')
+  ) {
+    return 'cancelled'
+  }
+  if (!crossChain && transaction.failureReason === 'expired') return 'expired'
+  return crossChain && (transaction.depositAddress || transaction.txHash)
+    ? 'relay-failed'
+    : 'unknown'
 }
 
 function externalChainId(chain: string, transaction: Transaction): ChainId | null {
@@ -228,9 +241,9 @@ function crossChainSegments(
   transaction: Transaction,
   zcashChainId: ChainId,
   relayReference: string | undefined,
+  failureCode: TransactionFailureCode | undefined,
   destinationReceipt?: Transaction
 ): readonly ActivitySegment[] {
-  const failureCode = crossChainFailure(transaction)
   const outboundFromZcash = transaction.type === 'swap' || transaction.type === 'supply'
   const confidentialDestination =
     transaction.type === 'swap' &&
@@ -381,20 +394,18 @@ function crossChainSegments(
 export function mapZcashV1TransactionToActivityItem(
   transaction: Transaction,
   scope: ActivityScope,
-  destinationReceipt?: Transaction
+  destinationReceipt?: Transaction,
+  forDisplay = false
 ): ActivityItem {
   const chainId = parseChainId(getZcashChainId(transaction.network)).id
   const assetId = createAssetId(chainId, 'slip44', '133')
-  const status = mapStatus(transaction)
+  const status =
+    forDisplay && transaction.status === 'pending' && transaction.submissionUnknown
+      ? 'signed'
+      : mapStatus(transaction)
   const transactionHash = transaction.destinationTxHash || transaction.txHash
   const crossChain = isCrossChain(transaction.type)
-  const failureCode = crossChain
-    ? crossChainFailure(transaction)
-    : transaction.status === 'failed'
-      ? transaction.failureReason === 'expired'
-        ? 'expired'
-        : 'unknown'
-      : undefined
+  const failureCode = activityFailure(transaction, forDisplay)
   const relayReference = transaction.depositAddress || transaction.quoteBinding?.depositAddress
   const counterAssetId = transaction.quoteBinding?.destinationAsset
     ? resolveRheaSwapCanonicalAssetId(
@@ -423,7 +434,7 @@ export function mapZcashV1TransactionToActivityItem(
         })
       : undefined
   const segments = crossChain
-    ? crossChainSegments(transaction, chainId, relayReference, destinationReceipt)
+    ? crossChainSegments(transaction, chainId, relayReference, failureCode, destinationReceipt)
     : Object.freeze([
         Object.freeze({
           id: `${transaction.id}:zcash`,
@@ -498,11 +509,16 @@ export function projectZcashV1Activity(
   forDisplay = false
 ): { items: ActivityItem[]; skippedRecordCount: number } {
   const projected: { transaction: Transaction; item: ActivityItem }[] = []
+  const project = (transaction: Transaction, receipt?: Transaction) =>
+    parseActivityItem(
+      mapZcashV1TransactionToActivityItem(transaction, scope, receipt, forDisplay),
+      scope
+    )
   const destinationReceipts = new Map<string, Transaction[]>()
   let skippedRecordCount = 0
   for (const transaction of transactions) {
     try {
-      const item = parseActivityItem(mapZcashV1TransactionToActivityItem(transaction, scope), scope)
+      const item = project(transaction)
       const hash = normalizeTxHash(transaction.txHash)
       if (transaction.type === 'receive' && hash) {
         const receipts = destinationReceipts.get(hash)
@@ -530,7 +546,7 @@ export function projectZcashV1Activity(
           status: transaction.type === 'receive' ? 'confirming' : 'relay_confirmed',
           requiredConfirmations: ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS
         }
-        item = parseActivityItem(mapZcashV1TransactionToActivityItem(transaction, scope), scope)
+        item = project(transaction)
       }
       const matchingReceipts = destinationReceipts
         .get(normalizeTxHash(transaction.destinationTxHash))
@@ -542,10 +558,7 @@ export function projectZcashV1Activity(
             (receipt.confirmations ?? 0) > 0
         )
       if (matchingReceipts?.length === 1) {
-        item = parseActivityItem(
-          mapZcashV1TransactionToActivityItem(transaction, scope, matchingReceipts[0]),
-          scope
-        )
+        item = project(transaction, matchingReceipts[0])
       }
       const receipt = mapZcashSelfTransferReceipt(transaction, item)
       if (!receipt) return [item]

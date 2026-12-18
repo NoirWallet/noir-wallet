@@ -17,6 +17,33 @@ import {
 } from '../../../src/popup/services/evm-wallet-client.ts'
 import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { FetchError } from '../../../src/lib/fetch/errors.ts'
+
+test('does not retry a transport failure at either quote boundary', async () => {
+  let attempts = 0
+  const failure = FetchError.transport('unknown')
+  const api = new RheaSwapApi({
+    baseUrl: 'https://example.test',
+    retry: { baseDelayMs: 0 },
+    fetch: async () => {
+      attempts++
+      throw failure
+    }
+  })
+  const read = () =>
+    api.quote({}).catch(error => {
+      expect(error.cause).toBe(failure)
+      expect(error.retryable).toBe(false)
+      const serialized = new RheaSwapClientError(error.message)
+      expect(getRheaSwapQuoteFailure(serialized)).toEqual({
+        message: error.message,
+        retryable: false
+      })
+      throw serialized
+    })
+  await expect(retrySwapRead(read, () => true)).rejects.toBeInstanceOf(RheaSwapClientError)
+  expect(attempts).toBe(1)
+})
 
 test('stops retrying a transient RHEA API error after the retry budget', async () => {
   let attempts = 0
@@ -204,6 +231,30 @@ test('retains both directions for every supported chain without evicting source 
     }
   }
   expect(calls).toBe(initialCalls)
+})
+
+test('accepts native rows that share a RHEA address on separate protocol assets', async () => {
+  // OKX and NEAR Intents SOL are separate native rows that share the wrapped SOL mint.
+  const sol = (assetId, source) => ({
+    ...token(),
+    assetId,
+    blockchain: 'sol',
+    decimals: 9,
+    symbol: 'SOL',
+    rheaChainId: 'solana',
+    tokenListChainId: 501,
+    rheaAddress: 'So11111111111111111111111111111111111111112',
+    sources: [source]
+  })
+  const result = {
+    tokens: [
+      sol('So11111111111111111111111111111111111111112', 'okx'),
+      sol('nep141:sol.omft.near', 'nearIntents')
+    ],
+    failedChainIds: []
+  }
+  const client = createRheaSwapClient(async () => ({ result }))
+  expect(await client.listTokens({ direction: 'from', tokenListChainIds: [501] })).toEqual(result)
 })
 
 test('reads large multi-chain catalogs while isolating and retrying a failed chain', async () => {

@@ -43,11 +43,11 @@ function createSync({
   const events = []
   const batchSizes = []
   const progressUpdates = []
+  const cancellation = new AbortController()
   const state = {
     snapshot,
     chainTip,
     pendingJournal,
-    aborted: false,
     scannedHeight: 99,
     persistedHeight: snapshot ? 99 : null,
     pendingBalance: false,
@@ -248,7 +248,7 @@ function createSync({
       batchSizes.push(batchSize)
       if (batchSizes.length === rewindOnBatch) {
         state.scannedHeight -= 10
-        state.aborted = true
+        cancellation.abort()
         if (failPersistAt) {
           events.push('mark-dirty')
           return 'checkpoint-failed'
@@ -265,12 +265,15 @@ function createSync({
       const rangeEnd = Math.min(rangeStart + batchSize, state.chainTip + 1)
       const committed = nextCommittedRange?.(state, batchSizes.length) ?? { rangeStart, rangeEnd }
       if (!nextCommittedRange) state.scannedHeight = rangeEnd - 1
-      state.aborted = abortAfterFirstBatch || state.scannedHeight >= (abortAtHeight ?? Infinity)
+      if (abortAfterFirstBatch || state.scannedHeight >= (abortAtHeight ?? Infinity)) {
+        cancellation.abort()
+      }
       afterCommit?.(signal)
       return { ...committed, journalSize: 32 }
     },
     async replayJournalEntries(_network, _walletId, options) {
-      if (state.aborted && options?.allowAfterAbort !== true) throw new Error('Sync aborted')
+      if (cancellation.signal.aborted && options?.allowAfterAbort !== true)
+        throw new Error('Sync aborted')
       if (journalReplayError && state.pendingJournal && !state.retainedJournal) {
         state.scannedHeight = 101
         throw journalReplayError
@@ -297,17 +300,14 @@ function createSync({
     dirty: false,
     summary: summary()
   })
-  runtime.getCachedWalletSummary = async () => ({
-    summary: summary(),
-    latestHeight: state.chainTip
-  })
   return {
     runtime,
     state,
     events,
     batchSizes,
     progressUpdates,
-    run: options => runtime.syncBlocks(() => state.aborted, wallet.id, 'account', options)
+    run: options =>
+      runtime.syncBlocks(wallet.id, 'account', { signal: cancellation.signal, ...options })
   }
 }
 

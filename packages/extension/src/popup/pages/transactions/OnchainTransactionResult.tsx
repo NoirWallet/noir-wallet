@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { useEffect, useMemo, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -29,8 +30,7 @@ import {
   getOnchainResultExitOutcome,
   getOnchainResultTotal,
   getOnchainTransactionStatusPresentation,
-  resolveVisibleTransactionStatus,
-  RETRY_TRANSFER_NOTICE
+  resolveVisibleTransactionStatus
 } from '@/popup/services/onchain-transaction-result'
 
 interface OnchainTransactionResultProps {
@@ -50,6 +50,7 @@ export function OnchainTransactionResult({
   onDone,
   onViewActivity
 }: OnchainTransactionResultProps) {
+  const { t } = useTranslation()
   const { client, feeDecimals, feeSymbol, feeLabel, totalLabel } = getOnchainResultAdapter(
     family,
     chain
@@ -67,16 +68,21 @@ export function OnchainTransactionResult({
     ? activity.reconfirming === true
     : submission.graph.root.reconfirming === true
   const segmentEvidence = graph.segments[0]?.evidence
-  const presentation = getOnchainTransactionStatusPresentation(status, reconfirming, {
-    code: activity?.failureCode ?? graph.root.failure?.code,
-    evidence: {
-      replacementTransactionHash:
-        activity?.replacementTransactionHash ?? segmentEvidence?.replacementTransactionHash,
-      confirmations: activity?.confirmations ?? segmentEvidence?.confirmations,
-      requiredConfirmations:
-        activity?.requiredConfirmations ?? segmentEvidence?.requiredConfirmations
-    }
-  })
+  const presentation = getOnchainTransactionStatusPresentation(
+    status,
+    reconfirming,
+    {
+      code: activity?.failureCode ?? graph.root.failure?.code,
+      evidence: {
+        replacementTransactionHash:
+          activity?.replacementTransactionHash ?? segmentEvidence?.replacementTransactionHash,
+        confirmations: activity?.confirmations ?? segmentEvidence?.confirmations,
+        requiredConfirmations:
+          activity?.requiredConfirmations ?? segmentEvidence?.requiredConfirmations
+      }
+    },
+    t
+  )
 
   useEffect(() => {
     if (status === 'final' || status === 'failed' || status === 'signed') return
@@ -156,25 +162,30 @@ export function OnchainTransactionResult({
         : segment
     )
   }
-  const activityView = buildActivityTransactionView({
-    item: observedItem,
-    network,
-    assetMetadata: new Map([...chain.assets, asset].map(entry => [entry.asset.id, entry] as const)),
-    chainMetadata: new Map([
-      [
-        chain.chain.id,
-        {
-          displayName: chain.chain.displayName,
-          iconAlias: resolveChainIconAlias(
-            chain.chain.family,
-            chain.chain.displayName,
-            chain.chain.id
-          )
-        }
-      ]
-    ]),
-    fallback: { fee: { value: fee, symbol: feeSymbol, label: feeLabel } }
-  })
+  const activityView = buildActivityTransactionView(
+    {
+      item: observedItem,
+      network,
+      assetMetadata: new Map(
+        [...chain.assets, asset].map(entry => [entry.asset.id, entry] as const)
+      ),
+      chainMetadata: new Map([
+        [
+          chain.chain.id,
+          {
+            displayName: chain.chain.displayName,
+            iconAlias: resolveChainIconAlias(
+              chain.chain.family,
+              chain.chain.displayName,
+              chain.chain.id
+            )
+          }
+        ]
+      ]),
+      fallback: { fee: { value: fee, symbol: feeSymbol, label: feeLabel } }
+    },
+    t
+  )
   const explorerUrl =
     transactionHash && chainId
       ? formatChainTransactionExplorerUrl(chainId, transactionHash, network)
@@ -215,12 +226,12 @@ export function OnchainTransactionResult({
             {resultAction === 'explorer' && explorerUrl ? (
               <Button asChild className="h-[45px] w-full">
                 <a href={explorerUrl} target="_blank" rel="noopener noreferrer">
-                  View on Explorer
+                  {t('send.viewExplorer')}
                 </a>
               </Button>
             ) : resultAction === 'activity' ? (
               <Button className="h-[45px] w-full" onClick={() => onViewActivity(graph.root.id)}>
-                View Activity
+                {t('send.viewActivity')}
               </Button>
             ) : null}
             <Button
@@ -228,7 +239,7 @@ export function OnchainTransactionResult({
               className="h-[45px] w-full"
               onClick={() => onDone(getOnchainResultExitOutcome(status))}
             >
-              Done
+              {t('send.done')}
             </Button>
           </div>
         }
@@ -236,8 +247,11 @@ export function OnchainTransactionResult({
         <div className="w-full">
           <ActivityTransactionBody view={activityView} showAmountsAsDetails />
           {status === 'failed' && presentation.tone === 'error' && (
-            <TransactionResultDetailRow label="Reason">
-              {getOnchainTransactionFailureLabel(activity?.failureCode ?? graph.root.failure?.code)}
+            <TransactionResultDetailRow label={t('send.failureReason')}>
+              {getOnchainTransactionFailureLabel(
+                activity?.failureCode ?? graph.root.failure?.code,
+                t
+              )}
             </TransactionResultDetailRow>
           )}
           {total && (
@@ -249,9 +263,10 @@ export function OnchainTransactionResult({
           {resultAction === 'retry' && (
             <InlineError
               className="mt-3"
-              message={resumeError ? RETRY_TRANSFER_NOTICE : presentation.description}
+              message={resumeError ? t('send.checkConnection') : presentation.description}
               onRetry={handleResume}
               retrying={resuming}
+              retryLabel={t('common.retry')}
               tone="warning"
             />
           )}

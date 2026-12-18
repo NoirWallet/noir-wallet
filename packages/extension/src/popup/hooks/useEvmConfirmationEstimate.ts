@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { evmWalletClient } from '@/popup/services/evm-wallet-client'
+import { useTranslation } from '@/i18n'
+import { evmWalletClient, type EvmConfirmationEstimate } from '@/popup/services/evm-wallet-client'
 import { formatConfirmationTime } from '@/popup/services/confirmation-time-format'
 
 const fallbackSecondsByChain: Readonly<Record<string, number>> = Object.freeze({
@@ -50,15 +51,16 @@ export function useEvmConfirmationEstimate({
     maxFeePerGasWei,
     maxPriorityFeePerGasWei
   ])
-  const [state, setState] = useState({ key: '', value: '—' })
+  const { t } = useTranslation()
+  const [state, setState] = useState<{
+    key: string
+    estimate: EvmConfirmationEstimate | null
+  } | null>(null)
   const fallbackSeconds = fallbackSecondsByChain[chainId]
-  const fallback = fallbackSeconds
-    ? formatConfirmationTime({ minimumSeconds: fallbackSeconds, maximumSeconds: fallbackSeconds })
-    : '—'
 
   useEffect(() => {
     let active = true
-    setState({ key, value: '—' })
+    setState(null)
     if (!enabled || !estimateChainId || !maxFeePerGasWei || !maxPriorityFeePerGasWei) return
 
     const refresh = async () => {
@@ -68,9 +70,9 @@ export function useEvmConfirmationEstimate({
           maxFeePerGasWei,
           maxPriorityFeePerGasWei
         })
-        if (active) setState({ key, value: formatConfirmationTime(estimate) })
+        if (active) setState({ key, estimate })
       } catch {
-        if (active) setState({ key, value: '—' })
+        if (active) setState(null)
       }
     }
     void refresh()
@@ -79,9 +81,15 @@ export function useEvmConfirmationEstimate({
     }
   }, [enabled, key, estimateChainId, maxFeePerGasWei, maxPriorityFeePerGasWei])
 
-  return fallbackEnabled
-    ? enabled && state.key === key && state.value !== '—'
-      ? state.value
-      : fallback
+  if (!fallbackEnabled) return '—'
+  if (enabled && state?.key === key) {
+    const time = formatConfirmationTime(state.estimate, t)
+    if (time !== '—') return time
+  }
+  return fallbackSeconds
+    ? formatConfirmationTime(
+        { minimumSeconds: fallbackSeconds, maximumSeconds: fallbackSeconds },
+        t
+      )
     : '—'
 }

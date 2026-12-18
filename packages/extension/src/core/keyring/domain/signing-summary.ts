@@ -35,6 +35,7 @@ export type SigningReviewIssueCode =
   | 'multisign'
   | 'token-approval'
   | 'unlimited-token-approval'
+  | 'authority-change'
   | 'opaque-message'
 
 export interface SigningReviewIssue {
@@ -241,6 +242,30 @@ export type SolanaInstructionInterpretation =
       readonly owner: string
       readonly mint: string
       readonly tokenProgram: string
+    }
+  | {
+      readonly kind: 'spl-token-approve'
+      readonly source: string
+      readonly delegate: string
+      readonly owner: string
+      readonly amountRaw: string
+      readonly mint: string | null
+      readonly decimals: number | null
+    }
+  | {
+      // `target` is the token account or mint whose authority changes; a null new authority
+      // removes that authority permanently.
+      readonly kind: 'spl-token-set-authority'
+      readonly target: string
+      readonly currentAuthority: string
+      readonly authorityType: number
+      readonly newAuthority: string | null
+    }
+  | {
+      readonly kind: 'spl-token-close-account'
+      readonly account: string
+      readonly destination: string
+      readonly owner: string
     }
   | {
       readonly kind: 'compute-unit-limit'

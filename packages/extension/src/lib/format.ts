@@ -1,10 +1,7 @@
 import dayjs from './dayjs'
 import type { AddressType } from '@/types/wallet'
-import {
-  getBlockExplorerBaseUrl,
-  getBlockExplorerTransactionPath
-} from './block-explorer-preferences'
-import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
+import { formatBlockExplorerLink, resolveZcashExplorer } from './block-explorer-preferences'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { detectZcashAddressType } from './zcash-memo'
 
 export function formatTimestamp(timestamp: string | number | Date, template?: string) {
@@ -100,7 +97,6 @@ export function formatInsufficientBalance(symbol?: string): string {
 const explorerUrls: Record<string, string> = {
   near: 'https://nearblocks.io',
   solana: 'https://solscan.io',
-  zcash: getBlockExplorerBaseUrl('zcash'),
   bitcoin: 'https://mempool.space',
   ethereum: 'https://etherscan.io',
   bsc: 'https://bscscan.com',
@@ -125,11 +121,6 @@ const explorerPaths: Record<string, Record<string, string>> = {
     transaction: 'tx',
     account: 'account',
     token: 'token'
-  },
-  zcash: {
-    transaction: getBlockExplorerTransactionPath('zcash'),
-    account: 'address',
-    token: 'ua' // generic, zcash doesn't have standard "tokens" in explorer same way
   },
   bitcoin: {
     transaction: 'tx',
@@ -203,18 +194,19 @@ export function formatExplorerUrl(
   val: string,
   type: 'transaction' | 'account' | 'token' = 'transaction'
 ) {
-  if (chain === 'zcash' && DEFAULT_NETWORK === 'testnet') {
-    const baseUrl = getNetworkConfig('testnet').explorerUrl
-    const testnetPath = type === 'transaction' ? 'tx' : type === 'account' ? 'address' : 'token'
-    return baseUrl ? `${baseUrl}/${testnetPath}/${val}` : ''
+  if (chain === 'zcash') {
+    const { baseUrl, transactionPath } = resolveZcashExplorer(DEFAULT_NETWORK)
+    const paths = {
+      transaction: transactionPath,
+      account: 'address',
+      token: DEFAULT_NETWORK === 'mainnet' ? 'ua' : 'token'
+    }
+    return formatBlockExplorerLink(baseUrl, paths[type], val)
   }
 
-  const explorerUrl = chain === 'zcash' ? getBlockExplorerBaseUrl('zcash') : explorerUrls[chain]
+  const explorerUrl = explorerUrls[chain]
   if (!explorerUrl) return ''
-  const explorerPath =
-    chain === 'zcash' && type === 'transaction'
-      ? getBlockExplorerTransactionPath('zcash')
-      : explorerPaths[chain]?.[type]
+  const explorerPath = explorerPaths[chain]?.[type]
 
   let params = ''
   if (chain === 'solana') {

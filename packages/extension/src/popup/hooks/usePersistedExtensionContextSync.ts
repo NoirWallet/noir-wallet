@@ -2,7 +2,11 @@ import { useEffect } from 'react'
 import { SETTINGS_STORAGE_KEY, useSettingsStore } from '@/store/settings-store'
 import { SWAP_PREFERENCES_STORAGE_KEY, useSwapPreferences } from '@/store/swap-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
+import { buildAccountKey, useAccountDataStore } from '@/store/account-data-store'
+import { initializeAddressBook } from '@/store/address-book-store'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
+import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
+import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
 import { watchZcashBalance, watchZcashSyncProgress } from '@/store/balance'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import { DAPP_EXECUTION_MODE_STORAGE_KEY } from '@/core/dapp/dapp-execution-mode'
@@ -20,6 +24,43 @@ export function usePersistedExtensionContextSync(): void {
   const walletId = useWalletStore(state => state.currentWalletId)
   const accountId = useWalletStore(state => state.currentAccountId)
   const network = useWalletStore(state => state.currentNetwork)
+  const reloadTransactions = useAccountDataStore(state => state.reloadTransactions)
+
+  useEffect(() => {
+    void initializeAddressBook().catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const handleMessage = (message: unknown, sender: chrome.runtime.MessageSender) => {
+      if (
+        !isRuntimeRecord(message) ||
+        getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker'
+      )
+        return
+      if (message.type === 'ACCOUNT_CONTEXT_CHANGED') {
+        void rehydrateWalletStore().catch(error => {
+          console.error('[Popup] Failed to refresh the active Account context:', error)
+        })
+        return
+      }
+      if (
+        message.type === 'TRANSACTION_ADDED' ||
+        message.type === 'TRANSACTION_UPDATED' ||
+        isTransactionStatusUpdatedMessage(message)
+      ) {
+        if (typeof message.accountKey !== 'string' || !message.accountKey) return
+        reloadTransactions(message.accountKey).catch(console.error)
+      }
+    }
+
+    chrome.runtime.onMessage.addListener(handleMessage)
+    const { currentAccountId, currentWalletId, currentNetwork } = useWalletStore.getState()
+    if (currentAccountId && currentWalletId) {
+      const accountKey = buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
+      reloadTransactions(accountKey).catch(console.error)
+    }
+    return () => chrome.runtime.onMessage.removeListener(handleMessage)
+  }, [reloadTransactions])
 
   useEffect(() => {
     let queue: Promise<void> = Promise.resolve()

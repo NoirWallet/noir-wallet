@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { useSettingsStore } from '@/store/settings-store'
 import { toast } from '@/store/toast-store'
@@ -15,6 +16,7 @@ export type AccountPreferenceTarget = { walletId: string } & (
 )
 
 export function AccountPreferenceItems({ target }: { target: AccountPreferenceTarget }) {
+  const { t } = useTranslation()
   const preferences = useSettingsStore(state => state.importedAccountPreferences)
   const { walletId } = target
   const { isPinned, isHidden } =
@@ -33,7 +35,7 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
         await zcashWalletRuntimeClient.setAccountHidden(walletId, target.account.id, enabled)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Account update failed')
+      toast.error(error instanceof Error ? error.message : t('account.updateFailed'))
     }
   }
 
@@ -41,11 +43,11 @@ export function AccountPreferenceItems({ target }: { target: AccountPreferenceTa
     <>
       <DropdownMenuItem onSelect={() => void update('isPinned', !isPinned)}>
         <Icon icon={isPinned ? 'lucide:pin-off' : 'lucide:pin'} className="mr-2 h-4 w-4" />
-        {isPinned ? 'Unpin' : 'Pin to top'}
+        {isPinned ? t('account.unpin') : t('account.pin')}
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={() => void update('isHidden', !isHidden)}>
         <Icon icon={isHidden ? 'lucide:eye' : 'lucide:eye-off'} className="mr-2 h-4 w-4" />
-        {isHidden ? 'Show account' : 'Hide account'}
+        {isHidden ? t('account.showAccount') : t('account.hideAccount')}
       </DropdownMenuItem>
     </>
   )

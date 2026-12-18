@@ -7,6 +7,7 @@ import {
   toggleMultichainConnectionAccount
 } from '../../../src/popup/services/dapp-connection-presentation.ts'
 import { parseChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
+import { mergeWorkbenchSiteGrants } from '../../../src/core/dapp/workbench-site-connections.ts'
 
 const context = {
   network: 'mainnet',
@@ -191,6 +192,31 @@ test.describe('connected dApp permission presentation', () => {
     ).toEqual([
       { chainId: 'eip155:4663', label: 'Robinhood', iconChain: 'eip155:4663', accountCount: 1 },
       { chainId: 'eip155:999', label: 'EVM 999', iconChain: 'eip155:999', accountCount: 1 }
+    ])
+  })
+
+  test('lists workbench-only sites so the wallet can disconnect them', () => {
+    const grant = { keyDomainId: 'wallet-1', accountId: 'account-1' }
+    // A site connected only to the workbench is listed too, once, beside its other grants.
+    const listed = mergeWorkbenchSiteGrants(
+      [connection()],
+      [
+        { origin: 'https://dapp.example', ...grant },
+        { origin: 'https://app.zknoir.com', ...grant },
+        { origin: 'https://app.zknoir.com', keyDomainId: 'wallet-1', accountId: 'account-2' }
+      ]
+    )
+    expect(listed.map(dapp => dapp.origin)).toEqual([
+      'https://dapp.example',
+      'https://app.zknoir.com'
+    ])
+    expect(listed[1].host).toBe('app.zknoir.com')
+    expect(listed[1].chainAuthorizations).toBeUndefined()
+    expect(presentDAppPermissions(listed[0], context).map(item => item.label)).toContain(
+      'Task addresses'
+    )
+    expect(presentDAppPermissions(listed[1], context)).toEqual([
+      { chainId: 'workbench', label: 'Task addresses', iconChain: 'network', accountCount: 2 }
     ])
   })
 })

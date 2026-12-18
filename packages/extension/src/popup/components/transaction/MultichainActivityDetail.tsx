@@ -20,7 +20,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey } from '@/store/account-data-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
-import { homeActivityPath } from '@/popup/services/home-navigation'
+import { homeActivityPath } from '@/lib/wallet-entry'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import {
   confidentialFundingClient,
@@ -45,6 +45,7 @@ import { getActivityTransactionReferences } from '@/popup/services/activity-tran
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
+  activityActionLabel,
   getActivitySwapSourceMethodLabel,
   getActivityFailureLabel,
   getActivityRecoveryAction,
@@ -58,7 +59,7 @@ import { ActivityTransactionBody } from './ActivityTransactionBody'
 import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-activity-detail'
 import { InlineError } from '../common/InlineError'
-import { RETRY_TRANSFER_NOTICE } from '@/popup/services/onchain-transaction-result'
+import { useTranslation } from '@/i18n'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
@@ -88,6 +89,7 @@ export function MultichainActivityDetail({
   onContinueSwap
 }: MultichainActivityDetailProps) {
   const [observedItem, setVisibleItem] = useState(item)
+  const { t } = useTranslation()
   const visibleItem = selectActivityObservation(observedItem, item)
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
@@ -288,6 +290,7 @@ export function MultichainActivityDetail({
     protocol.origin.chainId.startsWith('eip155:') &&
     protocol.origin.chainId === protocol.destination.chainId
   const pendingZcashReceive =
+    !visibleItem.provisional &&
     visibleItem.source === 'zcash-v1' &&
     visibleItem.kind === 'receive' &&
     (visibleItem.status === 'broadcast' || visibleItem.status === 'confirming')
@@ -395,7 +398,7 @@ export function MultichainActivityDetail({
   const swapSourceMethod = getActivitySwapSourceMethodLabel(visibleItem, swap?.source?.symbol)
   const amount = visibleItem.snapshot?.primaryAmount
   const asset = amount ? assetMetadata.get(amount.assetId) : undefined
-  const status = getActivityStatusPresentation(visibleItem)
+  const status = getActivityStatusPresentation(visibleItem, t)
   const primaryOnchainSegment = visibleItem.segments.find(
     segment => segment.target.kind === 'onchain'
   )
@@ -409,13 +412,19 @@ export function MultichainActivityDetail({
   const interaction = getActivityInteractionPresentation(visibleItem, primaryChainId)
   const approval = getActivityApprovalDetails(visibleItem, assetMetadata)
   const title = swap
-    ? getActivityRouteTitle(visibleItem, swap, perspective, true)
-    : getActivityDetailTitle(visibleItem, interaction?.title, perspective, {
-        sourceAccountMode: senderMode,
-        destinationAccountMode: recipientMode,
-        sourceNetwork: '',
-        destinationNetwork: ''
-      })
+    ? activityActionLabel(getActivityRouteTitle(visibleItem, swap, perspective, true), t)
+    : getActivityDetailTitle(
+        visibleItem,
+        interaction?.title,
+        perspective,
+        {
+          sourceAccountMode: senderMode,
+          destinationAccountMode: recipientMode,
+          sourceNetwork: '',
+          destinationNetwork: ''
+        },
+        t
+      )
   const fee = visibleItem.snapshot?.feeLimit
   const feeAsset = fee ? assetMetadata.get(fee.assetId) : undefined
   const recoveryAction = getActivityRecoveryAction(
@@ -533,13 +542,13 @@ export function MultichainActivityDetail({
         network: current.currentNetwork
       })
       if (getTransactionRecoveryAction(transaction ?? undefined) !== 'speed_up' || !transaction) {
-        toast.error('This transaction is no longer eligible for Speed Up')
+        toast.error(t('activity.cannotSpeedUp'))
         return
       }
       onClose?.()
       onSpeedUp(transaction)
     } catch {
-      toast.error('Unable to load this transaction')
+      toast.error(t('activity.loadFailed'))
     }
   }
 
@@ -565,13 +574,13 @@ export function MultichainActivityDetail({
       if (resumed.phase === 'needs-auth') return
       toast.success(
         plan.operation === 'cluster'
-          ? 'Cluster transfer resumed'
+          ? t('transaction.clusterResumed')
           : plan.operation
-            ? 'Shield transfer resumed'
-            : 'Confidential funding resumed'
+            ? t('transaction.shieldResumed')
+            : t('transaction.confidentialResumed')
       )
     } catch {
-      toast.error('Could not resume the transfer. Check its status before trying again.')
+      toast.error(t('activity.resumeFailed'))
     } finally {
       setResumingPrivateFunding(false)
     }
@@ -584,32 +593,35 @@ export function MultichainActivityDetail({
       const plan = await confidentialFundingClient.checkSubmission(privateFundingPlanId)
       setConfidentialPlan(plan)
       setPrivateFundingNeedsAuth(plan.phase === 'needs-auth')
-      if (needsConfidentialSubmissionCheck(plan)) toast.info('No update yet. Check again later.')
+      if (needsConfidentialSubmissionCheck(plan)) toast.info(t('activity.noUpdate'))
     } catch {
-      toast.error('Transfer status is unavailable. Check again later.')
+      toast.error(t('activity.unavailable'))
     } finally {
       setCheckingPrivateFunding(false)
     }
   }
 
-  const sharedView = buildActivityTransactionView({
-    item: visibleItem,
-    network,
-    assetMetadata,
-    chainMetadata,
-    executionAddressModes,
-    perspective,
-    confidentialPlan: activeConfidentialPlan,
-    refunded: activeConfidentialPlan?.phase === 'refunded',
-    replacementHash: scopedZcashRecord?.replacedByTxHash,
-    statusLabel: needsSubmissionCheck ? 'Needs attention' : undefined,
-    statusTone: needsSubmissionCheck ? 'warning' : undefined,
-    fallback:
-      scopedZcashRecord?.fee &&
-      (scopedZcashRecord.type !== 'receive' || Number(scopedZcashRecord.fee) > 0)
-        ? { fee: { value: scopedZcashRecord.fee, symbol: 'ZEC' } }
-        : undefined
-  })
+  const sharedView = buildActivityTransactionView(
+    {
+      item: visibleItem,
+      network,
+      assetMetadata,
+      chainMetadata,
+      executionAddressModes,
+      perspective,
+      confidentialPlan: activeConfidentialPlan,
+      refunded: activeConfidentialPlan?.phase === 'refunded',
+      replacementHash: scopedZcashRecord?.replacedByTxHash,
+      statusLabel: needsSubmissionCheck ? t('activity.needsAttention') : undefined,
+      statusTone: needsSubmissionCheck ? 'warning' : undefined,
+      fallback:
+        scopedZcashRecord?.fee &&
+        (scopedZcashRecord.type !== 'receive' || Number(scopedZcashRecord.fee) > 0)
+          ? { fee: { value: scopedZcashRecord.fee, symbol: 'ZEC' } }
+          : undefined
+    },
+    t
+  )
 
   return (
     <article
@@ -624,7 +636,7 @@ export function MultichainActivityDetail({
       <ActivityTransactionBody view={sharedView} showDate showAccountRoute />
       <div className="mb-6 space-y-4">
         {visibleItem.kind === 'shield' && !visibleItem.snapshot?.shield && (
-          <DetailRow label="Privacy">
+          <DetailRow label={t('activity.privacy')}>
             <span className="flex items-center gap-1.5">
               {sharedView.senderAddress ? (
                 <ZcashFundingBadge address={sharedView.senderAddress} />
@@ -638,14 +650,14 @@ export function MultichainActivityDetail({
         )}
         {visibleItem.snapshot?.evm?.methodSelector &&
           (approval?.methodLabel || swapSourceMethod) && (
-            <DetailRow label="Method">
+            <DetailRow label={t('activity.method')}>
               <span className="text-right text-sm" title={visibleItem.snapshot.evm.methodSelector}>
                 {approval?.methodLabel ?? swapSourceMethod}
               </span>
             </DetailRow>
           )}
         {visibleItem.failureCode && (
-          <DetailRow label="Reason">
+          <DetailRow label={t('send.failureReason')}>
             <span
               className={cn(
                 'max-w-[220px] text-right text-sm',
@@ -655,7 +667,9 @@ export function MultichainActivityDetail({
               {getActivityFailureLabel(
                 visibleItem.failureCode,
                 primaryOnchainSegment?.evidence,
-                visibleItem.source
+                visibleItem.source,
+                scopedZcashRecord?.failureReason,
+                t
               )}
             </span>
           </DetailRow>
@@ -663,7 +677,7 @@ export function MultichainActivityDetail({
       </div>
       {visibleItem.source === 'zcash-v1' && scopedZcashRecord?.memo && (
         <div className="mb-6 space-y-2">
-          <span className="text-sm text-muted">Memo</span>
+          <span className="text-sm text-muted">{t('activity.memo')}</span>
           <div className="max-h-40 overflow-y-auto rounded-md border border-border/50 bg-card/30 px-3 py-2.5">
             <p className="whitespace-pre-wrap wrap-break-word font-mono text-xs leading-5 text-foreground/80 select-text">
               {scopedZcashRecord.memo}
@@ -678,14 +692,14 @@ export function MultichainActivityDetail({
           rel="noopener noreferrer"
           className="mb-4 flex items-center justify-center gap-1.5 border-t border-white/8 pt-4 text-sm text-primary"
         >
-          View on explorer
+          {t('send.viewExplorer')}
           <Icon icon="lucide:arrow-up-right" width={15} height={15} />
         </a>
       )}
       {recoveryAction !== 'none' && (
         <InlineError
           className="mt-4"
-          message={retryFailed ? RETRY_TRANSFER_NOTICE : 'Your signed transaction is saved.'}
+          message={t(retryFailed ? 'send.checkConnection' : 'send.signedSaved')}
           onRetry={handleRetryBroadcast}
           retrying={retrying}
           tone="warning"
@@ -693,7 +707,7 @@ export function MultichainActivityDetail({
       )}
       {onSpeedUp && getTransactionRecoveryAction(scopedZcashRecord ?? undefined) === 'speed_up' && (
         <Button className="mt-4 h-[45px] w-full" onClick={() => void handleSpeedUp()}>
-          Speed Up
+          {t('activity.speedUp')}
         </Button>
       )}
       <EvmPendingTransactionActions
@@ -725,7 +739,7 @@ export function MultichainActivityDetail({
           isLoading={resumingPrivateFunding}
           onClick={handleResumePrivateFunding}
         >
-          Continue
+          {t('common.continue')}
         </Button>
       )}
       {needsSubmissionCheck && (
@@ -734,13 +748,13 @@ export function MultichainActivityDetail({
           message={
             canCheckSubmission
               ? canRetrySubmission
-                ? 'Your transfer is ready to send again.'
-                : 'Check whether your transfer went through.'
-              : 'Switch to this Account to check the transfer.'
+                ? t('activity.readyAgain')
+                : t('activity.checkTransfer')
+              : t('activity.switchAccount')
           }
           onRetry={canCheckSubmission ? () => void handleCheckPrivateFunding() : undefined}
           retrying={checkingPrivateFunding}
-          retryLabel={canRetrySubmission ? 'Try again' : 'Check status'}
+          retryLabel={t(canRetrySubmission ? 'send.tryAgain' : 'activity.check')}
           tone="warning"
         />
       )}
@@ -756,7 +770,7 @@ export function MultichainActivityDetail({
               onContinueSwap(visibleItem.id)
             }}
           >
-            Continue Swap
+            {t('activity.continueSwap')}
           </Button>
         )}
     </article>

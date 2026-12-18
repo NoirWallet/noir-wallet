@@ -22,6 +22,7 @@ import {
   parseRheaSwapQuoteRequest,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
+  rheaSwapCatalogTokenKey,
   resolveNewRheaQuoteFundingSource,
   toRheaSwapExecutionView,
   toRheaSwapToken,
@@ -79,9 +80,7 @@ function mergeCatalogTokens(tokens: readonly RheaSwapToken[]): readonly RheaSwap
   const unique = new Map<string, RheaSwapToken>()
   for (const token of tokens) {
     if (isDeprecatedIntentsToken(token)) continue
-    const key = token.isNative
-      ? `${token.rheaChainId}:native:${token.assetId}`
-      : `${token.rheaChainId}:${token.rheaAddress}`
+    const key = rheaSwapCatalogTokenKey(token)
     const previous = unique.get(key)
     unique.set(
       key,
@@ -270,10 +269,16 @@ export class RheaSwapService {
   ): Promise<RheaSwapQuoteView> {
     if (this.clearingSessions) throw new Error('RHEA Swap sessions are being cleared')
     const epoch = this.sessionEpoch
-    const request = toRheaSwapProtocolRequest(
-      parseRheaSwapQuoteRequest(value),
-      privateSwapScope?.purpose
-    )
+    const parsed = parseRheaSwapQuoteRequest(value)
+    const purpose = privateSwapScope?.purpose
+    if (
+      parsed.swapType !== undefined &&
+      purpose !== 'public-private-send' &&
+      !(purpose === 'public-cross-chain-send' && parsed.swapType === 'EXACT_OUTPUT')
+    ) {
+      throw new Error('Swap type is unavailable for this route.')
+    }
+    const request = toRheaSwapProtocolRequest(parsed, purpose)
     if (
       !isRheaQuoteFundingScopeValid(
         request.fromChain,
@@ -1296,10 +1301,13 @@ export class RheaSwapService {
       quote.toChain !== request.toChain ||
       quote.tokenIn.address !== request.tokenIn.address ||
       quote.tokenOut.address !== request.tokenOut.address ||
-      quote.amountIn !== request.amountIn ||
+      (request.swapType === 'EXACT_OUTPUT'
+        ? quote.estimatedOut !== request.amountIn || BigInt(quote.amountIn) <= 0n
+        : quote.amountIn !== request.amountIn) ||
       quote.buildContext.request.sender !== request.sender ||
       quote.buildContext.request.recipient !== request.recipient ||
-      quote.buildContext.request.confidentiality !== request.confidentiality
+      quote.buildContext.request.confidentiality !== request.confidentiality ||
+      quote.buildContext.request.swapType !== request.swapType
     ) {
       throw new Error('RHEA Swap quote does not match its request')
     }
@@ -1358,7 +1366,13 @@ export class RheaSwapService {
         'tokenOut.decimals',
         quote.tokenOut.decimals !== undefined && build.tokenOut.decimals !== quote.tokenOut.decimals
       ],
-      ['amountIn', build.amountIn !== quote.amountIn],
+      [
+        'amountIn',
+        quote.buildContext.request.swapType === 'EXACT_OUTPUT'
+          ? build.estimatedOut !== quote.buildContext.request.amountIn ||
+            !/^[1-9]\d*$/.test(build.amountIn)
+          : build.amountIn !== quote.amountIn
+      ],
       ['requested fromChain', build.request?.fromChain !== quote.buildContext.request.fromChain],
       ['requested toChain', build.request?.toChain !== quote.buildContext.request.toChain],
       ['requested tokenIn', build.request?.tokenIn !== quote.buildContext.request.tokenIn],
@@ -1403,6 +1417,7 @@ export class RheaSwapService {
       recipient: record.request.recipient,
       estimatedOut: quote.estimatedOut,
       minAmountOut: quote.minAmountOut,
+      amountIn: quote.amountIn,
       ...(typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10_000
         ? { appFeeBps: bps }
         : {}),

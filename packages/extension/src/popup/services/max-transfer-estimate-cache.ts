@@ -259,7 +259,7 @@ export class MaxTransferEstimateCache {
     this.revisions.set(key, (this.revisions.get(key) ?? 0) + 1)
     if (!validEstimate(estimate, tier, this.now())) {
       this.estimates.delete(key)
-      this.errors.set(key, { message: 'Invalid maximum transfer fee estimate' })
+      this.errors.set(key, { message: 'Could not calculate maximum amount' })
     } else {
       if (this.quote?.id !== estimate.feeQuote.id) {
         this.estimates.clear()

@@ -23,7 +23,6 @@ import type { StorageV2ReadRepository } from '@/ports/repositories'
 import { credentialSession } from './credential-session'
 import { solanaLedgerSigningBridge } from './ledger-signing-bridge'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
-import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import {
   isSelectedTransferScope,
   requireSelectedTransferNetwork
@@ -78,6 +77,8 @@ export function createBackgroundSolanaTransferController(
     ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK),
     ...protocolAssets
   ])
+  const scheduleMonitor = () =>
+    chrome.alarms.create(SOLANA_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   const orchestrator = new SolanaTransferOrchestrator({
     repository: new IndexedDbTransactionRepository(),
     pendingStore: new ChromeSessionSolanaPendingTransferStore(),
@@ -88,13 +89,8 @@ export function createBackgroundSolanaTransferController(
     rpc: createConfiguredSolanaRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl }),
     assets,
     canBroadcastSigned: scope => isSelectedTransferScope(storageRepository, scope, 'solana'),
-    onPendingBroadcast: () =>
-      chrome.alarms.create(SOLANA_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 }),
-    onMonitoringRequired: (graph, recovered) => {
-      if (recovered || graph.root.intent?.protocol?.provider === 'rhea-cross-chain-dex')
-        reportBackgroundSendBroadcast(graph)
-      return chrome.alarms.create(SOLANA_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
-    }
+    onPendingBroadcast: scheduleMonitor,
+    onMonitoringRequired: scheduleMonitor
   })
   return new BackgroundSolanaTransferController({
     orchestrator,

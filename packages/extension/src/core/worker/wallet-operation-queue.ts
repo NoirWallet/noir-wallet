@@ -1,50 +1,84 @@
+import type { RPCMethod } from './types'
+
+export const CONCURRENT_WALLET_READS: ReadonlySet<RPCMethod> = new Set<RPCMethod>([
+  'wallet.getAccountHdIndex',
+  'wallet.getAccountBirthday',
+  'wallet.getUnifiedAddresses',
+  'wallet.getLatestBlock'
+])
+
+interface WalletOperations {
+  reads: Set<Promise<unknown>>
+  write?: Promise<unknown>
+  lifecycle?: Promise<unknown>
+}
+
 export class WalletOperationQueue {
-  private readonly operations = new Map<string, Promise<void>>()
-  private readonly lifecycleOperations = new Map<string, Promise<void>>()
+  private readonly operations = new Map<string, WalletOperations>()
+  private globalLifecycle?: Promise<unknown>
 
   walletIds(): IterableIterator<string> {
     return this.operations.keys()
   }
 
-  clear(): void {
-    this.operations.clear()
+  runRead<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+    return this.enqueue(walletId, operation, 'read')
   }
 
   run<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
-    return this.enqueue(walletId, operation, false)
+    return this.enqueue(walletId, operation, 'write')
   }
 
   runLifecycle<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
-    return this.enqueue(walletId, operation, true)
+    return this.enqueue(walletId, operation, 'lifecycle')
+  }
+
+  async runGlobalLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+    const pending = [this.globalLifecycle]
+    for (const wallet of this.operations.values()) {
+      pending.push(wallet.write, ...wallet.reads)
+    }
+    const result = Promise.allSettled(pending).then(() => operation())
+    this.globalLifecycle = result
+    try {
+      return await result
+    } finally {
+      if (this.globalLifecycle === result) this.globalLifecycle = undefined
+    }
   }
 
   private async enqueue<T>(
     walletId: string,
     operation: () => Promise<T>,
-    lifecycle: boolean
+    mode: 'read' | 'write' | 'lifecycle'
   ): Promise<T> {
-    const previous = this.operations.get(walletId) ?? Promise.resolve()
-    const result = previous.then(operation)
-    const tail = result.then(
-      () => {},
-      () => {}
-    )
-    this.operations.set(walletId, tail)
-    if (lifecycle) this.lifecycleOperations.set(walletId, tail)
+    let wallet = this.operations.get(walletId)
+    if (!wallet) {
+      wallet = { reads: new Set() }
+      this.operations.set(walletId, wallet)
+    }
+    const pending = [this.globalLifecycle, mode === 'read' ? wallet.lifecycle : wallet.write]
+    if (mode === 'lifecycle') pending.push(...wallet.reads)
+    const result = Promise.allSettled(pending).then(() => operation())
+    if (mode === 'read') wallet.reads.add(result)
+    else wallet.write = result
+    if (mode === 'lifecycle') wallet.lifecycle = result
 
     try {
       return await result
     } finally {
-      if (this.operations.get(walletId) === tail) this.operations.delete(walletId)
-      if (this.lifecycleOperations.get(walletId) === tail) this.lifecycleOperations.delete(walletId)
+      wallet.reads.delete(result)
+      if (wallet.write === result) wallet.write = undefined
+      if (wallet.lifecycle === result) wallet.lifecycle = undefined
+      if (!wallet.write && !wallet.reads.size) this.operations.delete(walletId)
     }
   }
 
   async runWithWalletIdentity<T>(walletId: string, operation: () => T): Promise<T> {
-    let pending = this.lifecycleOperations.get(walletId)
+    let pending = this.globalLifecycle ?? this.operations.get(walletId)?.lifecycle
     while (pending) {
-      await pending
-      pending = this.lifecycleOperations.get(walletId)
+      await pending.catch(() => {})
+      pending = this.globalLifecycle ?? this.operations.get(walletId)?.lifecycle
     }
     return operation()
   }

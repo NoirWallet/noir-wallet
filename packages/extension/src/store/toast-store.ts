@@ -26,7 +26,7 @@ interface Toast {
 
 interface ToastStore {
   toasts: Toast[]
-  addToast: (toast: Omit<Toast, 'id'>) => void
+  addToast: (toast: Omit<Toast, 'id'>) => () => void
   removeToast: (id: string) => void
 }
 
@@ -37,7 +37,11 @@ export const useToastStore = create<ToastStore>((set, get) => ({
     const durationMs =
       toast.variant === 'bottom-action' ? 12_000 : toast.variant === 'notification' ? 8000 : 4000
     set({ toasts: [...get().toasts, { ...toast, id }] })
-    setTimeout(() => get().removeToast(id), durationMs)
+    const timer = setTimeout(() => get().removeToast(id), durationMs)
+    return () => {
+      clearTimeout(timer)
+      get().removeToast(id)
+    }
   },
   removeToast: id => {
     set({ toasts: get().toasts.filter(t => t.id !== id) })
@@ -55,9 +59,8 @@ export const toast = {
   warning: (title: string, description?: string) => {
     useToastStore.getState().addToast({ type: 'warning', title, description })
   },
-  info: (title: string, description?: string, options?: ToastOptions) => {
-    useToastStore.getState().addToast({ type: 'info', title, description, ...options })
-  },
+  info: (title: string, description?: string, options?: ToastOptions) =>
+    useToastStore.getState().addToast({ type: 'info', title, description, ...options }),
   action: (
     title: string,
     description: string,

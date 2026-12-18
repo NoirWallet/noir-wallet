@@ -730,6 +730,77 @@ test.describe('Background Bitcoin dApp handler', () => {
     expect(mismatched.cancelledCommands).toEqual(['signing-command:mismatch'])
   })
 
+  test('loads the previous transactions a non-Taproot signer needs before preparing', async () => {
+    const script = payments.p2wpkh({ address, network: networks.bitcoin }).output
+    const funding = new Transaction()
+    funding.version = 2
+    funding.addInput(Buffer.alloc(32, 7), 0xffffffff)
+    funding.addOutput(script, 60_000)
+    const dappPsbt = new Psbt({ network: networks.bitcoin })
+    dappPsbt.addInput({ hash: funding.getId(), index: 0, witnessUtxo: { script, value: 60_000 } })
+    dappPsbt.addOutput({ address, value: 50_000 })
+
+    const run = async (addressType, getRawTransaction) => {
+      const requested = []
+      const prepared = []
+      const state = harness({
+        getAddressType: async () => addressType,
+        rpc: {
+          broadcastRawTransaction: async () => '55'.repeat(32),
+          getRawTransaction: async transactionId => {
+            requested.push(transactionId)
+            return getRawTransaction(transactionId)
+          }
+        },
+        signer: {
+          prepare: async (_keyDomainId, payload) => {
+            prepared.push(payload.psbt)
+            return {
+              commandId: 'signing-command:bitcoin-psbt',
+              chainId: payload.chainId,
+              operation: 'transaction',
+              summary: signingSummary('bitcoin-psbt'),
+              payloadFingerprint: { algorithm: 'sha256', digestHex: '11'.repeat(32) },
+              execution: { kind: 'internal' },
+              expiresAt: Date.now() + 60_000
+            }
+          },
+          confirm: async () => ({
+            kind: 'signed-payload',
+            payload: { encoding: 'base64', value: 'cHNidP8A' },
+            transactionId: '22'.repeat(32)
+          }),
+          cancel: async () => {}
+        }
+      })
+      await state.handler.request({ method: 'requestAccounts' }, 'https://dapp.example', {})
+      const result = state.handler.request(
+        { method: 'signPsbt', params: [dappPsbt.toHex(), { autoFinalized: false }] },
+        'https://dapp.example',
+        {}
+      )
+      return { result, requested, prepared }
+    }
+
+    const segwit = await run('p2wpkh', async () => funding.toHex())
+    await segwit.result
+    expect(segwit.requested).toEqual([funding.getId()])
+    const sent = Psbt.fromBase64(segwit.prepared[0], { network: networks.bitcoin })
+    expect(sent.data.inputs[0].nonWitnessUtxo).toEqual(funding.toBuffer())
+    expect(sent.data.inputs[0].witnessUtxo.value).toBe(60_000)
+
+    const taproot = await run('p2tr', async () => funding.toHex())
+    await taproot.result
+    expect(taproot.requested).toEqual([])
+    expect(Psbt.fromBase64(taproot.prepared[0]).data.inputs[0].nonWitnessUtxo).toBeUndefined()
+
+    const unavailable = await run('p2wpkh', async () => {
+      throw new Error('Esplora unavailable')
+    })
+    await expect(unavailable.result).rejects.toMatchObject({ code: -32603 })
+    expect(unavailable.prepared).toEqual([])
+  })
+
   test('signs a bounded PSBT batch sequentially and rejects incomplete PSBT broadcast', async () => {
     const state = harness()
     await state.handler.request({ method: 'requestAccounts' }, 'https://dapp.example', {})

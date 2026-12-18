@@ -10,6 +10,7 @@ import { parseSolanaTransactionEnvelope } from '@/infrastructure/chains/solana/s
 import { canonicalContent } from './signing-adapter-common'
 import {
   interpretSolanaInstruction,
+  solanaInstructionReviewIssues,
   type SolanaTransactionReviewContext
 } from './signing-adapter-solana'
 
@@ -103,11 +104,7 @@ export async function buildLedgerSolanaSummary(
       })
     })
   )
-  const issues: SigningReviewIssue[] = instructions.flatMap(instruction =>
-    instruction.interpretation.kind === 'unrecognized'
-      ? [{ code: 'unrecognized-instruction' as const, subjectIndex: instruction.index }]
-      : []
-  )
+  const issues: SigningReviewIssue[] = [...solanaInstructionReviewIssues(instructions)]
   if (context?.simulationStatus === 'failed')
     issues.push({ code: 'simulation-failed', subjectIndex: 0 })
   const units = instructions.flatMap(instruction =>

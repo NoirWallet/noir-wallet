@@ -1,4 +1,5 @@
 import { ZEC_DECIMALS } from '@/config/wallet'
+import { english, type MessageKey, type Translator } from '@/i18n/translator'
 import { waitForDelayOrAbort } from './async-utils'
 import { formatBaseUnitAmount } from './number-format'
 import type {
@@ -12,13 +13,13 @@ import type {
 } from '@/core/worker/types'
 
 const votingProgressLabels = {
-  'tree-sync': 'Syncing vote tree…',
-  'delegation-proof': 'Generating voting power proof…',
-  'vote-proof': 'Generating vote proofs…',
-  broadcast: 'Submitting to the voting network…',
-  confirm: 'Waiting for confirmation…',
+  'tree-sync': 'voting.syncingTree',
+  'delegation-proof': 'voting.generatingPowerProof',
+  'vote-proof': 'voting.generatingProofs',
+  broadcast: 'voting.broadcasting',
+  confirm: 'voting.waitingConfirmation',
   checkpoint: null
-}
+} as const
 
 function isVotingProgressStage(stage: string): stage is keyof typeof votingProgressLabels {
   return Object.prototype.hasOwnProperty.call(votingProgressLabels, stage)
@@ -55,12 +56,14 @@ export function parseVotingProgress(value: unknown) {
 }
 
 export function votingProgressMessage(
-  progress: NonNullable<ReturnType<typeof parseVotingProgress>>
+  progress: NonNullable<ReturnType<typeof parseVotingProgress>>,
+  t: Translator = english
 ) {
   if (progress.stage === 'vote-proof' && progress.proof > 0) {
-    return `Generating vote proof ${progress.proof}/${progress.total}…`
+    return t('voting.generatingProof', { proof: progress.proof, total: progress.total })
   }
-  return votingProgressLabels[progress.stage]
+  const key = votingProgressLabels[progress.stage]
+  return key && t(key)
 }
 
 const VOTING_PHASES: readonly VotingRoundPhase[] = [
@@ -161,47 +164,53 @@ export function formatVotingZec(valueZats: string | undefined): string {
   return formatBaseUnitAmount(BigInt(valueZats).toString(), ZEC_DECIMALS)
 }
 
-export function votingStatusLabel(status: VotingRoundStatus): string {
-  const labels: Record<VotingRoundPhase, string> = {
-    uninitialized: 'Checking poll',
-    config_authenticated: 'Ready to vote',
-    eligible: 'Ready to vote',
-    round_prepared: 'Voting power prepared',
-    delegation_pending: 'Registering voting power',
-    delegation_confirmed: hasSavedVotingBallot(status) ? 'Vote saved' : 'Ready to submit vote',
-    vote_pending: 'Confirming vote',
-    vote_confirmed: 'Vote submitted',
-    shares_confirmed: status.totalVotes > 0 ? 'Vote confirmed' : 'No votes submitted',
-    not_eligible: 'Not eligible',
-    round_rejected: 'Poll unavailable',
-    expired: 'Poll ended'
+export function votingStatusLabel(status: VotingRoundStatus, t: Translator = english): string {
+  const labels: Record<VotingRoundPhase, MessageKey> = {
+    uninitialized: 'voting.checkingPoll',
+    config_authenticated: 'voting.readyToVote',
+    eligible: 'voting.readyToVote',
+    round_prepared: 'voting.powerPrepared',
+    delegation_pending: 'voting.registeringPower',
+    delegation_confirmed: hasSavedVotingBallot(status)
+      ? 'voting.voteSaved'
+      : 'voting.readyToSubmit',
+    vote_pending: 'voting.confirmingVote',
+    vote_confirmed: 'voting.voteSubmitted',
+    shares_confirmed: status.totalVotes > 0 ? 'voting.voteConfirmed' : 'voting.noVotesSubmitted',
+    not_eligible: 'voting.notEligible',
+    round_rejected: 'voting.pollUnavailable',
+    expired: 'voting.pollEnded'
   }
-  return labels[status.phase]
+  return t(labels[status.phase])
 }
 
-export function votingErrorMessage(error: unknown): string {
+export function votingErrorKey(error: unknown): MessageKey {
   const raw = error instanceof Error ? error.message : String(error)
   const code = getVotingErrorCode(error)
   if (raw.split(':', 1)[0] === 'SYNC_BUSY') {
-    return 'Zcash is syncing. Try again when sync finishes.'
+    return 'voting.syncBusy'
   }
-  const messages: Record<VotingErrorCode, string> = {
-    WALLET_NOT_SYNCED: 'Zcash sync must finish before this vote can continue.',
-    NOT_ELIGIBLE: 'This account is not eligible for the round.',
-    ROUND_EXPIRED: 'This voting round has ended.',
-    NETWORK_MISMATCH: 'This round belongs to a different Zcash network.',
-    CONFIG_FETCH_FAILED: 'Voting information is unavailable. Try again later.',
-    CONFIG_UNTRUSTED: 'Voting information failed its authenticity check.',
-    ROUND_UNAUTHENTICATED: 'This voting round failed its authenticity check.',
-    OPERATION_IN_PROGRESS: 'A voting operation is already in progress.',
-    SUBMISSION_UNKNOWN: 'Submission status is unknown. Resume the round to check it.',
-    SUBMISSION_REJECTED: 'The voting server rejected the submission.',
-    PIR_SNAPSHOT_MISMATCH: 'The voting snapshot could not be verified. Try again later.',
-    PROOF_FAILED: 'The voting proof could not be prepared. Try again.',
-    PERSISTENCE_FAILED: 'Voting recovery state could not be saved. Reload the wallet.',
-    RECOVERY_CONFLICT: 'The saved voting state could not be verified.'
+  const messages: Record<VotingErrorCode, MessageKey> = {
+    WALLET_NOT_SYNCED: 'voting.walletNotSynced',
+    NOT_ELIGIBLE: 'voting.accountNotEligible',
+    ROUND_EXPIRED: 'voting.roundExpired',
+    NETWORK_MISMATCH: 'voting.networkMismatch',
+    CONFIG_FETCH_FAILED: 'voting.configFetchFailed',
+    CONFIG_UNTRUSTED: 'voting.configUntrusted',
+    ROUND_UNAUTHENTICATED: 'voting.roundUnauthenticated',
+    OPERATION_IN_PROGRESS: 'voting.inProgress',
+    SUBMISSION_UNKNOWN: 'voting.submissionUnknown',
+    SUBMISSION_REJECTED: 'voting.submissionRejected',
+    PIR_SNAPSHOT_MISMATCH: 'voting.snapshotMismatch',
+    PROOF_FAILED: 'voting.proofFailed',
+    PERSISTENCE_FAILED: 'voting.persistenceFailed',
+    RECOVERY_CONFLICT: 'voting.recoveryConflict'
   }
-  return code ? messages[code] : 'Voting could not continue. Please try again.'
+  return code ? messages[code] : 'voting.failed'
+}
+
+export function votingErrorMessage(error: unknown, t: Translator = english): string {
+  return t(votingErrorKey(error))
 }
 
 export type VotingChoices = Readonly<Record<number, number | 'skip' | undefined>>
@@ -321,15 +330,15 @@ function nextVotingAction(
 function votingActionProgress(
   action: VotingSubmissionAction['action'],
   status: VotingRoundStatus
-): string {
-  if (action === 'prepareRound') return 'Preparing voting power…'
-  if (action === 'submitDelegation') return 'Registering voting power…'
-  if (status.nextAction === 'submit_shares') return 'Delivering encrypted vote shares…'
-  if (status.phase === 'vote_confirmed') return 'Waiting for final confirmation…'
+): MessageKey {
+  if (action === 'prepareRound') return 'voting.preparingPower'
+  if (action === 'submitDelegation') return 'voting.registering'
+  if (status.nextAction === 'submit_shares') return 'voting.deliveringShares'
+  if (status.phase === 'vote_confirmed') return 'voting.waitingFinal'
   if (['poll_delegation', 'poll_vote', 'poll_vote_batch'].includes(status.nextAction)) {
-    return 'Waiting for confirmation…'
+    return 'voting.waitingConfirmation'
   }
-  return 'Submitting vote…'
+  return 'voting.submitting'
 }
 
 export async function advanceVotingBallot({
@@ -338,6 +347,7 @@ export async function advanceVotingBallot({
   request,
   onProgress,
   onStatus,
+  t = english,
   signal
 }: {
   roundId: string
@@ -345,6 +355,7 @@ export async function advanceVotingBallot({
   request: (input: VotingSubmissionRequest) => Promise<unknown>
   onProgress: (message: string) => void
   onStatus: (status: VotingRoundStatus) => void
+  t?: Translator
   signal?: AbortSignal
 }): Promise<VotingRoundStatus> {
   const readStatus = async () => {
@@ -361,7 +372,7 @@ export async function advanceVotingBallot({
     if (!step) return status
 
     signal?.throwIfAborted()
-    onProgress(votingActionProgress(step.action, status))
+    onProgress(t(votingActionProgress(step.action, status)))
     await request({ ...step, roundId })
     const next = await readStatus()
     if (step.action === 'submitBallot') {

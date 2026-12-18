@@ -24,6 +24,7 @@ export interface QuoteRequest {
   slippageBps: number
   sender: string
   recipient?: string
+  swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   confidentiality?: 'basic'
   quoteWaitingTimeMs?: number
   sameChainTimeoutMs?: number
@@ -40,6 +41,7 @@ interface SwapQuoteRequestRaw {
   slippage?: number
   sender: string
   recipient?: string
+  swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   confidentiality?: 'basic'
   referral?: string
   enableDestinationSwap?: false
@@ -330,6 +332,13 @@ export function parseStoredSwapBuildRequest(value: Record<string, unknown>): Swa
       throw new Error('Stored RHEA Swap build request is invalid')
     }
   }
+  if (
+    value.swapType !== undefined &&
+    value.swapType !== 'EXACT_INPUT' &&
+    value.swapType !== 'EXACT_OUTPUT'
+  ) {
+    throw new Error('Stored RHEA Swap build request is invalid')
+  }
   if (value.enableDestinationSwap !== undefined && value.enableDestinationSwap !== false) {
     throw new Error('Stored RHEA Swap build request is invalid')
   }
@@ -357,6 +366,15 @@ function normalizeRoute(raw: Record<string, unknown>): SwapRoute {
   }
 }
 
+function sameAssetNearIntentsQuote(request: QuoteRequest): boolean {
+  if (request.fromChain !== request.toChain) return false
+  const left = request.tokenIn.address
+  const right = request.tokenOut.address
+  return left.startsWith('0x') && right.startsWith('0x')
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right
+}
+
 export function normalizeQuote(
   request: QuoteRequest,
   value: unknown,
@@ -367,8 +385,21 @@ export function normalizeQuote(
   const bestQuote = record(data.bestQuote, 'best quote')
   const route = normalizeRoute(bestQuote)
   const quoteId = optionalText(bestQuote.quoteId, 256)
-  const { quoteWaitingTimeMs, sameChainTimeoutMs, crossChainTimeoutMs, ...buildRequest } =
+  const { quoteWaitingTimeMs, sameChainTimeoutMs, crossChainTimeoutMs, ...serialized } =
     serializeQuoteRequest(request)
+  const exactOutput = request.swapType === 'EXACT_OUTPUT'
+  const debit = exactOutput
+    ? amount(bestQuote.amountIn, 'quote input')
+    : amount(request.amountIn, 'input amount')
+  if (exactOutput) {
+    if (route.amountOut !== request.amountIn || BigInt(debit) <= 0n) {
+      throw new Error('Confidential exact-output quote does not match the requested amount')
+    }
+    if (sameAssetNearIntentsQuote(request) && BigInt(debit) < BigInt(request.amountIn)) {
+      throw new Error('Confidential exact-output quote does not cover the requested amount')
+    }
+  }
+  const buildRequest = request.swapType ? { ...serialized, swapType: request.swapType } : serialized
   const allQuotes = Array.isArray(data.allQuotes) ? data.allQuotes.filter(isRecord) : []
   const alternatives = allQuotes.flatMap(candidate => {
     try {
@@ -385,7 +416,7 @@ export function normalizeQuote(
     toChain: request.toChain,
     tokenIn: request.tokenIn,
     tokenOut: request.tokenOut,
-    amountIn: amount(request.amountIn, 'input amount'),
+    amountIn: debit,
     estimatedOut: route.amountOut,
     minAmountOut: route.minAmountOut,
     route,

@@ -107,6 +107,7 @@ export class PublicConfidentialTransfer {
         router: ROUTER,
         estimatedOut: result.quote.amountOut,
         minAmountOut: result.quote.minAmountOut,
+        amountIn: result.quote.amountIn,
         appFeeBps: confidentialQuoteAppFeeBps(result),
         expiresAt: Date.parse(result.quote.deadline),
         bridge: {
@@ -157,6 +158,8 @@ export class PublicConfidentialTransfer {
     const result = await this.requestQuote(
       {
         ...quote,
+        amountIn: request.amountIn,
+        swapType: request.swapType,
         sender: request.sender,
         recipient: request.recipient,
         confidentiality: request.confidentiality,
@@ -233,9 +236,15 @@ export class PublicConfidentialTransfer {
     signal?: AbortSignal
   ) {
     const referral = request.extensions?.referral
+    // Cover keeps confidentiality and the same-chain referral. The public exact-output
+    // shortcut is only for quotes that omit confidentiality and settle as noir_swap.
+    const publicExactOutput =
+      request.swapType === 'EXACT_OUTPUT' &&
+      request.fromChain !== request.toChain &&
+      request.confidentiality !== 'basic'
     if (
       (!isNoirPublicConfidentialTransferReferral(referral) && referral !== NOIR_SWAP_REFERRAL) ||
-      request.confidentiality !== 'basic' ||
+      (request.confidentiality !== 'basic' && !publicExactOutput) ||
       !request.recipient ||
       (!/^[1-9]\d*$/.test(request.fromChain) && request.fromChain !== 'zcash')
     ) {
@@ -256,7 +265,9 @@ export class PublicConfidentialTransfer {
       amountRaw: request.amountIn,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      slippageBps: request.slippageBps
+      slippageBps: request.slippageBps,
+      swapType: request.swapType ?? 'EXACT_INPUT',
+      requireConfidentiality: publicExactOutput ? false : undefined
     } as const
     if (scope && isPrivateWithdrawPurpose(scope.purpose)) {
       const refundAddress = await this.resolvePrivateWithdrawRefundAddress?.(scope)

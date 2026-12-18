@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -65,6 +66,7 @@ function ShieldReceiveTokenList({
   readonly status?: ReactNode
   readonly onSelect: (token: ShieldReceiveToken) => void
 }) {
+  const { t } = useTranslation()
   const [search, setSearch] = useState('')
   const query = useDeferredValue(search).trim().toLowerCase()
   const matches = tokens.filter(
@@ -85,15 +87,15 @@ function ShieldReceiveTokenList({
         <SearchInput
           value={search}
           onChange={event => setSearch(event.target.value)}
-          placeholder="Search tokens"
+          placeholder={t('common.searchTokens')}
         />
         {status}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loading && matches.length === 0 ? (
-          <ListSkeleton rows={5} label="Loading tokens" className="px-1" />
+          <ListSkeleton rows={5} label={t('common.loadingTokens')} className="px-1" />
         ) : matches.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted">No tokens found</p>
+          <p className="py-8 text-center text-sm text-muted">{t('common.noTokens')}</p>
         ) : (
           matches.map(token => (
             <button
@@ -177,6 +179,7 @@ function ShieldReceiveFormSkeleton() {
 }
 
 export function ShieldReceive() {
+  const { t } = useTranslation()
   const { goBack } = useNavigate()
   const [params] = useSearchParams()
   const { key: navigationKey } = useLocation()
@@ -198,7 +201,7 @@ export function ShieldReceive() {
 
   return (
     <div className="page-container" data-wallet-mode="shield">
-      <PageHeader title="Receive" showBack />
+      <PageHeader title={t('portfolio.receive')} showBack />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-5">
         <div className="mx-auto w-full max-w-[440px]">
           {activeAccount && !accountChanged && !contextChanging ? (
@@ -217,12 +220,12 @@ export function ShieldReceive() {
               onBack={goBack}
             />
           ) : accountChanged ? (
-            <TransactionNotice tone="muted" message="Account changed. Reopen Receive." />
+            <TransactionNotice tone="muted" message={t('portfolio.receiveAccountChanged')} />
           ) : !error && (loading || contextChanging) ? (
             <ShieldReceiveFormSkeleton />
           ) : (
             <TransactionNotice
-              message="Could not load the account."
+              message={t('portfolio.accountLoadFailed')}
               onRetry={() => void refresh()}
             />
           )}
@@ -245,6 +248,7 @@ function ShieldReceiveForm({
   readonly entry: ShieldReceiveEntry
   readonly onBack: () => void
 }) {
+  const { t } = useTranslation()
   const slippageBps = useSwapPreferences(state => Math.round(state.slippage * 100))
   const catalog = useShieldReceiveCatalog(canReceiveNearShield(network, account))
   const tokens = useMemo(
@@ -279,7 +283,7 @@ function ShieldReceiveForm({
   const chain = route?.chain
   const providerRoutes = token?.routes.filter(item => item.chain.id === chain?.id) ?? []
   const catalogError = catalog.error ? (
-    <TransactionNotice message="Could not load NEAR Confidential tokens." onRetry={catalog.retry} />
+    <TransactionNotice message={t('portfolio.nearTokensFailed')} onRetry={catalog.retry} />
   ) : null
 
   return (
@@ -294,20 +298,20 @@ function ShieldReceiveForm({
           <FieldContent
             icon={token && receiveTokenIcon(token)}
             placeholderIcon={<Icon icon="lucide:coins" width={16} />}
-            label={token ? 'Token' : 'Select token'}
+            label={t(token ? 'portfolio.token' : 'common.selectToken')}
             value={token ? formatSymbol(token.symbol) : undefined}
           />
         </button>
         <button
           type="button"
-          aria-label="Network"
+          aria-label={t('portfolio.network')}
           aria-haspopup="dialog"
           className={fieldClass}
           disabled={networks.length === 0}
           onClick={() => setPicker('network')}
         >
           <FieldContent
-            label={chain ? 'Network' : 'Select Network'}
+            label={t(chain ? 'portfolio.network' : 'common.selectNetwork')}
             value={chain?.displayName}
             placeholderIcon={<Icon icon="lucide:globe" width={16} />}
             icon={
@@ -324,14 +328,14 @@ function ShieldReceiveForm({
         </button>
         <button
           type="button"
-          aria-label="Shield provider"
+          aria-label={t('portfolio.shieldProvider')}
           aria-haspopup="dialog"
           className={fieldClass}
           disabled={providerRoutes.length === 0}
           onClick={() => setPicker('provider')}
         >
           <FieldContent
-            label="Shield provider"
+            label={t('portfolio.shieldProvider')}
             value={route ? SHIELD_PROVIDERS[route.provider].detailName : undefined}
             placeholderIcon={<img src={providerPlaceholder} alt="" width={15} height={16} />}
             icon={route && <ShieldProviderLogo provider={route.provider} size={32} />}
@@ -341,15 +345,9 @@ function ShieldReceiveForm({
           (catalog.loading && !token ? (
             <ShieldReceiveAddressSkeleton />
           ) : !catalog.loading && tokens.length === 0 ? (
-            <TransactionNotice
-              tone="muted"
-              message="No Shield receiving options for this account."
-            />
+            <TransactionNotice tone="muted" message={t('portfolio.noShieldReceive')} />
           ) : !catalog.loading && !selection && entry.assetId && !token ? (
-            <TransactionNotice
-              tone="muted"
-              message="This token is unavailable for Shield Receive."
-            />
+            <TransactionNotice tone="muted" message={t('portfolio.noShieldToken')} />
           ) : null)}
       </div>
       {route && (

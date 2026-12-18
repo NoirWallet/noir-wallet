@@ -6,7 +6,7 @@ import {
   ASSET_PRICE_QUOTE_SOURCES,
   ASSET_PRICE_SOURCE,
   assetPriceAgeTimestamp,
-  isRheaBatchPrice,
+  isBatchPrice,
   findAssetPrice,
   isFreshWalletAssetPrice,
   MAXIMUM_ASSET_PRICE_ITEMS,
@@ -33,7 +33,6 @@ import type { IntentsProtocolAssetPriceMapping } from '@/core/services/intents-w
 import type { EvmNetworkConfig } from '@/config/networks'
 import { UnsupportedAssetMarketHistoryError } from '@/services/market/history'
 import type { AssetMarketHistoryService } from './asset-market-history-service'
-import { FourMemeMarketClient } from './four-meme-market-client'
 import { ChromeAssetPriceCacheScope } from './chrome-asset-price-cache-scope'
 import { ChromeUserAssetDexPoolCacheRepository } from './chrome-user-asset-pool-cache'
 import { readDefiLlamaSwapPrice } from './defi-llama-swap-price'
@@ -47,12 +46,13 @@ import { backgroundSwapTokenCatalog } from '@/background/swap-token-catalog'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { needsPortfolioPriceRecovery } from '@/core/portfolio/portfolio-fiat'
 import { VisibleRecovery } from '@/store/visible-recovery'
+import { MAINNET_FAST_PRICE_ASSET_IDS } from '@/services/market/rhea-batch-prices'
 import {
-  MAINNET_FAST_PRICE_ASSET_IDS,
-  readRheaBatchPrices,
-  supportsRheaBatchPrice
-} from '@/services/market/rhea-batch-prices'
-import { BatchPriceRequests, FAST_PRICE_INTERVAL_MS } from './batch-price-requests'
+  BatchPriceRequests,
+  FAST_PRICE_INTERVAL_MS,
+  readBatchPrices,
+  supportsBatchPrice
+} from './batch-price-requests'
 
 interface AssetPriceSources {
   readCached(): Promise<AssetPriceReadModel>
@@ -74,7 +74,7 @@ interface AssetPriceStoreOptions {
   readonly readCatalog?: () => readonly CatalogPriceObservation[]
   readonly subscribeCatalog?: (listener: () => void) => void
   readonly readSwapPrice?: typeof readDefiLlamaSwapPrice
-  readonly readBatchPrices?: typeof readRheaBatchPrices
+  readonly readBatchPrices?: typeof readBatchPrices
   readonly readPortfolio?: () => Promise<PortfolioReadModel | null>
   readonly now?: () => number
 }
@@ -144,13 +144,13 @@ export function resolveAssetPriceSnapshot(
       missing.add(quote.assetId)
     }
   }
-  for (const quote of [...swapPrices.filter(isRheaBatchPrice), ...batchPrices]) {
+  for (const quote of [...swapPrices.filter(isBatchPrice), ...batchPrices]) {
     const candidate = agePrimaryQuote(quote, now)
     if (!candidate) continue
     const current = quotes.get(quote.assetId)
     if (
       current &&
-      (isRheaBatchPrice(current)
+      (isBatchPrice(current)
         ? current.fetchedAt >= candidate.fetchedAt
         : candidate.freshness === 'stale')
     )
@@ -209,7 +209,7 @@ export function resolveAssetPriceSnapshot(
     missing.delete(assetId)
   }
   for (const quote of swapPrices) {
-    if (isRheaBatchPrice(quote)) continue
+    if (isBatchPrice(quote)) continue
     const candidate = agePrimaryQuote(quote, now)
     if (!candidate) continue
     const current = quotes.get(candidate.assetId)
@@ -245,7 +245,6 @@ export class AssetPriceStore {
   private sources!: AssetPriceSources
   private history!: AssetMarketHistoryService
   private poolCache!: ChromeUserAssetDexPoolCacheRepository
-  private readonly fourMeme = new FourMemeMarketClient()
   private readonly now: () => number
   private generation = 0
   private tail: Promise<unknown> = Promise.resolve()
@@ -298,11 +297,10 @@ export class AssetPriceStore {
         this.network,
         scope,
         poolCache,
-        this.fourMeme,
         userEvmAssets,
         protocolAssets,
         protocolPriceMappings,
-        options => backgroundSwapTokenCatalog.readOneClickCatalog(options),
+        backgroundSwapTokenCatalog.readOneClickCatalog,
         batchRequests && (ids => batchRequests.read(ids))
       )
     this.history = createBackgroundAssetMarketHistoryService(
@@ -371,10 +369,6 @@ export class AssetPriceStore {
     }
   }
 
-  async getTokenIcon(assetId: string): Promise<string | undefined> {
-    return (await this.fourMeme.getToken(assetId))?.iconUrl
-  }
-
   clearUserAssetPool(assetId: string): Promise<void> {
     return this.poolCache.delete(assetId)
   }
@@ -441,7 +435,7 @@ export class AssetPriceStore {
         const quote =
           incoming &&
           (!previous ||
-            isRheaBatchPrice(incoming) ||
+            isBatchPrice(incoming) ||
             assetPriceAgeTimestamp(incoming) >= assetPriceAgeTimestamp(previous))
             ? incoming
             : (previous ?? null)
@@ -474,7 +468,7 @@ export class AssetPriceStore {
       if (request?.network !== this.network) return
       if (request.kind === 'picker') {
         if (this.ports.get(port)?.visible) {
-          this.refreshSpotPrices(request.assetIds.filter(supportsRheaBatchPrice), true)
+          this.refreshSpotPrices(request.assetIds.filter(supportsBatchPrice), true)
         }
         return
       }
@@ -518,7 +512,7 @@ export class AssetPriceStore {
         for (const id of MAINNET_FAST_PRICE_ASSET_IDS) selected.add(id)
       }
       for (const id of demand.swapAssetIds) {
-        if (supportsRheaBatchPrice(id)) selected.add(id)
+        if (supportsBatchPrice(id)) selected.add(id)
       }
     }
     const added = [...selected].filter(id => !this.fastAssetIds.has(id))
@@ -652,7 +646,7 @@ export function createBackgroundAssetPriceStore(
   if (network !== 'mainnet') return new AssetPriceStore(network, { readPortfolio })
   return new AssetPriceStore(network, {
     readPortfolio,
-    readBatchPrices: readRheaBatchPrices,
+    readBatchPrices,
     readSwapPrice: readDefiLlamaSwapPrice,
     readCatalog: () =>
       backgroundSwapTokenCatalog.getCachedTokens().map(token => ({

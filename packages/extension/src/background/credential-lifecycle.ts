@@ -143,6 +143,31 @@ export interface ExportWalletPrivateKeyInput {
   readonly bitcoinAddressType?: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
 }
 
+export interface ExportTaskKeysInput {
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly password: string
+  readonly binding: Extract<KeyringCommandBinding, { readonly kind: 'credential' }>
+  readonly network: 'mainnet' | 'testnet'
+  readonly taskSequence: number
+  // The task's BSC legs, each with the address the wallet recorded for it.
+  readonly accounts: readonly Readonly<{ appId: string; address: string }>[]
+  // Encrypts the key file; null leaves the keys in it readable.
+  readonly filePassword: string | null
+}
+
+function parseTaskKeyFile(value: unknown): string {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Object.keys(value).length !== 1 ||
+    typeof (value as { file?: unknown }).file !== 'string'
+  ) {
+    throw new Error('Task key export result is invalid')
+  }
+  return (value as { file: string }).file
+}
+
 function chainIdForAddressScheme(
   snapshot: StorageV2Snapshot,
   matches: (scheme: string) => boolean,
@@ -883,32 +908,7 @@ export class CredentialLifecycleCoordinator {
         throw new Error('Private-key export chain is outside the credential scope')
       }
     }
-    let payload: Uint8Array
-    if (record.manifest.source === 'software') {
-      if (!record.zcashEnvelope) throw new Error('Software credential envelope is incomplete')
-      payload = (
-        await unwrapSoftwareCredentialEnvelopePair(
-          {
-            zcash: record.zcashEnvelope,
-            multichain: record.multichainEnvelope
-          },
-          input.password
-        )
-      ).multichain
-    } else {
-      payload = await unwrapPrivateKeyCredentialEnvelope(record.multichainEnvelope, input.password)
-    }
-    let vault: unknown
-    try {
-      vault = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload))
-    } catch {
-      throw new Error('Invalid persisted Multichain credential envelope')
-    }
-    const parsedVault = parseRawEncryptedVault(vault)
-    const commandClient = new MultichainCommandClient(new BackgroundMultichainTransport(), {
-      defaultTimeoutMs: 120_000,
-      maxTimeoutMs: 120_000
-    })
+    const { payload, vault: parsedVault } = await this.unwrapExportVault(record, input.password)
     try {
       const commandPayload: KeyringCommandPayload = chainId.startsWith('eip155:')
         ? {
@@ -941,7 +941,7 @@ export class CredentialLifecycleCoordinator {
             : (() => {
                 throw new Error('Private-key export does not support this chain')
               })()
-      return await commandClient.execute(
+      return await this.executeExportCommand(
         {
           operation: 'credential.export-private-key',
           binding: input.binding,
@@ -951,6 +951,118 @@ export class CredentialLifecycleCoordinator {
       )
     } finally {
       payload.fill(0)
+    }
+  }
+
+  /**
+   * The key file of a task's BSC legs, after the Worker checks the password as for a private-key
+   * export and each leg's address against the engine.
+   */
+  async exportTaskKeys(input: ExportTaskKeysInput): Promise<string> {
+    const { snapshot, softwareRecords } = await this.loadActiveCredentialState()
+    if (!snapshot) throw new Error('Storage V2 is not active')
+    const keyDomainId = parseKeyDomainId(input.keyDomainId)
+    const accountId = parseAccountId(input.accountId)
+    const keyDomain = snapshot.keyDomains.find(item => item.id === keyDomainId)
+    const account = snapshot.accounts.find(
+      item => item.id === accountId && item.keyDomainId === keyDomainId
+    )
+    if (!keyDomain || keyDomain.source.kind === 'hardware' || !account) {
+      throw new Error('Task key export is unavailable for this Account')
+    }
+    if (
+      String(input.binding.keyDomainId) !== keyDomainId ||
+      !softwareRecords.some(
+        record =>
+          record.keyDomainId === keyDomainId &&
+          record.manifest.credentialGenerationId === String(input.binding.credentialGenerationId)
+      )
+    ) {
+      throw new Error('Task key export credential binding mismatch')
+    }
+    const record = softwareRecords.find(item => item.keyDomainId === keyDomainId)
+    if (!record) throw new Error('Task key export credential is missing')
+    if (
+      record.manifest.source === 'private-key' &&
+      record.manifest.privateKey.chainFamily !== 'eip155'
+    ) {
+      throw new Error('Task key export chain is outside the credential scope')
+    }
+    const { payload, vault } = await this.unwrapExportVault(record, input.password)
+    try {
+      return await this.executeExportCommand(
+        {
+          operation: 'credential.export-task-keys',
+          binding: input.binding,
+          payload: {
+            vault,
+            password: input.password,
+            addressIndex: account.accountIndex,
+            network: input.network,
+            taskSequence: input.taskSequence,
+            accounts: input.accounts.map(item => ({ appId: item.appId, address: item.address })),
+            filePassword: input.filePassword
+          }
+        },
+        parseTaskKeyFile
+      )
+    } finally {
+      payload.fill(0)
+    }
+  }
+
+  // The account's Multichain vault, unwrapped with the password for one export; the caller clears
+  // `payload` once the command settles.
+  private async unwrapExportVault(
+    record: ActiveMultichainCredentialRecord,
+    password: string
+  ): Promise<Readonly<{ payload: Uint8Array; vault: ReturnType<typeof parseRawEncryptedVault> }>> {
+    let payload: Uint8Array
+    if (record.manifest.source === 'software') {
+      if (!record.zcashEnvelope) throw new Error('Software credential envelope is incomplete')
+      payload = (
+        await unwrapSoftwareCredentialEnvelopePair(
+          {
+            zcash: record.zcashEnvelope,
+            multichain: record.multichainEnvelope
+          },
+          password
+        )
+      ).multichain
+    } else {
+      payload = await unwrapPrivateKeyCredentialEnvelope(record.multichainEnvelope, password)
+    }
+    let vault: unknown
+    try {
+      vault = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(payload))
+    } catch {
+      payload.fill(0)
+      throw new Error('Invalid persisted Multichain credential envelope')
+    }
+    try {
+      return Object.freeze({ payload, vault: parseRawEncryptedVault(vault) })
+    } catch (error) {
+      payload.fill(0)
+      throw error
+    }
+  }
+
+  // Runs one export command in a Worker client of its own, which it then destroys.
+  private async executeExportCommand<T>(
+    command: Readonly<{
+      operation: 'credential.export-private-key' | 'credential.export-task-keys'
+      binding: Extract<KeyringCommandBinding, { readonly kind: 'credential' }>
+      payload: KeyringCommandPayload
+    }>,
+    parse: (value: unknown) => T
+  ): Promise<T> {
+    const commandClient = new MultichainCommandClient(new BackgroundMultichainTransport(), {
+      defaultTimeoutMs: 120_000,
+      maxTimeoutMs: 120_000
+    })
+    try {
+      return await commandClient.execute(command, parse)
+    } finally {
       await commandClient.destroy()
     }
   }

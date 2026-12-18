@@ -32,6 +32,13 @@ const SOLANA_TOKEN_PROGRAMS = new Set([
   'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 ])
 
+// Instruction kinds that always carry a review warning naming that instruction's index.
+const SOLANA_INSTRUCTION_ISSUES = Object.freeze([
+  ['unrecognized-instruction', 'unrecognized'],
+  ['token-approval', 'spl-token-approve'],
+  ['authority-change', 'spl-token-set-authority']
+] as const)
+
 function readSolanaAddress(value: unknown, label: string): string {
   return readBase58(value, label, 32)
 }
@@ -63,6 +70,9 @@ function readSolanaInterpretation(
       'system-transfer',
       'spl-token-transfer',
       'associated-token-create-idempotent',
+      'spl-token-approve',
+      'spl-token-set-authority',
+      'spl-token-close-account',
       'compute-unit-limit',
       'compute-unit-price',
       'compute-request-heap-frame',
@@ -161,6 +171,87 @@ function readSolanaInterpretation(
     }
     return Object.freeze({ kind, payer, associatedAccount, owner, mint, tokenProgram })
   }
+  if (kind === 'spl-token-approve') {
+    assertExactKeys(
+      record,
+      ['kind', 'source', 'delegate', 'owner', 'amountRaw', 'mint', 'decimals'],
+      [],
+      label
+    )
+    if (!SOLANA_TOKEN_PROGRAMS.has(programId)) {
+      throw new Error('Solana token approval interpretation has the wrong program ID')
+    }
+    const source = readSolanaAddress(record.source, `${label}.source`)
+    const delegate = readSolanaAddress(record.delegate, `${label}.delegate`)
+    const owner = readSolanaAddress(record.owner, `${label}.owner`)
+    const mint = record.mint === null ? null : readSolanaAddress(record.mint, `${label}.mint`)
+    const decimals =
+      record.decimals === null ? null : readSafeInteger(record.decimals, `${label}.decimals`, 255)
+    if (
+      !accountAddresses.has(source) ||
+      !accountAddresses.has(delegate) ||
+      !accountAddresses.has(owner) ||
+      (mint !== null && !accountAddresses.has(mint))
+    ) {
+      throw new Error('Solana token approval references an account outside the instruction')
+    }
+    if ((mint === null) !== (decimals === null)) {
+      throw new Error('Solana checked token approval must bind both mint and decimals')
+    }
+    return Object.freeze({
+      kind,
+      source,
+      delegate,
+      owner,
+      amountRaw: readUnsignedDecimal(record.amountRaw, `${label}.amountRaw`),
+      mint,
+      decimals
+    })
+  }
+  if (kind === 'spl-token-set-authority') {
+    assertExactKeys(
+      record,
+      ['kind', 'target', 'currentAuthority', 'authorityType', 'newAuthority'],
+      [],
+      label
+    )
+    if (!SOLANA_TOKEN_PROGRAMS.has(programId)) {
+      throw new Error('Solana token authority interpretation has the wrong program ID')
+    }
+    const target = readSolanaAddress(record.target, `${label}.target`)
+    const currentAuthority = readSolanaAddress(record.currentAuthority, `${label}.currentAuthority`)
+    if (!accountAddresses.has(target) || !accountAddresses.has(currentAuthority)) {
+      throw new Error('Solana token authority change references an account outside the instruction')
+    }
+    // The new authority travels in instruction data, so it need not be an instruction account.
+    return Object.freeze({
+      kind,
+      target,
+      currentAuthority,
+      authorityType: readSafeInteger(record.authorityType, `${label}.authorityType`, 255),
+      newAuthority:
+        record.newAuthority === null
+          ? null
+          : readSolanaAddress(record.newAuthority, `${label}.newAuthority`)
+    })
+  }
+  if (kind === 'spl-token-close-account') {
+    assertExactKeys(record, ['kind', 'account', 'destination', 'owner'], [], label)
+    if (!SOLANA_TOKEN_PROGRAMS.has(programId)) {
+      throw new Error('Solana token account closure has the wrong program ID')
+    }
+    const account = readSolanaAddress(record.account, `${label}.account`)
+    const destination = readSolanaAddress(record.destination, `${label}.destination`)
+    const owner = readSolanaAddress(record.owner, `${label}.owner`)
+    if (
+      !accountAddresses.has(account) ||
+      !accountAddresses.has(destination) ||
+      !accountAddresses.has(owner)
+    ) {
+      throw new Error('Solana token account closure references an account outside the instruction')
+    }
+    return Object.freeze({ kind, account, destination, owner })
+  }
   assertExactKeys(
     record,
     ['kind', 'source', 'destination', 'authority', 'amountRaw', 'mint', 'decimals'],
@@ -258,7 +349,12 @@ function readSolanaLookup(value: unknown, index: number): SolanaAddressTableLook
 }
 
 function parseSolanaTransaction(envelope: ParsedSigningSummaryEnvelope): SolanaTransactionSummary {
-  assertReviewIssuesAllowed(envelope.review, ['unrecognized-instruction', 'simulation-failed'])
+  assertReviewIssuesAllowed(envelope.review, [
+    'unrecognized-instruction',
+    'token-approval',
+    'authority-change',
+    'simulation-failed'
+  ])
   const fields = envelope.fields
   assertExactKeys(
     fields,
@@ -414,29 +510,31 @@ function parseSolanaTransaction(envelope: ParsedSigningSummaryEnvelope): SolanaT
         throw new Error('Solana instruction account source does not match resolved keys')
       }
     }
-    if (instruction.interpretation.kind === 'unrecognized') {
+  })
+  // Each warned instruction kind needs its own warning, and no warning may point elsewhere.
+  for (const [code, kind] of SOLANA_INSTRUCTION_ISSUES) {
+    const indexes = new Set(
+      instructions
+        .filter(instruction => instruction.interpretation.kind === kind)
+        .map(instruction => instruction.index)
+    )
+    for (const index of indexes) {
       const hasIssue = envelope.review.issues.some(
-        issue =>
-          issue.code === 'unrecognized-instruction' && issue.subjectIndex === instruction.index
+        issue => issue.code === code && issue.subjectIndex === index
       )
       if (envelope.review.level === 'standard' || !hasIssue) {
-        throw new Error('Unrecognized Solana instruction must produce a review warning')
+        throw new Error(`Solana ${kind} instruction must produce a ${code} review warning`)
       }
     }
-  })
-  const unrecognizedIndexes = new Set(
-    instructions
-      .filter(instruction => instruction.interpretation.kind === 'unrecognized')
-      .map(instruction => instruction.index)
-  )
-  if (
-    envelope.review.issues.some(
-      issue =>
-        issue.code === 'unrecognized-instruction' &&
-        (issue.subjectIndex === undefined || !unrecognizedIndexes.has(issue.subjectIndex))
-    )
-  ) {
-    throw new Error('Unrecognized Solana instruction review points to a readable instruction')
+    if (
+      envelope.review.issues.some(
+        issue =>
+          issue.code === code &&
+          (issue.subjectIndex === undefined || !indexes.has(issue.subjectIndex))
+      )
+    ) {
+      throw new Error(`Solana ${code} review points to a different instruction`)
+    }
   }
   return Object.freeze({
     schema: 'solana.transaction.v1',

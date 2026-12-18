@@ -19,7 +19,6 @@ import {
   parsePendingEvmTransfer
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
 import { RheaSwapTransactionMonitor } from '../../../../src/background/rhea-swap-transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id
@@ -1111,7 +1110,7 @@ test('recovers an approved command after a service worker interruption before si
 test('keeps one signed raw transaction for exact rebroadcast after an ambiguous RPC failure', async () => {
   let known = false
   let pendingSchedules = 0
-  const analytics = []
+  const acceptedIds = []
   const originalError = new Error('network unavailable')
   const testHarness = harness({
     rpc: rpc({
@@ -1123,12 +1122,9 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
     onPendingBroadcast: () => {
       pendingSchedules += 1
     },
-    onBroadcastAccepted: (graph, recovered) =>
-      recovered &&
-      reportBackgroundSendBroadcast(graph, (name, options) => {
-        analytics.push({ name, options })
-        return new Promise(() => {})
-      })
+    onBroadcastAccepted: graph => {
+      acceptedIds.push(graph.root.id)
+    }
   })
   const prepared = await prepare(testHarness.orchestrator)
   const pending = await testHarness.orchestrator.approve({
@@ -1139,7 +1135,7 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
   expect(pending.status).toBe('signed-pending-broadcast')
   expect(pending.cause).toBe(originalError)
   expect(Object.keys(pending)).not.toContain('cause')
-  expect(analytics).toHaveLength(0)
+  expect(acceptedIds).toEqual([])
   expect(pending.graph.root.status).toBe('signed')
   expect(pending.graph.segments[0].evidence).toMatchObject({
     transactionHash,
@@ -1158,8 +1154,7 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
     transactionId: prepared.graph.root.id
   })
   expect(recovered.status).toBe('broadcast')
-  expect(analytics).toHaveLength(1)
-  expect(analytics[0].options.idempotencyKey).toBe(`send-broadcast:${prepared.graph.root.id}`)
+  expect(acceptedIds).toEqual([prepared.graph.root.id])
   expect(recovered.graph.root.status).toBe('broadcast')
   await expect(testHarness.pendingStore.get(prepared.graph.root.id)).resolves.toBeNull()
 })

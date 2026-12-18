@@ -22,7 +22,6 @@ import {
   selectBitcoinCoins
 } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
 
 initEccLib(secp256k1)
 
@@ -102,7 +101,8 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
   }
   let fundingTransaction
   let fundingTransactionId = 'a'.repeat(64)
-  if (addressType === 'p2pkh') {
+  // Every non-Taproot input is signed against its full previous transaction.
+  if (addressType !== 'p2tr') {
     fundingTransaction = new Transaction()
     fundingTransaction.version = 2
     fundingTransaction.addInput(Buffer.alloc(32), 0xffffffff)
@@ -687,19 +687,16 @@ test('keeps the immutable Near Intents graph while broadcasting the Bitcoin orig
 
 test('retains one finalized raw transaction across an ambiguous broadcast and resumes exactly', async () => {
   let pendingSchedules = 0
-  const analytics = []
+  const acceptedIds = []
   const testHarness = harness({
     broadcastThrows: true,
     broadcastKnown: false,
     onPendingBroadcast: () => {
       pendingSchedules += 1
     },
-    onBroadcastAccepted: (input, recovered) =>
-      recovered &&
-      reportBackgroundSendBroadcast(input.graph, (name, options) => {
-        analytics.push({ name, options })
-        return new Promise(() => {})
-      })
+    onBroadcastAccepted: input => {
+      acceptedIds.push(input.graph.root.id)
+    }
   })
   const approval = await prepare(testHarness)
   const pending = await testHarness.orchestrator.approve({
@@ -711,7 +708,7 @@ test('retains one finalized raw transaction across an ambiguous broadcast and re
     status: 'signed-pending-broadcast',
     graph: { root: { status: 'signed' } }
   })
-  expect(analytics).toHaveLength(0)
+  expect(acceptedIds).toEqual([])
   await expect(testHarness.pendingStore.get(transactionId)).resolves.toMatchObject({
     phase: 'signed',
     transactionHash: testHarness.context.prepared.unsignedTransactionId
@@ -724,8 +721,7 @@ test('retains one finalized raw transaction across an ambiguous broadcast and re
   await expect(
     testHarness.orchestrator.resumeBroadcast({ scope, transactionId })
   ).resolves.toMatchObject({ status: 'broadcast', graph: { root: { status: 'broadcast' } } })
-  expect(analytics).toHaveLength(1)
-  expect(analytics[0].options.idempotencyKey).toBe(`send-broadcast:${transactionId}`)
+  expect(acceptedIds).toEqual([transactionId])
   expect(testHarness.reservationCalls.map(call => call[0])).toEqual(['commit'])
   expect(testHarness.inputReservationCalls.map(call => call[0])).toEqual(['commit'])
   await expect(testHarness.pendingStore.get(transactionId)).resolves.toBeNull()

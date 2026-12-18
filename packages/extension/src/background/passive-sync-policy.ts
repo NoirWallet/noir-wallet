@@ -1,13 +1,14 @@
+import { WALLET_CONFIG } from '@/config/wallet'
+import type { SyncJob } from '@/lib/sync-job-store'
+
 export interface PeriodicSyncActivityState {
-  isSchedulerRunning: boolean
   isWalletLocked: boolean
   hasPersistedSnapshot: boolean
   currentHeight: number
-  networkHeight: number
-  lagObservedAt: number
+  job: Pick<SyncJob, 'status' | 'updatedAt' | 'targetHeight'> | null
+  lastProbe?: { height: number; observedAt: number }
   now: number
-  minBlockGap: number
-  maxLagMs: number
+  hasActiveTransactions: () => Promise<boolean>
 }
 
 export interface PassiveSyncDelayOptions {
@@ -23,12 +24,33 @@ export interface InterruptedSyncResumeState {
   resumeOnStartup?: boolean
 }
 
-export function shouldRequestPeriodicSync(state: PeriodicSyncActivityState): boolean {
-  if (state.isSchedulerRunning) return false
-  if (state.isWalletLocked && !state.hasPersistedSnapshot) return false
-  if (!Number.isSafeInteger(state.networkHeight) || state.networkHeight <= 0) return false
-  const gap = Math.max(0, state.networkHeight - Math.max(0, state.currentHeight))
-  return gap > 0 && (gap >= state.minBlockGap || state.now - state.lagObservedAt >= state.maxLagMs)
+export async function getPeriodicSyncGap(state: PeriodicSyncActivityState): Promise<number | null> {
+  const { currentHeight, job, lastProbe, now, isWalletLocked } = state
+  if (isWalletLocked && !state.hasPersistedSnapshot) return null
+  if (job && job.status !== 'completed' && job.targetHeight > currentHeight) return 1
+  if (await state.hasActiveTransactions().catch(() => false)) return 1
+
+  const { SYNC } = WALLET_CONFIG
+  const gap = isWalletLocked ? SYNC.LOCKED_MIN_GAP_BLOCKS : SYNC.BACKGROUND_MIN_GAP_BLOCKS
+  let observedAt = 0
+  let height = currentHeight
+  if (job?.status === 'completed') {
+    observedAt = job.updatedAt
+    height = job.targetHeight
+  }
+  if (
+    lastProbe &&
+    lastProbe.observedAt >= (job?.updatedAt ?? 0) &&
+    Number.isSafeInteger(lastProbe.height)
+  ) {
+    observedAt = lastProbe.observedAt
+    height = lastProbe.height
+  }
+  const remaining = gap - Math.max(0, height - currentHeight)
+  const elapsed = now - observedAt
+  if (observedAt > 0 && elapsed >= 0 && elapsed < remaining * SYNC.TARGET_BLOCK_INTERVAL_MS)
+    return null
+  return gap
 }
 
 export function computePassiveSyncDelayMinutes(options: PassiveSyncDelayOptions): number {

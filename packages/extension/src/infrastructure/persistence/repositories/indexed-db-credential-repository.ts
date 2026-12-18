@@ -35,7 +35,9 @@ import {
 
 export const CREDENTIAL_REPOSITORY_DATABASE = Object.freeze({
   name: 'noir-wallet-credential-db',
-  version: 1
+  // Version 2 adds nearAttachedKeySlots. Builds that already created this
+  // database at version 2 cannot be opened again at version 1.
+  version: 2
 })
 
 const STORE_NAMES = Object.freeze({
@@ -46,6 +48,7 @@ const STORE_NAMES = Object.freeze({
 })
 
 const ALL_STORE_NAMES = Object.freeze(Object.values(STORE_NAMES))
+const NEAR_ATTACHED_KEY_SLOT_STORE = 'nearAttachedKeySlots'
 const CREDENTIAL_SET_GENERATION_INDEX = 'byCredentialGenerationId'
 
 export interface IndexedDbCredentialRepositoryOptions {
@@ -75,6 +78,9 @@ function openDatabase(databaseName: string): Promise<IDBDatabase> {
       }
       if (!database.objectStoreNames.contains(STORE_NAMES.retirements)) {
         database.createObjectStore(STORE_NAMES.retirements, { keyPath: 'credentialSetRef' })
+      }
+      if (!database.objectStoreNames.contains(NEAR_ATTACHED_KEY_SLOT_STORE)) {
+        database.createObjectStore(NEAR_ATTACHED_KEY_SLOT_STORE, { keyPath: 'slotId' })
       }
     }
     request.onsuccess = () => {

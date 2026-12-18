@@ -1,6 +1,33 @@
 import { MAXIMUM_ASSET_PRICE_ITEMS, type AssetPriceQuote } from '@/core/prices/asset-price'
+import { readPancakeSwapPrices } from '@/services/market/pancakeswap'
+import { readRheaBatchPrices, supportsRheaBatchPrice } from '@/services/market/rhea-batch-prices'
+import { pancakeSwapKey } from '@/services/tokens/pancakeswap'
 
 export const FAST_PRICE_INTERVAL_MS = 5_000
+
+export function supportsBatchPrice(assetId: string): boolean {
+  return pancakeSwapKey(assetId) !== null || supportsRheaBatchPrice(assetId)
+}
+
+export async function readBatchPrices(
+  assetIds: readonly string[]
+): Promise<readonly AssetPriceQuote[]> {
+  const pancake = new Map<string, string>()
+  const other = []
+  for (const assetId of assetIds) {
+    const key = pancakeSwapKey(assetId)
+    if (key) pancake.set(key, assetId.toLowerCase())
+    else other.push(assetId)
+  }
+  const [prices, remaining] = await Promise.all([
+    readPancakeSwapPrices(pancake),
+    readRheaBatchPrices(other)
+  ])
+  const covered = new Set(prices.map(quote => quote.assetId))
+  const missing = [...pancake.values()].filter(id => !covered.has(id))
+  const fallback = missing.length ? await readRheaBatchPrices(missing) : []
+  return Object.freeze([...prices, ...remaining, ...fallback])
+}
 
 export class BatchPriceRequests {
   private readonly pending = new Map<string, Promise<ReadonlyMap<string, AssetPriceQuote>>>()

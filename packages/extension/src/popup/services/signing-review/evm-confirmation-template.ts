@@ -4,6 +4,7 @@ import type {
   EvmTypedDataSummary,
   SigningSummary
 } from '@/core/keyring/domain'
+import { english, type Translator } from '@/i18n/translator'
 import { decodeErc20CalldataRequest } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import { unlimitedSpendingCapRaw } from '@/infrastructure/chains/evm/erc20-approve-amount'
 import { decodeEvmPermitReview } from '@/infrastructure/chains/evm/evm-permit-review'
@@ -147,8 +148,7 @@ function messageRows(
   return presentation.sections.flatMap(section =>
     section.rows
       .filter(
-        row =>
-          row.label === 'Content' || row.label === 'Message' || row.label.startsWith('Message.')
+        row => row.role === 'content' || row.label === 'Message' || row.label.startsWith('Message.')
       )
       .map(row => ({ label: row.label, value: row.value }))
   )
@@ -254,9 +254,10 @@ function verifyingContract(summary: EvmTypedDataSummary): string | null {
 function presentTypedData(
   summary: EvmTypedDataSummary,
   presentation: EvmReviewPresentationOptions,
-  copy: string | null | undefined
+  copy: string | null | undefined,
+  t: Translator
 ): EvmDappConfirmation {
-  const reviewed = evmTypedDataReview(summary, presentation)
+  const reviewed = evmTypedDataReview(summary, presentation, t)
   const rows = messageRows(reviewed)
   const copyText = evmTypedDataJsonForDigest(summary, copy)
   if (decodeEvmPermitReview(summary) && reviewed.tokenAuthorization) {
@@ -278,12 +279,12 @@ function presentTypedData(
   }
 }
 
-function presentPersonal(summary: EvmPersonalMessageSummary): EvmDappConfirmation {
+function presentPersonal(summary: EvmPersonalMessageSummary, t: Translator): EvmDappConfirmation {
   return {
     kind: 'signature-request',
     interactingAddress: null,
     interactingSymbol: null,
-    messageRows: messageRows(evmPersonalMessageReview(summary)),
+    messageRows: messageRows(evmPersonalMessageReview(summary, t)),
     copyText: summary.fields.message.value
   }
 }
@@ -291,15 +292,16 @@ function presentPersonal(summary: EvmPersonalMessageSummary): EvmDappConfirmatio
 export function presentEvmDappConfirmation(
   summary: SigningSummary,
   presentation: EvmReviewPresentationOptions = {},
-  copy?: string | null
+  copy?: string | null,
+  t: Translator = english
 ): EvmDappConfirmation | null {
   switch (summary.schema) {
     case 'evm.transaction.v1':
       return presentTransaction(summary, presentation)
     case 'evm.typed-data.v1':
-      return presentTypedData(summary, presentation, copy)
+      return presentTypedData(summary, presentation, copy, t)
     case 'evm.personal-message.v1':
-      return presentPersonal(summary)
+      return presentPersonal(summary, t)
     default:
       return null
   }

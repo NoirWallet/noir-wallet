@@ -6,12 +6,20 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import type { SwapToken } from '@/core/services/intents-api'
 import { RHEA_SWAP_CHAIN_CATALOG, type RheaSwapToken } from '@/core/services/rhea-swap'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { readPancakeSwapTokens } from '@/services/tokens/pancakeswap'
 import { userEvmAssetsClient } from './user-evm-assets-client'
 import type { ManagedTokenRow } from './managed-token-list'
 
 export interface InspectedTokenAddress {
   readonly candidate: UserEvmAssetCandidate
   readonly token: SwapToken
+}
+
+export interface TokenAddressMatch {
+  readonly chainId: string
+  readonly networkName: string
+  readonly token: SwapToken
+  readonly inspected?: InspectedTokenAddress
 }
 
 export function isEvmTokenContractAddress(value: string): boolean {
@@ -27,8 +35,8 @@ function requireNetwork(chainId: string) {
   return network
 }
 
-export function toDiscoveredSwapToken(
-  asset: UserEvmAssetCandidate | UserEvmAssetRecord
+function toDiscoveredSwapToken(
+  asset: Pick<UserEvmAssetRecord, 'assetId' | 'chainId' | 'contractAddress' | 'metadata'>
 ): SwapToken {
   const network = requireNetwork(asset.chainId)
   const rheaChain = RHEA_SWAP_CHAIN_CATALOG.find(
@@ -46,11 +54,91 @@ export function toDiscoveredSwapToken(
   })
 }
 
+export async function discoverTokenAddresses(input: {
+  chainIds: readonly string[]
+  contractAddress: string
+  signal: AbortSignal
+  rpcOnly?: boolean
+  onMatch: (match: TokenAddressMatch) => void
+}) {
+  const { signal, onMatch } = input
+  const address = input.contractAddress.trim().toLowerCase()
+  if (signal.aborted || !isEvmTokenContractAddress(address)) return
+  const networks = resolveEvmNetworkCatalog(
+    DEFAULT_NETWORK,
+    getActiveChainEndpointSettings()
+  ).filter(network => input.chainIds.includes(network.chainId))
+  const catalog = input.rpcOnly
+    ? null
+    : await readPancakeSwapTokens(
+        networks.map(network => `${network.chainId}/erc20:${address}`),
+        signal
+      ).catch(() => null)
+  const missing: typeof networks = []
+  for (const network of networks) {
+    if (signal.aborted) return
+    const { chainId } = network
+    const assetId = `${chainId}/erc20:${address}`
+    const metadata = catalog?.get(assetId)
+    if (metadata) {
+      const token = toDiscoveredSwapToken({
+        chainId,
+        assetId,
+        contractAddress: address as `0x${string}`,
+        metadata
+      })
+      onMatch({ chainId, networkName: network.displayName, token })
+    } else missing.push(network)
+  }
+  const worker = async () => {
+    while (!signal.aborted) {
+      const network = missing.shift()
+      if (!network) return
+      const inspected = await inspectTokenAddress({
+        chainId: network.chainId,
+        contractAddress: address
+      }).catch(() => null)
+      if (inspected && !signal.aborted)
+        onMatch({
+          chainId: network.chainId,
+          networkName: network.displayName,
+          token: inspected.token,
+          inspected
+        })
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(3, missing.length) }, worker))
+}
+
+export async function addTokenAddressMatch(match: TokenAddressMatch, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const { chainId, token } = match
+  const inspected =
+    match.inspected ??
+    (await inspectTokenAddress({ chainId, contractAddress: token.contractAddress ?? '' }))
+  signal.throwIfAborted()
+  if (
+    inspected.candidate.chainId !== chainId ||
+    inspected.candidate.assetId !== token.assetId ||
+    inspected.candidate.contractAddress !== token.contractAddress ||
+    inspected.token.decimals !== token.decimals ||
+    inspected.token.symbol !== token.symbol
+  )
+    throw new Error('Token metadata does not match the contract')
+  const { candidate } = inspected
+  requireNetwork(chainId)
+  const added = await userEvmAssetsClient.add(candidate)
+  if (added.assetId !== candidate.assetId || added.chainId !== chainId) {
+    throw new Error('Token addition returned a different asset')
+  }
+  return inspected
+}
+
 export function toWalletEvmSwapToken(input: {
   readonly assetId: string
   readonly chainId: string
   readonly contractAddress: string
-  readonly metadata: AssetDisplayMetadata
+  readonly metadata: Pick<AssetDisplayMetadata, 'symbol' | 'decimals' | 'iconUrl'>
 }): RheaSwapToken | null {
   const address = input.contractAddress.toLowerCase()
   const chain = RHEA_SWAP_CHAIN_CATALOG.find(
@@ -166,15 +254,6 @@ export async function inspectTokenAddress(input: {
     throw new Error('Token inspection returned a different network or address')
   }
   return Object.freeze({ candidate, token: toDiscoveredSwapToken(candidate) })
-}
-
-export async function addInspectedToken(candidate: UserEvmAssetCandidate): Promise<SwapToken> {
-  requireNetwork(candidate.chainId)
-  const added = await userEvmAssetsClient.add(candidate)
-  if (added.assetId !== candidate.assetId || added.chainId !== candidate.chainId) {
-    throw new Error('Token addition returned a different asset')
-  }
-  return toDiscoveredSwapToken(added)
 }
 
 export function findVerifiedRheaSwapToken(

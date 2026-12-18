@@ -1,6 +1,36 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ZcashWorkerClient } from '../../../src/core/worker/client.ts'
+import {
+  WorkerInitializationCancelledError,
+  ZcashWorkerClient
+} from '../../../src/core/worker/client.ts'
+import { DedupPromise } from '../../../src/lib/async-utils.ts'
+
+test('a cancelled worker init cannot mark its replacement ready or prevent another lock', async () => {
+  const client = Object.create(ZcashWorkerClient.prototype)
+  client.environment = 'offscreen'
+  client.walletId = 'wallet-a'
+  client.initDedup = new DedupPromise()
+  const first = Promise.withResolvers()
+  const second = Promise.withResolvers()
+  client.request = () => first.promise
+  const cancelled = assert.rejects(
+    client.init('mainnet', 'https://example.invalid'),
+    WorkerInitializationCancelledError
+  )
+  client.abortPendingInit()
+  client.request = () => second.promise
+  const replacement = client.init('mainnet', 'https://example.invalid')
+  await cancelled
+  first.resolve(true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(client.getInitStatus(), { isInitialized: false, isLoading: true })
+
+  client.abortPendingInit()
+  second.resolve(true)
+  await assert.rejects(replacement, WorkerInitializationCancelledError)
+  assert.deepEqual(client.getInitStatus(), { isInitialized: false, isLoading: false })
+})
 
 // Reset must reach an offscreen runtime even when this client never initialized it.
 test('forced strict reset propagates failure, preserves retry state, and clears it after success', async () => {

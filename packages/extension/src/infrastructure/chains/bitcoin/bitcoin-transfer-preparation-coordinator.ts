@@ -21,7 +21,7 @@ import {
   type BitcoinInputReservation,
   type BitcoinInputReservationRepository
 } from './bitcoin-input-reservation-model'
-import { buildBitcoinPsbt } from './bitcoin-psbt-builder'
+import { bitcoinInputsNeedPreviousTransactions, buildBitcoinPsbt } from './bitcoin-psbt-builder'
 import { collectBitcoinSpendableUtxos } from './bitcoin-spendable-utxos'
 import {
   BITCOIN_DEFAULT_FEE_TARGET_BLOCKS,
@@ -259,21 +259,20 @@ export class BitcoinTransferPreparationCoordinator {
       feeRateSatsPerVbyte: feeRate.satsPerVbyte,
       utxos
     })
-    const previousTransactions =
-      addressType === 'p2pkh'
-        ? await Promise.all(
-            [...new Set(selection.selectedUtxos.map(utxo => utxo.transactionId))].map(
-              async transactionId =>
-                Object.freeze({
+    const previousTransactions = bitcoinInputsNeedPreviousTransactions(addressType)
+      ? await Promise.all(
+          [...new Set(selection.selectedUtxos.map(utxo => utxo.transactionId))].map(
+            async transactionId =>
+              Object.freeze({
+                transactionId,
+                rawTransactionHex: await this.options.rpc.getRawTransaction(
                   transactionId,
-                  rawTransactionHex: await this.options.rpc.getRawTransaction(
-                    transactionId,
-                    input.signal
-                  )
-                })
-            )
+                  input.signal
+                )
+              })
           )
-        : undefined
+        )
+      : undefined
     assertNotCancelled(input.signal)
 
     let inputReservation: BitcoinInputReservation | null = null

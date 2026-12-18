@@ -20,7 +20,7 @@ import {
   isPrivateQuotePurpose,
   isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
-  rheaSwapReferral,
+  rheaSwapQuoteReferral,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope,
   type RheaSwapToken
@@ -38,6 +38,7 @@ import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-mon
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
+import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress
@@ -149,7 +150,9 @@ function parseStoredRequest(value: unknown): QuoteRequest {
     slippageBps: value.slippageBps,
     sender: value.sender,
     recipient: value.recipient,
-    confidentiality: value.confidentiality
+    confidentiality: value.confidentiality,
+    // Near Intents quotes persist swapType. Dropping it fails the field-count check below.
+    ...(value.swapType === undefined ? {} : { swapType: value.swapType })
   })
   const extensions = value.extensions
   if (!isRecord(extensions) || typeof extensions.referral !== 'string') {
@@ -224,7 +227,7 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
   const request = parseStoredRequest(value.request)
   const privateSwapScope = parseStoredQuoteScope(value.privateSwapScope, request.fromChain)
   const referral = request.extensions?.referral
-  const expectedReferral = rheaSwapReferral(privateSwapScope?.purpose)
+  const expectedReferral = rheaSwapQuoteReferral(privateSwapScope?.purpose, request)
   if (referral !== expectedReferral && referral !== NOIR_SWAP_REFERRAL) {
     throw new Error('Stored RHEA Swap referral does not match its route')
   }
@@ -501,10 +504,9 @@ export function createBackgroundRheaSwapService(
       ? {
           publicConfidentialTransfer: new PublicConfidentialTransfer(
             new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
-            async input => (await import('./one-click-status')).queryOneClickOrderStatus(input),
+            queryOneClickOrderStatus,
             undefined,
-            async (...input) =>
-              (await import('./one-click-status')).resolveZcashOneClickViewer(...input),
+            resolveZcashOneClickViewer,
             resolvePrivateWithdrawRefundAddress
           )
         }
@@ -526,17 +528,6 @@ export async function readBackgroundRheaSwapCatalog(
   const service = createBackgroundRheaSwapService()
   if (!service) throw new Error('RHEA Swap is unavailable')
   return service.listTokens(input)
-}
-
-export async function prewarmBackgroundRheaSwapCatalog(chainIds: readonly number[]): Promise<void> {
-  const unique = [...new Set(chainIds)]
-  for (let index = 0; index < unique.length; index += 2) {
-    const tokenListChainIds = unique.slice(index, index + 2)
-    await Promise.all([
-      readBackgroundRheaSwapCatalog({ direction: 'from', tokenListChainIds }),
-      readBackgroundRheaSwapCatalog({ direction: 'cross-chain-to', tokenListChainIds })
-    ])
-  }
 }
 
 export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Promise<void> {

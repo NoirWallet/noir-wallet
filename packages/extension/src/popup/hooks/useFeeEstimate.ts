@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getNu8SendQuoteFailure } from '@/popup/services/zcash-send-validation'
 import { marginalFeeForTier, type DepositEstimate } from '@/core/zcash/fee-policy'
@@ -55,6 +56,7 @@ interface UseFeeEstimateArgs {
 type EstimateState = Omit<TierEstimate, 'retry'> & {
   key: string
   syncRequiredAtHeight?: number | null
+  retryAutomatically?: boolean
 }
 type Recovery = ReturnType<typeof useZcashSendSyncRecovery>
 const emptyEstimate = {
@@ -84,6 +86,7 @@ function useEstimateForTier(
   selected: boolean,
   recovery: Recovery
 ) {
+  const { t } = useTranslation()
   const [generation, setGeneration] = useState(0)
   const [state, setState] = useState<EstimateState>({ ...emptyEstimate, key: '' })
   const sequence = useRef(0)
@@ -99,11 +102,11 @@ function useEstimateForTier(
   const key = JSON.stringify([draftKey, feeTier, active, scopeKey, generation])
 
   const request = useCallback(
-    async (recovering: boolean): Promise<ZcashSendEstimateOutcome> => {
+    async (recovering: boolean, retrying = false): Promise<ZcashSendEstimateOutcome> => {
       if (!active || (!recovering && !canEstimateNormally())) return 'discarded'
       const current = ++sequence.current
       const startedAtHeight = getPersistedHeight()
-      setState({ ...emptyEstimate, loading: true, key })
+      if (!retrying) setState({ ...emptyEstimate, loading: true, key })
       try {
         let expectedQuoteId: string | undefined
         let result: DepositEstimate & { amountZats?: string }
@@ -159,15 +162,20 @@ function useEstimateForTier(
         return 'success'
       } catch (error) {
         if (current !== sequence.current) return 'discarded'
-        const failure = sourceAddress ? getNu8SendQuoteFailure(error, false) : classifyError(error)
+        const failure = sourceAddress
+          ? getNu8SendQuoteFailure(error, false, t)
+          : classifyError(error)
         const syncRequired = isZcashSendSyncRequired(error)
+        const insufficientBalance =
+          'amountError' in failure ? failure.amountError : !!failure.balanceAsset
         setState({
           ...emptyEstimate,
           error: true,
+          retryAutomatically:
+            !retrying && !recovering && !syncRequired && !insufficientBalance && failure.retryable,
           retryable: failure.retryable,
           errorMessage: 'userMessage' in failure ? failure.userMessage : failure.message,
-          insufficientBalance:
-            'amountError' in failure ? failure.amountError : !!failure.balanceAsset,
+          insufficientBalance,
           ...(!recovering && syncRequired ? { syncRequiredAtHeight: startedAtHeight } : {}),
           key
         })
@@ -185,6 +193,7 @@ function useEstimateForTier(
       key,
       memo,
       sourceAddress,
+      t,
       to,
       type
     ]
@@ -201,6 +210,12 @@ function useEstimateForTier(
   }, [active, debounceMs, key, request])
 
   const currentState = state.key === key ? state : null
+  const retryAutomatically = currentState?.retryAutomatically
+  useEffect(() => {
+    if (!selected || !retryAutomatically) return
+    const timer = setTimeout(() => void request(false, true), 1_000)
+    return () => clearTimeout(timer)
+  }, [request, retryAutomatically, selected])
   const syncRequiredAtHeight = currentState?.syncRequiredAtHeight
   useEffect(() => {
     if (selected && syncRequiredAtHeight !== undefined) {
@@ -217,6 +232,7 @@ function useEstimateForTier(
   const {
     key: _key,
     syncRequiredAtHeight: _height,
+    retryAutomatically: _retryAutomatically,
     ...estimateState
   }: EstimateState = currentState ?? { ...emptyEstimate, key, loading: active }
   return { ...estimateState, retry, request }

@@ -7,6 +7,7 @@ import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { ShieldReceive } from './ShieldReceive'
 import { useWalletStore } from '@/store/wallet-store'
+import { useTranslation } from '@/i18n'
 
 export function Receive() {
   const [params] = useSearchParams()
@@ -23,6 +24,7 @@ export function Receive() {
 }
 
 function ActivePublicReceive() {
+  const { t } = useTranslation()
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
   const { activeAccount, loading, error, contextChanging, refresh } = useActiveAccountNetworks()
@@ -43,17 +45,18 @@ function ActivePublicReceive() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Address" showBack />
+      <PageHeader title={t('portfolio.address')} showBack />
       <div className="px-4 py-6 text-center text-sm text-muted">
         {error ? (
           <TransactionNotice
-            message="Unable to load account addresses."
+            message={t('portfolio.receiveLoadAddressesFailed')}
+            retryLabel={t('portfolio.tryAgain')}
             onRetry={() => void refresh()}
           />
         ) : loading || contextChanging ? (
-          <ListSkeleton rows={4} label="Loading addresses" card />
+          <ListSkeleton rows={4} label={t('portfolio.loadingAddresses')} card />
         ) : (
-          <p role="status">No account available</p>
+          <p role="status">{t('portfolio.noAccount')}</p>
         )}
       </div>
     </div>

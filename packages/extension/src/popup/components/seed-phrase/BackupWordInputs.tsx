@@ -1,15 +1,18 @@
 import { Input } from '../ui/input'
 import { Skeleton } from '../ui/skeleton'
 import type { useWalletBackupVerification } from '@/popup/hooks/useWalletBackupVerification'
+import { useTranslation } from '@/i18n'
 
 export function BackupWordInputs({
   verification
 }: {
   verification: ReturnType<typeof useWalletBackupVerification>
 }) {
+  const { t } = useTranslation()
+  const errorText = verification.error
   if (verification.isPreparing)
     return (
-      <div role="status" aria-label="Preparing backup check" className="space-y-4">
+      <div role="status" aria-label={t('recovery.prepareBackup')} className="space-y-4">
         {Array.from({ length: 2 }, (_, index) => (
           <div key={index} className="space-y-2">
             <Skeleton className="h-4 w-16" />
@@ -19,9 +22,9 @@ export function BackupWordInputs({
       </div>
     )
   if (!verification.wordIndices) {
-    return verification.error ? (
+    return errorText ? (
       <p role="alert" className="text-sm text-danger">
-        {verification.error}
+        {errorText}
       </p>
     ) : null
   }
@@ -29,7 +32,7 @@ export function BackupWordInputs({
     <div className="space-y-4">
       {verification.wordIndices.map((wordIndex, position) => (
         <label key={wordIndex} className="block text-sm text-muted">
-          Word {wordIndex + 1}
+          {t('recovery.wordNumber', { number: wordIndex + 1 })}
           <Input
             value={verification.words[position]}
             onChange={event => verification.setWord(position, event.target.value)}
@@ -39,9 +42,9 @@ export function BackupWordInputs({
           />
         </label>
       ))}
-      {verification.error && (
+      {errorText && (
         <p role="alert" className="text-sm text-danger">
-          {verification.error}
+          {errorText}
         </p>
       )}
     </div>

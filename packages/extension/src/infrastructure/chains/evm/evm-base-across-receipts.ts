@@ -1,4 +1,5 @@
 import { DedupPromise } from '@/lib/async-utils'
+import { withFetchBatchTimeout } from '@/lib/fetch'
 import type { ActivityItem } from '@/core/activity'
 import { parseAssetId } from '@/core/chains/registry'
 import {
@@ -288,33 +289,38 @@ export function createBaseAcrossReceiptHistory(input: {
         const now = Date.now()
         if (cached && cached.retryAfter > now) return cached.items
         const cursor = cached?.baseAcrossCursor ?? { block: START_BLOCK, logIndex: -1 }
-        const timeout = AbortSignal.timeout(8_000)
-        const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout
-        const rpc: BaseRpc = (method, params) => input.rpc.requestDAppRead(method, params, signal)
         let next = cursor
         let rows: ReceiptRow[] = []
         let successfulSyncAt = cached?.successfulSyncAt ?? null
         try {
-          const block = await input.rpc.requestDAppRead(
-            'eth_getBlockByNumber',
-            ['finalized', false],
-            signal
+          const results = await withFetchBatchTimeout(
+            8_000,
+            async signal => {
+              const rpc: BaseRpc = (method, params) =>
+                input.rpc.requestDAppRead(method, params, signal, 'history')
+              const block = await input.rpc.requestDAppRead(
+                'eth_getBlockByNumber',
+                ['finalized', false],
+                signal
+              )
+              const finalized = number(record(block).number)
+              const latestStart = Math.max(START_BLOCK, finalized - SCAN_SIZE + 1)
+              return Promise.allSettled([
+                scanBaseAcrossReceipts(cursor, finalized, address, rpc),
+                ...(latestStart >= cursor.block + SCAN_SIZE
+                  ? [
+                      scanBaseAcrossReceipts(
+                        { block: latestStart, logIndex: -1 },
+                        finalized,
+                        address,
+                        rpc
+                      )
+                    ]
+                  : [])
+              ])
+            },
+            request.signal
           )
-          const finalized = number(record(block).number)
-          const latestStart = Math.max(START_BLOCK, finalized - SCAN_SIZE + 1)
-          const results = await Promise.allSettled([
-            scanBaseAcrossReceipts(cursor, finalized, address, rpc),
-            ...(latestStart >= cursor.block + SCAN_SIZE
-              ? [
-                  scanBaseAcrossReceipts(
-                    { block: latestStart, logIndex: -1 },
-                    finalized,
-                    address,
-                    rpc
-                  )
-                ]
-              : [])
-          ])
           const [backfill] = results
           if (backfill.status === 'fulfilled') next = backfill.value.cursor
           rows = results.flatMap(result => (result.status === 'fulfilled' ? result.value.rows : []))

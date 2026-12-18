@@ -15,11 +15,7 @@ import {
   createBitcoinActivityHistorySource,
   createConfiguredBitcoinEsploraClient
 } from '../chains/bitcoin'
-import {
-  createEvmActivityHistoryBatchReader,
-  createEvmActivityHistoryReader,
-  createConfiguredEvmRpcClient
-} from '../chains/evm'
+import { createEvmHistoryRoutes, createConfiguredEvmRpcClient } from '../chains/evm'
 import {
   BASE_ACROSS_CHAIN_ID,
   createBaseAcrossReceiptHistory
@@ -53,15 +49,7 @@ export function createConfiguredActivityHistorySources(input: {
           rpc: createConfiguredBitcoinEsploraClient(input.network, input.bitcoinCustomRpcUrl)
         })
       : undefined,
-    evmHistorySources: Object.freeze(
-      evmNetworks.map(network =>
-        Object.freeze({
-          chainId: network.chainId,
-          source: createEvmActivityHistoryReader(input.network, network)
-        })
-      )
-    ),
-    evmBatchHistory: createEvmActivityHistoryBatchReader(evmNetworks),
+    evmHistory: createEvmHistoryRoutes(evmNetworks),
     baseAcrossHistory: base
       ? createBaseAcrossReceiptHistory({
           nativeAssetId: `${base.chainId}/slip44:${base.nativeCurrency.slip44Reference}`,

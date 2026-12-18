@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import {
   Dialog,
@@ -8,9 +9,6 @@ import {
   DialogHeader,
   DialogTitle
 } from '../ui/dialog'
-
-export const PRIVATE_ADDRESS_WARNING =
-  'Use Deposit to fund this Incognito address. A direct transfer can expose the link to the sender.'
 
 export function PrivateAddressWarningDialog({
   address,
@@ -23,6 +21,7 @@ export function PrivateAddressWarningDialog({
   readonly onClose: () => void
   readonly onConfirm: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <Dialog open={address !== null} onOpenChange={open => !open && onClose()}>
       <DialogContent position="center" className="max-w-[343px] rounded-2xl p-5">
@@ -30,9 +29,11 @@ export function PrivateAddressWarningDialog({
           <div className="mb-1 flex size-10 items-center justify-center rounded-full bg-warning-surface text-warning">
             <Icon icon="lucide:shield-alert" width={21} height={21} />
           </div>
-          <DialogTitle>{showQr ? 'Show' : 'Copy'} Incognito address?</DialogTitle>
+          <DialogTitle>
+            {showQr ? t('portfolio.showIncognitoAddress') : t('portfolio.copyIncognitoAddress')}
+          </DialogTitle>
           <DialogDescription className="leading-relaxed text-warning">
-            {PRIVATE_ADDRESS_WARNING}
+            {t('portfolio.incognitoAddressWarning')}
           </DialogDescription>
         </DialogHeader>
         {address && (
@@ -42,10 +43,10 @@ export function PrivateAddressWarningDialog({
         )}
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="button" onClick={onConfirm}>
-            {showQr ? 'Show QR code' : 'Copy anyway'}
+            {showQr ? t('portfolio.showQr') : t('portfolio.copyAnyway')}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -98,7 +98,8 @@ export interface NearReadRpc {
   readonly assertExpectedChain: (signal?: AbortSignal) => Promise<void>
   readonly getAccount: (
     accountId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    purpose?: 'transaction'
   ) => Promise<NearAccountSnapshot | null>
   readonly getAccessKey: (
     accountId: string,
@@ -133,7 +134,8 @@ export interface NearReadRpc {
   readonly isFungibleTokenAccountRegistered: (
     contractId: string,
     accountId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    purpose?: 'transaction'
   ) => Promise<boolean>
 }
 

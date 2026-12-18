@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../ui/button'
 import { DialogHeader, DialogTitle } from '../ui/dialog'
@@ -33,6 +34,7 @@ export function AddAccountZcashHistoryContent({
   priorUsageDetected,
   onConfirm
 }: AddAccountZcashHistoryContentProps) {
+  const { t } = useTranslation()
   const fullRecoveryHeight = getFullZcashRecoveryBirthdayHeight(DEFAULT_NETWORK)
   const [historyMode, setHistoryMode] = useState<ZcashHistoryMode | null>(
     priorUsageDetected ? 'restore' : null
@@ -61,17 +63,15 @@ export function AddAccountZcashHistoryContent({
       if (parsed.height === null) {
         throw new ZcashAccountHistoryValidationError(
           parsed.error === 'format'
-            ? 'Enter a valid Zcash block height.'
-            : `Block height must be ${fullRecoveryHeight.toLocaleString()} or later.`
+            ? t('onboarding.invalidHeight')
+            : t('account.minimumHeight', { height: fullRecoveryHeight.toLocaleString() })
         )
       }
       return parsed.height
     }
 
     if (!syncDate) {
-      throw new ZcashAccountHistoryValidationError(
-        'Select a date before your account’s first transaction.'
-      )
+      throw new ZcashAccountHistoryValidationError(t('onboarding.missingRecoveryDate'))
     }
     return resolveZcashHistoryRecoveryDate(syncDate, fullRecoveryHeight, timestamp =>
       zcashWalletRuntimeClient.getBlockByTime(timestamp)
@@ -86,7 +86,7 @@ export function AddAccountZcashHistoryContent({
       return
     }
     if (historyMode !== 'restore') {
-      setError('Choose whether this Zcash account has received ZEC before.')
+      setError(t('account.chooseHistory'))
       return
     }
 
@@ -112,11 +112,9 @@ export function AddAccountZcashHistoryContent({
   return (
     <>
       <DialogHeader className="px-5 pb-4 pt-5">
-        <DialogTitle className="sr-only">Zcash account history</DialogTitle>
+        <DialogTitle className="sr-only">{t('account.historyTitle')}</DialogTitle>
         <p className="pr-8 text-sm text-muted-foreground">
-          {priorUsageDetected
-            ? 'When should recovery begin for this Zcash account?'
-            : 'Has this account received ZEC before?'}
+          {priorUsageDetected ? t('account.recoveryStart') : t('account.receivedBefore')}
         </p>
       </DialogHeader>
 
@@ -154,7 +152,7 @@ export function AddAccountZcashHistoryContent({
           isLoading={isResolving}
           className="h-[45px] w-full"
         >
-          Continue
+          {t('common.continue')}
         </Button>
       </div>
     </>

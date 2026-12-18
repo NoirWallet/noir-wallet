@@ -3,7 +3,7 @@ import type { DetectedEvmAssetRecord } from '@/core/chains/user-assets'
 import { resolveSwapTokenAssetIds } from '@/core/services/intents-managed-assets'
 import type { RheaSwapToken } from '@/core/services/rhea-swap/rhea-swap-model'
 import { DedupPromise, InFlightRequests, SerialTaskQueue } from '@/lib/async-utils'
-import { fetchJsonWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import type { Network } from '@/types'
 
 const TOKEN_TRADABILITY_URL = 'https://api.zknoir.com/v1/token/tradable'
@@ -131,7 +131,11 @@ export class TokenTradabilityService {
       readonly evmNetworks: readonly EvmNetworkConfig[]
       readonly refreshCatalog?: () => Promise<void>
     }
-  ): Promise<{ readonly candidates: readonly T[]; readonly visibilityChanged: boolean }> {
+  ): Promise<{
+    readonly candidates: readonly T[]
+    readonly visibilityChanged: boolean
+    readonly unresolvedAssetIds?: readonly string[]
+  }> {
     if (this.network !== 'mainnet' || candidates.length === 0) {
       return { candidates, visibilityChanged: false }
     }
@@ -140,7 +144,11 @@ export class TokenTradabilityService {
     const remaining = candidates.filter(candidate => !catalogAssetIds.has(candidate.assetId))
     const decisions = remaining.length > 0 ? await this.readDecisions().catch(() => null) : null
     const changed = decisions ? await this.recheck(remaining, decisions) : undefined
+    const unresolvedAssetIds = remaining
+      .filter(item => !decisions?.has(item.assetId))
+      .map(item => item.assetId)
     return {
+      ...(unresolvedAssetIds.length && { unresolvedAssetIds }),
       candidates: candidates.filter(({ assetId }) =>
         isAllowedAssetId(assetId, catalogAssetIds, decisions)
       ),
@@ -185,8 +193,8 @@ export class TokenTradabilityService {
     const tokens = Object.fromEntries(
       [...requested].map(([chain, contracts]) => [chain, [...contracts]])
     )
-    const response = await fetchJsonWithTimeout(TOKEN_TRADABILITY_URL, {
-      ...jsonRequestInit({ method: 'POST', credentials: 'omit', redirect: 'error' }, { tokens }),
+    const response = await request(TOKEN_TRADABILITY_URL, {
+      json: { tokens },
       timeoutMs: 5_000,
       maxBytes: 64 * 1024,
       fetcher: this.options.fetch

@@ -5,41 +5,73 @@ import { Button } from '../../components/ui/button'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { SidebarModeToggle } from '@/popup/components/shell/SidebarModeToggle'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { useTranslation } from '@/i18n'
+import { taskWalletsEnabled } from '@/popup/hooks/useTaskWallets'
+import { useHasTasks } from '@/popup/hooks/useHasTasks'
+import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
 
 export function Settings() {
   const { navigate } = useNavigate()
   const { activeAccount } = useActiveAccountNetworks()
+  const { t } = useTranslation()
+  // Only recovery-phrase accounts derive task addresses, and only one that has had a task shows
+  // the task settings: most people never start a task.
+  const hasTasks = useHasTasks(
+    taskFeaturesEnabled && activeAccount?.walletSource.kind === 'software'
+  )
 
   const menuItems = [
     {
-      label: 'Address Book',
+      label: t('settings.addressBook'),
       icon: 'lucide:contact-round',
       action: () => navigate('/address-book')
     },
-    { label: 'DApps Connection', icon: 'lucide:link', action: () => navigate('/dapp-connections') },
-    { label: 'General', icon: 'lucide:heart', action: () => navigate('/general') },
     {
-      label: 'Security & Privacy',
+      label: t('settings.dappConnections'),
+      icon: 'lucide:link',
+      action: () => navigate('/dapp-connections')
+    },
+    ...(taskWalletsEnabled && hasTasks
+      ? [
+          {
+            label: t('settings.tasks'),
+            icon: 'lucide:layers',
+            action: () => navigate('/task-wallets')
+          }
+        ]
+      : []),
+    ...(hasTasks
+      ? [
+          {
+            label: t('settings.taskAuthorizations'),
+            icon: 'lucide:key-round',
+            action: () => navigate('/task-authorizations')
+          }
+        ]
+      : []),
+    { label: t('settings.general'), icon: 'lucide:heart', action: () => navigate('/general') },
+    {
+      label: t('settings.securityPrivacy'),
       icon: 'lucide:shield-check',
       action: () => navigate('/security-privacy')
     },
-    { label: 'Networks', icon: 'lucide:radio', action: () => navigate('/networks') },
+    { label: t('settings.networks'), icon: 'lucide:radio', action: () => navigate('/networks') },
     {
-      label: 'Default EVM Wallet',
+      label: t('settings.defaultEvmWallet'),
       icon: 'lucide:wallet',
       action: () => navigate('/default-evm-wallet')
     },
     {
-      label: 'Developer Settings',
+      label: t('settings.developerSettings'),
       icon: 'lucide:code',
       action: () => navigate('/developer-settings')
     },
     ...(activeAccount?.walletSource.kind === 'software' &&
     activeAccount.networks.some(network => network.chain.family === 'zcash')
-      ? [{ label: 'Zcash voting', icon: 'lucide:vote', action: () => navigate('/voting') }]
+      ? [{ label: t('settings.voting'), icon: 'lucide:vote', action: () => navigate('/voting') }]
       : []),
-    { label: 'Help', icon: 'lucide:circle-help', action: () => navigate('/help') },
-    { label: 'About', icon: 'lucide:info', action: () => navigate('/about') }
+    { label: t('settings.help'), icon: 'lucide:circle-help', action: () => navigate('/help') },
+    { label: t('settings.about'), icon: 'lucide:info', action: () => navigate('/about') }
   ]
 
   const handleLock = async () => {
@@ -49,7 +81,7 @@ export function Settings() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Settings" showBack />
+      <PageHeader title={t('settings.settings')} showBack />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         <SidebarModeToggle />
@@ -75,7 +107,7 @@ export function Settings() {
           className="w-full font-normal text-danger hover:text-danger"
         >
           <Icon icon="lucide:lock" width={16} height={16} className="mr-2" />
-          Lock Wallet
+          {t('settings.lockWallet')}
         </Button>
       </div>
     </div>

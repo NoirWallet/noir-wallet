@@ -15,7 +15,6 @@ import {
   SolanaTransferOrchestrator
 } from '../../../../src/infrastructure/chains/solana/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
 import { isSelectedTransferScope } from '../../../../src/background/transfer-account-network-selection.ts'
 import { DEFAULT_NETWORK } from '../../../../src/lib/runtime-network.ts'
 
@@ -234,7 +233,7 @@ test('prepares, approves, signs and broadcasts a native Solana transfer', async 
 test('persists a signed transaction before broadcast and resumes without signing again', async () => {
   let allowBroadcast = false
   let pendingBroadcastCalls = 0
-  const analytics = []
+  let monitoringCalls = 0
   const testRpc = rpc({
     broadcastSignedTransaction: async transactionBase64 => {
       if (!allowBroadcast) throw new Error('response lost')
@@ -246,12 +245,9 @@ test('persists a signed transaction before broadcast and resumes without signing
     onPendingBroadcast: () => {
       pendingBroadcastCalls += 1
     },
-    onMonitoringRequired: (graph, recovered) =>
-      recovered &&
-      reportBackgroundSendBroadcast(graph, (name, options) => {
-        analytics.push({ name, options })
-        return new Promise(() => {})
-      })
+    onMonitoringRequired: () => {
+      monitoringCalls += 1
+    }
   })
   const approval = await prepare(orchestrator)
   const first = await orchestrator.approve({
@@ -260,7 +256,7 @@ test('persists a signed transaction before broadcast and resumes without signing
     payloadFingerprint: approval.signing.payloadFingerprint.digestHex
   })
   expect(first.status).toBe('signed-pending-broadcast')
-  expect(analytics).toHaveLength(0)
+  expect(monitoringCalls).toBe(0)
   expect((await pendingStore.get(approval.graph.root.id)).phase).toBe('signed')
 
   allowBroadcast = true
@@ -269,8 +265,7 @@ test('persists a signed transaction before broadcast and resumes without signing
     transactionId: approval.graph.root.id
   })
   expect(resumed.status).toBe('broadcast')
-  expect(analytics).toHaveLength(1)
-  expect(analytics[0].options.idempotencyKey).toBe(`send-broadcast:${approval.graph.root.id}`)
+  expect(monitoringCalls).toBe(1)
   expect(calls.filter(call => call[0] === 'confirm')).toHaveLength(1)
   expect(pendingBroadcastCalls).toBe(1)
 })

@@ -129,26 +129,35 @@ test('preset choices stay bound to their own mainnet or testnet chain ID', () =>
 
 test('legacy Zcash defaults keep the named presets and transaction paths', () => {
   const presets = BLOCK_EXPLORER_GROUPS[0].options
+  const legacy = presets.find(preset => preset.id === 'zcashexplorer')
   const zcash = {
     chainId: getZcashChainId('mainnet'),
     label: 'Zcash',
-    defaultUrl: presets[1].baseUrl,
-    defaultTransactionPath: presets[1].transactionPath,
+    defaultUrl: legacy.baseUrl,
+    defaultTransactionPath: legacy.transactionPath,
     presets
   }
   const choices = getExplorerPresets(zcash)
-  assert.equal(choices.length, 2)
+  const select = id =>
+    buildExplorerSelectionSettings(
+      DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+      zcash,
+      choices.find(preset => preset.id === id)
+    )
   setActiveChainEndpointSettings(
-    buildExplorerSelectionSettings(DEFAULT_CHAIN_ENDPOINT_SETTINGS, zcash, choices[0])
+    parseChainEndpointSettings(JSON.parse(JSON.stringify(select('zecblock'))))
   )
+  const txid = 'ab'.repeat(32)
+  assert.equal(
+    formatChainTransactionExplorerUrl(zcash.chainId, txid, 'mainnet'),
+    `https://private.zecblock.com/#tx=${txid}`
+  )
+  setActiveChainEndpointSettings(select('blockchair'))
   assert.equal(
     formatChainTransactionExplorerUrl(zcash.chainId, 'hash', 'mainnet'),
     'https://blockchair.com/zcash/transaction/hash'
   )
-  assert.deepEqual(
-    buildExplorerSelectionSettings(DEFAULT_CHAIN_ENDPOINT_SETTINGS, zcash, choices[1]),
-    DEFAULT_CHAIN_ENDPOINT_SETTINGS
-  )
+  assert.deepEqual(select('zcashexplorer'), DEFAULT_CHAIN_ENDPOINT_SETTINGS)
 })
 
 test('Zcash testnet never sends Bonsai references to the standard explorer', () => {

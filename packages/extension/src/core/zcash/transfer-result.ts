@@ -3,7 +3,7 @@ import type {
   TransferResult,
   TransferSubmissionStatus
 } from '@/lib/wasm-pkg/zcash_wallet_wasm'
-import { MAX_MARGINAL_FEE_ZATS } from '../../config/fee'
+import { MAX_QUOTED_MARGINAL_FEE_ZATS } from '../../config/fee'
 
 export type { TransferResult }
 
@@ -101,7 +101,7 @@ export function parseTransferEstimate(
     !isZatsString(value.marginalFeeZats) ||
     !Number.isSafeInteger(Number(value.marginalFeeZats)) ||
     Number(value.marginalFeeZats) <= 0 ||
-    Number(value.marginalFeeZats) > MAX_MARGINAL_FEE_ZATS * 4 ||
+    Number(value.marginalFeeZats) > MAX_QUOTED_MARGINAL_FEE_ZATS ||
     typeof value.transactionCount !== 'number' ||
     !Number.isSafeInteger(value.transactionCount) ||
     value.transactionCount < 1 ||

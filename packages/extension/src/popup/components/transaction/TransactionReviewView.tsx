@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 
@@ -29,6 +30,7 @@ export interface TransactionReviewAsset {
 
 export interface TransactionReviewRow {
   readonly label: string
+  readonly showDuringSubmission?: boolean
   readonly content: ReactNode
 }
 
@@ -128,10 +130,12 @@ export function SendReviewDialog({
   readonly onCancel: () => void
   readonly onConfirm: () => void
 }) {
+  const { t } = useTranslation()
+  const title = t('send.confirmSend')
   return (
     <TransactionReviewDialog
       open={active && review !== null}
-      title="Confirm Send"
+      title={title}
       titleId={titleId}
       description={description}
       fullHeight={approving}
@@ -142,7 +146,7 @@ export function SendReviewDialog({
       {review && (
         <TransactionReviewView
           {...review}
-          title="Confirm Send"
+          title={title}
           titleId={titleId}
           variant="figma"
           amountPrefix="-"
@@ -185,19 +189,20 @@ export function TransactionReviewView({
   onCancel,
   onConfirm
 }: TransactionReviewViewProps) {
+  const { t } = useTranslation()
   const figma = variant !== 'default'
   if (submitting) {
     return (
       <TransactionResult
         status="loading"
-        title="Transaction Submitting"
+        title={t('send.submitting')}
         titleId={titleId}
         layout={figma ? 'single-asset' : 'default'}
         onClose={figma && showTitle ? onCancel : undefined}
         closeDisabled={cancelDisabled || confirming}
       >
         <div>
-          <TransactionResultDetailRow label="Amount">
+          <TransactionResultDetailRow label={t('send.amount')}>
             <AmountDisplay value={amount} symbol={asset?.symbol} prefix={amountPrefix} />
           </TransactionResultDetailRow>
           {submissionDestination && (
@@ -206,18 +211,20 @@ export function TransactionReviewView({
             </TransactionResultDetailRow>
           )}
           {rows
-            .filter(row =>
-              [
-                'From',
-                'To',
-                'Send from',
-                'Network',
-                'Recipient',
-                'Send To',
-                'Recipient receive',
-                'Expected receive',
-                'Estimated receive'
-              ].includes(row.label)
+            .filter(
+              row =>
+                row.showDuringSubmission ||
+                [
+                  'From',
+                  'To',
+                  'Send from',
+                  'Network',
+                  'Recipient',
+                  'Send To',
+                  'Recipient receive',
+                  'Expected receive',
+                  'Estimated receive'
+                ].includes(row.label)
             )
             .map((row, index) => (
               <TransactionResultDetailRow key={`${row.label}-${index}`} label={row.label}>
@@ -225,7 +232,9 @@ export function TransactionReviewView({
               </TransactionResultDetailRow>
             ))}
           {network && !rows.some(row => row.label === 'Network') && (
-            <TransactionResultDetailRow label="Network">{network}</TransactionResultDetailRow>
+            <TransactionResultDetailRow label={t('send.network')}>
+              {network}
+            </TransactionResultDetailRow>
           )}
         </div>
       </TransactionResult>
@@ -240,7 +249,7 @@ export function TransactionReviewView({
           </h2>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={t('common.close')}
             onClick={onCancel}
             disabled={cancelDisabled || confirming}
             className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background hover:bg-accent disabled:opacity-50"
@@ -360,7 +369,7 @@ export function TransactionReviewView({
             disabled={cancelDisabled || confirming}
             onClick={onCancel}
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             size={figma ? 'wallet' : 'default'}
@@ -395,6 +404,7 @@ export function TransactionReviewExchangeSummary({
   readonly destinationLoading?: boolean
   readonly presentation: 'single' | 'exchange'
 }) {
+  const { t } = useTranslation()
   if (presentation === 'single') {
     return (
       <div className="flex max-w-full min-w-0 justify-start pb-14 pt-10 text-left text-[40px] font-semibold leading-tight">
@@ -427,7 +437,11 @@ export function TransactionReviewExchangeSummary({
                 <p className="text-xs font-normal leading-5 text-muted">{destinationLabel}</p>
               )}
               {index === 1 && destinationLoading ? (
-                <div className="space-y-2 py-1" role="status" aria-label="Refreshing quote">
+                <div
+                  className="space-y-2 py-1"
+                  role="status"
+                  aria-label={t('swap.refreshingQuote')}
+                >
                   <div className="h-6 w-44 animate-pulse rounded bg-card" />
                   <div className="h-3 w-16 animate-pulse rounded bg-card" />
                 </div>

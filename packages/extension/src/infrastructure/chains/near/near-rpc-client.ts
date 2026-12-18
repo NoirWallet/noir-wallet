@@ -1,6 +1,6 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getNearNetworkConfigs } from '@/config/networks'
-import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
 import { parseChainId } from '@/core/chains/registry'
 
@@ -190,7 +190,8 @@ export function createNearRpcClient(
       | 'broadcast_tx_async'
       | 'broadcast_tx_commit',
     params: readonly unknown[] | Readonly<Record<string, unknown>>,
-    externalSignal?: AbortSignal
+    externalSignal?: AbortSignal,
+    purpose?: 'transaction'
   ): Promise<unknown> => {
     if (externalSignal?.aborted) {
       throw new NearRpcError('cancelled', 'NEAR RPC request was cancelled')
@@ -201,7 +202,7 @@ export function createNearRpcClient(
       const response = await (transport ?? fetchJsonRpcResponse)(
         rpcUrl,
         { jsonrpc: '2.0', id, method, params },
-        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal },
+        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal, purpose },
         fetchImplementation
       )
       if (!response.ok) throw mapHttpError(response.status)
@@ -242,7 +243,8 @@ export function createNearRpcClient(
     methodName: string,
     args: Readonly<Record<string, unknown>>,
     finality: 'final' | 'optimistic',
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    purpose?: 'transaction'
   ) =>
     request(
       'query',
@@ -253,7 +255,8 @@ export function createNearRpcClient(
         method_name: methodName,
         args_base64: encodeNearFunctionArgs(args)
       },
-      signal
+      signal,
+      purpose
     )
 
   const viewFunction: NearReadRpc['viewFunction'] = async (
@@ -303,13 +306,14 @@ export function createNearRpcClient(
         throw new NearRpcError('chain-mismatch', 'NEAR RPC endpoint returned the wrong chain')
       }
     },
-    getAccount: async (accountIdValue: string, signal?: AbortSignal) => {
+    getAccount: async (accountIdValue: string, signal?: AbortSignal, purpose?: 'transaction') => {
       const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
       try {
         const result = await request(
           'query',
           Object.freeze({ request_type: 'view_account', finality: 'final', account_id: accountId }),
-          signal
+          signal,
+          purpose
         )
         return parseNearAccountSnapshot(result, accountId)
       } catch (error) {
@@ -437,7 +441,8 @@ export function createNearRpcClient(
     isFungibleTokenAccountRegistered: async (
       contractIdValue: string,
       accountIdValue: string,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      purpose?: 'transaction'
     ) => {
       const contractId = readNearAccountId(contractIdValue, 'NEAR fungible token contract ID')
       const accountId = readNearAccountId(accountIdValue, 'NEAR account ID')
@@ -446,7 +451,8 @@ export function createNearRpcClient(
         'storage_balance_of',
         { account_id: accountId },
         'final',
-        signal
+        signal,
+        purpose
       )
       return parseNearFungibleTokenRegistration(result)
     },

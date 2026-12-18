@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { FundingSource, Network } from '@/types'
@@ -5,7 +6,11 @@ import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
-import type { InspectedTokenAddress } from '@/popup/services/token-address-discovery'
+import {
+  isEvmTokenContractAddress,
+  type InspectedTokenAddress,
+  type TokenAddressMatch
+} from '@/popup/services/token-address-discovery'
 import { formatChainName, formatSymbol } from '@/lib/format'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { TokenBalanceDisplay } from '../tokens/TokenBalanceDisplay'
@@ -52,6 +57,7 @@ export interface SwapCatalogTokenPickerProps {
   availableNetworks?: readonly TokenSelectorNetwork[]
   onFilterChange?: (filter: { readonly search: string; readonly network: string }) => void
   onDiscoveredToken?: (result: InspectedTokenAddress) => string | void
+  acceptsDiscoveredToken?: (match: TokenAddressMatch) => boolean
   extraItems?: readonly TokenSelectorExtraItem[]
   spotPriceNetwork?: Network
 }
@@ -67,14 +73,16 @@ export function SwapCatalogTokenPicker({
   zcashFundingSource,
   catalogLoading = false,
   excludeAssetId,
-  emptyMessage = 'No tokens found',
+  emptyMessage,
   unavailableNetworks = [],
   availableNetworks,
   onFilterChange,
   onDiscoveredToken,
+  acceptsDiscoveredToken,
   extraItems = [],
   spotPriceNetwork
 }: SwapCatalogTokenPickerProps) {
+  const { t } = useTranslation()
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -119,12 +127,12 @@ export function SwapCatalogTokenPicker({
     ...configuredNetworks,
     ...unavailableNetworks
       .filter(option => !configuredNetworks.some(available => available.id === option.id))
-      .map(option => ({ ...option, disabledReason: 'Swaps are not supported on this network' })),
+      .map(option => ({ ...option, disabledReason: t('swap.unsupportedNetwork') })),
     ...deferredChainChoices(__ENABLED_CHAIN_FEATURE_FLAGS__).map(option => ({
       id: `coming-soon:${option.family}`,
       label: option.label,
       iconChain: option.iconAlias,
-      disabledReason: 'Coming soon'
+      disabledReason: t('common.comingSoon')
     }))
   ]
   useEffect(() => {
@@ -240,9 +248,25 @@ export function SwapCatalogTokenPicker({
         )
     }
   }
-  const discoveryChain = RHEA_SWAP_CHAIN_CATALOG.find(
-    chain => chain.walletFamily === 'evm' && chain.blockchain === effectiveBlockchain
-  )
+  const address = search.trim().toLowerCase()
+  const discoveryChains = isEvmTokenContractAddress(address)
+    ? RHEA_SWAP_CHAIN_CATALOG.filter(
+        chain =>
+          chain.walletFamily === 'evm' &&
+          (effectiveBlockchain === 'all' || chain.blockchain === effectiveBlockchain) &&
+          configuredNetworks.some(
+            option => option.id === chain.blockchain && !option.disabledReason
+          )
+      )
+    : []
+  const knownChainIds = discoveryChains
+    .filter(chain =>
+      filteredTokens.some(
+        token =>
+          token.blockchain === chain.blockchain && token.contractAddress?.toLowerCase() === address
+      )
+    )
+    .map(chain => `eip155:${chain.apiChainId}`)
   const selectedDisplayId = selectedToken ? getNativeEvmSwapDisplayId(selectedToken) : null
   const selectedDisplayToken = selectedDisplayId
     ? filteredTokens.find(token => getNativeEvmSwapDisplayId(token) === selectedDisplayId)
@@ -280,12 +304,14 @@ export function SwapCatalogTokenPicker({
         else onSelect(row)
       }}
       loading={rows.length === 0 && catalogLoading}
-      emptyMessage={emptyMessage}
+      emptyMessage={emptyMessage ?? t('common.noTokens')}
       discovery={
         onDiscoveredToken && currentWalletId && currentAccountId
           ? {
               scopeKey: `${currentNetwork}:${currentWalletId}:${currentAccountId}`,
-              chainId: discoveryChain ? `eip155:${discoveryChain.apiChainId}` : null,
+              chainIds: discoveryChains.map(chain => `eip155:${chain.apiChainId}`),
+              knownChainIds,
+              accepts: acceptsDiscoveredToken,
               onAdded: onDiscoveredToken
             }
           : undefined
