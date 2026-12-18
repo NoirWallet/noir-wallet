@@ -259,6 +259,10 @@ export function sortPortfolioAssets(
   })
 }
 
+function isNativeZec(chain: PortfolioChainView['chain'], asset: PortfolioAssetView): boolean {
+  return chain.family === 'zcash' && asset.asset.kind === 'native'
+}
+
 export function buildPortfolioAssetGroups(
   chains: readonly PortfolioChainView[],
   prices: AssetPriceReadModel | null,
@@ -268,6 +272,7 @@ export function buildPortfolioAssetGroups(
     readonly confidentialZec?: NearConfidentialZecRow | null
   } = {}
 ): readonly PortfolioAssetGroup[] {
+  let nativeZecKey: string | undefined
   const groups = new Map<
     string,
     {
@@ -283,6 +288,7 @@ export function buildPortfolioAssetGroups(
       if (!isAssetVisibleInAssetView(chain.chain, asset, options)) continue
       const bundled = asset.source !== 'user-added'
       const key = `asset:${asset.asset.id}`
+      if (isNativeZec(chain.chain, asset)) nativeZecKey = key
       const group = groups.get(key) ?? {
         symbol: asset.metadata.symbol,
         name: asset.metadata.name,
@@ -330,6 +336,9 @@ export function buildPortfolioAssetGroups(
         })
       })
       .sort((left, right) => {
+        const leftPinned = left.key === nativeZecKey
+        const rightPinned = right.key === nativeZecKey
+        if (leftPinned !== rightPinned) return leftPinned ? -1 : 1
         const leftEmpty = left.amount.eq(0)
         const rightEmpty = right.amount.eq(0)
         if (leftEmpty !== rightEmpty) return leftEmpty ? 1 : -1
@@ -496,7 +505,7 @@ export function isAssetVisibleInAssetView(
   if (BigInt(asset.balance.totalRaw) !== 0n) return true
   if (asset.asset.kind === 'token') return true
   if (options.includeZeroBalanceNativeAssets) return true
-  if (chain.family === 'zcash' && asset.asset.kind === 'native') return true
+  if (isNativeZec(chain, asset)) return true
   if (options.starterAssetRanks) return options.starterAssetRanks.has(asset.asset.id)
 
   const symbol = asset.metadata.symbol.toUpperCase()
