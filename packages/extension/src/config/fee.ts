@@ -36,7 +36,7 @@ export function isValidMarginalFeeZats(value: unknown): value is number {
 
 export const DEFAULT_FEE_TIER: FeeTier = 'standard'
 
-export const DEFAULT_EXPIRY_DELTA_BLOCKS = 5
+export const DEFAULT_EXPIRY_DELTA_BLOCKS = 120
 
 export const FEE_TIERS = [
   { id: 'standard', etaHint: '~2 min' },
