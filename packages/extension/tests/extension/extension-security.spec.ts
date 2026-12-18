@@ -111,6 +111,7 @@ async function terminateServiceWorker(context: BrowserContext, page: Page): Prom
 async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Import wallet' }).click()
   await popup.getByRole('radio', { name: '12 words' }).click()
+  await popup.getByRole('checkbox', { name: 'Zcash' }).check()
   await popup.getByRole('button', { name: 'Continue' }).click()
   await popup.locator('input[type="text"]').first().fill(TEST_MNEMONIC_12)
   const mnemonicContinue = popup.getByRole('button', { name: 'Continue' })

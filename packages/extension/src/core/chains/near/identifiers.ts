@@ -1,8 +1,8 @@
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
 const NEAR_ACCOUNT_ID_PATTERN = /^[a-z0-9]+(?:[._-][a-z0-9]+)*$/
 
-function decodeBase58(value: string, label: string): Uint8Array {
-  if (value.length === 0 || value.length > 128) {
+function decodeBase58(value: string, label: string, maximumCharacters = 128): Uint8Array {
+  if (value.length === 0 || value.length > maximumCharacters) {
     throw new Error(`${label} must be bounded base58`)
   }
   const littleEndianBytes = [0]
@@ -54,6 +54,24 @@ function encodeBase58(bytes: Uint8Array): string {
     encoded += BASE58_ALPHABET[digits[index]]
   }
   return encoded
+}
+
+export function encodeNearBase58(bytes: Uint8Array): string {
+  return encodeBase58(bytes)
+}
+
+export function decodeNearBase58(
+  value: unknown,
+  expectedBytes: number,
+  label: string,
+  maximumCharacters = 128
+): Uint8Array {
+  if (typeof value !== 'string') throw new Error(`${label} must encode ${expectedBytes} bytes`)
+  const decoded = decodeBase58(value, label, maximumCharacters)
+  if (decoded.byteLength !== expectedBytes) {
+    throw new Error(`${label} must encode ${expectedBytes} bytes`)
+  }
+  return decoded
 }
 
 export function parseNearBase58(value: unknown, expectedBytes: number, label: string): string {

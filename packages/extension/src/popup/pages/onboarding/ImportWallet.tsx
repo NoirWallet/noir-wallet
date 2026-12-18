@@ -5,6 +5,9 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { validateEnglishMnemonicWords } from '@/core/wallet/mnemonic-validation'
+import { getDefaultImportNetworkFamilies } from '@/core/wallet/account-network-selection'
+import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
+import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useTranslation } from '@/i18n'
 
 type ValidationError = 'exactWordCount' | 'invalidEnglishWords' | 'invalidChecksum'
@@ -13,14 +16,20 @@ export function ImportWallet() {
   const { t } = useTranslation()
   const { navigate } = useNavigate()
   const {
+    flowMode,
     mnemonicWordCount,
     importedSeedPhrase,
     setImportedSeedPhrase,
     setBirthdayHeight,
     setImportZcashHistorySelection,
+    selectedNetworkFamilies,
     setSelectedNetworkFamilies,
+    setNearImportPreview,
     error
   } = useOnboardingStore()
+  const [checking, setChecking] = useState(false)
+  const [blockedWalletName, setBlockedWalletName] = useState<string | null>(null)
+  const [previewFailed, setPreviewFailed] = useState(false)
 
   const [words, setWords] = useState<string[]>(() => {
     const importedWords = importedSeedPhrase.trim().split(/\s+/).filter(Boolean)
@@ -40,6 +49,8 @@ export function ImportWallet() {
   )
   const handleWordChange = (index: number, value: string) => {
     setValidationError(null)
+    setBlockedWalletName(null)
+    setPreviewFailed(false)
     setImportedSeedPhrase('')
 
     if (value.includes(' ')) {
@@ -86,19 +97,44 @@ export function ImportWallet() {
     }
 
     const seedPhrase = mnemonicValidation.phrase
-    if (seedPhrase) {
-      setImportedSeedPhrase(seedPhrase)
-      setBirthdayHeight(undefined)
-      setImportZcashHistorySelection(null)
-      setSelectedNetworkFamilies(null)
+    if (!seedPhrase) return
+    const availableFamilies = availableSoftwareAccountFamilies()
+    const selected =
+      selectedNetworkFamilies ??
+      getDefaultImportNetworkFamilies(mnemonicWordCount, availableFamilies)
+    setSelectedNetworkFamilies(selected)
+    setImportedSeedPhrase(seedPhrase)
+    setBirthdayHeight(undefined)
+    setImportZcashHistorySelection(null)
+    setChecking(true)
+    setBlockedWalletName(null)
+    setPreviewFailed(false)
+    try {
+      const preview = await zcashWalletRuntimeClient.previewSoftwareWalletAddresses({
+        mnemonic: seedPhrase,
+        selectedNetworkFamilies: selected
+      })
+      if (preview.matchingWallet && flowMode !== 'addWallet') {
+        setBlockedWalletName(preview.matchingWallet.walletName)
+        return
+      }
+      setNearImportPreview(preview)
       navigate('/onboarding/import-accounts')
+    } catch {
+      setPreviewFailed(true)
+    } finally {
+      setChecking(false)
     }
   }
 
   const isAllFilled = words.every(word => word.trim() !== '')
-  const message = validationError
-    ? t(`onboarding.${validationError}`, { count: mnemonicWordCount })
-    : error
+  const message = blockedWalletName
+    ? t('onboarding.nearMnemonicAlreadyUsed', { wallet: blockedWalletName })
+    : previewFailed
+      ? t('onboarding.addressesFailed')
+      : validationError
+        ? t(`onboarding.${validationError}`, { count: mnemonicWordCount })
+        : error
 
   return (
     <div className="page-container">
@@ -140,7 +176,12 @@ export function ImportWallet() {
         )}
       </div>
       <div className="page-footer">
-        <Button onClick={handleContinue} disabled={!isAllFilled} className="w-full h-[45px]">
+        <Button
+          onClick={() => void handleContinue()}
+          disabled={!isAllFilled || checking}
+          isLoading={checking}
+          className="w-full h-[45px]"
+        >
           {t('onboarding.continue')}
         </Button>
       </div>

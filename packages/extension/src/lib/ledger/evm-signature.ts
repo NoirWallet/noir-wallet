@@ -23,6 +23,42 @@ type LedgerSignatureParts = {
   readonly v: number
 }
 
+export class LedgerBlindSigningDisabledError extends Error {
+  constructor() {
+    super(
+      'Blind signing is turned off in the Ethereum app. Turn it on in the app settings, then try again.'
+    )
+    this.name = 'LedgerBlindSigningDisabledError'
+  }
+}
+
+export class LedgerEthereumDataRejectedError extends Error {
+  constructor() {
+    super('The data was rejected, or the Ethereum app needs an update.')
+    this.name = 'LedgerEthereumDataRejectedError'
+  }
+}
+
+export function ledgerErrorHasStatus(error: unknown, status: string): boolean {
+  const needle = status.toLowerCase()
+  const numeric = /^[0-9]+$/.test(status) ? Number(status) : Number.NaN
+  const seen = new Set<object>()
+  const visit = (value: unknown): boolean => {
+    if (typeof value === 'string') return new RegExp(`\\b${needle}\\b`, 'i').test(value)
+    if (!value || typeof value !== 'object' || seen.has(value)) return false
+    seen.add(value)
+    const record = value as Record<string, unknown>
+    for (const key of ['errorCode', 'statusCode', 'code']) {
+      const code = record[key]
+      if (typeof code === 'string' && code.toLowerCase() === needle) return true
+      if (typeof code === 'number' && !Number.isNaN(numeric) && code === numeric) return true
+    }
+    if (typeof record.message === 'string' && visit(record.message)) return true
+    return visit(record.cause) || visit(record.originalError) || visit(record.err)
+  }
+  return visit(error)
+}
+
 type Eip712TypedData = {
   readonly domain: Record<string, unknown>
   readonly message: Record<string, unknown>
@@ -207,13 +243,24 @@ export async function resolveLedgerTypedDataSignature(input: {
   readonly address: string
   readonly signClear: () => Promise<LedgerSignatureParts>
   readonly signHashes: () => Promise<LedgerSignatureParts>
+  readonly reviewedPayload?: boolean
+  readonly guardBlindSigning?: () => Promise<void>
 }): Promise<string> {
   let signature: LedgerSignatureParts
   try {
     signature = await input.signClear()
   } catch (error) {
+    const rejectedHash = ledgerClearSigningNeedsHash(error)
+    const incorrectData = ledgerErrorHasStatus(error, '6a80')
     // The Ethereum kit treats 6985 as a refusal and skips its hash command.
-    if (!ledgerClearSigningNeedsHash(error)) throw error
+    if (!rejectedHash && !incorrectData) throw error
+    if (input.reviewedPayload) throw error
+    if (input.guardBlindSigning) {
+      await input.guardBlindSigning()
+      if (incorrectData) throw new LedgerEthereumDataRejectedError()
+    } else if (!rejectedHash) {
+      throw error
+    }
     const hashed = formatLedgerEvmSignature(await input.signHashes(), 'typed-data')
     if (ledgerTypedDataRecovers(input.typedData, input.address, hashed)) return hashed
     throw new Error('Ledger EVM signature does not match the approved request')

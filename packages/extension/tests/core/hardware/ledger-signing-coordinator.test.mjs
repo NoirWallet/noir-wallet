@@ -2,20 +2,27 @@ import assert from 'node:assert/strict'
 import { afterEach, it } from 'node:test'
 import {
   cancelAllLedgerSigning,
+  cancelLedgerSigning,
   configureLedgerSigningCoordinator,
   getLedgerSigningRequest,
+  openLedgerSigningTab,
   registerLedgerSigningTabLifecycle,
   requestLedgerSignature,
   submitLedgerSigningResponse
 } from '../../../src/background/ledger-signing-coordinator.ts'
+import { ed25519 } from '@noble/curves/ed25519'
+import { utils } from 'near-api-js'
 import { ledgerEvmPersonalSummary } from '../../../src/background/ledger-evm-dapp-review.ts'
 import { ledgerBitcoinMessageSummary } from '../../../src/background/ledger-bitcoin-dapp-review.ts'
 import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
+import { buildLedgerNearMessage } from '../../../src/infrastructure/keyring/multichain/ledger-near-summary.ts'
 
 const records = new Map()
 const removedListeners = []
 const tabs = []
+const removedTabIds = []
+const tabMessages = []
 const notifications = []
 let nextTabId = 10
 let scopeAllowed = true
@@ -47,7 +54,11 @@ globalThis.chrome = {
       return tab
     },
     async remove(id) {
+      removedTabIds.push(id)
       for (const listener of removedListeners) listener(id)
+    },
+    async sendMessage(tabId, message) {
+      tabMessages.push({ tabId, message })
     },
     onRemoved: {
       addListener(listener) {
@@ -116,6 +127,8 @@ afterEach(async () => {
   await cancelAllLedgerSigning('Test cleanup')
   records.clear()
   tabs.length = 0
+  removedTabIds.length = 0
+  tabMessages.length = 0
   notifications.length = 0
   scopeAllowed = true
   payloadAllowed = true
@@ -220,6 +233,82 @@ it('rejects a pending signing view with a mismatched request chain or summary', 
     () => parseLedgerPendingSigning({ ...active.record, expiresAt: Date.now() - 1 }),
     /expired/
   )
+})
+
+it('accepts a confidential purpose on NEAR NEP-413 messages only', async () => {
+  const privateKey = new Uint8Array(32).fill(7)
+  const publicKey = ed25519.getPublicKey(privateKey)
+  const nearKey = `ed25519:${utils.serialize.base_encode(publicKey)}`
+  const address = Buffer.from(publicKey).toString('hex')
+  const chainId = 'near:mainnet'
+  const built = await buildLedgerNearMessage(
+    {
+      kind: 'near-nep413-message',
+      chainId,
+      accountIndex: 0,
+      request: {
+        chainId,
+        accountIndex: 0,
+        accountId: address,
+        message: 'Authorize NEAR Confidential',
+        recipient: 'intents.near',
+        nonce: Buffer.alloc(32, 4).toString('base64'),
+        callbackUrl: null,
+        state: null
+      }
+    },
+    nearKey,
+    address
+  )
+  const pending = {
+    requestId: crypto.randomUUID(),
+    request: {
+      kind: 'near-nep413-message',
+      chainId,
+      path: "m/44'/397'/0'/0'/1'",
+      payloadBase64: built.payloadBase64,
+      expectedPublicKey: nearKey
+    },
+    scope: { ...scope, chainId },
+    payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+    expiresAt: Date.now() + 5_000,
+    summary: built.summary,
+    requestDigest: 'b'.repeat(64)
+  }
+  for (const purpose of ['confidential-session', 'confidential-order-status']) {
+    assert.equal(parseLedgerPendingSigning({ ...pending, purpose }).purpose, purpose)
+  }
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...pending,
+        purpose: 'confidential-session',
+        origin: 'https://example.test'
+      }),
+    /purpose/
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...pending,
+        request: { ...pending.request, kind: 'near-transaction' },
+        purpose: 'confidential-session'
+      }),
+    /purpose/
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...pending,
+        request: { ...pending.request, kind: 'near-transaction' },
+        purpose: 'confidential-order-status'
+      }),
+    /purpose/
+  )
+  assert.equal(parseLedgerPendingSigning(pending).purpose, undefined)
+  const personal = await begin({ purpose: 'confidential-session' })
+  assert.equal(parseLedgerPendingSigning(personal.record).purpose, 'confidential-session')
+  await cancelAllLedgerSigning('Test cleanup')
 })
 
 it('accepts optional display token metadata and rejects an invalid entry', async () => {
@@ -456,4 +545,142 @@ it('fails closed after service-worker module reload and clears its stale session
   assert.equal(records.size, 0)
   await cancelAllLedgerSigning('Service worker restarted')
   await assert.rejects(active.promise, /Service worker restarted/)
+})
+
+it('binds an approval host tab and does not open or remove it', async () => {
+  const started = tabs.length
+  const session = await begin({ hostTabId: 42 })
+  for (let attempt = 0; attempt < 50 && tabMessages.length === 0; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  assert.equal(tabs.length, started)
+  assert.equal(session.record.tabId, 42)
+  assert.deepEqual(tabMessages, [
+    {
+      tabId: 42,
+      message: { type: 'LEDGER_INLINE_SIGNING', requestId: session.record.requestId }
+    }
+  ])
+  assert.equal(removedTabIds.includes(42), false)
+  for (const listener of removedListeners) listener(42)
+  await assert.rejects(session.promise, /tab was closed/)
+  assert.equal(removedTabIds.includes(42), false)
+})
+
+it('still opens the Ledger sign tab when the approval host is omitted', async () => {
+  const session = await begin()
+  assert.match(tabs.at(-1).url, /#\/hardware\/ledger-sign\?requestId=/)
+  assert.equal(session.record.tabId, tabs.at(-1).id)
+  assert.equal(
+    tabMessages.some(entry => entry.message?.type === 'LEDGER_INLINE_SIGNING'),
+    false
+  )
+})
+
+it('moves an approval request onto the Ledger sign tab and cancels only that tab', async () => {
+  const session = await begin({ hostTabId: 42 })
+  for (let attempt = 0; attempt < 50 && tabMessages.length === 0; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  const inlineBefore = tabMessages.filter(
+    entry => entry.message?.type === 'LEDGER_INLINE_SIGNING'
+  ).length
+  assert.equal(inlineBefore, 1)
+  const opened = tabs.length
+  await openLedgerSigningTab(session.record.requestId, 42)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(tabs.length, opened + 1)
+  const signTab = tabs.at(-1)
+  assert.equal(
+    signTab.url,
+    `chrome-extension://wallet/index.html#/hardware/ledger-sign?requestId=${encodeURIComponent(session.record.requestId)}`
+  )
+  assert.equal(
+    tabMessages.filter(entry => entry.message?.type === 'LEDGER_INLINE_SIGNING').length,
+    inlineBefore
+  )
+  assert.equal(
+    notifications.some(entry => entry?.type === 'LEDGER_SIGNING_CANCELLED'),
+    false
+  )
+  assert.equal(records.get(`ledger_signing_${session.record.requestId}`).tabId, signTab.id)
+  assert.equal(
+    (await getLedgerSigningRequest(session.record.requestId, signTab.id)).requestId,
+    session.record.requestId
+  )
+  await assert.rejects(getLedgerSigningRequest(session.record.requestId, 42), /tab does not match/)
+  let settled = false
+  session.promise.then(
+    () => {
+      settled = true
+    },
+    () => {
+      settled = true
+    }
+  )
+  for (const listener of removedListeners) listener(42)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(settled, false)
+  for (const listener of removedListeners) listener(signTab.id)
+  await assert.rejects(session.promise, /tab was closed/)
+})
+
+it('rejects a retarget from another tab without opening a sign tab', async () => {
+  const session = await begin({ hostTabId: 42 })
+  const opened = tabs.length
+  await assert.rejects(openLedgerSigningTab(session.record.requestId, 7), /tab does not match/)
+  await assert.rejects(
+    openLedgerSigningTab(session.record.requestId, undefined),
+    /tab does not match/
+  )
+  assert.equal(tabs.length, opened)
+  assert.equal(records.get(`ledger_signing_${session.record.requestId}`).tabId, 42)
+})
+
+it('does not open a sign tab while the approval response is being submitted', async () => {
+  const session = await begin({ hostTabId: 42 })
+  let releaseRemoval
+  const removalEntered = new Promise(resolve => {
+    removalStarted = resolve
+  })
+  removalGate = new Promise(resolve => {
+    releaseRemoval = resolve
+  })
+  try {
+    const submission = submitLedgerSigningResponse(
+      session.record.requestId,
+      { signatureHex: 'signed' },
+      42
+    )
+    await removalEntered
+    const opened = tabs.length
+    await assert.rejects(
+      openLedgerSigningTab(session.record.requestId, 42),
+      /already being submitted/
+    )
+    assert.equal(tabs.length, opened)
+    releaseRemoval()
+    await submission
+    assert.deepEqual(await session.promise, { signatureHex: 'signed' })
+  } finally {
+    releaseRemoval?.()
+    removalGate = null
+    removalStarted = null
+  }
+})
+
+it('removes the new sign tab when the request disappears during retarget', async () => {
+  const session = await begin({ hostTabId: 42 })
+  const original = chrome.tabs.create
+  chrome.tabs.create = async input => {
+    await cancelLedgerSigning(session.record.requestId, 'Request disappeared')
+    return original(input)
+  }
+  try {
+    await assert.rejects(openLedgerSigningTab(session.record.requestId, 42), /interrupted/)
+    await assert.rejects(session.promise, /disappeared/)
+    assert.equal(removedTabIds.includes(tabs.at(-1).id), true)
+  } finally {
+    chrome.tabs.create = original
+  }
 })

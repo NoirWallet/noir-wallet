@@ -3,6 +3,7 @@ import type {
   LedgerHardwareCredential,
   LedgerPublicAccount
 } from '@/core/wallet/hardware-wallet-data'
+import { evmCandidatePaths, type EvmLedgerPaging } from '@/core/wallet/evm-ledger-selection'
 import {
   isLedgerDerivationIndex,
   LEDGER_ACCOUNT_PAGE_SIZE,
@@ -12,7 +13,8 @@ import {
 } from '@/core/wallet/ledger-account-page'
 import {
   ledgerSolanaDerivationPath,
-  type LedgerDerivationMode
+  type LedgerDerivationMode,
+  type LedgerEvmDerivationMode
 } from '@/core/wallet/ledger-derivation-path'
 import {
   ledgerDefaultDraft,
@@ -71,15 +73,27 @@ function derivationIndex(value: number): LedgerDerivationIndex {
   return value
 }
 
+export interface LedgerEvmCandidatePage {
+  readonly held: LedgerDerivationIndex
+  readonly paging: EvmLedgerPaging
+}
+
+export interface LedgerNearCandidatePage {
+  readonly heldIndex: LedgerDerivationIndex
+  readonly paging: 'follower'
+}
+
+function evmDerivationMode(mode: LedgerDerivationMode): LedgerEvmDerivationMode {
+  if (mode === 'ledger-live' || mode === 'standard' || mode === 'legacy') return mode
+  throw new Error('Unsupported Ledger derivation mode')
+}
+
 function templateFor(
   family: LedgerSelectableFamily,
   mode: LedgerDerivationMode,
   network: Network
 ): LedgerPathTemplateId | null {
   if (family === 'near' && mode === 'standard') return 'near'
-  if (family === 'evm' && mode === 'ledger-live') return 'evm-ledger-live'
-  if (family === 'evm' && mode === 'standard') return 'evm-standard'
-  if (family === 'evm' && mode === 'legacy') return 'evm-legacy'
   if (family === 'zcash' && mode === 'standard') {
     return network === 'mainnet' ? 'zcash-mainnet' : 'zcash-testnet'
   }
@@ -93,12 +107,25 @@ function fixedFor(templateId: LedgerPathTemplateId, fixed?: LedgerPathFixed): Le
   return fixed
 }
 
+function nearFollowerPaths(start: number, sharedIndex: LedgerDerivationIndex): readonly string[] {
+  const count = Math.min(LEDGER_ACCOUNT_PAGE_SIZE, LEDGER_PAGED_INDEX_COUNT - start)
+  const paths: string[] = []
+  for (let offset = 0; offset < count; offset += 1) {
+    const account = start + offset
+    if (!isLedgerDerivationIndex(account)) break
+    paths.push(ledgerTemplatePath({ templateId: 'near', account }, sharedIndex))
+  }
+  return paths
+}
+
 export function ledgerCandidatePaths(
   family: LedgerSelectableFamily,
   mode: LedgerDerivationMode,
   start: number,
   network: Network,
-  fixed?: LedgerPathFixed
+  fixed?: LedgerPathFixed,
+  evmPage?: LedgerEvmCandidatePage,
+  nearPage?: LedgerNearCandidatePage
 ): readonly string[] {
   if (!LEDGER_PATH_MODES[family].some(option => option.value === mode)) {
     throw new Error('Unsupported Ledger derivation mode')
@@ -106,7 +133,18 @@ export function ledgerCandidatePaths(
   if (!Number.isSafeInteger(start) || start < 0 || start > LEDGER_PAGED_INDEX_LIMIT) {
     throw new Error('Invalid Ledger account index')
   }
+  if (family === 'evm') {
+    return evmCandidatePaths({
+      mode: evmDerivationMode(mode),
+      start: derivationIndex(start),
+      held: derivationIndex(evmPage?.held ?? 0),
+      paging: evmPage?.paging ?? 'free'
+    })
+  }
   if (mode === 'root' && start !== 0) throw new Error('Ledger root has no account index')
+  if (family === 'near' && mode === 'standard' && nearPage?.paging === 'follower') {
+    return nearFollowerPaths(start, nearPage.heldIndex)
+  }
   const count =
     mode === 'root' ? 1 : Math.min(LEDGER_ACCOUNT_PAGE_SIZE, LEDGER_PAGED_INDEX_COUNT - start)
   const indexes = Array.from({ length: count }, (_, offset) => derivationIndex(start + offset))

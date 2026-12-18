@@ -1,6 +1,9 @@
+import { reportLedgerInlineFailure } from '@/lib/ledger-inline-tab'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import {
   NativeTransferProviderError,
+  parseNativeTransferNoParams,
   type NativeTransferDAppRuntimeMethod,
   type NearDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
@@ -64,7 +67,12 @@ export interface BackgroundNearDAppHandlerOptions {
     origin: string,
     action: 'nearTransaction' | 'nearMessage',
     data: unknown
-  ) => Promise<{ readonly approved: boolean; readonly requestId: string }>
+  ) => Promise<{
+    readonly approved: boolean
+    readonly requestId: string
+    readonly ledgerHostTabId?: number
+    readonly ledgerHostDocumentId?: string
+  }>
   readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
   readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
   readonly rpc: Pick<NearReadRpc, 'assertExpectedChain' | 'getAccessKey'> & NearCommitBroadcastRpc
@@ -88,6 +96,14 @@ export class BackgroundNearDAppHandler {
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
   ): Promise<unknown> {
+    if (request.method === 'getNetwork') {
+      parseNativeTransferNoParams(request.params)
+      const chainId = this.options.network.chainId
+      if (chainId !== 'near:mainnet' && chainId !== 'near:testnet') {
+        throw new NativeTransferProviderError(4200, 'The active NEAR network is unavailable.')
+      }
+      return chainId
+    }
     if (request.method === 'signTransaction') {
       const {
         signed: [signedTx]
@@ -240,16 +256,27 @@ export class BackgroundNearDAppHandler {
           }
           const current = await this.options.loadAuthorizedAccount(origin)
           if (!sameAccount(current, active)) {
-            throw new NativeTransferProviderError(
+            const error = new NativeTransferProviderError(
               4100,
               'The active NEAR account changed. Review the transaction again.'
             )
+            await reportLedgerInlineFailure(
+              decision.ledgerHostTabId,
+              error,
+              decision.ledgerHostDocumentId
+            )
+            throw error
           }
           const result = await this.options.signer.confirm(
             active.reference.walletId,
             prepared.commandId,
             undefined,
-            origin
+            origin,
+            undefined,
+            undefined,
+            undefined,
+            decision.ledgerHostTabId,
+            decision.ledgerHostDocumentId
           )
           confirmed = true
           if (result.kind !== 'signed-payload' || result.payload.encoding !== 'base64') {
@@ -307,6 +334,19 @@ export class BackgroundNearDAppHandler {
         'NEAR dApp signing is not available for Keystone Wallets.'
       )
     }
+    if (parseNearAnyPublicKey(active.context.publicKey).scheme === 'ml-dsa-65') {
+      await this.options.rpc.assertExpectedChain()
+      const accessKey = await this.options.rpc.getAccessKey(
+        active.address,
+        active.context.publicKey
+      )
+      if (!accessKey) {
+        throw new NativeTransferProviderError(4100, 'The active NEAR access key is not registered.')
+      }
+      if (accessKey.permission.kind !== 'full-access') {
+        throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
+      }
+    }
     const prepared = await this.options.signer.prepare(active.reference.walletId, {
       kind: 'near-nep413-message',
       chainId: active.context.chainAccount.scope.chainId,
@@ -343,16 +383,27 @@ export class BackgroundNearDAppHandler {
       const result = await this.options.runActiveOperation(async () => {
         const current = await this.options.loadAuthorizedAccount(origin)
         if (!sameAccount(current, active)) {
-          throw new NativeTransferProviderError(
+          const error = new NativeTransferProviderError(
             4100,
             'The active NEAR account changed. Review the message again.'
           )
+          await reportLedgerInlineFailure(
+            decision.ledgerHostTabId,
+            error,
+            decision.ledgerHostDocumentId
+          )
+          throw error
         }
         return this.options.signer.confirm(
           active.reference.walletId,
           prepared.commandId,
           undefined,
-          origin
+          origin,
+          undefined,
+          undefined,
+          undefined,
+          decision.ledgerHostTabId,
+          decision.ledgerHostDocumentId
         )
       })
       confirmed = true

@@ -6,7 +6,10 @@ import {
   inferPrivateExecutionAddressFromLocalGraphs
 } from '../../../src/core/activity/index.ts'
 import { ActivityCoordinator } from '../../../src/infrastructure/activity/activity-coordinator.ts'
-import { resolveOptionalEvmPrivateHistoryAddress } from '../../../src/background/activity.ts'
+import {
+  resolveOptionalEvmPrivateHistoryAddress,
+  retainedAfterNearRpcRefresh
+} from '../../../src/background/activity.ts'
 import { recoverRheaWithdrawActivity } from '../../../src/background/rhea-swap.ts'
 import { bindRheaSwapTransactionGraph } from '../../../src/core/transactions/domain/index.ts'
 import { filterActivityItems } from '../../../src/popup/services/activity-list-model.ts'
@@ -320,4 +323,53 @@ test('reconstructs Private Activity from scoped graphs across independent coordi
       context
     )
   }
+})
+
+function nearRpcItem(id, hash, accountMode) {
+  return {
+    id,
+    source: 'rpc',
+    ...(accountMode ? { accountMode } : {}),
+    segments: [
+      {
+        target: { kind: 'onchain', chainId: 'near:mainnet' },
+        evidence: { transactionHash: hash }
+      }
+    ]
+  }
+}
+
+test('NEAR refresh replaces cached rows for the fetched hashes and keeps older ones', () => {
+  const fresh = nearRpcItem('rpc:near:swap', 'swap-hash')
+  fresh.segments.push({
+    role: 'origin',
+    target: { kind: 'onchain', chainId: 'near:mainnet' },
+    evidence: { transactionHash: 'wrap-hash' }
+  })
+  const cached = [
+    nearRpcItem('rpc:near:swap-hash:1', 'swap-hash'),
+    nearRpcItem('rpc:near:wrap-hash:2', 'wrap-hash'),
+    nearRpcItem('rpc:near:older:0', 'older-hash'),
+    nearRpcItem('rpc:near:private:swap-hash:1', 'swap-hash', 'private'),
+    {
+      id: 'rpc:solana:keep',
+      source: 'rpc',
+      segments: [
+        {
+          target: { kind: 'onchain', chainId: 'solana:mainnet' },
+          evidence: { transactionHash: 'swap-hash' }
+        }
+      ]
+    }
+  ]
+  const retained = retainedAfterNearRpcRefresh(cached, 'main', [fresh])
+  assert.deepEqual(
+    retained.map(item => item.id),
+    ['rpc:near:older:0', 'rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
+  const cleared = retainedAfterNearRpcRefresh(cached, 'main', [])
+  assert.deepEqual(
+    cleared.map(item => item.id),
+    ['rpc:near:private:swap-hash:1', 'rpc:solana:keep']
+  )
 })

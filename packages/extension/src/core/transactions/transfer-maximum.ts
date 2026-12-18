@@ -99,6 +99,16 @@ export function fallbackTransferMaximum(
   }
 }
 
+const NATIVE_MAXIMUM_RAW = /^(?:0|[1-9][0-9]*)$/
+
+/** Zero cannot be sent. A failed Max stays empty instead of filling the amount. */
+export function selectNativeMaximumRaw(amountRaw: string | null | undefined): string | null {
+  if (typeof amountRaw !== 'string' || !NATIVE_MAXIMUM_RAW.test(amountRaw) || amountRaw === '0') {
+    return null
+  }
+  return amountRaw
+}
+
 export function isTransferAmountSpendable(
   amountRaw: string | null,
   spendableRaw: string | null

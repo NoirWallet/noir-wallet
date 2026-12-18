@@ -32,7 +32,8 @@ import { mapBitcoinWalletRuntimeError } from './bitcoin-wallet-runtime-error'
 import type { BitcoinTransactionRpc } from '@/infrastructure/chains/bitcoin'
 import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
+import { ledgerInlineHost, requestLedgerSignature } from './ledger-signing-coordinator'
+import { reportLedgerInlineFailure } from '@/lib/ledger-inline-tab'
 import { ledgerBitcoinMessageSummary, ledgerBitcoinPsbtSummary } from './ledger-bitcoin-dapp-review'
 import { digestLedgerPayload } from './ledger-evm-dapp-review'
 import {
@@ -60,6 +61,8 @@ export interface BitcoinDAppApprovalPort {
     readonly approved: boolean
     readonly requestId: string
     readonly selectedIds?: readonly string[]
+    readonly ledgerHostTabId?: number
+    readonly ledgerHostDocumentId?: string
   }>
   readonly broadcastProviderEvent: (
     origin: string,
@@ -575,6 +578,9 @@ export class BackgroundBitcoinDAppHandler {
     }
     let submitted = false
     let approvalActive = true
+    let ledgerHostTabId: number | undefined
+    let ledgerHostDocumentId: string | undefined
+    let ledgerSigningStarted = false
     try {
       let decision: Awaited<ReturnType<typeof this.options.approval.requestExternalApproval>>
       try {
@@ -621,6 +627,8 @@ export class BackgroundBitcoinDAppHandler {
       if (!decision.approved) {
         throw new BitcoinProviderError(4001, 'User rejected the transaction request.')
       }
+      ledgerHostTabId = decision.ledgerHostTabId
+      ledgerHostDocumentId = decision.ledgerHostDocumentId
       let submission = await this.options.transferController.approveForDApp(
         prepared.graph.root.id,
         prepared.review.payloadFingerprint.digestHex,
@@ -649,6 +657,7 @@ export class BackgroundBitcoinDAppHandler {
         if (external?.vendor !== 'ledger' || external.ledgerRequest?.kind !== 'psbt') {
           throw new Error('Ledger Bitcoin signing request is unavailable')
         }
+        ledgerSigningStarted = true
         const signed = await requestLedgerSignature(external.ledgerRequest, {
           scope: {
             ...active.context.chainAccount.scope,
@@ -658,6 +667,7 @@ export class BackgroundBitcoinDAppHandler {
           expiresAt: external.expiresAt,
           origin,
           summary: prepared.review.summary,
+          ...ledgerInlineHost({ ledgerHostTabId, ledgerHostDocumentId }),
           validate: async () => {
             const current = await this.requireAuthorizedAccount(origin, active.address)
             const latest = await transferController.getExternalSigningRequest(
@@ -695,6 +705,14 @@ export class BackgroundBitcoinDAppHandler {
         throw new Error('Approved Bitcoin transfer is missing its transaction hash')
       }
       return transactionHash
+    } catch (error) {
+      if (
+        (ledgerHostTabId !== undefined || ledgerHostDocumentId !== undefined) &&
+        !ledgerSigningStarted
+      ) {
+        await reportLedgerInlineFailure(ledgerHostTabId, error, ledgerHostDocumentId)
+      }
+      throw error
     } finally {
       if (!submitted) {
         await this.options.transferController.reject(prepared.graph.root.id).catch(() => {})
@@ -747,6 +765,7 @@ export class BackgroundBitcoinDAppHandler {
           expiresAt,
           origin,
           summary,
+          ...ledgerInlineHost(decision),
           validate: async () => {
             await this.requireUnchangedLedgerAccount(origin, active, binding)
           }
@@ -849,6 +868,7 @@ export class BackgroundBitcoinDAppHandler {
           expiresAt,
           origin,
           summary,
+          ...ledgerInlineHost(decision),
           validate: async () => {
             await this.requireUnchangedLedgerAccount(origin, active, binding)
           }

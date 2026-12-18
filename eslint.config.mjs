@@ -46,6 +46,14 @@ export default tseslint.config(
           property: 'sendBeacon',
           message: 'Use request from @/lib/fetch.'
         }
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "MemberExpression[object.type='MemberExpression'][object.object.name=/^(globalThis|self|window)$/]:matches([object.property.name='navigator'], [object.property.value='navigator']):matches([property.name='sendBeacon'], [property.value='sendBeacon'])",
+          message: 'Use request from @/lib/fetch.'
+        }
       ]
     }
   },

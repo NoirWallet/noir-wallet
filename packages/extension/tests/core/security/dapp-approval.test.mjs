@@ -745,7 +745,13 @@ test('a side panel in another window still opens a popup', async () => {
   const originalGetLastFocused = chrome.windows.getLastFocused
   const originalGetContexts = chrome.runtime.getContexts
   const createdBefore = approvalWindowCreates
-  chrome.windows.getLastFocused = async () => ({ id: 4, type: 'normal', left: 10, top: 10, width: 900 })
+  chrome.windows.getLastFocused = async () => ({
+    id: 4,
+    type: 'normal',
+    left: 10,
+    top: 10,
+    width: 900
+  })
   chrome.runtime.getContexts = async () => [
     {
       contextType: 'SIDE_PANEL',

@@ -612,6 +612,16 @@ test.describe('Runtime message security', () => {
     ]) {
       expect(isTrustedRuntimeMessageSender(submissionCheck.type, sender, extensionId)).toBe(allowed)
     }
+    const depositStatus = {
+      type: 'ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS',
+      planId: 'funding-plan:1'
+    }
+    expect(parseTrustedExtensionRuntimeMessage(depositStatus)).toEqual(depositStatus)
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: depositStatus.type })).toThrow()
+    expect(isTrustedRuntimeMessageSender(depositStatus.type, popupSender, extensionId)).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender(depositStatus.type, contentScriptSender, extensionId)
+    ).toBe(false)
     expect(isTrustedRuntimeMessageSender('GET_BITCOIN_ACTIVITY', popupSender, extensionId)).toBe(
       true
     )
@@ -1324,6 +1334,69 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        expectedDerivationIndex: 2147483646
+      })
+    ).toMatchObject({ expectedDerivationIndex: 2147483646 })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ADD_ACCOUNT',
+        walletId: 'wallet-1',
+        expectedDerivationIndex: 2147483647
+      })
+    ).toThrow(/schema/i)
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY',
+        walletId: 'wallet-1',
+        derivationIndex: 2147483646
+      })
+    ).toMatchObject({ derivationIndex: 2147483646 })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'INSPECT_NEXT_ZCASH_ACCOUNT_HISTORY',
+        walletId: 'wallet-1',
+        derivationIndex: 2147483647
+      })
+    ).toThrow(/schema/i)
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'GET_SOFTWARE_ACCOUNT_DRAFT',
+        walletId: 'wallet-1'
+      })
+    ).toMatchObject({ type: 'GET_SOFTWARE_ACCOUNT_DRAFT', walletId: 'wallet-1' })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({ type: 'GET_SOFTWARE_ACCOUNT_DRAFT' })
+    ).toThrow(/schema/i)
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES',
+        walletId: 'wallet-1',
+        family: 'zcash',
+        indexes: [0, 1, 2, 3, 4]
+      })
+    ).toMatchObject({ family: 'zcash', indexes: [0, 1, 2, 3, 4] })
+    for (const indexes of [[], [0, 1, 2, 3, 4, 5], [2147483647], [-1], [1.5]]) {
+      expect(() =>
+        parseTrustedExtensionRuntimeMessage({
+          type: 'PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES',
+          walletId: 'wallet-1',
+          family: 'evm',
+          indexes
+        })
+      ).toThrow(/schema/i)
+    }
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'PREVIEW_SOFTWARE_ACCOUNT_ADDRESSES',
+        walletId: 'wallet-1',
+        family: 'tron',
+        indexes: [0]
+      })
+    ).toThrow(/schema/i)
+    expect(
+      parseTrustedExtensionRuntimeMessage({
         type: 'SWITCH_ACCOUNT',
         walletId: 'wallet-1',
         accountId: 'account-2'
@@ -1409,10 +1482,17 @@ test.describe('Runtime message security', () => {
         displayName: 'Imported NEAR Wallet'
       })
     ).toMatchObject({ type: 'IMPORT_PRIVATE_KEY_WALLET', chainFamily: 'near' })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'PREVIEW_PRIVATE_KEY_WALLET',
+        privateKey: '1'.repeat(6000),
+        chainFamily: 'solana'
+      })
+    ).toMatchObject({ type: 'PREVIEW_PRIVATE_KEY_WALLET', chainFamily: 'solana' })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'PREVIEW_PRIVATE_KEY_WALLET',
-        privateKey: '1'.repeat(513),
+        privateKey: '1'.repeat(6001),
         chainFamily: 'solana'
       })
     ).toThrow(/schema/i)
@@ -2367,5 +2447,41 @@ test.describe('Runtime message security', () => {
         request: { ...request, appFees: [{ recipient: 'forged', fee: 20 }] }
       })
     ).toThrow(/schema/i)
+  })
+
+  test('admits an approval-page request to open the Ledger sign tab', () => {
+    const message = { type: 'OPEN_LEDGER_SIGNING_TAB', requestId: 'request-1' }
+    const approvalSender = {
+      id: extensionId,
+      origin: `chrome-extension://${extensionId}`,
+      url: `chrome-extension://${extensionId}/index.html`,
+      frameId: 0,
+      tab: {
+        id: 4,
+        windowId: 8,
+        url: `chrome-extension://${extensionId}/index.html#/approval?requestId=approval-1`
+      }
+    }
+    const signSender = {
+      ...approvalSender,
+      tab: {
+        ...approvalSender.tab,
+        url: `chrome-extension://${extensionId}/index.html#/hardware/ledger-sign?requestId=request-1`
+      }
+    }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: 'OPEN_LEDGER_SIGNING_TAB' })).toThrow(
+      /schema/i
+    )
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, tabId: 4 })).toThrow(/schema/i)
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, requestId: '' })).toThrow(
+      /schema/i
+    )
+    expect(isTrustedRuntimeMessageSender(message.type, approvalSender, extensionId)).toBe(true)
+    expect(isOwnExtensionRouteSender(approvalSender, extensionId, '/approval')).toBe(true)
+    expect(isOwnExtensionRouteSender(signSender, extensionId, '/approval')).toBe(false)
+    expect(isOwnExtensionRouteSender(approvalSender, extensionId, '/hardware/ledger-sign')).toBe(
+      false
+    )
   })
 })

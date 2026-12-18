@@ -2,6 +2,7 @@ import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { address, initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
+import { bitcoinFundingTransaction } from '../../../helpers/bitcoin-funding.ts'
 
 import {
   createAssetRegistry,
@@ -99,17 +100,11 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     identity: { kind: 'account-identifier', value: primary.address },
     createdAt: 1
   }
-  let fundingTransaction
-  let fundingTransactionId = 'a'.repeat(64)
-  // Every non-Taproot input is signed against its full previous transaction.
-  if (addressType !== 'p2tr') {
-    fundingTransaction = new Transaction()
-    fundingTransaction.version = 2
-    fundingTransaction.addInput(Buffer.alloc(32), 0xffffffff)
+  const fundingTransaction = bitcoinFundingTransaction(sender.address)
+  if (addressType === 'p2pkh') {
     fundingTransaction.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
-    fundingTransaction.addOutput(address.toOutputScript(sender.address, networks.bitcoin), 100000)
-    fundingTransactionId = fundingTransaction.getId()
   }
+  const fundingTransactionId = fundingTransaction.getId()
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -138,13 +133,9 @@ function transferContext(addressType = 'p2wpkh', selfChange = false) {
     selection,
     masterFingerprint: '0x01020304',
     lockTime: 900_000,
-    ...(fundingTransaction === undefined
-      ? {}
-      : {
-          previousTransactions: [
-            { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
-          ]
-        }),
+    previousTransactions: [
+      { transactionId: fundingTransactionId, rawTransactionHex: fundingTransaction.toHex() }
+    ],
     change: { address: change.derived, outputPosition: 'first' }
   })
   const psbt = Psbt.fromBase64(prepared.psbtBase64)

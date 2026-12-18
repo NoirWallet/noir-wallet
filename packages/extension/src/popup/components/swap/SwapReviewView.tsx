@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '../ui/button'
 import type { SwapToken } from '@/core/services/intents-api'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { cn } from '@/lib/utils'
 import {
   formatAmount,
@@ -13,6 +14,7 @@ import {
 } from '@/lib/number-format'
 
 import type { FeeTier } from '@/config/fee'
+import { isSwapAwaitingBroadcastMessage } from '@/popup/services/rhea-swap-client'
 import { insufficientBalanceLabel, localizedQuoteAction } from './swap-copy'
 import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
 import { QuoteFeeAmount } from '../transaction/QuoteFeeAmount'
@@ -25,6 +27,10 @@ import { TokenIcon } from '../tokens/TokenIcon'
 import { ChainIcon } from '../common/ChainIcon'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
+import {
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/popup/services/swap-quote-error-message'
 import type { FundingSource } from '@/types/wallet'
 import { isFundingSource } from '@/core/zcash/address'
 
@@ -37,6 +43,8 @@ export interface SwapReviewAccount {
 interface SwapReviewViewProps {
   tokenIn: SwapToken
   tokenOut: SwapToken
+  /** Public swap shows the catalog symbol. Cross-chain receive still labels wrap.near as NEAR. */
+  catalogSymbols?: boolean
   amountIn: string
   amountOut: string
   recipient: string
@@ -108,6 +116,7 @@ interface SwapReviewViewProps {
 export function SwapReviewView({
   tokenIn,
   tokenOut,
+  catalogSymbols = false,
   amountIn,
   amountOut,
   recipient,
@@ -162,6 +171,10 @@ export function SwapReviewView({
 }: SwapReviewViewProps) {
   const { t } = useTranslation()
   const [showMore, setShowMore] = useState(false)
+  const nearBalanceShortage = preparationError ? readNearBalanceShortage(preparationError) : null
+  const awaitingBroadcast = Boolean(
+    preparationError && isSwapAwaitingBroadcastMessage(preparationError)
+  )
   const [showApprovalDetails, setShowApprovalDetails] = useState(false)
   const sourceAddress = sourceAccount?.address ?? sourceTransferDetails?.sender
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
@@ -183,8 +196,9 @@ export function SwapReviewView({
       Boolean(preparationError) ||
       quoteExpired ||
       confirmDisabled,
-    refresh:
-      preparationError && onRetryPreparation
+    refresh: awaitingBroadcast
+      ? undefined
+      : preparationError && onRetryPreparation && !nearBalanceShortage
         ? { onClick: onRetryPreparation, retry: true }
         : quoteExpired
           ? { onClick: onRefreshQuote }
@@ -206,7 +220,12 @@ export function SwapReviewView({
               <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
             </DetailItem>
             <DetailItem label={t('activity.expected')}>
-              <AmountDisplay value={amountOut} symbol={formatSymbol(tokenOut.symbol)} />
+              <AmountDisplay
+                value={amountOut}
+                symbol={
+                  catalogSymbols ? formatSymbol(tokenOut.symbol) : formatSwapReceiveSymbol(tokenOut)
+                }
+              />
             </DetailItem>
           </div>
         ) : (
@@ -227,6 +246,7 @@ export function SwapReviewView({
               amount={amountOut}
               fiatValue={toFiat}
               loading={quoteRefreshing}
+              catalogSymbols={catalogSymbols}
             />
           </div>
         )}
@@ -269,7 +289,9 @@ export function SwapReviewView({
                 <span className="inline-flex max-w-full flex-col items-end gap-0.5 tabular-nums">
                   <span>
                     1 {formatSymbol(tokenIn.symbol)} = {formatTokenQuantity(rate)}{' '}
-                    {formatSymbol(tokenOut.symbol)}
+                    {catalogSymbols
+                      ? formatSymbol(tokenOut.symbol)
+                      : formatSwapReceiveSymbol(tokenOut)}
                   </span>
                 </span>
               ) : (
@@ -283,7 +305,9 @@ export function SwapReviewView({
             ) : (
               <AmountDisplay
                 value={formatAmount(minAmountOut, tokenOut.decimals)}
-                symbol={formatSymbol(tokenOut.symbol)}
+                symbol={
+                  catalogSymbols ? formatSymbol(tokenOut.symbol) : formatSwapReceiveSymbol(tokenOut)
+                }
                 className="font-sans tabular-nums"
               />
             )}
@@ -464,7 +488,11 @@ export function SwapReviewView({
         </div>
 
         {preparationError ? (
-          <TransactionNotice message={preparationError} className="mt-3" />
+          <TransactionNotice
+            message={presentNearBalanceShortage(preparationError, t)}
+            tone={nearBalanceShortage ? 'warning' : 'error'}
+            className="mt-3"
+          />
         ) : !quoteExpired && insufficient ? (
           <TransactionNotice
             className="mt-3"
@@ -516,18 +544,24 @@ function QuoteAssetRow({
   token,
   amount,
   fiatValue,
-  loading
+  loading,
+  catalogSymbols = false
 }: {
   direction: 'pay' | 'receive'
   token: SwapToken
   amount: string
   fiatValue: string
   loading?: boolean
+  catalogSymbols?: boolean
 }) {
   const { t } = useTranslation()
   return (
     <section className="flex min-w-0 items-start gap-4">
-      <TokenIcon token={token} size={42} />
+      <TokenIcon
+        token={token}
+        size={42}
+        nativeReceipt={direction === 'receive' && !catalogSymbols}
+      />
       <div className="min-w-0 flex-1">
         {loading && !amount ? (
           <div className="space-y-2 py-1" role="status" aria-label={t('swap.refreshingQuote')}>
@@ -545,7 +579,13 @@ function QuoteAssetRow({
             >
               <AmountDisplay
                 value={amount}
-                symbol={formatSymbol(token.symbol)}
+                symbol={
+                  direction === 'receive'
+                    ? catalogSymbols
+                      ? formatSymbol(token.symbol)
+                      : formatSwapReceiveSymbol(token)
+                    : formatSymbol(token.symbol)
+                }
                 prefix={direction === 'pay' ? '-' : '+'}
                 className="max-w-full justify-start gap-1 font-sans tabular-nums"
               />

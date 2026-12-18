@@ -427,7 +427,7 @@ export function useBitcoinSendTransfer({
     continueDisabled: !validAmount || !parsedRecipient || maximum.loading || feePreview.loading,
     continueLoading: preparing || maximum.loading || feePreview.loading,
     approving,
-    error,
+    error: error === null ? null : { message: error },
     setInputAmount: value => {
       if (/^\d*\.?\d*$/.test(value)) {
         setAmount(value)

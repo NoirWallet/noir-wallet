@@ -20,6 +20,7 @@ import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
   STORAGE_V2_SCHEMA_VERSION,
   type CredentialRepository,
+  type CredentialTransactionJournal,
   type StorageV2Repository
 } from '@/ports/repositories'
 import {
@@ -79,6 +80,7 @@ export class CredentialPasswordChangeCoordinator {
   private readonly storageRepository: StorageV2Repository
   private readonly compatibilityWorker: CompatibilityPasswordChangePort
   private readonly retainedV1Storage?: RetainedV1EnvelopeStorage
+  private readonly nearAttachedKeys?: CredentialPasswordChangeCoordinatorOptions['nearAttachedKeys']
   private readonly now: () => number
   private readonly recovery: CredentialPasswordChangeRecovery
   private inFlight: Promise<CredentialPasswordChangeResult> | null = null
@@ -88,6 +90,7 @@ export class CredentialPasswordChangeCoordinator {
     this.storageRepository = options.storageRepository
     this.compatibilityWorker = options.compatibilityWorker ?? new CompatibilityWorkerHost()
     this.retainedV1Storage = options.retainedV1Storage
+    this.nearAttachedKeys = options.nearAttachedKeys
     this.now = options.now ?? Date.now
     this.recovery = new CredentialPasswordChangeRecovery(
       this.credentialRepository,
@@ -540,6 +543,14 @@ export class CredentialPasswordChangeCoordinator {
       await this.storageRepository.stage(targetSnapshot)
     }
 
+    if (
+      journal.phase === 'staging' ||
+      journal.phase === 'verified' ||
+      journal.phase === 'committing'
+    ) {
+      await this.syncNearAttachedKeys(journal, input, false)
+    }
+
     if (journal.phase === 'staging') {
       await this.recovery.verifyStagedCredentials(journal, targetSnapshot, wallets, input)
       const verified = nextJournal(journal, 'verified', this.now())
@@ -602,6 +613,7 @@ export class CredentialPasswordChangeCoordinator {
     }
 
     if (journal.phase === 'committed-pending-cleanup') {
+      await this.syncNearAttachedKeys(journal, input, true)
       for (const transition of journal.transitions) {
         if (transition.kind !== 'replace') throw new Error('Invalid password-change transition')
         const sourceSet = await this.credentialRepository.getCredentialSetByGeneration(
@@ -644,6 +656,33 @@ export class CredentialPasswordChangeCoordinator {
       generationId: journal.targetMetadataGenerationId,
       transactionId: journal.transactionId,
       changedKeyDomainIds: Object.freeze(journal.transitions.map(item => item.keyDomainId))
+    })
+  }
+
+  private async syncNearAttachedKeys(
+    journal: CredentialTransactionJournal,
+    input: CredentialPasswordChangeInput,
+    committed: boolean
+  ): Promise<void> {
+    const port = this.nearAttachedKeys
+    if (!port) return
+    const changes = journal.transitions.flatMap(transition =>
+      transition.kind === 'replace'
+        ? [
+            {
+              keyDomainId: transition.keyDomainId,
+              sourceCredentialGenerationId: transition.sourceCredentialGenerationId,
+              targetCredentialGenerationId: transition.targetCredentialGenerationId
+            }
+          ]
+        : []
+    )
+    if (changes.length === 0) return
+    await port.rewrap({
+      currentPassword: input.currentPassword,
+      newPassword: input.newPassword,
+      changes,
+      committed
     })
   }
 }

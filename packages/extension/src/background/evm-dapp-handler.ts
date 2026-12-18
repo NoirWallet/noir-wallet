@@ -57,7 +57,8 @@ import {
   type DAppSessionAccountSelection
 } from './dapp-session-accounts'
 import { toHex, type Hex } from 'viem'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
+import { ledgerInlineHost, requestLedgerSignature } from './ledger-signing-coordinator'
+import { reportLedgerInlineFailure } from '@/lib/ledger-inline-tab'
 import {
   digestLedgerPayload,
   ledgerEvmPersonalSummary,
@@ -86,6 +87,8 @@ export interface EvmDAppApprovalPort {
     readonly requestId: string
     readonly selectedIds?: readonly string[]
     readonly transferPrivacyRevision?: number
+    readonly ledgerHostTabId?: number
+    readonly ledgerHostDocumentId?: string
   }>
   readonly broadcastProviderEvent: (
     origin: string,
@@ -160,7 +163,7 @@ export function mapEvmTransactionPreparationError(error: unknown): unknown {
     return new Eip1193ProviderError(
       -32000,
       reason === 'nonce-recovery-required'
-        ? 'Open Activity in Noir Wallet to review the pending transaction before retrying. No transaction was sent.'
+        ? 'Open Activity in Noir Wallet and choose Recover transaction before retrying. No transaction was sent.'
         : createEvmWalletRuntimeError(reason).message
     )
   }
@@ -1023,6 +1026,9 @@ export class BackgroundEvmDAppHandler {
       throw new Error('The dApp transaction could not be persisted for approval')
     }
     let submitted = false
+    let ledgerHostTabId: number | undefined
+    let ledgerHostDocumentId: string | undefined
+    let ledgerSigningStarted = false
     let approvalActive = true
     let sendPrivately = false
     let transferPrivacyRevision = 0
@@ -1295,6 +1301,8 @@ export class BackgroundEvmDAppHandler {
       if (!decision.approved) {
         throw new Eip1193ProviderError(4001, 'User rejected the transaction request.')
       }
+      ledgerHostTabId = decision.ledgerHostTabId
+      ledgerHostDocumentId = decision.ledgerHostDocumentId
       if (privateTransferInput && decision.transferPrivacyRevision !== transferPrivacyRevision) {
         throw new Eip1193ProviderError(-32000, 'The transfer review changed. Review it again.')
       }
@@ -1348,12 +1356,14 @@ export class BackgroundEvmDAppHandler {
         ) {
           throw new Error('Ledger EVM signing request is unavailable')
         }
+        ledgerSigningStarted = true
         const signed = await requestLedgerSignature(external.ledgerRequest, {
           scope: { ...active.context.chainAccount.scope, chainId: this.chainId },
           payloadFingerprint: { algorithm: 'sha256', digestHex: external.payloadFingerprint },
           expiresAt: external.expiresAt,
           origin,
           summary: prepared.review.summary,
+          ...ledgerInlineHost({ ledgerHostTabId, ledgerHostDocumentId }),
           ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
           validate: async () => {
             await this.requireUnchangedExecutionIdentity(origin, active)
@@ -1385,6 +1395,12 @@ export class BackgroundEvmDAppHandler {
       await this.options.onTransactionSubmitted?.().catch(() => {})
       return transactionHash.toLowerCase()
     } catch (error) {
+      if (
+        (ledgerHostTabId !== undefined || ledgerHostDocumentId !== undefined) &&
+        !ledgerSigningStarted
+      ) {
+        await reportLedgerInlineFailure(ledgerHostTabId, error, ledgerHostDocumentId)
+      }
       this.notifySendQueueBlock(error)
       throw sendQueueBlock(error) ? mapEvmTransactionPreparationError(error) : error
     } finally {
@@ -1617,6 +1633,7 @@ export class BackgroundEvmDAppHandler {
       expiresAt,
       origin,
       summary,
+      ...ledgerInlineHost(decision),
       ...(displayTokenMetadata.length > 0 ? { displayTokenMetadata } : {}),
       validate: async () => {
         await this.requireUnchangedExecutionIdentity(origin, active)

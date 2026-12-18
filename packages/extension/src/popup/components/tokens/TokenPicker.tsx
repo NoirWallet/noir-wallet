@@ -168,7 +168,7 @@ export function TokenPicker<Row>({
   const disabled = orderedNetworks.filter(network => network.disabledReason)
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <ChainSelector
         open={networkPickerOpen}
         onOpenChange={setNetworkPickerOpen}

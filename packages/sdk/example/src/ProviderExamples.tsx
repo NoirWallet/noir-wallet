@@ -13,6 +13,8 @@ import {
   type BitcoinProvider,
   type Caip25Session,
   type EvmProvider,
+  type NearBroadcastResult,
+  type NearChainId,
   type NearProvider,
   type SolanaProvider
 } from '@noir-wallet/sdk'
@@ -388,6 +390,64 @@ function parseEther(value: string): string {
 function formatEther(hexWei: string): string {
   if (!/^0x[0-9a-f]+$/i.test(hexWei)) return hexWei
   return formatEtherAmount(BigInt(hexWei))
+}
+
+const NEAR_YOCTO_SCALE = 10n ** 24n
+const NEAR_EXAMPLE_RPC: Record<NearChainId, string> = {
+  'near:mainnet': 'https://free.rpc.fastnear.com',
+  'near:testnet': 'https://rpc.testnet.near.org'
+}
+
+function isNearChainId(value: string): value is NearChainId {
+  return value === 'near:mainnet' || value === 'near:testnet'
+}
+
+function formatNear(yocto: string): string {
+  if (!/^(?:0|[1-9]\d*)$/.test(yocto)) return ''
+  const value = BigInt(yocto)
+  const whole = value / NEAR_YOCTO_SCALE
+  const fraction = (value % NEAR_YOCTO_SCALE).toString().padStart(24, '0').replace(/0+$/, '')
+  return fraction.length > 0 ? `${whole.toString()}.${fraction}` : whole.toString()
+}
+
+function parseNearAmount(value: string): string {
+  const normalized = value.trim()
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,24})?$/.test(normalized)) {
+    throw new Error('NEAR amount must be a non-negative decimal with at most 24 decimal places.')
+  }
+  const [whole, fraction = ''] = normalized.split('.')
+  const yocto = BigInt(whole) * NEAR_YOCTO_SCALE + BigInt(fraction.padEnd(24, '0'))
+  if (yocto <= 0n) throw new Error('NEAR amount must be greater than zero.')
+  return yocto.toString()
+}
+
+function readNearTransactionHash(value: NearBroadcastResult): string {
+  const hash = value.transaction?.hash
+  return typeof hash === 'string' ? hash : ''
+}
+
+async function readNearNativeBalance(chainId: NearChainId, accountId: string): Promise<string> {
+  const response = await fetch(NEAR_EXAMPLE_RPC[chainId], {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'near-balance',
+      method: 'query',
+      params: {
+        request_type: 'view_account',
+        finality: 'final',
+        account_id: accountId
+      }
+    })
+  })
+  if (!response.ok) return ''
+  const payload: unknown = await response.json()
+  if (!payload || typeof payload !== 'object') return ''
+  const result = Reflect.get(payload, 'result')
+  if (!result || typeof result !== 'object') return ''
+  const amount = Reflect.get(result, 'amount')
+  return typeof amount === 'string' ? formatNear(amount) : ''
 }
 
 function Result({ label, value }: { label: string; value: string }) {
@@ -1279,8 +1339,13 @@ export function NativeTransferExample({
   const [provider, setProvider] = useState<NativeExampleProvider | null>(walletProvider)
   const [account, setAccount] = useState('')
   const [accounts, setAccounts] = useState<readonly string[]>([])
+  const [nearChainId, setNearChainId] = useState('')
+  const [nearBalance, setNearBalance] = useState('')
   const [serializedTransaction, setSerializedTransaction] = useState('')
   const [message, setMessage] = useState('Hello Noir Wallet')
+  const [messageRecipient, setMessageRecipient] = useState(() => window.location.host)
+  const [nearSendRecipient, setNearSendRecipient] = useState('')
+  const [nearSendAmount, setNearSendAmount] = useState('')
   const [nearReceiver, setNearReceiver] = useState('')
   const [nearMethod, setNearMethod] = useState('get_status')
   const [nearArgs, setNearArgs] = useState('{}')
@@ -1307,8 +1372,27 @@ export function NativeTransferExample({
   const refresh = useCallback(
     async (current: NativeExampleProvider) => {
       const authorized = await current.getAccounts()
+      const nextAccount = authorized[0] ?? ''
       setAccounts(authorized)
-      setAccount(authorized[0] ?? '')
+      setAccount(nextAccount)
+      if (chain !== 'near') return
+      let nextChainId: NearChainId | '' = ''
+      try {
+        const reported = await (current as NearProvider).getNetwork()
+        nextChainId = isNearChainId(reported) ? reported : ''
+      } catch {
+        nextChainId = ''
+      }
+      setNearChainId(nextChainId)
+      if (!nextAccount || !nextChainId) {
+        setNearBalance('')
+        return
+      }
+      try {
+        setNearBalance(await readNearNativeBalance(nextChainId, nextAccount))
+      } catch {
+        setNearBalance('')
+      }
     },
     [chain]
   )
@@ -1345,6 +1429,20 @@ export function NativeTransferExample({
     } finally {
       setBusy(false)
     }
+  }
+
+  const sendNear = (event: FormEvent) => {
+    event.preventDefault()
+    void run(async () => {
+      if (!provider || chain !== 'near' || !account)
+        throw new Error('Connect a NEAR account first.')
+      const sent = await (provider as NearProvider).signAndSendTransaction({
+        receiverId: nearSendRecipient.trim(),
+        actions: [{ type: 'Transfer', params: { deposit: parseNearAmount(nearSendAmount) } }]
+      })
+      const hash = readNearTransactionHash(sent)
+      return hash ? `Transaction: ${hash}` : 'Transaction submitted.'
+    })
   }
 
   const signNearTransaction = (event: FormEvent) => {
@@ -1397,7 +1495,7 @@ export function NativeTransferExample({
               })
             }
           >
-            Connect {displayName}
+            {account ? `Reconnect ${displayName}` : `Connect ${displayName}`}
           </button>
           <button
             className="btn btn-secondary"
@@ -1417,11 +1515,19 @@ export function NativeTransferExample({
       </section>
       <div className="tab-panel grid-2">
         <section className="card card-compact">
-          <h2>Authorized account</h2>
+          <h2>{chain === 'near' ? 'Account & network' : 'Authorized account'}</h2>
+          {chain === 'near' && <Result label="Chain ID" value={nearChainId || 'Unavailable'} />}
           <Result label="Address" value={account || 'Not connected'} />
-          <p className="provider-hint">
-            Balance and token reads use the dApp&apos;s own {displayName} RPC client.
-          </p>
+          {chain === 'near' ? (
+            <Result
+              label="Native balance"
+              value={nearBalance ? `${nearBalance} NEAR` : 'Unavailable'}
+            />
+          ) : (
+            <p className="provider-hint">
+              Balance and token reads use the dApp&apos;s own {displayName} RPC client.
+            </p>
+          )}
         </section>
         <AuthorizedAccountsExample
           accounts={accounts}
@@ -1438,6 +1544,39 @@ export function NativeTransferExample({
             })
           }
         />
+        {chain === 'near' && (
+          <section className="card card-compact">
+            <h2>Send native asset</h2>
+            <form className="form-stack" onSubmit={sendNear}>
+              <label className="label" htmlFor="near-send-recipient">
+                Recipient
+              </label>
+              <input
+                id="near-send-recipient"
+                className="input input-sm"
+                value={nearSendRecipient}
+                onChange={event => setNearSendRecipient(event.target.value)}
+                placeholder="account.near"
+                required
+              />
+              <label className="label" htmlFor="near-send-amount">
+                Amount (NEAR)
+              </label>
+              <input
+                id="near-send-amount"
+                className="input input-sm"
+                value={nearSendAmount}
+                onChange={event => setNearSendAmount(event.target.value)}
+                placeholder="0.001"
+                inputMode="decimal"
+                required
+              />
+              <button className="btn btn-primary btn-full" disabled={!account || busy}>
+                Send transaction
+              </button>
+            </form>
+          </section>
+        )}
         {chain === 'near' && (
           <section className="card card-compact">
             <h2>Sign NEAR function call</h2>
@@ -1532,35 +1671,56 @@ export function NativeTransferExample({
         )}
         <section className="card card-compact">
           <h2>Sign message</h2>
-          <textarea
-            className="input"
-            value={message}
-            onChange={event => setMessage(event.target.value)}
-            rows={4}
-          />
-          <button
-            className="btn btn-primary btn-full"
-            disabled={!account || !message || busy || (chain === 'near' && !nearReceiver)}
-            onClick={() =>
-              void run(async () => {
-                if (!provider) throw new Error(`${displayName} provider is unavailable.`)
-                if (chain === 'solana') {
-                  const signed = await (provider as SolanaProvider).signMessage(
-                    new TextEncoder().encode(message)
-                  )
-                  return `Signature: ${bytesToBase64(signed.signature)}`
-                }
-                const signed = await (provider as NearProvider).signMessage({
-                  message,
-                  recipient: nearReceiver.trim(),
-                  nonce: crypto.getRandomValues(new Uint8Array(32))
+          <div className="form-stack">
+            {chain === 'near' && (
+              <div>
+                <label className="label" htmlFor="near-message-recipient">
+                  Recipient
+                </label>
+                <input
+                  id="near-message-recipient"
+                  className="input input-sm"
+                  value={messageRecipient}
+                  onChange={event => setMessageRecipient(event.target.value)}
+                  placeholder="example.com"
+                  required
+                />
+              </div>
+            )}
+            <textarea
+              className="input"
+              value={message}
+              onChange={event => setMessage(event.target.value)}
+              rows={4}
+            />
+            <button
+              className="btn btn-primary btn-full"
+              disabled={
+                !account || !message || busy || (chain === 'near' && !messageRecipient.trim())
+              }
+              onClick={() =>
+                void run(async () => {
+                  if (!provider) throw new Error(`${displayName} provider is unavailable.`)
+                  if (chain === 'solana') {
+                    const signed = await (provider as SolanaProvider).signMessage(
+                      new TextEncoder().encode(message)
+                    )
+                    return `Signature: ${bytesToBase64(signed.signature)}`
+                  }
+                  const recipient = messageRecipient.trim()
+                  if (!recipient) throw new Error('Enter a NEAR message recipient.')
+                  const signed = await (provider as NearProvider).signMessage({
+                    message,
+                    recipient,
+                    nonce: crypto.getRandomValues(new Uint8Array(32))
+                  })
+                  return `Signature: ${signed.signature}`
                 })
-                return `Signature: ${signed.signature}`
-              })
-            }
-          >
-            Sign message
-          </button>
+              }
+            >
+              Sign message
+            </button>
+          </div>
         </section>
       </div>
       {result && <div className="message success provider-result">{result}</div>}

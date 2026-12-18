@@ -37,6 +37,8 @@ export interface ActivitySegment {
   readonly evidence?: TransactionSegmentEvidence
   readonly failureCode?: TransactionFailureCode
   readonly reconfirming?: true
+  /** When this transaction was last observed executing. Used to order batch steps. */
+  readonly updatedAt?: number
 }
 
 export interface ActivityItem {

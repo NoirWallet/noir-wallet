@@ -12,7 +12,7 @@ test('keeps missing and short addresses intact without overlapping segments', ()
 test('abbreviates addresses over twelve characters to six characters on each side', () => {
   expect(formatSortAddress('1234567890123')).toBe('123456...890123')
   expect(formatSortAddress('0x1234567890abcdef1234567890abcdef12345678')).toBe('0x1234...345678')
-  expect(formatSortAddress('long-account.near')).toBe('long-a...t.near')
+  expect(formatSortAddress('long-account.near')).toBe('long-account.near')
 })
 
 test('preserves descriptive placeholders instead of abbreviating them as addresses', () => {

@@ -47,9 +47,9 @@ export const portfolioMessages = {
   ],
   minimumDeposit: ['Minimum deposit $1', '최소 입금액 $1', '最低存入金額為 1 美元'],
   minimumOnNetwork: [
-    'Minimum deposit $1 (at least {amount} {symbol} on this network)',
-    '최소 입금액 $1(이 네트워크에서는 최소 {amount} {symbol})',
-    '最低存入金額為 1 美元（此網路至少須存入 {amount} {symbol}）'
+    'Minimum deposit {usd} (at least {amount} {symbol} on this network)',
+    '최소 입금액 {usd}(이 네트워크에서는 최소 {amount} {symbol})',
+    '最低存入金額為 {usd}（此網路至少須存入 {amount} {symbol}）'
   ],
   exactDeposit: [
     'Send exactly {amount} {symbol}',

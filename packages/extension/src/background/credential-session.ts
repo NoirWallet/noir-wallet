@@ -61,6 +61,7 @@ export async function readAutoLockMs(): Promise<number> {
 
 export class CredentialSessionCoordinator {
   private operation: Promise<void> = Promise.resolve()
+  private descriptorRemovalHolds = 0
 
   unlock(
     password: string,
@@ -168,8 +169,8 @@ export class CredentialSessionCoordinator {
       try {
         return (await this.attestDescriptor()) !== null
       } catch {
-        await this.clearPersistedDescriptor()
-        return false
+        if (await this.clearPersistedDescriptor()) return false
+        return true
       }
     })
   }
@@ -255,6 +256,17 @@ export class CredentialSessionCoordinator {
     })
   }
 
+  holdDescriptorRemoval(): void {
+    this.descriptorRemovalHolds += 1
+  }
+
+  releaseDescriptorRemoval(): void {
+    if (this.descriptorRemovalHolds === 0) {
+      throw new Error('Credential session descriptor removal hold is not active')
+    }
+    this.descriptorRemovalHolds -= 1
+  }
+
   lock(): Promise<void> {
     return this.enqueue(async () => {
       await chrome.storage.session.remove(CREDENTIAL_SESSION_DESCRIPTOR_KEY)
@@ -300,9 +312,14 @@ export class CredentialSessionCoordinator {
     return attested
   }
 
-  private async clearPersistedDescriptor(): Promise<void> {
+  private async clearPersistedDescriptor(): Promise<boolean> {
+    // Removing the descriptor is the lock signal the popup listens for, and a
+    // credential rotation replaces the descriptor with set, so a mismatch during
+    // the hold must not remove it.
+    if (this.descriptorRemovalHolds > 0) return false
     await chrome.storage.session.remove(CREDENTIAL_SESSION_DESCRIPTOR_KEY)
     await forwardKeyringRpcToOffscreen<boolean>('session.lock', {}).catch(() => {})
+    return true
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {

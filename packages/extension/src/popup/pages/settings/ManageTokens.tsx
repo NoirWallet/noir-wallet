@@ -33,10 +33,13 @@ import {
   resolveManagedIntentsCatalog
 } from '../../services/intents-asset-manager-client'
 import {
+  buildManagedNearTokens,
   buildManagedTokenRows,
   filterManagedTokenRows,
+  type ManagedNearToken,
   type ManagedTokenRow
 } from '@/popup/services/managed-token-list'
+import { ChromeDetectedNearAssetCatalogRepository } from '@/infrastructure/chains/near/near-detected-asset-catalog'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 
 export function ManageTokens() {
@@ -70,6 +73,8 @@ export function ManageTokens() {
   const [catalogAssets, setCatalogAssets] = useState<readonly IntentsManagedAsset[]>([])
   const [hiddenAssetIds, setHiddenAssetIds] = useState<ReadonlySet<string>>(() => new Set())
   const [protocolAssetIds, setProtocolAssetIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [enabledAssetIds, setEnabledAssetIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [nearTokens, setNearTokens] = useState<readonly ManagedNearToken[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [removing, setRemoving] = useState<UserEvmAssetRecord | null>(null)
@@ -85,9 +90,11 @@ export function ManageTokens() {
         userAssets: assets,
         detectedAssets,
         catalogAssets,
-        protocolAssetIds
+        protocolAssetIds,
+        enabledAssetIds,
+        nearTokens
       }),
-    [assets, catalogAssets, detectedAssets, networks, protocolAssetIds]
+    [assets, catalogAssets, detectedAssets, enabledAssetIds, nearTokens, networks, protocolAssetIds]
   )
   const availableManagedAssets = useMemo(
     () =>
@@ -140,11 +147,19 @@ export function ManageTokens() {
   }, [addressSearch, filteredManagedAssets, query])
 
   const refreshManagedAssets = useCallback(async () => {
-    const result = await userEvmAssetsClient.listManaged()
+    const nearEnabled = isSelectableChainFamily('near', __ENABLED_CHAIN_FEATURE_FLAGS__)
+    const [result, detectedNear] = await Promise.all([
+      userEvmAssetsClient.listManaged(),
+      nearEnabled
+        ? new ChromeDetectedNearAssetCatalogRepository(DEFAULT_NETWORK).list().catch(() => [])
+        : []
+    ])
     setAssets(result.userAssets)
     setDetectedAssets(result.detectedAssets)
     setHiddenAssetIds(new Set(result.hiddenAssetIds))
     setProtocolAssetIds(new Set(result.protocolAssetIds))
+    setEnabledAssetIds(new Set(result.enabledAssetIds))
+    setNearTokens(buildManagedNearTokens(DEFAULT_NETWORK, detectedNear, nearEnabled))
   }, [])
 
   const load = useCallback(async () => {
@@ -239,6 +254,12 @@ export function ManageTokens() {
         if (asset.catalogAsset.management === 'protocol') {
           setProtocolAssetIds(current => new Set(current).add(asset.assetId))
         }
+        setEnabledAssetIds(current => {
+          const next = new Set(current)
+          if (visible) next.add(asset.assetId)
+          else next.delete(asset.assetId)
+          return next
+        })
         setHiddenAssetIds(current => {
           const next = new Set(current)
           if (visible) next.delete(asset.assetId)

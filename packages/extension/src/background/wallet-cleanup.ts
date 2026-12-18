@@ -1,4 +1,14 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import { deleteNearAccessKeysForAccount } from '@/core/chains/near/access-keys'
+import {
+  deleteStoredNearAccessKeyLabelsForAccount,
+  deleteStoredNearAccessKeyLabelsForWallet
+} from '@/core/chains/near/access-keys/labels'
+import { createExtensionNearIdentityPinStore } from '@/background/near/near-identity-pin'
+import {
+  deleteNearAttachedKeySlots,
+  indexedDbNearAttachedKeySlotStore
+} from '@/infrastructure/keyring/near-attached-keys'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -64,7 +74,11 @@ import {
 import { ChromeEvmDAppPrivateTransferStore } from './evm-dapp-private-transfer'
 import { clearActivityNotifications } from './activity-notifications'
 import { WalletMetadataCoordinator } from '@/infrastructure/keyring/wallet-metadata-coordinator'
-import { isAccountProjected } from '@/core/wallet/account-network-selection'
+import {
+  activeAccountSelectionAfterRemoval,
+  decideWalletRemoval
+} from '@/core/wallet/wallet-metadata-cleanup'
+import { credentialLifecycle } from './credential-lifecycle'
 import { pendingRequestsManager } from './pending-requests'
 import {
   getDetectedEvmAssetCatalogStorageKey,
@@ -80,11 +94,11 @@ import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persisten
 import { ActivityHistoryCache } from './activity-history-cache'
 import { getTokenDiscoveryTimingStorageKey } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
+import { clearIncognitoSetupRetention } from './incognito-setup-retention'
 import { ChromeTaskPeaStore } from './task-pea'
 import { ChromeTaskFundingLoopStore } from './task-funding-loop'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
-import type { StorageV2Snapshot } from '@/ports/repositories'
 import { removeOneClickStatusTokens } from './one-click-status-tokens'
 
 type ActiveAccount = {
@@ -167,39 +181,25 @@ export class WalletCleanupCoordinator {
     await Promise.all([rehydrateWalletStore(), rehydrateAccountDataStore()])
   }
 
-  private async assertAnotherWalletRemains(
-    walletId: string,
-    existingSnapshot?: StorageV2Snapshot
-  ): Promise<void> {
+  private async walletRemovalDecision(targetWalletId: string): Promise<'incremental' | 'wipe'> {
+    const retainedWalletIds = useWalletStore
+      .getState()
+      .wallets.filter(wallet => wallet.accounts.length > 0)
+      .map(wallet => wallet.id)
     const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) throw new Error('Wallet inventory is unavailable')
-    const snapshot =
-      existingSnapshot ?? (await this.storageRepository.getSnapshot(pointer.generationId))
+    if (!pointer) {
+      return decideWalletRemoval({ targetWalletId, retainedWalletIds, snapshot: null })
+    }
+    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
     if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-    if (
-      snapshot.manifest.status !== 'verified' ||
-      snapshot.manifest.generationId !== pointer.generationId ||
-      snapshot.manifest.sourceFingerprint !== pointer.sourceFingerprint
-    ) {
-      throw new Error('Active Storage V2 generation does not match its pointer')
-    }
-    if (!snapshot.keyDomains.some(keyDomain => keyDomain.id === walletId)) {
-      throw new Error('Wallet not found')
-    }
-    if (!snapshot.accounts.some(account => account.keyDomainId === walletId)) {
-      throw new Error('Wallet has no Accounts')
-    }
-    const state = useWalletStore.getState()
-    if (
-      !snapshot.accounts.some(account => {
-        if (account.keyDomainId === walletId) return false
-        const wallet = state.getWallet(account.keyDomainId)
-        const retained = wallet?.accounts.find(item => item.id === account.id)
-        return !wallet || !retained || isAccountProjected(wallet, retained)
-      })
-    ) {
-      throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
-    }
+    return decideWalletRemoval({
+      targetWalletId,
+      retainedWalletIds,
+      snapshot: {
+        keyDomainIds: snapshot.keyDomains.map(keyDomain => keyDomain.id),
+        accountKeyDomainIds: snapshot.accounts.map(account => account.keyDomainId)
+      }
+    })
   }
 
   private async resumeAfterMutation(
@@ -222,8 +222,30 @@ export class WalletCleanupCoordinator {
     }
 
     if (currentChanged) {
+      const selection = activeAccountSelectionAfterRemoval(
+        { currentWalletId: previous.walletId, currentAccountId: previous.accountId },
+        { currentWalletId: current.walletId, currentAccountId: current.accountId },
+        await this.retainedStorageAccounts()
+      )
+      if (selection) {
+        await credentialLifecycle.selectActiveAccount(selection.walletId, selection.accountId)
+      }
       await this.notifyAccountSwitched()
     }
+  }
+
+  private async retainedStorageAccounts(): Promise<
+    readonly { readonly keyDomainId: string; readonly accountId: string }[]
+  > {
+    const pointer = await this.storageRepository.getActivePointer()
+    if (!pointer) return []
+    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
+    return (
+      snapshot?.accounts.map(account => ({
+        keyDomainId: account.keyDomainId,
+        accountId: account.id
+      })) ?? []
+    )
   }
 
   private async refreshCredentialSessionAfterWalletRemoval(password: string | null): Promise<void> {
@@ -233,6 +255,22 @@ export class WalletCleanupCoordinator {
     } catch {
       await credentialSession.lock().catch(() => {})
       await backgroundZcashWalletRuntime.lock()
+    }
+  }
+
+  private async withHeldCredentialRotation(
+    password: string | null,
+    rotate: () => Promise<void>
+  ): Promise<void> {
+    if (!password) {
+      await rotate()
+      return
+    }
+    credentialSession.holdDescriptorRemoval()
+    try {
+      await rotate()
+    } finally {
+      credentialSession.releaseDescriptorRemoval()
     }
   }
 
@@ -333,6 +371,7 @@ export class WalletCleanupCoordinator {
       await syncScheduler.prepareWalletRemoval(walletId)
       await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId, [])
       await this.credentialRemoval.removeWallet(walletId)
+      await deleteNearAttachedKeySlots(indexedDbNearAttachedKeySlotStore, { walletId })
       await dappHandler.removeAccountReferences(walletId)
       const accountData = useAccountDataStore.getState()
       for (const network of ['mainnet', 'testnet'] as const) {
@@ -373,17 +412,18 @@ export class WalletCleanupCoordinator {
           account.accountId,
           account.derivationIndex
         )
-        const credentialRemoval = await this.credentialRemoval.removeAccount(
-          walletId,
-          account.accountId,
-          backgroundZcashWalletRuntime.getSessionPassword(),
-          account.network
-        )
-        if (credentialRemoval.transactionId) {
-          await this.refreshCredentialSessionAfterWalletRemoval(
-            backgroundZcashWalletRuntime.getSessionPassword()
+        const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
+        await this.withHeldCredentialRotation(sessionPassword, async () => {
+          const credentialRemoval = await this.credentialRemoval.removeAccount(
+            walletId,
+            account.accountId,
+            sessionPassword,
+            account.network
           )
-        }
+          if (credentialRemoval.transactionId) {
+            await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+          }
+        })
         await dappHandler.removeAccountReferences(walletId, account.accountId)
       }
       await finalizeLegacyAccountMetadataDeletion(walletId, accounts)
@@ -397,7 +437,7 @@ export class WalletCleanupCoordinator {
     walletId: string,
     accountId: string,
     verification?: WalletBackupVerification
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.enqueue(async () => {
       await this.hydrateStores()
       const previous = this.getActiveAccount()
@@ -405,7 +445,7 @@ export class WalletCleanupCoordinator {
       const account = wallet?.accounts.find(candidate => candidate.id === accountId)
       if (!wallet || !account) {
         if (await getWalletDeletionRecord(walletId)) {
-          await this.removeNativeStorageV2Wallet(walletId, previous)
+          return this.removeNativeStorageV2Wallet(walletId, previous)
         } else {
           const derivationIndex = await getAccountDeletionRecord(
             walletId,
@@ -424,17 +464,18 @@ export class WalletCleanupCoordinator {
                   accountId,
                   derivationIndex
                 )
-                const credentialRemoval = await this.credentialRemoval.removeAccount(
-                  walletId,
-                  accountId,
-                  backgroundZcashWalletRuntime.getSessionPassword(),
-                  backgroundZcashWalletRuntime.getNetwork()
-                )
-                if (credentialRemoval.transactionId) {
-                  await this.refreshCredentialSessionAfterWalletRemoval(
-                    backgroundZcashWalletRuntime.getSessionPassword()
+                const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
+                await this.withHeldCredentialRotation(sessionPassword, async () => {
+                  const credentialRemoval = await this.credentialRemoval.removeAccount(
+                    walletId,
+                    accountId,
+                    sessionPassword,
+                    backgroundZcashWalletRuntime.getNetwork()
                   )
-                }
+                  if (credentialRemoval.transactionId) {
+                    await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+                  }
+                })
                 await unblockWalletWrites(walletId)
                 await this.resumeAfterMutation(previous, true)
                 await completeAccountMetadataDeletion(
@@ -446,15 +487,18 @@ export class WalletCleanupCoordinator {
             )
           }
         }
-        return
+        return false
       }
 
-      await accountContextTransition.runScopedMutation([{ walletId, accountId }], async () => {
+      return accountContextTransition.runScopedMutation([{ walletId, accountId }], async () => {
         const removesWallet = wallet.accounts.length === 1
         const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
         if (removesWallet) {
           await backgroundZcashWalletRuntime.verifyWalletBackupForRemoval(walletId, verification)
-          await this.assertAnotherWalletRemains(walletId)
+          if ((await this.walletRemovalDecision(walletId)) === 'wipe') {
+            await this.resetWalletData()
+            return true
+          }
           await syncScheduler.prepareWalletRemoval(walletId)
           await blockWalletWrites(walletId)
           try {
@@ -514,7 +558,10 @@ export class WalletCleanupCoordinator {
             walletId,
             wallet.accounts.map(item => item.id)
           )
-          await this.credentialRemoval.removeWallet(walletId)
+          await this.withHeldCredentialRotation(sessionPassword, async () => {
+            await this.credentialRemoval.removeWallet(walletId)
+            await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+          })
         } else {
           const removed = await backgroundZcashWalletRuntime.removeAccountAuthoritatively(
             walletId,
@@ -527,19 +574,18 @@ export class WalletCleanupCoordinator {
               account.derivationIndex
             )
           }
-          const credentialRemoval = await this.credentialRemoval.removeAccount(
-            walletId,
-            accountId,
-            sessionPassword,
-            backgroundZcashWalletRuntime.getNetwork()
-          )
-          if (credentialRemoval.transactionId) {
-            await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
-          }
+          await this.withHeldCredentialRotation(sessionPassword, async () => {
+            const credentialRemoval = await this.credentialRemoval.removeAccount(
+              walletId,
+              accountId,
+              sessionPassword,
+              backgroundZcashWalletRuntime.getNetwork()
+            )
+            if (credentialRemoval.transactionId) {
+              await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+            }
+          })
           await unblockWalletWrites(walletId)
-        }
-        if (removesWallet) {
-          await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
         }
         await this.resumeAfterMutation(previous, !removesWallet)
         if (removesWallet) await completeWalletMetadataDeletion(walletId)
@@ -550,25 +596,28 @@ export class WalletCleanupCoordinator {
             backgroundZcashWalletRuntime.getNetwork()
           )
         }
+        return false
       })
     })
   }
 
-  removeWallet(walletId: string, verification?: WalletBackupVerification): Promise<void> {
+  removeWallet(walletId: string, verification?: WalletBackupVerification): Promise<boolean> {
     return this.enqueue(async () => {
       await this.hydrateStores()
       const previous = this.getActiveAccount()
       const wallet = useWalletStore.getState().getWallet(walletId)
       if (!wallet) {
-        await this.removeNativeStorageV2Wallet(walletId, previous)
-        return
+        return this.removeNativeStorageV2Wallet(walletId, previous)
       }
-      await accountContextTransition.runScopedMutation(
+      return accountContextTransition.runScopedMutation(
         wallet.accounts.map(account => ({ walletId, accountId: account.id })),
         async () => {
           const sessionPassword = backgroundZcashWalletRuntime.getSessionPassword()
           await backgroundZcashWalletRuntime.verifyWalletBackupForRemoval(walletId, verification)
-          await this.assertAnotherWalletRemains(walletId)
+          if ((await this.walletRemovalDecision(walletId)) === 'wipe') {
+            await this.resetWalletData()
+            return true
+          }
           await syncScheduler.prepareWalletRemoval(walletId)
           await blockWalletWrites(walletId)
           try {
@@ -593,11 +642,15 @@ export class WalletCleanupCoordinator {
           await Promise.all(
             wallet.accounts.map(account => this.removeMultichainAccountData(walletId, account.id))
           )
+          await deleteStoredNearAccessKeyLabelsForWallet(walletId)
           await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId)
-          await this.credentialRemoval.removeWallet(walletId)
-          await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+          await this.withHeldCredentialRotation(sessionPassword, async () => {
+            await this.credentialRemoval.removeWallet(walletId)
+            await this.refreshCredentialSessionAfterWalletRemoval(sessionPassword)
+          })
           await this.resumeAfterMutation(previous, false)
           await completeWalletMetadataDeletion(walletId)
+          return false
         }
       )
     })
@@ -746,66 +799,69 @@ export class WalletCleanupCoordinator {
   reset(): Promise<void> {
     return this.enqueue(async () => {
       await this.hydrateStores()
-      const wallets = useWalletStore.getState().wallets
-      await accountContextTransition.runActiveOperation(async () => {
-        for (const wallet of wallets) {
-          await syncScheduler.prepareWalletRemoval(wallet.id)
-          await blockWalletWrites(wallet.id)
-        }
-        await credentialSession.lock()
-        await resetWalletMetadata()
-        await this.clearPendingMultichainTransfers()
-        await Promise.all([
-          transactionMonitor.clear(),
-          zcashTxMonitor.clear(),
-          dappHandler.clearConnections()
-        ])
-        await Promise.all([
-          deleteIndexedDbTransactionPersistence(),
-          ...wallets.map(wallet => removeOneClickStatusTokens(wallet.id)),
-          BalanceStore.clearCache(),
-          deleteIndexedDbBitcoinDiscovery(),
-          deleteIndexedDbBitcoinChangeReservations(),
-          deleteIndexedDbBitcoinInputReservations(),
-          deleteHistoryCache(),
-          this.activityHistoryCache.clear(),
-          ...wallets.flatMap(wallet =>
-            wallet.accounts.map(account =>
-              clearActivityNotifications({
-                keyDomainId: parseKeyDomainId(wallet.id),
-                accountId: parseAccountId(account.id)
-              })
-            )
-          ),
-          dappExecutionModeCoordinator.clear(),
-          new ChromeTaskPeaStore().clearAll(),
-          new ChromeTaskFundingLoopStore().clearAll(),
-          clearAllSwapApprovalContinuations(),
-          new ChromeConfidentialFundingStore().clearAllWalletData(),
-          new ChromeEvmDAppPrivateTransferStore().clearAll(),
-          AssetPriceStore.clearUserAssetCaches(),
-          chrome.storage.local.remove([
-            getUserEvmAssetCatalogStorageKey('mainnet'),
-            getUserEvmAssetCatalogStorageKey('testnet'),
-            getDetectedEvmAssetCatalogStorageKey('mainnet'),
-            getDetectedEvmAssetCatalogStorageKey('testnet'),
-            getTokenDiscoveryTimingStorageKey('mainnet'),
-            getTokenDiscoveryTimingStorageKey('testnet'),
-            getTokenVisibilityStorageKey('mainnet'),
-            getTokenVisibilityStorageKey('testnet'),
-            getLegacyEvmAssetVisibilityStorageKey('mainnet'),
-            getLegacyEvmAssetVisibilityStorageKey('testnet'),
-            LEGACY_LENDING_MARKET_CACHE_STORAGE_KEY,
-            SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY
-          ])
-        ])
-        await backgroundZcashWalletRuntime.resetWalletDataAuthoritatively(
-          wallets.map(wallet => wallet.id)
-        )
-        await this.notifyAccountSwitched({ refreshPortfolio: false })
-        await deleteStorageV2Persistence()
-      })
+      await accountContextTransition.runActiveOperation(() => this.resetWalletData())
     })
+  }
+
+  private async resetWalletData(): Promise<void> {
+    const wallets = useWalletStore.getState().wallets
+    for (const wallet of wallets) {
+      await syncScheduler.prepareWalletRemoval(wallet.id)
+      await blockWalletWrites(wallet.id)
+    }
+    await credentialSession.lock()
+    await resetWalletMetadata()
+    await this.clearPendingMultichainTransfers()
+    await Promise.all([
+      transactionMonitor.clear(),
+      zcashTxMonitor.clear(),
+      dappHandler.clearConnections()
+    ])
+    await Promise.all([
+      deleteIndexedDbTransactionPersistence(),
+      ...wallets.map(wallet => removeOneClickStatusTokens(wallet.id)),
+      BalanceStore.clearCache(),
+      deleteIndexedDbBitcoinDiscovery(),
+      deleteIndexedDbBitcoinChangeReservations(),
+      deleteIndexedDbBitcoinInputReservations(),
+      deleteHistoryCache(),
+      this.activityHistoryCache.clear(),
+      ...wallets.flatMap(wallet =>
+        wallet.accounts.map(account =>
+          clearActivityNotifications({
+            keyDomainId: parseKeyDomainId(wallet.id),
+            accountId: parseAccountId(account.id)
+          })
+        )
+      ),
+      dappExecutionModeCoordinator.clear(),
+      clearIncognitoSetupRetention(),
+      new ChromeTaskPeaStore().clearAll(),
+      new ChromeTaskFundingLoopStore().clearAll(),
+      clearAllSwapApprovalContinuations(),
+      new ChromeConfidentialFundingStore().clearAllWalletData(),
+      new ChromeEvmDAppPrivateTransferStore().clearAll(),
+      AssetPriceStore.clearUserAssetCaches(),
+      chrome.storage.local.remove([
+        getUserEvmAssetCatalogStorageKey('mainnet'),
+        getUserEvmAssetCatalogStorageKey('testnet'),
+        getDetectedEvmAssetCatalogStorageKey('mainnet'),
+        getDetectedEvmAssetCatalogStorageKey('testnet'),
+        getTokenDiscoveryTimingStorageKey('mainnet'),
+        getTokenDiscoveryTimingStorageKey('testnet'),
+        getTokenVisibilityStorageKey('mainnet'),
+        getTokenVisibilityStorageKey('testnet'),
+        getLegacyEvmAssetVisibilityStorageKey('mainnet'),
+        getLegacyEvmAssetVisibilityStorageKey('testnet'),
+        LEGACY_LENDING_MARKET_CACHE_STORAGE_KEY,
+        SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY
+      ])
+    ])
+    await backgroundZcashWalletRuntime.resetWalletDataAuthoritatively(
+      wallets.map(wallet => wallet.id)
+    )
+    await this.notifyAccountSwitched({ refreshPortfolio: false })
+    await deleteStorageV2Persistence()
   }
 
   private async removeMultichainAccountData(walletId: string, accountId: string): Promise<void> {
@@ -834,14 +890,22 @@ export class WalletCleanupCoordinator {
       new ChromeTaskPeaStore().removeAccount(walletId, accountId),
       new ChromeTaskFundingLoopStore().removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
-      new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId)
+      new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId),
+      deleteNearAccessKeysForAccount(walletId, accountId),
+      deleteStoredNearAccessKeyLabelsForAccount(walletId, accountId),
+      createExtensionNearIdentityPinStore().delete({
+        network: 'mainnet',
+        walletId,
+        accountId
+      }),
+      deleteNearAttachedKeySlots(indexedDbNearAttachedKeySlotStore, { walletId, accountId })
     ])
   }
 
   private async removeNativeStorageV2Wallet(
     walletId: string,
     previous: ActiveAccount
-  ): Promise<void> {
+  ): Promise<boolean> {
     const pointer = await this.storageRepository.getActivePointer()
     const deletedAccountIds = await getWalletDeletionRecord(walletId)
     if (!pointer && !deletedAccountIds) throw new Error('Wallet not found')
@@ -852,7 +916,6 @@ export class WalletCleanupCoordinator {
     if (keyDomain && !isNativeV2CredentialKeyDomain(keyDomain) && !deletedAccountIds) {
       throw new Error('Wallet metadata is not managed by the native Wallet inventory')
     }
-    if (!deletedAccountIds) await this.assertAnotherWalletRemains(walletId, snapshot ?? undefined)
     const accountIds =
       deletedAccountIds ??
       snapshot?.accounts
@@ -862,9 +925,13 @@ export class WalletCleanupCoordinator {
     if (accountIds.length === 0) throw new Error('Wallet has no Accounts')
     const password = await credentialSession.getProvisioningPassword().catch(() => null)
 
-    await accountContextTransition.runScopedMutation(
+    return accountContextTransition.runScopedMutation(
       accountIds.map(accountId => ({ walletId, accountId })),
       async () => {
+        if ((await this.walletRemovalDecision(walletId)) === 'wipe') {
+          await this.resetWalletData()
+          return true
+        }
         let committed = false
         try {
           await syncScheduler.prepareMetadataOnlyWalletRemoval(walletId)
@@ -878,19 +945,23 @@ export class WalletCleanupCoordinator {
             dappHandler.removeAccountReferences(walletId),
             new ChromeTaskPeaStore().removeKeyDomain(walletId),
             new ChromeTaskFundingLoopStore().removeKeyDomain(walletId),
+            deleteStoredNearAccessKeyLabelsForWallet(walletId),
             ...accountIds.map(accountId => this.removeMultichainAccountData(walletId, accountId))
           ])
           const cleanupIncomplete = cleanup.some(result => result.status === 'rejected')
           if (deletedAccountIds) {
             await backgroundZcashWalletRuntime.removeWalletAuthoritatively(walletId, accountIds)
           }
-          await this.credentialRemoval.removeWallet(walletId)
-          await this.refreshCredentialSessionAfterWalletRemoval(password)
+          await this.withHeldCredentialRotation(password, async () => {
+            await this.credentialRemoval.removeWallet(walletId)
+            await this.refreshCredentialSessionAfterWalletRemoval(password)
+          })
           await this.resumeAfterMutation(previous, false)
           await this.notifyAccountSwitched()
           if (cleanupIncomplete)
             throw new Error('Wallet removal cleanup is incomplete; retry removal')
           await completeWalletMetadataDeletion(walletId)
+          return false
         } catch (error) {
           if (!committed) await syncScheduler.cancelWalletRemoval(walletId)
           throw error

@@ -3,7 +3,7 @@ import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { getZcashChainId } from '@/core/chains/registry'
-import { parseTransactionId } from '@/core/transactions/domain'
+import { displayedTransactionNetworkFee, parseTransactionId } from '@/core/transactions/domain'
 import { loadTransactions } from '@/lib/indexed-db'
 import { getTransactionRecoveryAction } from '@/lib/transaction-replacement'
 import { cn } from '@/lib/utils'
@@ -41,7 +41,6 @@ import {
   getActivityInteractionPresentation
 } from '@/popup/services/activity-interaction-adapters'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import { getActivityTransactionReferences } from '@/popup/services/activity-transaction-references'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
@@ -425,19 +424,13 @@ export function MultichainActivityDetail({
         },
         t
       )
-  const fee = visibleItem.snapshot?.feeLimit
+  const fee = displayedTransactionNetworkFee(visibleItem.snapshot)
   const feeAsset = fee ? assetMetadata.get(fee.assetId) : undefined
   const recoveryAction = getActivityRecoveryAction(
     visibleItem,
     evmChainIds,
     getBitcoinNetworkConfig(network).chainId
   )
-  const isCrossChain = visibleItem.segments.length > 1
-  const transactionReferences = getActivityTransactionReferences(visibleItem)
-  const explorerReference = !isCrossChain ? transactionReferences[0] : undefined
-  const explorerUrl = explorerReference?.chainId
-    ? formatChainTransactionExplorerUrl(explorerReference.chainId, explorerReference.hash, network)
-    : ''
   const needsSubmissionCheck =
     activeConfidentialPlan !== null && needsConfidentialSubmissionCheck(activeConfidentialPlan)
   const canCheckSubmission =
@@ -622,6 +615,10 @@ export function MultichainActivityDetail({
     },
     t
   )
+  const explorerReference = sharedView.isCrossChain ? undefined : sharedView.references[0]
+  const explorerUrl = explorerReference?.chainId
+    ? formatChainTransactionExplorerUrl(explorerReference.chainId, explorerReference.hash, network)
+    : ''
 
   return (
     <article
@@ -668,7 +665,9 @@ export function MultichainActivityDetail({
                 visibleItem.failureCode,
                 primaryOnchainSegment?.evidence,
                 visibleItem.source,
-                scopedZcashRecord?.failureReason,
+                visibleItem.source === 'zcash-v1'
+                  ? scopedZcashRecord?.failureReason
+                  : visibleItem.snapshot,
                 t
               )}
             </span>

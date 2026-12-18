@@ -7,7 +7,10 @@ import {
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { TransactionSubmissionUnknownError, ZcashFeeQuoteExpiredError } from '../../../src/core/zcash/transfer-result.ts'
+import {
+  TransactionSubmissionUnknownError,
+  ZcashFeeQuoteExpiredError
+} from '../../../src/core/zcash/transfer-result.ts'
 
 const scope = {
   network: 'mainnet',
@@ -283,7 +286,8 @@ test('Shield Deposit renews its fee within the original approval', async testCon
     status: 'processing',
     depositAddress
   }
-  const unexpectedPlanAction = () => assert.fail('External payment must not confirm or cancel an internal plan')
+  const unexpectedPlanAction = () =>
+    assert.fail('External payment must not confirm or cancel an internal plan')
   const input = grantedSite({
     method: 'shield_receive',
     params: {
@@ -356,7 +360,10 @@ test('Shield Deposit renews its fee within the original approval', async testCon
           assert.deepEqual(await shieldDeposit.confirm(approval.networkFee, assertActive), fee)
           assert.equal(submissions, 0)
         }
-        assert.equal(await shieldDeposit.confirm(refreshedFee ?? approval.networkFee, assertActive), undefined)
+        assert.equal(
+          await shieldDeposit.confirm(refreshedFee ?? approval.networkFee, assertActive),
+          undefined
+        )
         return true
       })
       assert.equal(submissions, 1)
@@ -364,51 +371,66 @@ test('Shield Deposit renews its fee within the original approval', async testCon
     })
   }
 
-  await testContext.test('the final typed fee rejection returns a new review and allows retry', async () => {
-    failSubmission = () => {
-      latest = {
-        ...payment,
-        feeZats: '19000',
-        feeQuoteId: 'replacement-rate',
-        submissionDeadline: payment.submissionDeadline + 1000
+  await testContext.test(
+    'the final typed fee rejection returns a new review and allows retry',
+    async () => {
+      failSubmission = () => {
+        latest = {
+          ...payment,
+          feeZats: '19000',
+          feeQuoteId: 'replacement-rate',
+          submissionDeadline: payment.submissionDeadline + 1000
+        }
+        return new ZcashFeeQuoteExpiredError()
       }
-      return new ZcashFeeQuoteExpiredError()
-    }
-    const result = await confirmReceive(async (_action, approval, { shieldDeposit }) => {
-      const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
-      assert.deepEqual(fee, {
-        networkFee: '0.00019',
-        networkFeeExpiresAt: String(latest.submissionDeadline)
+      const result = await confirmReceive(async (_action, approval, { shieldDeposit }) => {
+        const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
+        assert.deepEqual(fee, {
+          networkFee: '0.00019',
+          networkFeeExpiresAt: String(latest.submissionDeadline)
+        })
+        assert.equal(submissions, 1)
+        failSubmission = undefined
+        assert.equal(await shieldDeposit.confirm(fee.networkFee, assertActive), undefined)
+        return true
       })
-      assert.equal(submissions, 1)
-      failSubmission = undefined
-      assert.equal(await shieldDeposit.confirm(fee.networkFee, assertActive), undefined)
-      return true
-    })
-    assert.equal(result.status, 'processing')
-    assert.equal(submissions, 2)
-  })
+      assert.equal(result.status, 'processing')
+      assert.equal(submissions, 2)
+    }
+  )
 
-  await testContext.test('cancelling after re-review prevents both refresh and payment', async () => {
-    let closedHooks
-    await assert.rejects(confirmReceive(async (_action, approval, { shieldDeposit }) => {
-      closedHooks = shieldDeposit
-      latest = { ...payment, feeZats: '17000' }
-      const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
-      assert.equal(fee.networkFee, '0.00017')
-      return false
-    }), { code: 4001 })
-    await assert.rejects(closedHooks.refresh(), { code: 4001 })
-    await assert.rejects(closedHooks.confirm('0.00017', assertActive), { code: 4001 })
-    assert.equal(submissions, 0)
-  })
+  await testContext.test(
+    'cancelling after re-review prevents both refresh and payment',
+    async () => {
+      let closedHooks
+      await assert.rejects(
+        confirmReceive(async (_action, approval, { shieldDeposit }) => {
+          closedHooks = shieldDeposit
+          latest = { ...payment, feeZats: '17000' }
+          const fee = await shieldDeposit.confirm(approval.networkFee, assertActive)
+          assert.equal(fee.networkFee, '0.00017')
+          return false
+        }),
+        { code: 4001 }
+      )
+      await assert.rejects(closedHooks.refresh(), { code: 4001 })
+      await assert.rejects(closedHooks.confirm('0.00017', assertActive), { code: 4001 })
+      assert.equal(submissions, 0)
+    }
+  )
 
   let connected = true
-  await assert.rejects(confirmReceive(async (_action, approval, { shieldDeposit }) => {
-    connected = false
-    await shieldDeposit.confirm(approval.networkFee, assertActive)
-    return true
-  }, { walletConnected: async () => connected }), { code: 4100 })
+  await assert.rejects(
+    confirmReceive(
+      async (_action, approval, { shieldDeposit }) => {
+        connected = false
+        await shieldDeposit.confirm(approval.networkFee, assertActive)
+        return true
+      },
+      { walletConnected: async () => connected }
+    ),
+    { code: 4100 }
+  )
   assert.equal(submissions, 0)
 
   const unknown = new TransactionSubmissionUnknownError('ab'.repeat(32))
@@ -569,7 +591,11 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   ])
   const accountIndex = 2
   const accountKey = `${scope.network}_${scope.keyDomainId}_${scope.accountId}`
-  const feeQuote = { id: 'reviewed-fee-rate', standardMarginalFeeZats: 5000, expiresAt: Date.now() + 60_000 }
+  const feeQuote = {
+    id: 'reviewed-fee-rate',
+    standardMarginalFeeZats: 5000,
+    expiresAt: Date.now() + 60_000
+  }
   const marginalFeeZats = marginalFeeForTier('standard', feeQuote.standardMarginalFeeZats)
   const estimate = { feeQuote, marginalFeeZats: String(marginalFeeZats), feeZats: '20000' }
   const deposit = shieldDeposit(feeQuote.expiresAt + 60_000)
@@ -614,12 +640,25 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
     transactions.push(row)
     return row
   })
-  const update = testContext.mock.method(transactionRecorder, 'updateTransaction', async (_key, id, changes) => {
-    Object.assign(transactions.find(transaction => transaction.id === id), changes)
-  })
+  const update = testContext.mock.method(
+    transactionRecorder,
+    'updateTransaction',
+    async (_key, id, changes) => {
+      Object.assign(
+        transactions.find(transaction => transaction.id === id),
+        changes
+      )
+    }
+  )
   const txHash = 'ab'.repeat(32)
-  const workerSend = testContext.mock.fn(async () => ({ status: 'success', finalTxId: txHash, txIds: [txHash] }))
-  workerSend.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
+  const workerSend = testContext.mock.fn(async () => ({
+    status: 'success',
+    finalTxId: txHash,
+    txIds: [txHash]
+  }))
+  workerSend.mock.mockImplementationOnce(async () => {
+    throw new ZcashFeeQuoteExpiredError()
+  })
   const getFeeQuote = testContext.mock.fn(async () => feeQuote)
   const estimateTransferFee = testContext.mock.fn(async () => estimate)
   estimateTransferFee.mock.mockImplementationOnce(async () => ({ ...estimate, feeZats: '15000' }))
@@ -633,17 +672,41 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   }))
 
   const payment = await quoteShieldZcashDeposit(deposit)
-  await assert.rejects(broadcastShieldZcashDeposit(payment, async () => {}), ZcashFeeQuoteExpiredError)
+  await assert.rejects(
+    broadcastShieldZcashDeposit(payment, async () => {}),
+    ZcashFeeQuoteExpiredError
+  )
   assert.equal(getFeeQuote.mock.callCount(), 1)
-  assert.deepEqual(estimateTransferFee.mock.calls[0].arguments, [depositAddress, '0.1', undefined, marginalFeeZats, 'transparent', undefined, feeQuote.id])
+  assert.deepEqual(estimateTransferFee.mock.calls[0].arguments, [
+    depositAddress,
+    '0.1',
+    undefined,
+    marginalFeeZats,
+    'transparent',
+    undefined,
+    feeQuote.id
+  ])
   assert.equal(estimateTransferFee.mock.callCount(), 1)
   assert.equal(transactions[0].fee, '0.00015')
   assert.equal(workerSend.mock.callCount(), 1)
   assert.deepEqual(workerSend.mock.calls[0].arguments, [
-    { to: depositAddress, amount: '0.1', fundingSource: 'transparent', marginalFeeZats, feeQuoteId: feeQuote.id },
-    '15000', feeQuote.expiresAt, accountIndex, { accountKey, transactionId: 'deposit-transaction-1' }, true
+    {
+      to: depositAddress,
+      amount: '0.1',
+      fundingSource: 'transparent',
+      marginalFeeZats,
+      feeQuoteId: feeQuote.id
+    },
+    '15000',
+    feeQuote.expiresAt,
+    accountIndex,
+    { accountKey, transactionId: 'deposit-transaction-1' },
+    true
   ])
-  assert.deepEqual(update.mock.calls[0].arguments.slice(2), [{ status: 'failed', notified: true }, { onlyIfUnsubmitted: true }])
+  assert.deepEqual(update.mock.calls[0].arguments.slice(2), [
+    { status: 'failed', notified: true },
+    { onlyIfUnsubmitted: true }
+  ])
   assert.equal(monitor.mock.callCount(), 0)
   assert.equal(transactions[0].txHash, '')
 
@@ -655,20 +718,32 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
   assert.equal(transactions[1].txHash, txHash)
   assert.equal(monitor.mock.callCount(), 1)
 
-  await testContext.test('a worker quote expiring during estimation is renewed before review', async () => {
-    const renewedQuote = { ...feeQuote, id: 'renewed-fee-rate', expiresAt: feeQuote.expiresAt + 1000 }
-    getFeeQuote.mock.mockImplementationOnce(async () => renewedQuote, getFeeQuote.mock.callCount() + 1)
-    estimateTransferFee.mock.mockImplementationOnce(async () => { throw new ZcashFeeQuoteExpiredError() })
-    estimateTransferFee.mock.mockImplementationOnce(
-      async () => ({ ...estimate, feeQuote: renewedQuote }),
-      estimateTransferFee.mock.callCount() + 1
-    )
+  await testContext.test(
+    'a worker quote expiring during estimation is renewed before review',
+    async () => {
+      const renewedQuote = {
+        ...feeQuote,
+        id: 'renewed-fee-rate',
+        expiresAt: feeQuote.expiresAt + 1000
+      }
+      getFeeQuote.mock.mockImplementationOnce(
+        async () => renewedQuote,
+        getFeeQuote.mock.callCount() + 1
+      )
+      estimateTransferFee.mock.mockImplementationOnce(async () => {
+        throw new ZcashFeeQuoteExpiredError()
+      })
+      estimateTransferFee.mock.mockImplementationOnce(
+        async () => ({ ...estimate, feeQuote: renewedQuote }),
+        estimateTransferFee.mock.callCount() + 1
+      )
 
-    const reviewed = await quoteShieldZcashDeposit(deposit)
-    assert.equal(reviewed.feeQuoteId, renewedQuote.id)
-    assert.equal(reviewed.submissionDeadline, renewedQuote.expiresAt)
-    assert.equal(workerSend.mock.callCount(), 2)
-  })
+      const reviewed = await quoteShieldZcashDeposit(deposit)
+      assert.equal(reviewed.feeQuoteId, renewedQuote.id)
+      assert.equal(reviewed.submissionDeadline, renewedQuote.expiresAt)
+      assert.equal(workerSend.mock.callCount(), 2)
+    }
+  )
 })
 
 test('rejected Shield receive cancels the prepared plan and returns 4001', async () => {
@@ -1039,6 +1114,7 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
     })
   )
   assert.deepEqual(calls, ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT', 'omitted'])
+  assert.equal(omitted.depositAddress, quote.depositAddress)
   assert.equal(omitted.amountIn, quote.amountIn)
   await assert.rejects(
     handleShieldDAppRequest(

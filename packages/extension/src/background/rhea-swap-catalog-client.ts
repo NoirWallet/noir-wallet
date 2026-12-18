@@ -23,6 +23,7 @@ import {
   type SwapQuoteDataRaw,
   type SwapTokenListItem
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 
 interface PublicConfidentialStatusScope {
   readonly walletId: string
@@ -128,7 +129,14 @@ export class RheaSwapCatalogClient {
     const raw = this.usesNearIntentsQuote(request)
       ? await this.requirePublicConfidentialTransfer().build(input.quote, input.signal, input.scope)
       : await this.pricingApi(input.scope).build(request, input.signal)
-    return normalizeBuild(raw, crypto.randomUUID(), request)
+    const choice = input.scope
+      ? await loadConfidentialViewerChoice({
+          walletId: input.scope.walletId,
+          accountId: input.scope.accountId,
+          nearAccountId: null
+        }).catch(() => null)
+      : null
+    return normalizeBuild(raw, crypto.randomUUID(), request, choice)
   }
 
   getPublicConfidentialTransferStatus(

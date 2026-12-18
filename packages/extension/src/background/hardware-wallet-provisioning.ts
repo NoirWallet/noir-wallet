@@ -328,8 +328,16 @@ async function provisionRetainedZcashHardware(
       ...(birthdayHeight === undefined ? {} : { birthdayHeight }),
       enforceNewPasswordPolicy: isFirstGlobalWallet
     })
-    const synchronized = await credentialLifecycle.synchronizeRetainedV1(password)
-    const descriptor = await credentialSession.unlock(password)
+    const { synchronized, descriptor } = await (async () => {
+      credentialSession.holdDescriptorRemoval()
+      try {
+        const synchronized = await credentialLifecycle.synchronizeRetainedV1(password)
+        const descriptor = await credentialSession.unlock(password)
+        return { synchronized, descriptor }
+      } finally {
+        credentialSession.releaseDescriptorRemoval()
+      }
+    })()
     if (!descriptor) throw new Error('Hardware Wallet provisioning produced an empty session')
     const unlocked = await backgroundZcashWalletRuntime.unlock(password, { skipFailCount: true })
     if (!unlocked.success) throw new Error('Hardware Wallet provisioning could not restore Wallet')

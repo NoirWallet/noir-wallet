@@ -43,12 +43,18 @@ export function SendTransferScreen({
   )
 }
 
+export interface SendTransferNotice {
+  readonly message: string
+  readonly action?: { readonly label: string; readonly onClick: () => void }
+}
+
 interface SendTransferReviewState {
   readonly recipient: string
   readonly sender: string
   readonly amount: string
   readonly fee: string
   readonly total: string | null
+  readonly registration?: string | null
   readonly asset?: TransactionReviewAsset
   readonly feeContent?: ReactNode
   readonly beforeFeeRows?: readonly TransactionReviewRow[]
@@ -60,7 +66,7 @@ export interface SendTransferViewState {
   readonly family: 'solana' | 'near' | 'bitcoin'
   readonly asset: Pick<
     SendFormAdapter['asset'],
-    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain'
+    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain' | 'onSelectAsset'
   >
   readonly networkName: string
   readonly recipientPlaceholder: string
@@ -79,10 +85,12 @@ export interface SendTransferViewState {
   readonly maxDisabled: boolean
   readonly feePreviewLoading: boolean
   readonly previewFee: string
+  readonly previewRegistration?: string | null
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
-  readonly error: string | null
+  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
+  readonly error: SendTransferNotice | null
   readonly review: SendTransferReviewState | null
   readonly setInputAmount: (value: string) => void
   readonly setInputRecipient: (value: string) => void
@@ -104,7 +112,7 @@ export function SendTransferView({
   readonly routeInfo?: ComponentProps<typeof SendRouteInfoCard>
   readonly networkSelection?: {
     readonly trigger: Omit<SendFormAdapter['recipient']['network'], 'name'>
-    readonly picker: DestinationPicker
+    readonly picker?: DestinationPicker
   }
 }) {
   const { t } = useTranslation()
@@ -146,12 +154,16 @@ export function SendTransferView({
             notice: state.recipientInvalid ? { message: state.invalidRecipientMessage } : null
           }
         },
-        globalNotice: !state.recipientInvalid && state.error ? { message: state.error } : null,
+        globalNotice:
+          !state.recipientInvalid && state.error
+            ? { message: state.error.message, action: state.error.action }
+            : null,
         footer: (
           <SendFormActions
             disabled={state.continueDisabled}
             loading={state.continueLoading}
             onContinue={() => void state.continueTransfer()}
+            privacy={state.privacy}
           />
         ),
         children: (
@@ -170,6 +182,11 @@ export function SendTransferView({
               </span>
             }
             {...routeInfo}
+            registration={
+              state.previewRegistration
+                ? `${state.previewRegistration} ${feeSymbol}`
+                : routeInfo?.registration
+            }
           />
         )
       }}
@@ -210,6 +227,16 @@ export function SendTransferView({
                 />
               )
             },
+            ...(review.registration
+              ? [
+                  {
+                    label: t('send.registration'),
+                    content: (
+                      <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+                    )
+                  }
+                ]
+              : []),
             ...(review.beforeFeeRows ?? []),
             {
               label: t('send.networkFee'),

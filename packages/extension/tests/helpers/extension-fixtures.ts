@@ -16,6 +16,7 @@ import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../src/config/multichain
 export { waitForBackgroundWalletInitialization } from './background-initialization'
 
 type ExtensionFixtures = {
+  extensionDirectory: string
   context: BrowserContext
   extensionId: string
   popup: Page
@@ -23,16 +24,7 @@ type ExtensionFixtures = {
 
 export const e2eNetworkMode = process.env.NETWORK_MODE === 'testnet' ? 'testnet' : 'mainnet'
 export const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${e2eNetworkMode}-default`
-if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
-  throw new Error(`Invalid E2E_BUILD_PROFILE: ${e2eBuildProfile}`)
-}
-if (!e2eBuildProfile.startsWith(`${e2eNetworkMode}-`)) {
-  throw new Error(
-    `E2E_BUILD_PROFILE ${e2eBuildProfile} does not match NETWORK_MODE ${e2eNetworkMode}`
-  )
-}
 const extensionPackageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-export const extensionDir = path.resolve(extensionPackageDir, 'e2e-dist', e2eBuildProfile)
 const extensionPackage = JSON.parse(
   readFileSync(path.resolve(extensionPackageDir, 'package.json'), 'utf8')
 ) as { version?: unknown }
@@ -44,9 +36,33 @@ interface E2EBuildProfileMetadata {
   enabledChainFeatureFlags?: unknown
 }
 
-const buildProfileMetadata = JSON.parse(
-  readFileSync(path.resolve(extensionDir, 'e2e-build-profile.json'), 'utf8')
-) as E2EBuildProfileMetadata
+export function resolveExtensionDir(profile: string, enabledFlags: readonly string[]): string {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile)) {
+    throw new Error(`Invalid E2E_BUILD_PROFILE: ${profile}`)
+  }
+  if (!profile.startsWith(`${e2eNetworkMode}-`)) {
+    throw new Error(`E2E_BUILD_PROFILE ${profile} does not match NETWORK_MODE ${e2eNetworkMode}`)
+  }
+  const directory = path.resolve(extensionPackageDir, 'e2e-dist', profile)
+  const metadata = JSON.parse(
+    readFileSync(path.resolve(directory, 'e2e-build-profile.json'), 'utf8')
+  ) as E2EBuildProfileMetadata
+  if (
+    metadata.schemaVersion !== 1 ||
+    metadata.profile !== profile ||
+    metadata.networkMode !== e2eNetworkMode ||
+    !Array.isArray(metadata.enabledChainFeatureFlags) ||
+    metadata.enabledChainFeatureFlags.some(flag => typeof flag !== 'string') ||
+    JSON.stringify([...metadata.enabledChainFeatureFlags].sort()) !==
+      JSON.stringify([...enabledFlags].sort())
+  ) {
+    throw new Error(
+      `E2E build profile mismatch for ${directory}; rebuild with the same NETWORK_MODE, E2E_BUILD_PROFILE, and ENABLED_CHAIN_FEATURE_FLAGS`
+    )
+  }
+  return directory
+}
+
 export const e2eEnabledChainFeatureFlags = [
   'chain.zcash',
   ...(process.env.ENABLED_CHAIN_FEATURE_FLAGS === undefined
@@ -55,19 +71,7 @@ export const e2eEnabledChainFeatureFlags = [
   ).filter(flag => flag.length > 0 && flag !== 'chain.zcash')
 ].sort()
 
-if (
-  buildProfileMetadata.schemaVersion !== 1 ||
-  buildProfileMetadata.profile !== e2eBuildProfile ||
-  buildProfileMetadata.networkMode !== e2eNetworkMode ||
-  !Array.isArray(buildProfileMetadata.enabledChainFeatureFlags) ||
-  buildProfileMetadata.enabledChainFeatureFlags.some(flag => typeof flag !== 'string') ||
-  JSON.stringify([...buildProfileMetadata.enabledChainFeatureFlags].sort()) !==
-    JSON.stringify(e2eEnabledChainFeatureFlags)
-) {
-  throw new Error(
-    `E2E build profile mismatch for ${extensionDir}; rebuild with the same NETWORK_MODE, E2E_BUILD_PROFILE, and ENABLED_CHAIN_FEATURE_FLAGS`
-  )
-}
+export const extensionDir = resolveExtensionDir(e2eBuildProfile, e2eEnabledChainFeatureFlags)
 
 if (typeof extensionPackage.version !== 'string') {
   throw new Error('Extension package version is missing')
@@ -151,12 +155,16 @@ export async function terminateExtensionServiceWorker(
 }
 
 export const test = base.extend<ExtensionFixtures>({
-  context: async ({}, use) => {
+  extensionDirectory: extensionDir,
+  context: async ({ extensionDirectory }, use) => {
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
       headless:
         process.env.NOIR_TESTNET_FUNDING_SOURCE !== '1' && process.env.APPROVAL_WINDOW_E2E !== '1',
-      args: [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`]
+      args: [
+        `--disable-extensions-except=${extensionDirectory}`,
+        `--load-extension=${extensionDirectory}`
+      ]
     })
     await use(context)
     await context.close()

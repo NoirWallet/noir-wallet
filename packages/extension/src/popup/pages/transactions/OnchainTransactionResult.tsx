@@ -117,7 +117,8 @@ export function OnchainTransactionResult({
   }, [client, graph, status])
 
   const amountRaw = graph.root.intent?.primaryAmount?.amountRaw ?? '0'
-  const feeRaw = graph.root.intent?.feeLimit?.amountRaw ?? '0'
+  const feeRaw =
+    graph.root.intent?.networkFee?.amountRaw ?? graph.root.intent?.feeLimit?.amountRaw ?? '0'
   const fee = formatBaseUnitAmount(feeRaw, feeDecimals)
   const total = useMemo(
     () => getOnchainResultTotal(amountRaw, feeRaw, asset.metadata.decimals, showTotal),
@@ -260,15 +261,25 @@ export function OnchainTransactionResult({
             </TransactionResultDetailRow>
           )}
 
-          {resultAction === 'retry' && (
+          {resultAction === 'retry' ? (
             <InlineError
               className="mt-3"
-              message={resumeError ? t('send.checkConnection') : presentation.description}
+              message={
+                resumeError
+                  ? t('send.retryBroadcastFailed')
+                  : presentation.description || presentation.title
+              }
               onRetry={handleResume}
               retrying={resuming}
-              retryLabel={t('common.retry')}
-              tone="warning"
+              retryLabel={t('send.retryBroadcast')}
+              tone={resumeError || presentation.tone === 'error' ? 'error' : 'warning'}
             />
+          ) : (
+            resumeError && (
+              <p role="alert" className="mt-3 text-center text-xs text-danger">
+                {t('send.retryBroadcastFailed')}
+              </p>
+            )
           )}
         </div>
       </TransactionResult>

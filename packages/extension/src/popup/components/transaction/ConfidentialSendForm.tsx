@@ -3,11 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { PortfolioReadModel, PortfolioAssetView } from '@/core/portfolio'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
+import {
+  CONFIDENTIAL_SESSION_REQUIRED_ERROR,
+  type ConfidentialFundingReview
+} from '@/core/services/confidential-funding'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatSymbol } from '@/lib/format'
+import { formatShieldSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -17,7 +20,9 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapPreferences } from '@/store/swap-store'
 import { SendFormView, SendFormActions } from '@/popup/components/transaction/SendInputCards'
@@ -34,8 +39,10 @@ import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
 import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
-import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
-import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
+import {
+  TransactionReviewExchangeSummary,
+  TransactionReviewView
+} from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { openConfidentialActivity } from '@/popup/components/transaction/ConfidentialActivitySheet'
@@ -53,7 +60,6 @@ import {
 } from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
-  CONFIDENTIAL_PREVIEW_CONNECTION_ERROR,
   confidentialFundingClient,
   type PrepareConfidentialFundingRequest
 } from '@/popup/services/confidential-funding-client'
@@ -154,8 +160,10 @@ export function ConfidentialSendForm({
     currentAccountId,
     nativeAccount: activeAccount
   })
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const canManageNear =
-    providerIsNear && getShieldTransferChainIds(activeAccount, network === 'mainnet').length > 0
+    providerIsNear &&
+    canAuthorizeNearConfidentialShield(activeAccount, network === 'mainnet', nearMessageKey)
   const scopeKey = `${network}:${account?.walletId ?? ''}:${account?.accountId ?? ''}`
   const latestScope = useRef(scopeKey)
   latestScope.current = scopeKey
@@ -221,15 +229,17 @@ export function ConfidentialSendForm({
   const confirmationAttempt = useRef<string | null>(null)
   const cancelledPlanId = useRef<string | null>(null)
   const reviewRequestId = useRef(0)
+  const hardware = activeAccount?.walletSource.kind === 'hardware'
   const {
     spendableBalances,
     loading: loadingBalances,
     connecting,
     errorCode: balanceErrorCode,
     error: balanceErrorMessage,
+    needsHardwareAuthorization,
     refreshBalances: loadBalances
   } = useShieldBalances({
-    hardware: activeAccount?.walletSource.kind === 'hardware',
+    hardware,
     active,
     enabled: canManageNear,
     scope: account ? { network, keyDomainId: account.walletId, accountId: account.accountId } : null
@@ -457,7 +467,6 @@ export function ConfidentialSendForm({
   }
   const networkOptions: ChainSelectorOption[] = useMemo(() => {
     if (!networkPickerOpen) return []
-    const supportedIds = new Set(routes.networks.map(chain => chain.id))
     const chains = new Map<string, ShieldFundingAsset['chain']['chain']>()
     for (const item of activeAccount?.networks ?? model?.chains ?? []) {
       chains.set(item.chain.id, item.chain)
@@ -465,9 +474,10 @@ export function ConfidentialSendForm({
     for (const chain of routes.networks) chains.set(chain.id, chain)
     return sortSendNetworks(
       [...chains.values()].map(chain => {
-        const supported = supportedIds.has(chain.id)
-        const checkingRoute =
-          !supported && !catalogSettled && (chain.family === 'evm' || chain.family === 'zcash')
+        const supported = Boolean(source && routes.getDestination(source, chain.id))
+        const routeFamily =
+          chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'near'
+        const checkingRoute = !supported && !catalogSettled && routeFamily
         return {
           id: chain.id,
           name: chain.displayName,
@@ -477,14 +487,14 @@ export function ConfidentialSendForm({
           note:
             supported || checkingRoute
               ? undefined
-              : chain.family === 'evm' || chain.family === 'zcash'
+              : routeFamily
                 ? t('send.noRoute')
                 : t('send.noShieldSend')
         }
       }),
       option => option
     )
-  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, t])
+  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, source, t])
   useEffect(() => {
     if (!catalogSettled || !awaitingCatalog || !source) return
     applyRouteSelection(source.asset.asset.id, destination?.chain.chain.id ?? source.chain.chain.id)
@@ -505,7 +515,6 @@ export function ConfidentialSendForm({
       setAmount(amount)
     }
   })
-  const balanceAuthorizationRequired = balanceErrorCode === 'authorization_required'
   const displayedAsset = source?.asset ?? initialAsset
   const amountState =
     source && displayBalances
@@ -520,13 +529,17 @@ export function ConfidentialSendForm({
     amountState?.amountRaw && source
       ? formatBaseUnitDecimalAmount(amountState.amountRaw, source.asset.metadata.decimals)
       : null
-  const feeCoverageSymbol = displayedAsset ? formatSymbol(displayedAsset.metadata.symbol) : null
+  const feeCoverageSymbol = displayedAsset
+    ? formatShieldSymbol(displayedAsset.metadata.symbol)
+    : null
   const recipientValid = isShieldWithdrawRecipient(recipient.trim(), destination, network)
   const recipientError =
     recipient && destination && !recipientValid
-      ? t('send.validAddress', {
-          network: destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'
-        })
+      ? destinationNetwork?.family === 'near'
+        ? t('transaction.invalidNearAccount')
+        : t('send.validAddress', {
+            network: destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'
+          })
       : null
   useEffect(() => {
     if (handledPublicModeRequest.current === publicModeRequest) return
@@ -560,7 +573,6 @@ export function ConfidentialSendForm({
     if (
       !account ||
       !canManageNear ||
-      !spendableBalances ||
       !source ||
       !destination ||
       !previewAmountRaw ||
@@ -583,7 +595,6 @@ export function ConfidentialSendForm({
     account?.walletId,
     account?.accountId,
     canManageNear,
-    spendableBalances,
     source,
     destination,
     previewAmountRaw,
@@ -601,6 +612,12 @@ export function ConfidentialSendForm({
     active ? previewRequest : null,
     `${scopeKey}:${previewGeneration}`
   )
+  const needsBalanceRefresh = previewError === CONFIDENTIAL_SESSION_REQUIRED_ERROR
+  const connectShieldRequired =
+    hardware &&
+    (needsHardwareAuthorization ||
+      error === CONFIDENTIAL_SESSION_REQUIRED_ERROR ||
+      needsBalanceRefresh)
   const previewNotice = getSwapQuoteNotice(previewError, t)
   const errorNotice = getSwapQuoteNotice(error, t)
   const previewInputRaw =
@@ -641,7 +658,6 @@ export function ConfidentialSendForm({
   }
   const openActivity = (transactionId: string) => {
     if (!scopeStillCurrent() || !account) return
-    void loadBalances(false)
     preparedRef.current = null
     setPrepared(null)
     quoteReview.reset()
@@ -669,7 +685,7 @@ export function ConfidentialSendForm({
               shieldProvider: 'near-confidential'
             },
             amount: prepared.amount,
-            symbol: formatSymbol(prepared.source.asset.metadata.symbol),
+            symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
             from: 'Shield · NEAR Confidential',
             recipient: prepared.review.destinationAddress,
             network: prepared.destination.chain.chain.displayName
@@ -677,12 +693,13 @@ export function ConfidentialSendForm({
         : undefined
     )
   }
+  const retryingBalance = connecting || recoveryPending
   const refreshBalances = async () => {
-    if (!account || !canManageNear || connecting || !scopeStillCurrent()) return
+    if (!account || !canManageNear || retryingBalance || !scopeStillCurrent()) return
     const requestedDraftKey = draftKey
     setRecoveryPending(true)
     try {
-      const refreshed = await loadBalances()
+      const refreshed = await loadBalances(connectShieldRequired || !hardware)
       if (!scopeStillCurrent() || latestDraftKey.current !== requestedDraftKey) return
       if (refreshed) {
         setPreviewGeneration(value => value + 1)
@@ -696,10 +713,18 @@ export function ConfidentialSendForm({
         setRecoveryPending(false)
     }
   }
+  const preparationBlocked =
+    connectShieldRequired ||
+    coverInputExceedsBalance ||
+    recoveryPending ||
+    Boolean(error) ||
+    Boolean(balanceErrorCode) ||
+    busy
   const prepare = async () => {
     if (
       !account ||
       !canManageNear ||
+      !spendableBalances ||
       !source ||
       !destination ||
       !amountState?.amountRaw ||
@@ -707,11 +732,7 @@ export function ConfidentialSendForm({
       !previewRequest ||
       !preview ||
       preview.expiresAt <= Date.now() + 5_000 ||
-      coverInputExceedsBalance ||
-      recoveryPending ||
-      Boolean(error) ||
-      Boolean(balanceErrorCode) ||
-      busy ||
+      preparationBlocked ||
       !scopeStillCurrent()
     )
       return
@@ -771,12 +792,9 @@ export function ConfidentialSendForm({
     } catch (cause) {
       if (scopeStillCurrent() && latestDraftKey.current === submittedDraftKey) {
         quoteReview.reset()
-        setRecoveryPending(true)
         setError(getSwapQuoteFailureMessage(cause))
         setPreviewGeneration(value => value + 1)
         await loadBalances(false).catch(() => false)
-        if (scopeStillCurrent() && latestDraftKey.current === submittedDraftKey)
-          setRecoveryPending(false)
       }
     } finally {
       if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey)
@@ -902,7 +920,7 @@ export function ConfidentialSendForm({
           preparedRef.current = null
           setPrepared(null)
           quoteReview.reset()
-          setPreviewGeneration(value => value + 1)
+          retryPreview()
         }
         setError(getSwapQuoteFailureMessage(cause))
       }
@@ -1070,7 +1088,7 @@ export function ConfidentialSendForm({
           title={t('send.confirmSend')}
           asset={{
             assetId: prepared.source.asset.asset.id,
-            symbol: formatSymbol(prepared.source.asset.metadata.symbol),
+            symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
             icon: prepared.source.asset.metadata.iconUrl,
             blockchain: withdrawChainIconAlias(prepared.source.chain.chain)
           }}
@@ -1078,6 +1096,29 @@ export function ConfidentialSendForm({
           amountPrefix="-"
           fiatValue={formatSendFiatValue(prepared.amount, prepared.sourcePriceUsd)}
           network={prepared.destination.chain.chain.displayName}
+          summary={
+            <TransactionReviewExchangeSummary
+              presentation="single"
+              source={{
+                asset: {
+                  assetId: prepared.source.asset.asset.id,
+                  symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
+                  icon: prepared.source.asset.metadata.iconUrl,
+                  blockchain: withdrawChainIconAlias(prepared.source.chain.chain)
+                },
+                amount: prepared.amount
+              }}
+              destination={{
+                asset: {
+                  assetId: prepared.destination.asset.asset.id,
+                  symbol: formatShieldSymbol(prepared.destination.asset.metadata.symbol),
+                  icon: prepared.destination.asset.metadata.iconUrl,
+                  blockchain: withdrawChainIconAlias(prepared.destination.chain.chain)
+                },
+                amount: output
+              }}
+            />
+          }
           rows={[
             {
               label: t('send.from'),
@@ -1107,7 +1148,7 @@ export function ConfidentialSendForm({
               content: (
                 <AmountDisplay
                   value={output}
-                  symbol={formatSymbol(prepared.destination.asset.metadata.symbol)}
+                  symbol={formatShieldSymbol(prepared.destination.asset.metadata.symbol)}
                 />
               )
             },
@@ -1119,7 +1160,7 @@ export function ConfidentialSendForm({
                     content: (
                       <AmountDisplay
                         value={minimum}
-                        symbol={formatSymbol(prepared.destination.asset.metadata.symbol)}
+                        symbol={formatShieldSymbol(prepared.destination.asset.metadata.symbol)}
                       />
                     )
                   }
@@ -1146,7 +1187,7 @@ export function ConfidentialSendForm({
                           prepared.review.sourceNetworkFee.raw,
                           prepared.review.sourceNetworkFee.decimals
                         )}
-                        symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
+                        symbol={formatShieldSymbol(prepared.review.sourceNetworkFee.symbol)}
                         profile="fee"
                       />
                     )
@@ -1182,7 +1223,7 @@ export function ConfidentialSendForm({
                 changes={reviewDescription.changes}
                 output={{
                   decimals: prepared.destination.asset.metadata.decimals,
-                  symbol: formatSymbol(prepared.destination.asset.metadata.symbol)
+                  symbol: formatShieldSymbol(prepared.destination.asset.metadata.symbol)
                 }}
               />
             ) : undefined
@@ -1241,23 +1282,22 @@ export function ConfidentialSendForm({
         source ? (
           <AmountDisplay
             value={formatBaseUnitDecimalAmount(preview.amountInRaw, source.asset.metadata.decimals)}
-            symbol={formatSymbol(source.asset.metadata.symbol)}
+            symbol={formatShieldSymbol(source.asset.metadata.symbol)}
           />
         ) : feeCoverage === 'cover' ? null : undefined
       }
     />
   )
-  const retryingBalance = connecting || recoveryPending
   let globalNotice: TransactionNoticeContent | null = null
-  if (balanceErrorCode) {
+  if (balanceErrorCode && !connectShieldRequired) {
     globalNotice = {
-      message: balanceErrorMessage,
+      message: balanceErrorMessage ?? t('send.shieldLoadFailed'),
       tone: 'warning',
       onRetry: () => void refreshBalances(),
       retrying: retryingBalance,
-      retryLabel: balanceAuthorizationRequired ? t('dapp.connect') : t('swap.refreshBalances')
+      retryLabel: t('swap.refreshBalances')
     }
-  } else if (!recipientError && !amountState?.error) {
+  } else if (!connectShieldRequired && !recipientError && !amountState?.error) {
     if (coverInputExceedsBalance) {
       globalNotice = {
         message: insufficientBalanceLabel(t, feeCoverageSymbol || undefined),
@@ -1268,10 +1308,9 @@ export function ConfidentialSendForm({
         message: errorNotice ?? error,
         tone: error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error',
         onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
-        retrying: retryingBalance
+        retrying: retryingBalance || busy
       }
     } else if (!previewLoading && previewError) {
-      const needsBalanceRefresh = previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
       globalNotice = {
         message: needsBalanceRefresh ? t('send.updateShield') : (previewNotice ?? previewError),
         tone: previewNotice ? 'muted' : 'warning',
@@ -1338,7 +1377,7 @@ export function ConfidentialSendForm({
           asset: {
             assetId: displayedAsset?.asset.id,
             symbol: displayedAsset
-              ? formatSymbol(displayedAsset.metadata.symbol)
+              ? formatShieldSymbol(displayedAsset.metadata.symbol)
               : t('portfolio.token'),
             icon: displayedAsset?.metadata.iconUrl,
             networkName: source?.chain.chain.displayName ?? '',
@@ -1346,7 +1385,7 @@ export function ConfidentialSendForm({
             onSelectAsset: onOpenSourcePicker,
             disabled: busy,
             ariaLabel: t('send.selectConfidential', {
-              symbol: formatSymbol(displayedAsset?.metadata.symbol)
+              symbol: formatShieldSymbol(displayedAsset?.metadata.symbol)
             })
           },
           balance: {
@@ -1374,22 +1413,22 @@ export function ConfidentialSendForm({
         globalNotice={globalNotice}
         footer={
           <SendFormActions
-            loading={busy || previewLoading}
+            continueLabel={connectShieldRequired ? t('dapp.connect') : undefined}
+            loading={connectShieldRequired ? retryingBalance : busy || previewLoading}
             disabled={
-              !canManageNear ||
-              !spendableBalances ||
-              !source ||
-              !destination ||
-              !amountState?.amountRaw ||
-              !recipientValid ||
-              !preview ||
-              previewLoading ||
-              coverInputExceedsBalance ||
-              recoveryPending ||
-              Boolean(error) ||
-              Boolean(balanceErrorCode)
+              connectShieldRequired
+                ? retryingBalance || busy
+                : !canManageNear ||
+                  !spendableBalances ||
+                  !source ||
+                  !destination ||
+                  !amountState?.amountRaw ||
+                  !recipientValid ||
+                  !preview ||
+                  previewLoading ||
+                  preparationBlocked
             }
-            onContinue={() => void prepare()}
+            onContinue={() => void (connectShieldRequired ? refreshBalances() : prepare())}
           />
         }
       >
@@ -1431,15 +1470,8 @@ export function ConfidentialSendForm({
         enabledFirst
         selectedId={selectedDestinationNetworkId}
         onSelect={id => {
-          const nextSource = routes.getDestination(source, id)
-            ? source
-            : selectDefaultShieldWithdrawSource(
-                routes.getSources(id),
-                displayBalances,
-                pickerPrices,
-                network
-              )
-          if (nextSource) applyRouteSelection(nextSource.asset.asset.id, id)
+          if (!source || !routes.getDestination(source, id)) return
+          applyRouteSelection(source.asset.asset.id, id)
         }}
       />
     </div>

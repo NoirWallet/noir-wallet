@@ -21,6 +21,7 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { PublicKey, VersionedTransaction } from '@solana/web3.js'
 import type { LedgerSolanaSigningRequest, LedgerSolanaSigningResponse } from '@/lib/ledger/solana'
 import { buildLedgerSolanaSummary } from './ledger-solana-summary'
+import { reportLedgerInlineFailure } from '@/lib/ledger-inline-tab'
 import { sha256, decodeBase64 } from './signing-adapter-common'
 import {
   sameLedgerAccount,
@@ -474,11 +475,19 @@ export class SolanaMultichainSigningClient {
     signal?: AbortSignal,
     origin?: string,
     execution?: SigningExecution,
-    resume?: LedgerSigningResume<SolanaTransactionSigningPreparePayload>
+    resume?: LedgerSigningResume<SolanaTransactionSigningPreparePayload>,
+    hostTabId?: number,
+    hostDocumentId?: string
   ): Promise<SigningResult> {
-    if (this.confirming.has(commandId))
-      throw new Error('Solana signing command is already confirming')
+    if (this.confirming.has(commandId)) {
+      const error = new Error('Solana signing command is already confirming')
+      if (hostTabId !== undefined || hostDocumentId !== undefined) {
+        await reportLedgerInlineFailure(hostTabId, error, hostDocumentId)
+      }
+      throw error
+    }
     this.confirming.add(commandId)
+    let handedOff = false
     try {
       if (
         !this.ledgerPending.has(commandId) &&
@@ -551,6 +560,7 @@ export class SolanaMultichainSigningClient {
           }
         }
         await validate()
+        handedOff = true
         const response = await this.options.ledger.requestSignature(pending.request, {
           scope: {
             keyDomainId,
@@ -562,7 +572,9 @@ export class SolanaMultichainSigningClient {
           summary: pending.prepared.summary,
           validate,
           ...(origin === undefined ? {} : { origin }),
-          ...(signal === undefined ? {} : { signal })
+          ...(signal === undefined ? {} : { signal }),
+          ...(hostTabId === undefined ? {} : { hostTabId }),
+          ...(hostDocumentId === undefined ? {} : { hostDocumentId })
         })
         await validate()
         if (
@@ -636,6 +648,11 @@ export class SolanaMultichainSigningClient {
         },
         parseSignedSolanaResult
       )
+    } catch (error) {
+      if ((hostTabId !== undefined || hostDocumentId !== undefined) && !handedOff) {
+        await reportLedgerInlineFailure(hostTabId, error, hostDocumentId)
+      }
+      throw error
     } finally {
       this.confirming.delete(commandId)
     }

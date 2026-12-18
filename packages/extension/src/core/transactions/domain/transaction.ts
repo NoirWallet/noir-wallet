@@ -123,6 +123,8 @@ export interface TransactionIntentSnapshot {
   readonly primaryAmount?: TransactionAssetAmount
   readonly counterAmount?: TransactionAssetAmount
   readonly feeLimit?: TransactionAssetAmount
+  /** Expected network fee. Older records only have the prepaid feeLimit. */
+  readonly networkFee?: TransactionAssetAmount
   readonly sender?: TransactionParty
   readonly recipient?: TransactionParty
   readonly protocol?: TransactionProtocolBinding
@@ -131,6 +133,7 @@ export interface TransactionIntentSnapshot {
     readonly operation: 'deposit' | 'withdraw' | 'cluster' | 'swap' | 'confidential-transfer'
     readonly sourceDomain: 'public' | 'private' | 'shield'
     readonly destinationDomain: 'public' | 'private' | 'shield'
+    readonly errorStatus?: 'APP_FEE_REJECTED_2002'
   }>
   readonly evm?: Readonly<{
     readonly schemaVersion: 1
@@ -140,6 +143,11 @@ export interface TransactionIntentSnapshot {
     readonly gasLimit: string
     readonly methodSelector?: string
     readonly unsignedTransaction?: TransactionEvmUnsignedTransaction
+  }>
+  readonly nearAction?: Readonly<{
+    readonly schemaVersion: 1
+    readonly action: 'add-key' | 'delete-key'
+    readonly publicKey?: string
   }>
 }
 
@@ -166,6 +174,8 @@ export interface TransactionFailure {
 
 export interface TransactionSegmentEvidence {
   readonly transactionHash?: string
+  /** Bounded display name of a signed source transaction in a NEAR swap batch. */
+  readonly progressLabel?: string
   readonly assetEffects?: TransactionAssetEffects
   readonly settledAmount?: TransactionAssetAmount
   readonly replacementTransactionHash?: string
@@ -228,7 +238,8 @@ export const TRANSACTION_TRANSITION_CAUSES = Object.freeze([
   'progress',
   'failure',
   'reorg',
-  'reconciliation'
+  'reconciliation',
+  'correction'
 ] as const)
 
 export type TransactionTransitionCause = (typeof TRANSACTION_TRANSITION_CAUSES)[number]
@@ -246,4 +257,13 @@ export interface TransactionRootReconciliation {
   readonly id: TransactionEventId
   readonly observedAt: number
   readonly allowReorg?: boolean
+  /** In-memory only. A later proven arrival may repair one failed root. */
+  readonly allowCorrection?: boolean
+}
+
+/** Expected network fee when the intent recorded one; otherwise the prepaid fee limit. */
+export function displayedTransactionNetworkFee(
+  intent: TransactionIntentSnapshot | undefined
+): TransactionAssetAmount | undefined {
+  return intent?.networkFee ?? intent?.feeLimit
 }

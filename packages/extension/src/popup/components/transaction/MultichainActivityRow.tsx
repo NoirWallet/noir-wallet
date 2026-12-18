@@ -37,6 +37,7 @@ import type {
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
 import { ActivityRouteTokenIcons } from './ActivityRouteTokenIcons'
 import { getActivityAddressAlias } from '@/popup/services/activity-address-alias'
+import { getActivityAddressMode } from '@/popup/services/activity-balance-route'
 import { SMALL_TRANSFER_WARNING } from '@/popup/services/activity-small-transfer-warning'
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
@@ -57,6 +58,17 @@ interface MultichainActivityRowProps {
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
   readonly settledDestination?: TransactionAssetAmount
+}
+
+function activityPartyMode(
+  modes: ReadonlyMap<string, 'Public' | 'Confidential'> | undefined,
+  party: { readonly chainId: string; readonly address: string } | undefined
+): 'Public' | 'Confidential' | undefined {
+  if (!modes || !party) return undefined
+  return (
+    getActivityAddressMode(modes, party.chainId, party.address) ??
+    modes.get(party.address.toLowerCase())
+  )
 }
 
 function SmallTransferWarningIcon() {
@@ -313,12 +325,8 @@ export function MultichainActivityRow({
     getActivityAssetEffects(item) !== undefined &&
     !(item.kind === 'transfer' && item.snapshot?.direction === 'self')
   const accountRoute = {
-    sourceAccountMode: item.snapshot?.sender?.address
-      ? executionAddressModes?.get(item.snapshot.sender.address.toLowerCase())
-      : undefined,
-    destinationAccountMode: item.snapshot?.recipient?.address
-      ? executionAddressModes?.get(item.snapshot.recipient.address.toLowerCase())
-      : undefined
+    sourceAccountMode: activityPartyMode(executionAddressModes, item.snapshot?.sender),
+    destinationAccountMode: activityPartyMode(executionAddressModes, item.snapshot?.recipient)
   }
   const actionSide = getActivityAction(item, perspective, accountRoute).side
   const preferredDirection =
@@ -388,6 +396,9 @@ export function MultichainActivityRow({
       ? t('activity.contractCall')
       : text.title
   const showChanges = observed && summaryChange !== undefined
+  const hideEmptyNearAmount =
+    item.snapshot?.nearAction !== undefined ||
+    (interaction?.family === 'near' && item.snapshot?.primaryAmount === undefined)
   const subtitle =
     interaction?.family === 'evm' && interaction.targetAddress
       ? `${resolvedNetworkName} · ${getActivityAddressAlias(chainId, interaction.targetAddress) ?? formatSortAddress(interaction.targetAddress)}`
@@ -449,7 +460,7 @@ export function MultichainActivityRow({
                 <span className="max-w-16 shrink-0 truncate">{summaryChange.symbol}</span>
               </p>
             </div>
-          ) : primary || (!observed && item.status !== 'failed') ? (
+          ) : primary || (!hideEmptyNearAmount && !observed && item.status !== 'failed') ? (
             <p
               className={cn(
                 'flex items-center justify-end gap-1 break-all font-sans text-sm font-medium tabular-nums',

@@ -40,11 +40,27 @@ export interface CredentialPasswordChangeResult {
   readonly changedKeyDomainIds: readonly string[]
 }
 
+export interface NearAttachedKeyPasswordChange {
+  readonly keyDomainId: string
+  readonly sourceCredentialGenerationId: string
+  readonly targetCredentialGenerationId: string
+}
+
+export interface NearAttachedKeyPasswordChangePort {
+  rewrap(input: {
+    readonly currentPassword: string
+    readonly newPassword: string
+    readonly changes: readonly NearAttachedKeyPasswordChange[]
+    readonly committed: boolean
+  }): Promise<void>
+}
+
 export interface CredentialPasswordChangeCoordinatorOptions {
   readonly credentialRepository: CredentialRepository
   readonly storageRepository: StorageV2Repository
   readonly compatibilityWorker?: CompatibilityPasswordChangePort
   readonly retainedV1Storage?: RetainedV1EnvelopeStorage
+  readonly nearAttachedKeys?: NearAttachedKeyPasswordChangePort
   readonly now?: () => number
 }
 

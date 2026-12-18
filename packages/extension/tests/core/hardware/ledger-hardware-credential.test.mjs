@@ -7,6 +7,7 @@ import { publicKeyToAddress } from 'viem/accounts'
 import {
   alignLedgerAccountsToRetainedZcashIndex,
   createLedgerMultichainHardwareCredential,
+  ledgerAccountIdentity,
   parseStoredHardwareCredential,
   createLedgerHardwareCredential,
   legacyZcashHardwareWalletData,
@@ -434,4 +435,27 @@ it('keeps schema-2 Zcash credentials and their unavailable fingerprint intact du
       }),
     /fingerprint/
   )
+})
+
+it('accepts an optional aligned index and still parses a credential that omits it', () => {
+  const plain = createLedgerMultichainHardwareCredential({ ...device, accounts: [evm] })
+  assert.equal(plain.schemaVersion, 3)
+  assert.equal('alignedIndex' in plain.accountExport.accounts[0], false)
+  assert.deepEqual(parseStoredHardwareCredential(plain), plain)
+  for (const alignedIndex of [0, 10]) {
+    const stamped = createLedgerMultichainHardwareCredential({
+      ...device,
+      accounts: [{ ...evm, alignedIndex }, { ...bitcoin, accountIndex: 1, alignedIndex }]
+    })
+    assert.equal(stamped.schemaVersion, 3)
+    assert.equal(stamped.accountExport.accounts[0].alignedIndex, alignedIndex)
+    assert.equal(stamped.accountExport.accounts[1].alignedIndex, alignedIndex)
+    assert.deepEqual(parseStoredHardwareCredential(stamped), stamped)
+  }
+  assert.equal(ledgerAccountIdentity({ ...evm, alignedIndex: 10 }), ledgerAccountIdentity(evm))
+  const create = accounts => createLedgerMultichainHardwareCredential({ ...device, accounts })
+  assert.throws(() => create([{ ...evm, alignedIndex: -1 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: 1.5 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: 0x80000000 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: '10' }]), /index/)
 })

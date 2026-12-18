@@ -7,9 +7,12 @@ import {
   parseSelectedNetworkFamilies,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
+import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { parseV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
 
 export const WALLET_STATE_KEY = 'wallet_state'
+const NEAR_SELECTION_BACKFILL_KEY = 'wallet_near_selection_backfill'
 const DELETED_WALLETS_KEY = 'wallet_deleted_ids'
 const DELETED_WALLET_RECORDS_KEY = 'wallet_deleted_records'
 const DELETED_ACCOUNTS_KEY = 'wallet_deleted_account_keys'
@@ -330,6 +333,129 @@ export function readWalletMetadata(): Promise<WalletSnapshot | null> {
   })
 }
 
+function isSoftwareWalletMetadata(wallet: WalletItem): boolean {
+  return wallet.keySource === undefined || wallet.keySource === 'software'
+}
+
+function nearSelectionDecisionKey(walletId: string, accountId: string): string {
+  return `${walletId}\n${accountId}`
+}
+
+function parseNearSelectionDecisions(value: unknown): Set<string> {
+  if (value == null) return new Set()
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      item =>
+        typeof item === 'string' &&
+        item.split('\n').length === 2 &&
+        item.split('\n').every(part => part.length > 0)
+    )
+  ) {
+    throw new Error('NEAR network selection records are unavailable')
+  }
+  return new Set(value)
+}
+
+function nearSelectionEnabled(): boolean {
+  return readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG)
+}
+
+function rememberNearSelectionDecision(
+  decided: Set<string>,
+  walletId: string,
+  accountId: string
+): boolean {
+  const key = nearSelectionDecisionKey(walletId, accountId)
+  if (decided.has(key)) return false
+  decided.add(key)
+  return true
+}
+
+export function migrateSoftwareNearNetworkSelection(): Promise<boolean> {
+  // Existing software accounts keep their saved families during upgrade.
+  return Promise.resolve(false)
+}
+
+export function rememberSoftwareNearSelectionDecisions(wallet: WalletItem): Promise<void> {
+  if (!nearSelectionEnabled() || !isSoftwareWalletMetadata(wallet)) return Promise.resolve()
+  return withMetadataLock(async () => {
+    const saved = await chrome.storage.local.get(NEAR_SELECTION_BACKFILL_KEY)
+    const decided = parseNearSelectionDecisions(saved[NEAR_SELECTION_BACKFILL_KEY])
+    let changed = false
+    for (const account of wallet.accounts) {
+      changed = rememberNearSelectionDecision(decided, wallet.id, account.id) || changed
+    }
+    if (!changed) return
+    await chrome.storage.local.set({ [NEAR_SELECTION_BACKFILL_KEY]: [...decided] })
+  })
+}
+
+export function selectRetainedReimportAccount(
+  expectedWallet: Pick<WalletItem, 'id' | 'createdAt' | 'seedPhraseKey' | 'keySource'>,
+  network: Network,
+  isCurrent: () => boolean
+): Promise<string> {
+  return withMetadataLock(async () => {
+    const saved = await chrome.storage.local.get([
+      WALLET_STATE_KEY,
+      DELETED_WALLETS_KEY,
+      DELETED_ACCOUNTS_KEY,
+      PENDING_ACCOUNT_CLEANUP_KEY,
+      LEGACY_PENDING_CLEANUP_KEY
+    ])
+    const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
+    const deletedWallets = parseDeletedIds(saved[DELETED_WALLETS_KEY])
+    const pendingWallets = parseDeletedIds(saved[LEGACY_PENDING_CLEANUP_KEY])
+    const unavailableAccounts = parseDeletedIds(saved[DELETED_ACCOUNTS_KEY])
+    for (const key of Object.keys(parsePendingAccounts(saved[PENDING_ACCOUNT_CLEANUP_KEY]))) {
+      unavailableAccounts.add(key)
+    }
+    const wallets = snapshot?.state.wallets ?? []
+    const wallet = wallets.find(item => item.id === expectedWallet.id)
+    if (
+      !isCurrent() ||
+      !snapshot ||
+      (snapshot.state.currentNetwork ?? network) !== network ||
+      !wallet ||
+      pendingWallets.has(wallet.id) ||
+      wallet.createdAt !== expectedWallet.createdAt ||
+      wallet.seedPhraseKey !== expectedWallet.seedPhraseKey ||
+      wallet.keySource !== expectedWallet.keySource ||
+      !isSoftwareWalletMetadata(wallet)
+    ) {
+      throw new Error('Wallet changed or was removed. Please try again.')
+    }
+    if (
+      wallets.some(
+        item =>
+          deletedWallets.has(item.id) ||
+          item.accounts.some(
+            account =>
+              unavailableAccounts.has(`mainnet_${item.id}_${account.id}`) ||
+              unavailableAccounts.has(`testnet_${item.id}_${account.id}`)
+          )
+      )
+    ) {
+      throw new Error('Wallet metadata is awaiting cleanup. Please try again.')
+    }
+    const account = wallet.accounts.find(item => item.derivationIndex === 0) ?? wallet.accounts[0]
+    if (!account) throw new Error('Wallet has no retained account')
+    if (
+      snapshot.state.currentWalletId !== wallet.id ||
+      snapshot.state.currentAccountId !== account.id
+    ) {
+      await chrome.storage.local.set({
+        [WALLET_STATE_KEY]: {
+          ...snapshot,
+          state: { ...snapshot.state, currentWalletId: wallet.id, currentAccountId: account.id }
+        }
+      })
+    }
+    return account.id
+  })
+}
+
 export function migrateRetainedV1NetworkSelections(): Promise<boolean> {
   return withMetadataLock(async () => {
     const saved = await chrome.storage.local.get(WALLET_STATE_KEY)
@@ -463,13 +589,19 @@ export function setAccountNetworkSelection(
   const selected = parseSelectedNetworkFamilies(families)
   const selectedChains = chainIds === undefined ? undefined : parseSelectedChainIds(chainIds)
   return withUndeletedWalletAccountMetadata(walletId, accountId, network, async () => {
-    const saved = await chrome.storage.local.get(WALLET_STATE_KEY)
+    const saved = await chrome.storage.local.get([WALLET_STATE_KEY, NEAR_SELECTION_BACKFILL_KEY])
     const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
     const wallet = snapshot?.state.wallets.find(item => item.id === walletId)
     if (!snapshot || !wallet?.accounts.some(account => account.id === accountId)) {
       throw new Error('Wallet Account metadata is unavailable')
     }
+    const decided = nearSelectionEnabled()
+      ? parseNearSelectionDecisions(saved[NEAR_SELECTION_BACKFILL_KEY])
+      : null
+    const decisionRecorded =
+      decided !== null && rememberNearSelectionDecision(decided, walletId, accountId)
     await chrome.storage.local.set({
+      ...(decisionRecorded ? { [NEAR_SELECTION_BACKFILL_KEY]: [...decided] } : {}),
       [WALLET_STATE_KEY]: {
         ...snapshot,
         state: {

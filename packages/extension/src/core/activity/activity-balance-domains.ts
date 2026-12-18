@@ -15,7 +15,15 @@ export function isExternalShieldDepositActivity(item: ActivityItem): boolean {
 
 export function getActivityBalanceDomains(item: ActivityItem): readonly ActivityBalanceDomain[] {
   if (isExternalShieldDepositActivity(item)) return ['shield']
-  if (item.snapshot?.shield) return [item.snapshot.shield.sourceDomain]
+  const shield = item.snapshot?.shield
+  if (shield) {
+    const source = shield.sourceDomain
+    const destination = shield.destinationDomain
+    // A deposit is visible on the account that funded it and in Shield.
+    // A withdrawal stays on Shield. The destination list uses the observed credit.
+    if (destination === 'shield' && destination !== source) return [source, destination]
+    return [source]
+  }
   if (item.assetDomains?.length) return item.assetDomains
   if (item.source === 'zcash-v1') return []
   if (

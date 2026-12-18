@@ -79,6 +79,11 @@ export const onboardingMessages = {
     '請選擇第 {first} 和第 {second} 個單字。'
   ],
   selectedWords: ['Selected words:', '선택한 단어:', '已選擇的單字：'],
+  phraseWordsMismatch: [
+    'Selected words do not match. Please try again.',
+    '선택한 단어가 일치하지 않습니다. 다시 시도하세요.',
+    '所選單字不相符，請再試一次。'
+  ],
   ordinal: ['{number}', '{number}번째', '第 {number} 個'],
   creatingWallet: ['Creating wallet...', '지갑을 만드는 중…', '正在建立錢包…'],
   creating: ['Creating...', '만드는 중…', '建立中…'],
@@ -252,5 +257,127 @@ export const onboardingMessages = {
     'Unable to reset wallet. Please try again.',
     '지갑을 초기화하지 못했습니다. 다시 시도하세요.',
     '無法重設錢包，請再試一次。'
+  ],
+  backUpNow: [
+    'Secure your assets — back up your Secret Recovery Phrase now.',
+    '자산을 보호하려면 비밀 복구 문구를 지금 백업하세요.',
+    '立即備份秘密助記詞，保護您的資產。'
+  ],
+  walletAlreadyImported: [
+    'This recovery phrase is already in the wallet.',
+    '이 복구 구문은 이미 지갑에 있습니다.',
+    '此恢復片語已在錢包中。'
+  ],
+  upgradeFailed: ['Wallet upgrade failed', '지갑 업그레이드 실패', '錢包升級失敗'],
+  upgradeLocked: [
+    'Noir Wallet could not finish upgrading this wallet. It will stay locked until the upgrade completes.',
+    'Noir Wallet이 지갑 업그레이드를 완료하지 못했습니다. 업그레이드가 끝날 때까지 지갑은 잠긴 상태로 유지됩니다.',
+    'Noir Wallet 無法完成錢包升級。升級完成前，錢包會保持鎖定。'
+  ],
+  upgradeAssurance: [
+    'Your existing wallet data is still stored on this device. Noir Wallet will not open a partially upgraded wallet.',
+    '기존 지갑 데이터는 이 기기에 그대로 보관되어 있습니다. Noir Wallet은 업그레이드가 완료되지 않은 지갑을 열지 않습니다.',
+    '現有錢包資料仍保存在這部裝置上。Noir Wallet 不會開啟尚未完成升級的錢包。'
+  ],
+  nearAccountKindLabel: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  nearAccountKindNamed: [
+    'A readable name like alice.near',
+    'alice.near처럼 읽기 쉬운 이름',
+    '像 alice.near 這樣可讀的名稱'
+  ],
+  nearAccountKindImplicit: ['A 64-character address', '64자 주소', '64 個字元的地址'],
+  nearDiscoveryAccounts: ['NEAR accounts', 'NEAR 계정 목록', 'NEAR 帳戶清單'],
+  nearImplicitAccount: ['Implicit', '암시적', '隱式'],
+  nearAdded: ['Added', '추가됨', '已新增'],
+  nearKeyEd25519: ['Ed25519', 'Ed25519', 'Ed25519'],
+  nearKeyMlDsa65: ['ML-DSA-65', 'ML-DSA-65', 'ML-DSA-65'],
+  nearDiscoveryTruncated: [
+    'More than 32 accounts were found. Showing the first 32.',
+    '계정을 32개보다 많이 찾았습니다. 앞의 32개만 표시합니다.',
+    '找到超過 32 個帳戶，只顯示前 32 個。'
+  ],
+  nearMnemonicPrivateKeyImportWarning: [
+    'This recovery phrase imports one NEAR account. To import more than one account, use private key import.',
+    '이 복구 구문은 NEAR 계정을 하나만 가져옵니다. 둘 이상을 가져오려면 개인 키 가져오기를 사용하세요.',
+    '此助記詞只能匯入一個 NEAR 帳戶。若要一次匯入多個帳戶，請使用私鑰匯入。'
+  ],
+  nearMnemonicAlreadyUsed: [
+    '{wallet} already uses this recovery phrase. To import another account from it, delete that wallet or import the account with its private key.',
+    '{wallet} 지갑이 이미 이 복구 구문을 사용합니다. 다른 계정을 가져오려면 해당 지갑을 삭제하거나 개인 키로 가져오세요.',
+    '{wallet} 已使用這組助記詞。若要匯入其中的其他帳戶，請刪除該錢包，或改用私鑰匯入。'
+  ],
+  nearOpenImportedAccount: ['Open {account}', '{account} 지갑 열기', '進入 {account} 錢包'],
+  nearDiscoveryEmptyMlDsa: [
+    'No NEAR account uses this key.',
+    '이 키를 쓰는 NEAR 계정이 없습니다.',
+    '沒有 NEAR 帳戶使用這把金鑰。'
+  ],
+  nearDiscoveryEmptyEd25519: [
+    'No named NEAR account was found.',
+    '이름 있는 NEAR 계정을 찾지 못했습니다.',
+    '找不到命名的 NEAR 帳戶。'
+  ],
+  nearCreateNamedAccount: ['Create Named account', '이름 있는 계정 만들기', '建立命名帳戶'],
+  nearUseImplicitAccount: ['Use implicit account', '암시적 계정 사용', '使用隱式帳戶'],
+  nearNameInvalid: [
+    'Use 2 to 32 lowercase letters or numbers. Hyphens and underscores must sit between characters.',
+    '소문자 또는 숫자 2자에서 32자를 사용하세요. 하이픈과 밑줄은 문자 사이에만 넣을 수 있습니다.',
+    '請使用 2 到 32 個小寫字母或數字。連字號和底線只能放在字元之間。'
+  ],
+  nearNameAvailable: [
+    '{account} is available.',
+    '{account} 이름을 사용할 수 있습니다.',
+    '{account} 可以使用。'
+  ],
+  nearNameTaken: ['Account name already exists', '계정 이름이 이미 존재합니다', '帳戶名稱已存在'],
+  nearSuggestName: ['Suggest another name', '다른 이름 제안', '換一個名稱'],
+  nearNameRejected: [
+    'NEAR rejected this name.',
+    'NEAR가 이 이름을 거부했습니다.',
+    'NEAR 拒絕了這個名稱。'
+  ],
+  nearNameUnavailable: [
+    'Account service is unavailable.',
+    '계정 서비스를 사용할 수 없습니다.',
+    '帳戶服務無法使用。'
+  ],
+  nearConfirmTimeout: [
+    'Confirmation on NEAR timed out.',
+    'NEAR 확인 시간이 초과되었습니다.',
+    'NEAR 確認已逾時。'
+  ],
+  nearCreateAccount: ['Create account', '계정 만들기', '建立帳戶'],
+  nearCreatingAccount: ['Creating account', '계정을 만드는 중', '正在建立帳戶'],
+  nearConfirmingAccount: ['Confirming on NEAR', 'NEAR에서 확인 중', '正在 NEAR 上確認'],
+  nearUseImplicitInstead: [
+    'Use an implicit account instead',
+    '대신 암시적 계정을 사용',
+    '改用隱式帳戶'
+  ],
+  nearCheckingAvailability: [
+    'Checking availability',
+    '사용 가능 여부를 확인하는 중',
+    '正在檢查名稱是否可用'
+  ],
+  nearBalanceUnavailable: ['Balance unavailable', '잔액을 사용할 수 없습니다', '餘額無法載入'],
+  nearNamedAccountsUnavailable: [
+    'Named accounts could not be loaded.',
+    '이름 있는 계정을 불러오지 못했습니다.',
+    '無法載入命名帳戶。'
+  ],
+  nearPhraseKeyRemoved: [
+    "This recovery phrase's key was removed from this account and cannot be imported.",
+    '이 복구 구문의 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此助記詞的金鑰已從該帳戶移除，無法匯入。'
+  ],
+  nearPrivateKeyRemoved: [
+    'This private key was removed from this account and cannot be imported.',
+    '이 개인 키가 이 계정에서 제거되어 가져올 수 없습니다.',
+    '此私鑰已從該帳戶移除，無法匯入。'
+  ],
+  nearKeyUnsupported: [
+    'Set an Ed25519 key as primary to use Shield',
+    'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',
+    '請將 Ed25519 金鑰設為主要金鑰，才能使用 Shield'
   ]
 } as const satisfies MessageCatalog

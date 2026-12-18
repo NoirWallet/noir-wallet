@@ -10,6 +10,11 @@ import {
   getEvmTokenFeeBalanceError,
   resolveEvmNativeMaximumAmount
 } from '../../../../src/popup/services/evm-send-validation.ts'
+import {
+  buildPublicPrivateSendPath,
+  parsePublicPrivateSendDraft,
+  parsePublicPrivateSwapRoute
+} from '../../../../src/popup/services/public-private-send-preview.ts'
 import { EvmWalletClientError } from '../../../../src/popup/services/evm-wallet-client.ts'
 import { resolveAccountAvailableRaw } from '../../../../src/popup/services/transfer-availability.ts'
 import {
@@ -98,6 +103,91 @@ test.describe('EVM send validation', () => {
       amount: '1.25',
       review: '1'
     })
+  })
+
+  test('binds NEAR Public Confidential Send to a canonical account id', () => {
+    const scope = {
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      network: 'mainnet',
+      assetId: 'near:mainnet/nep141:usdt.tether-token.near'
+    }
+    const recipient = 'bob.near'
+    const route = new URL(
+      buildPublicPrivateSendPath({ ...scope, recipient, amount: '1.25' }),
+      'https://wallet.invalid'
+    )
+    expect(route.pathname).toBe('/swap')
+    expect(Object.fromEntries(route.searchParams)).toEqual({
+      privateTransfer: '1',
+      publicPrivacySend: '1',
+      sourceMode: 'main',
+      sourceWalletId: 'wallet-1',
+      sourceAccountId: 'account-1',
+      sourceNetwork: 'mainnet',
+      source: scope.assetId,
+      recipient,
+      amount: '1.25',
+      swapType: 'EXACT_INPUT',
+      review: '1'
+    })
+    const intent = {
+      recipient,
+      amount: '1.25',
+      maximum: false,
+      sendPrivately: true
+    }
+    expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toEqual({
+      ...intent,
+      swapType: 'EXACT_INPUT'
+    })
+    const draft = new URLSearchParams({
+      assetId: scope.assetId,
+      sourceMode: 'main',
+      sendPrivately: '1',
+      sourceWalletId: scope.walletId,
+      sourceAccountId: scope.accountId,
+      sourceNetwork: scope.network,
+      recipient,
+      amount: intent.amount
+    })
+    expect(parsePublicPrivateSendDraft(draft, scope)).toEqual(intent)
+    draft.set('sourceNetwork', 'testnet')
+    expect(parsePublicPrivateSendDraft(draft, { ...scope, network: 'testnet' })).toBeNull()
+    const implicit = 'ab'.repeat(32)
+    const nativeScope = { ...scope, assetId: 'near:mainnet/slip44:397' }
+    const implicitRoute = new URL(
+      buildPublicPrivateSendPath({ ...nativeScope, recipient: implicit, amount: '0.5' }),
+      'https://wallet.invalid'
+    )
+    expect(implicitRoute.searchParams.get('recipient')).toBe(implicit)
+    expect(parsePublicPrivateSwapRoute(implicitRoute.searchParams, nativeScope)?.recipient).toBe(
+      implicit
+    )
+    implicitRoute.searchParams.set('recipient', implicit.toUpperCase())
+    expect(parsePublicPrivateSwapRoute(implicitRoute.searchParams, nativeScope)).toBeNull()
+    for (const invalidRecipient of [
+      'Bob.near',
+      'alice.NEAR',
+      'a',
+      'bob.near.',
+      `0x${'A'.repeat(40)}`
+    ]) {
+      expect(() =>
+        buildPublicPrivateSendPath({ ...scope, recipient: invalidRecipient, amount: '1' })
+      ).toThrow(/Invalid/)
+    }
+    expect(() =>
+      buildPublicPrivateSendPath({
+        ...scope,
+        assetId: 'near:testnet/slip44:397',
+        recipient,
+        amount: '1'
+      })
+    ).toThrow(/Invalid/)
+    expect(
+      parsePublicPrivateSwapRoute(route.searchParams, { ...scope, accountId: 'other' })
+    ).toBeNull()
   })
 
   test('locks one-click Add to Private to the selected asset and chain', () => {

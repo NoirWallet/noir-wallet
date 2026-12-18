@@ -28,6 +28,7 @@ export type LedgerChainFamily = (typeof LEDGER_CHAIN_FAMILIES)[number]
 interface LedgerAccountBase {
   readonly accountIndex: number
   readonly derivationPath: string
+  readonly alignedIndex?: number
 }
 export type LedgerPublicAccount = LedgerAccountBase &
   (
@@ -104,6 +105,25 @@ export function ledgerPublicAccountEquals(
     JSON.stringify(left) === JSON.stringify(right)
   )
 }
+
+/** Chain identity of one device account. alignedIndex is shared-account metadata, so a fresh export still matches a stored account. */
+export function ledgerAccountIdentity(account: LedgerPublicAccount): string {
+  return JSON.stringify(
+    account.family === 'zcash'
+      ? [account.family, account.derivationPath, account.network, account.ufvk]
+      : account.family === 'bitcoin'
+        ? [
+            account.family,
+            account.derivationPath,
+            account.network,
+            account.xpub,
+            account.masterFingerprintHex,
+            account.address,
+            account.publicKey
+          ]
+        : [account.family, account.derivationPath, account.address, account.publicKey]
+  )
+}
 export interface LedgerMultichainHardwareCredential {
   readonly schemaVersion: typeof LEDGER_MULTICHAIN_HARDWARE_CREDENTIAL_SCHEMA_VERSION
   readonly vendor: 'ledger'
@@ -153,6 +173,12 @@ function index(value: unknown): number {
     throw new Error('Invalid Ledger account index')
   return value
 }
+function optionalAlignedIndex(
+  value: Record<string, unknown>
+): { readonly alignedIndex: number } | Record<string, never> {
+  if (value.alignedIndex === undefined) return {}
+  return { alignedIndex: index(value.alignedIndex) }
+}
 function network(value: unknown): 'mainnet' | 'testnet' {
   if (value !== 'mainnet' && value !== 'testnet') throw new Error('Invalid Ledger account network')
   return value
@@ -178,7 +204,7 @@ function parseAccount(value: unknown): LedgerPublicAccount {
   const accountIndex = index(value.accountIndex)
   const common = ['family', 'accountIndex', 'derivationPath']
   if (value.family === 'evm') {
-    keys(value, [...common, 'publicKey', 'address'])
+    keys(value, [...common, 'publicKey', 'address'], ['alignedIndex'])
     const publicKey = secpKey(value.publicKey)
     const address = text(value.address, 'EVM address').toLowerCase()
     if (publicKeyToAddress(publicKey as `0x${string}`).toLowerCase() !== address)
@@ -190,11 +216,16 @@ function parseAccount(value: unknown): LedgerPublicAccount {
         path(value.derivationPath, /^m\/44'\/60'\/.+$/)
       ),
       publicKey,
-      address
+      address,
+      ...optionalAlignedIndex(value)
     })
   }
   if (value.family === 'bitcoin') {
-    keys(value, [...common, 'network', 'xpub', 'masterFingerprintHex', 'publicKey', 'address'])
+    keys(
+      value,
+      [...common, 'network', 'xpub', 'masterFingerprintHex', 'publicKey', 'address'],
+      ['alignedIndex']
+    )
     const net = network(value.network)
     const derivationPath = path(
       value.derivationPath,
@@ -237,11 +268,12 @@ function parseAccount(value: unknown): LedgerPublicAccount {
       xpub,
       masterFingerprintHex,
       publicKey,
-      address
+      address,
+      ...optionalAlignedIndex(value)
     })
   }
   if (value.family === 'solana') {
-    keys(value, [...common, 'publicKey', 'address'])
+    keys(value, [...common, 'publicKey', 'address'], ['alignedIndex'])
     const derivationPath = validateLedgerSolanaDerivationPath(
       path(value.derivationPath, /^m\/44'\/501'(?:\/.+)?$/)
     )
@@ -253,11 +285,12 @@ function parseAccount(value: unknown): LedgerPublicAccount {
       accountIndex,
       derivationPath,
       publicKey,
-      address: publicKey
+      address: publicKey,
+      ...optionalAlignedIndex(value)
     })
   }
   if (value.family === 'near') {
-    keys(value, [...common, 'publicKey', 'address'], ['nearAccountId'])
+    keys(value, [...common, 'publicKey', 'address'], ['nearAccountId', 'alignedIndex'])
     const derivationPath = validateLedgerNearDerivationPath(
       path(value.derivationPath, /^m\/44'\/397'\/.+$/)
     )
@@ -274,11 +307,16 @@ function parseAccount(value: unknown): LedgerPublicAccount {
       derivationPath,
       publicKey,
       address,
-      ...(nearAccountId === undefined || nearAccountId === address ? {} : { nearAccountId })
+      ...(nearAccountId === undefined || nearAccountId === address ? {} : { nearAccountId }),
+      ...optionalAlignedIndex(value)
     })
   }
   if (value.family === 'zcash') {
-    keys(value, [...common, 'network', 'ufvk', 'accountHdIndex'], ['birthdayHeight'])
+    keys(
+      value,
+      [...common, 'network', 'ufvk', 'accountHdIndex'],
+      ['birthdayHeight', 'alignedIndex']
+    )
     const net = network(value.network)
     const accountHdIndex = index(value.accountHdIndex)
     const derivationPath = path(
@@ -297,7 +335,8 @@ function parseAccount(value: unknown): LedgerPublicAccount {
       network: net,
       ufvk,
       accountHdIndex,
-      ...(birthdayHeight === undefined ? {} : { birthdayHeight })
+      ...(birthdayHeight === undefined ? {} : { birthdayHeight }),
+      ...optionalAlignedIndex(value)
     })
   }
   throw new Error('Unsupported Ledger chain family')

@@ -1,13 +1,12 @@
-import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { SwapToken } from '@/core/services/intents-api'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
 import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
 import { EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
-import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
+import { resolveRheaSwapCanonicalAssetId, type RheaSwapToken } from '@/core/services/rhea-swap'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { ManagedTokenRow } from './managed-token-list'
 import { toManagedEvmSwapToken, toWalletEvmQuoteToken } from './token-address-discovery'
@@ -73,10 +72,6 @@ export function resolveSwapApprovalTokenPair<Token extends SwapToken>(input: {
   return tokenIn && tokenOut ? { tokenIn, tokenOut } : null
 }
 
-export function matchesSwapTokenSearch(token: SwapToken, search: string): boolean {
-  return rankTokenSearchFields(token, search) < 99
-}
-
 export function getNativeEvmSwapDisplayId(token: SwapToken): string | null {
   if (token.contractAddress) return null
   const canonicalId = resolveRheaSwapCanonicalAssetId(token.assetId)
@@ -114,6 +109,17 @@ export type TokenSearchFields = Readonly<{
   assetId?: string
   searchTerms?: readonly string[]
 }>
+
+/** "All" stays on the curated list. A selected chain or a search uses the loaded catalog. */
+export function selectSwapCatalogCandidates<T>(input: {
+  readonly tokens: readonly T[]
+  readonly defaultTokens?: readonly T[]
+  readonly blockchain: string
+  readonly searching: boolean
+}): readonly T[] {
+  if (input.searching || input.blockchain !== 'all') return input.tokens
+  return input.defaultTokens ?? input.tokens
+}
 
 export function filterTokenPickerRows<Row>(
   rows: readonly Row[],
@@ -165,14 +171,6 @@ export function rankTokenSearchFields(token: TokenSearchFields, search: string):
   return terms.some(term => term.includes(query)) ? 7 : 99
 }
 
-export function compareSwapTokenSearchRelevance(
-  left: SwapToken,
-  right: SwapToken,
-  search: string
-): number {
-  return rankTokenSearchFields(left, search) - rankTokenSearchFields(right, search)
-}
-
 export function createSwapTokenPreferenceScope(
   walletId: string | null,
   accountId: string | null,
@@ -181,11 +179,111 @@ export function createSwapTokenPreferenceScope(
   return walletId && accountId ? [network, walletId, accountId].filter(Boolean).join(':') : null
 }
 
+export function isRheaSwapPickerToken(token: SwapToken): token is RheaSwapToken {
+  return (
+    'rheaChainId' in token &&
+    typeof token.rheaChainId === 'string' &&
+    'rheaAddress' in token &&
+    typeof token.rheaAddress === 'string' &&
+    'tokenListChainId' in token &&
+    typeof token.tokenListChainId === 'number' &&
+    'decimals' in token &&
+    typeof token.decimals === 'number' &&
+    'isNative' in token &&
+    typeof token.isNative === 'boolean' &&
+    'sources' in token &&
+    Array.isArray(token.sources)
+  )
+}
+
 export function isSameSwapAsset(assetId: string, preferredId?: string | null): boolean {
   if (assetId === preferredId) return true
   if (!preferredId) return false
   const canonical = resolveRheaSwapCanonicalAssetId(assetId)
   return Boolean(canonical && canonical === resolveRheaSwapCanonicalAssetId(preferredId))
+}
+
+function tokenIsNative(token: SwapToken | null | undefined): boolean {
+  return Boolean(token && 'isNative' in token && token.isNative === true)
+}
+
+/**
+ * Same protocol asset with a known native flag on both sides is one holding
+ * only when the flags match. A missing flag keeps the asset-id comparison.
+ */
+export function isSameSwapHolding(
+  left: SwapToken | null | undefined,
+  right: SwapToken | null | undefined
+): boolean {
+  if (!left || !right || !isSameSwapAsset(left.assetId, right.assetId)) return false
+  const leftNative = 'isNative' in left ? left.isNative : undefined
+  const rightNative = 'isNative' in right ? right.isNative : undefined
+  if (typeof leftNative !== 'boolean' || typeof rightNative !== 'boolean') return true
+  return leftNative === rightNative
+}
+
+export function isSameSavedSwapHolding(selection: SavedSwapTokenSelection | undefined): boolean {
+  if (!selection?.tokenInId || !selection.tokenOutId) return false
+  if (!isSameSwapAsset(selection.tokenInId, selection.tokenOutId)) return false
+  if (selection.tokenInNative === undefined || selection.tokenOutNative === undefined) return true
+  return selection.tokenInNative === selection.tokenOutNative
+}
+
+const NEAR_WRAP_PROTOCOL_ASSET_ID = 'nep141:wrap.near'
+
+function isNearWrapSavedAsset(assetId: string | null | undefined): boolean {
+  return typeof assetId === 'string' && isSameSwapAsset(assetId, NEAR_WRAP_PROTOCOL_ASSET_ID)
+}
+
+function withoutSavedSwapDestination(selection: SavedSwapTokenSelection): SavedSwapTokenSelection {
+  return {
+    ...selection,
+    tokenOutId: null,
+    tokenOutSymbol: undefined,
+    tokenOutNative: undefined
+  }
+}
+
+/** Private swap has one confidential NEAR balance, so NEAR and wNEAR cannot both stay selected. */
+export function presentSharedSwapPair(
+  selection: SavedSwapTokenSelection,
+  shieldSwapSelected: boolean
+): SavedSwapTokenSelection {
+  if (!shieldSwapSelected && isSameSavedSwapHolding(selection)) {
+    return withoutSavedSwapDestination(selection)
+  }
+  if (
+    shieldSwapSelected &&
+    isNearWrapSavedAsset(selection.tokenInId) &&
+    isNearWrapSavedAsset(selection.tokenOutId)
+  ) {
+    return withoutSavedSwapDestination(selection)
+  }
+  return selection
+}
+
+export function matchesSavedSwapHolding(
+  token: SwapToken | null | undefined,
+  assetId: string | null | undefined,
+  isNative: boolean | undefined
+): boolean {
+  if (!assetId) return true
+  if (!token || !isSameSwapAsset(token.assetId, assetId)) return false
+  if (isNative === undefined) return true
+  return tokenIsNative(token) === isNative
+}
+
+export function shouldClearSameSwapAssetPair(
+  tokenIn: RheaSwapToken | null,
+  tokenOut: RheaSwapToken | null,
+  allowSameZecAssetPair: boolean
+): boolean {
+  if (!tokenIn || !tokenOut) return false
+  if (tokenIn.assetId !== tokenOut.assetId || tokenIn.isNative !== tokenOut.isNative) return false
+  if (allowSameZecAssetPair && isZecToken(tokenIn) && tokenOut.sources.includes('near-intents')) {
+    return false
+  }
+  return true
 }
 
 export function resolveSharedSwapPair(
@@ -207,7 +305,9 @@ export function resolveSharedSwapPair(
     tokenInId,
     tokenOutId,
     tokenInSymbol: saved?.tokenInSymbol ?? symbol(tokenInId),
-    tokenOutSymbol: saved?.tokenOutSymbol ?? symbol(tokenOutId)
+    tokenOutSymbol: saved?.tokenOutSymbol ?? symbol(tokenOutId),
+    ...(saved?.tokenInNative === undefined ? {} : { tokenInNative: saved.tokenInNative }),
+    ...(saved?.tokenOutNative === undefined ? {} : { tokenOutNative: saved.tokenOutNative })
   }
 }
 
@@ -215,20 +315,33 @@ export function getSavedSwapDestinationAssetId(
   selection: SavedSwapTokenSelection | undefined,
   sourceAssetId: string | null | undefined = selection?.tokenInId
 ): string | undefined {
-  return selection?.tokenOutId && selection.tokenOutId !== sourceAssetId
-    ? selection.tokenOutId
-    : undefined
+  if (!selection?.tokenOutId) return undefined
+  const sourceId = sourceAssetId ?? selection.tokenInId
+  if (!sourceId || !isSameSwapAsset(selection.tokenOutId, sourceId)) return selection.tokenOutId
+  const sourceNative = sourceId === selection.tokenInId ? selection.tokenInNative : undefined
+  if (
+    sourceNative !== undefined &&
+    selection.tokenOutNative !== undefined &&
+    sourceNative !== selection.tokenOutNative
+  ) {
+    return selection.tokenOutId
+  }
+  return undefined
 }
 
 export function findSavedSwapToken<T extends SwapToken>(
   tokens: readonly T[],
-  assetId?: string | null
+  assetId?: string | null,
+  isNative?: boolean
 ): T | undefined {
   if (!assetId) return undefined
+  const matches = tokens.filter(
+    token => token.assetId === assetId || isSameSwapAsset(token.assetId, assetId)
+  )
   const exact =
-    tokens.find(token => token.assetId === assetId) ??
-    tokens.find(token => isSameSwapAsset(token.assetId, assetId))
+    isNative === undefined ? matches[0] : matches.find(token => tokenIsNative(token) === isNative)
   if (exact) return exact
+  if (isNative !== undefined && matches.length > 0) return undefined
 
   const evmAsset = /^eip155:([1-9]\d*)\/erc20:(0x[0-9a-f]{40})$/i.exec(assetId)
   if (!evmAsset) return undefined
@@ -238,6 +351,28 @@ export function findSavedSwapToken<T extends SwapToken>(
       getSwapTokenEvmChainId(token) === `eip155:${chain}` &&
       token.contractAddress?.toLowerCase() === contract.toLowerCase()
   )
+}
+
+export function resolveNativeShieldDestination<T extends SwapToken>(input: {
+  readonly tokens: readonly T[]
+  readonly currentAssetId?: string
+  readonly requestedAssetId: string | null
+  readonly savedAssetId?: string | null
+  readonly restoring: boolean
+  readonly catalogSettled: boolean
+  readonly portfolioSettled: boolean
+  readonly isLedgerWallet: boolean
+}): T | undefined {
+  const { tokens, currentAssetId, requestedAssetId, savedAssetId } = input
+  const canFallback = input.catalogSettled && input.portfolioSettled
+  if (input.restoring) {
+    const preferred = findSavedSwapToken(tokens, requestedAssetId ?? savedAssetId)
+    if (preferred || !canFallback) return preferred
+  }
+  const current = findSavedSwapToken(tokens, currentAssetId)
+  if (current || !canFallback) return current
+  if (input.isLedgerWallet) return tokens[0]
+  return tokens.find(token => token.blockchain === 'eth' && isNativeToken(token)) ?? tokens[0]
 }
 
 export function resolveSavedWalletSwapToken(
@@ -273,7 +408,7 @@ function findDefaultDestination<T extends SwapToken>(
   enabledBlockchains: readonly string[],
   preferStableDestination = false
 ): T | null {
-  const destinations = tokens.filter(token => token.assetId !== tokenIn.assetId)
+  const destinations = tokens.filter(token => !isSameSwapHolding(token, tokenIn))
   if (tokenIn.blockchain === 'zec' && enabledBlockchains.includes('eth')) {
     const ethereum = destinations.find(token => token.blockchain === 'eth' && isNativeToken(token))
     if (ethereum) return ethereum
@@ -322,18 +457,22 @@ export function getSwapDestinationTokens<T extends SwapToken>(
   const sameChainSources = tokenIn
     ? sourceTokens.filter(token => token.blockchain === tokenIn.blockchain)
     : sourceTokens
-  const sameChainSourceIds = new Set(sameChainSources.map(token => token.assetId))
+  // Native NEAR and wNEAR share assetId. SwapToken does not declare isNative.
+  const holdingKey = (token: SwapToken): string =>
+    `${token.assetId}:${'isNative' in token && token.isNative ? 'native' : ''}`
+  const sameChainSourceIds = new Set(sameChainSources.map(holdingKey))
   const eligible = tokenIn
     ? [
         ...sameChainSources,
         ...crossChainTokens.filter(
-          token => token.blockchain === tokenIn.blockchain && !sameChainSourceIds.has(token.assetId)
+          token =>
+            token.blockchain === tokenIn.blockchain && !sameChainSourceIds.has(holdingKey(token))
         ),
         ...crossChainTokens.filter(token => token.blockchain !== tokenIn.blockchain)
       ]
     : [...sourceTokens, ...crossChainTokens]
   return [
-    ...new Map(eligible.map(token => [`${token.blockchain}:${token.assetId}`, token])).values()
+    ...new Map(eligible.map(token => [`${token.blockchain}:${holdingKey(token)}`, token])).values()
   ]
 }
 
@@ -387,10 +526,19 @@ export function resolveSwapTokenSelection<T extends SwapToken>(input: {
   const eligibleSavedSources = (input.sourceTokens ?? input.tokens).filter(
     token => token.assetId !== destinationAssetId && enabledBlockchains.includes(token.blockchain)
   )
+  const savedSourceNative = input.savedSelection?.tokenInNative
   const savedSource = input.preserveSavedSelection
-    ? (findSavedSwapToken(eligibleSavedSources, savedSourceId) ??
-      (input.savedWalletSource?.assetId === savedSourceId ? input.savedWalletSource : undefined))
-    : eligibleSavedSources.find(token => token.assetId === savedSourceId)
+    ? (findSavedSwapToken(eligibleSavedSources, savedSourceId, savedSourceNative) ??
+      (input.savedWalletSource?.assetId === savedSourceId &&
+      (savedSourceNative === undefined ||
+        tokenIsNative(input.savedWalletSource) === savedSourceNative)
+        ? input.savedWalletSource
+        : undefined))
+    : savedSourceId
+      ? eligibleSavedSources.find(token =>
+          matchesSavedSwapHolding(token, savedSourceId, savedSourceNative)
+        )
+      : undefined
   if (
     input.preserveSavedSelection &&
     savedSourceId &&
@@ -421,25 +569,30 @@ export function resolveSwapTokenSelection<T extends SwapToken>(input: {
       : undefined
   if (input.preserveSavedSelection && savedDestinationId && !destinationAssetId) {
     const savedDestination =
-      findSavedSwapToken(destinations, savedDestinationId) ??
-      (input.savedWalletDestination?.assetId === savedDestinationId
+      findSavedSwapToken(destinations, savedDestinationId, input.savedSelection?.tokenOutNative) ??
+      (input.savedWalletDestination?.assetId === savedDestinationId &&
+      (input.savedSelection?.tokenOutNative === undefined ||
+        tokenIsNative(input.savedWalletDestination) === input.savedSelection.tokenOutNative)
         ? input.savedWalletDestination
         : undefined)
     return Object.freeze({
       tokenIn,
       tokenOut:
-        savedDestination && savedDestination.assetId !== tokenIn?.assetId ? savedDestination : null
+        savedDestination && !isSameSwapHolding(savedDestination, tokenIn) ? savedDestination : null
     })
   }
   const tokenOut =
     destinations.find(token => token.assetId === destinationAssetId) ??
     (tokenIn
-      ? (destinations.find(
-          token =>
-            input.savedSelection?.tokenInId === tokenIn.assetId &&
-            token.assetId === input.savedSelection?.tokenOutId &&
-            token.assetId !== tokenIn.assetId
-        ) ??
+      ? (destinations.find(token => {
+          const saved = input.savedSelection
+          if (!saved?.tokenInId || !saved.tokenOutId) return false
+          return (
+            matchesSavedSwapHolding(tokenIn, saved.tokenInId, saved.tokenInNative) &&
+            matchesSavedSwapHolding(token, saved.tokenOutId, saved.tokenOutNative) &&
+            !isSameSwapHolding(token, tokenIn)
+          )
+        }) ??
         destinations.find(token => token.assetId === input.preferredDestinationAssetId) ??
         findDefaultDestination(
           tokenIn,

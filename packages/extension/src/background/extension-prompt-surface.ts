@@ -580,3 +580,36 @@ export function isAssignedSidePanelPromptSender(
       !candidate.settled
   )
 }
+
+function sidePanelPromptSession(prompt: ActiveSidePanelPrompt): ExtensionPromptSession {
+  return {
+    surface: 'side-panel',
+    windowId: prompt.windowId,
+    documentId: prompt.documentId,
+    route: prompt.route,
+    dismissed: Promise.resolve(),
+    finish() {}
+  }
+}
+
+export function isActiveSidePanelApprovalSender(sender: chrome.runtime.MessageSender): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      !prompt.settled &&
+      prompt.route.startsWith('/approval') &&
+      isAssignedSidePanelPromptSender(sender, sidePanelPromptSession(prompt))
+  )
+}
+
+export function sidePanelApprovalDocumentMatches(
+  sender: chrome.runtime.MessageSender,
+  documentId: string
+): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      !prompt.settled &&
+      prompt.documentId === documentId &&
+      prompt.route.startsWith('/approval') &&
+      isAssignedSidePanelPromptSender(sender, sidePanelPromptSession(prompt))
+  )
+}

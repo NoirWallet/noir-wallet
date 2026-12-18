@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
+import { classifyTransportRequest } from '../../../../src/core/transport/route-policy.ts'
+import { createStreamingFetch } from '../../../../src/lib/fetch/index.ts'
 import {
   EvmRpcError,
   EvmSequentialSimulationRevertedError,
@@ -171,6 +173,53 @@ test.describe('EVM RPC client', () => {
     expect(posting.params[0]).toMatchObject({ to: '0x00000000000000000000000000000000000000c8' })
     expect(capped.params[0].blockStateCalls[0].calls[1].gas).toBe('0x62b0')
     expect(wide.params[0].blockStateCalls[0].calls[1].gas).toBe('0xc560')
+  })
+
+  test('protects both pinned swap simulations without routing contract metadata or retrying directly', async context => {
+    const direct = []
+    const tunneled = []
+    const original = globalThis.fetch
+    context.after(() => {
+      globalThis.fetch = original
+    })
+    globalThis.fetch = createStreamingFetch(original, undefined, async (url, init, purpose) => {
+      const decision = classifyTransportRequest({
+        url,
+        method: init.method,
+        bodyText: init.body,
+        purpose
+      })
+      if (decision.route === 'direct') return null
+      return {
+        timeoutMs: 60_000,
+        submission: false,
+        fetcher: async (_url, options) => {
+          const request = JSON.parse(options.body)
+          tunneled.push([request.method, request.params[1]])
+          if (request.method === 'eth_call') throw FetchError.transport('unknown')
+          return rpcResponse(request, simulationResponse())
+        }
+      }
+    })
+    const client = createEvmRpcClient(
+      { chainId: 'eip155:42161', rpcUrl: 'https://arbitrum.example' },
+      async (_url, init) => {
+        const request = JSON.parse(init.body)
+        direct.push(request.method)
+        return rpcResponse(request, {
+          result: request.method === 'eth_blockNumber' ? '0x29' : '0x'
+        })
+      }
+    )
+    await client.callContract(USDC, '0x95d89b41')
+    await expect(client.estimateGasAfterCall(APPROVAL_CALL, SWAP_CALL)).rejects.toMatchObject({
+      code: 'network-unavailable'
+    })
+    expect(tunneled).toEqual([
+      ['eth_simulateV1', '0x29'],
+      ['eth_call', '0x29']
+    ])
+    expect(direct).toEqual(['eth_call', 'eth_blockNumber'])
   })
 
   test('BNB requires a successful replay after a same-block capped revert', async () => {

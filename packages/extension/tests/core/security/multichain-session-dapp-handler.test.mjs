@@ -40,7 +40,9 @@ function createHandler({
   readTokenList,
   openTokenManager,
   readZcashAccounts = async () => [],
-  executionAccounts = [address]
+  executionAccounts = [address],
+  near = null,
+  nearScope
 } = {}) {
   let stored = null
   const approvals = []
@@ -122,13 +124,23 @@ function createHandler({
       getSessionAccounts: async () => []
     },
     solana: null,
-    near: null,
+    near,
+    ...(nearScope === undefined ? {} : { nearScope }),
     dispatch: async (...args) => {
       invocations.push(args)
       return 'invoked'
     }
   })
-  return { handler, approvals, events, invocations, getStored: () => stored }
+  return {
+    handler,
+    approvals,
+    events,
+    invocations,
+    getStored: () => stored,
+    setStored: value => {
+      stored = value
+    }
+  }
 }
 
 test('token metadata and manager require the current authorized account and reject context changes', async () => {
@@ -199,6 +211,78 @@ test('token metadata and manager require the current authorized account and reje
   await expect(
     handler.request({ method: 'wallet_getTokenList' }, origin, {})
   ).rejects.toMatchObject({ code: 4100 })
+})
+
+test('token list includes a NEAR grant that stores its accounts on the chain authorization', async () => {
+  const nearChain = 'near:mainnet'
+  const nearAddress = 'alice.near'
+  const nearProposal = {
+    chainId: nearChain,
+    chainName: 'NEAR',
+    iconChain: 'near',
+    accounts: [
+      {
+        id: 'account-1',
+        label: 'Account 1',
+        address: nearAddress,
+        reference,
+        required: true
+      }
+    ],
+    preselectedIds: ['account-1'],
+    activeReference: reference,
+    activeAddress: nearAddress
+  }
+  const scopes = []
+  const { handler, getStored, setStored } = createHandler({
+    readFirstPartySnapshot: async () => ({
+      identity: 'one',
+      activeReference: reference,
+      executionMode: 'main',
+      accounts: {
+        [ethereum]: [{ reference, address, label: 'Account 1' }],
+        [nearChain]: [{ reference, address: nearAddress, label: 'Account 1' }]
+      }
+    }),
+    near: {
+      prepareSessionAccountSelection: async () => nearProposal,
+      resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
+      getSessionAccounts: async () => [nearAddress]
+    },
+    nearScope: { chainId: nearChain, chainName: 'NEAR', iconChain: 'near' },
+    readTokenList: async scope => {
+      scopes.push(scope.chainIds)
+      return []
+    }
+  })
+  const origin = 'https://dapp.example'
+  await handler.request(
+    {
+      method: 'wallet_createSession',
+      params: {
+        scopes: {
+          [ethereum]: { methods: ['eth_accounts'], notifications: [] },
+          [nearChain]: { methods: ['getAccounts'], notifications: [] }
+        }
+      }
+    },
+    origin,
+    {}
+  )
+  const storedNear = getStored().scopes.find(scope => scope.chainId === nearChain)
+  expect(storedNear.accounts).toBeUndefined()
+  await handler.request({ method: 'wallet_getTokenList' }, origin, {})
+  expect(scopes[0]).toEqual([ethereum, nearChain])
+
+  const granted = getStored()
+  setStored({
+    ...granted,
+    scopes: granted.scopes.map(scope =>
+      scope.chainId === ethereum ? { ...scope, accounts: [] } : scope
+    )
+  })
+  await handler.request({ method: 'wallet_getTokenList' }, origin, {})
+  expect(scopes[1]).toEqual([nearChain])
 })
 
 test('creates one shared EVM approval while preserving atomic chain scopes and methods', async () => {

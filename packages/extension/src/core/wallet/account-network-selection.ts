@@ -54,25 +54,38 @@ export function getDefaultImportNetworkFamilies(
 }
 
 export function isAccountNetworkEnabled(
-  account: AccountData,
+  account: Pick<AccountData, 'networkSelections'>,
   network: Network,
   family: AccountNetworkFamily
 ): boolean {
   if (!FAMILIES.has(family)) throw new Error('Unsupported network family')
   const selections = account.networkSelections
-  if (selections === undefined) return true
   if (
-    typeof selections !== 'object' ||
-    selections === null ||
-    Array.isArray(selections) ||
-    Object.keys(selections).some(key => key !== 'mainnet' && key !== 'testnet')
+    selections !== undefined &&
+    (typeof selections !== 'object' ||
+      selections === null ||
+      Array.isArray(selections) ||
+      Object.keys(selections).some(key => key !== 'mainnet' && key !== 'testnet'))
   ) {
     throw new Error('Invalid account network selection')
   }
-  if (!Object.prototype.hasOwnProperty.call(selections, network)) {
-    return true
+  if (selections === undefined || !Object.prototype.hasOwnProperty.call(selections, network)) {
+    return family !== 'near'
   }
   return parseSelectedNetworkFamilies(selections[network]).includes(family)
+}
+
+/** Families that stay on when an account has no stored selection. NEAR is off until chosen. */
+export function accountNetworkFamiliesWithoutSelection(): readonly AccountNetworkFamily[] {
+  return Object.freeze([...FAMILIES].filter(family => family !== 'near'))
+}
+
+export function accountNetworkFamiliesIncludingNear(
+  current: readonly AccountNetworkFamily[] | undefined
+): readonly AccountNetworkFamily[] {
+  const base = current ?? accountNetworkFamiliesWithoutSelection()
+  if (base.includes('near')) return Object.freeze([...base])
+  return Object.freeze([...base, 'near'])
 }
 
 export function supportsZcashViewingKeyExport(

@@ -52,8 +52,13 @@ export function encodeBase58(value: Uint8Array): string {
   return encoded
 }
 
-export function decodeBase58(value: string, expectedLength?: number): Uint8Array {
-  if (value.length === 0 || value.length > 128) throw new Error('Invalid base58 value')
+export function decodeBase58(
+  value: string,
+  expectedLength?: number,
+  maximumCharacters = 128
+): Uint8Array {
+  if (value.length === 0 || value.length > maximumCharacters)
+    throw new Error('Invalid base58 value')
   let number = 0n
   for (const character of value) {
     const index = BASE58_ALPHABET.indexOf(character)

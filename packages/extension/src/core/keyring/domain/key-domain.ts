@@ -22,6 +22,7 @@ export type KeyDomainSource =
       readonly kind: 'private-key'
       readonly chainFamily: 'eip155' | 'bip122' | 'solana' | 'near'
       readonly bitcoinNetwork?: 'mainnet' | 'testnet'
+      readonly nearKeyType?: 'ed25519' | 'ml-dsa-65'
     }
   | {
       readonly kind: 'hardware'
@@ -147,14 +148,24 @@ export function parseKeyDomain(value: unknown): KeyDomain {
         chainFamily: 'bip122',
         bitcoinNetwork: value.source.bitcoinNetwork
       })
-    } else if (
-      (value.source.chainFamily === 'solana' || value.source.chainFamily === 'near') &&
-      hasExactKeys(value.source, ['kind', 'chainFamily'])
-    ) {
+    } else if (value.source.chainFamily === 'near') {
+      if (!hasExactKeys(value.source, ['kind', 'chainFamily'], ['nearKeyType'])) {
+        throw new Error('Invalid NEAR private-key KeyDomain source')
+      }
+      const nearKeyType = value.source.nearKeyType
+      if (nearKeyType !== undefined && nearKeyType !== 'ed25519' && nearKeyType !== 'ml-dsa-65') {
+        throw new Error('Invalid NEAR private-key KeyDomain source')
+      }
       source = Object.freeze({
         kind: 'private-key',
-        chainFamily: value.source.chainFamily
+        chainFamily: 'near',
+        ...(nearKeyType === undefined ? {} : { nearKeyType })
       })
+    } else if (
+      value.source.chainFamily === 'solana' &&
+      hasExactKeys(value.source, ['kind', 'chainFamily'])
+    ) {
+      source = Object.freeze({ kind: 'private-key', chainFamily: 'solana' })
     } else {
       throw new Error('Invalid private-key KeyDomain source')
     }

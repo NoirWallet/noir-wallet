@@ -1,5 +1,6 @@
 import {
   createLedgerMultichainHardwareCredential,
+  ledgerAccountIdentity,
   type LedgerHardwareCredential,
   type LedgerPublicAccount,
   type LedgerChainFamily
@@ -20,6 +21,10 @@ import {
 } from '@/core/wallet/ledger-near-account-fanout'
 import type { Network } from '@/types'
 import { getZcashAccountIndexFromPath, getZip32AccountPath } from '@/lib/zcash-derivation'
+import {
+  isLedgerDerivationIndex,
+  type LedgerDerivationIndex
+} from '@/core/wallet/ledger-account-page'
 import { ledgerAppName } from './ledger-device-status'
 
 export function ledgerCredentialAccounts(
@@ -38,23 +43,6 @@ export function ledgerCredentialAccounts(
     }
   ]
 }
-export function ledgerAccountIdentity(account: LedgerPublicAccount): string {
-  return JSON.stringify(
-    account.family === 'zcash'
-      ? [account.family, account.derivationPath, account.network, account.ufvk]
-      : account.family === 'bitcoin'
-        ? [
-            account.family,
-            account.derivationPath,
-            account.network,
-            account.xpub,
-            account.masterFingerprintHex,
-            account.address,
-            account.publicKey
-          ]
-        : [account.family, account.derivationPath, account.address, account.publicKey]
-  )
-}
 export async function exportLedgerWalletAccounts(input: {
   readonly transport: LedgerTransport
   readonly network: Network
@@ -65,6 +53,7 @@ export async function exportLedgerWalletAccounts(input: {
   readonly derivationPaths?: Partial<Record<LedgerChainFamily, string>>
   readonly expectedAccounts?: readonly LedgerPublicAccount[]
   readonly nearAccountIds?: readonly string[]
+  readonly alignedIndex?: LedgerDerivationIndex
   readonly existing?: LedgerHardwareCredential
   readonly signal: AbortSignal
   readonly onStep: (app: string, interaction?: string) => void
@@ -202,19 +191,20 @@ export async function exportLedgerWalletAccounts(input: {
     if (expected && ledgerAccountIdentity(normalized) !== ledgerAccountIdentity(expected)) {
       throw new Error('Ledger account changed. Select the account again.')
     }
-    if (normalized.family === 'near' && input.nearAccountIds !== undefined) {
+    const recorded = withAlignedIndex(normalized, input.alignedIndex)
+    if (recorded.family === 'near' && input.nearAccountIds !== undefined) {
       const selected = ledgerNearFanOutSelection(input.nearAccountIds)
       if (!selected) throw new Error('Select a NEAR account')
       additions.push(
         ...ledgerNearAccountFanOut({
-          confirmed: normalized,
+          confirmed: recorded,
           logicalAccountIndex: input.accountIndex,
           occupiedIndexes: existing.map(account => account.accountIndex),
           selectedAccountIds: selected
         })
       )
     } else {
-      additions.push(normalized)
+      additions.push(recorded)
     }
   }
   if (!metadata || (!additions.length && !existing.length))
@@ -227,4 +217,12 @@ export async function exportLedgerWalletAccounts(input: {
     accounts: [...existing, ...additions]
   })
   return { credential, anchorProof }
+}
+
+function withAlignedIndex<Account extends LedgerPublicAccount>(
+  account: Account,
+  alignedIndex: LedgerDerivationIndex | undefined
+): Account {
+  if (!isLedgerDerivationIndex(alignedIndex)) return account
+  return { ...account, alignedIndex }
 }

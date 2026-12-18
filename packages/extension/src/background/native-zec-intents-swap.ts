@@ -4,7 +4,10 @@ import { getZcashChainId, parseAssetId, parseChainId } from '@/core/chains/regis
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { parseNearAccountId } from '@/core/chains/near'
+import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
 import type { EvmNetworkConfig } from '@/config/networks'
 import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
@@ -17,7 +20,10 @@ import {
   type ConfidentialQuote
 } from '@/core/services/confidential-funding'
 import { resolveManagedIntentsAsset } from '@/core/services/intents-managed-assets'
-import { resolveIntentsEvmChainId } from '@/core/services/intents-evm-assets'
+import {
+  isDeprecatedIntentsToken,
+  resolveIntentsEvmChainId
+} from '@/core/services/intents-evm-assets'
 import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import {
   createOneClickOrder,
@@ -69,6 +75,18 @@ function isShieldedRefund(scheme: string): boolean {
   return scheme === 'zcash-full-unified' || scheme === 'zcash-sapling'
 }
 
+function confidentialRecipientFamily(recipient: string | undefined): 'evm' | 'near' | null {
+  if (!recipient) return null
+  if (/^0x[\da-f]{40}$/i.test(recipient))
+    return isAddress(recipient) && !/^0x0{40}$/i.test(recipient) ? 'evm' : null
+  try {
+    parseNearAccountId(recipient)
+    return 'near'
+  } catch {
+    return null
+  }
+}
+
 function assertNativeZecOrder(
   order: OneClickOrder,
   depositAddress: string,
@@ -103,10 +121,8 @@ function assertNativeZecOrder(
   if (order.depositMemo !== undefined) parseOneClickDepositMemo(order.depositMemo)
   const recipientOwnsOrder =
     refund.scheme === 'zcash-transparent-p2pkh' &&
-    viewer?.chainFamily === 'evm' &&
-    viewer.signingMode === 'public' &&
-    confidentialRecipient !== undefined &&
-    isAddress(confidentialRecipient) &&
+    viewer?.signingMode === 'public' &&
+    viewer.chainFamily === confidentialRecipientFamily(confidentialRecipient) &&
     viewer.walletAddress === confidentialRecipient
   if (
     viewer !== undefined &&
@@ -124,9 +140,10 @@ function assertNativeZecOrder(
 
 function getConfidentialOrderRecipient(binding: QuoteBinding): string | undefined {
   return binding.recipientType === 'CONFIDENTIAL_INTENTS' &&
-    binding.userAction === 'swap' &&
+    (binding.userAction === 'swap' ||
+      (binding.userAction === undefined && binding.destinationAsset === ZEC_ZCASH_ASSET)) &&
     (binding.fundingSource === 'transparent' || binding.fundingSource === 'shielded') &&
-    binding.destinationAsset === ZEC_ZCASH_ASSET
+    binding.originAsset === ZEC_ZCASH_ASSET
     ? binding.recipient
     : undefined
 }
@@ -240,8 +257,7 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     record.quoteBinding.fundingSource !== record.fundingSource ||
     (record.quoteBinding.userAction !== undefined && record.quoteBinding.userAction !== 'swap') ||
     (record.fundingSource === 'transparent' && refund && isShieldedRefund(refund.scheme)) ||
-    !record.destination.recipient ||
-    !isAddress(record.destination.recipient)
+    !confidentialRecipientFamily(record.destination.recipient)
   ) {
     throw new Error('Stored native ZEC Intents confidential quote route is invalid')
   }
@@ -564,7 +580,7 @@ export class NativeZecIntentsSwapCoordinator {
             accountId: input.accountId
           })
         : undefined
-      if (confidential && (!confidentialRecipient || !isAddress(confidentialRecipient))) {
+      if (confidential && !confidentialRecipientFamily(confidentialRecipient)) {
         throw new Error('Native ZEC Confidential identity is unavailable')
       }
       const recipient = confidential ? confidentialRecipient! : input.destination.recipient
@@ -640,15 +656,21 @@ export class NativeZecIntentsSwapCoordinator {
             this.options.evmNetworks
           ) ?? resolveIntentsWalletAsset(token, input.network))
         : null
+      const nearConfidentialAssetMatches =
+        confidential &&
+        input.network === 'mainnet' &&
+        blockchain === 'near' &&
+        readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
+        nearOperationWalletAssetId(input.destination.protocolAssetId) === input.destination.assetId
       if (
         !token ||
+        isDeprecatedIntentsToken(token) ||
         !asset ||
-        (confidential &&
-          parseChainId(input.destination.chainId).namespace !== 'eip155' &&
-          !confidentialZecDestination) ||
+        (confidential && blockchain === 'near' && !nearConfidentialAssetMatches) ||
         tokenChainId !== input.destination.chainId ||
         token.decimals !== asset.metadata.decimals ||
         !(
+          nearConfidentialAssetMatches ||
           (managed?.assetId === input.destination.assetId &&
             managed.chainId === input.destination.chainId) ||
           this.options.assetMappings.some(
@@ -673,13 +695,13 @@ export class NativeZecIntentsSwapCoordinator {
       if (bonsai && hardwareViewer) {
         throw new Error('Native ZEC Intents Bonsai swaps require a software wallet')
       }
-      if (
-        hardwareViewer &&
-        (input.userAction !== 'swap' ||
-          !confidentialZecDestination ||
-          refund?.scheme !== 'zcash-transparent-p2pkh')
-      ) {
-        throw new Error('Ledger Confidential swap requires a transparent ZEC refund address')
+      if (hardwareViewer) {
+        if (refund?.scheme !== 'zcash-transparent-p2pkh') {
+          throw new Error('Ledger Confidential funding requires a transparent ZEC refund address')
+        }
+        if (input.userAction === undefined && !confidentialZecDestination) {
+          throw new Error('Ledger Confidential funding requires a ZEC destination')
+        }
       }
       const viewer =
         hardwareViewer ?? (await resolveViewer(scope, input.refundAddress, refundSource))
@@ -783,13 +805,6 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const quoteId = crypto.randomUUID()
       const oneClickOrder = createOneClickOrder(quote.depositAddress, quote.depositMemo, viewer)
-      assertNativeZecOrder(
-        oneClickOrder,
-        quote.depositAddress,
-        input.refundAddress,
-        input.network,
-        { bonsai, confidentialRecipient: hardwareViewer ? recipient : undefined }
-      )
       const quoteBinding: QuoteBinding = Object.freeze({
         provider: 'near-intents',
         ...(input.userAction ? { userAction: input.userAction } : {}),
@@ -810,6 +825,13 @@ export class NativeZecIntentsSwapCoordinator {
         refundTo: input.refundAddress,
         deadline: expiresAt
       })
+      assertNativeZecOrder(
+        oneClickOrder,
+        quote.depositAddress,
+        input.refundAddress,
+        input.network,
+        { bonsai, confidentialRecipient: getConfidentialOrderRecipient(quoteBinding) }
+      )
       const record: NativeZecIntentsSwapRecord = Object.freeze({
         schemaVersion: confidential ? 2 : 1,
         quoteId,

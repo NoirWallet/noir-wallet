@@ -7,6 +7,7 @@ import {
   resolveMaximumSelection,
   resolveReserveDisplayAmount,
   resolveTransferSpendableRaw,
+  selectNativeMaximumRaw,
   isTransferAmountSpendable
 } from '../../../src/core/transactions/transfer-maximum.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
@@ -231,6 +232,27 @@ test('fee-estimate fallback uses the same USD reserve and requires a quote for n
       expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
     }
   }
+})
+
+test('a 0.09991 NEAR fallback of zero is not a send amount', () => {
+  const availableRaw = '99910000000000000000000'
+  const source = {
+    family: 'near',
+    asset: { balance: { availableRaw }, metadata: { decimals: 24 } },
+    networkFeeAsset: { metadata: { symbol: 'NEAR', decimals: 24 } }
+  }
+  expect(fallbackTransferMaximum(source, '2').amountRaw).toBe('0')
+  expect(fallbackTransferMaximum(source).amountRaw).toBe('0')
+  expect(selectNativeMaximumRaw('0')).toBeNull()
+  expect(selectNativeMaximumRaw(null)).toBeNull()
+  expect(resolveTransferSpendableRaw(availableRaw, selectNativeMaximumRaw('0'), true)).toBe(
+    availableRaw
+  )
+  const liquid = '97990000000000000000000'
+  expect(selectNativeMaximumRaw(liquid)).toBe(liquid)
+  expect(
+    isTransferAmountSpendable(liquid, resolveTransferSpendableRaw(availableRaw, liquid, true))
+  ).toBe(true)
 })
 
 test('estimates Private Swap native gas using the actual smaller route and discards the unsigned quote', async () => {

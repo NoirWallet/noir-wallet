@@ -10,6 +10,19 @@ export async function withWalletSettingsLock<T>(operation: () => Promise<T>): Pr
 
 export type PersistedWalletSettings = Record<string, unknown>
 
+/**
+ * Applies `patch` to the settings as stored right now, under the shared lock. Writing back a
+ * snapshot read earlier would undo what another extension context saved in between.
+ */
+export async function patchStoredWalletSettings(patch: PersistedWalletSettings): Promise<void> {
+  await withWalletSettingsLock(async () => {
+    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
+    await chrome.storage.local.set({
+      [SETTINGS_STORAGE_KEY]: updatePersistedWalletSettings(stored[SETTINGS_STORAGE_KEY], patch)
+    })
+  })
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
@@ -32,6 +45,22 @@ export function decodePersistedWalletSettings(raw: unknown): PersistedWalletSett
   if (!isRecord(parsed)) return null
   if (!('state' in parsed)) return parsed
   return isRecord(parsed.state) ? parsed.state : null
+}
+
+export async function removeLegacyNymPreferences(): Promise<void> {
+  await withWalletSettingsLock(async () => {
+    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
+    const raw = stored[SETTINGS_STORAGE_KEY]
+    const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!isRecord(parsed)) return
+    const state = decodePersistedWalletSettings(parsed)
+    if (!state || !('nymPrivateBroadcastEnabled' in state || 'nymRoutedGroups' in state)) return
+    delete state.nymPrivateBroadcastEnabled
+    delete state.nymRoutedGroups
+    await chrome.storage.local.set({
+      [SETTINGS_STORAGE_KEY]: typeof raw === 'string' ? JSON.stringify(parsed) : parsed
+    })
+  })
 }
 
 export function resolvePersistedAutoLockMs(

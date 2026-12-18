@@ -27,6 +27,7 @@ import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { FundingSource } from '@/types/wallet'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
+import { withNearNativeCatalogToken } from '@/core/services/rhea-swap/rhea-swap-near-wrap'
 import { EvmWalletClientError } from './evm-wallet-client'
 import {
   getSwapQuoteFailureMessage,
@@ -40,16 +41,23 @@ export function isInternalSwapProvider(router: string): boolean {
   return /\brhea(?:\b|_|swap|finance)/i.test(router)
 }
 
+const SWAP_PROVIDER_ICON_OVERRIDES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'near-smartx': Object.freeze([
+    'https://ref-new-1.s3.amazonaws.com/token/bb4bb7cf14c755976c71067df68bd8b3.png'
+  ])
+})
+
 export function getRheaSwapProviderPresentation(router: string, routerName?: string) {
   const id = router.trim()
   if (isInternalSwapProvider(id)) return { name: 'Swap provider', iconUrls: [] }
   const slug = id.toLowerCase()
   const iconBase = `https://img.rhea.finance/images/dex/logo-${slug}`
+  const generatedIcons = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(slug)
+    ? [`${iconBase}-simple.svg`, `${iconBase}.svg`]
+    : []
   return {
     name: slug === 'near-confidential' ? 'NEAR Confidential Intents' : routerName || id,
-    iconUrls: /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(slug)
-      ? [`${iconBase}-simple.svg`, `${iconBase}.svg`]
-      : []
+    iconUrls: [...(SWAP_PROVIDER_ICON_OVERRIDES[slug] ?? []), ...generatedIcons]
   }
 }
 
@@ -120,7 +128,17 @@ export function getRheaSwapErrorMessage(error: unknown): string {
   return getSwapQuoteFailureMessage(error)
 }
 
+export const SWAP_AWAITING_BROADCAST_MESSAGE =
+  'The swap is signed and still being submitted. Check Activity before starting another swap.'
+
+export function isSwapAwaitingBroadcastMessage(message: string): boolean {
+  return message === SWAP_AWAITING_BROADCAST_MESSAGE
+}
+
 export function getSwapSubmissionErrorMessage(error: unknown): string {
+  if (error instanceof Error && /signed and waiting to broadcast/.test(error.message)) {
+    return SWAP_AWAITING_BROADCAST_MESSAGE
+  }
   return isRetryableSwapRead(error)
     ? 'Check Activity for the latest transaction status.'
     : classifyError(error).userMessage
@@ -148,6 +166,7 @@ export function getRheaSwapQuoteFailure(error: unknown): {
     message,
     retryable:
       message === 'Quote expired.' ||
+      message === 'Request timed out.' ||
       (message === NO_SWAP_ROUTE_NOTICE &&
         !isSwapRouteUnavailable(error) &&
         (isRetryableSwapRead(error) || classifyError(error).retryable))
@@ -160,6 +179,7 @@ interface RuntimeMessenger {
 
 const MAXIMUM_TOKEN_CATALOG_ENTRIES = RHEA_SWAP_CHAIN_CATALOG.length * 2
 const MAXIMUM_CONCURRENT_TOKEN_CATALOG_REQUESTS = 4
+const RHEA_SWAP_TOKEN_CATALOG_TTL_MS = 60 * 60 * 1_000
 
 function tokenCatalogKey(input: {
   readonly direction: 'from' | 'cross-chain-to'
@@ -169,6 +189,74 @@ function tokenCatalogKey(input: {
     input.direction,
     [...input.tokenListChainIds].sort((left, right) => left - right)
   ])
+}
+
+function presentFromCatalog(result: RheaSwapCatalogResult): RheaSwapCatalogResult {
+  const tokens = withNearNativeCatalogToken(result.tokens)
+  if (tokens === result.tokens) return result
+  return Object.freeze({
+    tokens: Object.freeze(tokens),
+    failedChainIds: result.failedChainIds
+  })
+}
+
+function parseNearWrapExchangeResult(value: unknown): {
+  readonly exchangeId: string
+  readonly sourceHash: string
+  readonly transactionId: string
+} {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('NEAR wrap exchange result is invalid')
+  }
+  const exchangeId = Reflect.get(value, 'exchangeId')
+  const sourceHash = Reflect.get(value, 'sourceHash')
+  const transactionId = Reflect.get(value, 'transactionId')
+  if (
+    typeof exchangeId !== 'string' ||
+    !/^near-wrap:[0-9A-Za-z:_-]{1,120}$/.test(exchangeId) ||
+    typeof sourceHash !== 'string' ||
+    sourceHash.length === 0 ||
+    sourceHash.length > 128 ||
+    typeof transactionId !== 'string' ||
+    transactionId.length === 0 ||
+    transactionId.length > 160
+  ) {
+    throw new Error('NEAR wrap exchange result is invalid')
+  }
+  return Object.freeze({ exchangeId, sourceHash, transactionId })
+}
+
+function parseNearWrapSpendable(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('NEAR wrap spendable balance is invalid')
+  }
+  const spendableRaw = Reflect.get(value, 'spendableRaw')
+  if (typeof spendableRaw !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(spendableRaw)) {
+    throw new Error('NEAR wrap spendable balance is invalid')
+  }
+  return spendableRaw
+}
+
+function parseNearDirectNativeHold(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('RHEA Swap NEAR native hold is invalid')
+  }
+  const holdRaw = Reflect.get(value, 'holdRaw')
+  if (typeof holdRaw !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(holdRaw)) {
+    throw new Error('RHEA Swap NEAR native hold is invalid')
+  }
+  return holdRaw
+}
+
+function parseNearDirectNetworkFee(value: unknown): string {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('RHEA Swap NEAR network fee is invalid')
+  }
+  const networkFeeRaw = Reflect.get(value, 'networkFeeRaw')
+  if (typeof networkFeeRaw !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(networkFeeRaw)) {
+    throw new Error('RHEA Swap NEAR network fee is invalid')
+  }
+  return networkFeeRaw
 }
 
 export function createRheaSwapClient(send: RuntimeMessenger) {
@@ -201,7 +289,10 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       response && typeof response === 'object' ? Reflect.get(response, 'error') : undefined
     throw new RheaSwapClientError(failureMessage, typeof cause === 'string' ? { cause } : undefined)
   }
-  const tokenCatalog = new Map<string, RheaSwapCatalogResult>()
+  const tokenCatalog = new Map<
+    string,
+    Readonly<{ value: RheaSwapCatalogResult; expiresAt: number }>
+  >()
   const tokenCatalogRequests = new Map<string, Promise<RheaSwapCatalogResult>>()
   const readCachedTokens = (input: {
     readonly direction: 'from' | 'cross-chain-to'
@@ -219,7 +310,13 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
         failedChainIds: Object.freeze([])
       })
     }
-    return tokenCatalog.get(tokenCatalogKey(input)) ?? null
+    const key = tokenCatalogKey(input)
+    const cached = tokenCatalog.get(key)
+    if (!cached || cached.expiresAt <= Date.now()) {
+      tokenCatalog.delete(key)
+      return null
+    }
+    return presentFromCatalog(cached.value)
   }
   const listTokens = async (
     input: {
@@ -240,14 +337,17 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
     )
     if (result.tokens.length > 0 && result.failedChainIds.length === 0) {
       tokenCatalog.delete(key)
-      tokenCatalog.set(key, result)
+      tokenCatalog.set(
+        key,
+        Object.freeze({ value: result, expiresAt: Date.now() + RHEA_SWAP_TOKEN_CATALOG_TTL_MS })
+      )
       while (tokenCatalog.size > MAXIMUM_TOKEN_CATALOG_ENTRIES) {
         const oldest = tokenCatalog.keys().next().value
         if (oldest === undefined) break
         tokenCatalog.delete(oldest)
       }
     }
-    return result
+    return presentFromCatalog(result)
   }
 
   const getTokens = (
@@ -291,7 +391,7 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
     const key = tokenCatalogKey(input)
     const existing = tokenCatalogRequests.get(key)
     if (existing) return existing
-    const cached = options.refresh ? null : tokenCatalog.get(key)
+    const cached = options.refresh ? null : readCachedTokens(input)
     if (cached) return Promise.resolve(cached)
     const request = listTokens(input, options.refresh).finally(() =>
       tokenCatalogRequests.delete(key)
@@ -411,6 +511,16 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
         { type: 'PREPARE_RHEA_SWAP_NEAR', quoteHandle, binding },
         parseRheaSwapNearTransactionBatchReview
       ),
+    readNearDirectNativeHold: async (quoteHandle: string, sender: string): Promise<string> =>
+      request(
+        { type: 'READ_RHEA_SWAP_NEAR_NATIVE_HOLD', quoteHandle, sender },
+        parseNearDirectNativeHold
+      ),
+    readNearDirectNetworkFee: async (quoteHandle: string, sender: string): Promise<string> =>
+      request(
+        { type: 'READ_RHEA_SWAP_NEAR_NETWORK_FEE', quoteHandle, sender },
+        parseNearDirectNetworkFee
+      ),
     confirmNearTransactionBatch: async (
       quoteHandle: string,
       payloadFingerprint: string
@@ -424,6 +534,37 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
         { type: 'CANCEL_RHEA_SWAP_NEAR', quoteHandle },
         'Could not cancel the NEAR transactions.'
       ),
+    prepareNearWrapExchange: async (input: {
+      readonly sender: string
+      readonly kind: 'direct-wrap' | 'direct-unwrap'
+      readonly amountYocto: string
+    }): Promise<RheaSwapNearTransactionBatchReview> =>
+      request(
+        { type: 'PREPARE_NEAR_WRAP_EXCHANGE', ...input },
+        parseRheaSwapNearTransactionBatchReview
+      ),
+    confirmNearWrapExchange: async (
+      exchangeId: string,
+      payloadFingerprint: string
+    ): Promise<{
+      readonly exchangeId: string
+      readonly sourceHash: string
+      readonly transactionId: string
+    }> =>
+      request(
+        { type: 'CONFIRM_NEAR_WRAP_EXCHANGE', exchangeId, payloadFingerprint },
+        parseNearWrapExchangeResult
+      ),
+    cancelNearWrapExchange: (exchangeId: string): Promise<void> =>
+      requireSuccess(
+        { type: 'CANCEL_NEAR_WRAP_EXCHANGE', exchangeId },
+        'Could not cancel the NEAR wrap.'
+      ),
+    readNearWrapExchangeSpendable: async (
+      sender: string,
+      kind: 'direct-wrap' | 'direct-unwrap'
+    ): Promise<string> =>
+      request({ type: 'READ_NEAR_WRAP_EXCHANGE_SPENDABLE', sender, kind }, parseNearWrapSpendable),
     recordTransactionSubmission: async (
       quoteHandle: string,
       sourceHash: string

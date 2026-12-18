@@ -164,7 +164,15 @@ export function TransactionOutcome() {
     originActivity.scope.keyDomainId === effectiveWalletId &&
     originActivity.scope.accountId === effectiveAccountId
       ? originActivity
-      : null
+      : data?.type === 'swap' &&
+          data.initialActivityNetwork === currentNetwork &&
+          data.initialActivity !== undefined &&
+          data.initialActivity.id === activityTransactionId &&
+          data.initialActivity.scope.keyDomainId === effectiveWalletId &&
+          data.initialActivity.scope.accountId === effectiveAccountId &&
+          data.initialActivity.snapshot?.protocol?.provider === 'rhea-cross-chain-dex'
+        ? data.initialActivity
+        : null
   const scopedConfidentialPlan =
     confidentialPlan &&
     confidentialPlan.planId === confidentialFundingPlanId &&
@@ -206,7 +214,10 @@ export function TransactionOutcome() {
   )
   const nativeIntentsInternalDestination =
     data?.type === 'swap' && data.nativeIntentsInternalDestination === true
-  const nativeIntentsQuoteHandle = data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined
+  const nativeIntentsQuoteHandle =
+    nativeIntentsInternalDestination && data.type === 'swap'
+      ? data.nativeIntentsQuoteHandle
+      : undefined
   const waitsForZcashDestination =
     data?.type === 'swap' &&
     waitsForSwapZcashDestination(
@@ -361,7 +372,7 @@ export function TransactionOutcome() {
   }, [confidentialFundingPlanId, updateConfidentialFunding])
 
   useEffect(() => {
-    if (!nativeIntentsQuoteHandle) return
+    if (!nativeIntentsInternalDestination || !nativeIntentsQuoteHandle) return
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const recheck = async () => {
@@ -372,6 +383,7 @@ export function TransactionOutcome() {
         const wallet = useWalletStore.getState()
         if (
           current?.type !== 'swap' ||
+          !current.nativeIntentsInternalDestination ||
           current.nativeIntentsQuoteHandle !== nativeIntentsQuoteHandle ||
           wallet.currentNetwork !== currentNetwork ||
           wallet.currentWalletId !== effectiveWalletId ||
@@ -393,6 +405,7 @@ export function TransactionOutcome() {
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [
+    nativeIntentsInternalDestination,
     nativeIntentsQuoteHandle,
     currentNetwork,
     effectiveWalletId,
@@ -428,6 +441,27 @@ export function TransactionOutcome() {
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [rheaQuoteHandle, swapStatusPollingProvider])
+
+  useEffect(() => {
+    if (!activityTransactionId || rheaQuoteHandle) return
+    const activityStatus = scopedOriginActivity?.status
+    if (activityStatus === 'final' || activityStatus === 'failed') return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const recheck = async () => {
+      try {
+        await chrome.runtime.sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS' })
+      } catch {
+        // The persistent alarm remains the fallback when the service worker is unavailable.
+      }
+      if (active) timer = setTimeout(() => void recheck(), RHEA_STATUS_RECHECK_INTERVAL_MS)
+    }
+    void recheck()
+    return () => {
+      active = false
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }, [activityTransactionId, rheaQuoteHandle, scopedOriginActivity?.status])
 
   useEffect(() => {
     setDestinationConfirmations(null)
@@ -847,9 +881,11 @@ export function TransactionOutcome() {
           originStatus={
             swapZcashTransaction
               ? getZcashIntentsOriginStatus(swapZcashTransaction)
-              : scopedOriginActivity
-                ? getActivityOriginStatus(scopedOriginActivity)
-                : undefined
+              : scopedOriginActivity?.status === 'final'
+                ? 'final'
+                : scopedOriginActivity
+                  ? getActivityOriginStatus(scopedOriginActivity)
+                  : undefined
           }
           originConfirmations={swapZcashTransaction?.confirmations}
           signedOrder={data.signedOrder}

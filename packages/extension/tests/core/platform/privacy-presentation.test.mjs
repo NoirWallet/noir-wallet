@@ -480,6 +480,165 @@ test('Shield merges only same-chain ZEC providers in token and network views', (
   ).toBeNull()
 })
 
+function paintedShieldRows(display) {
+  if (display.primaryRows && display.lowValueRows) {
+    return { primary: display.primaryRows, lowValue: display.lowValueRows }
+  }
+  return {
+    primary: [
+      ...display.primaryAssetGroups.map(group => ({ kind: 'group', group })),
+      ...display.separateConfidential.map(holding => ({ kind: 'confidential', holding }))
+    ],
+    lowValue: display.lowValueAssetGroups.map(group => ({ kind: 'group', group }))
+  }
+}
+
+function paintedChainRows(section) {
+  if (section.rows) return section.rows
+  return [
+    ...section.assets.map(asset => ({ kind: 'asset', asset })),
+    ...section.separateHoldings.map(holding => ({ kind: 'confidential', holding }))
+  ]
+}
+
+function shieldRowLabel(row) {
+  if (row.kind === 'confidential') return row.holding.entry.asset.symbol
+  if (row.kind === 'group') return row.group.symbol
+  return row.asset.metadata.symbol
+}
+
+test('Shield pins native ZEC and orders the remaining holdings by displayed USD value', () => {
+  const nearChainId = 'near:mainnet'
+  const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+  const nearAssetId = `${nearChainId}/slip44:397`
+  const zecAssetId = `${zcashChainId}/slip44:133`
+  const usdtProtocolAssetId = 'nep141:usdt.tether-token.near'
+  const usdcHighProtocolAssetId = 'nep141:usdc-high.near'
+  const usdcLowProtocolAssetId = 'nep141:usdc-low.near'
+  const near = {
+    asset: { id: nearAssetId, chainId: nearChainId, kind: 'native' },
+    metadata: { decimals: 0, symbol: 'NEAR', name: 'NEAR' },
+    source: 'bundled',
+    balance: {
+      totalRaw: '1',
+      mainRaw: '0',
+      privateRaw: '1',
+      privateOnchainRaw: '0',
+      confidentialRaw: '1',
+      pendingRaw: '0'
+    }
+  }
+  const zec = {
+    asset: { id: zecAssetId, chainId: zcashChainId, kind: 'native' },
+    metadata: { decimals: 8, symbol: 'ZEC', name: 'Zcash' },
+    source: 'bundled',
+    balance: {
+      totalRaw: '100000000',
+      transparentRaw: '0',
+      shieldedRaw: '100000000',
+      pendingRaw: '0'
+    }
+  }
+  const confidentialToken = (tokenId, protocolAssetId, availableRaw, symbol, chainId) => ({
+    tokenId,
+    protocolAssetId,
+    availableRaw,
+    decimals: 6,
+    symbol,
+    ...(chainId ? { chainId } : {})
+  })
+  const model = {
+    scope: { keyDomainId: 'wallet-a', accountId: 'account-a' },
+    status: 'ready',
+    assets: [near, zec],
+    chains: [
+      {
+        chain: { id: nearChainId, family: 'near', displayName: 'NEAR' },
+        status: 'ready',
+        assets: [near],
+        errorCodes: []
+      },
+      {
+        chain: { id: zcashChainId, family: 'zcash', displayName: 'Zcash' },
+        status: 'ready',
+        assets: [zec],
+        errorCodes: []
+      }
+    ],
+    confidential: {
+      status: 'ready',
+      assets: [
+        {
+          tokenId: 'private-zec',
+          protocolAssetId: 'nep141:zec.omft.near',
+          assetId: zecAssetId,
+          chainId: zcashChainId,
+          availableRaw: '125000000',
+          decimals: 8,
+          symbol: 'ZEC'
+        },
+        confidentialToken('near-usdt', usdtProtocolAssetId, '3010000', 'USDT', nearChainId),
+        confidentialToken('usdc-low', usdcLowProtocolAssetId, '1000', 'USDC'),
+        confidentialToken('usdc-high', usdcHighProtocolAssetId, '5000', 'USDC')
+      ]
+    }
+  }
+  const prices = {
+    quotes: [
+      { assetId: nearAssetId, priceUsd: '0.9', freshness: 'fresh' },
+      { assetId: zecAssetId, priceUsd: '0.02', freshness: 'fresh' },
+      {
+        assetId: catalogPriceAssetId('confidential', usdtProtocolAssetId),
+        priceUsd: '1',
+        freshness: 'fresh'
+      },
+      {
+        assetId: catalogPriceAssetId('confidential', usdcHighProtocolAssetId),
+        priceUsd: '1',
+        freshness: 'fresh'
+      },
+      {
+        assetId: catalogPriceAssetId('confidential', usdcLowProtocolAssetId),
+        priceUsd: '1',
+        freshness: 'fresh'
+      }
+    ]
+  }
+  const display = buildPortfolioDisplay({
+    model: projectPortfolioForDomain(model, 'shield'),
+    sourceModel: model,
+    network: 'mainnet',
+    domain: 'shield',
+    sourcePrices: prices,
+    selectedChainIds: null,
+    enabledFlags: ['chain.zcash', 'chain.near']
+  })
+  const painted = paintedShieldRows(display)
+  expect(painted.primary.map(shieldRowLabel)).toEqual(['ZEC', 'USDT', 'NEAR'])
+  expect(painted.lowValue.map(row => row.holding.entry.asset.tokenId)).toEqual([
+    'usdc-high',
+    'usdc-low'
+  ])
+  expect(painted.primary.filter(row => shieldRowLabel(row) === 'ZEC')).toHaveLength(1)
+  expect(
+    [...painted.primary, ...painted.lowValue].some(
+      row =>
+        row.kind === 'confidential' &&
+        row.holding.entry.asset.protocolAssetId === 'nep141:zec.omft.near'
+    )
+  ).toBe(false)
+  const nearSection = getPortfolioChainSection(
+    display.sortedChains.find(chain => chain.chain.id === nearChainId),
+    display.prices,
+    display.visibleConfidential,
+    display.confidentialZec
+  )
+  expect(paintedChainRows(nearSection).map(shieldRowLabel)).toEqual(['USDT', 'NEAR'])
+  expect(
+    display.separateConfidential.filter(item => !item.chain).map(item => item.entry.asset.tokenId)
+  ).toEqual(['usdc-high', 'usdc-low'])
+})
+
 test('Shield lists a Solana NEAR Confidential holding under its network', () => {
   const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
   const solAssetId = `${solanaChainId}/slip44:501`
@@ -1173,6 +1332,26 @@ test('home asset domains count each EVM and Zcash balance once', () => {
     privateUsdPartial: false
   })
   expect(getAssetDomainRaw({ ...evmAsset, balance: { totalRaw: '100' } }, 'public')).toBeNull()
+  const nearAsset = {
+    asset: { id: 'near:mainnet/slip44:397', chainId: 'near:mainnet' },
+    metadata: { decimals: 24, symbol: 'NEAR' },
+    balance: { totalRaw: '9', mainRaw: '4', privateRaw: '5', pendingRaw: '0' }
+  }
+  expect(getAssetDomainRaw(nearAsset, 'all')).toBe('9')
+  expect(getAssetDomainRaw(nearAsset, 'public')).toBe('9')
+  expect(getAssetDomainRaw(nearAsset, 'shield')).toBe('0')
+  expect(getAssetDomainRaw(nearAsset, 'private')).toBe('0')
+  expect(
+    getAssetDetailCategories(nearAsset, { assets: [nearAsset], chains: [] }, true).domains
+  ).toEqual(['all', 'public'])
+  expect(
+    getAssetDetailCategories(nearAsset, { assets: [nearAsset], chains: [] }, true).raw
+  ).toEqual({
+    all: '9',
+    public: '9',
+    shield: null,
+    private: null
+  })
   expect(getHomeAssetBreakdown({ ...input, livePortfolioTotal: false })).toBeNull()
 })
 

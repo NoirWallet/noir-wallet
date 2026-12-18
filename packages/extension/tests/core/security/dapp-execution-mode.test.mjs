@@ -10,8 +10,14 @@ import {
   DAppExecutionModeTransitionCoordinator,
   PrivateExecutionSetupRequiredError,
   PrivateExecutionUnavailableError,
+  accountCanCompleteIncognitoSetup,
   decodePersistedDAppExecutionModes
 } from '../../../src/core/dapp/dapp-execution-mode.ts'
+import {
+  IncognitoSetupRetention,
+  decodePersistedIncognitoSetupRetention,
+  restoreRetainedIncognitoSetup
+} from '../../../src/core/dapp/incognito-setup-retention.ts'
 import { readAccountIncognitoSetup } from '../../../src/background/dapp-execution-mode.ts'
 import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
 import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
@@ -315,6 +321,24 @@ test.describe('dApp execution mode coordinator', () => {
     await coordinator.clear()
     expect(state.value()).toBeUndefined()
   })
+
+  test('keeps an existing EVM Incognito confirmation without writing it again', async () => {
+    const state = repository({
+      schemaVersion: 1,
+      privateScopes: [],
+      privateSetupScopes: [mainnetAccount]
+    })
+    const coordinator = new DAppExecutionModeCoordinator(state.port, {
+      isAvailable: async () => true
+    })
+
+    await expect(coordinator.readPrivateSetup(mainnetAccount)).resolves.toBe(true)
+    await coordinator.completePrivateSetup(mainnetAccount)
+    await expect(coordinator.read(mainnetAccount)).resolves.toMatchObject({
+      privateSetupCompleted: true
+    })
+    expect(state.writes()).toBe(0)
+  })
 })
 
 test.describe('dApp execution mode transition coordinator', () => {
@@ -507,5 +531,205 @@ test.describe('dApp execution mode transition coordinator', () => {
 
     releaseTransition()
     await transition
+  })
+})
+
+test.describe('Incognito setup eligibility', () => {
+  function setupAccount({ walletSource, accountIndex = 0, chainIds }) {
+    return {
+      accountIndex,
+      walletSource,
+      networks: chainIds.map(chainId => ({ chainId }))
+    }
+  }
+
+  test('accepts an account with any current Incognito chain', () => {
+    const software = { kind: 'software' }
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({ walletSource: software, chainIds: ['eip155:1'] })
+      )
+    ).toBe(true)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({ walletSource: software, chainIds: ['near:mainnet'] })
+      )
+    ).toBe(true)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({ walletSource: software, chainIds: ['eip155:1', 'near:mainnet'] })
+      )
+    ).toBe(true)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({
+          walletSource: { kind: 'private-key', chainFamily: 'eip155' },
+          chainIds: ['eip155:1']
+        })
+      )
+    ).toBe(true)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({
+          walletSource: { kind: 'private-key', chainFamily: 'near' },
+          chainIds: ['near:mainnet']
+        })
+      )
+    ).toBe(true)
+  })
+
+  test('rejects accounts that cannot open an Incognito chain', () => {
+    expect(accountCanCompleteIncognitoSetup(null)).toBe(false)
+    expect(accountCanCompleteIncognitoSetup(undefined)).toBe(false)
+    const software = { kind: 'software' }
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({ walletSource: software, chainIds: ['zcash:main'] })
+      )
+    ).toBe(false)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({
+          walletSource: { kind: 'hardware' },
+          chainIds: ['eip155:1', 'near:mainnet']
+        })
+      )
+    ).toBe(false)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({
+          walletSource: { kind: 'private-key', chainFamily: 'near' },
+          accountIndex: 1,
+          chainIds: ['near:mainnet']
+        })
+      )
+    ).toBe(false)
+    expect(
+      accountCanCompleteIncognitoSetup(
+        setupAccount({
+          walletSource: { kind: 'private-key', chainFamily: 'near' },
+          chainIds: ['eip155:1']
+        })
+      )
+    ).toBe(false)
+  })
+})
+
+const INCOGNITO_ADDRESS = '0xabcdef1111111111111111111111111111111111'
+const OTHER_INCOGNITO_ADDRESS = '0x2222222222222222222222222222222222222222'
+
+function retentionRepository(initial) {
+  let value = initial
+  let writes = 0
+  return {
+    port: {
+      async read() {
+        return structuredClone(value)
+      },
+      async write(next) {
+        writes += 1
+        await Promise.resolve()
+        value = structuredClone(next)
+      },
+      async clear() {
+        writes += 1
+        await Promise.resolve()
+        value = undefined
+      }
+    },
+    value: () => value,
+    writes: () => writes
+  }
+}
+
+test.describe('Incognito setup retention', () => {
+  test('stores a public-address digest when Incognito setup completes', async () => {
+    const state = retentionRepository(undefined)
+    const retention = new IncognitoSetupRetention(state.port)
+
+    await retention.remember('mainnet', [INCOGNITO_ADDRESS])
+    await retention.remember('mainnet', [INCOGNITO_ADDRESS.toUpperCase().replace('0X', '0x')])
+
+    const stored = state.value()
+    expect(stored.schemaVersion).toBe(1)
+    expect(stored.fingerprints).toHaveLength(1)
+    expect(stored.fingerprints[0]).toMatch(/^[0-9a-f]{64}$/)
+    expect(JSON.stringify(stored)).not.toContain('0x')
+    expect(state.writes()).toBe(1)
+    await expect(retention.matches('mainnet', [INCOGNITO_ADDRESS])).resolves.toBe(true)
+  })
+
+  test('keeps the fingerprint after account removal and restores it on reimport', async () => {
+    const modes = repository(undefined)
+    const retained = retentionRepository(undefined)
+    const coordinator = new DAppExecutionModeCoordinator(modes.port, {
+      isAvailable: async () => true
+    })
+    const retention = new IncognitoSetupRetention(retained.port)
+    const importedAccount = { ...mainnetAccount, keyDomainId: 'wallet-2', accountId: 'account-2' }
+
+    await coordinator.completePrivateSetup(mainnetAccount)
+    await retention.remember('mainnet', [INCOGNITO_ADDRESS])
+    await coordinator.removeAccount(mainnetAccount.keyDomainId, mainnetAccount.accountId)
+
+    await expect(coordinator.readPrivateSetup(mainnetAccount)).resolves.toBe(false)
+    await expect(retention.matches('mainnet', [INCOGNITO_ADDRESS])).resolves.toBe(true)
+    await expect(
+      restoreRetainedIncognitoSetup({
+        scope: importedAccount,
+        addresses: [INCOGNITO_ADDRESS],
+        retention,
+        completePrivateSetup: scope => coordinator.completePrivateSetup(scope)
+      })
+    ).resolves.toBe(true)
+    await expect(coordinator.readPrivateSetup(importedAccount)).resolves.toBe(true)
+    expect(retained.value().fingerprints).toHaveLength(1)
+  })
+
+  test('does not restore a different key or the other network', async () => {
+    const modes = repository(undefined)
+    const retention = new IncognitoSetupRetention(retentionRepository(undefined).port)
+    const coordinator = new DAppExecutionModeCoordinator(modes.port, {
+      isAvailable: async () => true
+    })
+    await retention.remember('mainnet', [INCOGNITO_ADDRESS])
+
+    await expect(retention.matches('testnet', [INCOGNITO_ADDRESS])).resolves.toBe(false)
+    await expect(
+      restoreRetainedIncognitoSetup({
+        scope: { ...mainnetAccount, network: 'testnet' },
+        addresses: [INCOGNITO_ADDRESS],
+        retention,
+        completePrivateSetup: scope => coordinator.completePrivateSetup(scope)
+      })
+    ).resolves.toBe(false)
+    await expect(
+      restoreRetainedIncognitoSetup({
+        scope: mainnetAccount,
+        addresses: [OTHER_INCOGNITO_ADDRESS],
+        retention,
+        completePrivateSetup: scope => coordinator.completePrivateSetup(scope)
+      })
+    ).resolves.toBe(false)
+    await expect(coordinator.readPrivateSetup(mainnetAccount)).resolves.toBe(false)
+  })
+
+  test('drops fingerprints on full reset and ignores malformed retention', async () => {
+    const state = retentionRepository({
+      schemaVersion: 1,
+      fingerprints: ['not-a-fingerprint']
+    })
+    const retention = new IncognitoSetupRetention(state.port)
+
+    await expect(retention.matches('mainnet', [INCOGNITO_ADDRESS])).resolves.toBe(false)
+    expect(decodePersistedIncognitoSetupRetention(state.value())).toEqual({
+      schemaVersion: 1,
+      fingerprints: []
+    })
+
+    await retention.remember('mainnet', [INCOGNITO_ADDRESS])
+    await retention.clear()
+    expect(state.value()).toBeUndefined()
+    await expect(retention.matches('mainnet', [INCOGNITO_ADDRESS])).resolves.toBe(false)
   })
 })

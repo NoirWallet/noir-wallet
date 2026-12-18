@@ -1,5 +1,11 @@
 import { NOIR_SWAP_REFERRAL } from '@/config/intents'
-import { FetchError, request } from '@/lib/fetch'
+import {
+  FetchError,
+  FetchHttpError,
+  FetchResponseTooLargeError,
+  FetchTimeoutError,
+  request
+} from '@/lib/fetch'
 import { logger } from '@/lib/logger'
 import {
   getRheaSwapMinimumAmountMessage,
@@ -18,6 +24,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const prototype = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
+}
+
+function getSwapQuoteErrorMessage(error: unknown): string {
+  if (error instanceof FetchError && error.userMessage) return error.userMessage
+  if (error instanceof FetchTimeoutError) return 'Swap quote request timed out. Please try again.'
+  if (error instanceof FetchResponseTooLargeError)
+    return 'Swap quotes are temporarily unavailable. Please try again.'
+  if (error instanceof FetchHttpError) {
+    if (error.status === 429) return 'Swap service is busy. Please try again shortly.'
+    if (error.status >= 500) return 'Swap quotes are temporarily unavailable. Please try again.'
+    return (
+      getRheaSwapMinimumAmountMessage(error.detail || error.message) ??
+      (error.detail || NO_SWAP_ROUTE_NOTICE)
+    )
+  }
+  if (error instanceof TypeError) return 'Unable to connect to the swap service. Please try again.'
+  return (
+    getRheaSwapMinimumAmountMessage(error instanceof Error ? error.message : '') ??
+    NO_SWAP_ROUTE_NOTICE
+  )
 }
 
 /**
@@ -85,10 +111,7 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       logger.error('[1Click] Quote request failed', undefined, undefined, error)
     return {
       quoteStatus: 'error',
-      message:
-        (error instanceof FetchError ? error.userMessage : undefined) ??
-        getRheaSwapMinimumAmountMessage(error instanceof Error ? error.message : '') ??
-        NO_SWAP_ROUTE_NOTICE
+      message: getSwapQuoteErrorMessage(error)
     }
   }
 }

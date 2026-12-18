@@ -37,32 +37,6 @@ it('builds the default Ledger paths and keeps the paged index out of the editor 
     fullPath: "m/44'/397'/0'/0'/0'"
   })
 
-  const standard = ledgerDefaultDraft('evm-standard', index(3))
-  assert.equal(ledgerTemplatePath(ledgerPathFixed(standard), index(3)), "m/44'/60'/0'/0/3")
-  assert.deepEqual(ledgerPathEditorModel(standard), {
-    text: "44'/60'/0'/0",
-    suffix: '',
-    fullPath: "m/44'/60'/0'/0/3"
-  })
-
-  const legacy = ledgerDefaultDraft('evm-legacy', index(3))
-  assert.equal(ledgerTemplatePath(ledgerPathFixed(legacy), index(3)), "m/44'/60'/0'/3")
-  assert.equal('account' in legacy, false)
-  assert.deepEqual(ledgerPathEditorModel(legacy), {
-    text: "44'/60'/0'",
-    suffix: '',
-    fullPath: "m/44'/60'/0'/3"
-  })
-
-  const live = ledgerDefaultDraft('evm-ledger-live', index(3))
-  assert.equal(ledgerTemplatePath(ledgerPathFixed(live), index(3)), "m/44'/60'/3'/0/0")
-  assert.equal('account' in live, false)
-  assert.deepEqual(ledgerPathEditorModel(live), {
-    text: "44'/60'",
-    suffix: '/0/0',
-    fullPath: "m/44'/60'/3'/0/0"
-  })
-
   const shifted = { templateId: 'near', account: index(2), paged: index(9) }
   assert.deepEqual(ledgerPathEditorModel(shifted), {
     text: "44'/397'/2'/0'",
@@ -75,13 +49,13 @@ it('builds the default Ledger paths and keeps the paged index out of the editor 
   assert.equal(firstPage[4], "m/44'/397'/2'/0'/4'")
 
   const last = ledgerTemplatePagePaths(
-    ledgerPathFixed(ledgerDefaultDraft('evm-standard', index(0))),
+    ledgerPathFixed(ledgerDefaultDraft('near', index(0))),
     page(429496730)
   )
   assert.deepEqual(last, [
-    "m/44'/60'/0'/0/2147483645",
-    "m/44'/60'/0'/0/2147483646",
-    "m/44'/60'/0'/0/2147483647"
+    "m/44'/397'/0'/0'/2147483645'",
+    "m/44'/397'/0'/0'/2147483646'",
+    "m/44'/397'/0'/0'/2147483647'"
   ])
 })
 
@@ -104,38 +78,6 @@ it('allows only the account slot to change and keeps the current page', () => {
   assert.equal(same.page, current)
   assert.equal(same.draft.account, 2)
   assert.equal(same.draft.paged, 4)
-
-  const standard = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-standard', index(3)),
-    page(1),
-    "44'/60'/4'/0"
-  )
-  assert.equal(standard.ok, true)
-  if (!standard.ok) return
-  assert.equal(standard.reread, true)
-  assert.equal(standard.page, 1)
-  assert.equal(ledgerTemplatePath(ledgerPathFixed(standard.draft), index(3)), "m/44'/60'/4'/0/3")
-
-  const legacy = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-legacy', index(3)),
-    page(1),
-    "44'/60'/0'"
-  )
-  assert.equal(legacy.ok, true)
-  if (!legacy.ok) return
-  assert.equal(legacy.reread, false)
-  assert.equal('account' in legacy.draft, false)
-
-  const live = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-ledger-live', index(3)),
-    page(2),
-    "44'/60'"
-  )
-  assert.equal(live.ok, true)
-  if (!live.ok) return
-  assert.equal(live.reread, false)
-  assert.equal(live.page, 2)
-  assert.equal('account' in live.draft, false)
 })
 
 it('rejects edits outside the account slot and canonical account text', () => {
@@ -176,36 +118,6 @@ it('rejects edits outside the account slot and canonical account text', () => {
     code: 'out-of-range',
     message: 'Enter an account index from 0 to 2147483647.'
   })
-
-  const hardenedZero = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-standard', index(0)),
-    page(1),
-    "44'/60'/0'/0'"
-  )
-  assert.equal(hardenedZero.ok, false)
-  if (!hardenedZero.ok) assert.equal(hardenedZero.message, disallowed)
-
-  const legacy = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-legacy', index(1)),
-    page(1),
-    "44'/60'/1'"
-  )
-  assert.deepEqual(legacy, {
-    ok: false,
-    code: 'disallowed-field',
-    message: 'Only the index can be changed.'
-  })
-
-  const live = confirmLedgerPathText(
-    ledgerDefaultDraft('evm-ledger-live', index(1)),
-    page(1),
-    "44'/61'"
-  )
-  assert.deepEqual(live, {
-    ok: false,
-    code: 'disallowed-field',
-    message: 'Only the account index can be changed.'
-  })
 })
 
 it('steps the paged index inside a page or onto the page that contains it', () => {
@@ -224,17 +136,6 @@ it('steps the paged index inside a page or onto the page that contains it', () =
   assert.equal(moved.reread, true)
   assert.equal(moved.page, 2)
   assert.equal(moved.draft.paged, 5)
-
-  const legacy = stepLedgerPagedIndex(
-    ledgerDefaultDraft('evm-legacy', index(0)),
-    page(1),
-    parseLedgerDerivationIndex('3')
-  )
-  assert.equal(legacy.ok, true)
-  if (!legacy.ok) return
-  assert.equal('account' in legacy.draft, false)
-  assert.equal(legacy.draft.paged, 3)
-  assert.equal(legacy.reread, false)
 
   const failed = stepLedgerPagedIndex(near, page(1), parseLedgerDerivationIndex('01'))
   assert.deepEqual(failed, {

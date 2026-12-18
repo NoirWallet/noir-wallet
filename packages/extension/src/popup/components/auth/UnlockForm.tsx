@@ -17,6 +17,7 @@ import {
   type UnlockFeedback
 } from '@/popup/services/unlock-failure-message'
 import { useTranslation } from '@/i18n'
+import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 
 interface UnlockFormProps {
   onUnlockSuccess?: () => void | Promise<void>
@@ -45,6 +46,7 @@ export function UnlockForm({
   const { replace } = useNavigate()
   const [password, setPassword] = useState('')
   const [feedback, setFeedback] = useState<UnlockFeedback | null>(null)
+  const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
@@ -129,6 +131,13 @@ export function UnlockForm({
         replace('/onboarding')
         return
       }
+      if (
+        'upgradeFailed' in result &&
+        (result as { readonly upgradeFailed?: unknown }).upgradeFailed === true
+      ) {
+        setWalletUpgradeFailed(true)
+        return
+      }
       if (result.success) {
         await rehydrateWalletStore()
         setPassword('')
@@ -198,6 +207,18 @@ export function UnlockForm({
     }
   }
 
+  if (walletUpgradeFailed) {
+    return (
+      <BlockingWalletFailure
+        title={t('onboarding.upgradeFailed')}
+        description={t('onboarding.upgradeLocked')}
+        assurance={t('onboarding.upgradeAssurance')}
+        isRetrying={isLoading}
+        retryLabel={t('common.retry')}
+        onRetry={handleUnlock}
+      />
+    )
+  }
   const feedbackText =
     feedback && 'key' in feedback ? t(feedback.key, feedback.values) : feedback?.message
 

@@ -274,12 +274,14 @@ export function parseRheaSwapNearTransactionBatchReview(
       'sender',
       'summaries',
       'payloadFingerprint',
-      'expiresAt'
+      'expiresAt',
+      'networkFeeYocto'
     ],
     [],
     'RHEA Swap NEAR review'
   )
   const chainId = parseChainId(readString(value.chainId, 'RHEA Swap NEAR chain', 64)).id
+  const networkFeeYocto = readRawAmount(value.networkFeeYocto, 'RHEA Swap NEAR network fee')
   if (
     !chainId.startsWith('near:') ||
     !Array.isArray(value.summaries) ||
@@ -303,7 +305,8 @@ export function parseRheaSwapNearTransactionBatchReview(
       )
     ),
     payloadFingerprint: value.payloadFingerprint,
-    expiresAt: value.expiresAt as number
+    expiresAt: value.expiresAt as number,
+    networkFeeYocto
   })
 }
 
@@ -361,7 +364,7 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
       'rheaAddress',
       'isNative'
     ],
-    ['sources'],
+    ['sources', 'name'],
     'RHEA Swap token'
   )
   const chain = readChainRef(value.rheaChainId, 'RHEA Swap token chain')
@@ -378,6 +381,11 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
     !Number.isFinite(value.price) ||
     value.price < 0 ||
     typeof value.isNative !== 'boolean' ||
+    (value.name !== undefined &&
+      (typeof value.name !== 'string' ||
+        value.name.length === 0 ||
+        value.name.length > 64 ||
+        value.name.trim() !== value.name)) ||
     (value.contractAddress !== null && typeof value.contractAddress !== 'string') ||
     (value.icon !== null &&
       (typeof value.icon !== 'string' || !value.icon.startsWith('https://'))) ||
@@ -402,6 +410,7 @@ export function parseRheaSwapToken(value: unknown): RheaSwapToken {
     price: value.price,
     priceUpdatedAt: readString(value.priceUpdatedAt, 'RHEA Swap token price timestamp', 64),
     symbol: readString(value.symbol, 'RHEA Swap token symbol', 64),
+    ...(typeof value.name === 'string' ? { name: value.name } : {}),
     rheaChainId: chain,
     tokenListChainId: descriptor.tokenListChainId,
     rheaAddress: readString(value.rheaAddress, 'RHEA Swap token address'),

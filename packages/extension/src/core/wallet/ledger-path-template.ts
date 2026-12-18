@@ -9,12 +9,8 @@ import {
   type LedgerPageNumber
 } from './ledger-account-page'
 
-type LedgerAccountSlotTemplateId = 'near' | 'evm-standard'
-type LedgerIndexOnlyTemplateId =
-  | 'evm-legacy'
-  | 'evm-ledger-live'
-  | 'zcash-mainnet'
-  | 'zcash-testnet'
+type LedgerAccountSlotTemplateId = 'near'
+type LedgerIndexOnlyTemplateId = 'zcash-mainnet' | 'zcash-testnet'
 
 export type LedgerPathTemplateId = LedgerAccountSlotTemplateId | LedgerIndexOnlyTemplateId
 
@@ -66,7 +62,7 @@ interface LedgerPathTemplate {
   readonly disallowedMessage: string
 }
 
-const NEAR_AND_STANDARD_DISALLOWED = 'Only the third path field and the index can be changed.'
+const NEAR_DISALLOWED = 'Only the third path field and the index can be changed.'
 
 export const LEDGER_PATH_EMPTY_MESSAGE = 'Enter a derivation path.'
 export const LEDGER_PATH_NON_CANONICAL_MESSAGE =
@@ -83,39 +79,7 @@ export const LEDGER_PATH_TEMPLATES: Record<LedgerPathTemplateId, LedgerPathTempl
       { kind: 'literal', text: "0'" },
       { kind: 'slot', slot: 'paged', hardened: true }
     ],
-    disallowedMessage: NEAR_AND_STANDARD_DISALLOWED
-  },
-  'evm-standard': {
-    text: 'full',
-    segments: [
-      { kind: 'literal', text: "44'" },
-      { kind: 'literal', text: "60'" },
-      { kind: 'slot', slot: 'account', hardened: true },
-      { kind: 'literal', text: '0' },
-      { kind: 'slot', slot: 'paged', hardened: false }
-    ],
-    disallowedMessage: NEAR_AND_STANDARD_DISALLOWED
-  },
-  'evm-legacy': {
-    text: 'full',
-    segments: [
-      { kind: 'literal', text: "44'" },
-      { kind: 'literal', text: "60'" },
-      { kind: 'literal', text: "0'" },
-      { kind: 'slot', slot: 'paged', hardened: false }
-    ],
-    disallowedMessage: 'Only the index can be changed.'
-  },
-  'evm-ledger-live': {
-    text: 'prefix',
-    segments: [
-      { kind: 'literal', text: "44'" },
-      { kind: 'literal', text: "60'" },
-      { kind: 'slot', slot: 'paged', hardened: true },
-      { kind: 'literal', text: '0' },
-      { kind: 'literal', text: '0' }
-    ],
-    disallowedMessage: 'Only the account index can be changed.'
+    disallowedMessage: NEAR_DISALLOWED
   },
   'zcash-mainnet': {
     text: 'full',
@@ -146,7 +110,7 @@ function zeroIndex(): LedgerDerivationIndex {
 function hasAccountSlot(
   templateId: LedgerPathTemplateId
 ): templateId is LedgerAccountSlotTemplateId {
-  return templateId === 'near' || templateId === 'evm-standard'
+  return templateId === 'near'
 }
 
 export function ledgerDefaultDraft(
@@ -158,14 +122,14 @@ export function ledgerDefaultDraft(
 }
 
 export function ledgerPathFixed(draft: LedgerPathDraft): LedgerPathFixed {
-  if (draft.templateId === 'near' || draft.templateId === 'evm-standard') {
+  if (draft.templateId === 'near') {
     return { templateId: draft.templateId, account: draft.account }
   }
   return { templateId: draft.templateId }
 }
 
 function accountOf(value: LedgerPathDraft | LedgerPathFixed): LedgerDerivationIndex | undefined {
-  if (value.templateId === 'near' || value.templateId === 'evm-standard') return value.account
+  if (value.templateId === 'near') return value.account
   return undefined
 }
 
@@ -285,7 +249,7 @@ export function confirmLedgerPathText(
 }
 
 function withPaged(draft: LedgerPathDraft, paged: LedgerDerivationIndex): LedgerPathDraft {
-  if (draft.templateId === 'near' || draft.templateId === 'evm-standard') {
+  if (draft.templateId === 'near') {
     return { templateId: draft.templateId, account: draft.account, paged }
   }
   return { templateId: draft.templateId, paged }

@@ -28,8 +28,36 @@ import {
 import { credentialSession } from './credential-session'
 import { ChromeTaskPeaStore } from './task-pea'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
-import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import {
+  OneClickUnsupportedWalletError,
+  type OneClickChallenge
+} from '@/services/swap/one-click-status-api'
+import { chooseConfidentialOneClickViewer } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 import type { FundingSource } from '@/types/wallet'
+
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+
+export function nearOneClickSigningAccount({
+  mainAccountId,
+  peaAddress,
+  walletAddress
+}: {
+  readonly mainAccountId: string
+  readonly peaAddress: string
+  readonly walletAddress: string
+}): 'main' | 'incognito' | null {
+  if (walletAddress === mainAccountId) return 'main'
+  if (
+    peaAddress.toLowerCase() === mainAccountId.toLowerCase() ||
+    !NEAR_IMPLICIT_ACCOUNT.test(peaAddress) ||
+    !NEAR_IMPLICIT_ACCOUNT.test(walletAddress) ||
+    peaAddress.toLowerCase() !== walletAddress.toLowerCase()
+  ) {
+    return null
+  }
+  return 'incognito'
+}
 
 const storage = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -286,6 +314,22 @@ export async function resolveOneClickSigner(scope: OneClickTokenScope) {
   if (!(await credentialSession.getCredentialBinding(scope.walletId).catch(() => null))) return null
   if (scope.viewer.chainFamily === 'evm') return resolveEvmSigner(scope)
   if (scope.viewer.chainFamily === 'zcash') return resolveZcashSigner(scope)
+  if (scope.viewer.chainFamily === 'near') {
+    try {
+      const choice = await loadConfidentialViewerChoice({
+        walletId: scope.walletId,
+        accountId: scope.accountId,
+        nearAccountId: scope.viewer.walletAddress
+      })
+      const allowed = chooseConfidentialOneClickViewer(scope.viewer, {
+        ...choice,
+        evmViewer: null
+      })
+      if (!allowed) throw new OneClickUnsupportedWalletError()
+    } catch (error) {
+      if (error instanceof OneClickUnsupportedWalletError) throw error
+    }
+  }
   return resolveNativeSigner(scope)
 }
 
@@ -309,13 +353,34 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       candidate.scope.chainId === chain
   )
   if (!account || !chainAccount || !keyDomain || keyDomain.source.kind === 'hardware') return null
+
   const chainId = chainAccount.scope.chainId
   const accountIndex = account.accountIndex
   const key = keyDomain.id
   const ownAddress =
     chainAccount.identity.kind === 'account-identifier' &&
     chainAccount.identity.value === walletAddress
-  if (chainFamily === 'solana' && !ownAddress) {
+  let nearSigningAccount: 'main' | 'incognito' | null = null
+  if (chainFamily === 'near') {
+    if (chainAccount.identity.kind !== 'account-identifier') return null
+    const mainAccountId = chainAccount.identity.value
+    if (walletAddress === mainAccountId) {
+      nearSigningAccount = 'main'
+    } else {
+      let peaAddress: string
+      try {
+        peaAddress = (await nearSigner.deriveNearPea(key, accountIndex)).address
+      } catch {
+        return null
+      }
+      nearSigningAccount = nearOneClickSigningAccount({
+        mainAccountId,
+        peaAddress,
+        walletAddress
+      })
+      if (nearSigningAccount === null) return null
+    }
+  } else if (chainFamily === 'solana' && !ownAddress) {
     // A task leg owns the deposits it sweeps into Shield, so it answers their status challenge.
     const leg = (
       await new ChromeTaskPeaStore().listTasks({
@@ -349,7 +414,6 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       return { signature: signature.value }
     }
   }
-  if (chainFamily !== 'btc' && !ownAddress) return null
 
   const btcAddressType =
     chainFamily === 'btc' ? detectBitcoinAddressType(walletAddress, chainId) : undefined
@@ -359,20 +423,21 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       throw new Error('1Click order wallet is unavailable')
     const message = new TextEncoder().encode(challenge.message)
     if (chainFamily === 'near' && challenge.near) {
-      const prepared = await nearSigner.prepare(key, {
-        kind: 'near-nep413-message',
+      const nearRequest = {
         chainId,
         accountIndex,
-        request: {
-          chainId,
-          accountIndex,
-          accountId: walletAddress,
-          message: challenge.message,
-          recipient: challenge.near.recipient,
-          nonce: Array.from(challenge.near.nonce),
-          state: null,
-          callbackUrl: null
-        }
+        accountId: walletAddress,
+        message: challenge.message,
+        recipient: challenge.near.recipient,
+        nonce: Array.from(challenge.near.nonce),
+        state: null,
+        callbackUrl: null
+      }
+      const prepared = await nearSigner.prepare(key, {
+        kind: nearSigningAccount === 'incognito' ? 'pea-near-message' : 'near-nep413-message',
+        chainId,
+        accountIndex,
+        request: nearRequest
       })
       const signature = await confirmNativeOneClickSignature(
         nearSigner,

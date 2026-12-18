@@ -11,6 +11,10 @@ export function developmentErrorArgs(error: unknown): unknown[] {
   return developmentConsoleErrors && error !== undefined ? [error] : []
 }
 
+export function logDevelopmentError(message: string, error: unknown): void {
+  if (developmentConsoleErrors) console.error(message, error)
+}
+
 export function formatWalletLogPrefix(walletLabel: string, accountId?: string): string {
   return accountId ? `[${walletLabel}:${accountId.slice(-4)}]` : `[${walletLabel}]`
 }
@@ -279,7 +283,7 @@ function serialize(value: unknown, depth = 0, key = ''): unknown {
   if (IDENTIFIER_KEY.test(key)) return '[Redacted identifier]'
   if (depth >= 4) return '[MaxDepth]'
   if (typeof value === 'string') return redactText(value)
-  if (typeof value === 'number') return value
+  if (typeof value === 'number') return PRIVATE_KEY.test(key) ? '[Redacted]' : value
   if (typeof value === 'bigint') return '[Redacted]'
   if (typeof value === 'boolean' || value === null) return value
   if (value instanceof Error) return serialize(getDiagnosticErrorDetails(value), depth, key)

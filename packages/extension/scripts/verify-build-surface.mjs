@@ -85,7 +85,7 @@ await Promise.all([
     moduleName: 'wallet_wasm',
     engine: 'multichain',
     schemaVersion: 2,
-    sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
+    sourceCommit: '3910be7ad0a80a135e278d312cacdfc5c5614d45'
   })
 ])
 

@@ -1,6 +1,11 @@
 import type { MessageCatalog } from '../translator'
 
 export const swapMessages = {
+  notEnoughNear: [
+    'Not enough NEAR. Available {available} NEAR. Required {required} NEAR.',
+    'NEAR가 부족합니다. 사용 가능 {available} NEAR. 필요 {required} NEAR.',
+    'NEAR 不足。可用 {available} NEAR，需要 {required} NEAR。'
+  ],
   inputsChanged: [
     'Swap inputs changed. Check the selected assets and amount.',
     '스왑 입력 내용이 변경되었습니다. 선택한 자산과 수량을 확인하세요.',

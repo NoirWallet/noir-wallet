@@ -10,6 +10,7 @@ import {
 } from '../../../src/core/services/rhea-swap/combined-swap-review.ts'
 import {
   buildLiveSwapQuoteRequest,
+  confidentialDestinationFormToken,
   resolveNativeZecIntentsDestination,
   resolveReviewedZcashDepositAmount,
   resolveScopedSwapZcashRecipient,
@@ -17,6 +18,14 @@ import {
   resolveSwapEntry,
   swapSessionReducer
 } from '../../../src/popup/services/swap-page-model.ts'
+import {
+  rankTokenSearchFields,
+  resolveNativeShieldDestination
+} from '../../../src/popup/services/swap-token-selection.ts'
+import {
+  shieldTokenPickerAdapter,
+  shieldTokenSelectionItem
+} from '../../../src/popup/components/tokens/ShieldTokenPicker.tsx'
 import {
   canReviewQuote,
   compareQuoteTerms,
@@ -34,23 +43,33 @@ import {
   buildShieldDestinationPickerRows,
   buildShieldSwapPreviewRequest,
   buildShieldSwapRequest,
-  matchesShieldSwapReview
+  matchesShieldSwapReview,
+  resolveShieldFormCatalogToken,
+  resolveShieldFormDisplayToken,
+  shieldFormDisplaySymbol,
+  sortShieldSwapPickerRows
 } from '../../../src/popup/services/shield-swap-form.ts'
+import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
+import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
   getSwapQuoteFailureMessage,
-  isSwapQuotePriceMoved
+  isSwapQuotePriceMoved,
+  presentNearBalanceShortage,
+  readNearBalanceShortage
 } from '../../../src/popup/services/swap-quote-error-message.ts'
 import {
   getRheaSwapMinimumAmountMessage,
   getSafeRheaSwapRuntimeErrorMessage
 } from '../../../src/core/services/rhea-swap/rhea-swap-error.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { FetchError } from '../../../src/lib/fetch/index.ts'
 import { classifyError } from '../../../src/lib/errors.ts'
+import { reconcileLedgerSwapApproval } from '../../../src/popup/services/swap-approval-continuation-client.ts'
 import {
   marginalFeeForTier,
   resolveReviewedPayment,
@@ -61,6 +80,65 @@ import {
   createPublicPrivateSendPreviewKey,
   getPublicPrivateSendRouteCost
 } from '../../../src/popup/services/public-private-send-preview.ts'
+
+it('preserves a Ledger approval that is submitted before cancellation takes effect', async () => {
+  for (const status of ['signed', 'broadcast', 'confirming', 'final']) {
+    const graph = { root: { status } }
+    let persisted = null
+    const result = await reconcileLedgerSwapApproval({
+      signerEnded: () => true,
+      signal: new AbortController().signal,
+      readGraph: async () => persisted,
+      rejectTransfer: async () => {
+        persisted = graph
+        throw new Error('Pending EVM approval was not found')
+      },
+      hasUnsignedRequest: async () => assert.fail('The submitted approval is already available')
+    })
+    assert.deepEqual(result, { kind: 'submitted', graph })
+  }
+})
+
+it('retries cancellation after a transient failure for an unsigned Ledger approval in session', async () => {
+  let unsigned = true
+  let failNextReject = true
+  const reconcile = () =>
+    reconcileLedgerSwapApproval({
+      signerEnded: () => true,
+      signal: new AbortController().signal,
+      readGraph: async () => null,
+      rejectTransfer: async () => {
+        if (failNextReject) {
+          failNextReject = false
+          throw new Error('Background connection interrupted')
+        }
+        unsigned = false
+        return { root: { status: 'failed' } }
+      },
+      hasUnsignedRequest: async () => unsigned
+    })
+
+  assert.deepEqual(await reconcile(), { kind: 'waiting' })
+  assert.deepEqual(await reconcile(), { kind: 'failed' })
+  assert.equal(unsigned, false)
+})
+
+it('does not reject a Ledger approval after the initiating Swap stops watching it', async () => {
+  const controller = new AbortController()
+  await assert.rejects(
+    reconcileLedgerSwapApproval({
+      signerEnded: () => true,
+      signal: controller.signal,
+      readGraph: async () => {
+        controller.abort()
+        return null
+      },
+      rejectTransfer: async () => assert.fail('An aborted observer must leave the review alone'),
+      hasUnsignedRequest: async () => true
+    }),
+    { name: 'AbortError' }
+  )
+})
 
 it('uses the prepared Zcash input, not the exact-output target, for the reviewed deposit', () => {
   const review = {
@@ -698,6 +776,66 @@ it('requires a live Zcash fee quote or a reviewed NU8 deposit before swap confir
   }
 })
 
+it('restores the native Shield destination once and quotes the subsequent picker choice', () => {
+  const destinations = [
+    ['eip155:1', 'eth', 'ETH', '60', 'nep141:eth.omft.near', 18],
+    ['near:mainnet', 'near', 'NEAR', '397', 'nep141:wrap.near', 24]
+  ].map(([chainId, blockchain, symbol, reference, protocolAssetId, decimals]) => {
+    const assetId = `${chainId}/slip44:${reference}`
+    return {
+      asset: {
+        asset: { id: assetId, kind: 'native', reference },
+        metadata: { symbol, decimals }
+      },
+      chain: { chain: { family: blockchain === 'eth' ? 'evm' : 'near' } },
+      managed: { assetId, chainId, protocolAssetId },
+      token: { assetId: protocolAssetId, blockchain, decimals }
+    }
+  })
+  const tokens = destinations.map(asset => confidentialDestinationFormToken(asset, asset.token))
+  const [eth, near] = tokens
+  const initial = {
+    tokens,
+    currentAssetId: eth.assetId,
+    requestedAssetId: null,
+    savedAssetId: near.assetId,
+    restoring: true,
+    catalogSettled: false,
+    portfolioSettled: true,
+    isLedgerWallet: true
+  }
+  assert.equal(resolveNativeShieldDestination({ ...initial, tokens: [eth] }), undefined)
+  assert.equal(resolveNativeShieldDestination(initial), near)
+  const routed = { ...initial, requestedAssetId: eth.assetId, catalogSettled: true }
+  const saved = { ...initial, savedAssetId: eth.assetId, catalogSettled: true }
+  const zec = { assetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', blockchain: 'zec' }
+  for (const preference of [routed, saved]) {
+    const pending = {
+      ...preference,
+      tokens: [zec, near],
+      currentAssetId: zec.assetId,
+      portfolioSettled: false
+    }
+    assert.equal(resolveNativeShieldDestination(pending), undefined)
+    const settled = { ...pending, portfolioSettled: true }
+    assert.equal(resolveNativeShieldDestination({ ...settled, tokens: [zec, near, eth] }), eth)
+    assert.equal(resolveNativeShieldDestination(settled), zec)
+  }
+  for (const isLedgerWallet of [true, false]) {
+    const selected = resolveNativeShieldDestination({
+      ...routed,
+      isLedgerWallet,
+      restoring: false,
+      currentAssetId: near.assetId
+    })
+    assert.equal(selected, near)
+    assert.deepEqual(
+      resolveNativeZecIntentsDestination(selected, null, 'mainnet', [], [], destinations),
+      destinations[1].managed
+    )
+  }
+})
+
 it('uses the Intents protocol ID when quoting native Shield ZEC to Base USDC', () => {
   const assetId = 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
   const protocolAssetId = 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near'
@@ -1055,6 +1193,22 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
     'Insufficient balance for this transaction.'
   )
   assert.equal(
+    getSwapQuoteFailureMessage(
+      new Error(
+        'No confidential route available: quote failed (400): {"msg":"transport timeout","reason":"quote_timeout"}'
+      )
+    ),
+    'Request timed out.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('Temporary swap limits: minimum swap amount is $1,000')),
+    'Minimum swap amount is $1,000.'
+  )
+  assert.equal(
+    getRheaSwapErrorMessage(new RheaSwapClientError('Unsupported destination token')),
+    'This destination is unavailable for this swap. Choose another asset.'
+  )
+  assert.equal(
     getSwapQuoteFailureMessage(new Error('Confidential quote has expired')),
     'Quote expired.'
   )
@@ -1078,12 +1232,58 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
     ['gRPC transport error: UNAVAILABLE', true]
   ]) {
     const notice = 'No route found. Try a different amount or token.'
-    assert.equal(getSwapQuoteFailureMessage(new Error(message)), notice)
+    const expected = /quote_timeout|request timed? out|transport timeout|deadline exceeded/i.test(
+      message
+    )
+      ? 'Request timed out.'
+      : notice
+    assert.equal(getSwapQuoteFailureMessage(new Error(message)), expected)
     assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
-      message: notice,
+      message: expected,
       retryable
     })
   }
+})
+
+it('keeps a NEAR balance shortage instead of a missing route', () => {
+  const message = 'Not enough NEAR. Available 0.559454 NEAR. Required 0.705163 NEAR.'
+  const grouped = 'Not enough NEAR. Available 1,129.707 NEAR. Required 1,200.5 NEAR.'
+  assert.equal(getSwapQuoteFailureMessage(new Error(message)), message)
+  assert.equal(getSwapQuoteFailureMessage(new Error(message), { source: 'NEAR' }), message)
+  assert.equal(getRheaSwapErrorMessage(new RheaSwapClientError(message)), message)
+  assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(message)), {
+    message,
+    retryable: false
+  })
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('unknown upstream error')),
+    'No route found. Try a different amount or token.'
+  )
+  const classified = classifyError(new Error(message))
+  assert.equal(classified.userMessage, message)
+  assert.equal(classified.retryable, false)
+  assert.equal(classified.balanceAsset, 'source')
+  assert.deepEqual(readNearBalanceShortage(grouped), {
+    available: '1,129.707',
+    required: '1,200.5'
+  })
+  assert.equal(classifyError(new Error(grouped)).userMessage, grouped)
+  assert.equal(presentNearBalanceShortage(message, createTranslator('en')), message)
+  assert.equal(
+    presentNearBalanceShortage(message, createTranslator('ko')),
+    'NEAR가 부족합니다. 사용 가능 0.559454 NEAR. 필요 0.705163 NEAR.'
+  )
+  assert.equal(
+    presentNearBalanceShortage(message, createTranslator('zh-TW')),
+    'NEAR 不足。可用 0.559454 NEAR，需要 0.705163 NEAR。'
+  )
+  assert.equal(
+    presentNearBalanceShortage(
+      'No route found. Try a different amount or token.',
+      createTranslator('en')
+    ),
+    'No route found. Try a different amount or token.'
+  )
 })
 
 it('keeps a quote timeout retryable when a successful HTTP response also mentions an unsupported route', async () => {
@@ -1108,7 +1308,7 @@ it('keeps a quote timeout retryable when a successful HTTP response also mention
     assert.equal(runtimeMessage, 'quote_timeout')
     const popupError = new RheaSwapClientError(runtimeMessage)
     assert.deepEqual(getRheaSwapQuoteFailure(popupError), {
-      message: 'No route found. Try a different amount or token.',
+      message: 'Request timed out.',
       retryable: true
     })
     return true
@@ -1120,10 +1320,16 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     'lifi: LI.FI unsupported destination chain',
     'rango: route does not support this chain pair'
   ]
-  for (const [errors, retryable] of [
-    [noRoute, false],
-    [[...noRoute, 'nearintents quote timeout after 2s'], true],
-    [[...noRoute, 'contract: all Rhea bridge quotes failed'], true]
+  for (const [errors, expected] of [
+    [noRoute, { message: 'No route found. Try a different amount or token.', retryable: false }],
+    [
+      [...noRoute, 'nearintents quote timeout after 2s'],
+      { message: 'Request timed out.', retryable: true }
+    ],
+    [
+      [...noRoute, 'contract: all Rhea bridge quotes failed'],
+      { message: 'No route found. Try a different amount or token.', retryable: true }
+    ]
   ]) {
     const api = new RheaSwapApi({
       baseUrl: 'https://quote.invalid',
@@ -1133,10 +1339,7 @@ it('distinguishes an exhausted route from retryable aggregate quote failures', a
     })
     await assert.rejects(api.quote({}), error => {
       const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
-      assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), {
-        message: 'No route found. Try a different amount or token.',
-        retryable
-      })
+      assert.deepEqual(getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)), expected)
       return true
     })
   }
@@ -1177,6 +1380,36 @@ it('preserves the price-moved reason from a RHEA HTTP 400 build for re-quoting',
       return true
     })
   }
+})
+
+it('does not retry a private transport failure and distinguishes uncertain submissions', async () => {
+  const calls = []
+  let tunnelError = FetchError.transport('unsent')
+  const api = new RheaSwapApi({
+    baseUrl: 'https://api.rhea.finance/',
+    retry: { maxRetries: 2, baseDelayMs: 0, maxDelayMs: 0, jitter: false },
+    fetch: async url => {
+      calls.push(new URL(url).pathname)
+      throw tunnelError
+    }
+  })
+
+  await assert.rejects(api.quote({}), error => {
+    const runtimeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
+    assert.equal(
+      getRheaSwapQuoteFailure(new RheaSwapClientError(runtimeMessage)).message,
+      'Could not complete the request over the private network.'
+    )
+    return true
+  })
+  assert.deepEqual(calls, ['/crosschain/swap/quote'])
+
+  // An order that was sent and went unanswered may have arrived: no advice to send it again.
+  tunnelError = FetchError.transport('unknown', { submission: true })
+  await assert.rejects(api.submitOrder({}), {
+    message: 'Submission not confirmed. Check Activity before trying again.'
+  })
+  assert.deepEqual(calls, ['/crosschain/swap/quote', '/api/swap/order-submit'])
 })
 
 it('uses public catalogs and retries authenticated RHEA quotes without replaying writes', async () => {
@@ -1354,10 +1587,7 @@ it('identifies native gas insufficiency in Swap and Transfer without hiding unre
     )
     assert.equal(classifyError(error).retryable, false)
   }
-  assert.equal(
-    getRheaSwapErrorMessage(new Error('Request timed out')),
-    'No route found. Try a different amount or token.'
-  )
+  assert.equal(getRheaSwapErrorMessage(new Error('Request timed out')), 'Request timed out.')
 })
 
 it('keeps public Send privately on its selected receiver type and private Swap on Shield', () => {
@@ -1630,4 +1860,190 @@ it('lists all native ZEC destinations but only prepares a same-asset move to the
   ]) {
     assert.equal(matchesShieldSwapReview({ ...review, ...change }, request), false)
   }
+})
+
+it('shows native NEAR on the shield form when the catalog row is wNEAR', () => {
+  const asset = {
+    asset: {
+      asset: {
+        id: 'near:mainnet/slip44:397',
+        chainId: 'near:mainnet',
+        kind: 'native',
+        reference: '397'
+      },
+      metadata: { symbol: 'NEAR' }
+    },
+    managed: { protocolAssetId: 'nep141:wrap.near' }
+  }
+  const wrapped = {
+    assetId: 'nep141:wrap.near',
+    rheaChainId: 'near',
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    symbol: 'wNEAR'
+  }
+  const native = { ...wrapped, isNative: true, symbol: 'NEAR' }
+  assert.equal(shieldFormDisplaySymbol(asset), 'NEAR')
+  assert.equal(resolveShieldFormCatalogToken([wrapped], asset)?.symbol, 'wNEAR')
+  assert.equal(resolveShieldFormCatalogToken([wrapped, native], asset), native)
+  const nearOption = {
+    asset: {
+      asset: {
+        id: 'near:mainnet/slip44:397',
+        chainId: 'near:mainnet',
+        kind: 'native',
+        reference: '397'
+      },
+      metadata: { name: 'NEAR', symbol: 'NEAR', decimals: 24 },
+      balance: {}
+    },
+    chain: {
+      chain: {
+        id: 'near:mainnet',
+        family: 'near',
+        displayName: 'NEAR',
+        capabilities: { transaction: { status: 'available' } }
+      }
+    },
+    managed: {
+      assetId: 'near:mainnet/slip44:397',
+      chainId: 'near:mainnet',
+      protocolAssetId: 'nep141:wrap.near',
+      blockchain: 'near'
+    }
+  }
+  const rows = buildShieldDestinationPickerRows({
+    options: [nearOption],
+    prices: null,
+    balances: [{ tokenId: 'nep141:wrap.near', available: '5' }],
+    network: 'mainnet'
+  })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].symbol, 'NEAR')
+  assert.equal(rows[0].name, 'NEAR')
+  const selected = shieldTokenSelectionItem(rows[0], false)
+  assert.equal(selected.symbol, 'NEAR')
+  assert.equal(selected.balance.props.symbol, 'NEAR')
+  assert.equal(
+    getTokenIconCandidates({
+      assetId: rows[0].assetId,
+      symbol: selected.symbol,
+      icon: rows[0].iconUrl
+    })[0],
+    'https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367'
+  )
+  const fields = shieldTokenPickerAdapter.searchFields(rows[0])
+  assert.ok(rankTokenSearchFields(fields, 'wnear') < 99)
+  assert.ok(rankTokenSearchFields(fields, 'wrap.near') < 99)
+  assert.equal(rankTokenSearchFields({ symbol: 'NEAR', name: 'NEAR' }, 'wnear'), 99)
+})
+
+it('titles the on-chain wNEAR wallet asset wNEAR and keeps confidential NEAR searchable', () => {
+  const onChain = shieldTokenSelectionItem(
+    {
+      key: 'near:mainnet/nep141:wrap.near',
+      assetId: 'near:mainnet/nep141:wrap.near',
+      symbol: 'wNEAR',
+      name: 'Wrapped NEAR',
+      chainName: 'NEAR',
+      chainId: 'near:mainnet',
+      decimals: 24,
+      displayBalance: '0.05'
+    },
+    false
+  )
+  assert.equal(onChain.symbol, 'wNEAR')
+  assert.equal(onChain.balance.props.symbol, 'wNEAR')
+  assert.equal(onChain.balance.props.amount, '0.05')
+
+  const confidential = {
+    key: 'near:mainnet/slip44:397',
+    assetId: 'near:mainnet/slip44:397',
+    symbol: 'NEAR',
+    name: 'NEAR',
+    chainName: 'NEAR',
+    chainId: 'near:mainnet',
+    decimals: 24,
+    displayBalance: '1.2',
+    searchTerms: ['wnear', 'wrap.near']
+  }
+  const unshield = shieldTokenSelectionItem(confidential, false)
+  assert.equal(unshield.symbol, 'NEAR')
+  assert.equal(unshield.balance.props.symbol, 'NEAR')
+  const wrappedSymbolOnConfidential = shieldTokenSelectionItem(
+    { ...confidential, symbol: 'wNEAR' },
+    false
+  )
+  assert.equal(wrappedSymbolOnConfidential.symbol, 'NEAR')
+  assert.equal(wrappedSymbolOnConfidential.balance.props.symbol, 'NEAR')
+  const fields = shieldTokenPickerAdapter.searchFields(confidential)
+  assert.ok(rankTokenSearchFields(fields, 'wnear') < 99)
+})
+
+it('uses the green NEAR icon for a confidential NEAR form row', () => {
+  const whiteNear = 'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
+  const greenNear = 'https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367'
+  const holding = {
+    asset: {
+      asset: {
+        id: 'near:mainnet/slip44:397',
+        chainId: 'near:mainnet',
+        kind: 'native',
+        reference: '397'
+      },
+      metadata: { symbol: 'NEAR', name: 'NEAR', iconUrl: greenNear }
+    },
+    managed: { protocolAssetId: 'nep141:wrap.near' }
+  }
+  const wrapped = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    isNative: false,
+    symbol: 'wNEAR',
+    icon: whiteNear
+  }
+  const native = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: null,
+    isNative: true,
+    symbol: 'NEAR',
+    icon: greenNear
+  }
+  const formIcon = token =>
+    getTokenIconCandidates({
+      token: {
+        blockchain: token.blockchain,
+        contractAddress: token.contractAddress ?? null,
+        icon: token.icon,
+        isNative: token.isNative
+      },
+      assetId: token.assetId,
+      symbol: token.symbol
+    })[0]
+  const onlyWrapped = resolveShieldFormDisplayToken([wrapped], holding)
+  assert.equal(formIcon(onlyWrapped), greenNear)
+  const withNativeSibling = resolveShieldFormDisplayToken([wrapped, native], holding)
+  assert.equal(formIcon(withNativeSibling), greenNear)
+  const usdt = {
+    assetId: 'nep141:usdt.tether-token.near',
+    blockchain: 'near',
+    contractAddress: 'usdt.tether-token.near',
+    isNative: false,
+    symbol: 'USDT'
+  }
+  const usdtHolding = {
+    asset: {
+      asset: {
+        id: 'near:mainnet/nep141:usdt.tether-token.near',
+        chainId: 'near:mainnet',
+        kind: 'token',
+        reference: 'usdt.tether-token.near'
+      },
+      metadata: { symbol: 'USDT', name: 'USDT' }
+    },
+    managed: { protocolAssetId: 'nep141:usdt.tether-token.near' }
+  }
+  assert.equal(resolveShieldFormDisplayToken([usdt, wrapped], usdtHolding), usdt)
 })

@@ -388,10 +388,10 @@ export function mergeTokenCatalogs(
       const address = /^[1-9]\d*$/.test(token.rheaChainId)
         ? token.rheaAddress.toLowerCase()
         : token.rheaAddress
-      tokens.set(
-        `${token.rheaChainId}:${address}:${token.assetId}:${token.decimals}:${token.isNative}`,
-        token
-      )
+      const key = `${token.rheaChainId}:${address}:${token.assetId}:${token.decimals}:${token.isNative}`
+      const previous = tokens.get(key)
+      if (previous && !previous.isDisplaySeed && token.isDisplaySeed) continue
+      tokens.set(key, token)
     }
   }
   const values = [...tokens.values()]

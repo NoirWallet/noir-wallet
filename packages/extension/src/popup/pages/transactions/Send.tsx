@@ -47,6 +47,8 @@ import {
 import { NearConfidentialFeeChoice } from '@/popup/components/transaction/NearConfidentialFeeChoice'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import { ShieldTokenPicker } from '@/popup/components/tokens/ShieldTokenPicker'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import {
   selectZecSendAlternatives,
   selectZecShieldSendProvider
@@ -76,7 +78,6 @@ import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import {
   buildSendAssetSelectionModel,
   resolveSendAssetSelection,
-  sortSendNetworks,
   type SendAsset
 } from '@/popup/services/send-asset-order'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
@@ -84,6 +85,7 @@ import { isPortfolioModelForScope } from '@/core/portfolio/recovery'
 import { parsePublicPrivateSendDraft } from '@/popup/services/public-private-send-preview'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
+  createCrossChainSendCapabilities,
   getCrossChainSendAssetGroup,
   getCrossChainSendDestinationCandidates,
   getCrossChainSendDestinationAssetId,
@@ -95,17 +97,17 @@ import {
   loadEvmSendDestinationCatalogs,
   readEvmSendDestinationSupport
 } from '@/popup/services/evm-send-catalog'
+import {
+  buildPublicSendDestinationNetworks,
+  resolvePublicSendNetworkAction,
+  type PublicSendNetworkChain
+} from '@/popup/services/public-send-networks'
 import { getEnabledSwapChains } from '@/popup/services/swap-catalog-loading'
 import {
-  getShieldTransferChainIds,
   getZcashTokenPickerChain,
   type ShieldTokenPickerItem
 } from '@/popup/services/shield-transfer'
 import { homeActivityPath } from '@/lib/wallet-entry'
-import {
-  resolveEvmFeatureRuntimePolicy,
-  resolveSolanaFeatureRuntimePolicy
-} from '@/core/chains/feature-runtime-policy'
 
 type SendSubmission =
   | Readonly<{ family: 'evm'; value: EvmTransferSubmission }>
@@ -129,10 +131,9 @@ interface SendDomainSession {
   zcashInitialFundingSource: FundingSource
 }
 
-const crossChainCapabilities = Object.freeze({
-  evm: resolveEvmFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled,
-  solana: resolveSolanaFeatureRuntimePolicy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled
-})
+const crossChainCapabilities = Object.freeze(
+  createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
+)
 
 function availableUsdPrice(
   asset: PortfolioReadModel['assets'][number],
@@ -718,8 +719,12 @@ function SendAssetFlow() {
     !contextChanging &&
     (storageV2Account?.networks.some(network => network.chain.family === 'zcash') ??
       Boolean(currentAccount?.addresses.transparent || currentAccount?.addresses.shielded))
-  const confidentialEnabled =
-    getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const confidentialEnabled = canAuthorizeNearConfidentialShield(
+    storageV2Account,
+    currentNetwork === 'mainnet',
+    nearMessageKey
+  )
   const effectiveAccount = contextChanging
     ? null
     : resolveEffectiveActiveAccountIdentity({
@@ -1048,15 +1053,14 @@ function SendAssetFlow() {
           switchesAsset: true
         }
       : null
-  const publicZcashDestinations =
-    currentSession.publicZcash && zcashNetworkOption
-      ? (storageV2Account?.networks ?? []).filter(
-          ({ chain }) =>
-            (chain.family === 'evm' || chain.family === 'solana') &&
-            isSelectableChainFamily(chain.family, __ENABLED_CHAIN_FEATURE_FLAGS__) &&
-            chain.capabilities.transaction.status === 'available'
-        )
-      : []
+  const accountSendChains: readonly PublicSendNetworkChain[] = (
+    storageV2Account?.networks ?? []
+  ).map(({ chain }) => ({
+    id: chain.id,
+    family: chain.family,
+    displayName: chain.displayName,
+    transactionAvailable: chain.capabilities.transaction.status === 'available'
+  }))
   const currentReturnedDraft =
     returnedDraft?.key === sendEntryKey &&
     returnedDraft.draft.sourceAssetId === selection?.asset.asset.id
@@ -1067,6 +1071,7 @@ function SendAssetFlow() {
   const supportsCrossChainDestination = Boolean(
     selection &&
     (selection.chain.chain.family === 'evm' ||
+      (selection.chain.chain.family === 'near' && crossChainCapabilities.near) ||
       (selection.chain.chain.family === 'solana' &&
         crossChainCapabilities.solana &&
         getCrossChainSendAssetGroup(selection.asset.asset) === MARKET_ASSETS.usdc))
@@ -1114,34 +1119,61 @@ function SendAssetFlow() {
     destinationCacheAttempt
   ])
   const destinationNetworks = selection
-    ? sortSendNetworks(
-        [
-          ...[selection.chain.chain, ...destinationCandidates.map(item => item.chain.chain)].map(
-            chain => ({
-              chainId: chain.id,
-              name: chain.displayName,
-              icon: resolveChainIconAlias(chain.family, chain.displayName, chain.id),
-              switchesAsset: false
-            })
-          ),
-          ...(zcashNetworkOption &&
-          (selection.chain.chain.family === 'evm' || selection.chain.chain.family === 'solana')
-            ? [zcashNetworkOption]
-            : [])
-        ],
-        option => ({ id: option.chainId, name: option.name })
-      )
+    ? buildPublicSendDestinationNetworks({
+        source: {
+          id: selection.chain.chain.id,
+          family: selection.chain.chain.family,
+          displayName: selection.chain.chain.displayName,
+          transactionAvailable:
+            selection.chain.chain.capabilities.transaction.status === 'available'
+        },
+        accountChains: accountSendChains,
+        crossChainChains: destinationCandidates.map(item => ({
+          id: item.chain.chain.id,
+          family: item.chain.chain.family,
+          displayName: item.chain.chain.displayName,
+          transactionAvailable: item.chain.chain.capabilities.transaction.status === 'available'
+        })),
+        zcash: zcashNetworkOption,
+        enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+      })
     : []
-  const selectDestinationNetwork = (
+  const zcashDestinationNetworks =
+    currentSession.publicZcash && zcashNetworkOption
+      ? buildPublicSendDestinationNetworks({
+          source: {
+            id: zcashNetworkOption.chainId,
+            family: 'zcash',
+            displayName: zcashNetworkOption.name,
+            transactionAvailable: true
+          },
+          accountChains: accountSendChains,
+          crossChainChains: [],
+          zcash: zcashNetworkOption,
+          enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__
+        }).map(({ chainId, name, icon }) => ({ id: chainId, name, icon }))
+      : []
+  const selectDestinationNetwork = async (
     destinationChainId: string,
     draft: Readonly<{ recipient: string; amount: string }>
   ) => {
     if (!selection || !effectiveWalletId || !effectiveAccountId) return
-    if (destinationChainId === zcashNetworkOption?.chainId) {
+    const action = resolvePublicSendNetworkAction({
+      destinationChainId,
+      sourceChainId: selection.chain.chain.id,
+      options: destinationNetworks,
+      zcashChainId: zcashNetworkOption?.chainId ?? null,
+      crossChainChainIds: destinationCandidates.map(item => item.chain.chain.id)
+    })
+    if (action === 'zcash') {
       openPublicZcash()
       return
     }
-    if (!destinationCandidates.some(item => item.chain.chain.id === destinationChainId)) return
+    if (action === 'native') {
+      await selectNativePublicNetwork(destinationChainId)
+      return
+    }
+    if (action !== 'cross-chain') return
     const sourceAssetId = selection.asset.asset.id
     const availability = readEvmSendDestinationSupport({
       sourceAssetId,
@@ -1149,8 +1181,15 @@ function SendAssetFlow() {
       capabilities: crossChainCapabilities
     })
     if (availability.status === 'unavailable') return
+    const destinationChain = storageV2Account?.networks.find(
+      network => network.chain.id === destinationChainId
+    )
     startCrossChainSend({
       ...draft,
+      recipient:
+        destinationChain && destinationChain.chain.family !== selection.chain.chain.family
+          ? ''
+          : draft.recipient,
       sourceAssetId,
       destinationChainId,
       destinationAssetId: availability.destinationAssetId ?? null
@@ -1193,13 +1232,25 @@ function SendAssetFlow() {
     })
   }
 
-  const selectNetworkFromPublicZcash = async (chainId: string) => {
-    if (!publicZcashDestinations.some(item => item.chain.id === chainId)) return
+  const selectNativePublicNetwork = async (chainId: string) => {
+    const network = storageV2Account?.networks.find(item => item.chain.id === chainId)
+    const family = network?.chain.family
+    if (
+      !network ||
+      (family !== 'evm' && family !== 'solana' && family !== 'near') ||
+      !isSelectableChainFamily(family, __ENABLED_CHAIN_FEATURE_FLAGS__) ||
+      network.chain.capabilities.transaction.status !== 'available'
+    )
+      return
     const isNativeAsset = (entry: SendAsset['asset']) =>
       entry.asset.chainId === chainId && entry.asset.kind === 'native'
+    const applyNative = (asset: SendAsset) => {
+      setCrossChainSession(null)
+      selectAssetFromPublicZcash(asset)
+    }
     const cached = assets.find(({ asset }) => isNativeAsset(asset))
     if (cached) {
-      selectAssetFromPublicZcash(cached)
+      applyNative(cached)
       return
     }
     await refresh(false, { chainIds: [chainId], additionalChainIds: [chainId] })
@@ -1208,7 +1259,7 @@ function SendAssetFlow() {
     const chain = latest?.chains.find(item => item.chain.id === chainId)
     const asset = chain?.assets.find(isNativeAsset)
     if (!asset || !chain) throw new Error('Unable to load the asset for this network.')
-    selectAssetFromPublicZcash({ asset, chain })
+    applyNative({ asset, chain })
   }
 
   const selectReturnedSource = (
@@ -1223,6 +1274,15 @@ function SendAssetFlow() {
       } else {
         selectZcash(zcashSource)
       }
+      return
+    }
+    if (
+      !currentAssetPicker.resumeCrossChain &&
+      asset?.chain.chain.family === 'near' &&
+      asset.asset.asset.id === selection?.asset.asset.id &&
+      asset.chain.chain.id === selection.chain.chain.id
+    ) {
+      setAssetPickerOpen(false)
       return
     }
 
@@ -1257,7 +1317,8 @@ function SendAssetFlow() {
     const enabledDescriptor = (descriptor: typeof destinationDescriptor) =>
       descriptor &&
       ((descriptor.walletFamily === 'evm' && crossChainCapabilities.evm) ||
-        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana))
+        (descriptor.walletFamily === 'solana' && crossChainCapabilities.solana) ||
+        (descriptor.walletFamily === 'near' && crossChainCapabilities.near))
     const validDestinationChain =
       currentNetwork === 'mainnet' &&
       asset &&
@@ -1554,13 +1615,19 @@ function SendAssetFlow() {
       <CrossChainSendAdapter
         draft={activeCrossChainSend.draft}
         originPath={originPath}
-        localDestination={
+        localDestinations={
           zcashNetworkOption
-            ? {
-                option: { ...zcashNetworkOption, id: zcashNetworkOption.chainId },
-                onSelect: openPublicZcash
-              }
-            : undefined
+            ? [
+                {
+                  option: {
+                    id: zcashNetworkOption.chainId,
+                    name: zcashNetworkOption.name,
+                    icon: zcashNetworkOption.icon
+                  },
+                  onSelect: openPublicZcash
+                }
+              ]
+            : []
         }
         onBack={returnToEntry}
         onReturn={(draft, action) => {
@@ -1698,19 +1765,8 @@ function SendAssetFlow() {
             zcashFundingSelection?.key === sendEntryKey ? zcashFundingSelection : null
           }
           onStateChange={handleZcashStateChange}
-          destinationNetworks={
-            !shieldActive && zcashNetworkOption
-              ? [
-                  { ...zcashNetworkOption, id: zcashNetworkOption.chainId },
-                  ...publicZcashDestinations.map(({ chain }) => ({
-                    id: chain.id,
-                    name: chain.displayName,
-                    icon: resolveChainIconAlias(chain.family, chain.displayName, chain.id)
-                  }))
-                ]
-              : []
-          }
-          onSelectDestinationNetwork={selectNetworkFromPublicZcash}
+          destinationNetworks={!shieldActive && zcashNetworkOption ? zcashDestinationNetworks : []}
+          onSelectDestinationNetwork={selectNativePublicNetwork}
           renderAssets={(receiverControl, close, selectFundingSource) => (
             <AssetSelection
               {...assetSelectionProps}
@@ -1825,10 +1881,22 @@ function SendAssetFlow() {
             <NetworkSendForm
               key={onchainFormKey}
               family={selection.chain.chain.family}
+              accountContext={{
+                scope: effectiveAccount,
+                catalog: accountCatalog,
+                loading: accountLoading
+              }}
               active={!shieldActive && !assetPickerOpen}
               selection={selection}
-              initialRecipient={returnDraft?.recipient}
-              initialAmount={returnDraft?.amount}
+              initialRecipient={returnDraft?.recipient ?? publicPrivateDraft?.recipient}
+              initialAmount={returnDraft?.amount ?? publicPrivateDraft?.amount}
+              initialSendPrivately={
+                publicPrivateDraft?.sendPrivately ??
+                (entryScopeValid &&
+                  !currentReturnedDraft &&
+                  requestedAssetId === selection.asset.asset.id &&
+                  searchParams.get('mode') === 'private')
+              }
               destinationNetworks={destinationNetworks.map(
                 ({ chainId, switchesAsset, ...option }) => {
                   if (switchesAsset) return { ...option, id: chainId }
@@ -1847,6 +1915,20 @@ function SendAssetFlow() {
                 }
               )}
               onSelectDestinationNetwork={selectDestinationNetwork}
+              onSelectAsset={
+                selection.chain.chain.family === 'near'
+                  ? draft =>
+                      setAssetPickerState({
+                        key: sendEntryKey,
+                        open: true,
+                        draft: {
+                          ...draft,
+                          destinationAssetId: selection.asset.asset.id,
+                          destinationChainId: selection.chain.chain.id
+                        }
+                      })
+                  : undefined
+              }
               onSubmitted={setSubmission}
             />
           ) : null}

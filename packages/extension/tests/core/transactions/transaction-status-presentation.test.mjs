@@ -11,6 +11,7 @@ import {
   getSubmittedTransactionResultCopy,
   getTransactionStatusCopy
 } from '../../../src/lib/transaction-status-copy.ts'
+import { getSwapResultProgressSteps } from '../../../src/popup/services/swap-status-model.ts'
 
 const chains = [
   'bip122:000000000019d6689c085ae165831e93',
@@ -110,11 +111,11 @@ test('keeps BNB Chain swaps on one transaction after Activity loads and confirms
     ]
   }
   expect(getActivityStatusPresentation(independentlySettled)).toMatchObject({
-    label: 'Intents processing'
+    label: 'Confirming'
   })
   expect(
     getActivityProgressSteps(independentlySettled, () => 'BNB Chain').map(step => step.id)
-  ).toEqual(['origin', 'relay', 'destination'])
+  ).toEqual(['origin'])
 
   const settledOnSource = {
     ...independentlySettled,
@@ -313,4 +314,37 @@ test('legacy Zcash and Intents progress follow the same submitted and confirming
     title: 'Transaction Submitted',
     resultStatus: 'submitted'
   })
+})
+
+test('same-chain swap results show one origin before activity loads', () => {
+  const steps = [
+    { id: 'origin', label: 'Source transaction', state: 'active', statusLabel: 'Submitted' },
+    { id: 'intents', label: 'Cross-chain', state: 'pending', statusLabel: 'Pending' },
+    { id: 'destination', label: 'Destination transfer', state: 'pending', statusLabel: 'Pending' }
+  ]
+  const sameChain = {
+    steps,
+    sourceNetwork: 'NEAR',
+    destinationNetwork: 'NEAR',
+    router: 'near-intents',
+    internalDestination: false,
+    hasSeparateSettlement: false,
+    submittingOrigin: false
+  }
+  expect(getSwapResultProgressSteps(sameChain).map(step => step.id)).toEqual(['origin'])
+  expect(getSwapResultProgressSteps(sameChain).map(step => step.label)).toEqual([
+    'Origin transaction'
+  ])
+  expect(
+    getSwapResultProgressSteps({
+      ...sameChain,
+      destinationNetwork: 'Ethereum'
+    }).map(step => step.id)
+  ).toEqual(['origin', 'intents', 'destination'])
+  expect(
+    getSwapResultProgressSteps({
+      ...sameChain,
+      hasSeparateSettlement: true
+    }).map(step => step.id)
+  ).toEqual(['origin', 'intents', 'destination'])
 })

@@ -6,7 +6,16 @@ import { Button } from '../../components/ui/button'
 import { InlineError } from '../../components/common/InlineError'
 import { InlineEditableName } from '../../components/account/InlineEditableName'
 import { AddWalletContent, type AddWalletAction } from '../../components/account/AddWalletContent'
+import { openSoftwareAccountForm } from '../../components/account/AddSoftwareAccountForm'
 import { openModal } from '../../provider/ModalManager'
+import { nearAddedAccountPath } from '@/core/chains/near/mnemonic-create'
+import {
+  decideSoftwareAddAccount,
+  nearAccountChoicePath,
+  softwareMnemonicNearIsOn,
+  stageNearAddAccountChoice
+} from '@/core/chains/near/near-choice-entry'
+import { availableSoftwareAccountFamilies } from '../../services/account-network-selection-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useNavigate } from '../../provider/Router'
 import { useDialog } from '../../hooks/useDialog'
@@ -19,7 +28,7 @@ import {
   DropdownMenuTrigger
 } from '../../components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { useWalletStore } from '@/store/wallet-store'
+import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -220,9 +229,16 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
   }
 
   const handleNativeWalletRemove = async (account: AccountNetworksView) => {
+    const catalogAccounts = networkCatalog?.accounts
+    const removesLastWallet =
+      catalogAccounts != null &&
+      catalogAccounts.some(item => item.walletId === account.walletId) &&
+      !catalogAccounts.some(item => item.walletId !== account.walletId)
     const ok = await confirm({
       title: t('account.removeWallet'),
-      message: t('account.removeHardwareWarning', { name: account.walletDisplayName }),
+      message: removesLastWallet
+        ? t('account.removeLastWalletWarning', { name: account.walletDisplayName })
+        : t('account.removeHardwareWarning', { name: account.walletDisplayName }),
       confirmText: t('common.remove'),
       variant: 'danger'
     })
@@ -230,7 +246,11 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
     setRemovingWalletId(account.walletId)
     try {
       await nativeHardwareWalletClient.removeWallet(account.walletId)
-      await loadCatalog()
+      await rehydrateWalletStore()
+      const retained = useWalletStore.getState().wallets.length > 0
+      const native = retained ? false : await accountNetworksClient.hasWallet()
+      if (!retained && !native) replace('/onboarding')
+      else await loadCatalog()
     } catch (error) {
       await alert({
         title: t('account.removeWalletFailed'),
@@ -246,11 +266,34 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
     let accountCreated = false
     try {
       setAddingWalletId(walletId)
-      const inspection = await zcashWalletRuntimeClient.inspectNextAccountHistory(walletId)
+      const draft = await zcashWalletRuntimeClient.getSoftwareAccountDraft(walletId)
+      const wallet = wallets.find(item => item.id === walletId)
+      const nearFlow =
+        decideSoftwareAddAccount(
+          softwareMnemonicNearIsOn({
+            nearChainEnabled: availableSoftwareAccountFamilies().includes('near'),
+            keySource: wallet?.keySource,
+            accounts: wallet?.accounts ?? [],
+            network: currentNetwork === 'testnet' ? 'testnet' : 'mainnet'
+          })
+        ) === 'choose-near-account'
+      const selection = await openSoftwareAccountForm({
+        walletId,
+        network: currentNetwork === 'testnet' ? 'testnet' : 'mainnet',
+        nearFlow,
+        derivationIndex: draft.derivationIndex,
+        occupiedIndexes: draft.occupiedIndexes
+      })
+      if (!selection) return
+
+      const inspection = await zcashWalletRuntimeClient.inspectNextAccountHistory(
+        walletId,
+        selection.derivationIndex
+      )
       let birthdayHeight = inspection.birthdayHeight
 
       if (inspection.status === 'unknown' || birthdayHeight === undefined) {
-        const selection = await openModal<AddAccountZcashHistorySelection | undefined>({
+        const history = await openModal<AddAccountZcashHistorySelection | undefined>({
           className: 'max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0',
           body: resolve => (
             <AddAccountZcashHistoryContent
@@ -259,17 +302,36 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
             />
           )
         })
-        if (!selection) return
-        birthdayHeight = selection.mode === 'restore' ? selection.birthdayHeight : undefined
+        if (!history) return
+        birthdayHeight = history.mode === 'restore' ? history.birthdayHeight : undefined
       }
 
-      const accountId = await zcashWalletRuntimeClient.addAccount(walletId, {
-        expectedDerivationIndex: inspection.derivationIndex,
+      if (nearFlow) {
+        await stageNearAddAccountChoice({
+          kind: 'add-account',
+          walletId,
+          derivationIndex: selection.derivationIndex,
+          accountName: selection.accountName,
+          ...(birthdayHeight === undefined ? {} : { birthdayHeight })
+        })
+        navigate(
+          nearAccountChoicePath({
+            kind: 'add-account',
+            walletId,
+            derivationIndex: selection.derivationIndex
+          })
+        )
+        return
+      }
+
+      const added = await zcashWalletRuntimeClient.addAccount(walletId, {
+        accountName: selection.accountName,
+        expectedDerivationIndex: selection.derivationIndex,
         ...(birthdayHeight === undefined ? {} : { birthdayHeight })
       })
       accountCreated = true
-      await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
-      replace('/')
+      await zcashWalletRuntimeClient.switchAccount(walletId, added.accountId)
+      replace(added.nearNamedAccount ? nearAddedAccountPath(walletId, added.accountId) : '/')
     } catch (e) {
       console.error('Failed to add account:', e)
       await alert({
@@ -699,6 +761,7 @@ function NativeAccountItem({
   const { t } = useTranslation()
   const { navigate } = useNavigate()
   const isPrivateKey = account.walletSource.kind === 'private-key'
+  const hasNear = account.networks.some(network => network.chain.family === 'near')
   const isLedger =
     account.walletSource.kind === 'hardware' && account.walletSource.hardware.vendor === 'ledger'
   return (
@@ -746,6 +809,21 @@ function NativeAccountItem({
             {t('account.removeWallet')}
           </DropdownMenuItem>
         </>
+      )}
+      {(isPrivateKey || hasNear) && (
+        <DropdownMenuItem
+          onSelect={() =>
+            navigate(
+              `/export-private-key?${new URLSearchParams({
+                walletId: account.walletId,
+                accountId: account.accountId
+              })}`
+            )
+          }
+        >
+          <Icon icon="lucide:key-round" className="mr-2 h-4 w-4" />
+          {hasNear ? 'Private Key' : 'Export private key'}
+        </DropdownMenuItem>
       )}
     </AccountRow>
   )

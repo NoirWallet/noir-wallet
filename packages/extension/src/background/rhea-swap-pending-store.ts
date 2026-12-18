@@ -20,6 +20,7 @@ export function readRheaSwapStoredString(value: unknown, label: string, maximum 
 
 const pendingPrefixes = {
   near: 'rhea_swap_near:',
+  nearWrap: 'near_wrap_exchange:',
   solana: 'rhea_swap_solana:',
   evm: 'rhea_swap_signature:'
 } as const

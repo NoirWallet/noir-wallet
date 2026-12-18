@@ -14,6 +14,10 @@ import {
   type TransactionId
 } from '@/core/transactions/domain'
 import { parseNearLendingSupplyBinding } from '@/core/chains/near/near-burrow-supply-binding'
+import {
+  NEAR_STORAGE_DEPOSIT_GAS,
+  NEAR_STORAGE_DEPOSIT_YOCTO
+} from '@/core/chains/near/near-intents-deposit-actions'
 
 import {
   parseOnchainTransferActivityResponse,
@@ -26,11 +30,23 @@ export interface NearTransferIntent {
   readonly amountRaw: string
 }
 
+export interface NearPrivateSendIntent {
+  readonly source: 'main' | 'incognito'
+  readonly assetId: string
+  readonly amountRaw: string
+  readonly recipient: string
+  readonly slippageTolerance: number
+  readonly deadline: string
+  readonly quote: unknown
+}
+
 export interface NearTransferReview {
   readonly graph: TransactionGraph
   readonly debit: {
     readonly maximumFeeRaw: string
     readonly storageReserveRaw: string
+    readonly wrapAmountRaw?: string
+    readonly storageFeeRaw?: string
   }
   readonly review: {
     readonly chainId: string
@@ -68,6 +84,7 @@ export interface NearWalletClient {
       nearIntentsBinding?: NearIntentsTransactionBinding
     }>
   ) => Promise<NearTransferReview>
+  readonly preparePrivateSend: (intent: NearPrivateSendIntent) => Promise<NearTransferReview>
   readonly getPendingTransfer: (transactionId: TransactionId) => Promise<NearTransferReview | null>
   readonly approveTransfer: (
     transactionId: TransactionId,
@@ -142,6 +159,41 @@ function parseTimestamp(value: unknown): number {
   return value as number
 }
 
+function parsePrivateSendIntent(value: NearPrivateSendIntent): NearPrivateSendIntent {
+  const record = readRecord(value, 'NEAR private send')
+  assertExactKeys(
+    record,
+    ['source', 'assetId', 'amountRaw', 'recipient', 'slippageTolerance', 'deadline', 'quote'],
+    'NEAR private send'
+  )
+  if (
+    (record.source !== 'main' && record.source !== 'incognito') ||
+    typeof record.assetId !== 'string' ||
+    typeof record.amountRaw !== 'string' ||
+    typeof record.recipient !== 'string' ||
+    typeof record.deadline !== 'string' ||
+    !Number.isSafeInteger(record.slippageTolerance) ||
+    !isPlainQuote(record.quote)
+  ) {
+    throw new Error('Invalid NEAR private send')
+  }
+  return Object.freeze({
+    source: record.source,
+    assetId: record.assetId,
+    amountRaw: record.amountRaw,
+    recipient: record.recipient,
+    slippageTolerance: record.slippageTolerance as number,
+    deadline: record.deadline,
+    quote: record.quote
+  })
+}
+
+function isPlainQuote(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
 function parseIntent(value: NearTransferIntent): NearTransferIntent {
   const record = readRecord(value, 'NEAR transfer intent')
   assertExactKeys(record, ['assetId', 'recipient', 'amountRaw'], 'NEAR transfer intent')
@@ -168,6 +220,19 @@ function parseIntent(value: NearTransferIntent): NearTransferIntent {
   })
 }
 
+function storageDepositMatches(args: string, recipient: string | undefined): boolean {
+  const decoded = JSON.parse(atob(args)) as unknown
+  return (
+    typeof recipient === 'string' &&
+    typeof decoded === 'object' &&
+    decoded !== null &&
+    !Array.isArray(decoded) &&
+    Object.keys(decoded).length === 2 &&
+    (decoded as Record<string, unknown>).account_id === recipient &&
+    (decoded as Record<string, unknown>).registration_only === true
+  )
+}
+
 function parseReview(
   value: unknown,
   expectedTransactionId?: TransactionId,
@@ -183,18 +248,37 @@ function parseReview(
     throw new Error('NEAR transaction response does not match the request')
   }
   const debit = readRecord(record.debit, 'NEAR transfer debit')
-  assertExactKeys(debit, ['maximumFeeRaw', 'storageReserveRaw'], 'NEAR transfer debit')
+  const exposesIntentsDeposit =
+    Object.prototype.hasOwnProperty.call(debit, 'wrapAmountRaw') ||
+    Object.prototype.hasOwnProperty.call(debit, 'storageFeeRaw')
+  assertExactKeys(
+    debit,
+    exposesIntentsDeposit
+      ? ['maximumFeeRaw', 'storageReserveRaw', 'wrapAmountRaw', 'storageFeeRaw']
+      : ['maximumFeeRaw', 'storageReserveRaw'],
+    'NEAR transfer debit'
+  )
+  const unsigned = (value: unknown): string | null =>
+    typeof value === 'string' && /^(?:0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= MAXIMUM_U128
+      ? value
+      : null
+  const maximumFeeRaw = unsigned(debit.maximumFeeRaw)
+  const storageReserveRaw = unsigned(debit.storageReserveRaw)
+  const wrapAmountRaw = exposesIntentsDeposit ? unsigned(debit.wrapAmountRaw) : undefined
+  const storageFeeRaw = exposesIntentsDeposit ? unsigned(debit.storageFeeRaw) : undefined
   if (
-    typeof debit.maximumFeeRaw !== 'string' ||
-    !/^(?:0|[1-9][0-9]*)$/.test(debit.maximumFeeRaw) ||
-    BigInt(debit.maximumFeeRaw) > MAXIMUM_U128 ||
-    typeof debit.storageReserveRaw !== 'string' ||
-    !/^(?:0|[1-9][0-9]*)$/.test(debit.storageReserveRaw) ||
-    BigInt(debit.storageReserveRaw) > MAXIMUM_U128 ||
-    debit.maximumFeeRaw !== graph.root.intent?.feeLimit?.amountRaw
+    maximumFeeRaw === null ||
+    storageReserveRaw === null ||
+    maximumFeeRaw !== graph.root.intent?.feeLimit?.amountRaw ||
+    (exposesIntentsDeposit &&
+      (typeof wrapAmountRaw !== 'string' || typeof storageFeeRaw !== 'string'))
   ) {
     throw new Error('Invalid NEAR transfer debit')
   }
+  const intentsDepositDebit =
+    typeof wrapAmountRaw === 'string' && typeof storageFeeRaw === 'string'
+      ? { wrapAmountRaw, storageFeeRaw }
+      : undefined
   const review = readRecord(record.review, 'NEAR signing review')
   assertExactKeys(
     review,
@@ -238,23 +322,36 @@ function parseReview(
     action?.kind === 'transfer' &&
     action.depositYocto === graph.root.intent?.primaryAmount?.amountRaw
   let tokenMatches = false
+  const tokenAction = summary.fields.actions.at(-1)
+  const registrationAction =
+    summary.fields.actions.length === 2 ? summary.fields.actions[0] : undefined
   if (
     asset?.namespace === 'nep141' &&
+    (summary.fields.actions.length === 1 || summary.fields.actions.length === 2) &&
     summary.fields.receiverId === asset.reference.replace(/%5F/gi, '_') &&
-    action?.kind === 'function-call' &&
-    action.methodName === 'ft_transfer' &&
-    action.args.encoding === 'base64' &&
-    action.depositYocto === '1'
+    tokenAction?.kind === 'function-call' &&
+    tokenAction.methodName === 'ft_transfer' &&
+    tokenAction.args.encoding === 'base64' &&
+    tokenAction.depositYocto === '1'
   ) {
     try {
-      const decoded = JSON.parse(atob(action.args.value)) as unknown
+      const decoded = JSON.parse(atob(tokenAction.args.value)) as unknown
+      const recipient = graph.root.intent?.recipient?.address
+      const registrationMatches =
+        registrationAction === undefined ||
+        (registrationAction.kind === 'function-call' &&
+          registrationAction.methodName === 'storage_deposit' &&
+          registrationAction.args.encoding === 'base64' &&
+          registrationAction.gas === NEAR_STORAGE_DEPOSIT_GAS.toString() &&
+          registrationAction.depositYocto === NEAR_STORAGE_DEPOSIT_YOCTO.toString() &&
+          storageDepositMatches(registrationAction.args.value, recipient))
       tokenMatches =
+        registrationMatches &&
         typeof decoded === 'object' &&
         decoded !== null &&
         !Array.isArray(decoded) &&
         Object.keys(decoded).length === 2 &&
-        (decoded as Record<string, unknown>).receiver_id ===
-          graph.root.intent?.recipient?.address &&
+        (decoded as Record<string, unknown>).receiver_id === recipient &&
         (decoded as Record<string, unknown>).amount === graph.root.intent?.primaryAmount?.amountRaw
     } catch {
       tokenMatches = false
@@ -301,13 +398,54 @@ function parseReview(
       lendingMatches = false
     }
   }
+  let intentsMatches = false
+  if (
+    asset?.namespace === 'nep141' &&
+    asset.reference === 'wrap.near' &&
+    summary.fields.receiverId === 'wrap.near' &&
+    finalAction?.kind === 'function-call' &&
+    finalAction.methodName === 'ft_transfer' &&
+    finalAction.args.encoding === 'base64' &&
+    finalAction.depositYocto === '1' &&
+    summary.fields.actions.every(
+      candidate =>
+        candidate.kind === 'function-call' &&
+        ['storage_deposit', 'near_deposit', 'ft_transfer'].includes(candidate.methodName)
+    )
+  ) {
+    try {
+      const decoded = JSON.parse(atob(finalAction.args.value)) as unknown
+      const depositTotal = (methodName: string) =>
+        summary.fields.actions.reduce(
+          (total, candidate) =>
+            candidate.kind === 'function-call' && candidate.methodName === methodName
+              ? total + BigInt(candidate.depositYocto)
+              : total,
+          0n
+        )
+      if (typeof decoded === 'object' && decoded !== null && !Array.isArray(decoded)) {
+        const args = decoded as Record<string, unknown>
+        const hasMemo = Object.prototype.hasOwnProperty.call(args, 'memo')
+        intentsMatches =
+          Object.keys(args).length === (hasMemo ? 3 : 2) &&
+          args.receiver_id === graph.root.intent?.recipient?.address &&
+          args.amount === graph.root.intent?.primaryAmount?.amountRaw &&
+          (!hasMemo || typeof args.memo === 'string') &&
+          intentsDepositDebit?.wrapAmountRaw === depositTotal('near_deposit').toString() &&
+          intentsDepositDebit.storageFeeRaw === depositTotal('storage_deposit').toString()
+      }
+    } catch {
+      intentsMatches = false
+    }
+  }
   if (
     segments.length !== 1 ||
     graph.segments.length !== 1 ||
     graph.root.intent?.sender?.chainId !== chain.id ||
     graph.root.intent.recipient?.chainId !== chain.id ||
     summary.fields.signerId !== graph.root.intent.sender.address ||
-    (!nativeMatches && !tokenMatches && !lendingMatches)
+    intentsMatches !== exposesIntentsDeposit ||
+    (!nativeMatches && !tokenMatches && !lendingMatches && !intentsMatches)
   ) {
     throw new Error('NEAR signing review does not match its transaction graph')
   }
@@ -322,8 +460,9 @@ function parseReview(
   return Object.freeze({
     graph,
     debit: Object.freeze({
-      maximumFeeRaw: debit.maximumFeeRaw,
-      storageReserveRaw: debit.storageReserveRaw
+      maximumFeeRaw,
+      storageReserveRaw,
+      ...(intentsDepositDebit ?? {})
     }),
     review: Object.freeze({
       chainId: chain.id,
@@ -384,6 +523,25 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
             : { nearIntentsBinding: options.nearIntentsBinding })
         },
         value => parseReview(value, undefined, intent)
+      )
+    },
+    preparePrivateSend: async (intentValue: NearPrivateSendIntent) => {
+      const intent = parseClientInput(() => parsePrivateSendIntent(intentValue))
+      return send(
+        {
+          type: 'PREPARE_NEAR_TRANSFER',
+          intent: {
+            kind: 'near-private-send',
+            source: intent.source,
+            assetId: intent.assetId,
+            amountRaw: intent.amountRaw,
+            recipient: intent.recipient,
+            slippageTolerance: intent.slippageTolerance,
+            deadline: intent.deadline,
+            quote: intent.quote
+          }
+        },
+        value => parseReview(value)
       )
     },
     getPendingTransfer: async (transactionIdValue: TransactionId) => {

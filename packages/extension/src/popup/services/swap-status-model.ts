@@ -68,6 +68,46 @@ export function getSwapResultStatus(
   }
 }
 
+export function directSwapResultIsComplete({
+  direct,
+  activityStatus,
+  intentsStatus
+}: {
+  readonly direct: boolean
+  readonly activityStatus?: string | null
+  readonly intentsStatus?: string | null
+}): boolean {
+  return (
+    direct &&
+    activityStatus === 'final' &&
+    (intentsStatus == null ||
+      intentsStatus === 'PENDING_DEPOSIT' ||
+      intentsStatus === 'KNOWN_DEPOSIT_TX')
+  )
+}
+
+export function isDirectSameChainSwapResult({
+  sourceNetwork,
+  destinationNetwork,
+  signedOrder,
+  internalDestination,
+  hasSeparateSettlement
+}: {
+  readonly sourceNetwork?: string
+  readonly destinationNetwork?: string
+  readonly signedOrder?: boolean
+  readonly internalDestination: boolean
+  readonly hasSeparateSettlement: boolean
+}): boolean {
+  return (
+    !!sourceNetwork &&
+    sourceNetwork === destinationNetwork &&
+    !signedOrder &&
+    !internalDestination &&
+    !hasSeparateSettlement
+  )
+}
+
 export function getSwapResultProgressSteps({
   steps,
   sourceNetwork,
@@ -88,14 +128,13 @@ export function getSwapResultProgressSteps({
   readonly submittingOrigin: boolean
 }): readonly TransactionProgressStep[] {
   const intents = !!router && isRheaIntentsRoute(router)
-  const direct =
-    !!sourceNetwork &&
-    sourceNetwork === destinationNetwork &&
-    !!router &&
-    !intents &&
-    !signedOrder &&
-    !internalDestination &&
-    !hasSeparateSettlement
+  const direct = isDirectSameChainSwapResult({
+    sourceNetwork,
+    destinationNetwork,
+    signedOrder,
+    internalDestination,
+    hasSeparateSettlement
+  })
   return steps
     .filter(step => !direct || step.id === 'origin')
     .map(step => {

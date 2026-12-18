@@ -1,11 +1,17 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
-import { useTranslation } from '@/i18n'
 import { formatChainName, formatSymbol } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { ChainSelector, type ChainSelectorOption } from '@/popup/components/common/ChainSelector'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteNotice,
+  NO_SWAP_ROUTE_NOTICE,
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/popup/services/swap-quote-error-message'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
@@ -107,10 +113,11 @@ export function CrossChainSendFormView({
   onReview,
   feeCoverage
 }: CrossChainSendFormViewProps) {
-  const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const { t } = useTranslation()
+  const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || t('portfolio.token')
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
   const destinationId = selectedDestinationChainId ?? tokenOut?.rheaChainId ?? null
   const destination = destinationOptions.find(option => option.id === destinationId)
   const destinationName =
@@ -172,9 +179,20 @@ export function CrossChainSendFormView({
             ? { message: t('swap.assetsFailed'), onRetry: onRetryCatalog }
             : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
               ? {
-                  message: quoteNotice ?? quoteError,
-                  tone: quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error',
-                  onRetry: quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
+                  message: nearBalanceShortage
+                    ? presentNearBalanceShortage(quoteError, t)
+                    : (quoteNotice ?? quoteError),
+                  tone: nearBalanceShortage
+                    ? 'warning'
+                    : quoteNotice
+                      ? 'muted'
+                      : onRetryQuote
+                        ? 'warning'
+                        : 'error',
+                  onRetry:
+                    nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE
+                      ? undefined
+                      : onRetryQuote
                 }
               : null
         }
@@ -224,7 +242,7 @@ export function CrossChainSendFormView({
             !isQuoting && feeCoverage?.value === 'cover' && payAtMost
               ? { ...payAtMost, payAtMost: true }
               : !isQuoting && tokenOut && estimatedOut
-                ? { value: estimatedOut, symbol: formatSymbol(tokenOut.symbol) || sourceSymbol }
+                ? { value: estimatedOut, symbol: formatSwapReceiveSymbol(tokenOut) || sourceSymbol }
                 : undefined
           }
         />

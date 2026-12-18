@@ -21,6 +21,7 @@ export default defineConfig({
         'extension/multichain-wasm.spec.ts',
         'extension/credential-repository.spec.ts',
         'extension/credential-session-resource-budget.spec.ts',
+        'extension/keystone-v1-upgrade.spec.ts',
         'extension/ledger-provisioning.spec.ts',
         'extension/mixed-v1-upgrade.spec.ts',
         'extension/v1-golden-upgrade.spec.ts',

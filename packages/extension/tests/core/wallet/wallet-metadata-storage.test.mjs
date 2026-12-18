@@ -1,15 +1,18 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
+  commitAccountMetadataDeletion,
   commitWalletMetadataDeletion,
   completeWalletMetadataDeletion,
   getWalletDeletionRecord,
   markWalletBackupVerified,
   migrateRetainedV1NetworkSelections,
+  migrateSoftwareNearNetworkSelection,
   readWalletMetadata,
   reconcileReimportedNativeWallets,
   renameRetainedAccountMetadata,
   renameRetainedWalletMetadata,
+  selectRetainedReimportAccount,
   setAccountNetworkSelection,
   withUndeletedWalletAccountMetadata,
   writeWalletMetadata
@@ -85,6 +88,66 @@ function mockStorage(initial = {}) {
 }
 
 test.describe('Wallet metadata persistence', () => {
+  test('reimport selects the stored derivation zero identity without replacing metadata', async () => {
+    const otherAccount = { id: 'account:1', derivationIndex: 1 }
+    const defaultAccount = { id: 'account:0', derivationIndex: 0, birthdayHeight: 3000000 }
+    const snapshot = {
+      state: {
+        wallets: [{ ...wallet, name: 'Latest name', accounts: [otherAccount, defaultAccount] }],
+        currentWalletId: wallet.id,
+        currentAccountId: otherAccount.id,
+        currentNetwork: 'mainnet'
+      }
+    }
+    const storage = mockStorage({ wallet_state: snapshot })
+    try {
+      expect(await selectRetainedReimportAccount(wallet, 'mainnet', () => true)).toBe(
+        defaultAccount.id
+      )
+      expect(storage.values.wallet_state).toEqual({
+        ...snapshot,
+        state: { ...snapshot.state, currentAccountId: defaultAccount.id }
+      })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('reimport preserves an index zero deletion and rejects stale wallet identity or session', async () => {
+    const otherAccount = { id: 'account:1', derivationIndex: 1 }
+    const defaultAccount = { id: 'account:0', derivationIndex: 0 }
+    const snapshot = {
+      state: {
+        wallets: [{ ...wallet, accounts: [defaultAccount, otherAccount] }],
+        currentWalletId: wallet.id,
+        currentAccountId: defaultAccount.id,
+        currentNetwork: 'mainnet'
+      }
+    }
+    const storage = mockStorage({ wallet_state: snapshot })
+    try {
+      await expect(selectRetainedReimportAccount(wallet, 'mainnet', () => false)).rejects.toThrow()
+      await expect(
+        selectRetainedReimportAccount({ ...wallet, createdAt: 0 }, 'mainnet', () => true)
+      ).rejects.toThrow()
+      expect(storage.values.wallet_state).toEqual(snapshot)
+      await commitAccountMetadataDeletion(wallet.id, defaultAccount.id, 'testnet', 0)
+      const deleted = structuredClone(storage.values)
+      expect(await selectRetainedReimportAccount(wallet, 'mainnet', () => true)).toBe(
+        otherAccount.id
+      )
+      expect(storage.values).toEqual(deleted)
+      expect(storage.values.wallet_state.state.wallets[0].accounts).toEqual([otherAccount])
+      storage.values.wallet_state = snapshot
+      await expect(selectRetainedReimportAccount(wallet, 'mainnet', () => true)).rejects.toThrow(
+        'Wallet metadata is awaiting cleanup'
+      )
+      expect(storage.values).toEqual({ ...deleted, wallet_state: snapshot })
+    } finally {
+      storage.restore()
+    }
+  })
+
   test('enables only Zcash for retained V1 accounts while preserving explicit selections and V2 defaults', async () => {
     const retained = V1_MIGRATION_FIXTURES.find(fixture => fixture.id === 'software-single-account')
     const retainedState = JSON.parse(retained.local.wallet_state)
@@ -142,6 +205,170 @@ test.describe('Wallet metadata persistence', () => {
         testnet: ['zcash']
       })
     } finally {
+      storage.restore()
+    }
+  })
+
+  test('does not add NEAR to existing software accounts when chain.near is enabled', async () => {
+    const software = {
+      ...wallet,
+      id: 'wallet:software',
+      accounts: [
+        {
+          id: 'account:closed',
+          networkSelections: { mainnet: ['zcash', 'evm'], testnet: ['zcash'] },
+          networkChainSelections: { mainnet: ['eip155:1'] }
+        },
+        {
+          id: 'account:near',
+          networkSelections: { mainnet: ['zcash', 'near'], testnet: ['zcash', 'near'] },
+          networkChainSelections: { mainnet: ['near:mainnet'] }
+        },
+        { id: 'account:open' }
+      ]
+    }
+    const privateKey = {
+      ...wallet,
+      id: 'wallet:private-key',
+      keySource: 'private-key',
+      accounts: [
+        {
+          id: 'account:private-key',
+          networkSelections: { mainnet: ['evm'], testnet: ['evm'] }
+        }
+      ]
+    }
+    const hardware = {
+      ...wallet,
+      id: 'wallet:ledger',
+      keySource: 'ledger',
+      accounts: [
+        {
+          id: 'account:ledger',
+          networkSelections: { mainnet: ['zcash'], testnet: ['zcash'] }
+        }
+      ]
+    }
+    const storage = mockStorage({
+      wallet_state: { state: { wallets: [software, privateKey, hardware] } }
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      expect(await migrateSoftwareNearNetworkSelection()).toBe(false)
+      const migrated = storage.values.wallet_state.state.wallets
+      expect(migrated[0].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash', 'evm'],
+        testnet: ['zcash']
+      })
+      expect(migrated[0].accounts[0].networkChainSelections).toEqual({ mainnet: ['eip155:1'] })
+      expect(migrated[0].accounts[1].networkSelections).toEqual({
+        mainnet: ['zcash', 'near'],
+        testnet: ['zcash', 'near']
+      })
+      expect(migrated[0].accounts[1].networkChainSelections).toEqual({
+        mainnet: ['near:mainnet']
+      })
+      expect(migrated[0].accounts[2].networkSelections).toBeUndefined()
+      expect(migrated[1].accounts[0].networkSelections).toEqual({
+        mainnet: ['evm'],
+        testnet: ['evm']
+      })
+      expect(migrated[2].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash'],
+        testnet: ['zcash']
+      })
+      expect(storage.values.wallet_near_selection_backfill).toBeUndefined()
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
+      storage.restore()
+    }
+  })
+
+  test('an explicit network save records the NEAR decision before the one-time check', async () => {
+    const storage = mockStorage({
+      wallet_state: {
+        state: {
+          wallets: [
+            {
+              ...wallet,
+              accounts: [
+                {
+                  id: 'account:0',
+                  networkSelections: { mainnet: ['zcash', 'evm'], testnet: ['zcash', 'evm'] }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      await setAccountNetworkSelection(wallet.id, 'account:0', 'mainnet', ['zcash', 'evm'])
+      expect(await migrateSoftwareNearNetworkSelection()).toBe(false)
+      expect(storage.values.wallet_state.state.wallets[0].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash', 'evm'],
+        testnet: ['zcash', 'evm']
+      })
+      expect(storage.values.wallet_near_selection_backfill).toEqual([`${wallet.id}\naccount:0`])
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
+      storage.restore()
+    }
+  })
+
+  test('keeps a retained V1 account on Zcash after the NEAR migration', async () => {
+    const retained = V1_MIGRATION_FIXTURES.find(fixture => fixture.id === 'software-single-account')
+    const retainedState = JSON.parse(retained.local.wallet_state)
+    const v1Wallet = retainedState.state.wallets[0]
+    const storage = mockStorage({
+      wallet_state: retainedState,
+      [`seed_${v1Wallet.id}`]: retained.local[`seed_${v1Wallet.id}`]
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      expect(await migrateRetainedV1NetworkSelections()).toBe(true)
+      expect(await migrateSoftwareNearNetworkSelection()).toBe(false)
+      expect(storage.values.wallet_state.state.wallets[0].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash'],
+        testnet: ['zcash']
+      })
+      expect(storage.values.wallet_near_selection_backfill).toBeUndefined()
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
       storage.restore()
     }
   })

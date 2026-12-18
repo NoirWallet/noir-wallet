@@ -21,6 +21,8 @@ import {
   isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
   rheaSwapQuoteReferral,
+  samePrivateWithdrawAsset,
+  sameQuotedAccount,
   toRheaSwapProtocolRequest,
   type RheaSwapQuoteScope,
   type RheaSwapToken
@@ -41,7 +43,7 @@ import { ConfidentialFundingApi } from '@/services/confidential/confidential-fun
 import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
 import {
   PublicConfidentialTransfer,
-  type ResolvePrivateWithdrawRefundAddress
+  type ResolvePrivateWithdrawViewer
 } from './public-confidential-transfer'
 
 export async function readRheaZcashTransferDeadline(
@@ -382,7 +384,24 @@ export class ChromeRheaSwapQuoteStore implements RheaSwapQuoteSessionStore {
     existing.sort((left, right) => left.record.receivedAt - right.record.receivedAt)
     const removeCount = Math.max(0, existing.length - MAXIMUM_RECORDS + 1)
     if (removeCount > 0) {
-      const removable = existing.filter(item => item.record.submission === undefined)
+      // A signed NEAR batch still needs its quote to record the eventual broadcast.
+      const signedNear = Object.entries(await chrome.storage.session.get(null))
+        .filter(([key]) => key.startsWith('rhea_swap_near:'))
+        .map(([, value]) => value)
+      const protectedHandles = new Set(
+        signedNear.flatMap(value =>
+          isRecord(value) &&
+          typeof value.quoteHandle === 'string' &&
+          Array.isArray(value.signedTransactions) &&
+          value.signedTransactions.length > 0
+            ? [value.quoteHandle]
+            : []
+        )
+      )
+      const removable = existing.filter(
+        item =>
+          item.record.submission === undefined && !protectedHandles.has(item.record.quoteHandle)
+      )
       if (removable.length < removeCount) {
         throw new Error('RHEA Swap recovery storage is full')
       }
@@ -459,13 +478,17 @@ export async function recoverRheaWithdrawActivity(
     request.toChain !== binding.destination.protocolChainId ||
     request.sender.toLowerCase() !== binding.sender.toLowerCase() ||
     request.sender.toLowerCase() !== intent?.sender?.address.toLowerCase() ||
-    request.recipient?.toLowerCase() !== binding.destination.recipient.toLowerCase() ||
+    !sameQuotedAccount(request.recipient ?? '', binding.destination.recipient, request.toChain) ||
     request.amountIn !== binding.originAmountRaw ||
     (isCrossChainWithdraw
-      ? getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id !==
-          binding.origin.assetId ||
-        getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id !==
-          binding.destination.assetId
+      ? !samePrivateWithdrawAsset(
+          binding.origin.assetId,
+          getPrivateWithdrawAsset(request.fromChain, request.tokenIn)?.id
+        ) ||
+        !samePrivateWithdrawAsset(
+          binding.destination.assetId,
+          getPrivateWithdrawAsset(request.toChain, request.tokenOut)?.id
+        )
       : request.tokenIn.address.toLowerCase() !== request.tokenOut.address.toLowerCase() ||
         request.sender.toLowerCase() === binding.destination.recipient.toLowerCase())
   ) {
@@ -487,7 +510,7 @@ export async function recoverRheaWithdrawActivity(
 let service: RheaSwapService | null | undefined
 
 export function createBackgroundRheaSwapService(
-  resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress
+  resolvePrivateWithdrawViewer?: ResolvePrivateWithdrawViewer
 ): RheaSwapService | null {
   if (service !== undefined) return service
   const accessTokens = getRheaAccessTokens()
@@ -507,7 +530,7 @@ export function createBackgroundRheaSwapService(
             queryOneClickOrderStatus,
             undefined,
             resolveZcashOneClickViewer,
-            resolvePrivateWithdrawRefundAddress
+            resolvePrivateWithdrawViewer
           )
         }
       : {})

@@ -604,6 +604,19 @@ export async function openLedgerApp(
   )
 }
 
+export async function readLedgerOpenApp(
+  dmk: DeviceManagementKit,
+  sessionId: string
+): Promise<{ readonly name: string; readonly version: string }> {
+  const app = await dmk.sendCommand({ sessionId, command: new GetAppAndVersionCommand() })
+  if (!isSuccessCommandResult(app)) {
+    const error = new Error('Ledger app status is unavailable')
+    Object.defineProperty(error, 'cause', { value: app.error })
+    throw error
+  }
+  return { name: app.data.name, version: app.data.version }
+}
+
 export async function discoverLedger(
   transport: LedgerTransport,
   signal?: AbortSignal

@@ -40,6 +40,6 @@ export function supportsLedgerNativeZecConfidentialSwap(
     'vendor' in hardware &&
     hardware.vendor === 'ledger' &&
     hardware.capabilities.includes('zcash') &&
-    hardware.capabilities.includes('evm')
+    (hardware.capabilities.includes('evm') || hardware.capabilities.includes('near'))
   )
 }

@@ -7,10 +7,15 @@ import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
   getSwapPrepareRequoteMessage,
+  getSwapSubmissionErrorMessage,
+  isSwapAwaitingBroadcastMessage,
   retrySwapRead,
-  RheaSwapClientError
+  RheaSwapClientError,
+  SWAP_AWAITING_BROADCAST_MESSAGE
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
+import { withNearNativeCatalogToken } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
+import { rankTokenSearchFields } from '../../../src/popup/services/swap-token-selection.ts'
 import {
   createEvmWalletClient,
   EvmWalletClientError
@@ -78,6 +83,123 @@ function token() {
     isNative: true
   }
 }
+
+test('shows native NEAR in the from catalog without storing a second wrap.near row', async () => {
+  let sends = 0
+  const wrap = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    decimals: 24,
+    icon: null,
+    price: 5,
+    priceUpdatedAt: '2026-09-02T00:00:00.000Z',
+    symbol: 'wNEAR',
+    rheaChainId: 'near',
+    tokenListChainId: 900001,
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    sources: ['nearintents']
+  }
+  const usdt = {
+    ...wrap,
+    assetId: 'nep141:usdt.tether-token.near',
+    contractAddress: 'usdt.tether-token.near',
+    decimals: 6,
+    symbol: 'USDT',
+    rheaAddress: 'usdt.tether-token.near',
+    price: 1
+  }
+  const client = createRheaSwapClient(async () => {
+    sends += 1
+    return { result: { tokens: [usdt, wrap], failedChainIds: [] } }
+  })
+  const request = { direction: 'from', tokenListChainIds: [900001] }
+  const listed = await client.listTokens(request)
+  expect(listed.tokens.map(token => [token.symbol, token.isNative])).toEqual([
+    ['USDT', false],
+    ['NEAR', true],
+    ['wNEAR', false]
+  ])
+  expect(sends).toBe(1)
+  const cached = await client.listTokens(request)
+  expect(cached.tokens.map(token => token.symbol)).toEqual(['USDT', 'NEAR', 'wNEAR'])
+  expect(sends).toBe(1)
+  const destinationRequest = {
+    direction: 'cross-chain-to',
+    tokenListChainIds: [900001]
+  }
+  const destinationIdentity = token => [token.symbol, token.isNative, token.contractAddress]
+  const destination = await client.listTokens(destinationRequest)
+  expect(destination.tokens.map(destinationIdentity)).toEqual([
+    ['USDT', false, 'usdt.tether-token.near'],
+    ['NEAR', true, null],
+    ['wNEAR', false, 'wrap.near']
+  ])
+  expect(sends).toBe(2)
+  const cachedDestination = await client.listTokens(destinationRequest)
+  expect(cachedDestination.tokens.map(destinationIdentity)).toEqual([
+    ['USDT', false, 'usdt.tether-token.near'],
+    ['NEAR', true, null],
+    ['wNEAR', false, 'wrap.near']
+  ])
+  expect(sends).toBe(2)
+})
+
+test('presents an API-native wrap row as NEAR and keeps the on-chain wNEAR row', async () => {
+  let sends = 0
+  const flagged = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: null,
+    decimals: 24,
+    icon: null,
+    price: 5,
+    priceUpdatedAt: '2026-09-02T00:00:00.000Z',
+    symbol: 'wNEAR',
+    rheaChainId: 'near',
+    tokenListChainId: 900001,
+    rheaAddress: 'nep141:wrap.near',
+    isNative: true,
+    sources: ['nearintents']
+  }
+  const wrapped = {
+    ...flagged,
+    contractAddress: 'wrap.near',
+    price: 4,
+    symbol: 'wNEAR',
+    rheaAddress: 'wrap.near',
+    isNative: false
+  }
+  const stored = [Object.freeze({ ...flagged }), Object.freeze({ ...wrapped })]
+  const presented = withNearNativeCatalogToken(stored)
+  expect(stored[0].symbol).toBe('wNEAR')
+  expect(stored[0].name).toBeUndefined()
+  expect(presented.map(token => [token.symbol, token.name, token.isNative, token.contractAddress])).toEqual([
+    ['NEAR', 'NEAR', true, null],
+    ['wNEAR', undefined, false, 'wrap.near']
+  ])
+  expect(presented[1]).toBe(stored[1])
+  expect(presented[0]).not.toBe(stored[0])
+  const searchable = query => presented.map(token => rankTokenSearchFields(token, query) < 99)
+  expect(searchable('wnear')).toEqual([false, true])
+  expect(searchable('near')[0]).toBe(true)
+  expect(presented[0].searchTerms ?? []).toEqual([])
+
+  const client = createRheaSwapClient(async () => {
+    sends += 1
+    return { result: { tokens: [flagged, wrapped], failedChainIds: [] } }
+  })
+  const request = { direction: 'from', tokenListChainIds: [900001] }
+  const listed = await client.listTokens(request)
+  expect(listed.tokens.map(token => [token.symbol, token.name, token.isNative, token.contractAddress])).toEqual([
+    ['NEAR', 'NEAR', true, null],
+    ['wNEAR', undefined, false, 'wrap.near']
+  ])
+  const cached = await client.listTokens(request)
+  expect(cached.tokens.map(token => token.symbol)).toEqual(['NEAR', 'wNEAR'])
+  expect(sends).toBe(1)
+})
 
 test('shows the useful minimum from RHEA quote and swap errors', () => {
   expect(
@@ -318,4 +440,22 @@ test('reads large multi-chain catalogs while isolating and retrying a failed cha
     [10, 1],
     [137, 2]
   ])
+})
+
+test('tells the user a signed swap is still being submitted', () => {
+  expect(
+    getSwapSubmissionErrorMessage(
+      new Error('RHEA Swap NEAR transaction 3 is signed and waiting to broadcast')
+    )
+  ).toBe(SWAP_AWAITING_BROADCAST_MESSAGE)
+  expect(SWAP_AWAITING_BROADCAST_MESSAGE).toBe(
+    'The swap is signed and still being submitted. Check Activity before starting another swap.'
+  )
+  expect(isSwapAwaitingBroadcastMessage('This request could not be completed.')).toBe(false)
+  expect(
+    isSwapAwaitingBroadcastMessage(
+      'RHEA Swap NEAR transaction 3 is signed and waiting to broadcast'
+    )
+  ).toBe(false)
+  expect(isSwapAwaitingBroadcastMessage(SWAP_AWAITING_BROADCAST_MESSAGE)).toBe(true)
 })

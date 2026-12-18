@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { openTaskKeysFile } from '@noir-wallet/bsc-trade'
-import { address, networks, Transaction } from 'bitcoinjs-lib'
+import { networks } from 'bitcoinjs-lib'
 import { privateKeyToAddress } from 'viem/accounts'
 import {
   createAssetRegistry,
@@ -21,6 +21,7 @@ import {
   selectBitcoinCoins
 } from '../../src/infrastructure/chains/bitcoin'
 import { buildSolanaNativeTransfer } from '../../src/infrastructure/chains/solana/solana-transaction-builder'
+import { bitcoinFundingTransaction } from '../helpers/bitcoin-funding'
 import { test, expect, waitForBackgroundWalletInitialization } from '../helpers/extension-fixtures'
 
 const MNEMONIC =
@@ -28,17 +29,21 @@ const MNEMONIC =
 const PASSWORD = 'multichain-e2e-password'
 const BITCOIN_MAINNET = 'bip122:000000000019d6689c085ae165831e93'
 const BITCOIN_TESTNET = 'bip122:000000000933ea01ad0ee984209779ba'
+
+function bitcoinPreviousTransaction(addressValue: string, network = networks.bitcoin) {
+  const funding = bitcoinFundingTransaction(addressValue, 100_000, network)
+  funding.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
+  const transactionId = funding.getId()
+  return {
+    transactionId,
+    previousTransactions: Object.freeze([
+      Object.freeze({ transactionId, rawTransactionHex: funding.toHex() })
+    ])
+  }
+}
+
 const BIP84_PSBT =
   'cHNidP8BAHECAAAAAfk1QvcUM0HGNY9fxRgcgFU8JIoYvg22wORHl2qk+vpMAAAAAAD9////AmDqAAAAAAAAFgAUuZAt225g/uZ9M6gzT3zKA1KDhuRYmAAAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcAAAAAAABAFICAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/////wD/////AaCGAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOIAAAAAAQEfoIYBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iIGAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAAAIgIDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAA=='
-// The signer checks every non-Taproot input against its full previous transaction.
-function fundingTransaction(owner: string, network: typeof networks.bitcoin): Transaction {
-  const funding = new Transaction()
-  funding.version = 2
-  funding.addInput(Buffer.alloc(32), 0xffffffff)
-  funding.setWitness(0, [Buffer.alloc(71, 1), Buffer.alloc(33, 2)])
-  funding.addOutput(address.toOutputScript(owner, network), 100_000)
-  return funding
-}
 
 const CREDENTIAL_BINDING = Object.freeze({
   kind: 'credential',
@@ -766,7 +771,9 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     expectSuccess(await execute(popup, 'credential.lock', {}))
   })
 
-  test('invalidates pending work on abort, restart, and global lock', async ({ popup }) => {
+  test('invalidates pending work on abort, restart and lock, and stops derivation on timeout', async ({
+    popup
+  }) => {
     test.setTimeout(180_000)
     await waitForBackgroundWalletInitialization(popup)
 
@@ -827,6 +834,29 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       })
     ).toMatchObject({ ok: false, error: { code: 'SIGNING_COMMAND_NOT_FOUND' } })
 
+    const provisioned = await popup.evaluate(input => chrome.runtime.sendMessage(input), {
+      type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+      mode: 'import',
+      mnemonic: MNEMONIC,
+      password: PASSWORD,
+      accountName: 'Dual lock',
+      selectedNetworkFamilies: ['zcash'],
+      birthdayHeight: 3_000_000
+    })
+    expect(provisioned).toMatchObject({ success: true, walletId: expect.any(String) })
+    const zcashWalletId = provisioned.walletId
+    expect(
+      await executeZcashRpc<number[]>(popup, 'wallet.getAccountIds', {
+        walletId: zcashWalletId
+      })
+    ).toEqual({ result: [expect.any(Number)] })
+    expect(
+      await executeZcashRpc<boolean>(popup, 'wallet.persistDb', {
+        walletId: zcashWalletId,
+        key: `mainnet_${zcashWalletId}`
+      })
+    ).toEqual({ result: true })
+
     expectSuccess(await execute(popup, 'credential.unlock', { vault, password: PASSWORD }))
     const lockedSigning = expectSuccess(
       await execute<PreparedSigningValue>(popup, 'signing.prepare', {
@@ -836,31 +866,6 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
         message
       })
     )
-
-    const zcashWalletId = `dual-lock-${crypto.randomUUID()}`
-    const zcashDbKey = `mainnet_${zcashWalletId}`
-    expect(
-      await executeZcashRpc<boolean | 'empty'>(popup, 'init', {
-        walletId: zcashWalletId,
-        network: 'mainnet',
-        lightwalletdUrl: 'https://zcash-wallet-grpc-self.deltarpc.com',
-        dbKey: zcashDbKey
-      })
-    ).toEqual({ result: expect.anything() })
-    // Pages cannot create Zcash accounts through Worker RPC, so the lock check uses an empty wallet.
-    expect(
-      await executeZcashRpc<number>(popup, 'wallet.createAccount', {
-        walletId: zcashWalletId,
-        seedPhrase: MNEMONIC,
-        accountIndex: 0,
-        birthdayHeight: 3_000_000
-      })
-    ).toEqual({ error: 'Wallet Worker RPC is Background-only' })
-    expect(
-      await executeZcashRpc<number[]>(popup, 'wallet.getAccountIds', {
-        walletId: zcashWalletId
-      })
-    ).toEqual({ result: [] })
 
     await expect(
       popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
@@ -875,6 +880,32 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
         walletId: zcashWalletId
       })
     ).toEqual({ error: expect.stringMatching(/not initialized/i) })
+
+    await expect(
+      popup.evaluate(
+        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        PASSWORD
+      )
+    ).resolves.toMatchObject({ success: true })
+    expectSuccess(await execute(popup, 'credential.unlock', { vault, password: PASSWORD }))
+    const derive = () =>
+      execute(popup, 'account.derive-public', {
+        family: 'evm',
+        chainId: 'eip155:1',
+        addressIndex: 0
+      })
+    expectSuccess(await derive())
+    const checkAutoLock = () =>
+      popup.evaluate(() => chrome.runtime.sendMessage({ type: 'CHECK_WALLET_AUTO_LOCK' }))
+    await expect(checkAutoLock()).resolves.toEqual({ active: true })
+    await popup.evaluate(() =>
+      chrome.storage.local.set({
+        wallet_settings: JSON.stringify({ state: { autoLockMs: 60_000 }, version: 0 }),
+        last_activity_time: Date.now() - 60_001
+      })
+    )
+    await expect(checkAutoLock()).resolves.toEqual({ active: false })
+    expect(await derive()).toMatchObject({ ok: false, error: { code: 'CREDENTIAL_LOCKED' } })
   })
 
   test('rejects oversized commands without poisoning the Worker route', async ({ popup }) => {
@@ -943,8 +974,8 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       await execute<CapabilitiesValue>(popup, 'capabilities.get', {}, { kind: 'unbound' })
     )
     expect(capabilities).toMatchObject({
-      abiVersion: 'wallet-engine-b399aa5-v7',
-      sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
+      abiVersion: 'wallet-engine-3910be7-v1',
+      sourceCommit: '3910be7ad0a80a135e278d312cacdfc5c5614d45'
     })
     expect(capabilities.capabilities).toEqual(
       expect.arrayContaining([
@@ -1951,14 +1982,12 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     })
 
     const bitcoinChainId = parseChainId(BITCOIN_MAINNET).id
-    for (const [addressType, source, change, recipient, transactionByte] of [
-      ['p2wpkh', bitcoin, bitcoinChange, taproot, 'aa'],
-      ['p2tr', taproot, taprootChange, bitcoin, 'bb']
+    for (const [addressType, source, change, recipient] of [
+      ['p2wpkh', bitcoin, bitcoinChange, taproot],
+      ['p2tr', taproot, taprootChange, bitcoin]
     ] as const) {
       const funding =
-        addressType === 'p2wpkh'
-          ? fundingTransaction(source.identity.value, networks.bitcoin)
-          : undefined
+        addressType === 'p2tr' ? null : bitcoinPreviousTransaction(source.identity.value)
       const selection = selectBitcoinCoins({
         chainId: bitcoinChainId,
         accountIndex: 0,
@@ -1976,7 +2005,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
             address: source.identity.value,
             derivationPath: source.derivation.path,
             publicKey: source.publicKey,
-            transactionId: funding?.getId() ?? transactionByte.repeat(32),
+            transactionId: funding?.transactionId ?? 'b'.repeat(64),
             outputIndex: 0,
             valueSats: '100000',
             blockHeight: 899_999
@@ -1987,13 +2016,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
         selection,
         masterFingerprint: requireBitcoinMasterFingerprint(source),
         lockTime: 900_000,
-        ...(funding === undefined
-          ? {}
-          : {
-              previousTransactions: [
-                { transactionId: funding.getId(), rawTransactionHex: funding.toHex() }
-              ]
-            }),
+        ...(funding === null ? {} : { previousTransactions: funding.previousTransactions }),
         change: {
           address: {
             chainId: bitcoinChainId,
@@ -2058,11 +2081,9 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       if (addressType === 'p2sh-p2wpkh' && (!source.redeemScript || !change.redeemScript)) {
         throw new Error('Nested SegWit derivation is missing redeemScript')
       }
-      const funding = fundingTransaction(source.identity.value, networks.bitcoin)
-      const transactionId = funding.getId()
-      const previousTransactions = Object.freeze([
-        Object.freeze({ transactionId, rawTransactionHex: funding.toHex() })
-      ])
+      const { transactionId, previousTransactions } = bitcoinPreviousTransaction(
+        source.identity.value
+      )
       const selection = selectBitcoinCoins({
         chainId: bitcoinChainId,
         accountIndex: 0,
@@ -2138,7 +2159,10 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     }
 
     const bitcoinTestnetChainId = parseChainId(BITCOIN_TESTNET).id
-    const testnetFunding = fundingTransaction(bitcoinTestnet.identity.value, networks.testnet)
+    const testnetFunding = bitcoinPreviousTransaction(
+      bitcoinTestnet.identity.value,
+      networks.testnet
+    )
     const testnetSelection = selectBitcoinCoins({
       chainId: bitcoinTestnetChainId,
       accountIndex: 0,
@@ -2156,7 +2180,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
           address: bitcoinTestnet.identity.value,
           derivationPath: bitcoinTestnet.derivation.path,
           publicKey: bitcoinTestnet.publicKey,
-          transactionId: testnetFunding.getId(),
+          transactionId: testnetFunding.transactionId,
           outputIndex: 0,
           valueSats: '100000',
           blockHeight: 1_999_999
@@ -2167,9 +2191,7 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
       selection: testnetSelection,
       masterFingerprint: requireBitcoinMasterFingerprint(bitcoinTestnet),
       lockTime: 2_000_000,
-      previousTransactions: [
-        { transactionId: testnetFunding.getId(), rawTransactionHex: testnetFunding.toHex() }
-      ],
+      previousTransactions: testnetFunding.previousTransactions,
       change: {
         address: {
           chainId: bitcoinTestnetChainId,
@@ -2248,44 +2270,25 @@ test.describe('pinned Multichain WASM in the real MV3 extension', () => {
     })
     expectSuccess(await execute(popup, 'credential.unlock', { vault, password: PASSWORD }))
 
-    await popup.evaluate(async password => {
-      const toBase64 = (value: ArrayBuffer | Uint8Array) => {
-        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value)
-        return btoa(String.fromCharCode(...bytes))
-      }
-      const keyMaterial = crypto.getRandomValues(new Uint8Array(32))
-      const key = await crypto.subtle.importKey('raw', keyMaterial, 'AES-GCM', false, ['encrypt'])
-      const iv = crypto.getRandomValues(new Uint8Array(12))
-      const encrypted = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv },
-        key,
-        new TextEncoder().encode(password)
-      )
-      await chrome.storage.session.set({
-        session_key_material: [...keyMaterial],
-        session_password: { encrypted: toBase64(encrypted), iv: toBase64(iv) }
-      })
-      await chrome.storage.local.set({
-        wallet_settings: JSON.stringify({ state: { autoLockMs: 60_000 }, version: 0 })
-      })
-      await chrome.storage.local.set({ last_activity_time: Date.now() - 60_001 })
-    }, PASSWORD)
+    await popup.evaluate(() =>
+      chrome.storage.session.set({ session_password: 'obsolete', session_key_material: [] })
+    )
     await expect
       .poll(() =>
-        popup.evaluate(
-          async () => (await chrome.storage.session.get('session_password')).session_password
+        popup.evaluate(() =>
+          chrome.storage.session.get(['session_password', 'session_key_material'])
         )
       )
-      .toBeUndefined()
-    const deriveAfterAutoLock = await execute(popup, 'account.derive-public', {
-      family: 'evm',
-      chainId: 'eip155:1',
-      addressIndex: 0
-    })
-    expect(deriveAfterAutoLock).toMatchObject({
-      ok: false,
-      error: { code: 'CREDENTIAL_LOCKED' }
-    })
+      .toEqual({})
+    await expect
+      .poll(() =>
+        execute(popup, 'account.derive-public', {
+          family: 'evm',
+          chainId: 'eip155:1',
+          addressIndex: 0
+        })
+      )
+      .toMatchObject({ ok: false, error: { code: 'CREDENTIAL_LOCKED' } })
     expectSuccess(await execute(popup, 'credential.unlock', { vault, password: PASSWORD }))
 
     const exportedMnemonicEvm = expectSuccess(

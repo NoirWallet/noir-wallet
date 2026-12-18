@@ -1,5 +1,7 @@
 import type { ChainId } from '@/core/chains/domain'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import { parseSigningSummary } from '@/core/keyring/domain/signing-summary-validation'
+import { assertNearMlDsaSummaryBinding } from '@/core/keyring/domain/signing-summary-validation-near'
 import type {
   NearAccessKeyPermissionSummary,
   NearActionSummary
@@ -13,6 +15,7 @@ import {
   assertExactKeys,
   assertRawEd25519AccountMatches,
   parseRawEd25519Account,
+  parseRawNearMlDsaAccessKey,
   parseRawPreparedValue,
   parseRawSignedNearMessage,
   parseRawSignedNearTransaction,
@@ -23,6 +26,7 @@ import {
   readString,
   readUnsignedDecimal,
   type RawDerivedEd25519Account,
+  type RawNearMlDsaAccessKey,
   type UnknownRecord
 } from './raw-wallet-engine'
 import {
@@ -34,15 +38,47 @@ import {
   utf8Bytes
 } from './signing-adapter-common'
 
+export interface NearPeaSigningBinding {
+  readonly expectedAddress: string
+  readonly expectedPublicKey: string
+  readonly mainAddress: string
+}
+
+export interface NearAttachedKeySigningMaterial {
+  readonly password: string
+  readonly authenticatedVault: Uint8Array
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly attachmentId: string
+}
+
 export type NearSigningPreparePayload =
   | Readonly<{
       kind: 'near-transaction'
       chainId: ChainId
       accountIndex: number
       transaction: UnknownRecord
+      scheme?: 'ml-dsa-65'
+      signingPublicKey?: string
+      attachedKey?: NearAttachedKeySigningMaterial
+    }>
+  | Readonly<{
+      kind: 'pea-near-transaction'
+      chainId: ChainId
+      accountIndex: number
+      transaction: UnknownRecord
     }>
   | Readonly<{
       kind: 'near-nep413-message'
+      chainId: ChainId
+      accountIndex: number
+      request: UnknownRecord
+      scheme?: 'ml-dsa-65'
+      signingPublicKey?: string
+      attachedKey?: NearAttachedKeySigningMaterial
+    }>
+  | Readonly<{
+      kind: 'pea-near-message'
       chainId: ChainId
       accountIndex: number
       request: UnknownRecord
@@ -53,7 +89,7 @@ export type NearPendingSigningKind = NearSigningPreparePayload['kind']
 export interface AdaptedNearPreparedSigning {
   readonly rawRequestId: number
   readonly kind: NearPendingSigningKind
-  readonly account: RawDerivedEd25519Account
+  readonly account: RawDerivedEd25519Account | RawNearMlDsaAccessKey
   readonly prepared: PreparedSigningCommand
 }
 
@@ -80,11 +116,19 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
   const record = readRecord(value, 'signing.prepare payload')
   const kind = readLiteral(
     record.kind,
-    ['near-transaction', 'near-nep413-message'],
+    ['near-transaction', 'pea-near-transaction', 'near-nep413-message', 'pea-near-message'],
     'signing.prepare kind'
   )
-  if (kind === 'near-transaction') {
-    assertExactKeys(record, ['kind', 'chainId', 'accountIndex', 'transaction'], [], 'payload')
+  if (kind === 'near-transaction' || kind === 'pea-near-transaction') {
+    const mlDsa = kind === 'near-transaction' && readMlDsaSigningFields(record)
+    assertExactKeys(
+      record,
+      mlDsa
+        ? ['kind', 'chainId', 'accountIndex', 'transaction', 'scheme', 'signingPublicKey']
+        : ['kind', 'chainId', 'accountIndex', 'transaction'],
+      kind === 'near-transaction' ? ['attachedKey'] : [],
+      'payload'
+    )
     const chainId = readChainId(record.chainId)
     const transaction = readRecord(record.transaction, 'transaction')
     assertExactKeys(
@@ -107,9 +151,37 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
       item => readRecord(item, 'NEAR action'),
       100
     )
-    return Object.freeze({ kind, chainId, accountIndex, transaction: Object.freeze(transaction) })
+    const parsedTransaction = Object.freeze(transaction)
+    const attachedKey =
+      kind === 'near-transaction' ? readAttachedKeySigningMaterial(record) : undefined
+    if (mlDsa) {
+      return Object.freeze({
+        kind: 'near-transaction' as const,
+        chainId,
+        accountIndex,
+        transaction: parsedTransaction,
+        scheme: 'ml-dsa-65' as const,
+        signingPublicKey: mlDsa,
+        ...(attachedKey === undefined ? {} : { attachedKey })
+      })
+    }
+    return Object.freeze({
+      kind,
+      chainId,
+      accountIndex,
+      transaction: parsedTransaction,
+      ...(attachedKey === undefined ? {} : { attachedKey })
+    })
   }
-  assertExactKeys(record, ['kind', 'chainId', 'accountIndex', 'request'], [], 'payload')
+  const mlDsa = kind === 'near-nep413-message' && readMlDsaSigningFields(record)
+  assertExactKeys(
+    record,
+    mlDsa
+      ? ['kind', 'chainId', 'accountIndex', 'request', 'scheme', 'signingPublicKey']
+      : ['kind', 'chainId', 'accountIndex', 'request'],
+    kind === 'near-nep413-message' ? ['attachedKey'] : [],
+    'payload'
+  )
   const chainId = readChainId(record.chainId)
   const request = readRecord(record.request, 'request')
   assertExactKeys(
@@ -135,7 +207,67 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
   if (request.chainId !== chainId || request.accountIndex !== accountIndex) {
     throw new Error('NEAR message account binding does not match the command')
   }
-  return Object.freeze({ kind, chainId, accountIndex, request: Object.freeze(request) })
+  const parsedRequest = Object.freeze(request)
+  const attachedKey =
+    kind === 'near-nep413-message' ? readAttachedKeySigningMaterial(record) : undefined
+  if (mlDsa) {
+    return Object.freeze({
+      kind: 'near-nep413-message' as const,
+      chainId,
+      accountIndex,
+      request: parsedRequest,
+      scheme: 'ml-dsa-65' as const,
+      signingPublicKey: mlDsa,
+      ...(attachedKey === undefined ? {} : { attachedKey })
+    })
+  }
+  return Object.freeze({
+    kind,
+    chainId,
+    accountIndex,
+    request: parsedRequest,
+    ...(attachedKey === undefined ? {} : { attachedKey })
+  })
+}
+
+function readAttachedKeySigningMaterial(
+  record: UnknownRecord
+): NearAttachedKeySigningMaterial | undefined {
+  if (!Object.prototype.hasOwnProperty.call(record, 'attachedKey')) return undefined
+  const value = readRecord(record.attachedKey, 'attachedKey')
+  assertExactKeys(
+    value,
+    ['password', 'authenticatedVault', 'keyDomainId', 'accountId', 'attachmentId'],
+    [],
+    'attachedKey'
+  )
+  const authenticatedVault = value.authenticatedVault
+  if (
+    !(authenticatedVault instanceof Uint8Array) ||
+    authenticatedVault.byteLength === 0 ||
+    authenticatedVault.byteLength > 256 * 1024
+  ) {
+    throw new Error('attachedKey authenticatedVault is invalid')
+  }
+  return Object.freeze({
+    password: readString(value.password, 'attachedKey.password', 1024 * 1024),
+    authenticatedVault: new Uint8Array(authenticatedVault),
+    keyDomainId: readString(value.keyDomainId, 'attachedKey.keyDomainId', 512),
+    accountId: readString(value.accountId, 'attachedKey.accountId', 512),
+    attachmentId: readString(value.attachmentId, 'attachedKey.attachmentId', 512)
+  })
+}
+
+function readMlDsaSigningFields(record: UnknownRecord): string | false {
+  const hasScheme = Object.prototype.hasOwnProperty.call(record, 'scheme')
+  const hasKey = Object.prototype.hasOwnProperty.call(record, 'signingPublicKey')
+  if (!hasScheme && !hasKey) return false
+  if (record.scheme !== 'ml-dsa-65' || typeof record.signingPublicKey !== 'string') {
+    throw new Error('NEAR ML-DSA signing payload is invalid')
+  }
+  const key = parseNearAnyPublicKey(record.signingPublicKey)
+  if (key.scheme !== 'ml-dsa-65') throw new Error('NEAR ML-DSA signing payload is invalid')
+  return key.publicKey
 }
 
 function nearPermission(value: unknown): NearAccessKeyPermissionSummary {
@@ -234,7 +366,7 @@ async function nearAction(value: unknown): Promise<NearActionSummary> {
       assertExactKeys(record, ['type', 'publicKey', 'nonce', 'permission'], [], 'action')
       return Object.freeze({
         kind: 'add-key',
-        publicKey: readString(record.publicKey, 'publicKey', 128),
+        publicKey: parseNearAnyPublicKey(readString(record.publicKey, 'publicKey', 4096)).publicKey,
         nonce: readUnsignedDecimal(record.nonce, 'nonce'),
         permission: nearPermission(record.permission)
       })
@@ -242,7 +374,7 @@ async function nearAction(value: unknown): Promise<NearActionSummary> {
       assertExactKeys(record, ['type', 'publicKey'], [], 'action')
       return Object.freeze({
         kind: 'delete-key',
-        publicKey: readString(record.publicKey, 'publicKey', 128)
+        publicKey: parseNearAnyPublicKey(readString(record.publicKey, 'publicKey', 4096)).publicKey
       })
     case 'deleteAccount':
       assertExactKeys(record, ['type', 'beneficiaryId'], [], 'action')
@@ -253,13 +385,76 @@ async function nearAction(value: unknown): Promise<NearActionSummary> {
   }
 }
 
+function assertPreparedNearAccount(
+  account: RawDerivedEd25519Account,
+  chainId: string,
+  accountIndex: number,
+  imported: boolean,
+  pea: NearPeaSigningBinding | undefined
+): void {
+  if (!pea) {
+    assertRawEd25519AccountMatches(account, 'near', chainId, accountIndex, imported)
+    return
+  }
+  // The prepared PEA account is an imported ed25519 key. The parent index is bound by
+  // the derived implicit account, which must stay distinct from the main NEAR account.
+  if (
+    account.accountId !== `${chainId}:${account.address}` ||
+    account.addressScheme !== 'near' ||
+    account.derivationScheme !== 'imported' ||
+    account.derivationPath !== 'm' ||
+    account.address !== pea.expectedAddress ||
+    account.publicKey !== pea.expectedPublicKey ||
+    account.address === pea.mainAddress
+  ) {
+    throw new Error('Prepared NEAR PEA signer does not match its parent account')
+  }
+}
+
+function transactionChangesNearKey(transaction: UnknownRecord): boolean {
+  if (!Array.isArray(transaction.actions)) return false
+  return transaction.actions.some(action => {
+    if (typeof action !== 'object' || action === null) return false
+    const type = Reflect.get(action, 'type')
+    return type === 'addKey' || type === 'deleteKey'
+  })
+}
+
+function assertPreparedNearKeyChange(
+  transaction: UnknownRecord,
+  summary: UnknownRecord,
+  actions: readonly NearActionSummary[]
+): void {
+  const changesKey =
+    actions.some(action => action.kind === 'add-key' || action.kind === 'delete-key') ||
+    transactionChangesNearKey(transaction)
+  if (!changesKey) return
+  if (!sameAccount(summary.signerId, summary.receiverId)) {
+    throw new Error('NEAR key change requires the receiver account to equal the signer')
+  }
+  if (!sameAccount(transaction.signerId, transaction.receiverId)) {
+    throw new Error('NEAR key change requires the receiver account to equal the signer')
+  }
+}
+
+function sameAccount(signerId: unknown, receiverId: unknown): boolean {
+  return typeof signerId === 'string' && signerId.length > 0 && signerId === receiverId
+}
+
 async function adaptNearTransaction(
   raw: unknown,
-  payload: Extract<NearSigningPreparePayload, { kind: 'near-transaction' }>,
+  payload: Extract<
+    NearSigningPreparePayload,
+    { kind: 'near-transaction' | 'pea-near-transaction' }
+  >,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  imported: boolean,
+  pea: NearPeaSigningBinding | undefined
 ): Promise<AdaptedNearPreparedSigning> {
+  if (payload.kind === 'near-transaction' && payload.scheme === 'ml-dsa-65') {
+    return adaptMlDsaTransaction(raw, payload, commandId, expiresAt)
+  }
   const prepared = parseRawPreparedValue(raw, 'PreparedNearTransaction')
   assertExactKeys(
     prepared.value,
@@ -268,7 +463,13 @@ async function adaptNearTransaction(
     'prepared'
   )
   const account = parseRawEd25519Account(prepared.value.account, 'near')
-  assertRawEd25519AccountMatches(account, 'near', payload.chainId, payload.accountIndex, imported)
+  assertPreparedNearAccount(
+    account,
+    payload.chainId,
+    payload.accountIndex,
+    imported,
+    payload.kind === 'pea-near-transaction' ? pea : undefined
+  )
   const rawSummary = readRecord(prepared.value.summary, 'PreparedNearTransaction.summary')
   assertExactKeys(
     rawSummary,
@@ -298,6 +499,7 @@ async function adaptNearTransaction(
   const actions = await Promise.all(
     readArray(rawSummary.actions, 'actions', item => item, 100).map(nearAction)
   )
+  assertPreparedNearKeyChange(payload.transaction, rawSummary, actions)
   const summary = parseSigningSummary(
     {
       schema: 'near.transaction.v1',
@@ -332,15 +534,25 @@ async function adaptNearTransaction(
 
 async function adaptNearMessage(
   raw: unknown,
-  payload: Extract<NearSigningPreparePayload, { kind: 'near-nep413-message' }>,
+  payload: Extract<NearSigningPreparePayload, { kind: 'near-nep413-message' | 'pea-near-message' }>,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  imported: boolean,
+  pea: NearPeaSigningBinding | undefined
 ): Promise<AdaptedNearPreparedSigning> {
+  if (payload.kind === 'near-nep413-message' && payload.scheme === 'ml-dsa-65') {
+    return adaptMlDsaMessage(raw, payload, commandId, expiresAt)
+  }
   const prepared = parseRawPreparedValue(raw, 'PreparedNearMessage')
   assertExactKeys(prepared.value, ['requestId', 'account', 'summary'], [], 'prepared')
   const account = parseRawEd25519Account(prepared.value.account, 'near')
-  assertRawEd25519AccountMatches(account, 'near', payload.chainId, payload.accountIndex, imported)
+  assertPreparedNearAccount(
+    account,
+    payload.chainId,
+    payload.accountIndex,
+    imported,
+    payload.kind === 'pea-near-message' ? pea : undefined
+  )
   const rawSummary = readRecord(prepared.value.summary, 'PreparedNearMessage.summary')
   assertExactKeys(
     rawSummary,
@@ -401,28 +613,204 @@ async function adaptNearMessage(
   })
 }
 
+async function adaptMlDsaTransaction(
+  raw: unknown,
+  payload: Extract<NearSigningPreparePayload, { kind: 'near-transaction' }>,
+  commandId: SigningCommandId,
+  expiresAt: number
+): Promise<AdaptedNearPreparedSigning> {
+  if (payload.scheme !== 'ml-dsa-65' || payload.signingPublicKey === undefined) {
+    throw new Error('Invalid NEAR signing payload')
+  }
+  const prepared = parseRawPreparedValue(raw, 'PreparedNearTransaction')
+  assertExactKeys(
+    prepared.value,
+    ['requestId', 'account', 'transactionHash', 'summary'],
+    [],
+    'prepared'
+  )
+  const account = parseRawNearMlDsaAccessKey(prepared.value.account)
+  if (account.chainId !== payload.chainId) {
+    throw new Error('Prepared NEAR transaction signer does not match')
+  }
+  const rawSummary = readRecord(prepared.value.summary, 'PreparedNearTransaction.summary')
+  assertNearMlDsaSummaryBinding({
+    accountKeyBinding: rawSummary.accountKeyBinding,
+    signingImplicitAccountIdPresent: Object.prototype.hasOwnProperty.call(
+      rawSummary,
+      'signingImplicitAccountId'
+    ),
+    summaryPublicKey: rawSummary.signingPublicKey,
+    primaryPublicKey: payload.signingPublicKey
+  })
+  if (rawSummary.signingPublicKey !== account.publicKey || rawSummary.chainId !== payload.chainId) {
+    throw new Error('Prepared NEAR transaction signer does not match')
+  }
+  assertExactKeys(
+    rawSummary,
+    [
+      'chainId',
+      'signerId',
+      'receiverId',
+      'signingPublicKey',
+      'accountKeyBinding',
+      'nonce',
+      'blockHash',
+      'transactionHash',
+      'totalDepositYocto',
+      'actions'
+    ],
+    [],
+    'NEAR summary'
+  )
+  const actions = await Promise.all(
+    readArray(rawSummary.actions, 'actions', item => item, 100).map(nearAction)
+  )
+  assertPreparedNearKeyChange(payload.transaction, rawSummary, actions)
+  const summary = parseSigningSummary(
+    {
+      schema: 'near.transaction.v1',
+      chainId: payload.chainId,
+      operation: 'transaction',
+      review: { level: 'standard', issues: [] },
+      fields: {
+        signerId: rawSummary.signerId,
+        publicKey: account.publicKey,
+        nonce: rawSummary.nonce,
+        receiverId: rawSummary.receiverId,
+        blockHash: rawSummary.blockHash,
+        actions
+      }
+    },
+    { family: 'near', chainId: payload.chainId, operation: 'transaction' }
+  )
+  return Object.freeze({
+    rawRequestId: prepared.requestId,
+    kind: payload.kind,
+    account,
+    prepared: preparedCommand(
+      commandId,
+      payload.chainId,
+      'transaction',
+      summary,
+      await sha256(utf8Bytes(JSON.stringify(payload.transaction))),
+      expiresAt
+    )
+  })
+}
+
+async function adaptMlDsaMessage(
+  raw: unknown,
+  payload: Extract<NearSigningPreparePayload, { kind: 'near-nep413-message' }>,
+  commandId: SigningCommandId,
+  expiresAt: number
+): Promise<AdaptedNearPreparedSigning> {
+  if (payload.scheme !== 'ml-dsa-65' || payload.signingPublicKey === undefined) {
+    throw new Error('Invalid NEAR signing payload')
+  }
+  const prepared = parseRawPreparedValue(raw, 'PreparedNearMessage')
+  assertExactKeys(prepared.value, ['requestId', 'account', 'summary'], [], 'prepared')
+  const account = parseRawNearMlDsaAccessKey(prepared.value.account)
+  if (account.chainId !== payload.chainId) {
+    throw new Error('Prepared NEAR message signer does not match')
+  }
+  const rawSummary = readRecord(prepared.value.summary, 'PreparedNearMessage.summary')
+  if (rawSummary.requiresFullAccessKey !== true) {
+    throw new Error('Prepared NEAR ML-DSA message requires a FullAccess key')
+  }
+  assertNearMlDsaSummaryBinding({
+    accountKeyBinding: rawSummary.accountKeyBinding,
+    signingImplicitAccountIdPresent: Object.prototype.hasOwnProperty.call(
+      rawSummary,
+      'signingImplicitAccountId'
+    ),
+    summaryPublicKey: rawSummary.publicKey,
+    primaryPublicKey: payload.signingPublicKey
+  })
+  if (rawSummary.publicKey !== account.publicKey || rawSummary.chainId !== payload.chainId) {
+    throw new Error('Prepared NEAR message signer does not match')
+  }
+  assertExactKeys(
+    rawSummary,
+    [
+      'chainId',
+      'accountId',
+      'publicKey',
+      'accountKeyBinding',
+      'message',
+      'recipient',
+      'nonce',
+      'callbackUrl',
+      'state',
+      'signingHash',
+      'requiresFullAccessKey'
+    ],
+    [],
+    'NEAR message summary'
+  )
+  const messageBytes = utf8Bytes(readString(rawSummary.message, 'message', 256 * 1024))
+  const message = await canonicalContent(messageBytes, 'utf8')
+  const summary = parseSigningSummary(
+    {
+      schema: 'near.nep413-message.v1',
+      chainId: payload.chainId,
+      operation: 'message',
+      review: { level: 'standard', issues: [] },
+      fields: {
+        signerId: rawSummary.accountId,
+        publicKey: account.publicKey,
+        message,
+        nonceBase64: rawSummary.nonce,
+        recipient: rawSummary.recipient,
+        callbackUrl: rawSummary.callbackUrl
+      }
+    },
+    { family: 'near', chainId: payload.chainId, operation: 'message' }
+  )
+  return Object.freeze({
+    rawRequestId: prepared.requestId,
+    kind: payload.kind,
+    account,
+    prepared: preparedCommand(
+      commandId,
+      payload.chainId,
+      'message',
+      summary,
+      await sha256(utf8Bytes(JSON.stringify(payload.request))),
+      expiresAt
+    )
+  })
+}
+
 export async function adaptNearPreparedSigning(
   raw: unknown,
   payload: NearSigningPreparePayload,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  imported: boolean,
+  pea?: NearPeaSigningBinding
 ): Promise<AdaptedNearPreparedSigning> {
+  if ((payload.kind === 'pea-near-transaction' || payload.kind === 'pea-near-message') && !pea) {
+    throw new Error('NEAR PEA signing binding is missing')
+  }
   switch (payload.kind) {
     case 'near-transaction':
-      return adaptNearTransaction(raw, payload, commandId, expiresAt, imported)
+    case 'pea-near-transaction':
+      return adaptNearTransaction(raw, payload, commandId, expiresAt, imported, pea)
     case 'near-nep413-message':
-      return adaptNearMessage(raw, payload, commandId, expiresAt, imported)
+    case 'pea-near-message':
+      return adaptNearMessage(raw, payload, commandId, expiresAt, imported, pea)
   }
 }
 
 export function adaptNearSignedResult(
   kind: NearPendingSigningKind,
   raw: unknown,
-  account: RawDerivedEd25519Account
+  account: RawDerivedEd25519Account | RawNearMlDsaAccessKey
 ): SigningResult {
   switch (kind) {
-    case 'near-transaction': {
+    case 'near-transaction':
+    case 'pea-near-transaction': {
       const signed = parseRawSignedNearTransaction(raw)
       return Object.freeze({
         kind: 'signed-payload',
@@ -430,7 +818,8 @@ export function adaptNearSignedResult(
         transactionId: signed.transactionHash
       })
     }
-    case 'near-nep413-message': {
+    case 'near-nep413-message':
+    case 'pea-near-message': {
       const signed = parseRawSignedNearMessage(raw)
       if (signed.publicKey !== account.publicKey)
         throw new Error('NEAR signed message public key mismatch')

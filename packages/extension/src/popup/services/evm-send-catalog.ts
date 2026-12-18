@@ -1,8 +1,9 @@
 import { parseAssetId, type ChainDefinition } from '@/core/chains/registry'
-import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
-import { getSolanaNetworkConfig } from '@/config/networks'
 import { getConfidentialEvmChain } from '@/core/services/rhea-swap/rhea-confidential-support'
-import { resolveCrossChainSendDestinationSupport } from './cross-chain-send-assets'
+import {
+  findRheaSwapDescriptorForWalletChain,
+  resolveCrossChainSendDestinationSupport
+} from './cross-chain-send-assets'
 import { getEnabledSwapChains } from './swap-catalog-loading'
 import { rheaSwapClient } from './rhea-swap-client'
 
@@ -40,14 +41,8 @@ export function readEvmSendDestinationSupport(
   } catch {
     return local
   }
-  const descriptorFor = (chainId: string) =>
-    RHEA_SWAP_CHAIN_CATALOG.find(chain =>
-      chain.walletFamily === 'evm'
-        ? chainId === `eip155:${chain.apiChainId}`
-        : chain.walletFamily === 'solana' && chainId === getSolanaNetworkConfig('mainnet').chainId
-    )
-  const source = descriptorFor(sourceChainId)
-  const destination = descriptorFor(input.destinationChainId)
+  const source = findRheaSwapDescriptorForWalletChain(sourceChainId)
+  const destination = findRheaSwapDescriptorForWalletChain(input.destinationChainId)
   if (!source || !destination) return local
   return resolveCrossChainSendDestinationSupport({
     ...input,

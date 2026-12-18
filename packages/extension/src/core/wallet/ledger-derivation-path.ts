@@ -1,10 +1,6 @@
 import { isLedgerDerivationIndex, type LedgerDerivationIndex } from './ledger-account-page'
-import {
-  ledgerDefaultDraft,
-  ledgerPathFixed,
-  ledgerTemplatePath,
-  type LedgerPathTemplateId
-} from './ledger-path-template'
+import { evmHistoricalPath } from './evm-ledger-selection'
+import { ledgerDefaultDraft, ledgerPathFixed, ledgerTemplatePath } from './ledger-path-template'
 
 export type LedgerDerivationMode = 'ledger-live' | 'standard' | 'legacy' | 'root' | 'noir'
 export type LedgerEvmDerivationMode = Extract<
@@ -48,21 +44,11 @@ function pagedIndex(value: number): LedgerDerivationIndex {
   return checked
 }
 
-const EVM_PATH_TEMPLATE: Record<LedgerEvmDerivationMode, LedgerPathTemplateId> = {
-  'ledger-live': 'evm-ledger-live',
-  standard: 'evm-standard',
-  legacy: 'evm-legacy'
-}
-
 export function ledgerEvmDerivationPath(
   mode: LedgerEvmDerivationMode,
   accountIndex: number
 ): string {
-  const paged = pagedIndex(accountIndex)
-  return ledgerTemplatePath(
-    ledgerPathFixed(ledgerDefaultDraft(EVM_PATH_TEMPLATE[mode], paged)),
-    paged
-  )
+  return evmHistoricalPath(mode, pagedIndex(accountIndex))
 }
 
 export function ledgerSolanaDerivationPath(
@@ -104,7 +90,7 @@ export function validateLedgerEvmDerivationPath(path: string): string {
         /^\d+'$/.test(parts[2]) &&
         parts[3] === '0' &&
         /^\d+$/.test(parts[4])) ||
-      (parts.length === 4 && parts[2] === "0'" && /^\d+$/.test(parts[3]))
+      (parts.length === 4 && /^\d+'$/.test(parts[2]) && /^\d+$/.test(parts[3]))
     )
   ) {
     throw new Error('Unsupported Ledger EVM derivation path')
@@ -124,6 +110,31 @@ export function validateLedgerSolanaDerivationPath(path: string): string {
     throw new Error('Invalid Ledger Solana derivation path')
   }
   return path
+}
+
+export const DEFAULT_LEDGER_NEAR_PATH_PREFIX = "44'/397'/0'/0'"
+
+/** Builds one hardened NEAR path from the prefix and index chosen on the Ledger tab. */
+export function composeLedgerNearDerivationPath(
+  prefix: string,
+  accountIndex: number
+): string | null {
+  if (
+    typeof prefix !== 'string' ||
+    prefix !== prefix.trim() ||
+    prefix.length === 0 ||
+    prefix.length > 64
+  ) {
+    return null
+  }
+  if (!Number.isSafeInteger(accountIndex) || accountIndex < 0 || accountIndex > MAX_INDEX) {
+    return null
+  }
+  try {
+    return validateLedgerNearDerivationPath(`m/${prefix}/${accountIndex}'`)
+  } catch {
+    return null
+  }
 }
 
 export function validateLedgerNearDerivationPath(path: string): string {

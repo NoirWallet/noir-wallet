@@ -106,6 +106,7 @@ export interface LedgerPendingSigning {
   readonly requestDigest: string
   readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
   readonly tabId?: number
+  readonly hostDocumentId?: string
 }
 
 function bounded(value: unknown, label: string, maximum = 1_500_000): string {
@@ -247,7 +248,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
       'summary',
       'requestDigest'
     ],
-    ['origin', 'purpose', 'tabId', 'displayTokenMetadata'],
+    ['origin', 'purpose', 'tabId', 'hostDocumentId', 'displayTokenMetadata'],
     'Ledger pending signing'
   )
   const requestId = bounded(item.requestId, 'Ledger request ID', 128)
@@ -258,11 +259,15 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   const chainId = parseChainId(bounded(scope.chainId, 'Ledger chain ID', 64)).id
   const parsedRequest = request(item.request, chainId)
   const purpose = item.purpose
+  const confidentialPurpose =
+    purpose === 'confidential-session' || purpose === 'confidential-order-status'
+      ? purpose
+      : undefined
+  const confidentialMessage =
+    parsedRequest.kind === 'personal-sign' || parsedRequest.kind === 'near-nep413-message'
   if (
     purpose !== undefined &&
-    ((purpose !== 'confidential-session' && purpose !== 'confidential-order-status') ||
-      parsedRequest.kind !== 'personal-sign' ||
-      item.origin !== undefined)
+    (confidentialPurpose === undefined || !confidentialMessage || item.origin !== undefined)
   )
     throw new Error('Invalid Ledger Confidential signing purpose')
   const fingerprint = readRecord(item.payloadFingerprint, 'Ledger payload fingerprint')
@@ -311,6 +316,13 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   }
   const tabId =
     item.tabId === undefined ? undefined : readSafeInteger(item.tabId, 'Ledger signing tab ID')
+  const hostDocumentId =
+    item.hostDocumentId === undefined
+      ? undefined
+      : bounded(item.hostDocumentId, 'Ledger approval document', 200)
+  if (hostDocumentId !== undefined && hostDocumentId.length === 0) {
+    throw new Error('Invalid Ledger approval document')
+  }
   const evmRequest =
     parsedRequest.kind === 'transaction' ||
     parsedRequest.kind === 'personal-sign' ||
@@ -333,10 +345,11 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
     payloadFingerprint: Object.freeze({ algorithm: 'sha256', digestHex: fingerprint.digestHex }),
     expiresAt,
     ...(origin === undefined ? {} : { origin }),
-    ...(purpose === undefined ? {} : { purpose }),
+    ...(confidentialPurpose === undefined ? {} : { purpose: confidentialPurpose }),
     summary: parsedSummary,
     requestDigest,
     ...(displayTokenMetadata === undefined ? {} : { displayTokenMetadata }),
-    ...(tabId === undefined ? {} : { tabId })
+    ...(tabId === undefined ? {} : { tabId }),
+    ...(hostDocumentId === undefined ? {} : { hostDocumentId })
   })
 }

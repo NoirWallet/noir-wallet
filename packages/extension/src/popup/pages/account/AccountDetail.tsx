@@ -23,7 +23,7 @@ import {
 import { RemoveWalletContent } from '../../components/account/RemoveWalletContent'
 import { useNavigate } from '../../provider/Router'
 import { useDialog } from '../../hooks/useDialog'
-import { useWalletStore } from '@/store/wallet-store'
+import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getAccountDisplayName } from '@/lib/format'
 import { openHardwareConnectTab } from '@/lib/hardware-tab'
@@ -36,6 +36,10 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import {
+  nearAccessKeysEntryVisible,
+  nearFeatureEnabled
+} from '../near/access-keys/access-key-screen'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 import { useActiveAccountNetworks } from '../../hooks/useActiveAccountNetworks'
 import {
@@ -155,7 +159,7 @@ function AccountDetails({
   retained?: { wallet: WalletItem; account: AccountData }
 }) {
   const { t } = useTranslation()
-  const { navigate, goBack } = useNavigate()
+  const { navigate, goBack, replace } = useNavigate()
   const { alert, confirm } = useDialog()
   const { currentWalletId, currentAccountId } = useWalletStore()
   const openResyncZcash = useResyncZcash()
@@ -163,6 +167,7 @@ function AccountDetails({
   const [renameDraft, setRenameDraft] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [removeWalletOpen, setRemoveWalletOpen] = useState(false)
+  const [removesLastWallet, setRemovesLastWallet] = useState(false)
 
   const wallet = retained?.wallet
   const account = retained?.account
@@ -170,6 +175,14 @@ function AccountDetails({
   const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
   const isCurrentAccount = walletId === currentWalletId && accountId === currentAccountId
   const zcashEnabled = account && isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
+  const showPrivateKey =
+    !isHardwareWallet ||
+    (account != null &&
+      nearAccessKeysEntryVisible({
+        nearFeatureEnabled: nearFeatureEnabled(),
+        account,
+        network: DEFAULT_NETWORK
+      }))
 
   const menuItems = [
     zcashEnabled
@@ -215,7 +228,7 @@ function AccountDetails({
             action: () => navigate(`/view-seed-phrase?${query}`)
           }
         : null,
-    !isHardwareWallet
+    showPrivateKey
       ? {
           label: t('account.privateKeyMenu'),
           icon: 'lucide:key-round',
@@ -224,7 +237,16 @@ function AccountDetails({
       : null
   ].filter(item => item !== null)
 
+  async function finishAccountRemoval(): Promise<void> {
+    await rehydrateWalletStore()
+    const retained = useWalletStore.getState().wallets.length > 0
+    const native = retained ? false : await accountNetworksClient.hasWallet()
+    if (!retained && !native) replace('/onboarding')
+    else goBack()
+  }
+
   async function removeAccount() {
+    let removesDeviceWallet = false
     if (!wallet || wallet.accounts.length === 1) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
@@ -235,9 +257,7 @@ function AccountDetails({
         ) {
           throw new Error(t('account.inventoryUnavailable'))
         }
-        if (!catalog.accounts.some(item => item.walletId !== walletId)) {
-          throw new Error(t('account.lastWallet'))
-        }
+        removesDeviceWallet = !catalog.accounts.some(item => item.walletId !== walletId)
       } catch (error) {
         await alert({
           title: t('account.removeWalletFailed'),
@@ -247,14 +267,17 @@ function AccountDetails({
       }
     }
     if (wallet?.accounts.length === 1 && !isHardwareWallet) {
+      setRemovesLastWallet(removesDeviceWallet)
       setRemoveWalletOpen(true)
       return
     }
     const ok = await confirm({
       title: t('account.removeAccount'),
-      message: wallet
-        ? t('account.removeAccountWarning', { name: accountName })
-        : t('account.removeImportedWarning', { name: accountName }),
+      message: removesDeviceWallet
+        ? t('account.removeLastWalletWarning', { name: accountName })
+        : wallet
+          ? t('account.removeAccountWarning', { name: accountName })
+          : t('account.removeImportedWarning', { name: accountName }),
       confirmText: t('common.remove'),
       variant: 'danger'
     })
@@ -271,7 +294,7 @@ function AccountDetails({
             settings.setImportedAccountPreference(key, false)
         }
       }
-      goBack()
+      await finishAccountRemoval()
     } catch (error) {
       await alert({
         title: t('account.removeAccountFailed'),
@@ -402,9 +425,11 @@ function AccountDetails({
             </DialogHeader>
             <RemoveWalletContent
               walletId={walletId}
+              accountId={accountId}
+              removesLastWallet={removesLastWallet}
               onRemove={async verification => {
                 await zcashWalletRuntimeClient.removeAccount(walletId, accountId, verification)
-                goBack()
+                await finishAccountRemoval()
               }}
               onCancel={() => setRemoveWalletOpen(false)}
               onViewBackup={() =>

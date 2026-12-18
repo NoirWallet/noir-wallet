@@ -66,6 +66,7 @@ export interface SigningSummaryReviewProps {
   readonly evmPresentation?: EvmReviewPresentationOptions
   readonly confirmLabel?: string
   readonly confirmLoading?: boolean
+  readonly footerNote?: string
   readonly typedDataJson?: string | null
   readonly siteAmountRaw?: string | null
   readonly onEditSpendingCap?: (amountRaw: string) => Promise<void>
@@ -495,6 +496,7 @@ export function SigningSummaryReview({
   evmPresentation,
   confirmLabel: confirmLabelOverride,
   confirmLoading = false,
+  footerNote,
   typedDataJson,
   siteAmountRaw,
   onEditSpendingCap,
@@ -533,26 +535,31 @@ export function SigningSummaryReview({
   return (
     <ApprovalWindowLayout
       footer={
-        <div className="flex gap-3">
-          <Button
-            variant="outline"
-            size="lg"
-            className="flex-1"
-            disabled={isSubmitting}
-            onClick={onReject}
-          >
-            {t('dapp.reject')}
-          </Button>
-          <Button
-            variant={isBlocked ? 'secondary' : 'default'}
-            size="lg"
-            className="flex-1"
-            disabled={isBlocked || confirmDisabled}
-            isLoading={isSubmitting || confirmLoading}
-            onClick={onConfirm}
-          >
-            {renderedConfirmLabel}
-          </Button>
+        <div className="space-y-3">
+          {footerNote ? (
+            <p className="text-center text-sm text-muted-foreground">{footerNote}</p>
+          ) : null}
+          <div className="flex gap-3">
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1"
+              disabled={isSubmitting}
+              onClick={onReject}
+            >
+              {t('dapp.reject')}
+            </Button>
+            <Button
+              variant={isBlocked ? 'secondary' : 'default'}
+              size="lg"
+              className="flex-1"
+              disabled={isBlocked || confirmDisabled}
+              isLoading={isSubmitting || confirmLoading}
+              onClick={onConfirm}
+            >
+              {renderedConfirmLabel}
+            </Button>
+          </div>
         </div>
       }
     >

@@ -605,6 +605,26 @@ it('retains older quote timing budgets when saving new sessions and rejects inva
     }
   }
   await store.put(current)
+  // A signed NEAR batch must keep its quote even when the quote cache reaches capacity.
+  const sessionRecords = new Map([
+    [
+      `rhea_swap_near:${encodeURIComponent(legacy.quoteHandle)}`,
+      { quoteHandle: legacy.quoteHandle, signedTransactions: [{ sourceHash: 'signed' }] }
+    ]
+  ])
+  chrome.storage.session = {
+    async get() {
+      return Object.fromEntries(sessionRecords)
+    }
+  }
+  for (let index = 0; index < 15; index += 1) {
+    await store.put({
+      ...current,
+      quoteHandle: `rhea-quote:capacity-${index}`,
+      receivedAt: index + 2
+    })
+  }
+  assert.ok(await store.get(legacy.quoteHandle))
   assert.deepEqual(
     (await new ChromeRheaSwapQuoteStore().get(legacy.quoteHandle)).request,
     legacy.request

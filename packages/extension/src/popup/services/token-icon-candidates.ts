@@ -1,4 +1,9 @@
 import type { SwapToken } from '@/core/services/intents-api'
+import {
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID,
+  NEAR_WRAPPED_PROTOCOL_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import { MARKET_ASSETS } from '@/config/asset-market-assets'
 import {
   findBundledWalletMarketAssetId,
@@ -6,7 +11,10 @@ import {
 } from '@/core/prices/bundled-market-assets'
 
 interface TokenIconCandidateInput {
-  readonly token?: Pick<SwapToken, 'blockchain' | 'contractAddress' | 'icon' | 'coingeckoIcon'>
+  readonly token?: Partial<Pick<SwapToken, 'blockchain'>> &
+    Pick<SwapToken, 'contractAddress' | 'icon' | 'coingeckoIcon'> & {
+      readonly isNative?: boolean
+    }
   readonly icon?: string
   readonly assetId?: string
   readonly symbol?: string
@@ -14,7 +22,14 @@ interface TokenIconCandidateInput {
   readonly nativeChain?: string
   readonly bundledIcon?: string
   readonly contractIcon?: string
+  /** Cross-chain receive shows the wrap receipt as native NEAR. */
+  readonly nativeReceipt?: boolean
 }
+
+/** Rhea catalog logo for wrap.near. Confirmed as the white mark, not the green NEAR coin. */
+const WNEAR_CATALOG_ICON =
+  'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
+const GREEN_NEAR_PROVIDER_PATH = '/token/30c6d25381569047197b438656d22c7b.jpg'
 
 const customTokenIcons: Readonly<Record<string, string>> = Object.freeze({
   [MARKET_ASSETS.eth]: 'https://assets.zknoir.com/chain/ethereum.svg'
@@ -58,6 +73,38 @@ const nativeAssetIconUrls: Readonly<Record<string, string>> = Object.freeze({
   [MARKET_ASSETS.near]:
     'https://coin-images.coingecko.com/coins/images/10365/large/near.jpg?1696510367'
 })
+
+/** Native NEAR and Intents wrap.near share one icon. On-chain wNEAR does not. */
+function isCanonicalNearTokenAsset(assetId: string | undefined): boolean {
+  return assetId === NEAR_MAINNET_NATIVE_ASSET_ID || assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID
+}
+
+function iconPathname(value: string): string | null {
+  try {
+    return new URL(value).pathname
+  } catch {
+    return null
+  }
+}
+
+function isGreenNearIcon(value: string | undefined): boolean {
+  if (!value) return false
+  const path = iconPathname(value)
+  const green = iconPathname(nativeAssetIconUrls[MARKET_ASSETS.near] ?? '')
+  return path !== null && (path === green || path === GREEN_NEAR_PROVIDER_PATH)
+}
+
+function isOnChainWrappedNear(input: {
+  readonly token?: { readonly contractAddress?: string | null; readonly isNative?: boolean }
+  readonly assetId?: string
+  readonly nativeReceipt?: boolean
+}): boolean {
+  if (input.nativeReceipt) return false
+  if (input.assetId === NEAR_MAINNET_NATIVE_ASSET_ID) return false
+  if (input.token?.isNative === true && input.token.contractAddress == null) return false
+  if (input.token?.contractAddress === 'wrap.near') return true
+  return input.assetId === NEAR_MAINNET_WRAPPED_ASSET_ID
+}
 
 function getBundledNativeIconFallback(
   assetId: string | undefined,
@@ -153,8 +200,10 @@ export function getTokenIconCandidates({
   assetId,
   symbol,
   bundledIcon,
-  contractIcon
+  contractIcon,
+  nativeReceipt
 }: TokenIconCandidateInput): readonly string[] {
+  const onChainWrappedNear = isOnChainWrappedNear({ token, assetId, nativeReceipt })
   const providerIcon = isPublicIpfsIconUrl(token?.icon ?? undefined) ? undefined : token?.icon
   const metadataIcon = isCoinGeckoIconUrl(icon) || isPublicIpfsIconUrl(icon) ? undefined : icon
   const coinGeckoIcon = isCoinGeckoIconUrl(icon) ? icon : token?.coingeckoIcon
@@ -162,7 +211,9 @@ export function getTokenIconCandidates({
   const preferredNativeIcon =
     assetId && findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.avax
       ? nativeIcon
-      : undefined
+      : !onChainWrappedNear && isCanonicalNearTokenAsset(assetId)
+        ? nativeAssetIconUrls[MARKET_ASSETS.near]
+        : undefined
   const candidates = [
     formatTokenIcon({ assetId, token, symbol }),
     bundledIcon,
@@ -173,15 +224,25 @@ export function getTokenIconCandidates({
     isCoinGeckoIconUrl(contractIcon) ? contractIcon : undefined,
     nativeIcon
   ]
-
-  return Object.freeze(
-    candidates.filter(
-      (candidate, index): candidate is string =>
-        typeof candidate === 'string' &&
-        candidate.length > 0 &&
-        isOnlineIconUrl(candidate) &&
-        !isRetiredIconSource(candidate) &&
-        candidates.indexOf(candidate) === index
-    )
+  const unique = candidates.filter(
+    (candidate, index): candidate is string =>
+      typeof candidate === 'string' &&
+      candidate.length > 0 &&
+      isOnlineIconUrl(candidate) &&
+      !isRetiredIconSource(candidate) &&
+      candidates.indexOf(candidate) === index
   )
+  if (!onChainWrappedNear) return Object.freeze(unique)
+  const ownIcon = [token?.icon, icon].find(
+    (value): value is string =>
+      typeof value === 'string' && value.length > 0 && !isGreenNearIcon(value)
+  )
+  const chosen =
+    ownIcon && isOnlineIconUrl(ownIcon) && !isRetiredIconSource(ownIcon)
+      ? ownIcon
+      : WNEAR_CATALOG_ICON
+  return Object.freeze([
+    chosen,
+    ...unique.filter(candidate => candidate !== chosen && !isGreenNearIcon(candidate))
+  ])
 }

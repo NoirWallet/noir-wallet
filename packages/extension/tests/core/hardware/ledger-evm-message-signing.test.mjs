@@ -10,6 +10,7 @@ import {
   formatLedgerEvmSignature,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
+  LedgerBlindSigningDisabledError,
   recoverLedgerTypedDataSignature,
   resolveLedgerTypedDataSignature
 } from '../../../src/lib/ledger/evm-signature.ts'
@@ -251,6 +252,30 @@ test('an Ethereum app 6985 is replaced by one hash signature', async () => {
     assert.equal(calls, 1)
     assert.equal(await verifyTypedData({ ...cowOrder, address: account.address, signature }), true)
   }
+})
+
+test('an unreviewed 6985 does not ask for the hash when blind signing is off', async () => {
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        reviewedPayload: false,
+        guardBlindSigning: async () => {
+          throw new LedgerBlindSigningDisabledError()
+        },
+        signClear: async () => {
+          throw ethAppStatus('6985')
+        },
+        signHashes: async () => {
+          calls += 1
+          throw new Error('hash should not be sent')
+        }
+      }),
+    LedgerBlindSigningDisabledError
+  )
+  assert.equal(calls, 0)
 })
 
 test('a clear-sign cancel does not ask for the hash signature', async () => {

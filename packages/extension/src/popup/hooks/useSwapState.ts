@@ -4,7 +4,11 @@ import { type RheaSwapToken } from '@/core/services/rhea-swap'
 import { findAssetPrice } from '@/core/prices/asset-price'
 import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity'
 import { assetPriceClient } from '@/store/price'
-import { useSwapPreferences, type SavedSwapTokenSelection } from '@/store/swap-store'
+import {
+  normalizeSavedSwapTokenSelection,
+  useSwapPreferences,
+  type SavedSwapTokenSelection
+} from '@/store/swap-store'
 import { swapSessionReducer, type SwapSession } from '@/popup/services/swap-page-model'
 import {
   getSwapCatalogDisplaySeeds,
@@ -27,7 +31,8 @@ import type { Network } from '@/types'
 import {
   getSavedSwapDestinationAssetId,
   getSwapDestinationTokens,
-  resolveSwapApprovalTokenPair
+  resolveSwapApprovalTokenPair,
+  shouldClearSameSwapAssetPair
 } from '@/popup/services/swap-token-selection'
 import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import { useAssetPrices } from './useAssetPrices'
@@ -69,6 +74,15 @@ export function useSwapSession(entry: SwapSession, scope: string | null, remembe
     else return useSwapPreferences.persist.onFinishHydration(read)
   }, [scope])
   const hydrated = snapshot?.scope === scope
+  const saved = useMemo(
+    () =>
+      state.pair
+        ? normalizeSavedSwapTokenSelection(state.pair)
+        : hydrated
+          ? snapshot?.pair
+          : undefined,
+    [state.pair, hydrated, snapshot]
+  )
   useEffect(() => {
     if (remember && scope && hydrated && state.pair)
       useSwapPreferences.getState().setSavedTokenSelection(scope, state.pair)
@@ -79,7 +93,7 @@ export function useSwapSession(entry: SwapSession, scope: string | null, remembe
     dispatch,
     setAmount,
     hydrated,
-    saved: state.pair ?? (hydrated ? snapshot?.pair : undefined)
+    saved
   }
 }
 
@@ -94,28 +108,26 @@ export function useSwapState(
   const enabledChainKey = options.enabledChains?.map(chain => chain.id).join('|')
   const catalogScope = options.catalogScope === undefined ? preferenceScope : options.catalogScope
   const initializedCatalogContext = useRef<string | null>(null)
+  const stored = preferenceScope ? session.saved : undefined
+  const selection = {
+    ...stored,
+    tokenInId: stored?.tokenInId ?? options.savedSourceAssetId ?? null,
+    tokenOutId: stored?.tokenOutId ?? options.savedDestinationAssetId ?? null
+  }
+  const savedSourceAssetId = isSwapAssetOnEnabledChain(selection.tokenInId, options.enabledChains)
+    ? selection.tokenInId
+    : undefined
+  const savedDestinationAssetId =
+    !savedSourceAssetId ||
+    (isSwapAssetOnEnabledChain(options.sourceAssetId, options.enabledChains) &&
+      options.sourceAssetId !== savedSourceAssetId)
+      ? undefined
+      : getSavedSwapDestinationAssetId(selection, savedSourceAssetId)
   const [initialState] = useState(() => {
-    const stored = preferenceScope ? session.saved : undefined
-    const selection = {
-      tokenInId: stored?.tokenInId ?? options.savedSourceAssetId ?? null,
-      tokenOutId: stored?.tokenOutId ?? options.savedDestinationAssetId ?? null
-    }
-    const savedSourceAssetId = isSwapAssetOnEnabledChain(
-      selection?.tokenInId,
-      options.enabledChains
-    )
-      ? selection?.tokenInId
-      : undefined
-    const destinationAssetId =
-      !savedSourceAssetId ||
-      (isSwapAssetOnEnabledChain(options.sourceAssetId, options.enabledChains) &&
-        options.sourceAssetId !== savedSourceAssetId)
-        ? undefined
-        : getSavedSwapDestinationAssetId(selection, savedSourceAssetId)
     const plan = buildInitialSwapCatalogPlan({
       ...options,
       savedSourceAssetId,
-      savedDestinationAssetId: destinationAssetId
+      savedDestinationAssetId
     })
     const cachedSources = readCachedTokenCatalogByChain('from', plan.sourceChainIds)
     const sources =
@@ -198,13 +210,7 @@ export function useSwapState(
   }, [preferenceScope])
 
   useEffect(() => {
-    if (
-      preferenceScope &&
-      tokenIn &&
-      tokenOut &&
-      tokenIn.assetId === tokenOut.assetId &&
-      !(allowSameZecAssetPair && isZecToken(tokenIn) && tokenOut.sources.includes('near-intents'))
-    ) {
+    if (preferenceScope && shouldClearSameSwapAssetPair(tokenIn, tokenOut, allowSameZecAssetPair)) {
       setTokenOut(null)
     }
   }, [allowSameZecAssetPair, preferenceScope, tokenIn, tokenOut])
@@ -227,7 +233,8 @@ export function useSwapState(
         selection.tokenIn,
         selection.tokenOut?.blockchain === selection.tokenIn?.blockchain ? selection.tokenOut : null
       ].filter((token): token is RheaSwapToken => token != null)
-      const identity = (token: RheaSwapToken) => `${token.rheaChainId}:${token.rheaAddress}`
+      const identity = (token: RheaSwapToken) =>
+        `${token.rheaChainId}:${token.rheaAddress}:${token.isNative ? 'native' : 'token'}`
       const selectedByAddress = new Map(selected.map(token => [identity(token), token]))
       const refreshed = incoming.map(token => {
         const retained = selectedByAddress.get(identity(token))
@@ -241,26 +248,6 @@ export function useSwapState(
         refreshed,
         selected.filter(token => !refreshedAddresses.has(identity(token)))
       )
-    }
-    const readActiveSelection = () => {
-      const stored = preferenceScope ? session.saved : undefined
-      return {
-        tokenInId: stored?.tokenInId ?? options.savedSourceAssetId ?? null,
-        tokenOutId: stored?.tokenOutId ?? options.savedDestinationAssetId ?? null
-      }
-    }
-    const readSavedSourceAssetId = () => {
-      const savedId = readActiveSelection()?.tokenInId
-      return isSwapAssetOnEnabledChain(savedId, options.enabledChains) ? savedId : undefined
-    }
-    const readSavedDestinationAssetId = () => {
-      const selection = readActiveSelection()
-      const savedSourceId = readSavedSourceAssetId()
-      return !savedSourceId ||
-        (isSwapAssetOnEnabledChain(options.sourceAssetId, options.enabledChains) &&
-          options.sourceAssetId !== savedSourceId)
-        ? undefined
-        : getSavedSwapDestinationAssetId(selection, savedSourceId)
     }
     async function init() {
       if (options.enabledChains === undefined) {
@@ -282,8 +269,8 @@ export function useSwapState(
       }
       const plan = buildInitialSwapCatalogPlan({
         ...options,
-        savedSourceAssetId: readSavedSourceAssetId(),
-        savedDestinationAssetId: readSavedDestinationAssetId()
+        savedSourceAssetId,
+        savedDestinationAssetId
       })
       if (plan.sourceChainIds.length === 0) {
         setSourceCatalog([])
@@ -498,9 +485,7 @@ export function useSwapState(
 
   const destinationTokens = useMemo(() => {
     const catalog = getSwapDestinationTokens(tokenIn, sourceCatalog, crossChainDestinationCatalog)
-    return tokenOut &&
-      tokenOut.assetId !== tokenIn?.assetId &&
-      !findSwapTokenInCatalog(catalog, tokenOut)
+    return tokenOut && !findSwapTokenInCatalog(catalog, tokenOut)
       ? mergeTokenCatalogs(catalog, [tokenOut])
       : catalog
   }, [crossChainDestinationCatalog, sourceCatalog, tokenIn, tokenOut])
@@ -685,12 +670,14 @@ export function useSwapState(
         dispatch({
           type: 'pair',
           from: token,
-          to: current.tokenOut?.assetId === token.assetId ? null : current.tokenOut
+          to: shouldClearSameSwapAssetPair(token, current.tokenOut, allowSameZecAssetPair)
+            ? null
+            : current.tokenOut
         })
       setAmountOut('')
       setQuoteError(null)
     },
-    [catalogScope, markSelectionEdited, dispatch]
+    [catalogScope, markSelectionEdited, dispatch, allowSameZecAssetPair]
   )
 
   const selectTokenOut = useCallback(

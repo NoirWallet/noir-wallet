@@ -43,7 +43,7 @@ const INTERACTION_ADAPTERS: Readonly<Record<string, ActivityInteractionAdapter>>
   }),
   near: Object.freeze({
     family: 'near',
-    title: 'Contract action',
+    title: 'App Interaction',
     icon: 'lucide:blocks',
     targetLabel: 'Contract',
     fallbackNetworkName: 'NEAR',

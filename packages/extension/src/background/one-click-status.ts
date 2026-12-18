@@ -26,12 +26,14 @@ export async function authorizeOneClickOrderOwner(
   }
 }
 
+type OneClickStatusQuery = OneClickAccount & {
+  readonly order: OneClickOrder
+  readonly signal?: AbortSignal
+  readonly requireAuthorization?: boolean
+}
+
 export async function queryOneClickOrderStatus(
-  input: OneClickAccount & {
-    readonly order: OneClickOrder
-    readonly signal?: AbortSignal
-    readonly requireAuthorization?: boolean
-  }
+  input: OneClickStatusQuery
 ): Promise<unknown | null> {
   const { network, walletId, accountId, order } = input
   const config = getConfidentialFundingNetworkConfig(network)

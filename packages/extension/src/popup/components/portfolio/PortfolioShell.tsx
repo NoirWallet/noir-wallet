@@ -33,7 +33,8 @@ import {
   buildPortfolioDisplay,
   getPortfolioChainBalanceStatus,
   getPortfolioChainSection,
-  type PortfolioAssetGroup
+  type PortfolioAssetGroup,
+  type PortfolioTokenRow
 } from '@/popup/services/portfolio-presentation'
 
 type PortfolioViewMode = 'assets' | 'chains'
@@ -254,8 +255,8 @@ export function PortfolioShell({
     selectedChainIds,
     visibleConfidential,
     separateConfidential,
-    primaryAssetGroups,
-    lowValueAssetGroups,
+    primaryRows,
+    lowValueRows,
     sortedChains,
     networkOptions,
     zcashPlaceholder,
@@ -294,8 +295,8 @@ export function PortfolioShell({
   const zcashUnavailable =
     zcashPlaceholder && getPortfolioChainBalanceStatus(zcashPlaceholder) === 'unavailable'
   const hasAssetRows =
-    primaryAssetGroups.length > 0 ||
-    lowValueAssetGroups.length > 0 ||
+    primaryRows.length > 0 ||
+    lowValueRows.length > 0 ||
     visibleConfidential.length > 0 ||
     (view === 'assets' && !!zcashPlaceholder)
   // Balances arrive from cache before prices resolve; show price/fiat skeletons
@@ -341,6 +342,22 @@ export function PortfolioShell({
           </div>
         )}
       </div>
+    )
+  }
+
+  const renderTokenRow = (row: PortfolioTokenRow, scope: string) => {
+    if (row.kind === 'group') return renderAssetGroup(row.group, scope)
+    const { entry, chain } = row.holding
+    return (
+      <NearConfidentialHoldingRow
+        key={`${scope}:${entry.asset.tokenId}`}
+        entry={entry}
+        chain={chain?.chain}
+        showMarketPrice
+        balancesHidden={balancesHidden}
+        pricesLoading={pricesLoading}
+        onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
+      />
     )
   }
 
@@ -482,18 +499,7 @@ export function PortfolioShell({
                 />
               </button>
             )}
-            {primaryAssetGroups.map(group => renderAssetGroup(group, 'assets:all'))}
-            {separateConfidential.map(({ entry, chain }) => (
-              <NearConfidentialHoldingRow
-                key={entry.asset.tokenId}
-                entry={entry}
-                chain={chain?.chain}
-                showMarketPrice
-                balancesHidden={balancesHidden}
-                pricesLoading={pricesLoading}
-                onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
-              />
-            ))}
+            {primaryRows.map(row => renderTokenRow(row, 'assets:all'))}
             {unavailableChains.map(chain => (
               <UnavailableChainBalance
                 key={chain.chain.id}
@@ -504,7 +510,7 @@ export function PortfolioShell({
                 disabled={refreshDisabled}
               />
             ))}
-            {lowValueAssetGroups.length > 0 && (
+            {lowValueRows.length > 0 && (
               <section>
                 <button
                   type="button"
@@ -521,11 +527,11 @@ export function PortfolioShell({
                   </span>
                   <span className="text-xs text-muted">
                     {t(
-                      lowValueAssetGroups.length === 1
+                      lowValueRows.length === 1
                         ? 'portfolio.assetCountOne'
                         : 'portfolio.assetCount',
                       {
-                        count: String(lowValueAssetGroups.length)
+                        count: String(lowValueRows.length)
                       }
                     )}
                   </span>
@@ -541,7 +547,7 @@ export function PortfolioShell({
                 </button>
                 {lowValueExpanded && (
                   <div className="space-y-2">
-                    {lowValueAssetGroups.map(group => renderAssetGroup(group, 'assets:low-value'))}
+                    {lowValueRows.map(row => renderTokenRow(row, 'assets:low-value'))}
                   </div>
                 )}
               </section>
@@ -551,8 +557,12 @@ export function PortfolioShell({
           <div className="divide-y divide-border pb-2">
             {displayedChains.map(chain => {
               const expanded = expandedChainIds.has(chain.chain.id)
-              const { balanceStatus, chainFiat, hasNativeBalance, separateHoldings, assets } =
-                getPortfolioChainSection(chain, prices, visibleConfidential, confidentialZec)
+              const { balanceStatus, chainFiat, hasNativeBalance, rows } = getPortfolioChainSection(
+                chain,
+                prices,
+                visibleConfidential,
+                confidentialZec
+              )
               return (
                 <section
                   key={chain.chain.id}
@@ -641,7 +651,7 @@ export function PortfolioShell({
                         disabled={refreshDisabled}
                       />
                     )}
-                  {expanded && (chain.assets.length > 0 || separateHoldings.length > 0) && (
+                  {expanded && rows.length > 0 && (
                     <div
                       role="region"
                       aria-label={t('portfolio.networkTokenBalances', {
@@ -649,36 +659,39 @@ export function PortfolioShell({
                       })}
                       className="divide-y divide-border/70 border-t border-border/70"
                     >
-                      {assets.map(asset => (
-                        <PortfolioChainAssetRow
-                          key={asset.asset.id}
-                          entry={{ asset, chain }}
-                          domain={domain}
-                          prices={prices}
-                          confidentialZec={confidentialZec}
-                          balancesHidden={balancesHidden}
-                          pricesLoading={pricesLoading}
-                          onSelectAsset={selectAsset}
-                          onShield={onShieldForAsset?.(asset.asset.id)}
-                          onMoveToQuantumSafe={
-                            chain.chain.family === 'zcash' && asset.asset.kind === 'native'
-                              ? onMoveZecToQuantumSafe
-                              : undefined
-                          }
-                          swapCatalog={swapCatalog}
-                        />
-                      ))}
-                      {separateHoldings.map(({ entry }) => (
-                        <NearConfidentialHoldingRow
-                          key={entry.asset.tokenId}
-                          entry={entry}
-                          chain={chain.chain}
-                          showMarketPrice
-                          balancesHidden={balancesHidden}
-                          pricesLoading={pricesLoading}
-                          onClick={() => onSelectConfidentialAsset?.(entry.asset.tokenId)}
-                        />
-                      ))}
+                      {rows.map(row =>
+                        row.kind === 'asset' ? (
+                          <PortfolioChainAssetRow
+                            key={row.asset.asset.id}
+                            entry={{ asset: row.asset, chain }}
+                            domain={domain}
+                            prices={prices}
+                            confidentialZec={confidentialZec}
+                            balancesHidden={balancesHidden}
+                            pricesLoading={pricesLoading}
+                            onSelectAsset={selectAsset}
+                            onShield={onShieldForAsset?.(row.asset.asset.id)}
+                            onMoveToQuantumSafe={
+                              chain.chain.family === 'zcash' && row.asset.asset.kind === 'native'
+                                ? onMoveZecToQuantumSafe
+                                : undefined
+                            }
+                            swapCatalog={swapCatalog}
+                          />
+                        ) : (
+                          <NearConfidentialHoldingRow
+                            key={row.holding.entry.asset.tokenId}
+                            entry={row.holding.entry}
+                            chain={chain.chain}
+                            showMarketPrice
+                            balancesHidden={balancesHidden}
+                            pricesLoading={pricesLoading}
+                            onClick={() =>
+                              onSelectConfidentialAsset?.(row.holding.entry.asset.tokenId)
+                            }
+                          />
+                        )
+                      )}
                     </div>
                   )}
                 </section>
