@@ -77,7 +77,8 @@ import {
   useAccountDataStore
 } from '@/store/account-data-store'
 import { getNetworkConfig, getZcashRpcPoolKey, DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { isNu8QuoteCatchUpError } from '@/core/zcash/wallet-rpc-errors'
+import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
+import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
 import {
   ensureBonsaiEnabled,
   ensureRpcEndpointPreferencesLoaded,
@@ -199,8 +200,9 @@ function normalizeSupportedMnemonic(seedPhrase: string): string {
   return normalized
 }
 
-export type SyncBlocksOptions = {
-  signal?: AbortSignal
+type SyncBlocksOptions = {
+  signal: AbortSignal
+  yieldSignal?: AbortSignal
   priority?: 'foreground' | 'background'
   waitForTipAdvance?: boolean
   settlementHeight?: number | null
@@ -632,7 +634,7 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
-  private async ensureSingleWalletSyncTarget(walletId: string, timeoutMs = 30_000): Promise<void> {
+  private async ensureSingleWalletSyncTarget(walletId: string): Promise<void> {
     for (const otherId of [...this.activeSyncWalletIds]) {
       if (otherId !== walletId) {
         logger.warn('abort non-current sync', walletId, otherId)
@@ -645,7 +647,7 @@ export class BackgroundZcashWalletRuntime {
     if (this.isWalletSyncOperationActive(walletId)) {
       this.onSyncAbortRequested?.(walletId)
       await signalSyncAbort(walletId).catch(() => {})
-      await this.waitForSyncIdle(walletId, timeoutMs)
+      await this.waitForSyncIdle(walletId, 30_000)
     }
 
     await clearSyncAbort(walletId).catch(() => {})
@@ -1533,6 +1535,7 @@ export class BackgroundZcashWalletRuntime {
         balance = projectBonsaiBalance(result)
       } catch (error) {
         if (!canApply()) return
+        if (bonsaiQueryFailure(error)) throw error
         const reason = isRpcEndpointError(error) ? 'RPC' : stage
         logger.warn(`Bonsai balance ${reason} failed`, walletId, accountId)
         return backfill()
@@ -3184,6 +3187,37 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
+  async prepareNu8Send(
+    walletId: string,
+    accountId: string,
+    catchUp: (height: number) => Promise<SyncOutcome['status']>,
+    isCurrent: () => boolean
+  ) {
+    const network = this.network
+    const config = getNetworkConfig(network)
+    const pool = getZcashRpcPoolKey(config)
+    const matchesScope = () =>
+      isCurrent() &&
+      this.network === network &&
+      getZcashRpcPoolKey(getNetworkConfig(network)) === pool &&
+      this.store.currentWalletId === walletId &&
+      this.store.currentAccountId === accountId
+    const signal = AbortSignal.timeout(30_000)
+    const tip = await lightwalletd(config, { signal })
+      .getLatestBlockHeight()
+      .catch(() => null)
+    const ready =
+      tip !== null &&
+      matchesScope() &&
+      (this.getWalletScannedHeight(walletId) >= tip ||
+        (await waitForSharedPromise(catchUp(tip), signal).catch(() => 'failed')) === 'completed')
+    return () => {
+      if (!ready || !matchesScope() || this.getWalletScannedHeight(walletId) < tip) {
+        throw new ZcashSyncRequiredError()
+      }
+    }
+  }
+
   async runPaymentQuoteWithCatchUp<Quote>(
     estimate: (assertRetryScope?: () => void) => Promise<Quote>,
     catchUp: (
@@ -3213,8 +3247,9 @@ export class BackgroundZcashWalletRuntime {
     try {
       return await estimate()
     } catch (error) {
+      const failure = bonsaiQueryFailure(error)
       if (
-        !isNu8QuoteCatchUpError(error) ||
+        !failure ||
         !walletId ||
         !accountId ||
         currentNetwork !== network ||
@@ -3223,16 +3258,18 @@ export class BackgroundZcashWalletRuntime {
       ) {
         throw error
       }
-      const outcome = await waitForSharedPromise(
-        catchUp(network, walletId, accountId, height + 1),
-        AbortSignal.timeout(30_000)
-      ).catch(() => 'failed')
-      if (
-        outcome !== 'completed' ||
-        !isCurrent() ||
-        this.getWalletScannedHeight(walletId) <= height
-      ) {
-        throw error
+      if (failure === 'activation-unknown') {
+        const outcome = await waitForSharedPromise(
+          catchUp(network, walletId, accountId, height + 1),
+          AbortSignal.timeout(30_000)
+        ).catch(() => 'failed')
+        if (
+          outcome !== 'completed' ||
+          !isCurrent() ||
+          this.getWalletScannedHeight(walletId) <= height
+        ) {
+          throw error
+        }
       }
       const assertRetryScope = () => {
         if (!isCurrent()) throw error
@@ -3768,22 +3805,6 @@ export class BackgroundZcashWalletRuntime {
 
   getWalletScannedHeight(walletId: string): number {
     return this.accountDataStore.getWalletSyncState(this.network, walletId).currentHeight ?? 0
-  }
-
-  async prepareForTxCatchUp(
-    walletId: string,
-    accountId: string,
-    timeoutMs = 30_000
-  ): Promise<boolean> {
-    await this.ensureSingleWalletSyncTarget(walletId, timeoutMs)
-    await this.ensureWalletCoreAccount(walletId, accountId)
-    try {
-      await this.waitForAccountReady(timeoutMs)
-    } catch {
-      return false
-    }
-    const core = this.walletCores.get(walletId)
-    return !!core?.hasAccount()
   }
 
   async getWalletCore(
@@ -4998,43 +5019,28 @@ export class BackgroundZcashWalletRuntime {
    * Synchronize blockchain data by downloading and processing new blocks.
    * Broadcasts progress via chrome.runtime.sendMessage so popup can update UI.
    * Should only be called from background service worker context.
-   * @param isAborted - optional callback that returns true if sync should be cancelled
    */
-
   async syncBlocks(
-    isAbortRequested?: () => boolean,
-    targetWalletId?: string,
-    targetAccountId?: string,
-    options?: SyncBlocksOptions
+    syncWalletId: string,
+    syncAccountId: string,
+    options: SyncBlocksOptions
   ): Promise<SyncOutcome> {
-    const isAborted = () => options?.signal?.aborted === true || isAbortRequested?.() === true
+    const { signal, yieldSignal } = options
+    const isCancelled = () => signal.aborted
     const now = Date.now()
     const invocationStartedAt = performance.now()
     const debugRequestId = __DEBUG_LOGS__ ? createDebugRequestId('zcash-sync') : undefined
     const trace = <T>(stage: string, operation: () => Promise<T>) =>
       traceDebugStage(debugRequestId, stage, operation)
-    const backgroundBudgetReached = () =>
-      options?.maxDurationMs !== undefined &&
-      performance.now() - invocationStartedAt >= options.maxDurationMs
+    const delaySignal = yieldSignal ? AbortSignal.any([signal, yieldSignal]) : signal
+    const shouldYield = (checkBudget = true) =>
+      yieldSignal?.aborted ||
+      (checkBudget &&
+        options.maxDurationMs !== undefined &&
+        performance.now() - invocationStartedAt >= options.maxDurationMs)
 
-    const syncWalletId = targetWalletId || this.store.currentWalletId
-    const syncAccountId = targetAccountId || this.store.currentAccountId
     const syncNetwork = this.network
-
-    logger.log(
-      '[syncBlocks] Sync params from store',
-      syncWalletId || undefined,
-      syncAccountId || undefined
-    )
-
-    if (!syncWalletId || !syncAccountId) {
-      logger.log(
-        'No walletId/accountId, skipping',
-        syncWalletId || undefined,
-        syncAccountId || undefined
-      )
-      return { status: 'skipped' }
-    }
+    if (!syncWalletId || !syncAccountId) return { status: 'skipped' }
 
     const syncAccount = this.store.getAccount(syncWalletId, syncAccountId)
     if (!syncAccount || !isAccountNetworkEnabled(syncAccount, syncNetwork, 'zcash')) {
@@ -5106,7 +5112,7 @@ export class BackgroundZcashWalletRuntime {
       currentSyncState.currentHeight >= currentSyncState.latestHeight
 
     const setSyncState = (partial: Partial<import('@/store/account-data-store').SyncState>) => {
-      this.accountDataStore.setWalletSyncStateFor(syncNetwork, syncWalletId!, partial)
+      this.accountDataStore.setWalletSyncStateFor(syncNetwork, syncWalletId, partial)
     }
     let lastPersistedHeight = currentSyncState.lastPersistedHeight
     const setLastPersistedHeight = (height?: number) => {
@@ -5141,7 +5147,6 @@ export class BackgroundZcashWalletRuntime {
       let fullyScannedHeight = 0
       let hasCleanScanSummary = false
       let recoveredJournal = false
-      const isCancelled = () => isAborted?.() === true || options?.signal?.aborted === true
       const tryJournalRecovery = async (record: WalletPersistenceQuarantineRecord) => {
         partialReason = 'wallet_state_error'
         snapshotFailed = true
@@ -5159,7 +5164,7 @@ export class BackgroundZcashWalletRuntime {
             core,
             syncAccount,
             isCancelled,
-            options?.signal
+            signal
           )
         } catch (error) {
           if (isCancelled()) return false
@@ -5190,7 +5195,7 @@ export class BackgroundZcashWalletRuntime {
         })
         return { status: 'aborted' }
       }
-      if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
+      if (isCancelled()) return abortBeforeScan()
       if (persistenceQuarantine && !(await tryJournalRecovery(persistenceQuarantine))) {
         return abortBeforeScan()
       }
@@ -5198,10 +5203,10 @@ export class BackgroundZcashWalletRuntime {
       try {
         const wasmProgress = await this.readSyncProgressFromWasm(syncWalletId, core, {
           forSyncDecision: true,
-          tipMaxAgeMs: options?.routine ? WALLET_CONFIG.SYNC.TARGET_BLOCK_INTERVAL_MS : 0,
-          signal: options?.signal
+          tipMaxAgeMs: options.routine ? WALLET_CONFIG.SYNC.TARGET_BLOCK_INTERVAL_MS : 0,
+          signal
         })
-        if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
+        if (isCancelled()) return abortBeforeScan()
         if (wasmProgress.networkTipError) throw wasmProgress.networkTipError
         if (
           !recoveredJournal &&
@@ -5217,7 +5222,7 @@ export class BackgroundZcashWalletRuntime {
         hasCleanScanSummary = !!wasmProgress.summary && !wasmProgress.dirty
         if (!recoveredJournal) fullyScannedHeight = wasmProgress.fullyScanned
 
-        const wallet = this.store.getWallet(syncWalletId!)
+        const wallet = this.store.getWallet(syncWalletId)
         const account = wallet?.accounts.find(a => a.id === syncAccountId)
         birthdayHeight = account?.birthdayHeight || 0
 
@@ -5225,7 +5230,7 @@ export class BackgroundZcashWalletRuntime {
           throw new Error('Failed to resolve chain height from network and wallet summary')
         }
       } catch (e) {
-        if (isAborted?.() || options?.signal?.aborted) return abortBeforeScan()
+        if (isCancelled()) return abortBeforeScan()
         logger.warn('Failed to fetch latest height', syncWalletId, syncAccountId, e)
         await syncJobStore.markFailed(syncWalletId, syncNetwork).catch(() => {})
         publishSyncFailure('network_error')
@@ -5305,7 +5310,7 @@ export class BackgroundZcashWalletRuntime {
       }
 
       const staleCompletedJob = await syncJobStore.get(syncWalletId, syncNetwork)
-      const journalManifestEarly = await getJournalManifest(syncNetwork, syncWalletId!)
+      const journalManifestEarly = await getJournalManifest(syncNetwork, syncWalletId)
       const hasPendingJournal =
         !!journalManifestEarly &&
         journalManifestEarly.nextSeq > (journalManifestEarly.baseSnapshotSeq ?? 0)
@@ -5411,8 +5416,8 @@ export class BackgroundZcashWalletRuntime {
                   etaMs: null
                 })
               }
-              await clearSyncAbort(syncWalletId!).catch(() => {})
-              const replayedCount = await core.replayJournalEntries(syncNetwork, syncWalletId!)
+              await clearSyncAbort(syncWalletId).catch(() => {})
+              const replayedCount = await core.replayJournalEntries(syncNetwork, syncWalletId)
               if (isCancelled()) {
                 logger.log('Aborted after journal replay', syncWalletId, syncAccountId)
                 return finishAborted()
@@ -5424,7 +5429,7 @@ export class BackgroundZcashWalletRuntime {
                   syncAccountId
                 )
                 fullyScannedHeight = await this.safePostReplaySummary(
-                  syncWalletId!,
+                  syncWalletId,
                   syncAccountId,
                   core,
                   fullyScannedHeight
@@ -5444,7 +5449,7 @@ export class BackgroundZcashWalletRuntime {
                   syncWalletId,
                   syncAccountId
                 )
-                await clearSyncAbort(syncWalletId!).catch(() => {})
+                await clearSyncAbort(syncWalletId).catch(() => {})
                 return quarantineJournalAndFail('journal-replay-aborted')
               } else {
                 logger.warn('Journal replay failed; attempting automatic recovery', syncWalletId)
@@ -5503,28 +5508,26 @@ export class BackgroundZcashWalletRuntime {
         if (isCancelled()) return finishAborted(canPauseBeforeScan)
       }
 
-      const pendingZcashTxPre =
-        !options?.routine && (await hasPendingZcashTxForWallet(syncWalletId!))
+      const pendingZcashTxPre = !options.routine && (await hasPendingZcashTxForWallet(syncWalletId))
       const syncNeedsSettlement =
-        !!options?.waitForTipAdvance ||
-        options?.settlementHeight !== undefined ||
+        !!options.waitForTipAdvance ||
+        options.settlementHeight !== undefined ||
         pendingZcashTxPre ||
         (await this.hasPendingJournal(syncWalletId))
 
       if (fullyScannedHeight >= latestHeight) {
         const shouldCatchUp =
-          options?.settlementHeight === undefined &&
-          (options?.waitForTipAdvance || pendingZcashTxPre)
+          options.settlementHeight === undefined && (options.waitForTipAdvance || pendingZcashTxPre)
 
         if (shouldCatchUp) {
           const baselineTip = latestHeight
           for (let attempt = 0; attempt < 2 && fullyScannedHeight >= latestHeight; attempt++) {
-            if (isAborted?.() || options?.signal?.aborted || backgroundBudgetReached()) break
-            await waitForDelayOrAbort(WALLET_CONFIG.SYNC.TARGET_BLOCK_INTERVAL_MS, options?.signal)
-            if (isAborted?.() || options?.signal?.aborted || backgroundBudgetReached()) break
+            if (isCancelled() || shouldYield()) break
+            await waitForDelayOrAbort(WALLET_CONFIG.SYNC.TARGET_BLOCK_INTERVAL_MS, delaySignal)
+            if (isCancelled() || shouldYield()) break
             try {
               latestHeight = await lightwalletd(getNetworkConfig(syncNetwork), {
-                signal: options?.signal
+                signal
               }).getLatestBlockHeight()
               if (latestHeight > baselineTip) break
             } catch {
@@ -5532,7 +5535,7 @@ export class BackgroundZcashWalletRuntime {
             }
           }
 
-          if (isAborted?.() || options?.signal?.aborted) return finishAborted(canPauseBeforeScan)
+          if (isCancelled()) return finishAborted(canPauseBeforeScan)
 
           if (fullyScannedHeight >= latestHeight) {
             try {
@@ -5547,7 +5550,7 @@ export class BackgroundZcashWalletRuntime {
           }
         }
 
-        if (backgroundBudgetReached()) {
+        if (shouldYield()) {
           return { status: 'partial' }
         }
 
@@ -5572,7 +5575,7 @@ export class BackgroundZcashWalletRuntime {
             )
           }
           await trace('background-final-balance-refresh', async () =>
-            options?.refreshBalancesBeforeCompletion?.()
+            options.refreshBalancesBeforeCompletion?.()
           )
           setSyncState({ lastSyncTime: now })
           this.updateSyncProgressForWallet(syncWalletId, {
@@ -5599,7 +5602,7 @@ export class BackgroundZcashWalletRuntime {
       const isSilentSync =
         !this.accountDataStore.getWalletSyncState(syncNetwork, syncWalletId).isSyncing &&
         (isNearChainTip(fullyScannedHeight, latestHeight) ||
-          (options?.priority === 'background' &&
+          (options.priority === 'background' &&
             fullyScannedHeight > 0 &&
             latestHeight - fullyScannedHeight <=
               WALLET_CONFIG.SYNC.BACKGROUND_SILENT_SYNC_MAX_BLOCKS))
@@ -5608,7 +5611,7 @@ export class BackgroundZcashWalletRuntime {
       const totalRange = Math.max(0, latestHeight - syncBase)
       const scanBatchLimit = getScanBatchLimit(totalRange)
       const isSmallRoutineSync =
-        options?.routine === true && totalRange <= WALLET_CONFIG.SYNC.SCAN_BATCH_MIN_BLOCKS
+        options.routine === true && totalRange <= WALLET_CONFIG.SYNC.SCAN_BATCH_MIN_BLOCKS
       const progressBase = replayProgressBase ?? resolveProgressBase(syncBase)
       const progressAt = (height: number, tip = latestHeight, includeJournaled = true) =>
         getPartialSyncProgress(
@@ -5632,7 +5635,7 @@ export class BackgroundZcashWalletRuntime {
         })
       }
 
-      if (isAborted?.()) return finishAborted(canPauseBeforeScan)
+      if (isCancelled()) return finishAborted(canPauseBeforeScan)
       await core.beginSyncSession()
       syncSessionActive = true
 
@@ -5688,7 +5691,7 @@ export class BackgroundZcashWalletRuntime {
         syncNetwork,
         latestHeight,
         lastPersistedHeight ?? 0,
-        options?.maxDurationMs === undefined
+        options.maxDurationMs === undefined
       )
 
       logger.log(
@@ -5749,15 +5752,12 @@ export class BackgroundZcashWalletRuntime {
       let routineBatchDispatched = false
 
       while (hasMore) {
-        if (isAborted?.()) {
+        if (isCancelled()) {
           logger.log('Sync aborted during batch', syncWalletId, syncAccountId)
           aborted = true
           break
         }
-        if (
-          routineBatchDispatched ||
-          ((options?.routine || hasScannedBatch) && backgroundBudgetReached())
-        ) {
+        if (routineBatchDispatched || shouldYield(options.routine || hasScannedBatch)) {
           budgetExhausted = true
           if (!routineBatchDispatched) {
             logger.info('Background sync budget reached; saving partial progress', syncWalletId)
@@ -5839,11 +5839,11 @@ export class BackgroundZcashWalletRuntime {
             syncLogPrefix,
             `preparing batch ${preparingBatch} (size ${prepareBatchSize}${refreshBatch ? ', refresh' : ''})...`
           )
-          if (isAborted?.()) {
+          if (isCancelled()) {
             aborted = true
             break
           }
-          if (options?.routine && backgroundBudgetReached()) {
+          if (shouldYield(options.routine === true)) {
             budgetExhausted = true
             break
           }
@@ -5854,7 +5854,7 @@ export class BackgroundZcashWalletRuntime {
               syncNetwork,
               syncWalletId,
               refreshBatch,
-              options?.signal
+              signal
             )
           )
           if (preparedBatch === 'interrupted') {
@@ -5899,8 +5899,7 @@ export class BackgroundZcashWalletRuntime {
             if (
               snapshotFailed ||
               preparedBatch === 'checkpoint-required' ||
-              isAborted?.() ||
-              options?.signal?.aborted ||
+              isCancelled() ||
               ++consecutiveRewinds >= REORG_STALL_MAX
             ) {
               interruptedBeforeCommit = !snapshotFailed
@@ -5924,7 +5923,7 @@ export class BackgroundZcashWalletRuntime {
               Math.min(batchResult.rangeEnd - 1, latestHeight)
             )
           }
-          if (isAborted?.()) {
+          if (isCancelled()) {
             logger.log('Sync aborted after batch prepare', syncWalletId, syncAccountId)
             aborted = true
             break
@@ -5935,7 +5934,7 @@ export class BackgroundZcashWalletRuntime {
           const errMsg = batchErr?.message || String(batchErr)
           const isRpcTimeout =
             errMsg.includes('Offscreen RPC timeout') || errMsg.includes('Worker RPC timeout')
-          if (isAborted?.() || options?.signal?.aborted) {
+          if (isCancelled()) {
             snapshotFailed = true
             hasScannedBatch = false
             await core.markDirty().catch(() => {})
@@ -5943,7 +5942,7 @@ export class BackgroundZcashWalletRuntime {
             break
           }
           consecutiveErrors++
-          if (options?.routine || isRpcEndpointError(batchErr)) {
+          if (options.routine || isRpcEndpointError(batchErr)) {
             if (isRpcTimeout) {
               snapshotFailed = true
               await core.markDirty().catch(() => {})
@@ -5971,7 +5970,7 @@ export class BackgroundZcashWalletRuntime {
                 reinitErr
               )
             }
-            await waitForDelayOrAbort(2000, options?.signal)
+            await waitForDelayOrAbort(2000, delaySignal)
             continue
           }
           if (isRpcTimeout) {
@@ -6055,7 +6054,7 @@ export class BackgroundZcashWalletRuntime {
                 reinitErr
               )
             }
-            await waitForDelayOrAbort(2000, options?.signal)
+            await waitForDelayOrAbort(2000, delaySignal)
             continue
           }
 
@@ -6071,7 +6070,7 @@ export class BackgroundZcashWalletRuntime {
           }
           setSyncState({ lastSyncTime: Date.now() })
           publishScanProgress()
-          await waitForDelayOrAbort(3000, options?.signal)
+          await waitForDelayOrAbort(3000, delaySignal)
           continue
         }
 
@@ -6080,13 +6079,13 @@ export class BackgroundZcashWalletRuntime {
             this.readSyncProgressFromWasm(syncWalletId, core, {
               forSyncDecision: true,
               knownTip: lastSummaryHeight >= syncTargetHeight ? latestHeight : undefined,
-              signal: options?.signal
+              signal
             })
           )
           observeScanProgress(wasmProgress)
           publishScanProgress()
 
-          if (options?.routine) {
+          if (options.routine) {
             if (
               !isSmallRoutineSync &&
               !wasmProgress.dirty &&
@@ -6248,14 +6247,14 @@ export class BackgroundZcashWalletRuntime {
           })
         }
 
-        if (hasMore && !options?.routine) {
+        if (hasMore && !options.routine) {
           const journalBatches = await this.getJournalBatchCount(syncWalletId)
           if (journalBatches >= JOURNAL_CHECKPOINT_BATCHES) {
             try {
               await this.persistWalletDbDuringSync(syncWalletId)
               setLastPersistedHeight(verifiedBatchHeight)
               lastSnapshotHeight = lastSummaryHeight
-              await clearJournalEntries(syncNetwork, syncWalletId!)
+              await clearJournalEntries(syncNetwork, syncWalletId)
               logSyncPersisted(
                 syncLogPrefix,
                 `checkpoint | journal_batches=${journalBatches} | batch=${batchCount}`
@@ -6270,9 +6269,9 @@ export class BackgroundZcashWalletRuntime {
                 checkpointErr
               )
             }
-            if (startedWithSyncedBalance && !isAborted?.()) {
+            if (startedWithSyncedBalance && !isCancelled()) {
               await this.refreshBalances(syncWalletId, {
-                canApply: () => !options?.signal?.aborted && !isAborted?.()
+                canApply: () => !isCancelled()
               }).catch(() => {})
             }
           }
@@ -6286,7 +6285,7 @@ export class BackgroundZcashWalletRuntime {
 
       let flushFailed = false
       let flushedHeight: number | undefined
-      if (hasScannedBatch && (options?.routine || !(aborted || isAborted?.()))) {
+      if (hasScannedBatch && (options.routine || !(aborted || isCancelled()))) {
         try {
           flushedHeight = await this.flushJournalAndGetScannedHeight(
             syncWalletId,
@@ -6309,14 +6308,14 @@ export class BackgroundZcashWalletRuntime {
         }
       }
 
-      if (aborted || isAborted?.()) {
+      if (aborted || isCancelled()) {
         let abortHeight = Math.min(Math.max(lastSummaryHeight, syncBase), latestHeight)
-        const durableRoutineProgress = options?.routine && !snapshotFailed && !flushFailed
+        const durableRoutineProgress = options.routine && !snapshotFailed && !flushFailed
         let persistedOnAbort = durableRoutineProgress
         if (hasScannedBatch && durableRoutineProgress && flushedHeight !== undefined) {
           setLastPersistedHeight(flushedHeight)
         }
-        if (hasScannedBatch && !options?.routine && !snapshotFailed) {
+        if (hasScannedBatch && !options.routine && !snapshotFailed) {
           try {
             const committedHeight = await withTimeout(
               trace('background-commit-checkpoint', () =>
@@ -6355,7 +6354,7 @@ export class BackgroundZcashWalletRuntime {
             lastPersistedHeight: lastPersistedHeight ?? 0,
             status: pausedAtKnownCheckpoint ? 'paused' : 'interrupted',
             batchCount,
-            ...(options?.routine ? { resumeOnStartup: false } : {})
+            ...(options.routine ? { resumeOnStartup: false } : {})
           })
           .catch(() => {})
         this.updateSyncProgressForWallet(syncWalletId, {
@@ -6381,7 +6380,7 @@ export class BackgroundZcashWalletRuntime {
           this.readSyncProgressFromWasm(syncWalletId, core, {
             forSyncDecision: true,
             knownTip: lastSummaryHeight >= syncTargetHeight ? latestHeight : undefined,
-            signal: options?.signal
+            signal
           })
         )
         latestHeight = Math.max(latestHeight, finalWasmProgress.chainTip)
@@ -6488,7 +6487,7 @@ export class BackgroundZcashWalletRuntime {
 
       lastDisplayHeight = finalHeight
       publishScanProgress(null, syncTargetHeight)
-      const pendingZcashTxAtEnd = await hasPendingZcashTxForWallet(syncWalletId!)
+      const pendingZcashTxAtEnd = await hasPendingZcashTxForWallet(syncWalletId)
       const pendingJournalAtEnd = await this.hasPendingJournal(syncWalletId)
       const skipFinalPersist =
         totalRange <= 10 &&
@@ -6547,7 +6546,7 @@ export class BackgroundZcashWalletRuntime {
           .markCompleted(syncWalletId, syncNetwork, lastPersistedHeight ?? 0, syncTargetHeight)
           .catch(() => {})
         await trace('background-final-balance-refresh', async () =>
-          options?.refreshBalancesBeforeCompletion?.()
+          options.refreshBalancesBeforeCompletion?.()
         )
       }
       const outcomeStatus = shouldKeepJobInterrupted ? 'partial' : 'completed'
@@ -6589,7 +6588,7 @@ export class BackgroundZcashWalletRuntime {
         try {
           await this.persistWalletDbDuringSync(syncWalletId)
           setLastPersistedHeight()
-          await clearJournalEntries(syncNetwork, syncWalletId!).catch(() => {})
+          await clearJournalEntries(syncNetwork, syncWalletId).catch(() => {})
         } catch {}
       }
       await syncJobStore.markFailed(syncWalletId, syncNetwork).catch(() => {})

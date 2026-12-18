@@ -1,6 +1,6 @@
 import { ZcashSyncRequiredError } from '../zcash/transfer-result'
 
-export function isIncompleteCommitmentTreeError(error: unknown): boolean {
+function isIncompleteCommitmentTreeError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
   return message.includes('CommitmentTree(Query(TreeIncomplete')
 }
@@ -41,6 +41,7 @@ export async function runWithCommitmentTreeRecovery<T>({
     try {
       return await operation()
     } catch (error) {
+      if (error instanceof Error && error.name === 'TransactionSubmissionUnknown') throw error
       if (isTransparentHistoryIncomplete(error)) {
         if (historyRead || !recoverTransparentHistory) throw new ZcashSyncRequiredError()
         await recoverTransparentHistory()

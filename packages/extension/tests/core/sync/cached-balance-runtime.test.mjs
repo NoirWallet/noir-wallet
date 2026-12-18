@@ -14,7 +14,8 @@ import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-networ
 import { lightwalletd } from '../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
 import { isRpcEndpointError } from '../../../src/lib/errors.ts'
 import { getZcashRpcPoolKey } from '../../../src/lib/runtime-network.ts'
-import { isNu8QuoteCatchUpError } from '../../../src/core/zcash/wallet-rpc-errors.ts'
+import { bonsaiQueryFailure } from '../../../src/core/zcash/wallet-rpc-errors.ts'
+import { ZcashSyncRequiredError } from '../../../src/core/zcash/transfer-result.ts'
 import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
 
 const require = createRequire(import.meta.url)
@@ -92,7 +93,8 @@ function createRuntime(overrides = {}) {
         overrides.getNetworkConfig ?? (() => ({ rpcUrl: 'https://example.invalid' })),
       getZcashRpcPoolKey
     },
-    '@/core/zcash/wallet-rpc-errors': { isNu8QuoteCatchUpError },
+    '@/core/zcash/wallet-rpc-errors': { bonsaiQueryFailure },
+    '@/core/zcash/transfer-result': { ZcashSyncRequiredError },
     '@/lib/errors': { isRpcEndpointError },
     '@/lib/async-utils': { waitForSharedPromise },
     '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
@@ -212,19 +214,47 @@ test('a mined Bonsai credit survives a history outage until discovery reconciles
   assert.equal(balance().bonsai, '0.00000029')
 })
 
-test('NU8 quote recovery requires scan progress and keeps the retried WASM verdict', async () => {
+test('NU8 send waits for the observed tip and rejects a stale scope before execution', async () => {
+  let rpcUrl = 'https://primary.invalid'
+  let currentHeight = 89
+  const { runtime, accountData, walletState } = createRuntime({
+    getNetworkConfig: () => ({ rpcUrl })
+  })
+  accountData.getWalletSyncState = () => ({ currentHeight })
+  const prepare = catchUp => runtime.prepareNu8Send('wallet', 'account', catchUp, () => true)
+  const incomplete = await prepare(async () => 'completed')
+  assert.throws(incomplete, ZcashSyncRequiredError)
+  const check = await prepare(async target => {
+    assert.equal(target, 100)
+    currentHeight = target
+    return 'completed'
+  })
+  check()
+  rpcUrl = 'https://secondary.invalid'
+  assert.throws(check, ZcashSyncRequiredError)
+  const verify = await prepare(assert.fail)
+  walletState.currentAccountId = 'other'
+  assert.throws(verify, ZcashSyncRequiredError)
+})
+
+test('NU8 quotes retry a PQ probe directly but require scan progress for unknown activation', async () => {
   const activationError = new Error(
     'An generic error occurred: Unable to confirm NU8 activation on the synced chain.'
   )
   const inactive = new Error('NU8 is not active on the synced chain.')
   for (const scenario of [
-    { name: 'advancing scan', expected: 'quote' },
+    { name: 'mainnet with fallback', expected: 'quote' },
+    {
+      name: 'PQ probe failed',
+      firstError: new Error('The selected Lightwalletd cannot serve Bonsai queries.'),
+      expected: 'quote',
+      syncs: 0
+    },
     { name: 'no scan progress', noProgress: true, expected: activationError },
     { name: 'still unknown after sync', retryError: activationError, expected: activationError },
     { name: 'activation boundary', retryError: inactive, expected: inactive },
     { name: 'already inactive', firstError: inactive, expected: inactive, syncs: 0 },
-    { name: 'mainnet single RPC', single: true, expected: 'quote' },
-    { name: 'testnet single RPC', network: 'testnet', single: true, expected: 'quote' },
+    { name: 'testnet single RPC', network: 'testnet', expected: 'quote' },
     { name: 'account changes', changed: true, expected: activationError }
   ]) {
     const network = scenario.network ?? 'mainnet'
@@ -232,7 +262,7 @@ test('NU8 quote recovery requires scan progress and keeps the retried WASM verdi
       network,
       getNetworkConfig: () => ({
         rpcUrl: 'https://primary.invalid',
-        lightwalletdFallbackUrls: scenario.single ? [] : ['https://secondary.invalid']
+        lightwalletdFallbackUrls: network === 'testnet' ? [] : ['https://secondary.invalid']
       })
     })
     runtime.setSessionPassword('test password')
