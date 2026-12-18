@@ -6,18 +6,17 @@ On repeated PR pushes, SDK and documentation verification reuse a prior successf
 
 ## Branches and Versions
 
-- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, the EVM history Worker, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
+- Feature and fix PRs merge into `main`. PRs that change extension code, tests, WASM, or related build and test inputs automatically run Extension CI and build a development extension. New commits cancel older runs for the same PR; no preview label is needed. Changes limited to Markdown documentation, SDK source, or unrelated tooling do not start Extension CI.
 - To prepare a V2 Beta, dispatch `extension-release.yml` from the `main` workflow branch with mode `beta` and `source_ref=main`. The workflow builds that dispatched commit; required `confirm_sha` checks it against the reviewed full SHA. Publishing is controlled by that manual run's `publish_beta` input; see [Routine Previews](#routine-previews).
 - `v1` retains the frozen V1 source. New development targets `main`; V1 packages are no longer built or published. Merging a same-repository `release/X.Y.Z` PR into `main` builds an RC only. Publishing a stable release requires separate manual promotion.
 - The production extension has one ZIP with runtime Mainnet/Testnet Mode. `NETWORK_MODE=testnet` is reserved for isolated local test builds, not a second release package.
 
 ## Verification and Build
 
-Extension CI installs dependencies, type-checks the EVM History Worker, runs `pnpm test`, and builds and packages the development extension:
+Extension CI installs dependencies, runs `pnpm test`, and builds and packages the development extension:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @noir-wallet/evm-history-worker type-check
 pnpm test
 pnpm build:extension
 ```
@@ -30,7 +29,7 @@ Repository-branch PR previews use `BUILD_CHANNEL=beta`. Fork PRs upload developm
 
 The default V2 build enables Zcash and EVM networks. Bitcoin, Solana, and NEAR remain deferred; their chain-selection entries show **Coming soon** and cannot start wallet operations. Use the default feature flags when preparing this Beta. Explicit `ENABLED_CHAIN_FEATURE_FLAGS` values are available for isolated implementation checks and must match their Playwright build profile; they do not change the default release scope.
 
-The public History proxy serves only the existing Ankr History, EVM token discovery, and icon services. The client selects History adapters across chains; other chains request their own data sources directly. See the [Activity architecture](mutil-chain/architecture/transaction-lifecycle.md#6-local-first-activity-merge) for routing and cache fallback, and the [History proxy deployment](#history-proxy-deployment) for Worker configuration and deployment checks.
+The public History proxy serves EVM history, token discovery, and icons. See the [Activity architecture](mutil-chain/architecture/transaction-lifecycle.md#6-local-first-activity-merge) for routing and cache fallback, and [History proxy deployment](#history-proxy-deployment) for client verification.
 
 Private broadcast uses the separate `/v1/zero-indexer-endpoints` endpoint on `https://rpc.zknoir.com`, maintained in `packages/rpc-registry/src/zero-indexer-registry.ts`. Broadcast nodes are excluded from the scheduled synchronization-RPC monitor. Deploying that registry is separate from publishing the extension; check its response when updating managed nodes. If the registry is unavailable, the extension uses its cache or bundled broadcast nodes. Wallet settings and recovery behavior are documented in the [broadcasting guide](../packages/docs/content/docs/wallet-guide/install-and-setup.mdx#transaction-broadcasting).
 
@@ -238,21 +237,8 @@ After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 
 
 ## History Proxy Deployment
 
-The existing Worker source is `packages/evm-history-worker/`; its production hostname is `https://history-proxy.zknoir.com`. It serves the bounded Ankr methods used by the extension. Base Across native ETH receipts and Bitcoin, Solana, NEAR, and Blockscout history use direct client requests.
+The History proxy at `https://history-proxy.zknoir.com` is maintained and deployed separately from this repository. Extension builds use the public origin only. Keep provider credentials out of the extension and its build environment.
 
-Runtime caching is enabled in the [History proxy configuration](../packages/evm-history-worker/wrangler.json) and [RPC registry configuration](../packages/rpc-registry/wrangler.json), so deployments retain the setting. Public icon and registry responses use their existing cache headers; History and token-discovery responses use `Cache-Control: no-store`.
-
-Configure `ANKR_API_KEYS` as a Worker runtime secret containing one to eight comma-separated keys. Do not commit the keys or pass them into the extension build. Use interactive input:
-
-```bash
-pnpm --filter @noir-wallet/evm-history-worker exec wrangler secret put ANKR_API_KEYS
-pnpm --filter @noir-wallet/evm-history-worker deploy
-```
-
-Missing or invalid keys return service-unavailable errors. When using a Cloudflare Git build, select `main` and the repository-relative `packages/evm-history-worker` root. A retry of an old build still uses that build's source revision.
-
-Before enabling a new deployment, verify supported chains, native and token history, bounded or partial responses, account isolation, rate limiting, and failure fallback. A remote failure must retain existing cache and locally initiated transactions. Deployment and live-service verification are separate from local unit tests and extension builds.
-
-The Worker also exposes a standalone Base Across receipt index backed by a SQLite Durable Object migration and cron trigger. Its first scan starts at Base block `61274000` and advances through finalized blocks using public Base RPC endpoints.
+When changing the proxy origin, verify supported chains, native and token history, partial responses, and account isolation. A remote failure must retain cached history and locally initiated transactions.
 
 The website Beta guide pins an existing published ZIP in `packages/web/src/lib/v2-beta-release.ts`. Advance that link only after verifying the new Release download; a source merge alone does not make a Beta available.
