@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { BITCOIN_ACCOUNT_TYPE_LABELS, BITCOIN_ACCOUNT_TYPE_ORDER } from '@/store/balance'
@@ -34,6 +35,7 @@ export function BitcoinAccountTypeSelector({
   readonly hardware?: boolean
   readonly className?: string
 }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [switching, setSwitching] = useState(false)
 
@@ -63,7 +65,7 @@ export function BitcoinAccountTypeSelector({
         )}
       >
         <div className="min-w-0">
-          <p className="text-[11px] text-muted">Bitcoin account</p>
+          <p className="text-[11px] text-muted">{t('portfolio.bitcoinAccount')}</p>
           <p className="mt-0.5 text-sm font-medium">{bitcoinAccountTypeDescription(value)}</p>
         </div>
         <div className="ml-3 flex shrink-0 items-center gap-2">
@@ -79,9 +81,9 @@ export function BitcoinAccountTypeSelector({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent position="bottom" className="gap-0 p-0">
           <DialogHeader className="px-5 pb-3 pt-5">
-            <DialogTitle className="text-center">Select Bitcoin Account</DialogTitle>
+            <DialogTitle className="text-center">{t('transaction.selectBitcoin')}</DialogTitle>
             <DialogDescription className="text-center text-xs leading-5">
-              Each address type has its own balance and transaction history.
+              {t('transaction.bitcoinAddressTypes')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 px-5 pb-5">
@@ -116,7 +118,9 @@ export function BitcoinAccountTypeSelector({
                     </p>
                     <p className="mt-0.5 text-[11px] text-muted">
                       BIP-{BITCOIN_ACCOUNT_TYPE_BIPS[addressType]}
-                      {hardware && addressType !== 'p2wpkh' ? ' · Not supported by Keystone' : ''}
+                      {hardware && addressType !== 'p2wpkh'
+                        ? ` · ${t('transaction.keystoneUnsupported')}`
+                        : ''}
                     </p>
                   </div>
                 </button>

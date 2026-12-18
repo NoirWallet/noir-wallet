@@ -236,7 +236,7 @@ export function RecipientSelector({
         {loading ? (
           <ListSkeleton rows={3} label={t('send.loadingAccounts')} className="px-1 py-1" card />
         ) : error ? (
-          <TransactionNotice message="Unable to load accounts" onRetry={loadAccounts} />
+          <TransactionNotice message={t('account.loadFailed')} onRetry={loadAccounts} />
         ) : visibleWalletGroups.length === 0 ? (
           <EmptyState
             icon="lucide:wallet"
@@ -264,13 +264,13 @@ export function RecipientSelector({
                             </p>
                             {group.active && (
                               <span className="shrink-0 rounded bg-wallet-selected px-2 py-0.5 text-xs font-medium text-foreground">
-                                Current
+                                {t('dapp.current')}
                               </span>
                             )}
                           </div>
                           {group.addresses.length === 0 ? (
                             <div className="rounded-lg bg-card px-3 py-2.5 text-xs text-muted">
-                              Unavailable on this network
+                              {t('transaction.unavailableNetwork')}
                             </div>
                           ) : (
                             group.addresses.map(address => {
@@ -284,10 +284,25 @@ export function RecipientSelector({
                                 disablePrivateExecutionAddresses,
                                 isEvm ? recipientExecutionMode : undefined
                               )
+                              const addressType = address.executionMode
+                                ? address.executionMode === 'private'
+                                  ? 'Confidential'
+                                  : t('portfolio.public')
+                                : schemeLabel
+                              const name = addressType
+                                ? `${displayName} ${addressType}`
+                                : displayName
                               const addressButton = (
                                 <button
                                   type="button"
-                                  aria-label={`${unavailableReason ? 'Unavailable: ' : 'Send to '}${displayName}${address.executionMode ? ` ${address.executionMode === 'private' ? 'Confidential' : 'Public'}` : schemeLabel ? ` ${schemeLabel}` : ''}${unavailableReason ? `. ${unavailableReason}` : ''}`}
+                                  aria-label={
+                                    unavailableReason
+                                      ? t('transaction.unavailableRecipient', {
+                                          name,
+                                          reason: unavailableReason
+                                        })
+                                      : t('transaction.sendTo', { name })
+                                  }
                                   aria-disabled={unavailableReason ? true : undefined}
                                   onClick={() => {
                                     if (!unavailableReason) onSelect(address.value, displayName)
@@ -315,7 +330,9 @@ export function RecipientSelector({
                                           className="text-muted"
                                         />
                                       )}
-                                      {address.executionMode === 'private' ? 'Incognito' : 'Public'}
+                                      {address.executionMode === 'private'
+                                        ? 'Incognito'
+                                        : t('portfolio.public')}
                                     </span>
                                   )}
                                   <p
@@ -415,7 +432,14 @@ export function RecipientSelector({
               const addressButton = (
                 <button
                   type="button"
-                  aria-label={`${unavailableReason ? 'Unavailable: ' : 'Send to '}${contact.name}${unavailableReason ? `. ${unavailableReason}` : ''}`}
+                  aria-label={
+                    unavailableReason
+                      ? t('transaction.unavailableRecipient', {
+                          name: contact.name,
+                          reason: unavailableReason
+                        })
+                      : t('transaction.sendTo', { name: contact.name })
+                  }
                   aria-disabled={unavailableReason ? true : undefined}
                   onClick={() => {
                     if (!unavailableReason) onSelect(contact.address, contact.name)

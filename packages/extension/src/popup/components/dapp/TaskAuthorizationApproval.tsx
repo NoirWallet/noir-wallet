@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react'
+import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
-import { formatTimeOfDay, taskRequestLine } from '@/popup/services/task-authorizations'
+import {
+  formatTimeOfDay,
+  taskAddressCount,
+  taskRequestLine
+} from '@/popup/services/task-authorizations'
 import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
@@ -103,30 +108,42 @@ export function formatLamportsAsSol(raw: string): string {
   return `${whole.toString()}${fraction ? `.${fraction}` : ''} SOL`
 }
 
-export function formatAuthorizationDuration(durationMs: number): string {
+export function formatAuthorizationDuration(durationMs: number, t: Translator): string {
   const minutes = Math.round(durationMs / 60_000)
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'}`
+  if (minutes < 60) return t(minutes === 1 ? 'tasks.minute' : 'tasks.minutes', { minutes })
   const hours = Math.floor(minutes / 60)
   if (hours >= 48) {
     const days = Math.floor(hours / 24)
     const restHours = hours % 24
-    return `${days} days${restHours === 0 ? '' : ` ${restHours} h`}`
+    const daysText = t('tasks.days', { days })
+    return restHours === 0 ? daysText : `${daysText} ${t('tasks.hoursShort', { hours: restHours })}`
   }
   const rest = minutes % 60
-  const hoursText = `${hours} hour${hours === 1 ? '' : 's'}`
-  return rest === 0 ? hoursText : `${hoursText} ${rest} min`
+  const hoursText = t(hours === 1 ? 'tasks.hour' : 'tasks.hours', { hours })
+  return rest === 0 ? hoursText : `${hoursText} ${t('send.minutes', { value: rest })}`
 }
 
 /** When an authorization approved now ends, e.g. "21:40 (6 hours)" or "tomorrow 03:10 (6 hours)". */
-export function formatAuthorizationEnd(durationMs: number, now: number = Date.now()): string {
+export function formatAuthorizationEnd(
+  durationMs: number,
+  t: Translator,
+  locale: string,
+  now: number = Date.now()
+): string {
   const end = new Date(now + durationMs)
   const startDay = new Date(now)
   startDay.setHours(0, 0, 0, 0)
   const endDay = new Date(end)
   endDay.setHours(0, 0, 0, 0)
   const days = Math.round((endDay.getTime() - startDay.getTime()) / 86_400_000)
-  const day = days === 0 ? '' : days === 1 ? 'tomorrow ' : `${end.toLocaleDateString()} `
-  return `${day}${formatTimeOfDay(end.getTime())} (${formatAuthorizationDuration(durationMs)})`
+  const time = formatTimeOfDay(end.getTime(), locale)
+  const when =
+    days === 0
+      ? time
+      : days === 1
+        ? t('tasks.tomorrow', { time })
+        : `${end.toLocaleDateString(locale)} ${time}`
+  return `${when} (${formatAuthorizationDuration(durationMs, t)})`
 }
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
@@ -139,33 +156,37 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 }
 
 function Summary({ view }: { readonly view: TaskAuthorizationView }) {
+  const { t } = useTranslation()
   const native = view.pay === 'ZEC' ? 'BNB, ZEC' : (view.pay ?? 'SOL')
   const tokens = view.tokenCaps.length
-  const wallets = `${view.legs.length} task address${view.legs.length === 1 ? '' : 'es'}`
+  const addresses = taskAddressCount(view.legs.length, t)
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
       <p>
         {tokens > 0
-          ? `Lets this site trade ${tokens === 1 ? 'one token' : `${tokens} tokens`} from ${wallets} without asking each time.`
-          : `Lets this site use ${wallets} without asking each time.`}
+          ? t('tasks.allowTokens', {
+              tokens: tokens === 1 ? t('tasks.oneToken') : t('tasks.tokenCount', { count: tokens }),
+              addresses
+            })
+          : t('tasks.allowAddresses', { addresses })}
       </p>
-      <p className="text-muted">
-        When it ends, nothing moves: the {native} and tokens stay in the task addresses until you
-        return them to Shield, and you can allow trading again.
-      </p>
+      <p className="text-muted">{t('tasks.afterExpiry', { native })}</p>
     </div>
   )
 }
 
 // How much the permission covers and until when, for the tokens it names.
 function Limits({ view }: { readonly view: TaskAuthorizationView }) {
-  const ends = <Row label="Ends">{formatAuthorizationEnd(view.durationMs)}</Row>
+  const { t, locale } = useTranslation()
+  const ends = (
+    <Row label={t('tasks.ends')}>{formatAuthorizationEnd(view.durationMs, t, locale)}</Row>
+  )
   return (
-    <ApprovalDetailCard title="Limits for this task">
+    <ApprovalDetailCard title={t('tasks.limits')}>
       <div className="space-y-3 text-sm">
         {view.chain === 'bsc' ? (
           <>
-            <Row label={`Most ${view.pay} the buys may spend`}>
+            <Row label={t('tasks.buyLimit', { pay: view.pay ?? 'BNB' })}>
               <span className="font-sans tabular-nums">
                 {formatWei(view.lamportsCap, view.pay ?? 'BNB')}
               </span>
@@ -173,29 +194,33 @@ function Limits({ view }: { readonly view: TaskAuthorizationView }) {
             {ends}
             {view.tokenCaps.map(cap => (
               <div key={cap.mint}>
-                <p className="text-muted">Token</p>
+                <p className="text-muted">{t('portfolio.token')}</p>
                 <p className="font-mono text-xs break-all">{cap.mint}</p>
               </div>
             ))}
           </>
         ) : (
           <>
-            <Row label="SOL leaving the task">
+            <Row label={t('tasks.solOut')}>
               <span className="font-sans tabular-nums">
                 {formatLamportsAsSol(view.lamportsCap)}
               </span>
             </Row>
             {ends}
             {view.tokenCaps.map(cap => (
-              <Row key={cap.mint} label="Token (transfer cap)">
+              <Row key={cap.mint} label={t('tasks.transferCap')}>
                 <span className="flex flex-col items-end gap-1" title={cap.mint}>
-                  <span className="font-sans tabular-nums">{cap.amountRaw} raw units</span>
+                  <span className="font-sans tabular-nums">
+                    {cap.amountRaw} {t('tasks.rawUnits')}
+                  </span>
                   <span className="font-mono">{formatSortAddress(cap.mint)}</span>
                 </span>
               </Row>
             ))}
-            {view.tokenCaps.length === 0 && <Row label="Tokens leaving the task">None</Row>}
-            <Row label="Max priority fee per transaction">
+            {view.tokenCaps.length === 0 && (
+              <Row label={t('tasks.tokensOut')}>{t('dapp.none')}</Row>
+            )}
+            <Row label={t('tasks.priorityFee')}>
               <span className="font-sans tabular-nums">
                 {formatLamportsAsSol(view.maxPriorityFeeLamports)}
               </span>
@@ -208,6 +233,7 @@ function Limits({ view }: { readonly view: TaskAuthorizationView }) {
 }
 
 export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps) {
+  const { t } = useTranslation()
   const view = readView(props.data)
   return (
     <ApprovalWindowLayout
@@ -220,7 +246,7 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
             disabled={props.isLoading}
             size="lg"
           >
-            Reject
+            {t('dapp.reject')}
           </Button>
           <Button
             className="flex-1 bg-primary hover:bg-primary/90"
@@ -229,7 +255,7 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
             disabled={props.isLoading || view === null}
             size="lg"
           >
-            Authorize
+            {t('tasks.authorize')}
           </Button>
         </div>
       }
@@ -238,34 +264,30 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
-          action="Authorize task"
+          action={t('tasks.authorizeTask')}
           description={
             view
-              ? taskRequestLine(view, view.chain === 'bsc' ? 'BSC' : 'Solana')
-              : 'Review this task authorization.'
+              ? taskRequestLine(view, view.chain === 'bsc' ? 'BSC' : 'Solana', t)
+              : t('tasks.reviewAuthorization')
           }
         />
         {view?.chain === 'bsc' ? (
           <>
             <Summary view={view} />
             <Limits view={view} />
-            <ApprovalDetailCard title="Trades without asking">
+            <ApprovalDetailCard title={t('tasks.trades')}>
               <div className="space-y-3 text-sm">
-                <p>
-                  Buys and sales the wallet builds itself on four.meme, Flap and PancakeSwap for the
-                  tokens listed above, paying with {view.pay} up to the {view.pay} limit.
-                </p>
+                <p>{t('tasks.tradesDescription', { pay: view.pay ?? 'BNB' })}</p>
                 <p className="text-muted">
-                  Sales only bring {view.pay} back to the same task address, and nothing can be sent
-                  to another address. Any other transaction still asks for your approval.
+                  {t('tasks.salesRestriction', { pay: view.pay ?? 'BNB' })}
                 </p>
-                <Row label="Network">{view.chainName}</Row>
+                <Row label={t('send.network')}>{view.chainName}</Row>
               </div>
             </ApprovalDetailCard>
-            <ApprovalDetailCard title="Task addresses">
+            <ApprovalDetailCard title={t('tasks.addresses')}>
               <div className="space-y-2 text-sm">
                 {view.legs.map(leg => (
-                  <Row key={leg.legIndex} label={`Task address ${leg.legIndex + 1}`}>
+                  <Row key={leg.legIndex} label={t('tasks.address', { number: leg.legIndex + 1 })}>
                     <span className="font-mono" title={leg.address}>
                       {formatSortAddress(leg.address)}
                     </span>
@@ -278,25 +300,18 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
           <>
             <Summary view={view} />
             <Limits view={view} />
-            <ApprovalDetailCard title="Signs without asking">
+            <ApprovalDetailCard title={t('tasks.signs')}>
               <div className="space-y-3 text-sm">
-                <p>
-                  SOL and token transfers, creating and closing token accounts, and fee settings for
-                  these task addresses.
-                </p>
-                <p className="text-muted">
-                  Swaps the wallet builds through Jupiter for the tokens listed above, paying with
-                  SOL up to the SOL limit. Launches, other swaps and every other program still ask
-                  for your approval, as does anything beyond the limits above.
-                </p>
-                <Row label="Network">{view.chainName}</Row>
+                <p>{t('tasks.signsDescription')}</p>
+                <p className="text-muted">{t('tasks.jupiter')}</p>
+                <Row label={t('send.network')}>{view.chainName}</Row>
               </div>
             </ApprovalDetailCard>
-            <ApprovalDetailCard title="Funds may only go to">
+            <ApprovalDetailCard title={t('tasks.destinations')}>
               <div className="space-y-2 text-sm">
-                <p className="text-muted">The task addresses below, plus:</p>
+                <p className="text-muted">{t('tasks.destinationsIntro')}</p>
                 {view.destinations.length === 0 ? (
-                  <p>No other address</p>
+                  <p>{t('tasks.noDestinations')}</p>
                 ) : (
                   view.destinations.map(destination => (
                     <p key={destination} className="font-mono" title={destination}>
@@ -306,10 +321,10 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
                 )}
               </div>
             </ApprovalDetailCard>
-            <ApprovalDetailCard title="Task addresses">
+            <ApprovalDetailCard title={t('tasks.addresses')}>
               <div className="space-y-2 text-sm">
                 {view.legs.map(leg => (
-                  <Row key={leg.legIndex} label={`Task address ${leg.legIndex + 1}`}>
+                  <Row key={leg.legIndex} label={t('tasks.address', { number: leg.legIndex + 1 })}>
                     <span className="font-mono" title={leg.address}>
                       {formatSortAddress(leg.address)}
                     </span>
@@ -319,7 +334,7 @@ export function TaskAuthorizationApproval(props: TaskAuthorizationApprovalProps)
             </ApprovalDetailCard>
           </>
         ) : (
-          <WarningBox>The task authorization request is invalid or expired.</WarningBox>
+          <WarningBox>{t('tasks.invalidAuthorization')}</WarningBox>
         )}
       </div>
     </ApprovalWindowLayout>

@@ -1,12 +1,111 @@
 import type { MessageCatalog } from '../translator'
 
 export const sendMessages = {
+  minimumShield: [
+    'At least {amount} ZEC of confirmed transparent funds is required to shield.',
+    'Shield에 입금하려면 확정된 투명 잔액이 최소 {amount} ZEC 필요합니다.',
+    '轉入 Shield 至少需要 {amount} ZEC 的已確認透明餘額。'
+  ],
+  insufficientTransparent: [
+    'Insufficient transparent ZEC balance',
+    '투명 ZEC 잔액 부족',
+    '透明 ZEC 餘額不足'
+  ],
+  amountAndFee: [
+    'Not enough spendable ZEC to cover the amount and network fee.',
+    '사용 가능한 ZEC 잔액이 전송 수량과 네트워크 수수료를 합한 금액보다 적습니다.',
+    '可用的 ZEC 餘額不足以支付發送數量和網路手續費。'
+  ],
+  quantumQuoteFailed: [
+    'Could not quote this Quantum-Safe transfer.',
+    '이 Quantum-Safe 이체의 견적을 받지 못했습니다.',
+    '無法取得這筆 Quantum-Safe 轉帳的報價。'
+  ],
+  noKeystoneTransparent: [
+    'Transparent funding is not supported by Keystone.',
+    'Keystone은 투명 잔액 사용을 지원하지 않습니다.',
+    'Keystone 不支援使用透明餘額。'
+  ],
+  unsupportedQuantumSafe: [
+    'This account cannot send to or from a Quantum-Safe address.',
+    '이 계정에서는 Quantum-Safe 주소로 보내거나 해당 주소에서 보낼 수 없습니다.',
+    '此帳戶無法向 Quantum-Safe 地址發送資產，也無法從該類地址轉出資產。'
+  ],
+  differentRecipient: [
+    'Choose a different recipient.',
+    '다른 수신자를 선택하세요.',
+    '請選擇其他收款人。'
+  ],
+  maxFailed: [
+    'Could not calculate maximum amount',
+    '최대 수량을 계산할 수 없습니다',
+    '無法計算最大數量'
+  ],
+  preparationFailed: [
+    'Could not prepare this transfer.',
+    '이체를 준비하지 못했습니다.',
+    '無法準備這筆轉帳。'
+  ],
+  waitingForSync: [
+    'Waiting for Zcash sync to update spendable funds.',
+    'Zcash 동기화 후 사용 가능한 잔액이 업데이트됩니다.',
+    '正在等待 Zcash 同步以更新可用餘額。'
+  ],
+  maxDecimals: [
+    'Enter up to {count} decimal places.',
+    '소수점 이하 {count}자리까지 입력하세요.',
+    '最多可輸入 {count} 位小數。'
+  ],
+  hardwareTimeout: [
+    'Hardware signing timed out',
+    '하드웨어 지갑 서명 시간이 초과되었습니다',
+    '硬體錢包簽署逾時'
+  ],
+  formRestored: [
+    'The transaction form has been restored.',
+    '거래 입력 내용이 복원되었습니다.',
+    '已還原交易表單。'
+  ],
+  signingFailed: [
+    'Could not open hardware signing',
+    '하드웨어 지갑 서명 화면을 열 수 없습니다',
+    '無法開啟硬體錢包簽署畫面'
+  ],
+  startShieldFailed: [
+    'Could not start shield',
+    'Shield 입금을 시작할 수 없습니다',
+    '無法開始轉入 Shield'
+  ],
+  startUnshieldFailed: [
+    'Could not start unshield',
+    'Shield 출금을 시작할 수 없습니다',
+    '無法開始轉出 Shield'
+  ],
+  startDepositFailed: ['Could not start deposit', '입금을 시작할 수 없습니다', '無法開始存入'],
+  sendZecFailed: ['Could not send ZEC', 'ZEC를 전송하지 못했습니다', '無法發送 ZEC'],
+  privateRecipientUnsupported: [
+    'This Zcash recipient is not supported by Send privately. Use a t1 or t3 address.',
+    '이 Zcash 수신자에게는 비공개 전송을 사용할 수 없습니다. t1 또는 t3 주소를 사용하세요.',
+    '此 Zcash 收款地址不支援私密發送。請使用以 t1 或 t3 開頭的地址。'
+  ],
+  amountOrFeeChanged: [
+    'The amount or network fee changed. Review the updated transfer.',
+    '수량 또는 네트워크 수수료가 변경되었습니다. 변경된 이체 내용을 확인하세요.',
+    '數量或網路手續費已變更。請核對更新後的轉帳詳情。'
+  ],
+  balanceUnavailable: [
+    'This account cannot transfer ZEC from the selected balance.',
+    '이 계정은 선택한 잔액에서 ZEC를 이체할 수 없습니다.',
+    '此帳戶無法從所選餘額轉出 ZEC。'
+  ],
+  waitingForWallet: ['Waiting for wallet...', '지갑 응답 대기 중…', '正在等待錢包回應…'],
+  acceptChanges: ['Accept changes', '변경 사항 수락', '接受變更'],
   approveAndSend: ['Approve & Send', '승인 및 전송', '授權並發送'],
   reviewSend: ['Review Send', '전송 내역 검토', '檢查發送詳情'],
   reviewDescription: [
     'Review the amount, destination, and fee.',
     '수량, 받는 주소 및 수수료를 확인하세요.',
-    '請確認數量、收款位址和手續費。'
+    '請確認數量、收款地址和手續費。'
   ],
   confirmDeposit: ['Confirm Deposit', '입금 확인', '確認存入'],
   confirmShield: ['Confirm Shield', 'Shield 입금 확인', '確認轉入 Shield'],
@@ -20,7 +119,7 @@ export const sendMessages = {
   validAddress: [
     'Enter a valid {network} address',
     '올바른 {network} 주소를 입력하세요',
-    '請輸入有效的 {network} 位址'
+    '請輸入有效的 {network} 地址'
   ],
   shieldLoadFailed: [
     'Unable to load Shield balances.',
@@ -136,7 +235,7 @@ export const sendMessages = {
   submittedStatus: ['Submitted', '제출 완료', '已提交'],
   date: ['Date', '날짜', '日期'],
   to: ['To', '받는 사람', '收款人'],
-  addAddress: ['Add address', '주소 추가', '新增位址'],
+  addAddress: ['Add address', '주소 추가', '新增地址'],
   feeTitle: ['Network Fee', '네트워크 수수료', '網路手續費'],
   chooseFee: ['Select a network fee', '네트워크 수수료 선택', '選擇網路手續費'],
   estimateFee: ['Estimating network fee', '네트워크 수수료 추정 중', '正在估算網路手續費'],
@@ -186,8 +285,8 @@ export const sendMessages = {
   sendTo: ['Send to', '받는 사람', '收款人'],
   recipient: ['Recipient', '받는 사람', '收款人'],
   selectRecipient: ['Select Recipient', '받는 사람 선택', '選擇收款人'],
-  recipientAddress: ['Recipient address', '받는 주소', '收款位址'],
-  enterAddress: ['Enter address', '주소 입력', '輸入位址'],
+  recipientAddress: ['Recipient address', '받는 주소', '收款地址'],
+  enterAddress: ['Enter address', '주소 입력', '輸入地址'],
   network: ['Network', '네트워크', '網路'],
   networksFor: ['Networks for {symbol}', '{symbol} 네트워크', '{symbol} 的網路'],
   selectNetwork: [
@@ -243,7 +342,7 @@ export const sendMessages = {
     '보낼 자산 선택, {network}의 {source} ZEC',
     '選擇發送資產，{network} 上的 {source} ZEC'
   ],
-  searchRecipients: ['Search accounts or addresses', '계정 또는 주소 검색', '搜尋帳戶或位址'],
+  searchRecipients: ['Search accounts or addresses', '계정 또는 주소 검색', '搜尋帳戶或地址'],
   myWallets: ['My Wallets', '내 지갑', '我的錢包'],
   addressBook: ['Address Book', '주소록', '通訊錄'],
   noMatchingAccounts: ['No matching accounts', '일치하는 계정이 없습니다', '沒有符合的帳戶'],

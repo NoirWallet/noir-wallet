@@ -1,5 +1,6 @@
 import { useState, type ComponentProps } from 'react'
 import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { submitApprovalWindow } from '@/popup/services/approval-submit'
@@ -45,6 +46,7 @@ function EncryptionChoice({
   readonly disabled: boolean
   readonly onChange: (encrypt: boolean) => void
 }) {
+  const { t } = useTranslation()
   const option = (value: boolean, label: string) => {
     const selected = encrypt === value
     return (
@@ -76,9 +78,9 @@ function EncryptionChoice({
     )
   }
   return (
-    <div role="radiogroup" aria-label="Key file" className="space-y-2">
-      {option(true, 'Encrypt the file with a password')}
-      {option(false, "Don't encrypt")}
+    <div role="radiogroup" aria-label={t('tasks.keyFile')} className="space-y-2">
+      {option(true, t('tasks.encrypt'))}
+      {option(false, t('tasks.noEncryption'))}
     </div>
   )
 }
@@ -110,35 +112,34 @@ function PasswordField({
 }
 
 function ExportedKeys({ file }: { readonly file: ExportedFile }) {
+  const { t } = useTranslation()
   return (
     <ApprovalWindowLayout
       footer={
         <div className="flex gap-3">
           <Button variant="outline" className="flex-1" onClick={() => saveFile(file)} size="lg">
-            Save again
+            {t('tasks.saveAgain')}
           </Button>
           <Button
             className="flex-1 bg-primary hover:bg-primary/90"
             onClick={() => window.close()}
             size="lg"
           >
-            Done
+            {t('common.done')}
           </Button>
         </div>
       }
     >
       <header className="space-y-1">
-        <h1 className="text-lg font-semibold">Keys exported</h1>
-        <p className="text-sm text-muted">
-          Saved to your downloads as{' '}
-          <span className="font-mono whitespace-nowrap text-foreground">{file.name}</span>.
-        </p>
+        <h1 className="text-lg font-semibold">{t('tasks.exported')}</h1>
+        <p className="text-sm text-muted">{t('tasks.downloaded', { name: file.name })}</p>
       </header>
     </ApprovalWindowLayout>
   )
 }
 
 export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
+  const { t } = useTranslation()
   const view = readTaskKeyExportView(props.data)
   const [encrypt, setEncrypt] = useState(true)
   const [filePassword, setFilePassword] = useState('')
@@ -147,7 +148,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [exported, setExported] = useState<ExportedFile | null>(null)
-  const problem = encrypt ? filePasswordProblem(filePassword, filePasswordAgain) : null
+  const problem = encrypt ? filePasswordProblem(filePassword, filePasswordAgain, t) : null
   const ready = view !== null && problem === null && password !== ''
   const edit = (set: (value: string) => void) => (value: string) => {
     set(value)
@@ -163,7 +164,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
         password,
         filePassword: encrypt ? filePassword : null
       })
-      const file = { name: taskKeyFileName(view.taskSequence), text: readTaskKeyFile(answer) }
+      const file = { name: taskKeyFileName(view.taskSequence), text: readTaskKeyFile(answer, t) }
       saveFile(file)
       setExported(file)
     } catch (reason) {
@@ -184,7 +185,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
             disabled={busy}
             size="lg"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             className="flex-1 bg-primary hover:bg-primary/90"
@@ -193,7 +194,7 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
             disabled={!ready || busy}
             size="lg"
           >
-            Export
+            {t('tasks.export')}
           </Button>
         </div>
       }
@@ -202,18 +203,20 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
         <DAppRequestHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
-          action="Export keys"
-          description={view ? taskRequestLine(view, 'BSC') : 'Review this request.'}
+          action={t('tasks.exportKeys')}
+          description={view ? taskRequestLine(view, 'BSC', t) : t('tasks.reviewRequest')}
           tone="caution"
         />
         {view ? (
           <>
-            <WarningBox>Anyone with these keys can move everything on these addresses.</WarningBox>
-            <ApprovalDetailCard title="Task addresses">
+            <WarningBox>{t('tasks.keyWarning')}</WarningBox>
+            <ApprovalDetailCard title={t('tasks.addresses')}>
               <div className="max-h-32 space-y-2 overflow-y-auto text-sm">
                 {view.legs.map(leg => (
                   <div key={leg.legIndex} className="flex justify-between gap-3">
-                    <span className="text-muted">Task address {leg.legIndex + 1}</span>
+                    <span className="text-muted">
+                      {t('tasks.address', { number: leg.legIndex + 1 })}
+                    </span>
                     <span className="font-mono" title={leg.address}>
                       {formatSortAddress(leg.address)}
                     </span>
@@ -233,20 +236,20 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
               <>
                 <PasswordField
                   id="task-key-file-password"
-                  label="File password"
+                  label={t('tasks.filePassword')}
                   value={filePassword}
                   disabled={busy}
                   autoComplete="new-password"
-                  placeholder={`At least ${MIN_TASK_KEYS_PASSWORD_LENGTH} characters`}
+                  placeholder={t('tasks.minCharacters', { count: MIN_TASK_KEYS_PASSWORD_LENGTH })}
                   onChange={edit(setFilePassword)}
                 />
                 <PasswordField
                   id="task-key-file-password-again"
-                  label="Confirm file password"
+                  label={t('tasks.confirmFilePassword')}
                   value={filePasswordAgain}
                   disabled={busy}
                   autoComplete="new-password"
-                  placeholder="Type it again"
+                  placeholder={t('tasks.typeAgain')}
                   onChange={edit(setFilePasswordAgain)}
                 />
                 {problem && filePasswordAgain !== '' ? (
@@ -256,18 +259,18 @@ export function TaskKeyExportApproval(props: TaskKeyExportApprovalProps) {
             ) : null}
             <PasswordField
               id="task-key-export-password"
-              label="Wallet password"
+              label={t('account.walletPassword')}
               value={password}
               disabled={busy}
               autoComplete="current-password"
-              placeholder="Wallet password"
+              placeholder={t('account.walletPassword')}
               onChange={edit(setPassword)}
               onKeyDown={event => event.key === 'Enter' && void exportKeys()}
             />
             {error ? <InlineError message={error} /> : null}
           </>
         ) : (
-          <WarningBox>The key export request is invalid or expired.</WarningBox>
+          <WarningBox>{t('tasks.invalidExport')}</WarningBox>
         )}
       </div>
     </ApprovalWindowLayout>

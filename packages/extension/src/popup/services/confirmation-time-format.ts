@@ -2,13 +2,15 @@ import { english, type Translator } from '@/i18n/translator'
 
 export function formatIntentsConfirmationTime(
   seconds: number | undefined,
-  maximumMinutes = 5
+  maximumMinutes = 5,
+  t: Translator = english
 ): string {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return '—'
   const maximumSeconds = maximumMinutes * 60
   const minimumSeconds = Math.min(Math.ceil(seconds), maximumSeconds)
-  if (minimumSeconds < 60) return `~${minimumSeconds} sec–${maximumMinutes} min`
-  return formatConfirmationTime({ minimumSeconds, maximumSeconds })
+  if (minimumSeconds < 60)
+    return `~${t('send.seconds', { value: minimumSeconds })}–${t('send.minutes', { value: maximumMinutes })}`
+  return formatConfirmationTime({ minimumSeconds, maximumSeconds }, t)
 }
 
 export function formatConfirmationTime(

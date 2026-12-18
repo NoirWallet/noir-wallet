@@ -14,6 +14,44 @@ export const settingsMessages = {
   voting: ['Zcash voting', 'Zcash 투표', 'Zcash 投票'],
   help: ['Help', '도움말', '說明'],
   about: ['About', '정보', '關於'],
+  updateAvailable: ['Update available', '업데이트 가능', '有可用的更新'],
+  loadingUpdate: ['Loading update information', '업데이트 정보 불러오는 중', '正在載入更新資訊'],
+  versionReady: [
+    'Version {version} is ready.',
+    '{version} 버전으로 업데이트할 수 있습니다.',
+    '可更新至 {version} 版。'
+  ],
+  restartToUpdate: [
+    'Restart Noir Wallet to update',
+    'Noir Wallet을 다시 시작하여 업데이트하세요',
+    '重新啟動 Noir Wallet 以更新'
+  ],
+  finishBeforeRestart: [
+    'Finish any transaction before restarting.',
+    '진행 중인 거래를 모두 완료한 후 다시 시작하세요.',
+    '重新啟動前，請先完成所有進行中的交易。'
+  ],
+  restart: ['Restart', '다시 시작', '重新啟動'],
+  upToDate: [
+    'Noir Wallet is up to date',
+    'Noir Wallet이 최신 버전입니다',
+    'Noir Wallet 已是最新版本'
+  ],
+  currentVersion: [
+    'You’re using version {version}.',
+    '현재 {version} 버전을 사용 중입니다.',
+    '您目前使用的是 {version} 版。'
+  ],
+  updateUnavailable: [
+    'The requested extension update is no longer available.',
+    '요청한 확장 프로그램 업데이트를 더 이상 사용할 수 없습니다.',
+    '此擴充功能更新已無法使用。'
+  ],
+  updateFailed: [
+    'The update could not start.',
+    '업데이트를 시작하지 못했습니다.',
+    '無法啟動更新。'
+  ],
   lockWallet: ['Lock Wallet', '지갑 잠그기', '鎖定錢包'],
   autoLock: ['Auto-lock Timer', '자동 잠금 시간', '自動鎖定時間'],
   taskPauseAfter: ['Pause a late task after', '작업 일시 중지 기준 시간', '任務延遲多久後暫停'],
@@ -76,7 +114,7 @@ export const settingsMessages = {
   logPrivacy: [
     'Logs stay on this device and never include recovery phrases, private keys, passwords, addresses, balances, or transaction amounts. The most recent {count} entries are kept.',
     '로그는 이 기기에만 저장되며 비밀 복구 구문, 개인 키, 비밀번호, 주소, 잔액, 거래 금액은 포함되지 않습니다. 최근 {count}건만 보관합니다.',
-    '記錄僅儲存在此裝置上，絕不包含助憶詞、私鑰、密碼、位址、餘額或交易金額。僅保留最近 {count} 筆記錄。'
+    '記錄僅儲存在此裝置上，絕不包含助記詞、私鑰、密碼、地址、餘額或交易金額。僅保留最近 {count} 筆記錄。'
   ],
   preparing: ['Preparing', '준비 중', '準備中'],
   downloadLogs: ['Download Logs', '로그 다운로드', '下載記錄'],
@@ -189,7 +227,7 @@ export const settingsMessages = {
   taskFundingDescription: [
     'Fund task addresses from Shield by hand to test funding and returns. Real tasks start on a site you connect to.',
     'Shield에서 작업 주소로 직접 자금을 보내 입금과 반환을 테스트하세요. 실제 작업은 지갑을 연결한 사이트에서 시작합니다.',
-    '從 Shield 手動將資金轉入任務位址，測試資金轉入與退回。實際任務會在您連線的網站上啟動。'
+    '從 Shield 手動將資金轉入任務地址，測試資金轉入與退回。實際任務會在您連線的網站上啟動。'
   ],
   networkSwitchWarning: [
     'Switching networks cancels unsigned approvals, disconnects dApps, locks the wallet, and restarts the extension. Mainnet and testnet balances and activity remain isolated. Keystone accounts may need to reconnect a firmware export for the target network.',
@@ -208,8 +246,8 @@ export const settingsMessages = {
   ],
   contactNetwork: ['{network} network', '{network} 네트워크', '{network} 網路'],
   contactActions: ['Actions for {name}', '{name} 연락처 메뉴', '「{name}」的操作選單'],
-  deleteAddress: ['Delete address', '주소 삭제', '刪除位址'],
-  addAddress: ['Add address', '주소 추가', '新增位址'],
+  deleteAddress: ['Delete address', '주소 삭제', '刪除地址'],
+  addAddress: ['Add address', '주소 추가', '新增地址'],
   renameContact: ['Rename contact', '연락처 이름 변경', '重新命名聯絡人'],
   renameContactDescription: [
     'Change the local contact name.',
@@ -226,19 +264,19 @@ export const settingsMessages = {
   addressAlreadySaved: [
     'This address is already saved on this network',
     '이 네트워크에 이미 저장된 주소입니다.',
-    '此位址已儲存在這個網路上'
+    '此地址已儲存在這個網路上'
   ],
-  addressSaveFailed: ['Unable to save address', '주소를 저장하지 못했습니다.', '無法儲存位址'],
-  saveRecipientAddress: ['Save a recipient address', '받는 주소 저장', '儲存收款位址'],
+  addressSaveFailed: ['Unable to save address', '주소를 저장하지 못했습니다.', '無法儲存地址'],
+  saveRecipientAddress: ['Save a recipient address', '받는 주소 저장', '儲存收款地址'],
   name: ['Name', '이름', '名稱'],
   invalidAddress: [
     'Enter a valid address for a supported network',
     '지원하는 네트워크의 유효한 주소를 입력하세요.',
-    '請輸入支援網路的有效位址'
+    '請輸入支援網路的有效地址'
   ],
   evmNetworks: ['Ethereum & EVM networks', 'Ethereum 및 EVM 네트워크', 'Ethereum 與 EVM 網路'],
   allEvmNetworks: ['All EVM networks', '모든 EVM 네트워크', '所有 EVM 網路'],
-  saveAddress: ['Save address', '주소 저장', '儲存位址'],
+  saveAddress: ['Save address', '주소 저장', '儲存地址'],
   contactSaveFailed: [
     'Contact could not be saved',
     '연락처를 저장하지 못했습니다.',

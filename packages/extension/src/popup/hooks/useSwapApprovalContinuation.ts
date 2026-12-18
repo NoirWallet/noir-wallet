@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { useTranslation } from '@/i18n'
 import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
 import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
 import { isRetryableSwapRead } from '@/popup/services/rhea-swap-client'
@@ -48,6 +49,7 @@ export function useSwapApprovalContinuation({
   readonly onError: (error: SwapApprovalError | null) => void
   readonly onReady: (result: SwapApprovalReview) => void
 }) {
+  const { t } = useTranslation()
   const completedApprovalId = useRef<string | null>(null)
   const chainId = getSubmittedSwapApprovalChainId(approval)
 
@@ -75,7 +77,7 @@ export function useSwapApprovalContinuation({
       if (requestSequence !== sequence.current) return
       console.error(error)
       if (automatic && isRetryableSwapRead(error)) return 'pending'
-      onError({ message: 'Check the swap details before continuing.', approvalFailed: false })
+      onError({ message: t('swap.checkDetails'), approvalFailed: false })
     } finally {
       preparing.current = false
       onPreparing(false)
@@ -104,7 +106,7 @@ export function useSwapApprovalContinuation({
         if (!active) return
         if (status.status === 'failed') {
           console.error(status.failure ?? 'Token approval failed')
-          onError({ message: 'Approve the token again to continue.', approvalFailed: true })
+          onError({ message: t('swap.approveAgain'), approvalFailed: true })
           return
         }
         if (status.status === 'pending') {
@@ -131,7 +133,7 @@ export function useSwapApprovalContinuation({
       active = false
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [phase, approval, walletId, accountId, chainId, preparing, requestKey, onError])
+  }, [phase, approval, walletId, accountId, chainId, preparing, requestKey, onError, t])
 
   useEffect(() => {
     if (phase !== 'review' || !completedApprovalId.current) return

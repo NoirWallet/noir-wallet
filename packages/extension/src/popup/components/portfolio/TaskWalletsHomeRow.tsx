@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import {
   taskWalletsAmountText,
   taskWalletsWorkbenchUrl,
@@ -13,12 +14,10 @@ function Amount({
   readonly value: Pick<TaskWalletsSummaryTask, 'usd' | 'partial'>
   readonly hidden: boolean
 }) {
+  const { t } = useTranslation()
   const text = taskWalletsAmountText(value, hidden)
   return text === null ? null : (
-    <span
-      className="tabular-nums"
-      title={value.partial ? 'Some holdings have no price yet' : undefined}
-    >
+    <span className="tabular-nums" title={value.partial ? t('portfolio.partialPrices') : undefined}>
       {text}
     </span>
   )
@@ -34,6 +33,7 @@ export function TaskWalletsHomeRow({
   readonly hidden: boolean
   readonly onOpen: (workbenchUrl: string | null) => void
 }) {
+  const { t } = useTranslation()
   const only = summary.tasks.length === 1 ? summary.tasks[0] : undefined
   return (
     <div className="shrink-0 px-4 pt-2">
@@ -45,8 +45,8 @@ export function TaskWalletsHomeRow({
       >
         <Icon icon="lucide:layers" width={16} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1">
-          {only ? only.title : `${summary.liveTasks} tasks`}
-          <span className="text-muted">{only ? ` · ${only.status}` : ' in progress'}</span>
+          {only ? only.title : t('portfolio.liveTasks', { count: summary.liveTasks })}
+          {only && <span className="text-muted"> · {only.status}</span>}
         </span>
         <Amount value={summary} hidden={hidden} />
         <Icon icon="lucide:chevron-right" width={16} className="shrink-0 text-muted" />

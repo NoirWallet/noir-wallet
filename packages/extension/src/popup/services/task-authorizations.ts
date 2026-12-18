@@ -2,51 +2,61 @@ import {
   parseTaskAuthorizationList,
   type TaskAuthorizationList
 } from '@/core/accounts/task-authorization-list'
+import type { Translator } from '@/i18n/translator'
 import { getResponseErrorMessage } from '@/lib/errors'
 
 // One name per scene on every task screen: approvals, task addresses and settings.
 const TASK_SCENE_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  generic: 'Task Funding',
   meme: 'Meme',
-  gacha: 'Gacha',
-  perpetual: 'Perpetuals'
+  gacha: 'Gacha'
 })
 
-export function taskSceneLabel(scene: string): string {
+export function taskSceneLabel(scene: string, t: Translator): string {
+  if (scene === 'generic') return t('settings.taskFunding')
+  if (scene === 'perpetual') return t('tasks.perpetuals')
   return TASK_SCENE_LABELS[scene] ?? scene
+}
+
+export function taskAddressCount(count: number, t: Translator): string {
+  return t(count === 1 ? 'tasks.addressCountOne' : 'tasks.addressCount', { count })
 }
 
 /** The line under the title of a request about a task: which one, and its addresses. */
 export function taskRequestLine(
   task: Readonly<{ taskSequence: number; scene: string; legs: readonly unknown[] }>,
-  chain: 'BSC' | 'Solana'
+  chain: 'BSC' | 'Solana',
+  t: Translator
 ): string {
-  const count = task.legs.length
-  return `Task #${task.taskSequence} · ${taskSceneLabel(task.scene)} · ${count} task address${count === 1 ? '' : 'es'} on ${chain}`
+  return t('tasks.request', {
+    number: task.taskSequence,
+    scene: taskSceneLabel(task.scene, t),
+    addresses: taskAddressCount(task.legs.length, t),
+    chain
+  })
 }
 
 /** The time of day, as the user's locale writes it. */
-export function formatTimeOfDay(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+export function formatTimeOfDay(at: number, locale?: string): string {
+  return new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 }
 
 /** Whole minutes rounded down, so the page never shows more time than remains. */
-export function formatTimeLeft(milliseconds: number): string {
-  if (milliseconds < 60_000) return 'Less than 1 min'
+export function formatTimeLeft(milliseconds: number, t: Translator): string {
+  if (milliseconds < 60_000) return t('tasks.lessThanMinute')
   const minutes = Math.floor(milliseconds / 60_000)
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  if (hours === 0) return `${minutes} min`
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`
+  if (hours === 0) return t('send.minutes', { value: minutes })
+  const text = t('tasks.hoursShort', { hours })
+  return rest === 0 ? text : `${text} ${t('send.minutes', { value: rest })}`
 }
 
 /** The confirm shown before a site loses its permission to trade with a task. */
-export function revokeTaskConfirm(taskSequence: number) {
+export function revokeTaskConfirm(taskSequence: number, t: Translator) {
   return {
-    title: `Revoke task #${taskSequence}?`,
-    message:
-      'The site can no longer trade with these task addresses, starting now. Nothing moves: any money stays in its task addresses until you return it to Shield from Tasks on Home.',
-    confirmText: 'Revoke'
+    title: t('tasks.revokeTitle', { number: taskSequence }),
+    message: t('tasks.revokeMessage'),
+    confirmText: t('tasks.revoke')
   } as const
 }
 
@@ -74,7 +84,8 @@ export async function loadHasTasks(): Promise<boolean> {
 
 export async function revokeTaskAuthorization(
   accountKey: string,
-  taskSequence: number
+  taskSequence: number,
+  t: Translator
 ): Promise<void> {
   const response: unknown = await chrome.runtime.sendMessage({
     type: 'REVOKE_TASK_AUTHORIZATION',
@@ -87,6 +98,6 @@ export async function revokeTaskAuthorization(
     !('success' in response) ||
     response.success !== true
   ) {
-    throw new Error(getResponseErrorMessage(response) ?? 'Unable to revoke task authorization')
+    throw new Error(getResponseErrorMessage(response) ?? t('tasks.revokeFailed'))
   }
 }

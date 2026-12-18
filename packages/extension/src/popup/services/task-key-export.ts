@@ -1,6 +1,7 @@
 // What the key export window reads from the Background, and the file it saves.
 
 import { MIN_TASK_KEYS_PASSWORD_LENGTH } from '@noir-wallet/bsc-trade'
+import { english, type Translator } from '@/i18n/translator'
 
 export interface TaskKeyExportView {
   readonly taskSequence: number
@@ -38,11 +39,15 @@ export function readTaskKeyExportView(data: unknown): TaskKeyExportView | null {
 }
 
 /** What is wrong with the file password as typed twice; null once the two can be used. */
-export function filePasswordProblem(password: string, again: string): string | null {
+export function filePasswordProblem(
+  password: string,
+  again: string,
+  t: Translator = english
+): string | null {
   if (password.length < MIN_TASK_KEYS_PASSWORD_LENGTH) {
-    return `Use at least ${MIN_TASK_KEYS_PASSWORD_LENGTH} characters.`
+    return t('tasks.tooShort', { count: MIN_TASK_KEYS_PASSWORD_LENGTH })
   }
-  return password === again ? null : 'The passwords do not match.'
+  return password === again ? null : t('tasks.mismatch')
 }
 
 export function taskKeyFileName(taskSequence: number): string {
@@ -50,9 +55,9 @@ export function taskKeyFileName(taskSequence: number): string {
 }
 
 /** The key file in the Background's answer to the window. */
-export function readTaskKeyFile(answer: unknown): string {
+export function readTaskKeyFile(answer: unknown, t: Translator = english): string {
   if (!isRecord(answer) || typeof answer.file !== 'string' || answer.file === '') {
-    throw new Error('Noir Wallet could not finish the request.')
+    throw new Error(t('tasks.requestFailed'))
   }
   return answer.file
 }

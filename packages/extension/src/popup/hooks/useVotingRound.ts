@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import type {
   BallotDecision,
   VotingDiscovery,
@@ -14,7 +15,7 @@ import {
   parseVotingEligibility,
   parseVotingProposals,
   parseVotingRoundStatus,
-  votingErrorMessage,
+  votingErrorKey,
   type VotingChoices
 } from '@/lib/voting'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
@@ -26,6 +27,7 @@ interface VotingRoundScope {
 }
 
 export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScope) {
+  const { t } = useTranslation()
   const [round, setRound] = useState<VotingDiscovery['accepted'][number] | null>(null)
   const [proposals, setProposals] = useState<VotingProposal[]>([])
   const [eligibility, setEligibility] = useState<VotingEligibility | null>(null)
@@ -33,9 +35,9 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
   const [choices, setChoices] = useState<VotingChoices>({})
   const [loading, setLoading] = useState(true)
   const [working, setWorking] = useState<string | null>(null)
-  const [readError, setReadError] = useState<string | null>(null)
-  const [submissionError, setSubmissionError] = useState<string | null>(null)
-  const [eligibilityError, setEligibilityError] = useState<string | null>(null)
+  const [readError, setReadError] = useState<MessageKey | null>(null)
+  const [submissionError, setSubmissionError] = useState<MessageKey | null>(null)
+  const [eligibilityError, setEligibilityError] = useState<MessageKey | null>(null)
   const refreshRequest = useRef<AbortController | null>(null)
   const submission = useRef<AbortController | null>(null)
   const roster = useRef('')
@@ -78,7 +80,7 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
         .then(parseVotingEligibility)
         .then(
           value => ({ value, error: null }),
-          cause => ({ value: null, error: votingErrorMessage(cause) })
+          cause => ({ value: null, error: votingErrorKey(cause) })
         )
       const [proposalResult, statusResult] = await publicReads
       if (signal.aborted) return
@@ -91,9 +93,9 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
         setProposals([])
       }
       setStatus(statusResult.status === 'fulfilled' ? statusResult.value : null)
-      if (statusResult.status === 'rejected') setReadError(votingErrorMessage(statusResult.reason))
+      if (statusResult.status === 'rejected') setReadError(votingErrorKey(statusResult.reason))
       else if (proposalResult.status === 'rejected')
-        setReadError(votingErrorMessage(proposalResult.reason))
+        setReadError(votingErrorKey(proposalResult.reason))
 
       const result = await eligibilityRead
       if (signal.aborted) return
@@ -101,7 +103,7 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
       setEligibilityError(result.error)
     } catch (cause) {
       if (signal.aborted) return
-      setReadError(votingErrorMessage(cause))
+      setReadError(votingErrorKey(cause))
       setRound(null)
       setStatus(null)
     } finally {
@@ -119,19 +121,21 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
       const showProgress = (message: string) => {
         if (!signal.aborted) setWorking(message)
       }
-      showProgress('Checking vote…')
+      showProgress(t('voting.checkingVote'))
       setSubmissionError(null)
       try {
         await advanceVotingBallot({
           roundId,
           decisions: createBallot?.() ?? null,
           signal,
+          t,
           onProgress: showProgress,
           onStatus: setStatus,
           request: input =>
             zcashWalletRuntimeClient.voting<unknown>(
               { walletId, accountId, ...input },
-              showProgress
+              showProgress,
+              t
             )
         })
       } catch (cause) {
@@ -139,13 +143,13 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
         const latest = await readRoundStatus().catch(() => null)
         if (signal.aborted) return
         if (latest) setStatus(latest)
-        if (latest?.phase !== 'shares_confirmed') setSubmissionError(votingErrorMessage(cause))
+        if (latest?.phase !== 'shares_confirmed') setSubmissionError(votingErrorKey(cause))
       } finally {
         if (submission.current === controller) submission.current = null
         if (!signal.aborted) setWorking(null)
       }
     },
-    [walletId, accountId, roundId, readRoundStatus]
+    [walletId, accountId, roundId, readRoundStatus, t]
   )
 
   useEffect(() => {
@@ -188,9 +192,9 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     loading,
     working,
     busy,
-    readError,
-    eligibilityError,
-    submissionError,
+    readError: readError && t(readError),
+    eligibilityError: eligibilityError && t(eligibilityError),
+    submissionError: submissionError && t(submissionError),
     refresh,
     controls,
     runFooterAction

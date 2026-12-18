@@ -1,5 +1,6 @@
 import { Icon } from '@iconify/react'
 import { useLocation } from 'react-router-dom'
+import { useTranslation } from '@/i18n'
 import { Button } from '@/popup/components/ui/button'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -10,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { formatVotingDate, formatVotingZec, votingStatusLabel } from '@/lib/voting'
 
 export function VotingRound() {
+  const { t } = useTranslation()
   const location = useLocation()
   const roundId = new URLSearchParams(location.search).get('roundId')
   const walletId = useWalletStore(state => state.currentWalletId)
@@ -18,9 +20,9 @@ export function VotingRound() {
   if (!roundId || !walletId || !accountId) {
     return (
       <div className="page-container">
-        <PageHeader title="Coinholder poll" showBack />
+        <PageHeader title={t('voting.poll')} showBack />
         <div className="page-content">
-          <InlineError message="Voting round is unavailable." />
+          <InlineError message={t('voting.roundUnavailable')} />
         </div>
       </div>
     )
@@ -44,6 +46,7 @@ function VotingRoundContent({
   walletId: string
   accountId: string
 }) {
+  const { t, locale } = useTranslation()
   const {
     round,
     proposals,
@@ -68,14 +71,14 @@ function VotingRoundContent({
   return (
     <div className="page-container">
       <PageHeader
-        title="Coinholder poll"
+        title={t('voting.poll')}
         showBack
         backDisabled={working !== null && !submitted}
         rightContent={
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Refresh round"
+            aria-label={t('voting.refreshRound')}
             onClick={() => void refresh()}
             disabled={busy}
           >
@@ -91,23 +94,29 @@ function VotingRoundContent({
       <div className="page-content space-y-4">
         {readError && <InlineError message={readError} onRetry={refresh} retrying={busy} />}
         {submissionError && !complete && <InlineError message={submissionError} />}
-        {loading && !round && <ListSkeleton rows={3} label="Loading poll" card />}
+        {loading && !round && <ListSkeleton rows={3} label={t('voting.loadingPoll')} card />}
         {round && (
           <>
             <section className="space-y-2">
               <h2 className="text-lg font-medium">{round.name}</h2>
               <p className="text-xs text-muted">
-                {closed ? 'Ended' : 'Ends'} {formatVotingDate(round.endsAt)}
+                {t(closed ? 'voting.ended' : 'voting.ends', {
+                  date: formatVotingDate(round.endsAt)
+                })}
               </p>
               <div className="flex items-center justify-between gap-3 text-xs text-muted">
-                <span>Snapshot block {round.snapshotHeight.toLocaleString('en-US')}</span>
+                <span>
+                  {t('voting.snapshotBlock', {
+                    height: round.snapshotHeight.toLocaleString(locale)
+                  })}
+                </span>
                 <a
                   className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline"
                   href={`https://zecblock.com/governance/${encodeURIComponent(round.roundId)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Poll details
+                  {t('voting.pollDetails')}
                   <Icon icon="lucide:external-link" width={12} />
                 </a>
               </div>
@@ -116,68 +125,79 @@ function VotingRoundContent({
               {eligibility ? (
                 <>
                   <div className="flex justify-between gap-3">
-                    <span className="text-muted">Voting power</span>
+                    <span className="text-muted">{t('voting.votingPower')}</span>
                     <strong className="break-all text-right">
                       {formatVotingZec(eligibility.votingPower)} ZEC
                     </strong>
                   </div>
                   <div className="flex justify-between gap-3 text-xs">
-                    <span className="text-muted">Balance at snapshot</span>
+                    <span className="text-muted">{t('voting.snapshotBalance')}</span>
                     <span className="break-all text-right">
                       {formatVotingZec(eligibility.snapshotVotingValueZats)} ZEC
                     </span>
                   </div>
                   {!eligibility.eligible && (
                     <p className="text-xs text-warning">
-                      {eligibility.reasonCode === 'INSUFFICIENT_SNAPSHOT_VALUE'
-                        ? 'Balance at snapshot'
-                        : 'Voting power'}{' '}
-                      is below {formatVotingZec(eligibility.minimumRequiredZats)} ZEC.
+                      {t(
+                        eligibility.reasonCode === 'INSUFFICIENT_SNAPSHOT_VALUE'
+                          ? 'voting.lowSnapshotBalance'
+                          : 'voting.lowVotingPower',
+                        { minimum: formatVotingZec(eligibility.minimumRequiredZats) }
+                      )}
                     </p>
                   )}
                 </>
               ) : eligibilityError ? (
                 <InlineError message={eligibilityError} onRetry={refresh} retrying={busy} />
               ) : (
-                <span className="text-muted">Checking voting power…</span>
+                <span className="text-muted">{t('voting.checkingPower')}</span>
               )}
             </section>
             {(working || showStatus) && (
               <section className="space-y-2 rounded-xl border border-border p-3" aria-live="polite">
                 <div className={cn('text-sm font-medium', complete && 'text-primary')}>
                   {phase === 'vote_confirmed' && status
-                    ? votingStatusLabel(status)
-                    : (working ?? (status && votingStatusLabel(status)))}
+                    ? votingStatusLabel(status, t)
+                    : (working ?? (status && votingStatusLabel(status, t)))}
                 </div>
                 {phase === 'vote_confirmed' && !submissionError && (
-                  <p className="text-xs text-muted">
-                    {working ?? 'Waiting for final confirmation…'}
-                  </p>
+                  <p className="text-xs text-muted">{working ?? t('voting.waitingFinal')}</p>
                 )}
                 {status &&
                   (phase === 'delegation_pending' || phase === 'round_prepared') &&
                   status.totalBundles > 0 && (
                     <p className="text-xs text-muted">
-                      Voting power registered: {status.completedBundles}/{status.totalBundles}
+                      {t('voting.powerRegistered', {
+                        count: status.completedBundles,
+                        total: status.totalBundles
+                      })}
                     </p>
                   )}
                 {submitted && status && status.totalVotes > 0 && (
                   <p className="text-xs text-muted">
-                    Votes confirmed: {status.confirmedVotes}/{status.totalVotes}
+                    {t('voting.votesConfirmed', {
+                      count: status.confirmedVotes,
+                      total: status.totalVotes
+                    })}
                   </p>
                 )}
                 {phase === 'vote_confirmed' && status && status.requiredHelpers > 0 && (
                   <p className="text-xs text-muted">
-                    Vote shares confirmed: {status.confirmedHelpers}/{status.requiredHelpers}
+                    {t('voting.sharesConfirmed', {
+                      count: status.confirmedHelpers,
+                      total: status.requiredHelpers
+                    })}
                   </p>
                 )}
               </section>
             )}
             <div className="flex items-center justify-between gap-2 text-sm">
-              <h3 className="font-medium">{proposals.length || round.proposalCount} proposals</h3>
+              <h3 className="font-medium">
+                {t('voting.proposals', { count: proposals.length || round.proposalCount })}
+              </h3>
               {canChoose && (
                 <span className="text-xs text-muted">
-                  {answered}/{proposals.length} answered
+                  {t('voting.answered', { count: answered, total: proposals.length })}
                 </span>
               )}
             </div>
@@ -237,7 +257,7 @@ function VotingRoundContent({
                       {choices[proposal.proposalId] === 'skip' && (
                         <Icon icon="lucide:check" width={12} />
                       )}
-                      Skip this proposal
+                      {t('voting.skipProposal')}
                     </button>
                   </div>
                 ) : (
@@ -247,7 +267,7 @@ function VotingRoundContent({
             ))}
             {allSkipped && (
               <p role="status" className="text-xs text-warning">
-                Choose an option for at least one proposal.
+                {t('voting.chooseAtLeastOne')}
               </p>
             )}
           </>
@@ -260,7 +280,7 @@ function VotingRoundContent({
             onClick={runFooterAction}
             disabled={footerAction.kind === 'submit' && footerAction.disabled}
           >
-            {footerAction.kind === 'resume' ? 'Resume vote' : 'Submit vote'}
+            {t(footerAction.kind === 'resume' ? 'voting.resume' : 'voting.submit')}
           </Button>
         </div>
       )}

@@ -574,10 +574,10 @@ export function MultichainActivityDetail({
       if (resumed.phase === 'needs-auth') return
       toast.success(
         plan.operation === 'cluster'
-          ? 'Cluster transfer resumed'
+          ? t('transaction.clusterResumed')
           : plan.operation
-            ? 'Shield transfer resumed'
-            : 'Confidential funding resumed'
+            ? t('transaction.shieldResumed')
+            : t('transaction.confidentialResumed')
       )
     } catch {
       toast.error(t('activity.resumeFailed'))

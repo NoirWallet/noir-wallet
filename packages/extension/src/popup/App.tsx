@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
+import { useTranslation } from '@/i18n'
 import { defaultProvider } from '@/config/private-transport'
 import { ToastContainer } from './components/common/ToastContainer'
 import { TransportTunnelNotice } from './components/shell/TransportTunnelNotice'
@@ -163,6 +164,7 @@ function ImportWalletEntry() {
 }
 
 function VotingCapabilityEntry({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const { replace } = useNavigate()
   const { activeAccount, loading } = useActiveAccountNetworks()
   const supportsVoting =
@@ -173,12 +175,13 @@ function VotingCapabilityEntry({ children }: { children: ReactNode }) {
     if (!loading && !supportsVoting) replace('/')
   }, [loading, replace, supportsVoting])
 
-  if (loading) return <RouteLoadingSkeleton title="Zcash voting" />
+  if (loading) return <RouteLoadingSkeleton title={t('settings.voting')} />
   if (!supportsVoting) return null
   return children
 }
 
 function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
+  const { t } = useTranslation()
   const accountSwitch = useAccountSwitch()
 
   return (
@@ -243,7 +246,9 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route
         path="/hardware/ledger-connect"
         element={
-          <Suspense fallback={<RouteLoadingSkeleton title="Connect Ledger" variant="form" />}>
+          <Suspense
+            fallback={<RouteLoadingSkeleton title={t('hardware.connectLedger')} variant="form" />}
+          >
             <LedgerConnect />
           </Suspense>
         }
@@ -251,7 +256,9 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route
         path="/hardware/ledger-sign"
         element={
-          <Suspense fallback={<RouteLoadingSkeleton title="Ledger signing" variant="form" />}>
+          <Suspense
+            fallback={<RouteLoadingSkeleton title={t('hardware.ledgerSigning')} variant="form" />}
+          >
             <LedgerSign />
           </Suspense>
         }

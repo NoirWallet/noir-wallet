@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import {
   addInspectedToken,
   inspectTokenAddress,
@@ -17,6 +18,7 @@ export function useTokenPickerDiscovery(
   search: string,
   hasMatches: boolean
 ) {
+  const { t } = useTranslation()
   const contractAddress = search.trim()
   const key = `${discovery?.scopeKey ?? ''}:${discovery?.chainId ?? ''}:${contractAddress.toLowerCase()}`
   const latestKey = useRef(key)
@@ -28,7 +30,7 @@ export function useTokenPickerDiscovery(
   const [inspected, setInspected] = useState<{ key: string; result: InspectedTokenAddress } | null>(
     null
   )
-  const [error, setError] = useState<{ key: string; message: string } | null>(null)
+  const [error, setError] = useState<{ key: string; message: MessageKey } | null>(null)
   const [inspectingKey, setInspectingKey] = useState<string | null>(null)
   const [addingKey, setAddingKey] = useState<string | null>(null)
   const [added, setAdded] = useState<{ key: string; message: string } | null>(null)
@@ -55,7 +57,7 @@ export function useTokenPickerDiscovery(
         if (isCurrent()) setInspected({ key, result })
       })
       .catch(() => {
-        if (isCurrent()) setError({ key, message: 'Token could not be verified on this network' })
+        if (isCurrent()) setError({ key, message: 'common.tokenUnverified' })
       })
       .finally(() => {
         if (isCurrent()) setInspectingKey(null)
@@ -76,12 +78,12 @@ export function useTokenPickerDiscovery(
     try {
       await addInspectedToken(result.candidate)
       if (!isCurrent()) return
-      const message = (await discovery.onAdded(result)) || 'Added to wallet'
+      const message = (await discovery.onAdded(result)) || t('send.addedToWallet')
       if (!isCurrent()) return
       setInspected(null)
       setAdded({ key, message })
     } catch {
-      if (isCurrent()) setError({ key, message: 'Could not add token' })
+      if (isCurrent()) setError({ key, message: 'networks.addTokenFailed' })
     } finally {
       if (mounted.current) setAddingKey(null)
     }
@@ -92,7 +94,7 @@ export function useTokenPickerDiscovery(
     needsChain: addressSearch && !chainId,
     inspecting: !hasMatches && inspectingKey === key,
     adding: addingKey === key,
-    error: error?.key === key ? error.message : undefined,
+    error: error?.key === key ? t(error.message) : undefined,
     added: added?.key === key ? added.message : undefined,
     addToken
   }

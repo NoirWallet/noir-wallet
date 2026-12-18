@@ -338,7 +338,7 @@ export function buildActivityTransactionView(
     isShieldSend,
     isMove,
     isRefunded: input.refunded === true || item.failureCode === 'refunded',
-    shieldFundsNotice: getShieldFundsNotice(confidentialPlan, item),
+    shieldFundsNotice: getShieldFundsNotice(confidentialPlan, item, t),
     actionSide: action.side
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -80,6 +81,7 @@ type Step =
  * then prove and broadcast. Launched via openHardwareSignTab().
  */
 export function KeystoneSign() {
+  const { t } = useTranslation()
   const location = useLocation()
   const requestId = new URLSearchParams(location.search).get('req')
 
@@ -93,7 +95,7 @@ export function KeystoneSign() {
   const [legacyLedgerTransport, setLegacyLedgerTransport] = useState<LedgerTransport>()
   const [reviewNotice, setReviewNotice] = useState<string | null>(null)
   const transparentInputRebuiltRef = useRef(false)
-  const [deviceMessage, setDeviceMessage] = useState('Follow the instructions on your Ledger')
+  const [deviceMessage, setDeviceMessage] = useState<MessageKey>('hardware.followLedger')
   const [feeZats, setFeeZats] = useState<string | null>(null)
   const [builtAmount, setBuiltAmount] = useState<string | null>(null)
   const [scannerKey, setScannerKey] = useState(0)
@@ -575,9 +577,7 @@ export function KeystoneSign() {
     const controller = new AbortController()
     ledgerAbort.current = controller
     setDeviceMessage(
-      transport === 'usb'
-        ? 'Select your Ledger in the browser dialog'
-        : 'Select your Ledger over Bluetooth'
+      transport === 'usb' ? 'hardware.selectLedgerDialog' : 'hardware.selectLedgerBluetooth'
     )
     setStep('ledger-device')
     let deviceSelected = false
@@ -592,7 +592,7 @@ export function KeystoneSign() {
         payload: ledgerPayload,
         device,
         signal: controller.signal,
-        onInteraction: () => setDeviceMessage('Review and approve on your Ledger')
+        onInteraction: () => setDeviceMessage('hardware.approveLedger')
       })
       controller.signal.throwIfAborted()
       if (invalidated.current) return
@@ -619,9 +619,7 @@ export function KeystoneSign() {
       ) {
         transparentInputRebuiltRef.current = true
         await buildPczt(request)
-        setReviewNotice(
-          'Transparent inputs changed. Review the rebuilt transaction before signing.'
-        )
+        setReviewNotice(t('hardware.inputsChanged'))
         return
       }
       setError(ledgerUserErrorMessage(cause) ?? message)
@@ -635,13 +633,15 @@ export function KeystoneSign() {
   const deviceName = vendor === 'ledger' ? 'Ledger' : vendor === 'keystone' ? 'Keystone' : null
   const operation =
     request?.kind === 'shield'
-      ? 'Shield'
+      ? t('portfolio.shield')
       : request?.kind === 'unshield'
-        ? 'Unshield'
+        ? t('portfolio.unshield')
         : request?.kind === 'swap'
-          ? 'Swap'
-          : 'Send'
-  const title = deviceName ? `${operation} with ${deviceName}` : operation
+          ? t('portfolio.swap')
+          : t('common.send')
+  const title = deviceName
+    ? t('hardware.operationWith', { operation, device: deviceName })
+    : operation
   const confidentialLedgerSwap =
     vendor === 'ledger' && request?.quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS'
 
@@ -653,9 +653,9 @@ export function KeystoneSign() {
         <CenteredNotice
           icon="lucide:alert-triangle"
           iconClass="text-warning"
-          title="Request expired"
-          description="This signing request is no longer available. Close this page and start again from the wallet."
-          actionText="Close"
+          title={t('hardware.expiredTitle')}
+          description={t('hardware.expiredDescription')}
+          actionText={t('common.close')}
           onAction={() => window.close()}
         />
       )}
@@ -664,11 +664,11 @@ export function KeystoneSign() {
         <>
           <div className="page-content space-y-5 pt-5">
             <HardwareSigningProgress
-              title={confidentialLedgerSwap ? 'Preparing Ledger swap' : 'Building transaction'}
+              title={confidentialLedgerSwap ? t('hardware.preparingSwap') : t('hardware.building')}
             >
               {confidentialLedgerSwap && (
                 <p role="status" className="text-center text-sm text-muted">
-                  Follow any prompts to authorize with the Ethereum app.
+                  {t('hardware.authorizeEthereum')}
                 </p>
               )}
               {request ? (
@@ -697,7 +697,7 @@ export function KeystoneSign() {
           </div>
           <div className="page-footer">
             <Button variant="outline" className="w-full" onClick={() => void cancelPending()}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -715,24 +715,24 @@ export function KeystoneSign() {
                 <AnimatedQR family="zcash" bytes={pcztBytes} size={300} />
               </div>
               <p className="text-xs text-muted text-center mt-4 max-w-[260px]">
-                Scan with your Keystone, review the details on the device, then sign.
+                {t('hardware.reviewKeystone')}
               </p>
               <p className="text-xs text-muted text-center mt-2">
-                Requires Cypherpunk firmware {MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION} or newer.
+                {t('hardware.requireCypherpunk', { version: MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION })}
               </p>
             </div>
           </div>
           <div className="page-footer space-y-3">
             <Button onClick={() => setStep('scan')} className="w-full h-[45px]">
               <Icon icon="lucide:camera" width={16} height={16} className="mr-2" />
-              Scan Signed Transaction
+              {t('hardware.scanSignedTransaction')}
             </Button>
             <Button
               variant="outline"
               onClick={() => void cancelPending()}
               className="w-full h-[45px]"
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -747,11 +747,14 @@ export function KeystoneSign() {
               ledgerDisplayAddress={ledgerDisplayAddress ?? undefined}
             />
             <p className="mt-4 text-xs text-muted text-center">
-              {confidentialLedgerSwap ? 'Open the Ledger Zcash app' : 'Requires Ledger Zcash app'}{' '}
-              {minimumLedgerZcashAppVersion(
-                ledgerZcashTransactionBranchId(ledgerPayload.transaction)
-              )}{' '}
-              or newer.
+              {t(
+                confidentialLedgerSwap ? 'hardware.openLedgerZcash' : 'hardware.requireLedgerZcash',
+                {
+                  version: minimumLedgerZcashAppVersion(
+                    ledgerZcashTransactionBranchId(ledgerPayload.transaction)
+                  )
+                }
+              )}
             </p>
             {reviewNotice && (
               <p role="status" className="mt-4 text-sm text-warning">
@@ -780,11 +783,11 @@ export function KeystoneSign() {
                     height={16}
                     className="mr-2"
                   />
-                  Sign via {transport === 'usb' ? 'USB' : 'Bluetooth'}
+                  {transport === 'usb' ? t('hardware.signUsb') : t('hardware.signBluetooth')}
                 </Button>
               ))}
             <Button className="w-full" variant="ghost" onClick={() => void cancelPending()}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -799,11 +802,11 @@ export function KeystoneSign() {
               height={32}
               className="animate-spin text-primary"
             />
-            <p className="text-sm">{deviceMessage}</p>
+            <p className="text-sm">{t(deviceMessage)}</p>
           </div>
           <div className="page-footer">
             <Button variant="outline" className="w-full" onClick={() => void cancelPending()}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         </>
@@ -812,9 +815,7 @@ export function KeystoneSign() {
       {step === 'scan' && (
         <>
           <div className="page-content">
-            <p className="text-sm text-muted text-center mb-4">
-              On your Keystone, tap "Get Signature" and scan the QR code it displays.
-            </p>
+            <p className="text-sm text-muted text-center mb-4">{t('hardware.getSignature')}</p>
             <QRScanner key={scannerKey} onScan={handleSignedScan} />
             {scanError && <p className="text-xs text-danger text-center mt-3">{scanError}</p>}
           </div>
@@ -824,7 +825,7 @@ export function KeystoneSign() {
               onClick={() => setStep('show-qr')}
               className="w-full h-[45px]"
             >
-              Back to QR Code
+              {t('hardware.backToQr')}
             </Button>
           </div>
         </>
@@ -832,7 +833,7 @@ export function KeystoneSign() {
 
       {step === 'broadcasting' && request && (
         <div className="page-content space-y-5 pt-5">
-          <HardwareSigningProgress title="Finalizing transaction">
+          <HardwareSigningProgress title={t('hardware.finalizing')}>
             <HardwareTransactionSummary
               request={{ ...request, amount: builtAmount ?? request.amount }}
               feeZec={feeZec}
@@ -864,12 +865,18 @@ export function KeystoneSign() {
         <CenteredNotice
           icon="lucide:triangle-alert"
           iconClass="text-warning"
-          title={retryable ? failedCopy.title : `Cannot Sign with ${deviceName}`}
-          description={error || failedCopy.description}
-          actionText="Close"
+          title={
+            retryable || !deviceName
+              ? failedCopy.resultStatus === 'neutral'
+                ? t('send.transactionCancelled')
+                : t('hardware.notCompleted')
+              : t('hardware.cannotSign', { device: deviceName })
+          }
+          description={error || t('hardware.checkActivity')}
+          actionText={t('common.close')}
           onRetry={retryable ? () => request && buildPczt(request) : undefined}
           onAction={() => window.close()}
-          secondaryText={retryable ? 'Close' : undefined}
+          secondaryText={retryable ? t('common.close') : undefined}
           onSecondary={retryable ? () => window.close() : undefined}
         />
       )}

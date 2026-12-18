@@ -3,11 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { getZcashChainId } from '@/core/chains/registry'
-import {
-  getFundingAmountError,
-  getFundingAmountErrorCopy,
-  getFundingBalance
-} from '@/core/wallet/funding-balance'
+import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-balance'
+import { useTranslation } from '@/i18n'
 import { classifyError } from '@/lib/errors'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
@@ -50,6 +47,7 @@ const zec = { symbol: 'ZEC', nativeChain: 'zcash', networkName: 'Zcash' } as con
 const maxAttempts = 3
 
 export function QuantumSafeMigrationPage() {
+  const { t } = useTranslation()
   const [params] = useSearchParams()
   const location = useLocation()
   const source = readMigrationSource(params)
@@ -68,7 +66,7 @@ export function QuantumSafeMigrationPage() {
       <Dialog open onOpenChange={leave}>
         <DialogContent position="bottom" aria-describedby={undefined}>
           <DialogTitle>Quantum-Safe</DialogTitle>
-          <TransactionNotice message="Quantum-Safe is unavailable for this account." />
+          <TransactionNotice message={t('transaction.quantumUnavailable')} />
         </DialogContent>
       </Dialog>
     )
@@ -88,6 +86,7 @@ export function QuantumSafeMigrationPage() {
 }
 
 function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft) {
+  const { t } = useTranslation()
   const [error, setError] = useState<string | null>(null)
   const [{ kind, amount }, setDraft] = useState(initialDraft)
   const [attempt, setAttempt] = useState(0)
@@ -120,12 +119,12 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
       () => {
         setReview(null)
         setAcknowledged(false)
-        setError('The quote expired. Review a new quote.')
+        setError(t('transaction.migrationExpired'))
       },
       Math.max(0, review.expiresAt - Date.now())
     )
     return () => window.clearTimeout(timer)
-  }, [review, busy, result])
+  }, [review, busy, result, t])
 
   const run = async (stage: NonNullable<typeof busy>, action: () => Promise<void>) => {
     if (inFlight.current) return
@@ -143,12 +142,16 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
   }
 
   const amountZats = parseMigrationAmount(amount)
+  const fundingError =
+    amountZats && cached && kind === 'exact' ? getFundingAmountError(amount, balance) : null
   const amountError =
     amount && !amountZats
-      ? 'Enter a positive ZEC amount with up to 8 decimal places.'
-      : amountZats && cached && kind === 'exact'
-        ? getFundingAmountErrorCopy(getFundingAmountError(amount, balance))
-        : undefined
+      ? t('transaction.invalidZec')
+      : fundingError === 'pending'
+        ? t('transaction.pendingFunds')
+        : fundingError
+          ? t('swap.insufficientAsset', { symbol: 'ZEC' })
+          : undefined
   const canReview = Boolean(
     amountZats && !amountError && (scope.source !== 'shielded' || acknowledged)
   )
@@ -190,7 +193,7 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
         setDraft({ kind, amount: formatZec(quote.amountZats) })
         if (scope.source === 'shielded' && amountZats !== quote.amountZats) {
           setAcknowledged(false)
-          setError('The amount changed. Confirm the updated amount before continuing.')
+          setError(t('transaction.amountChanged'))
           return
         }
         setReview(quote)
@@ -227,6 +230,7 @@ function MigrationForm({
   initialDraft: MigrationDraft
   onBack: () => void
 }) {
+  const { t } = useTranslation()
   const form = useMigrationForm(context, initialDraft)
   const [editingAmount, setEditingAmount] = useState(false)
   const amountError = editingAmount ? undefined : form.amountError
@@ -251,25 +255,25 @@ function MigrationForm({
     !confirmed && !uncertain && (result?.step === 'failed' || transaction?.status === 'failed')
   const hasSubmission = Boolean(txHash || transaction?.submissionUnknown)
   const retry = failed && !hasSubmission && attempt < maxAttempts
-  const heading = shield ? 'Quantum-Safe' : 'Upgrade to Quantum-Safe'
+  const heading = shield ? 'Quantum-Safe' : t('transaction.upgradeQuantum')
   const close = review && !showingResult ? form.cancelReview : onBack
   const parties = [
-    { label: 'From', address: context.from },
-    { label: 'To', address: context.to }
+    { label: 'swap.from', address: context.from },
+    { label: 'swap.to', address: context.to }
   ] as const
   const fee = review && formatZec(review.nu8.feeZats)
   const fiat = (value: string) => formatFiatAmount(Number(value) * price, { showSign: true })
   const details = fee && (
     <>
       {parties.map(({ label, address }) => (
-        <TransactionResultDetailRow key={label} label={label}>
+        <TransactionResultDetailRow key={label} label={t(label)}>
           <span className="inline-flex flex-wrap items-center justify-end gap-x-2" title={address}>
             <ZcashFundingBadge address={address} />
             {formatSortAddress(address)}
           </span>
         </TransactionResultDetailRow>
       ))}
-      <TransactionResultDetailRow label="Network fee">
+      <TransactionResultDetailRow label={t('send.networkFee')}>
         {price > 0 && <>~ {fiat(fee)} </>}
         <span className="text-xs text-muted">{fee} ZEC</span>
       </TransactionResultDetailRow>
@@ -315,14 +319,14 @@ function MigrationForm({
                 </span>
                 <DialogTitle className="text-xl font-medium leading-[38px]">
                   {confirmed
-                    ? 'Funds Migrated'
+                    ? t('transaction.migrated')
                     : failed
-                      ? 'Migration didn’t complete'
+                      ? t('transaction.migrationIncomplete')
                       : uncertain
-                        ? 'Checking migration status'
+                        ? t('transaction.checkingMigration')
                         : shield
-                          ? 'Migrating Shielded ZEC'
-                          : 'Migrating Legacy ZEC'}
+                          ? t('transaction.migratingShielded')
+                          : t('transaction.migratingLegacy')}
                 </DialogTitle>
               </div>
               {confirmed ? (
@@ -331,23 +335,25 @@ function MigrationForm({
                 <>
                   <p className="mb-6 mt-2 text-center text-sm text-muted">
                     {hasSubmission
-                      ? 'Check the transaction in Activity before trying again.'
-                      : `Your funds are still on the ${shield ? 'shielded' : 'legacy'} address. Nothing was moved.`}
+                      ? t('transaction.checkActivity')
+                      : t(shield ? 'transaction.stillShielded' : 'transaction.stillLegacy')}
                   </p>
-                  <TransactionResultDetailRow label="Reason">
+                  <TransactionResultDetailRow label={t('transaction.reason')}>
                     <span className="break-normal [overflow-wrap:anywhere]">
-                      {result?.error ?? transaction?.failureReason ?? 'Transaction failed'}
+                      {result?.error ??
+                        transaction?.failureReason ??
+                        t('transaction.transactionFailed')}
                     </span>
                   </TransactionResultDetailRow>
-                  <TransactionResultDetailRow label="Attempt">
-                    {attempt} of {maxAttempts}
+                  <TransactionResultDetailRow label={t('transaction.attempt')}>
+                    {t('transaction.attemptCount', { attempt, max: maxAttempts })}
                   </TransactionResultDetailRow>
                 </>
               ) : (
                 <MigrationProgress shield={shield} submitted={broadcast} uncertain={uncertain}>
                   {txHash && (
                     <div className="flex items-center gap-1.5 text-xs font-normal text-muted">
-                      Tx ID:
+                      {t('transaction.txId')}:
                       <MigrationTransactionHash
                         key={txHash}
                         hash={txHash}
@@ -359,7 +365,7 @@ function MigrationForm({
                 </MigrationProgress>
               )}
               {(confirmed || failed) && (
-                <TransactionResultDetailRow label="Tx ID">
+                <TransactionResultDetailRow label={t('transaction.txId')}>
                   {txHash ? (
                     <MigrationTransactionHash
                       key={txHash}
@@ -367,7 +373,7 @@ function MigrationForm({
                       network={context.network}
                     />
                   ) : (
-                    <span className="text-muted">Not available</span>
+                    <span className="text-muted">{t('account.notAvailable')}</span>
                   )}
                 </TransactionResultDetailRow>
               )}
@@ -394,9 +400,11 @@ function MigrationForm({
               ) : (
                 <>
                   <p className="mt-3 text-sm leading-[18px] text-muted">
-                    {shield
-                      ? 'Unshield ZEC from your shielded balance to your quantum-safe public address. This adds signature protection and gives up privacy.'
-                      : 'Your legacy transparent ZEC is not protected by post-quantum signatures. Migrate your funds to a quantum-safe address for enhanced security.'}
+                    {t(
+                      shield
+                        ? 'transaction.unshieldForMigration'
+                        : 'transaction.upgradeForMigration'
+                    )}
                   </p>
                   <div className={cn('mb-4 flex items-center gap-2', shield ? 'mt-4' : 'mt-7')}>
                     {parties.map(({ label, address }) => (
@@ -404,14 +412,14 @@ function MigrationForm({
                         key={label}
                         className="min-w-0 flex-1 rounded-xl border border-white/10 p-2.5 text-sm last:relative last:ml-4"
                       >
-                        {label === 'To' && (
+                        {label === 'swap.to' && (
                           <Icon
                             icon="lucide:chevron-right"
                             className="absolute -left-5 top-1/2 size-4 -translate-y-1/2 text-muted"
                           />
                         )}
                         <div className="mb-1.5 flex items-center gap-1.5 text-muted">
-                          {label}
+                          {t(label)}
                           <ZcashFundingBadge address={address} />
                         </div>
                         <span title={address}>{formatSortAddress(address)}</span>
@@ -422,7 +430,7 @@ function MigrationForm({
                     asset={zec}
                     balance={{ value: balance, hidden }}
                     amount={{
-                      ariaLabel: 'ZEC amount',
+                      ariaLabel: t('send.assetAmount', { symbol: 'ZEC' }),
                       value: amount,
                       onChange: form.edit,
                       onFocus: () => setEditingAmount(true),
@@ -442,12 +450,11 @@ function MigrationForm({
                       <div className="wallet-warning-panel mt-3 p-2.5 text-[13px] leading-[17px] text-muted">
                         <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warning">
                           <Icon icon="lucide:info" />
-                          Privacy Warning
+                          {t('transaction.privacyWarning')}
                         </h3>
-                        Your migrated amount, transparent balance, and subsequent transparent
-                        transactions will be publicly visible on the blockchain.
+                        {t('transaction.migrationPublic')}
                         <strong className="block font-medium text-warning">
-                          Your migrated funds will no longer be shielded.
+                          {t('transaction.noLongerShielded')}
                         </strong>
                       </div>
                       <label className="mt-3 flex cursor-pointer items-start gap-2 text-[13px] leading-[17px] text-muted">
@@ -456,8 +463,7 @@ function MigrationForm({
                           disabled={Boolean(busy)}
                           onCheckedChange={checked => form.setAcknowledged(checked === true)}
                         />
-                        I understand this amount becomes visible on-chain, and this transfer cannot
-                        be undone.
+                        {t('transaction.acknowledgeMigration')}
                       </label>
                     </>
                   )}
@@ -479,7 +485,7 @@ function MigrationForm({
               onClick={retry ? form.retry : onBack}
             >
               {retry && <Icon icon="lucide:refresh-cw" />}
-              {retry ? 'Retry Migration' : 'Done'}
+              {t(retry ? 'transaction.retryMigration' : 'common.done')}
             </Button>
           )
         ) : (
@@ -490,7 +496,13 @@ function MigrationForm({
             isLoading={busy === 'review'}
             onClick={review ? form.confirm : form.openReview}
           >
-            {review ? 'Confirm' : shield ? 'Migrate Funds' : 'Upgrade to Quantum-safe'}
+            {t(
+              review
+                ? 'common.confirm'
+                : shield
+                  ? 'transaction.migrateFunds'
+                  : 'transaction.upgradeQuantum'
+            )}
           </Button>
         )}
       </DialogContent>
@@ -507,6 +519,7 @@ function MigrationTransactionHash({
   network: MigrationContext['network']
   compact?: boolean
 }) {
+  const { t } = useTranslation()
   const { copyToClipboard, showToast, copyFailed, isCopied } = useCopyToClipboard()
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -517,7 +530,7 @@ function MigrationTransactionHash({
       />
       <button
         type="button"
-        aria-label={isCopied() ? 'Copied transaction hash' : 'Copy transaction hash'}
+        aria-label={t(isCopied() ? 'transaction.hashCopied' : 'transaction.copyHash')}
         className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => void copyToClipboard(hash)}
       >
@@ -539,11 +552,12 @@ function MigrationProgress({
   uncertain: boolean
   children: ReactNode
 }) {
+  const { t } = useTranslation()
   const steps = [
-    'Building the migration transaction',
-    shield ? 'Signing with your shielded key' : 'Signing with your legacy key',
-    'Broadcasting to Zcash',
-    'Waiting for confirmation'
+    t('transaction.buildMigration'),
+    t(shield ? 'transaction.signShielded' : 'transaction.signLegacy'),
+    t('transaction.broadcastZcash'),
+    t('transaction.waitConfirmation')
   ]
   return (
     <ol className="mx-auto mt-8 max-w-[264px] space-y-7 text-sm font-medium">

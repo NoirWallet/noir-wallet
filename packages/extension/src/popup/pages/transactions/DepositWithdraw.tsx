@@ -559,7 +559,7 @@ function NativeZcashMoveForm({
           <BalanceTransferAmount
             asset={asset}
             amount={{
-              label: 'ZEC amount',
+              label: t('send.assetAmount', { symbol: 'ZEC' }),
               ...amountField,
               ...(migration && {
                 value: amount,
@@ -2160,7 +2160,7 @@ function DepositWithdrawForm({
         activeAccount.accountDisplayName,
         accountDisplayNames
       )
-    : 'Account'
+    : t('portfolio.account')
   const networkIcon = selected
     ? resolveChainIconAlias(
         selected.chain.chain.family,
@@ -2180,7 +2180,7 @@ function DepositWithdrawForm({
           )
         )
   const walletDisplayName = formatWalletNameAtIndex(
-    pickerAccount?.walletDisplayName ?? activeAccount?.walletDisplayName ?? 'Wallet',
+    pickerAccount?.walletDisplayName ?? activeAccount?.walletDisplayName ?? t('onboarding.wallet'),
     walletIndex
   )
   const pickerAccountName = pickerAccount
@@ -2190,7 +2190,7 @@ function DepositWithdrawForm({
         pickerAccount.accountDisplayName,
         accountDisplayNames
       )
-    : 'Account'
+    : t('portfolio.account')
   const pickerIsActive = Boolean(
     pickerAccount &&
     effective &&
@@ -2619,6 +2619,8 @@ function DepositWithdrawForm({
     )
   }
 
+  const shieldNotice = getSwapQuoteNotice(shieldError, t)
+  const transferNotice = getSwapQuoteNotice(transferError, t)
   if (activeShieldReview && selected && draftScope === scopeKey) {
     const output = formatBaseUnitAmount(
       activeShieldReview.expectedOutputRaw,
@@ -2732,7 +2734,7 @@ function DepositWithdrawForm({
               ? [
                   {
                     label: t('swap.estimatedTime'),
-                    content: formatShieldQuoteTime(activeShieldReview.quoteTimeEstimateSeconds!)
+                    content: formatShieldQuoteTime(activeShieldReview.quoteTimeEstimateSeconds!, t)
                   }
                 ]
               : []),
@@ -2801,7 +2803,7 @@ function DepositWithdrawForm({
             shieldError ? (
               <TransactionNotice
                 className="mt-3"
-                message={shieldError}
+                message={shieldNotice ?? shieldError}
                 tone={feeRefresh ? 'warning' : 'error'}
                 retrying={cancellingShield || preparingShield}
                 onRetry={
@@ -3294,7 +3296,12 @@ function DepositWithdrawForm({
               shieldConnection === 'required' &&
               !shieldConnecting ? (
               <TransactionNotice
-                message={shieldError ?? shieldBalanceError ?? t('swap.shieldBalanceUnavailable')}
+                message={
+                  shieldNotice ??
+                  shieldError ??
+                  shieldBalanceError ??
+                  t('swap.shieldBalanceUnavailable')
+                }
                 onRetry={() => void refreshShield(shieldNeedsAuthorization)}
                 retryLabel={
                   shieldNeedsAuthorization ? t('dapp.connect') : t('swap.refreshBalances')
@@ -3302,13 +3309,13 @@ function DepositWithdrawForm({
               />
             ) : transferError ? (
               <TransactionNotice
-                message={transferError}
-                tone={getSwapQuoteNotice(transferError) ? 'muted' : 'warning'}
+                message={transferNotice ?? transferError}
+                tone={transferNotice ? 'muted' : 'warning'}
               />
             ) : shieldError && !activeShieldReview && shieldConnection !== 'required' ? (
               <TransactionNotice
-                message={shieldError}
-                tone={getSwapQuoteNotice(shieldError) ? 'muted' : 'error'}
+                message={shieldNotice ?? shieldError}
+                tone={shieldNotice ? 'muted' : 'error'}
               />
             ) : null}
             <Button

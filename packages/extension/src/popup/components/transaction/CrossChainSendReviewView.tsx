@@ -129,20 +129,20 @@ export function CrossChainSendReviewView({
         {
           label: t('send.estimatedReceive'),
           content: isPreparingReview ? (
-            'Updating...'
+            t('swap.updating')
           ) : reviewedQuoteReady ? (
             <AmountDisplay
               value={formatBaseUnitDecimalAmount(review.estimatedOut, destination.decimals)}
               symbol={formatSymbol(destination.symbol)}
             />
           ) : (
-            'Unavailable'
+            t('portfolio.unavailable')
           )
         },
         {
           label: t('send.fee'),
           content: isPreparingReview ? (
-            'Updating...'
+            t('swap.updating')
           ) : reviewedQuoteReady && review.appFeeBps ? (
             <QuoteFeeAmount
               sourceAmountRaw={review.amountIn}
@@ -152,7 +152,7 @@ export function CrossChainSendReviewView({
               fallbackAmount={routeCost}
             />
           ) : routeCost === null ? (
-            'Unavailable'
+            t('portfolio.unavailable')
           ) : (
             <AmountDisplay value={routeCost} symbol={formatSymbol(source.symbol)} profile="fee" />
           )

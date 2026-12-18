@@ -639,7 +639,7 @@ export function SwapInputView({
       ? (insufficientMessage ?? insufficientBalanceLabel(t, tokenIn?.symbol ?? tokenInSymbol))
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
-  const quoteNotice = getSwapQuoteNotice(quoteError)
+  const quoteNotice = getSwapQuoteNotice(quoteError, t)
   const providerNetworkFeeLabel =
     isZecSource && networkFee !== undefined ? `${formatFeeAmount(networkFee)} ZEC` : null
   const providerFees =
@@ -911,11 +911,9 @@ export function SwapInputView({
           />
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
-            message={
-              quoteNotice === NO_SWAP_ROUTE_NOTICE ? t('swap.noRoute') : (quoteNotice ?? quoteError)
-            }
+            message={quoteNotice ?? quoteError}
             tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
+            onRetry={quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
             retryLabel={retryQuoteLabel}
             className="mt-2"
           />

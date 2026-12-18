@@ -1,5 +1,6 @@
 import { Icon } from '@iconify/react'
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
@@ -59,6 +60,7 @@ interface NetworkSendFormProps {
 export function NetworkSendForm(
   props: NetworkSendFormProps | (EvmSendAdapterProps & { readonly family: 'evm' })
 ) {
+  const { t } = useTranslation()
   if (props.family === 'evm') return <EvmSendAdapter {...props} />
 
   const { family, selection, initialRecipient, initialAmount, onSubmitted } = props
@@ -80,13 +82,15 @@ export function NetworkSendForm(
             initialAmount,
             onSubmitted: value => onSubmitted({ family, value }),
             parseRecipient: parseSolanaPublicKey,
-            recipientPlaceholder: `${formatPortfolioNetworkName(selection.chain)} address`,
-            invalidRecipientMessage: 'Enter a valid Solana address.',
-            reviewDescription: 'Review the Solana recipient and exact network fee before signing.',
-            reviewMismatchMessage: 'The Solana review does not match the requested transfer.',
+            recipientPlaceholder: t('onboarding.networkAddress', {
+              network: formatPortfolioNetworkName(selection.chain)
+            }),
+            invalidRecipientMessage: t('send.validAddress', { network: 'Solana' }),
+            reviewDescription: t('transaction.reviewSolana'),
+            reviewMismatchMessage: t('transaction.reviewMismatch', { network: 'Solana' }),
             feeDecimals: 9,
             feeSymbol: 'SOL',
-            totalLabel: 'Total',
+            totalLabel: t('portfolio.total'),
             prepare: solanaWalletClient.prepareTransfer,
             approve: solanaWalletClient.approveTransfer,
             reject: solanaWalletClient.rejectTransfer,
@@ -107,16 +111,16 @@ export function NetworkSendForm(
             selection,
             onSubmitted: value => onSubmitted({ family, value }),
             parseRecipient: parseNearAccountId,
-            recipientPlaceholder:
-              selection.chain.chain.network.kind === 'testnet'
-                ? 'alice.testnet or implicit account'
-                : 'alice.near or implicit account',
-            invalidRecipientMessage: 'Enter a valid NEAR account ID.',
-            reviewDescription: 'Review the NEAR recipient and maximum network fee before signing.',
-            reviewMismatchMessage: 'The NEAR review does not match the requested transfer.',
+            recipientPlaceholder: t('transaction.nearAccountExample', {
+              example:
+                selection.chain.chain.network.kind === 'testnet' ? 'alice.testnet' : 'alice.near'
+            }),
+            invalidRecipientMessage: t('transaction.invalidNearAccount'),
+            reviewDescription: t('transaction.reviewNear'),
+            reviewMismatchMessage: t('transaction.reviewMismatch', { network: 'NEAR' }),
             feeDecimals: 24,
             feeSymbol: 'NEAR',
-            totalLabel: 'Maximum total',
+            totalLabel: t('send.maximumTotal'),
             prepare: nearWalletClient.prepareTransfer,
             approve: nearWalletClient.approveTransfer,
             reject: nearWalletClient.rejectTransfer,
@@ -184,6 +188,7 @@ function BitcoinTransfer({
   selection,
   onSubmitted
 }: Pick<NetworkSendFormProps, 'selection' | 'onSubmitted'>) {
+  const { t } = useTranslation()
   const {
     input,
     feeTier,
@@ -204,8 +209,8 @@ function BitcoinTransfer({
         review: review && {
           ...review,
           asset: { symbol: 'BTC', nativeChain: 'bitcoin' },
-          beforeFeeRows: [{ label: 'Inputs', content: review.inputCount }],
-          afterTotalRows: [{ label: 'Address type', content: review.inputAddressType }],
+          beforeFeeRows: [{ label: t('transaction.inputs'), content: review.inputCount }],
+          afterTotalRows: [{ label: t('account.addressType'), content: review.inputAddressType }],
           preparing: updatingFee,
           feeContent: (
             <NetworkFeeTierPicker

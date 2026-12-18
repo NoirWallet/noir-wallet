@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TaskFundingLeg } from '@/core/services/task-funding'
 import { canEndTask } from '@/core/services/task-funding/task-wallets'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { PageHeader } from '@/popup/components/common/PageHeader'
@@ -74,16 +75,17 @@ function Choice<T extends string>({
 }
 
 function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
+  const { t } = useTranslation()
   const [form, setForm] = useState<TaskFundingForm>(DEFAULT_TASK_FUNDING_FORM)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const spreadEstimate = spreadEstimateLabel(form)
+  const spreadEstimate = spreadEstimateLabel(form, t)
   const update = (patch: Partial<TaskFundingForm>) => {
     setForm(current => ({ ...current, ...patch }))
     setError(null)
   }
   const submit = async () => {
-    const built = buildTaskFundingRequest(form)
+    const built = buildTaskFundingRequest(form, t)
     if ('error' in built) {
       setError(built.error)
       return
@@ -93,14 +95,14 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
       await taskFundingClient.createReview(built.request)
       onCreated()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to prepare the review')
+      setError(cause instanceof Error ? cause.message : t('tasks.prepareFailed'))
     } finally {
       setBusy(false)
     }
   }
   return (
     <section className="space-y-3 rounded-xl border border-white/10 bg-card p-4">
-      <Field label="Number of task addresses (1–10)">
+      <Field label={t('tasks.addressField')}>
         <Input
           inputMode="numeric"
           value={form.legCount}
@@ -108,7 +110,7 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         />
       </Field>
       <Choice
-        label="Asset"
+        label={t('portfolio.asset')}
         value={form.principal}
         options={[
           { value: 'sol', label: 'SOL' },
@@ -117,7 +119,7 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         ]}
         onChange={principal => update({ principal })}
       />
-      <Field label={`Total from Shield (${TASK_FUNDING_SYMBOLS[form.principal]})`}>
+      <Field label={t('tasks.totalFromShield', { symbol: TASK_FUNDING_SYMBOLS[form.principal] })}>
         <Input
           inputMode="decimal"
           placeholder="0.0"
@@ -126,7 +128,7 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         />
       </Field>
       {form.principal === 'usdc' && (
-        <Field label="SOL for fees per address">
+        <Field label={t('tasks.gasPerAddress')}>
           <Input
             inputMode="decimal"
             value={form.gasPerLeg}
@@ -135,16 +137,16 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         </Field>
       )}
       <Choice
-        label="Delivery"
+        label={t('tasks.delivery')}
         value={form.release}
         options={[
-          { value: 'immediate', label: 'All at once' },
-          { value: 'spread', label: 'Spread out' }
+          { value: 'immediate', label: t('tasks.simultaneous') },
+          { value: 'spread', label: t('tasks.spread') }
         ]}
         onChange={release => update({ release })}
       />
       {form.release === 'spread' && (
-        <Field label="Spread over (minutes, keep the wallet unlocked)">
+        <Field label={t('tasks.spreadMinutes')}>
           <Input
             inputMode="numeric"
             value={form.windowMinutes}
@@ -153,7 +155,7 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
           {spreadEstimate && <span className="text-xs text-muted">{spreadEstimate}</span>}
         </Field>
       )}
-      <Field label="Max slippage (%)">
+      <Field label={t('tasks.maxSlippage')}>
         <Input
           inputMode="decimal"
           value={form.slippagePercent}
@@ -161,21 +163,19 @@ function CreateForm({ onCreated }: { readonly onCreated: () => void }) {
         />
       </Field>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted">Testing options</summary>
+        <summary className="cursor-pointer text-muted">{t('tasks.testing')}</summary>
         <label className="flex items-start gap-2 text-sm">
           <Checkbox
             checked={form.drill}
             onCheckedChange={checked => update({ drill: checked === true })}
-            aria-label="Fallback drill"
+            aria-label={t('tasks.drill')}
           />
-          <span className="text-muted">
-            Fallback drill: hold one delivery unsigned for 2 min, then send it again
-          </span>
+          <span className="text-muted">{t('tasks.drillDescription')}</span>
         </label>
       </details>
       {error && <InlineError message={error} />}
       <Button className="w-full" isLoading={busy} onClick={() => void submit()}>
-        Review funding
+        {t('tasks.reviewFunding')}
       </Button>
     </section>
   )
@@ -194,14 +194,15 @@ function LegRow({
   readonly onRetry: () => void
   readonly busy: boolean
 }) {
+  const { t } = useTranslation()
   const { loop } = view
   return (
     <li className="space-y-1 border-t border-white/10 px-4 py-2 text-sm first:border-t-0">
       <div className="flex items-center justify-between gap-2">
         <span className="font-mono text-xs" title={leg.address}>
-          Task address {leg.legIndex + 1} · {formatSortAddress(leg.address)}
+          {t('tasks.address', { number: leg.legIndex + 1 })} · {formatSortAddress(leg.address)}
         </span>
-        <span className="text-xs text-muted">{unwindLabel(leg)}</span>
+        <span className="text-xs text-muted">{unwindLabel(leg, t)}</span>
       </div>
       {leg.deliveries.map(delivery => {
         const asset = delivery.kind === 'principal' ? loop.principal : loop.gas!
@@ -212,9 +213,9 @@ function LegRow({
               {formatTaskAmount(delivery.amountRaw, asset.decimals, asset.symbol)}
             </span>
             <span className="text-xs text-muted">
-              {deliveryLabel(delivery, now)}
+              {deliveryLabel(delivery, now, t)}
               {arrival?.arrivedAt !== undefined && arrival.submittedAt !== undefined
-                ? ` · ${formatLatency(arrival.arrivedAt - arrival.submittedAt)}`
+                ? ` · ${formatLatency(arrival.arrivedAt - arrival.submittedAt, t)}`
                 : ''}
             </span>
           </div>
@@ -222,7 +223,7 @@ function LegRow({
       })}
       {leg.unwind.state === 'blocked' && leg.unwind.blockedReason !== 'refunded-repeatedly' && (
         <Button size="xs" variant="outline" disabled={busy} onClick={onRetry}>
-          Try again
+          {t('send.tryAgain')}
         </Button>
       )}
     </li>
@@ -238,7 +239,9 @@ function LoopCard({
   readonly now: number
   readonly onChanged: (view?: TaskFundingLoopView) => void
 }) {
+  const { t } = useTranslation()
   const { loop } = view
+  const title = t('tasks.task', { number: loop.taskSequence })
   const { confirm } = useDialog()
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<TaskFundingLoopView | void>, failure: string) => {
@@ -253,16 +256,13 @@ function LoopCard({
   }
   const expiresIn = Math.max(0, loop.reviewExpiresAt - now)
   return (
-    <section
-      aria-label={`Task #${loop.taskSequence}`}
-      className="rounded-xl border border-white/10 bg-card"
-    >
+    <section aria-label={title} className="rounded-xl border border-white/10 bg-card">
       <header className="flex items-center justify-between gap-3 px-4 pt-4 pb-2">
         <div className="min-w-0">
           <p className="truncate text-base font-medium">
-            Task #{loop.taskSequence} · {loop.legs.length} × {loop.principal.symbol}
+            {title} · {loop.legs.length} × {loop.principal.symbol}
           </p>
-          <p className="text-xs text-muted">{loopStageLabel(loop)}</p>
+          <p className="text-xs text-muted">{loopStageLabel(loop, t)}</p>
         </div>
       </header>
       {view.notice && (
@@ -279,7 +279,10 @@ function LoopCard({
             now={now}
             busy={busy}
             onRetry={() =>
-              void run(() => taskFundingClient.retryLeg(loop.loopId, leg.legIndex), 'Retry failed')
+              void run(
+                () => taskFundingClient.retryLeg(loop.loopId, leg.legIndex),
+                t('tasks.retryFailed')
+              )
             }
           />
         ))}
@@ -294,22 +297,22 @@ function LoopCard({
               onClick={() =>
                 void run(
                   () => taskFundingClient.approve(loop.loopId, loop.reviewFingerprint),
-                  'Approval failed'
+                  t('tasks.approvalFailed')
                 )
               }
             >
               {expiresIn === 0
-                ? 'Review expired'
-                : `Approve · ${Math.ceil(expiresIn / 60_000)} min`}
+                ? t('tasks.expired')
+                : t('tasks.approveIn', { minutes: Math.ceil(expiresIn / 60_000) })}
             </Button>
             <Button
               variant="outline"
               disabled={busy}
               onClick={() =>
-                void run(() => taskFundingClient.discard(loop.loopId), 'Unable to discard')
+                void run(() => taskFundingClient.discard(loop.loopId), t('tasks.discardFailed'))
               }
             >
-              Discard
+              {t('tasks.discard')}
             </Button>
           </>
         )}
@@ -321,11 +324,11 @@ function LoopCard({
             onClick={() =>
               void run(
                 () => taskFundingClient.startWork(loop.loopId, TASK_FUNDING_WORK_SHARE_BPS),
-                'Swap failed'
+                t('tasks.swapFailed')
               )
             }
           >
-            Swap half on each
+            {t('tasks.swapHalf')}
           </Button>
         )}
         {canEndTask(loop) && (
@@ -336,39 +339,42 @@ function LoopCard({
               void confirm(
                 returnToShieldConfirm(
                   loop.legs.some(leg => leg.address.startsWith('0x')) ? 'bsc' : 'solana',
-                  loop.legs.length
+                  loop.legs.length,
+                  false,
+                  t
                 )
               ).then(accepted =>
                 accepted
-                  ? run(() => taskFundingClient.endTask(loop.loopId), 'Unable to close')
+                  ? run(() => taskFundingClient.endTask(loop.loopId), t('tasks.closeFailed'))
                   : undefined
               )
             }
           >
-            Return to Shield
+            {t('tasks.return')}
           </Button>
         )}
       </div>
       {loop.stage !== 'review' && (
         <details className="border-t border-white/10 px-4 py-3 text-sm">
-          <summary className="cursor-pointer text-muted">Measurements</summary>
+          <summary className="cursor-pointer text-muted">{t('tasks.measurements')}</summary>
           <div className="space-y-2 pt-2">
             {view.latency.arrivals > 0 && (
               <div className="flex justify-between">
-                <span className="text-muted">Arrival time</span>
+                <span className="text-muted">{t('tasks.arrivalTime')}</span>
                 <span className="tabular-nums">
-                  P50 {formatLatency(view.latency.p50Ms)} · P95 {formatLatency(view.latency.p95Ms)}
+                  P50 {formatLatency(view.latency.p50Ms, t)} · P95{' '}
+                  {formatLatency(view.latency.p95Ms, t)}
                 </span>
               </div>
             )}
             {view.friction && (
               <dl className="space-y-1">
                 <div className="flex justify-between">
-                  <dt className="text-muted">One-way friction</dt>
+                  <dt className="text-muted">{t('tasks.friction')}</dt>
                   <dd className="tabular-nums">{view.friction.oneWayBps.toFixed(2)} bps</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted">Smallest split within 0.60%</dt>
+                  <dt className="text-muted">{t('tasks.smallestSplit')}</dt>
                   <dd className="tabular-nums">
                     {view.friction.minimumSplitRaw
                       ? formatTaskAmount(
@@ -376,7 +382,7 @@ function LoopCard({
                           loop.principal.decimals,
                           loop.principal.symbol
                         )
-                      : 'Not reachable'}
+                      : t('tasks.notReachable')}
                   </dd>
                 </div>
               </dl>
@@ -387,11 +393,11 @@ function LoopCard({
               onClick={() =>
                 void navigator.clipboard
                   .writeText(taskFundingReport(view))
-                  .then(() => toast.success('Report copied'))
-                  .catch(() => toast.error('Unable to copy the report'))
+                  .then(() => toast.success(t('tasks.copied')))
+                  .catch(() => toast.error(t('tasks.copyFailed')))
               }
             >
-              Copy report
+              {t('tasks.copyReport')}
             </Button>
           </div>
         </details>
@@ -401,8 +407,10 @@ function LoopCard({
 }
 
 export function TaskFunding() {
+  const { t } = useTranslation()
   const [views, setViews] = useState<readonly TaskFundingLoopView[] | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadFailure, setLoadFailure] = useState<{ message: string | null } | null>(null)
+  const loadError = loadFailure && (loadFailure.message ?? t('tasks.loadFundingFailed'))
   const [creating, setCreating] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const request = useRef(0)
@@ -413,11 +421,11 @@ export function TaskFunding() {
       const next = advance ? await taskFundingClient.tick() : await taskFundingClient.list()
       if (current !== request.current) return
       setViews(next)
-      setLoadError(null)
+      setLoadFailure(null)
       setNow(Date.now())
     } catch (cause) {
       if (current === request.current) {
-        setLoadError(cause instanceof Error ? cause.message : 'Unable to load task funding')
+        setLoadFailure({ message: cause instanceof Error ? cause.message : null })
       }
     }
   }, [])
@@ -436,10 +444,10 @@ export function TaskFunding() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Task Funding" showBack />
+      <PageHeader title={t('settings.taskFunding')} showBack />
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pt-1 pb-5">
         {views === null && !loadError ? (
-          <ListSkeleton rows={2} card label="Loading task funding" />
+          <ListSkeleton rows={2} card label={t('tasks.loadingFunding')} />
         ) : (
           <>
             {loadError && <InlineError message={loadError} onRetry={() => void refresh(false)} />}
@@ -452,7 +460,7 @@ export function TaskFunding() {
               />
             ) : (
               <Button variant="outline" className="w-full" onClick={() => setCreating(true)}>
-                New funding round
+                {t('tasks.newRound')}
               </Button>
             )}
             {[...live, ...closed].map(view => (

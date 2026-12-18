@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/i18n'
 
 const skeletonClassName = 'animate-pulse rounded-md bg-white/[0.08] motion-reduce:animate-none'
 
@@ -7,10 +8,11 @@ export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivEl
 }
 
 export function BalanceSkeleton({ className }: { readonly className?: string }) {
+  const { t } = useTranslation()
   return (
     <span
       role="status"
-      aria-label="Loading balance"
+      aria-label={t('transaction.loadingBalance')}
       className={cn(skeletonClassName, 'inline-block h-3 w-12 max-w-full align-middle', className)}
     />
   )
@@ -18,7 +20,7 @@ export function BalanceSkeleton({ className }: { readonly className?: string }) 
 
 export function ListSkeleton({
   rows = 3,
-  label = 'Loading content',
+  label,
   className,
   card = false
 }: {
@@ -27,8 +29,13 @@ export function ListSkeleton({
   readonly className?: string
   readonly card?: boolean
 }) {
+  const { t } = useTranslation()
   return (
-    <div role="status" aria-label={label} className={cn('space-y-2', className)}>
+    <div
+      role="status"
+      aria-label={label ?? t('common.loading')}
+      className={cn('space-y-2', className)}
+    >
       {Array.from({ length: rows }, (_, index) => (
         <div
           key={index}

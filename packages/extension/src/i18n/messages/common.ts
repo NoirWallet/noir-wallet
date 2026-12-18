@@ -16,10 +16,17 @@ export const commonMessages = {
   continue: ['Continue', '계속', '繼續'],
   search: ['Search', '검색', '搜尋'],
   enable: ['Enable', '활성화', '啟用'],
-  copyAddress: ['Copy address', '주소 복사', '複製位址'],
+  copyAddress: ['Copy address', '주소 복사', '複製地址'],
   notNow: ['Not now', '나중에', '稍後再說'],
   now: ['Now', '지금', '現在'],
   dismissNotification: ['Dismiss notification', '알림 닫기', '關閉通知'],
+  dismissAd: ['Dismiss advertisement', '광고 닫기', '關閉廣告'],
+  modal: ['Modal dialog', '대화 상자', '對話框'],
+  tokenUnverified: [
+    'Token could not be verified on this network',
+    '이 네트워크에서 토큰을 확인할 수 없습니다',
+    '無法在此網路上驗證代幣'
+  ],
   expandError: ['Expand error', '오류 펼치기', '展開錯誤訊息'],
   collapseError: ['Collapse error', '오류 접기', '收合錯誤訊息'],
   expandMessage: ['Expand message', '메시지 펼치기', '展開訊息'],

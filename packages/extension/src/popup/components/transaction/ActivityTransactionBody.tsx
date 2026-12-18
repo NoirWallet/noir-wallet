@@ -63,6 +63,7 @@ function ActivityNetworkLabel({ alias, name }: { readonly alias?: string; readon
 }
 
 export function ActivityTransactionHero({ view }: { readonly view: ActivityTransactionView }) {
+  const { t } = useTranslation()
   const { item, swap } = view
   if (swap) {
     return (
@@ -71,7 +72,13 @@ export function ActivityTransactionHero({ view }: { readonly view: ActivityTrans
         {swap.isExternalDeposit || view.actionSide === 'destination' ? (
           <div className="mt-4 max-w-full">
             <p className="text-sm text-muted">
-              {view.isRefunded ? 'Refund' : swap.destinationIsSettled ? 'Received' : 'Expected'}
+              {t(
+                view.isRefunded
+                  ? 'activity.refund'
+                  : swap.destinationIsSettled
+                    ? 'activity.received'
+                    : 'transaction.expected'
+              )}
             </p>
             <div
               className={cn(
@@ -115,10 +122,10 @@ export function ActivityTransactionHero({ view }: { readonly view: ActivityTrans
                 !isOwnedAccountTransfer(swap)) && (
                 <div className="mt-1 max-w-full break-all font-sans text-sm text-muted tabular-nums">
                   {view.isShieldSend
-                    ? 'Recipient receives'
+                    ? t('activity.recipientReceives')
                     : swap.destinationIsSettled
-                      ? 'Received'
-                      : 'Expected'}{' '}
+                      ? t('activity.received')
+                      : t('transaction.expected')}{' '}
                   <AmountDisplay
                     value={swap.destination.exact}
                     prefix={view.isShieldSend ? '' : '+'}
@@ -144,7 +151,7 @@ export function ActivityTransactionHero({ view }: { readonly view: ActivityTrans
         ) : view.displayMetadata && amount ? (
           <TokenIcon
             assetId={amount.assetId}
-            symbol={view.amount?.symbol ?? 'Asset'}
+            symbol={view.amount?.symbol ?? t('portfolio.asset')}
             icon={view.displayMetadata.iconUrl}
             size="xl"
             showBadge
@@ -903,23 +910,28 @@ export function ActivityTransactionBody({
 }
 
 function ActivityClusterTransfers({ plan }: { readonly plan: ConfidentialFundingPlan }) {
+  const { t, locale } = useTranslation()
   return (
     <>
-      <DetailRow label="Method">
+      <DetailRow label={t('activity.method')}>
         <span className="text-sm">Cluster</span>
       </DetailRow>
-      <DetailRow label="Transfers">
+      <DetailRow label={t('transaction.transfers')}>
         <span className="text-sm">{plan.withdraws.length}</span>
       </DetailRow>
       <div className="space-y-2 border-t border-border/60 pt-3">
         {plan.withdraws.map(row => (
           <div key={row.sequence} className="flex items-start justify-between gap-3 text-sm">
-            <span className="text-muted">Transfer {row.sequence + 1}</span>
+            <span className="text-muted">
+              {t('transaction.transferSequence', { number: row.sequence + 1 })}
+            </span>
             <div className="min-w-0 text-right">
               <div>{getClusterChildStatusLabel(row, plan)}</div>
               {row.scheduledAt && Number.isSafeInteger(row.scheduledAt) && (
                 <div className="text-xs text-muted">
-                  Earliest broadcast {new Date(row.scheduledAt).toLocaleString()}
+                  {t('transaction.earliestBroadcast', {
+                    time: new Date(row.scheduledAt).toLocaleString(locale)
+                  })}
                 </div>
               )}
             </div>

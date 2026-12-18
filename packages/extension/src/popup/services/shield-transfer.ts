@@ -36,6 +36,7 @@ import type { TransferDomain } from './private-balance-transfer'
 import type { TokenPickerBalance } from './token-selector-visibility'
 import { getCrossChainSendAssetGroup } from './cross-chain-send-assets'
 import { formatIntentsConfirmationTime } from './confirmation-time-format'
+import { english, type Translator } from '@/i18n/translator'
 import type { AccountNetworksView } from './account-networks-client'
 
 type ShieldTransferAsset = Pick<
@@ -110,8 +111,8 @@ export function listShieldTokenPickerNetworks(
   return [...networks.values()]
 }
 
-export function formatShieldQuoteTime(seconds: number): string {
-  return formatIntentsConfirmationTime(seconds)
+export function formatShieldQuoteTime(seconds: number, t: Translator): string {
+  return formatIntentsConfirmationTime(seconds, undefined, t)
 }
 
 function confidentialHolding(
@@ -639,7 +640,8 @@ export function shieldQuoteFeeRaw(review: ConfidentialFundingReview): string | n
 
 export function getShieldFundsNotice(
   plan: ConfidentialFundingPlan | null,
-  item?: ActivityItem
+  item?: ActivityItem,
+  t: Translator = english
 ): string | null {
   if (
     plan?.operation === 'cluster' &&
@@ -647,26 +649,26 @@ export function getShieldFundsNotice(
     (!plan.requiresDeposit || plan.preparedDeposit?.transactionHash)
   ) {
     if (plan.errorStatus === 'QUOTE_CHANGED' && !hasShieldWithdrawSubmission(plan)) {
-      return 'Your funds are in your Shield account. Start a new transfer from Shield.'
+      return t('activity.restartFromShield')
     }
     if (
       plan.errorStatus === 'APP_FEE_REJECTED_2002' ||
       plan.errorStatus === 'HISTORY_AUTH_REJECTED'
     ) {
-      return 'Your funds are still in your Shield account.'
+      return t('activity.stillInShield')
     }
   }
 
   const protocol = item?.snapshot?.protocol
   if (item && protocol?.provider === 'rhea-cross-chain-dex' && protocol.refundDomain === 'shield') {
     if (item.segments.some(segment => segment.role === 'refund' && segment.status === 'final')) {
-      return 'Your funds were returned to your Shield account.'
+      return t('activity.returnedToShield')
     }
     if (
       item.status === 'failed' &&
       item.segments.some(segment => segment.role === 'relay' && segment.status === 'failed')
     ) {
-      return 'Any refund will go to your Shield account.'
+      return t('activity.refundToShield')
     }
   }
 
@@ -681,8 +683,8 @@ export function getShieldFundsNotice(
     : observedWithdraws?.map(segment => segment.failureCode === 'refunded')
   if (withdraws?.some(Boolean)) {
     return withdraws.every(Boolean)
-      ? 'Your funds were returned to your Shield account.'
-      : 'The refunded portion was returned to your Shield account.'
+      ? t('activity.returnedToShield')
+      : t('activity.partialRefundToShield')
   }
   return null
 }

@@ -7,7 +7,7 @@ import type { ConfidentialFundingReview } from '@/core/services/confidential-fun
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatSymbol, formatInsufficientBalance } from '@/lib/format'
+import { formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -80,7 +80,11 @@ import {
   resolvePrivateBalanceTransferAmount
 } from '@/popup/services/private-balance-transfer'
 import { estimateConfidentialSendTime } from '@/popup/services/send-time-estimate'
-import { localizedQuoteAction, quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
+import {
+  insufficientBalanceLabel,
+  localizedQuoteAction,
+  quoteAcceptanceLabelFor
+} from '@/popup/components/swap/swap-copy'
 import { confidentialQuoteTerms } from '@/popup/services/quote-review'
 
 function withdrawChainIconAlias(chain: ShieldFundingAsset['chain']['chain']): string {
@@ -597,7 +601,8 @@ export function ConfidentialSendForm({
     active ? previewRequest : null,
     `${scopeKey}:${previewGeneration}`
   )
-  const previewNotice = getSwapQuoteNotice(previewError)
+  const previewNotice = getSwapQuoteNotice(previewError, t)
+  const errorNotice = getSwapQuoteNotice(error, t)
   const previewInputRaw =
     previewRequest?.swapType === 'EXACT_OUTPUT' && preview?.amountInRaw
       ? preview.amountInRaw
@@ -1125,7 +1130,8 @@ export function ConfidentialSendForm({
                     label: t('swap.estimatedTime'),
                     content: estimateConfidentialSendTime(
                       prepared.review.quoteTimeEstimateSeconds,
-                      undefined
+                      undefined,
+                      t
                     )
                   }
                 ]
@@ -1185,7 +1191,7 @@ export function ConfidentialSendForm({
             error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
-                message={error || t('swap.quoteExpired')}
+                message={errorNotice ?? error ?? t('swap.quoteExpired')}
                 tone={error ? 'error' : 'muted'}
               />
             ) : undefined
@@ -1221,7 +1227,7 @@ export function ConfidentialSendForm({
       }
       estimatedTime={
         previewRequest && destination && !previewError && preview && preview.timeEstimateSeconds
-          ? estimateConfidentialSendTime(preview.timeEstimateSeconds, undefined)
+          ? estimateConfidentialSendTime(preview.timeEstimateSeconds, undefined, t)
           : undefined
       }
       payAtMost={
@@ -1254,12 +1260,12 @@ export function ConfidentialSendForm({
   } else if (!recipientError && !amountState?.error) {
     if (coverInputExceedsBalance) {
       globalNotice = {
-        message: formatInsufficientBalance(feeCoverageSymbol || undefined),
+        message: insufficientBalanceLabel(t, feeCoverageSymbol || undefined),
         tone: 'warning'
       }
     } else if (error) {
       globalNotice = {
-        message: error,
+        message: errorNotice ?? error,
         tone: error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error',
         onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
         retrying: retryingBalance
@@ -1271,7 +1277,7 @@ export function ConfidentialSendForm({
         tone: previewNotice ? 'muted' : 'warning',
         onRetry: needsBalanceRefresh
           ? () => void refreshBalances()
-          : previewNotice === NO_SWAP_ROUTE_NOTICE
+          : previewError === NO_SWAP_ROUTE_NOTICE
             ? undefined
             : retryPreview,
         retrying: retryingBalance,

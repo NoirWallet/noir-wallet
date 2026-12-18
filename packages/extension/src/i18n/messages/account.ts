@@ -5,7 +5,7 @@ export const accountMessages = {
   detailsTitle: ['Account Details', '계정 세부 정보', '帳戶詳情'],
   actions: ['Account actions for {name}', '{name} 계정 메뉴', '{name} 的帳戶操作'],
   moreActions: ['More account actions', '계정 작업 더 보기', '更多帳戶操作'],
-  addresses: ['Addresses', '주소', '位址'],
+  addresses: ['Addresses', '주소', '地址'],
   loadingWallets: ['Loading wallets', '지갑 불러오는 중', '正在載入錢包'],
   loadFailed: ['Unable to load accounts.', '계정을 불러오지 못했습니다.', '無法載入帳戶。'],
   noWallets: ['No wallets found', '지갑을 찾을 수 없습니다', '找不到錢包'],
@@ -60,7 +60,7 @@ export const accountMessages = {
   createPhraseWallet: [
     'Create a new seed phrase wallet',
     '새 비밀 복구 구문으로 지갑 만들기',
-    '使用新的助憶詞建立錢包'
+    '使用新的助記詞建立錢包'
   ],
   importAccounts: [
     'Import accounts from another wallet',
@@ -76,7 +76,7 @@ export const accountMessages = {
   ],
   walletType: ['Wallet type', '지갑 유형', '錢包類型'],
   hardwareType: ['{vendor} (hardware)', '{vendor} (하드웨어)', '{vendor}（硬體）'],
-  seedPhrase: ['Seed Phrase', '비밀 복구 구문', '助憶詞'],
+  seedPhrase: ['Seed Phrase', '비밀 복구 구문', '助記詞'],
   walletName: ['Wallet name', '지갑 이름', '錢包名稱'],
   enterWalletName: ['Enter a wallet name', '지갑 이름을 입력하세요', '請輸入錢包名稱'],
   enterAccountName: ['Enter an account name', '계정 이름을 입력하세요', '請輸入帳戶名稱'],
@@ -134,13 +134,13 @@ export const accountMessages = {
     '계정을 제거하지 못했습니다.',
     '未能移除帳戶。'
   ],
-  verifyPhrase: ['Verify your secret phrase', '비밀 복구 구문 확인', '驗證助憶詞'],
+  verifyPhrase: ['Verify your secret phrase', '비밀 복구 구문 확인', '驗證助記詞'],
   verifyToRemove: [
     'Enter two words from your saved secret phrase to remove this wallet.',
     '이 지갑을 제거하려면 보관해 둔 비밀 복구 구문에서 단어 두 개를 입력하세요.',
-    '若要移除此錢包，請輸入已備份的助憶詞中的兩個單字。'
+    '若要移除此錢包，請輸入已備份的助記詞中的兩個單字。'
   ],
-  viewSecretPhrase: ['View secret phrase', '비밀 복구 구문 보기', '查看助憶詞'],
+  viewSecretPhrase: ['View secret phrase', '비밀 복구 구문 보기', '查看助記詞'],
   addNetworks: ['Add networks', '네트워크 추가', '新增網路'],
   addNetworksTitle: ['Add Networks', '네트워크 추가', '新增網路'],
   availableNetworks: ['Available', '추가 가능', '可新增'],
@@ -274,7 +274,7 @@ export const accountMessages = {
   bitcoinFormats: [
     'Native SegWit · {count} additional Bitcoin address formats',
     'Native SegWit 외 Bitcoin 주소 형식 {count}개',
-    'Native SegWit 及其他 {count} 種 Bitcoin 位址格式'
+    'Native SegWit 及其他 {count} 種 Bitcoin 地址格式'
   ],
   activeNetwork: [
     'Available on the active {network} network',
@@ -293,7 +293,7 @@ export const accountMessages = {
     '無法使用私鑰匯入錢包'
   ],
   exportPrivateKey: ['Export private key', '개인 키 내보내기', '匯出私鑰'],
-  addressType: ['Address type', '주소 유형', '位址類型'],
+  addressType: ['Address type', '주소 유형', '地址類型'],
   enterPassword: ['Enter password', '비밀번호 입력', '輸入密碼'],
   walletPassword: ['Wallet password', '지갑 비밀번호', '錢包密碼'],
   noExportableAccount: [
@@ -355,8 +355,8 @@ export const accountMessages = {
   publicAccount: ['Public account', '공개 계정', '公開帳戶'],
   incognitoAccount: ['Incognito account', 'Incognito 계정', 'Incognito 帳戶'],
   notAvailable: ['Not available', '사용 불가', '無法使用'],
-  addressUnavailable: ['Address unavailable', '주소를 사용할 수 없습니다', '位址無法使用'],
-  customAddress: ['Custom address', '사용자 지정 주소', '自訂位址'],
+  addressUnavailable: ['Address unavailable', '주소를 사용할 수 없습니다', '地址無法使用'],
+  customAddress: ['Custom address', '사용자 지정 주소', '自訂地址'],
   transferToIncognito: ['Transfer to Incognito', 'Incognito로 이체', '轉帳至 Incognito'],
   enableIncognito: ['Enable Incognito', 'Incognito 활성화', '啟用 Incognito'],
   enableFailed: [
@@ -367,10 +367,10 @@ export const accountMessages = {
   incognitoDescription: [
     'Create an Incognito account to keep your DeFi positions separate from your public wallet. The same recovery phrase backs up both accounts.',
     'Incognito 계정을 만들어 DeFi 포지션을 공개 지갑과 분리하세요. 두 계정은 같은 비밀 복구 구문으로 백업됩니다.',
-    '建立 Incognito 帳戶，將 DeFi 部位與公開錢包分開。兩個帳戶使用同一組助憶詞備份。'
+    '建立 Incognito 帳戶，將 DeFi 部位與公開錢包分開。兩個帳戶使用同一組助記詞備份。'
   ],
   creating: ['Creating…', '만드는 중…', '建立中…'],
   createNow: ['Create Now', '지금 만들기', '立即建立'],
-  receivingTitle: ['Receiving Address', '받는 주소', '收款位址'],
-  receivingQr: ['Receiving address QR code', '받는 주소 QR 코드', '收款位址 QR Code']
+  receivingTitle: ['Receiving Address', '받는 주소', '收款地址'],
+  receivingQr: ['Receiving address QR code', '받는 주소 QR 코드', '收款地址 QR Code']
 } as const satisfies MessageCatalog

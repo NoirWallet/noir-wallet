@@ -1,3 +1,5 @@
+import { resolveBrowserLocale } from '@/i18n/locale'
+import { createTranslator, type MessageKey } from '@/i18n/translator'
 import { getResponseErrorMessage } from '@/lib/errors'
 import type { TaskWalletsOverview } from '@/core/services/task-funding/task-wallets'
 import {
@@ -24,9 +26,14 @@ export interface TaskFundingReviewRequest {
   readonly drill?: boolean
 }
 
+function clientError(key: MessageKey): string {
+  const t = createTranslator(resolveBrowserLocale(document.documentElement.lang))
+  return t(key)
+}
+
 function parseView(value: unknown): TaskFundingLoopView {
   if (typeof value !== 'object' || value === null || !('loop' in value)) {
-    throw new Error('Task funding response is invalid')
+    throw new Error(clientError('tasks.invalidFundingResponse'))
   }
   const view = value as Record<string, unknown>
   return Object.freeze({
@@ -40,7 +47,7 @@ function parseView(value: unknown): TaskFundingLoopView {
 async function send(message: Record<string, unknown>): Promise<unknown> {
   const response: unknown = await chrome.runtime.sendMessage(message)
   if (typeof response !== 'object' || response === null || !('result' in response)) {
-    throw new Error(getResponseErrorMessage(response) ?? 'Task funding request failed')
+    throw new Error(getResponseErrorMessage(response) ?? clientError('tasks.fundingFailed'))
   }
   return response.result
 }
@@ -51,7 +58,7 @@ async function sendView(message: Record<string, unknown>): Promise<TaskFundingLo
 
 async function sendList(message: Record<string, unknown>): Promise<readonly TaskFundingLoopView[]> {
   const result = await send(message)
-  if (!Array.isArray(result)) throw new Error('Task funding response is invalid')
+  if (!Array.isArray(result)) throw new Error(clientError('tasks.invalidFundingResponse'))
   return Object.freeze(result.map(parseView))
 }
 
@@ -80,7 +87,7 @@ export const taskFundingClient = Object.freeze({
       result === null ||
       !Array.isArray((result as { tasks?: unknown }).tasks)
     ) {
-      throw new Error('Task addresses response is invalid')
+      throw new Error(clientError('tasks.invalidAddressesResponse'))
     }
     return result as TaskWalletsOverview
   }

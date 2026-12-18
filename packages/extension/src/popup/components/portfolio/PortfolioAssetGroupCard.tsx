@@ -53,6 +53,7 @@ function PortfolioAssetActions({
   readonly onMoveToQuantumSafe?: () => void
   readonly children: ReactNode
 }) {
+  const { t } = useTranslation()
   if (!onShield && !onMoveToQuantumSafe) return children
   return (
     <div
@@ -64,7 +65,7 @@ function PortfolioAssetActions({
         {onMoveToQuantumSafe && (
           <button
             type="button"
-            aria-label="Move to Quantum-Safe"
+            aria-label={t('portfolio.moveToQuantumSafe')}
             onClick={onMoveToQuantumSafe}
             className="wallet-interactive flex rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
           >
@@ -78,7 +79,7 @@ function PortfolioAssetActions({
         {onShield && (
           <button
             type="button"
-            aria-label={`Shield ${formatSymbol(symbol)}`}
+            aria-label={t('transaction.shieldAsset', { symbol: formatSymbol(symbol) })}
             aria-haspopup="dialog"
             onClick={event => onShield(event.currentTarget)}
             className="wallet-interactive flex h-7 items-center gap-1 rounded-lg border border-foreground/15 bg-background px-1.5 text-xs text-foreground focus-visible:outline-2 focus-visible:outline-primary"

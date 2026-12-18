@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { DetailRow } from '../common/DetailRow'
 import { AmountDisplay } from '../common/AmountDisplay'
@@ -17,14 +18,20 @@ export function HardwareTransactionSummary({
   ledgerDisplayAddress?: string
   amountPending?: boolean
 }) {
+  const { t } = useTranslation()
   const subtitle =
     request.kind === 'shield'
-      ? 'Shield transparent funds'
+      ? t('hardware.shieldFunds')
       : request.kind === 'unshield'
-        ? 'Unshield to the transparent address'
+        ? t('hardware.unshieldFunds')
         : request.kind === 'swap'
-          ? `Swap${request.monitorParams ? ` ${request.monitorParams.tokenInSymbol} → ${request.monitorParams.tokenOutSymbol}` : ''}`
-          : 'Send'
+          ? request.monitorParams
+            ? t('hardware.swapPair', {
+                from: request.monitorParams.tokenInSymbol,
+                to: request.monitorParams.tokenOutSymbol
+              })
+            : t('portfolio.swap')
+          : t('common.send')
 
   return (
     <div>
@@ -41,26 +48,26 @@ export function HardwareTransactionSummary({
       </div>
       <div className="bg-card rounded-xl p-4 space-y-3">
         {request.origin && (
-          <DetailRow label="Requested by">
+          <DetailRow label={t('hardware.requestedBy')}>
             <span className="text-xs text-muted truncate max-w-[180px]">{request.origin}</span>
           </DetailRow>
         )}
         {request.to && (
-          <DetailRow label={request.kind === 'swap' ? 'Deposit Address' : 'To'}>
+          <DetailRow label={request.kind === 'swap' ? t('hardware.depositAddress') : t('send.to')}>
             <TransactionReviewParty address={request.to} />
           </DetailRow>
         )}
         {ledgerDisplayAddress && ledgerDisplayAddress !== request.to && (
-          <DetailRow label="On Ledger">
+          <DetailRow label={t('hardware.onLedger')}>
             <span className="font-mono text-xs text-muted break-all">{ledgerDisplayAddress}</span>
           </DetailRow>
         )}
         {request.kind === 'swap' && request.displayTo && (
-          <DetailRow label="Recipient">
+          <DetailRow label={t('send.recipient')}>
             <TransactionReviewParty address={request.displayTo} />
           </DetailRow>
         )}
-        <DetailRow label="Network fee">
+        <DetailRow label={t('send.networkFee')}>
           {feeZec ? (
             <span className="text-sm">
               ≈ <AmountDisplay value={feeZec} symbol="ZEC" profile="fee" />

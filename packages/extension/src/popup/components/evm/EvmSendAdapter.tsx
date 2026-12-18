@@ -47,7 +47,7 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
   const { t } = useTranslation()
   const fields = getEvmSendFields(state, t)
   const actions = getEvmSendActions(state, t('send.sendPrivately'))
-  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state)
+  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state, t)
   return (
     <SendTransferScreen
       form={{
@@ -155,12 +155,12 @@ function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormA
       onSelectRecipient: () => void state.handleSelectRecipient(),
       notice: recipientInvalid
         ? {
-            message: state.recipientPolicyError ?? 'Enter a valid non-zero EVM address.',
+            message: state.recipientPolicyError ?? t('transaction.nonZeroEvmAddress'),
             onRetry:
               state.canMoveRecipient && state.recipientPolicyError
                 ? () => void state.handleMoveRecipient()
                 : undefined,
-            retryLabel: 'Deposit'
+            retryLabel: t('portfolio.deposit')
           }
         : null
     }
@@ -358,7 +358,10 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
   }
 }
 
-function getEvmSendGlobalNotice(state: EvmSendTransferState): TransactionNoticeContent | null {
+function getEvmSendGlobalNotice(
+  state: EvmSendTransferState,
+  t: Translator
+): TransactionNoticeContent | null {
   const {
     error,
     tokenFeeBalanceError,
@@ -371,19 +374,19 @@ function getEvmSendGlobalNotice(state: EvmSendTransferState): TransactionNoticeC
   } = state
   if (error && error !== tokenFeeBalanceError) return { message: error }
   if (sendPrivately && !privatePreviewLoading && privatePreviewError) {
-    const quoteNotice = getSwapQuoteNotice(privatePreviewError)
+    const quoteNotice = getSwapQuoteNotice(privatePreviewError, t)
     return {
       message: quoteNotice ?? privatePreviewError,
       tone: quoteNotice ? 'muted' : 'warning',
-      onRetry: quoteNotice === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+      onRetry: privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
     }
   }
   if (route === 'pending' && !support.loading) {
     return {
       message:
         support.support === 'unsupported'
-          ? 'Confidential transfers are unavailable for this asset.'
-          : 'Unable to check Confidential availability.',
+          ? t('transaction.confidentialUnsupported')
+          : t('transaction.confidentialCheckFailed'),
       onRetry: support.retry
     }
   }

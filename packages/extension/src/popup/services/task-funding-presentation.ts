@@ -6,7 +6,9 @@ import {
   type TaskFundingLeg,
   type TaskFundingLoop
 } from '@/core/services/task-funding'
+import type { Translator } from '@/i18n/translator'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
+import { taskAddressCount } from './task-authorizations'
 import type { TaskFundingLoopView, TaskFundingReviewRequest } from './task-funding-client'
 
 export const TASK_FUNDING_DECIMALS = Object.freeze({ sol: 9, usdc: 6, bnb: 18 })
@@ -37,34 +39,35 @@ export const DEFAULT_TASK_FUNDING_FORM: TaskFundingForm = Object.freeze({
 
 /** Turns the form into a request, or returns the first problem to show the user. */
 export function buildTaskFundingRequest(
-  form: TaskFundingForm
+  form: TaskFundingForm,
+  t: Translator
 ): Readonly<{ request: TaskFundingReviewRequest } | { error: string }> {
   const legCount = Number(form.legCount)
   if (!Number.isSafeInteger(legCount) || legCount < 1 || legCount > TASK_FUNDING_MAX_LEGS) {
-    return { error: `Use 1 to ${TASK_FUNDING_MAX_LEGS} task addresses` }
+    return { error: t('tasks.addressRange', { max: TASK_FUNDING_MAX_LEGS }) }
   }
   let totalRaw: string
   let gasLamportsPerLeg: string | undefined
   try {
     totalRaw = parseDisplayUnitAmount(form.total, TASK_FUNDING_DECIMALS[form.principal])
-    if (BigInt(totalRaw) === 0n) return { error: 'Enter an amount' }
+    if (BigInt(totalRaw) === 0n) return { error: t('tasks.enterAmount') }
     if (form.principal === 'usdc') {
       gasLamportsPerLeg = parseDisplayUnitAmount(form.gasPerLeg, TASK_FUNDING_DECIMALS.sol)
-      if (BigInt(gasLamportsPerLeg) === 0n) return { error: 'Enter SOL for fees per address' }
+      if (BigInt(gasLamportsPerLeg) === 0n) return { error: t('tasks.enterGas') }
     }
   } catch {
-    return { error: 'Enter a valid amount' }
+    return { error: t('swap.invalidAmount') }
   }
   const windowMinutes = Number(form.windowMinutes)
   if (
     form.release === 'spread' &&
     (!Number.isSafeInteger(windowMinutes) || windowMinutes < 1 || windowMinutes > 50)
   ) {
-    return { error: 'Spread deliveries over 1 to 50 minutes' }
+    return { error: t('tasks.spreadRange') }
   }
   const slippage = Number(form.slippagePercent)
   if (!Number.isFinite(slippage) || slippage < 0 || slippage > 5) {
-    return { error: 'Use a slippage of 0% to 5%' }
+    return { error: t('tasks.slippageRange') }
   }
   return {
     request: {
@@ -83,7 +86,7 @@ export function buildTaskFundingRequest(
 }
 
 /** About how long the chosen spread takes for the chosen number of task addresses. */
-export function spreadEstimateLabel(form: TaskFundingForm): string | null {
+export function spreadEstimateLabel(form: TaskFundingForm, t: Translator): string | null {
   const legCount = Number(form.legCount)
   const windowMinutes = Number(form.windowMinutes)
   if (
@@ -98,87 +101,93 @@ export function spreadEstimateLabel(form: TaskFundingForm): string | null {
     return null
   }
   const minutes = Math.ceil(estimateSpreadFundingMs(legCount, windowMinutes * 60_000) / 60_000)
-  return `About ${minutes} min for ${legCount} task address${legCount === 1 ? '' : 'es'}`
+  return t('tasks.spreadEstimate', { minutes, addresses: taskAddressCount(legCount, t) })
 }
 
 export function formatTaskAmount(raw: string, decimals: number, symbol: string): string {
   return `${formatBaseUnitDecimalAmount(raw, decimals)} ${symbol}`
 }
 
-export function formatLatency(milliseconds: number | null): string {
+export function formatLatency(milliseconds: number | null, t: Translator): string {
   if (milliseconds === null) return '—'
   return milliseconds < 60_000
-    ? `${Math.round(milliseconds / 1_000)} s`
-    : `${Math.floor(milliseconds / 60_000)} min ${Math.round((milliseconds % 60_000) / 1_000)} s`
+    ? t('tasks.seconds', { seconds: Math.round(milliseconds / 1_000) })
+    : t('tasks.minutesSeconds', {
+        minutes: Math.floor(milliseconds / 60_000),
+        seconds: Math.round((milliseconds % 60_000) / 1_000)
+      })
 }
 
-export function deliveryLabel(delivery: TaskDelivery, now: number): string {
+export function deliveryLabel(delivery: TaskDelivery, now: number, t: Translator): string {
   switch (delivery.state) {
     case 'planned':
-      if (delivery.releaseAt === 0) return 'Awaiting approval'
-      if (delivery.releaseAt > now) return 'Scheduled'
-      return delivery.attempts.length > 0 ? 'Retrying' : 'Sending'
+      if (delivery.releaseAt === 0) return t('tasks.awaitingApproval')
+      if (delivery.releaseAt > now) return t('tasks.scheduled')
+      return delivery.attempts.length > 0 ? t('tasks.retrying') : t('tasks.sending')
     case 'submitted':
-      return 'In transit'
+      return t('tasks.inTransit')
     case 'arrived':
-      return 'Arrived'
+      return t('tasks.arrived')
     case 'refunded':
-      return 'Stayed in Shield'
+      return t('tasks.stayed')
     case 'cancelled':
-      return 'Cancelled · stayed in Shield'
+      return t('tasks.cancelled')
   }
 }
 
 const BLOCK_LABELS = Object.freeze({
-  'token-account-locked': 'Token account locked',
-  'unswappable-token': 'Token cannot be swapped back',
-  dust: 'Balance below the deposit minimum',
-  'refunded-repeatedly': 'Deposit refunded repeatedly'
+  'token-account-locked': 'tasks.locked',
+  'unswappable-token': 'tasks.unswappable',
+  dust: 'tasks.belowMinimum',
+  'refunded-repeatedly': 'tasks.refunded'
 })
 
-export function unwindLabel(leg: TaskFundingLeg): string {
+export function unwindLabel(leg: TaskFundingLeg, t: Translator): string {
   if (leg.pending) {
-    return {
-      'work-swap': 'Swapping',
-      trade: 'Trading',
-      'swap-back': 'Swapping back',
-      close: 'Closing token accounts',
-      sweep: 'Returning to Shield',
-      approve: 'Approving token',
-      'zec-swap': 'Swapping BNB into ZEC'
-    }[leg.pending.kind]
+    const labels = {
+      'work-swap': 'tasks.swapping',
+      trade: 'tasks.trading',
+      'swap-back': 'tasks.swappingBack',
+      close: 'tasks.closingAccounts',
+      sweep: 'tasks.returning',
+      approve: 'tasks.approvingToken',
+      'zec-swap': 'tasks.swappingBnb'
+    } as const
+    return t(labels[leg.pending.kind])
   }
   switch (leg.unwind.state) {
     case 'idle':
-      return leg.worked ? 'Swapped' : leg.work ? 'Swap queued' : ''
+      return leg.worked ? t('tasks.swapped') : leg.work ? t('tasks.swapQueued') : ''
     case 'active':
-      return 'Preparing'
+      return t('tasks.preparing')
     case 'depositing':
-      return 'Returning to Shield'
+      return t('tasks.returning')
     case 'swept':
-      return 'Back in Shield · retiring'
+      return t('tasks.retiring')
     case 'retired':
-      return 'Retired'
+      return t('tasks.retired')
     case 'blocked':
-      return BLOCK_LABELS[leg.unwind.blockedReason ?? 'dust']
+      return t(BLOCK_LABELS[leg.unwind.blockedReason ?? 'dust'])
   }
 }
 
-export function loopStageLabel(loop: TaskFundingLoop): string {
+export function loopStageLabel(loop: TaskFundingLoop, t: Translator): string {
   switch (loop.stage) {
     case 'review':
-      return 'Waiting for approval'
+      return t('tasks.waitingApproval')
     case 'funding': {
-      if (loop.endRequestedAt !== undefined) return 'Ending · returns once nothing is in flight'
-      if (loop.pause) return 'Paused · a step ran late'
+      if (loop.endRequestedAt !== undefined) return t('tasks.endingPending')
+      if (loop.pause) return t('tasks.pausedLate')
       const deliveries = loop.legs.flatMap(leg => leg.deliveries)
-      if (!deliveries.every(isTerminalDelivery)) return 'Funding arriving'
-      return deliveries.every(delivery => delivery.state === 'arrived') ? 'Funded' : 'Partly funded'
+      if (!deliveries.every(isTerminalDelivery)) return t('tasks.arriving')
+      return deliveries.every(delivery => delivery.state === 'arrived')
+        ? t('tasks.funded')
+        : t('tasks.partlyFunded')
     }
     case 'unwinding':
-      return 'Returning to Shield'
+      return t('tasks.returning')
     case 'closed':
-      return 'Returned to Shield'
+      return t('tasks.returned')
   }
 }
 

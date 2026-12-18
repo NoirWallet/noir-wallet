@@ -1,6 +1,116 @@
 import type { MessageCatalog } from '../translator'
 
 export const swapMessages = {
+  inputsChanged: [
+    'Swap inputs changed. Check the selected assets and amount.',
+    '스왑 입력 내용이 변경되었습니다. 선택한 자산과 수량을 확인하세요.',
+    '兌換內容已變更。請核對所選資產和數量。'
+  ],
+  sourceUnavailableForSend: [
+    'Source asset is unavailable for cross-chain Send.',
+    '이 자산은 크로스체인으로 전송할 수 없습니다.',
+    '此資產無法用於跨鏈發送。'
+  ],
+  checkDetails: [
+    'Check the swap details before continuing.',
+    '계속하려면 스왑 세부 정보를 확인하세요.',
+    '請先確認兌換詳情再繼續。'
+  ],
+  approveAgain: [
+    'Approve the token again to continue.',
+    '계속하려면 토큰 사용을 다시 승인하세요.',
+    '請重新授權使用代幣後再繼續。'
+  ],
+  resumeFailed: [
+    'Could not resume this swap. Check Activity for the latest status.',
+    '스왑을 재개할 수 없습니다. 활동 탭에서 최신 상태를 확인하세요.',
+    '無法繼續這筆兌換。請前往交易紀錄查看最新狀態。'
+  ],
+  assetsUnavailable: [
+    'Swap assets are no longer available. Start a new Swap.',
+    '스왑 자산을 더 이상 사용할 수 없습니다. 새 스왑을 시작하세요.',
+    '兌換資產已無法使用。請重新開始兌換。'
+  ],
+  destinationChanged: [
+    'Swap destination changed. Start a new Swap.',
+    '스왑 수령처가 변경되었습니다. 새 스왑을 시작하세요.',
+    '兌換的收款目的地已變更。請重新開始兌換。'
+  ],
+  restoreChanged: [
+    'Swap changed while restoring. Start a new Swap.',
+    '복원 중에 스왑 내용이 변경되었습니다. 새 스왑을 시작하세요.',
+    '還原期間兌換內容已變更。請重新開始兌換。'
+  ],
+  approvalUnsent: [
+    'Token approval is signed but still waiting to broadcast. Resume it from Activity before requesting a new quote.',
+    '토큰 사용 승인에 서명했지만 아직 전송되지 않았습니다. 새 견적을 요청하기 전에 활동 탭에서 승인 절차를 재개하세요.',
+    '代幣授權已簽署，但仍在等待廣播。請先到交易紀錄繼續授權，再取得新報價。'
+  ],
+  confidentialSourceRequired: [
+    'A Confidential source and Zcash receive address are required',
+    'Confidential 자금 출처와 Zcash 수령 주소가 필요합니다',
+    '需要 Confidential 資金來源和 Zcash 收款地址'
+  ],
+  walletSourceRequired: [
+    'A wallet source and receive account are required',
+    '보낼 지갑과 받을 계정이 필요합니다',
+    '需要轉出錢包和收款帳戶'
+  ],
+  noReceiveAccount: [
+    'No receive account on the destination network',
+    '대상 네트워크에 받을 계정이 없습니다',
+    '目標網路上沒有收款帳戶'
+  ],
+  noZcashAccount: [
+    'Zcash account unavailable',
+    'Zcash 계정을 사용할 수 없습니다',
+    '無法使用 Zcash 帳戶'
+  ],
+  noIncognitoSource: [
+    'Incognito source account unavailable',
+    'Incognito 출금 계정을 사용할 수 없습니다',
+    '無法使用 Incognito 轉出帳戶'
+  ],
+  noIncognitoRecipient: [
+    'Incognito receive account unavailable',
+    'Incognito 수령 계정을 사용할 수 없습니다',
+    '無法使用 Incognito 收款帳戶'
+  ],
+  noZcashSource: [
+    'Zcash funding source unavailable',
+    'Zcash 자금 출처를 사용할 수 없습니다',
+    '無法使用 Zcash 資金來源'
+  ],
+  destinationUnsupported: [
+    'Destination cannot receive this swap',
+    '해당 수령처에서는 이 스왑의 자산을 받을 수 없습니다',
+    '此目的地無法接收本次兌換的資產'
+  ],
+  reverseSourceUnavailable: [
+    'Reverse source network is unavailable',
+    '방향을 바꾸면 출금 네트워크를 사용할 수 없습니다',
+    '切換方向後無法使用轉出網路'
+  ],
+  sendRequestChanged: [
+    'This Send request has changed.',
+    '전송 요청이 변경되었습니다.',
+    '此發送請求已變更。'
+  ],
+  publicUnavailable: [
+    'Public funds are unavailable for this Send.',
+    '이 전송에는 공개 잔액을 사용할 수 없습니다.',
+    '無法使用公開餘額進行這筆發送。'
+  ],
+  mainnetOnly: [
+    'Cross-chain Send is available in Mainnet Mode.',
+    '크로스체인 전송은 메인넷 모드에서 사용할 수 있습니다.',
+    '跨鏈發送僅適用於主網模式。'
+  ],
+  selectSendAsset: [
+    'Select an asset in Send first.',
+    '먼저 전송 화면에서 자산을 선택하세요.',
+    '請先在發送頁面選擇資產。'
+  ],
   mode: ['Swap mode', '스왑 모드', '兌換模式'],
   publicMode: ['Swap(Public)', '스왑(공개)', '兌換（公開）'],
   incognitoMode: ['Swap(Incognito)', '스왑(Incognito)', '兌換（Incognito）'],
@@ -33,12 +143,12 @@ export const swapMessages = {
   toAmount: ['To amount', '받을 수량', '轉入數量'],
   loadingFrom: ['Loading from assets', '보낼 자산 불러오는 중', '正在載入轉出資產'],
   loadingTo: ['Loading to assets', '받을 자산 불러오는 중', '正在載入轉入資產'],
-  loadingAddress: ['Loading receive address', '받는 주소 불러오는 중', '正在載入收款位址'],
+  loadingAddress: ['Loading receive address', '받는 주소 불러오는 중', '正在載入收款地址'],
   useMax: ['Use maximum balance', '최대 잔액 사용', '使用最大餘額'],
   select: ['Select', '선택', '選擇'],
   chooseNetwork: ['Choose network', '네트워크 선택', '選擇網路'],
   switchAssets: ['Switch assets', '자산 바꾸기', '對調資產'],
-  customAddress: ['Custom address', '사용자 지정 주소', '自訂位址'],
+  customAddress: ['Custom address', '사용자 지정 주소', '自訂地址'],
   chooseReceive: ['Choose receive account', '받을 계정 선택', '選擇收款帳戶'],
   chooseProvider: [
     'Choose provider from {count} routes',
@@ -48,10 +158,19 @@ export const swapMessages = {
   refreshProvider: ['Refresh provider', '제공업체 새로 고침', '重新整理服務提供者'],
   refreshProviders: ['Refresh providers', '제공업체 목록 새로 고침', '重新整理服務提供者清單'],
   enableNetwork: ['Enable receive network', '받는 네트워크 활성화', '啟用收款網路'],
-  receiveAt: ['Receive at', '받는 주소', '收款位址'],
+  receiveAt: ['Receive at', '받는 주소', '收款地址'],
   rate: ['Rate', '교환 비율', '兌換比率'],
-  refundAddress: ['Refund address', '환불 주소', '退款位址'],
+  refundAddress: ['Refund address', '환불 주소', '退款地址'],
   refreshingQuote: ['Refreshing quote', '견적 갱신 중', '正在更新報價'],
+  quoteChanges: ['Quote changes', '견적 변경 사항', '報價變更'],
+  amountSent: ['Amount sent', '보낼 수량', '轉出數量'],
+  feeRate: ['Fee rate', '수수료율', '手續費率'],
+  withdrawalFee: ['Withdrawal fee', '출금 수수료', '提領手續費'],
+  previousValue: ['Previous: {label}', '이전 {label}', '原{label}'],
+  newValue: ['New: {label}', '변경된 {label}', '新{label}'],
+  changedTo: ['to', '변경 후', '變更為'],
+  showExactAmount: ['Show exact amount', '정확한 수량 보기', '顯示完整數量'],
+  copyExactAmount: ['Copy exact amount', '정확한 수량 복사', '複製完整數量'],
   loadTokensFailed: ['Could not load tokens.', '토큰을 불러오지 못했습니다.', '無法載入代幣。'],
   unsupportedNetwork: [
     'Swaps are not supported on this network',
@@ -68,6 +187,72 @@ export const swapMessages = {
     'No route found. Try a different amount or token.',
     '경로를 찾지 못했습니다. 수량이나 토큰을 변경해 보세요.',
     '找不到兌換路徑，請嘗試其他數量或代幣。'
+  ],
+  belowRouteMinimum: [
+    'Amount is below the route minimum. Increase the amount and try again.',
+    '이 경로의 최소 스왑 수량보다 적습니다. 수량을 늘려 주세요.',
+    '未達此路徑的最低兌換數量，請增加數量後再試。'
+  ],
+  minimumAmount: [
+    'Minimum swap amount is {amount}.',
+    '최소 스왑 금액은 {amount}입니다.',
+    '最低兌換金額為 {amount}。'
+  ],
+  positiveAmount: [
+    'Enter an amount greater than zero',
+    '0보다 큰 수량을 입력하세요',
+    '請輸入大於 0 的數量'
+  ],
+  invalidAmount: ['Enter a valid amount', '올바른 수량을 입력하세요', '請輸入有效的數量'],
+  refreshShield: [
+    'Refresh Shield balances to continue.',
+    '계속하려면 Shield 잔액을 새로 고치세요.',
+    '請重新整理 Shield 餘額以繼續。'
+  ],
+  shieldAssetsUnavailable: [
+    'Shield assets are unavailable',
+    'Shield 자산을 불러올 수 없습니다',
+    '無法載入 Shield 資產'
+  ],
+  zcashAddressUnavailable: [
+    'Zcash receive address unavailable',
+    'Zcash 받는 주소를 사용할 수 없습니다',
+    '無法取得 Zcash 收款地址'
+  ],
+  reverseUnavailable: [
+    'Reverse route is unavailable',
+    '반대 방향으로는 스왑할 수 없습니다',
+    '沒有可用的反向兌換路徑'
+  ],
+  priceChanged: [
+    'The price changed. Get a new quote.',
+    '가격이 변경되었습니다. 새 견적을 받으세요.',
+    '價格已變更，請取得新報價。'
+  ],
+  detailsChanged: [
+    'Swap details changed. Go back and review again.',
+    '스왑 세부 정보가 변경되었습니다. 돌아가서 다시 확인하세요.',
+    '兌換詳情已變更，請返回並重新確認。'
+  ],
+  notStarted: [
+    'Swap was not started. Try again.',
+    '스왑이 시작되지 않았습니다. 다시 시도하세요.',
+    '兌換尚未開始，請再試一次。'
+  ],
+  reviewAndRetry: [
+    'Swap was not started. Review and try again.',
+    '스왑이 시작되지 않았습니다. 내용을 확인한 후 다시 시도하세요.',
+    '兌換尚未開始，請確認詳情後再試。'
+  ],
+  statusPending: [
+    'Swap status is pending. Check status before trying again.',
+    '스왑이 대기 중입니다. 다시 시도하기 전에 상태를 확인하세요.',
+    '兌換仍在等待處理，請先查看狀態再重試。'
+  ],
+  statusUnavailable: [
+    'Swap status unavailable. Check status before trying again.',
+    '스왑 상태를 불러올 수 없습니다. 다시 시도하기 전에 상태를 확인하세요.',
+    '目前無法取得兌換狀態，請先查看狀態再重試。'
   ],
   insufficient: ['Insufficient balance', '잔액 부족', '餘額不足'],
   insufficientAsset: ['Insufficient {symbol} balance', '{symbol} 잔액 부족', '{symbol} 餘額不足'],
@@ -89,7 +274,7 @@ export const swapMessages = {
   tokenApproval: ['Token approval', '토큰 사용 승인', '代幣授權'],
   approveAsset: ['Approve {symbol}', '{symbol} 사용 승인', '授權 {symbol}'],
   approvalAmount: ['Approval amount', '승인 수량', '授權數量'],
-  spender: ['Approval spender', '사용 권한을 받는 주소', '獲授權的支出位址'],
+  spender: ['Approval spender', '사용 권한을 받는 주소', '獲授權的支出地址'],
   confirmApproval: ['Confirm token approval', '토큰 사용 승인 확인', '確認代幣授權'],
   newQuote: ['Get new quote', '새 견적 받기', '取得新報價'],
   acceptRoute: ['Accept new route', '새 경로 수락', '接受新路徑'],
@@ -141,12 +326,12 @@ export const swapMessages = {
   shieldProviders: ['Shield providers', 'Shield 제공업체', 'Shield 服務提供者'],
   updating: ['Updating…', '갱신 중…', '更新中…'],
   shieldSource: ['Shield source', 'Shield 출금처', 'Shield 來源'],
-  unshieldDestination: ['Unshield destination', 'Unshield 수령처', 'Unshield 目的地'],
+  unshieldDestination: ['Unshield destination', 'Shield 출금 대상', '轉出 Shield 的目的地'],
   selectShieldSource: ['Select Shield source', 'Shield 출금처 선택', '選擇 Shield 來源'],
   selectUnshieldDestination: [
     'Select Unshield destination',
-    'Unshield 수령처 선택',
-    '選擇 Unshield 目的地'
+    'Shield 출금 대상 선택',
+    '選擇 轉出 Shield 的目的地'
   ],
   maxFailed: ['Unable to estimate Max.', '최대 수량을 추정할 수 없습니다.', '無法估算最大數量。'],
   estimatedReceive: ['Estimated receive', '예상 수령 수량', '預估收到'],
@@ -220,12 +405,12 @@ export const swapMessages = {
   invalidAddress: [
     'Enter a valid address on the destination network.',
     '받는 네트워크의 유효한 주소를 입력하세요.',
-    '請輸入目的網路上的有效位址。'
+    '請輸入目的網路上的有效地址。'
   ],
   maxAddress: [
     'Enter a destination address to use Max',
     '최대 수량을 사용하려면 받는 주소를 입력하세요',
-    '請先輸入收款位址以使用最大數量'
+    '請先輸入收款地址以使用最大數量'
   ],
   maxUnavailable: [
     'Max is unavailable for this route',

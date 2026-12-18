@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { useTranslation } from '@/i18n'
 import {
   createBitcoinPsbtUREncoder,
   createKeystoneEthereumSignRequestUREncoder,
@@ -44,6 +45,7 @@ export function AnimatedQR({
   fragmentLength = encoders[family].fragmentLength,
   intervalMs = DEFAULT_FRAME_INTERVAL_MS
 }: AnimatedQRProps) {
+  const { t } = useTranslation()
   const { encoder, firstFrame } = useMemo(() => {
     const encoder = encoders[family].create(bytes, fragmentLength)
     return { encoder, firstFrame: encoder.nextPart() }
@@ -66,7 +68,7 @@ export function AnimatedQR({
       <QRCodeSVG value={frame.toUpperCase()} size={size} level={level} marginSize={4} />
       {encoder.fragmentsLength > 1 && (
         <p className="mt-2 text-xs text-gray-500">
-          Keep the QR in view — it cycles through {encoder.fragmentsLength} frames
+          {t('hardware.keepQrVisible', { count: encoder.fragmentsLength })}
         </p>
       )}
     </div>

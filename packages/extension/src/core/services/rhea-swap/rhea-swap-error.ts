@@ -33,12 +33,18 @@ export class RheaSwapHttpError extends Error {
   }
 }
 
-export function getRheaSwapMinimumAmountMessage(message: string): string | null {
+export function getRheaSwapMinimumAmount(message: string): { amount: string | null } | null {
   if (message === BRIDGE_MINIMUM_MESSAGE || /\bamount is too low for bridge\b/i.test(message)) {
-    return BRIDGE_MINIMUM_MESSAGE
+    return { amount: null }
   }
-  const minimum = message.match(MINIMUM_SWAP_AMOUNT_PATTERN)?.[1]
-  return minimum ? `Minimum swap amount is ${minimum}.` : null
+  const amount = message.match(MINIMUM_SWAP_AMOUNT_PATTERN)?.[1]
+  return amount ? { amount } : null
+}
+
+export function getRheaSwapMinimumAmountMessage(message: string): string | null {
+  const minimum = getRheaSwapMinimumAmount(message)
+  if (!minimum) return null
+  return minimum.amount ? `Minimum swap amount is ${minimum.amount}.` : BRIDGE_MINIMUM_MESSAGE
 }
 
 export function getSafeRheaSwapRuntimeErrorMessage(error: unknown): string {

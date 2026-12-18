@@ -35,10 +35,8 @@ import { classifyError, getResponseErrorMessage } from '@/lib/errors'
 import { TRANSACTION_PENDING_MESSAGE } from '@/lib/transaction-status-copy'
 import { getZcashTransactionFailureMessage } from '@/popup/services/zcash-transaction-completion'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import {
-  hasEnoughTransparentBalanceToShield,
-  MIN_SHIELDING_BALANCE_MESSAGE
-} from '@/core/zcash/shielding'
+import { hasEnoughTransparentBalanceToShield } from '@/core/zcash/shielding'
+import { minimumShieldMessage } from '@/popup/services/zcash-send-validation'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import { MultichainConnectionAccounts } from '@/popup/components/dapp/MultichainConnectionAccounts'
@@ -402,7 +400,7 @@ export function Approval() {
   const hasEnoughShieldingBalance = !isShield || hasEnoughTransparentBalanceToShield(data.amount)
   const estimateApprovalFee = useCallback(
     async (tier: FeeTier): Promise<QuotedFeeEstimate> => {
-      if (!requestId) throw new Error('Approval request is unavailable')
+      if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
       const response = await chrome.runtime.sendMessage({
         type: 'ESTIMATE_APPROVAL_FEE',
         requestId,
@@ -414,7 +412,7 @@ export function Approval() {
         typeof response?.marginalFeeZats !== 'string' ||
         !response.feeQuote
       ) {
-        throw new Error(getResponseErrorMessage(response) || 'Fee estimation failed')
+        throw new Error(getResponseErrorMessage(response) || t('dapp.feeEstimateFailed'))
       }
       return {
         feeZats: response.fee,
@@ -422,7 +420,7 @@ export function Approval() {
         feeQuote: response.feeQuote
       }
     },
-    [requestId]
+    [requestId, t]
   )
   const feeEstimate = useFeeEstimate({
     type: isShield ? 'shield' : 'send',
@@ -451,7 +449,7 @@ export function Approval() {
   latestFee.current = { feeQuote: feeEstimate.feeQuote, feeZats: feeEstimate.feeZats, feeTier }
 
   const handleNetworkFeeTierChange = async (nextTier: NetworkFeeTier) => {
-    if (!requestId) throw new Error('Approval request is unavailable')
+    if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
     setIsLoading(true)
     try {
       const response = (await chrome.runtime.sendMessage({
@@ -460,13 +458,13 @@ export function Approval() {
         feeTier: nextTier
       })) as unknown
       if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error('The network fee could not be updated')
+        throw new Error(t('send.updateFeeFailed'))
       }
       const responseError = Reflect.get(response, 'error')
       if (typeof responseError === 'string') throw new Error(responseError)
       const updatedData = Reflect.get(response, 'data')
       if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error('The wallet returned an invalid fee review')
+        throw new Error(t('dapp.invalidFeeReview'))
       }
       setData(updatedData)
     } finally {
@@ -475,7 +473,7 @@ export function Approval() {
   }
 
   const handleEvmApprovalAmountChange = async (amountRaw: string) => {
-    if (!requestId) throw new Error('Approval request is unavailable')
+    if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
     setIsLoading(true)
     try {
       const response = (await chrome.runtime.sendMessage({
@@ -484,13 +482,13 @@ export function Approval() {
         amountRaw
       })) as unknown
       if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error('The spending cap could not be updated')
+        throw new Error(t('dapp.capUpdateFailed'))
       }
       const responseError = Reflect.get(response, 'error')
       if (typeof responseError === 'string') throw new Error(responseError)
       const updatedData = Reflect.get(response, 'data')
       if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error('The wallet returned an invalid spending cap review')
+        throw new Error(t('dapp.invalidCapReview'))
       }
       setData(updatedData)
     } finally {
@@ -499,7 +497,7 @@ export function Approval() {
   }
 
   const handleEvmFeeSelectionChange = async (feeSelection: EvmFeeSelection) => {
-    if (!requestId) throw new Error('Approval request is unavailable')
+    if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
     setIsLoading(true)
     try {
       const response = (await chrome.runtime.sendMessage({
@@ -508,13 +506,13 @@ export function Approval() {
         feeSelection
       })) as unknown
       if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error('The network fee could not be updated')
+        throw new Error(t('send.updateFeeFailed'))
       }
       const responseError = Reflect.get(response, 'error')
       if (typeof responseError === 'string') throw new Error(responseError)
       const updatedData = Reflect.get(response, 'data')
       if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error('The wallet returned an invalid fee review')
+        throw new Error(t('dapp.invalidFeeReview'))
       }
       setData(updatedData)
     } finally {
@@ -533,21 +531,19 @@ export function Approval() {
         enabled
       })) as unknown
       if (typeof response !== 'object' || response === null || Array.isArray(response)) {
-        throw new Error('The transfer route could not be updated')
+        throw new Error(t('dapp.updateRouteFailed'))
       }
       const responseError = Reflect.get(response, 'error')
       if (typeof responseError === 'string') throw new Error(responseError)
       const updatedData = Reflect.get(response, 'data')
       if (typeof updatedData !== 'object' || updatedData === null || Array.isArray(updatedData)) {
-        throw new Error('The wallet returned an invalid transfer review')
+        throw new Error(t('dapp.invalidTransferReview'))
       }
       setData(updatedData)
       setPrivacyRetryEnabled(null)
     } catch (cause) {
       setPrivacyRetryEnabled(enabled)
-      setPrivacyUpdateError(
-        cause instanceof Error ? cause.message : 'The transfer route could not be updated'
-      )
+      setPrivacyUpdateError(cause instanceof Error ? cause.message : t('dapp.updateRouteFailed'))
     } finally {
       setIsLoading(false)
     }
@@ -562,19 +558,19 @@ export function Approval() {
     }
   })()
   const loadEvmFeeTierPreviews = useCallback(async (): Promise<NetworkFeePreviews> => {
-    if (!requestId) throw new Error('Approval request is unavailable')
+    if (!requestId) throw new Error(t('dapp.approvalUnavailable'))
     const response: unknown = await chrome.runtime.sendMessage({
       type: 'DAPP_EVM_FEE_TIER_PREVIEWS',
       requestId
     })
     if (!response || typeof response !== 'object' || Array.isArray(response)) {
-      throw new Error('Fee preview is unavailable')
+      throw new Error(t('dapp.feePreviewUnavailable'))
     }
     const error = Reflect.get(response, 'error')
     if (typeof error === 'string') throw new Error(error)
     const values = Reflect.get(response, 'previews')
     if (!values || typeof values !== 'object' || Array.isArray(values)) {
-      throw new Error('Invalid fee preview')
+      throw new Error(t('dapp.invalidFeePreview'))
     }
     const decimals =
       Number.isInteger(data.nativeCurrency?.decimals) &&
@@ -597,7 +593,8 @@ export function Approval() {
     data.nativeCurrency?.decimals,
     data.nativeCurrency?.symbol,
     data.feeSelection,
-    data.feeTier
+    data.feeTier,
+    t
   ])
 
   const fetchedRequestId = useRef<string | null>(null)
@@ -1514,9 +1511,7 @@ export function Approval() {
             {preparationError && <InlineError message={preparationError} />}
 
             {!hasEnoughShieldingBalance && (
-              <p className="text-xs text-destructive text-center">
-                {MIN_SHIELDING_BALANCE_MESSAGE}
-              </p>
+              <p className="text-xs text-destructive text-center">{minimumShieldMessage(t)}</p>
             )}
           </div>
         )

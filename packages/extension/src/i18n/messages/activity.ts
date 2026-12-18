@@ -49,6 +49,35 @@ export const activityMessages = {
   waitingIntents: ['Waiting for Intents', 'Intents 대기 중', '正在等待 Intents'],
   waitingRelay: ['Waiting for relay', '중계 대기 중', '正在等待中繼'],
   sourceSubmitted: ['Source submitted', '출발지 거래 제출됨', '來源端交易已提交'],
+  transactionActivity: ['Transaction activity', '거래 내역', '交易紀錄'],
+  sourcePending: ['Source transaction pending', '출발지 거래 대기 중', '來源端交易等待處理'],
+  sourceConfirmed: ['Source confirmed', '출발지 거래 확인 완료', '來源端交易已確認'],
+  destinationProcessing: ['Destination processing', '도착지에서 처리 중', '目的端處理中'],
+  restartFromShield: [
+    'Your funds are in your Shield account. Start a new transfer from Shield.',
+    '자금은 Shield 계정에 있습니다. Shield에서 새 이체를 시작하세요.',
+    '資金已在您的 Shield 帳戶中。請從 Shield 重新發起轉帳。'
+  ],
+  stillInShield: [
+    'Your funds are still in your Shield account.',
+    '자금은 여전히 Shield 계정에 있습니다.',
+    '資金仍在您的 Shield 帳戶中。'
+  ],
+  returnedToShield: [
+    'Your funds were returned to your Shield account.',
+    '자금이 Shield 계정으로 반환되었습니다.',
+    '資金已退回您的 Shield 帳戶。'
+  ],
+  refundToShield: [
+    'Any refund will go to your Shield account.',
+    '환불이 진행되면 Shield 계정으로 입금됩니다.',
+    '如有退款，款項將退回您的 Shield 帳戶。'
+  ],
+  partialRefundToShield: [
+    'The refunded portion was returned to your Shield account.',
+    '환불된 금액은 Shield 계정으로 반환되었습니다.',
+    '退款部分已退回您的 Shield 帳戶。'
+  ],
   destinationConfirming: ['Destination confirming', '도착지 거래 확인 중', '目的端交易確認中'],
   destinationSent: ['Destination sent', '도착지 거래 전송됨', '目的端交易已發送'],
   processingIntents: ['Intents processing', 'Intents 처리 중', 'Intents 處理中'],
@@ -131,7 +160,7 @@ export const activityMessages = {
     '이체 상태를 확인할 수 없습니다. 나중에 다시 확인하세요.',
     '無法取得轉帳狀態，請稍後再查看。'
   ],
-  toAddress: ['To {address}', '받는 주소: {address}', '收款位址：{address}'],
+  toAddress: ['To {address}', '받는 주소: {address}', '收款地址：{address}'],
   returned: ['Returned {symbol}', '{symbol} 반환됨', '已退回 {symbol}'],
   details: ['View {title} details', '{title} 세부 정보 보기', '查看「{title}」詳情'],
   networkDetails: [
@@ -150,7 +179,7 @@ export const activityMessages = {
   refund: ['Refund', '환불', '退款'],
   replacementHash: ['Replacement Hash', '대체 거래 해시', '替代交易雜湊'],
   referenceCopied: ['Reference copied', '참조 정보 복사 완료', '已複製參考資訊'],
-  depositAddress: ['Deposit address', '입금 주소', '存入位址'],
+  depositAddress: ['Deposit address', '입금 주소', '存入地址'],
   replacement: ['Replacement', '대체 거래', '替代交易'],
   speedUp: ['Speed Up', '속도 높이기', '加速'],
   needsAttention: ['Needs attention', '확인 필요', '需要注意'],
@@ -158,6 +187,16 @@ export const activityMessages = {
     'Unable to load this transaction',
     '이 거래를 불러올 수 없습니다',
     '無法載入此筆交易'
+  ],
+  reopenSpeedUp: [
+    'Account changed. Reopen Speed Up.',
+    '계정이 변경되었습니다. 속도 높이기를 다시 여세요.',
+    '帳戶已變更，請重新開啟加速功能。'
+  ],
+  cannotVerify: [
+    'Unable to verify this transaction',
+    '이 거래를 검증할 수 없습니다',
+    '無法驗證這筆交易'
   ],
   cannotSpeedUp: [
     'This transaction is no longer eligible for Speed Up',

@@ -81,7 +81,7 @@ function ReviewValue({
   readonly accountMode?: DAppExecutionMode
 }) {
   const { t } = useTranslation()
-  const showPrivateAccount = row.label === 'From' && accountMode === 'private'
+  const showPrivateAccount = row.role === 'from' && accountMode === 'private'
 
   return (
     <p
@@ -131,8 +131,10 @@ function walletNetworkValue(chainName: string, networkName: string, iconChain?: 
   )
 }
 
-function ReviewLabel({ label }: { label: string }) {
-  if (label === 'Maximum fee' || label === 'RPC total fee' || label === 'Fee') return 'Network fee'
+function ReviewLabel({ row }: { row: SigningSummaryReviewRow }) {
+  const { t } = useTranslation()
+  if (isFeeRow(row)) return t('send.networkFee')
+  const { label } = row
   const separatorIndex = label.indexOf('.')
   if (separatorIndex < 0) return label
 
@@ -146,21 +148,18 @@ function ReviewLabel({ label }: { label: string }) {
 }
 
 function isPrimaryMessageRow(row: SigningSummaryReviewRow): boolean {
-  return row.label === 'Content' || row.label.startsWith('Message.')
+  return row.role === 'content' || row.label.startsWith('Message.')
 }
 
-function isAdvancedTransactionRow(sectionTitle: string, row: SigningSummaryReviewRow): boolean {
-  if (
-    row.label === 'Execution' ||
-    sectionTitle === 'Request' ||
-    sectionTitle === 'Contract data' ||
-    /^Inputs \(/.test(sectionTitle)
-  ) {
-    return true
-  }
-  return /^(?:Schema|Chain ID|Signer|PSBT version|Signing inputs|Gas limit|Nonce|Transaction type|Method selector|Gas price|Max fee per gas|Priority fee per gas|Message version|Recent blockhash|Required signers|Address table lookups|Compute unit limit|CU price|Max priority fee|Simulation|Simulated units|Public key|Script|Outpoint|Sighash|Signing hash|TRON prefix|Timestamp|Expiration|Reference |Instruction \d+$)|(?: encoding| size| SHA-256)$/.test(
-    row.label
-  )
+function isFeeRow(row: SigningSummaryReviewRow): boolean {
+  return row.role === 'fee' || row.role === 'rpc-fee'
+}
+
+function isAdvancedTransactionRow(
+  section: SigningSummaryReviewSection,
+  row: SigningSummaryReviewRow
+): boolean {
+  return section.advanced === true || row.role === 'advanced'
 }
 
 function ReviewRows({
@@ -176,7 +175,7 @@ function ReviewRows({
       className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
     >
       <span className="min-w-0 break-words text-xs leading-5 text-muted">
-        <ReviewLabel label={row.label} />
+        <ReviewLabel row={row} />
       </span>
       <ReviewValue row={row} accountMode={accountMode} />
     </div>
@@ -225,7 +224,7 @@ function evmTemplateAdvancedSections(
     .map(section => ({
       ...section,
       rows: section.rows.filter(row =>
-        message ? !isPrimaryMessageRow(row) : isAdvancedTransactionRow(section.title, row)
+        message ? !isPrimaryMessageRow(row) : isAdvancedTransactionRow(section, row)
       )
     }))
     .filter(section => section.rows.length > 0)
@@ -236,11 +235,7 @@ function reviewedNetworkFee(
   feeControl: ReactNode | undefined
 ): ReactNode {
   if (feeControl) return feeControl
-  const feeRow = model.sections
-    .flatMap(section => section.rows)
-    .find(
-      row => row.label === 'Fee' || row.label === 'Maximum fee' || row.label === 'RPC total fee'
-    )
+  const feeRow = model.sections.flatMap(section => section.rows).find(isFeeRow)
   if (!feeRow) return undefined
   return (
     <span
@@ -266,7 +261,7 @@ function DAppMessageReview({
   const { t } = useTranslation()
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
   const primaryRows = model.sections.flatMap(section => section.rows.filter(isPrimaryMessageRow))
-  const fallbackRows = model.sections.find(section => section.title !== 'Request')?.rows ?? []
+  const fallbackRows = model.sections.find(section => !section.advanced)?.rows ?? []
   const messageRows = primaryRows.length > 0 ? primaryRows : fallbackRows
   const advancedSections = model.sections
     .map(section => ({
@@ -274,7 +269,7 @@ function DAppMessageReview({
       rows: section.rows.filter(row => !messageRows.includes(row))
     }))
     .filter(section => section.rows.length > 0)
-  const copyValue = messageRows.map(row => row.value).join('\n')
+  const copyValue = messageRows.map(row => row.copyText ?? row.value).join('\n')
 
   return (
     <>
@@ -436,34 +431,18 @@ function DAppTransactionReview({
   readonly accountMode?: DAppExecutionMode
   readonly feeControl?: ReactNode
 }) {
-  const feeRow = model.sections
-    .flatMap(section => section.rows)
-    .find(
-      row => row.label === 'Fee' || row.label === 'Maximum fee' || row.label === 'RPC total fee'
-    )
-  const networkFee =
-    feeControl ??
-    (feeRow ? (
-      <span
-        title={feeRow.title ?? feeRow.value}
-        className="font-sans text-sm tabular-nums text-foreground/90"
-      >
-        {feeRow.value}
-      </span>
-    ) : undefined)
+  const networkFee = reviewedNetworkFee(model, feeControl)
   const detailSections = model.sections
-    .filter(section => section.title !== 'Request')
+    .filter(section => !section.advanced)
     .map(section => ({
       ...section,
-      rows: section.rows.filter(
-        row => !isAdvancedTransactionRow(section.title, row) && row !== feeRow
-      )
+      rows: section.rows.filter(row => !isAdvancedTransactionRow(section, row) && !isFeeRow(row))
     }))
     .filter(section => section.rows.length > 0)
   const advancedSections = model.sections
     .map(section => ({
       ...section,
-      rows: section.rows.filter(row => isAdvancedTransactionRow(section.title, row))
+      rows: section.rows.filter(row => isAdvancedTransactionRow(section, row))
     }))
     .filter(section => section.rows.length > 0)
 
@@ -523,10 +502,10 @@ export function SigningSummaryReview({
   onConfirm
 }: SigningSummaryReviewProps) {
   const { t } = useTranslation()
-  const model = buildSigningSummaryReviewModel(summary, evmPresentation)
+  const model = buildSigningSummaryReviewModel(summary, evmPresentation, t)
   const evmConfirmation =
     source.kind === 'dapp'
-      ? presentEvmDappConfirmation(summary, evmPresentation ?? {}, typedDataJson)
+      ? presentEvmDappConfirmation(summary, evmPresentation ?? {}, typedDataJson, t)
       : null
   const isBlocked = model.level === 'blocked'
   const isDAppMessage = source.kind === 'dapp' && model.operation === 'message'
@@ -734,16 +713,14 @@ export function SigningSummaryReview({
               </h2>
               <div className="space-y-2 overflow-hidden rounded-xl border border-border bg-card/25 px-3 py-2">
                 {section.rows
-                  .filter(
-                    row => !feeControl || (row.label !== 'Fee' && row.label !== 'Maximum fee')
-                  )
+                  .filter(row => !feeControl || row.role !== 'fee')
                   .map((row, index) => (
                     <div
                       key={`${row.label}-${index}`}
                       className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
                     >
                       <span className="min-w-0 break-words text-xs leading-5 text-muted">
-                        <ReviewLabel label={row.label} />
+                        <ReviewLabel row={row} />
                       </span>
                       <ReviewValue row={row} />
                     </div>

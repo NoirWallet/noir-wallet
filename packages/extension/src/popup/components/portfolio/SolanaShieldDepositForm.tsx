@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { externalShieldDepositFailureMessage } from '@/core/services/confidential-funding/confidential-external-deposit'
+import { useTranslation, type Translator } from '@/i18n'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { InlineError } from '@/popup/components/common/InlineError'
@@ -28,6 +29,7 @@ import {
   type SolanaTransferReview
 } from '@/popup/services/solana-wallet-client'
 import { useWalletStore } from '@/store/wallet-store'
+import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
 
 const SOL_DECIMALS = 9
 
@@ -42,9 +44,13 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   )
 }
 
-function failureMessage(cause: unknown): string {
+function failureMessage(cause: unknown, t: Translator): string {
   const message = externalShieldDepositFailureMessage(cause)
-  return message || (cause instanceof Error ? cause.message : 'Shield deposit failed')
+  return (
+    getSwapQuoteNotice(message, t) ||
+    message ||
+    (cause instanceof Error ? cause.message : t('transaction.shieldDepositFailed'))
+  )
 }
 
 /**
@@ -61,6 +67,7 @@ export function SolanaShieldDepositForm({
   onBack?: () => void
   onStateChange?: (state: ShieldFundsFormState) => void
 }>) {
+  const { t } = useTranslation()
   const network = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -106,7 +113,11 @@ export function SolanaShieldDepositForm({
 
   const header = (
     <PageHeader
-      title={item ? `Shield ${formatSymbol(item.asset.metadata.symbol)}` : 'Shield'}
+      title={
+        item
+          ? t('transaction.shieldAsset', { symbol: formatSymbol(item.asset.metadata.symbol) })
+          : t('portfolio.shield')
+      }
       showBack
       backDisabled={busy}
       onBack={() => void back()}
@@ -118,11 +129,9 @@ export function SolanaShieldDepositForm({
       <div className="flex h-full flex-col">
         {header}
         {model && catalog ? (
-          <p className="px-5 py-6 text-sm text-muted">
-            This asset can't be shielded from this account.
-          </p>
+          <p className="px-5 py-6 text-sm text-muted">{t('transaction.shieldAssetUnavailable')}</p>
         ) : (
-          <ListSkeleton rows={2} label="Loading balance" className="px-5 py-3" />
+          <ListSkeleton rows={2} label={t('transaction.loadingBalance')} className="px-5 py-3" />
         )}
       </div>
     )
@@ -139,11 +148,11 @@ export function SolanaShieldDepositForm({
   }
   const amountError =
     amount && amountRaw === null
-      ? 'Enter a valid amount'
+      ? t('swap.invalidAmount')
       : amountRaw !== null && amountRaw > maximumRaw
         ? item.native
-          ? 'Amount exceeds your balance after the 0.01 SOL fee reserve'
-          : 'Amount exceeds your balance'
+          ? t('transaction.exceedsAfterReserve')
+          : t('transaction.exceedsBalance')
         : null
 
   async function back() {
@@ -203,7 +212,7 @@ export function SolanaShieldDepositForm({
       })
       setPrepared({ deposit, transfer })
     } catch (cause) {
-      setError(failureMessage(cause))
+      setError(failureMessage(cause, t))
     } finally {
       setBusy(false)
     }
@@ -213,7 +222,7 @@ export function SolanaShieldDepositForm({
     const pending = preparedRef.current
     if (!pending) return
     if (Date.now() >= pending.deposit.expiresAt) {
-      setError('This quote has expired. Go back and review again.')
+      setError(t('transaction.depositExpired'))
       return
     }
     setBusy(true)
@@ -227,7 +236,7 @@ export function SolanaShieldDepositForm({
       setPrepared(null)
       setSent(pending.deposit)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Transfer was not sent')
+      setError(cause instanceof Error ? cause.message : t('transaction.notSent'))
     } finally {
       setBusy(false)
     }
@@ -236,14 +245,16 @@ export function SolanaShieldDepositForm({
   if (sent) {
     return (
       <div className="flex h-full flex-col">
-        <PageHeader title={`Shield ${symbol}`} />
+        <PageHeader title={t('transaction.shieldAsset', { symbol })} />
         <div className="flex flex-1 flex-col gap-4 px-5 py-4">
           <p className="text-sm">
-            Sent {formatBaseUnitDecimalAmount(sent.amountRaw, decimals)} {symbol} to Shield. It
-            usually arrives within a minute; follow it in Activity.
+            {t('transaction.sentToShield', {
+              amount: formatBaseUnitDecimalAmount(sent.amountRaw, decimals),
+              symbol
+            })}
           </p>
           <Button className="w-full" onClick={() => onBack?.()}>
-            Done
+            {t('common.done')}
           </Button>
         </div>
       </div>
@@ -257,30 +268,31 @@ export function SolanaShieldDepositForm({
       <div className="flex h-full flex-col">
         {header}
         <div className="flex flex-1 flex-col gap-3 px-5 py-4">
-          <Row label="Send">
+          <Row label={t('common.send')}>
             {formatBaseUnitDecimalAmount(deposit.amountRaw, decimals)} {symbol}
           </Row>
-          <Row label="From">{formatSortAddress(refundAddress ?? '')}</Row>
-          <Row label="Shield receives">
+          <Row label={t('send.from')}>{formatSortAddress(refundAddress ?? '')}</Row>
+          <Row label={t('transaction.shieldReceives')}>
             ≈ {formatBaseUnitDecimalAmount(deposit.expectedOutputRaw, decimals)} {symbol}
           </Row>
-          <Row label="Minimum">
+          <Row label={t('dapp.minimum')}>
             {formatBaseUnitDecimalAmount(deposit.minimumOutputRaw, decimals)} {symbol}
           </Row>
-          <Row label="Network fee">
+          <Row label={t('send.networkFee')}>
             {feeLamports === null
-              ? 'Unavailable'
+              ? t('portfolio.unavailable')
               : `${formatBaseUnitDecimalAmount(feeLamports, SOL_DECIMALS)} SOL`}
           </Row>
-          <Row label="Deposit address">{formatSortAddress(deposit.depositAddress)}</Row>
+          <Row label={t('activity.depositAddress')}>
+            {formatSortAddress(deposit.depositAddress)}
+          </Row>
           <p className="text-xs text-muted">
-            The wallet pays this one-time NEAR Confidential Intents deposit address. If the deposit
-            fails, it is refunded to {formatSortAddress(refundAddress ?? '')}.
+            {t('transaction.depositRefund', { address: formatSortAddress(refundAddress ?? '') })}
           </p>
           {error && <InlineError message={error} />}
           <div className="mt-auto">
             <Button className="w-full" isLoading={busy} onClick={() => void confirm()}>
-              Confirm
+              {t('common.confirm')}
             </Button>
           </div>
         </div>
@@ -293,7 +305,9 @@ export function SolanaShieldDepositForm({
       {header}
       <div className="flex flex-1 flex-col gap-3 px-5 py-4">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted">Amount ({symbol})</span>
+          <span className="text-muted">
+            {t('send.amount')} ({symbol})
+          </span>
           <Input
             inputMode="decimal"
             placeholder="0.0"
@@ -304,7 +318,10 @@ export function SolanaShieldDepositForm({
         </label>
         <div className="flex items-center justify-between text-xs text-muted">
           <span>
-            Available: {formatBaseUnitDecimalAmount(maximumRaw, decimals)} {symbol}
+            {t('transaction.available', {
+              amount: formatBaseUnitDecimalAmount(maximumRaw, decimals),
+              symbol
+            })}
           </span>
           <Button
             size="xs"
@@ -312,13 +329,13 @@ export function SolanaShieldDepositForm({
             disabled={busy || maximumRaw <= 0n}
             onClick={() => setAmount(formatBaseUnitDecimalAmount(maximumRaw, decimals))}
           >
-            Max
+            {t('send.max')}
           </Button>
         </div>
-        <p className="text-xs text-muted">From Public on {item.chain.displayName} to Shield.</p>
-        {!refundAddress && (
-          <InlineError message="This account has no Solana address to refund to." />
-        )}
+        <p className="text-xs text-muted">
+          {t('transaction.publicToShield', { network: item.chain.displayName })}
+        </p>
+        {!refundAddress && <InlineError message={t('transaction.noSolanaRefund')} />}
         {amountError && <InlineError message={amountError} />}
         {error && <InlineError message={error} />}
         <div className="mt-auto">
@@ -330,7 +347,7 @@ export function SolanaShieldDepositForm({
             }
             onClick={() => void review()}
           >
-            Review
+            {t('transaction.review')}
           </Button>
         </div>
       </div>

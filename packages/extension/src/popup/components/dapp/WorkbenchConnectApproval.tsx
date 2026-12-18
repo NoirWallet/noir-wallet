@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { WarningBox } from '../ui/WarningBox'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
@@ -11,13 +12,6 @@ interface WorkbenchConnectApprovalProps {
   readonly isLoading: boolean
   readonly onDecision: (approved: boolean) => void
 }
-
-// Connecting is where a task site starts, and nothing else in the wallet mentions tasks until the
-// account has one, so this says what the site can do and what still asks the user.
-const TASKS_NOTE =
-  'Connecting lets this site start tasks for this account, each with new task addresses funded ' +
-  'from Shield. Funding a task, letting the site trade with it and exporting its keys each need ' +
-  'your approval in Noir Wallet.'
 
 function readName(record: Record<string, unknown>, key: string): string | null {
   const value = record[key]
@@ -34,6 +28,7 @@ function readNames(data: unknown): { walletName: string; accountName: string } |
 }
 
 export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
+  const { t } = useTranslation()
   const names = readNames(props.data)
   return (
     <ApprovalWindowLayout
@@ -46,7 +41,7 @@ export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
             disabled={props.isLoading}
             size="lg"
           >
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             className="flex-1 bg-primary hover:bg-primary/90"
@@ -55,7 +50,7 @@ export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
             disabled={props.isLoading || names === null}
             size="lg"
           >
-            Connect
+            {t('dapp.connect')}
           </Button>
         </div>
       }
@@ -64,19 +59,19 @@ export function WorkbenchConnectApproval(props: WorkbenchConnectApprovalProps) {
         <DAppConnectionHeader
           domain={props.domain}
           pageUrl={props.pageUrl}
-          description={TASKS_NOTE}
+          description={t('dapp.taskConnection')}
         />
         {names ? (
           <ApprovalContextCard
-            ariaLabel="Connection"
+            ariaLabel={t('dapp.connection')}
             rows={[
-              { label: 'Site', value: props.origin, code: true },
-              { label: 'Wallet', value: names.walletName },
-              { label: 'Account', value: names.accountName }
+              { label: t('dapp.site'), value: props.origin, code: true },
+              { label: t('onboarding.wallet'), value: names.walletName },
+              { label: t('portfolio.account'), value: names.accountName }
             ]}
           />
         ) : (
-          <WarningBox>This connection request is invalid. Ask the site to try again.</WarningBox>
+          <WarningBox>{t('dapp.invalidConnection')}</WarningBox>
         )}
       </div>
     </ApprovalWindowLayout>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { getNu8SendQuoteFailure } from '@/popup/services/zcash-send-validation'
 import { marginalFeeForTier, type DepositEstimate } from '@/core/zcash/fee-policy'
@@ -85,6 +86,7 @@ function useEstimateForTier(
   selected: boolean,
   recovery: Recovery
 ) {
+  const { t } = useTranslation()
   const [generation, setGeneration] = useState(0)
   const [state, setState] = useState<EstimateState>({ ...emptyEstimate, key: '' })
   const sequence = useRef(0)
@@ -160,7 +162,9 @@ function useEstimateForTier(
         return 'success'
       } catch (error) {
         if (current !== sequence.current) return 'discarded'
-        const failure = sourceAddress ? getNu8SendQuoteFailure(error, false) : classifyError(error)
+        const failure = sourceAddress
+          ? getNu8SendQuoteFailure(error, false, t)
+          : classifyError(error)
         const syncRequired = isZcashSendSyncRequired(error)
         const insufficientBalance =
           'amountError' in failure ? failure.amountError : !!failure.balanceAsset
@@ -189,6 +193,7 @@ function useEstimateForTier(
       key,
       memo,
       sourceAddress,
+      t,
       to,
       type
     ]

@@ -5,10 +5,13 @@ import type {
   SigningReviewLevel,
   SigningSummary
 } from '@/core/keyring/domain'
+import type { MessageKey, Translator } from '@/i18n/translator'
 
 export interface SigningSummaryReviewRow {
   readonly label: string
+  readonly role?: 'advanced' | 'content' | 'from' | 'fee' | 'rpc-fee'
   readonly value: string
+  readonly copyText?: string
   readonly amount?: {
     readonly value: string
     readonly symbol: string
@@ -22,6 +25,7 @@ export interface SigningSummaryReviewRow {
 
 export interface SigningSummaryReviewSection {
   readonly title: string
+  readonly advanced?: boolean
   readonly rows: readonly SigningSummaryReviewRow[]
 }
 
@@ -65,122 +69,98 @@ export interface SigningSummaryReviewPresentation {
   readonly tokenAuthorization?: TokenAuthorizationReview
 }
 
-export function reviewRow(
-  label: string,
-  value: string | number | boolean | null,
-  options: Omit<SigningSummaryReviewRow, 'label' | 'value'> = {}
-): SigningSummaryReviewRow {
-  return {
-    label,
-    value:
-      value === null ? 'None' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : `${value}`,
-    ...options
+export function createReviewRows(t: Translator) {
+  function reviewRow(
+    label: string,
+    value: string | number | boolean | null,
+    options: Omit<SigningSummaryReviewRow, 'label' | 'value'> = {}
+  ): SigningSummaryReviewRow {
+    return {
+      label,
+      value:
+        value === null
+          ? t('dapp.none')
+          : typeof value === 'boolean'
+            ? t(value ? 'signing.yes' : 'signing.no')
+            : String(value),
+      ...options
+    }
   }
-}
 
-export function canonicalContentRows(
-  label: string,
-  content: CanonicalContent
-): readonly SigningSummaryReviewRow[] {
-  return [
-    reviewRow(label, content.value || '(empty)', {
-      code: content.encoding !== 'utf8',
-      breakAll: true
-    }),
-    reviewRow(`${label} encoding`, content.encoding),
-    reviewRow(`${label} size`, `${content.byteLength} bytes`),
-    reviewRow(`${label} SHA-256`, content.sha256, { code: true, breakAll: true })
-  ]
-}
-
-export function messageSection(
-  content: CanonicalContent,
-  fields: readonly SigningSummaryReviewRow[] = []
-): SigningSummaryReviewSection {
-  return { title: 'Message', rows: [...fields, ...canonicalContentRows('Content', content)] }
-}
-
-export function payloadDigestRows(
-  label: string,
-  digest: PayloadDigest
-): readonly SigningSummaryReviewRow[] {
-  return [
-    reviewRow(`${label} size`, `${digest.byteLength} bytes`),
-    reviewRow(`${label} SHA-256`, digest.sha256, { code: true, breakAll: true })
-  ]
-}
-
-const ISSUE_COPY: Readonly<
-  Record<SigningReviewIssue['code'], { readonly title: string; readonly description: string }>
-> = Object.freeze({
-  'contract-creation': {
-    title: 'Contract creation',
-    description: 'This transaction creates a contract instead of calling an existing address.'
-  },
-  'external-input': {
-    title: 'External Bitcoin input',
-    description: 'At least one input is not owned by the signing account.'
-  },
-  'missing-chain-binding': {
-    title: 'Missing chain binding',
-    description: 'The signed content does not uniquely bind the intended chain.'
-  },
-  'non-default-sighash': {
-    title: 'Non-default signature rules',
-    description: 'At least one Bitcoin input uses a non-default sighash type.'
-  },
-  'unknown-output': {
-    title: 'Unknown Bitcoin output',
-    description: 'An output could not be verified as a recipient or change output.'
-  },
-  'unrecognized-call': {
-    title: 'Unknown contract call',
-    description: 'The contract method could not be decoded. Noir Wallet will not sign it.'
-  },
-  'unrecognized-instruction': {
-    title: 'Unknown Solana instruction',
-    description: 'An instruction could not be decoded. Verify its program, accounts, and raw data.'
-  },
-  'simulation-failed': {
-    title: 'Simulation failed',
-    description:
-      'The network could not simulate this transaction successfully. It may fail or still charge a fee.'
-  },
-  'unrecognized-action': {
-    title: 'Unknown NEAR action',
-    description: 'An action could not be decoded. Noir Wallet will not sign it.'
-  },
-  'active-permission': {
-    title: 'TRON active permission',
-    description:
-      'This uses an active permission. Its operations, keys, weights, and threshold must be verified before signing.'
-  },
-  'owner-signer-mismatch': {
-    title: 'Owner and signer differ',
-    description: 'The TRON contract owner is different from the selected signing address.'
-  },
-  multisign: {
-    title: 'Partially signed transaction',
-    description: 'This TRON transaction already contains one or more signatures.'
-  },
-  'token-approval': {
-    title: 'Token spending approval',
-    description: 'This lets another address spend tokens from the owner account.'
-  },
-  'unlimited-token-approval': {
-    title: 'Unlimited token approval',
-    description: 'The allowance is the maximum uint256 value and does not expire automatically.'
-  },
-  'authority-change': {
-    title: 'Token authority change',
-    description:
-      'This gives control of a token account or mint to another address, or removes that control permanently.'
-  },
-  'opaque-message': {
-    title: 'Opaque signed content',
-    description: 'The content is not plain UTF-8 text. Verify its digest and source carefully.'
+  function advancedRow(
+    label: string,
+    value: string | number | null,
+    options?: Pick<SigningSummaryReviewRow, 'code' | 'breakAll'>
+  ) {
+    return reviewRow(label, value, { ...options, role: 'advanced' })
   }
-})
+
+  function payloadDigestRows(
+    label: string,
+    digest: PayloadDigest
+  ): readonly SigningSummaryReviewRow[] {
+    return [
+      advancedRow(
+        t('signing.size', { label }),
+        t('signing.byteCount', { count: digest.byteLength })
+      ),
+      advancedRow(`${label} SHA-256`, digest.sha256, { code: true, breakAll: true })
+    ]
+  }
+
+  function canonicalContentRows(
+    label: string,
+    content: CanonicalContent,
+    role?: 'content'
+  ): readonly SigningSummaryReviewRow[] {
+    return [
+      reviewRow(label, content.value || t('signing.empty'), {
+        code: content.encoding !== 'utf8',
+        breakAll: true,
+        ...(role === 'content' ? { role, copyText: content.value } : {})
+      }),
+      advancedRow(t('signing.encoding', { label }), content.encoding),
+      ...payloadDigestRows(label, content)
+    ]
+  }
+
+  function messageSection(
+    content: CanonicalContent,
+    fields: readonly SigningSummaryReviewRow[] = []
+  ): SigningSummaryReviewSection {
+    return {
+      title: t('dapp.message'),
+      rows: [...fields, ...canonicalContentRows(t('signing.content'), content, 'content')]
+    }
+  }
+
+  return { reviewRow, advancedRow, canonicalContentRows, messageSection, payloadDigestRows }
+}
+
+const ISSUE_KEYS = {
+  'contract-creation': ['signing.contractCreation', 'signing.contractCreationDetail'],
+  'external-input': ['signing.externalInput', 'signing.externalInputDetail'],
+  'missing-chain-binding': ['signing.missingChainBinding', 'signing.missingChainBindingDetail'],
+  'non-default-sighash': ['signing.nonDefaultSighash', 'signing.nonDefaultSighashDetail'],
+  'unknown-output': ['signing.unknownOutput', 'signing.unknownOutputDetail'],
+  'unrecognized-call': ['signing.unrecognizedCall', 'signing.unrecognizedCallDetail'],
+  'unrecognized-instruction': [
+    'signing.unrecognizedInstruction',
+    'signing.unrecognizedInstructionDetail'
+  ],
+  'simulation-failed': ['signing.simulationFailed', 'signing.simulationFailedDetail'],
+  'unrecognized-action': ['signing.unrecognizedAction', 'signing.unrecognizedActionDetail'],
+  'active-permission': ['signing.activePermission', 'signing.activePermissionDetail'],
+  'owner-signer-mismatch': ['signing.ownerSignerMismatch', 'signing.ownerSignerMismatchDetail'],
+  multisign: ['signing.multisign', 'signing.multisignDetail'],
+  'token-approval': ['signing.tokenApproval', 'signing.tokenApprovalDetail'],
+  'unlimited-token-approval': [
+    'signing.unlimitedTokenApproval',
+    'signing.unlimitedTokenApprovalDetail'
+  ],
+  'authority-change': ['signing.authorityChange', 'signing.authorityChangeDetail'],
+  'opaque-message': ['signing.opaqueMessage', 'signing.opaqueMessageDetail']
+} as const satisfies Record<SigningReviewIssue['code'], readonly [MessageKey, MessageKey]>
 
 const ISSUE_PRIORITY: Readonly<Record<SigningReviewIssue['code'], number>> = Object.freeze({
   'unrecognized-call': 0,
@@ -203,25 +183,29 @@ const ISSUE_PRIORITY: Readonly<Record<SigningReviewIssue['code'], number>> = Obj
 
 function reviewIssueCopy(
   issue: SigningReviewIssue,
-  level: SigningReviewLevel
+  level: SigningReviewLevel,
+  t: Translator
 ): SigningSummaryReviewIssue {
-  const copy = ISSUE_COPY[issue.code]
-  const subject = issue.subjectIndex === undefined ? '' : ` Item ${issue.subjectIndex + 1}.`
-  const description =
-    level !== 'blocked' && issue.code === 'unrecognized-call'
-      ? 'The contract method could not be decoded. Verify the destination and full calldata before continuing.'
-      : copy.description
+  const [titleKey, detailKey] = ISSUE_KEYS[issue.code]
+  const description = t(
+    level !== 'blocked' && issue.code === 'unrecognized-call' ? 'signing.reviewCall' : detailKey
+  )
   return {
     code: issue.code,
-    title: copy.title,
-    description: `${description}${subject}`
+    title: t(titleKey),
+    description:
+      issue.subjectIndex === undefined
+        ? description
+        : t('signing.issueItem', { description, number: issue.subjectIndex + 1 })
   }
 }
 
 export function completeReviewModel(
   summary: SigningSummary,
-  presentation: SigningSummaryReviewPresentation
+  presentation: SigningSummaryReviewPresentation,
+  t: Translator
 ): SigningSummaryReviewModel {
+  const { reviewRow } = createReviewRows(t)
   return {
     ...presentation,
     operation: summary.operation,
@@ -233,14 +217,15 @@ export function completeReviewModel(
           ISSUE_PRIORITY[left.issue.code] - ISSUE_PRIORITY[right.issue.code] ||
           left.index - right.index
       )
-      .map(({ issue }) => reviewIssueCopy(issue, summary.review.level)),
+      .map(({ issue }) => reviewIssueCopy(issue, summary.review.level, t)),
     sections: [
       ...presentation.sections,
       {
-        title: 'Request',
+        title: t('signing.request'),
+        advanced: true,
         rows: [
-          reviewRow('Schema', summary.schema, { code: true, breakAll: true }),
-          reviewRow('Chain ID', summary.chainId, { code: true, breakAll: true })
+          reviewRow(t('signing.schema'), summary.schema, { code: true, breakAll: true }),
+          reviewRow(t('signing.chainId'), summary.chainId, { code: true, breakAll: true })
         ]
       }
     ]

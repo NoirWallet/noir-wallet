@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import type { TransactionProgressStep } from '@/popup/services/transaction-progress'
@@ -14,13 +15,14 @@ export function TransactionProgressSteps({
   className,
   referenceByStepId
 }: TransactionProgressStepsProps) {
+  const { t } = useTranslation()
   return (
     <section
-      aria-label="Transaction progress"
+      aria-label={t('transaction.progress')}
       aria-live="polite"
       className={cn('w-full', className)}
     >
-      <h3 className="mb-3 text-sm font-medium">Transaction progress</h3>
+      <h3 className="mb-3 text-sm font-medium">{t('transaction.progress')}</h3>
       <ol className="space-y-2">
         {steps.map((step, index) => (
           <li

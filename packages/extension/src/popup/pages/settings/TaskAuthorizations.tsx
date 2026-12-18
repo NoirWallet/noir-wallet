@@ -4,6 +4,7 @@ import type {
   TaskAuthorizationSummary
 } from '@/core/accounts/task-authorization-list'
 import { TASK_PEA_TASKS_STORAGE_PREFIX } from '@/core/accounts/task-pea'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatTokenQuantity } from '@/lib/number-format'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
@@ -61,12 +62,11 @@ function AuthorizationCard({
   readonly disabled: boolean
   readonly onRevoke: () => void
 }) {
+  const { t } = useTranslation()
   const { taskSequence, origin } = authorization
+  const title = t('tasks.task', { number: taskSequence })
   return (
-    <section
-      aria-label={`Task #${taskSequence}`}
-      className="rounded-xl border border-white/10 bg-card"
-    >
+    <section aria-label={title} className="rounded-xl border border-white/10 bg-card">
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
         <ChainIcon
           chain={authorization.chain}
@@ -76,35 +76,37 @@ function AuthorizationCard({
           className="size-9 shrink-0"
         />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-medium">{taskSceneLabel(authorization.scene)}</p>
+          <p className="truncate text-base font-medium">{taskSceneLabel(authorization.scene, t)}</p>
           <p className="truncate text-xs text-muted" title={origin}>
-            Task #{taskSequence} · {new URL(origin).host}
+            {title} · {new URL(origin).host}
           </p>
         </div>
         <Button
           variant="ghost"
           size="sm"
-          aria-label={`Revoke task #${taskSequence}`}
+          aria-label={t('tasks.revokeTask', { number: taskSequence })}
           onClick={onRevoke}
           isLoading={revoking}
           disabled={disabled}
           className="shrink-0 bg-wallet-surface text-danger hover:bg-wallet-selected hover:text-danger"
         >
-          Revoke
+          {t('tasks.revoke')}
         </Button>
       </div>
       <dl className="space-y-2 border-t border-white/10 px-4 py-3 text-sm">
-        <Row label="Time left">{formatTimeLeft(authorization.expiresAt - now)}</Row>
-        <Row label={`${spendSymbol(authorization)} spent`}>
+        <Row label={t('tasks.timeLeft')}>{formatTimeLeft(authorization.expiresAt - now, t)}</Row>
+        <Row label={t('tasks.spent', { symbol: spendSymbol(authorization) })}>
           <span className="tabular-nums">
-            {formatNative(authorization.lamportsSpent, authorization.chain)} of{' '}
-            {formatNative(authorization.lamportsCap, authorization.chain)}{' '}
+            {t('tasks.ofTotal', {
+              amount: formatNative(authorization.lamportsSpent, authorization.chain),
+              total: formatNative(authorization.lamportsCap, authorization.chain)
+            })}{' '}
             {spendSymbol(authorization)}
           </span>
         </Row>
         {authorization.chain === 'bsc'
           ? authorization.tokens.map(token => (
-              <Row key={token.mint} label="Token it may buy">
+              <Row key={token.mint} label={t('tasks.mayBuy')}>
                 <span className="font-mono text-xs" title={token.mint}>
                   {formatSortAddress(token.mint)}
                 </span>
@@ -113,13 +115,17 @@ function AuthorizationCard({
           : null}
         {authorization.chain === 'solana' &&
           authorization.tokens.map(token => (
-            <Row key={token.mint} label="Token spent">
+            <Row key={token.mint} label={t('tasks.tokenSpent')}>
               <span className="flex flex-col items-end gap-0.5">
                 <span className="tabular-nums">
-                  {formatTokenQuantity(token.spentRaw)} of {formatTokenQuantity(token.capRaw)}
+                  {t('tasks.ofTotal', {
+                    amount: formatTokenQuantity(token.spentRaw),
+                    total: formatTokenQuantity(token.capRaw)
+                  })}
                 </span>
                 <span className="text-xs text-muted" title={token.mint}>
-                  raw units · <span className="font-mono">{formatSortAddress(token.mint)}</span>
+                  {t('tasks.rawUnits')} ·{' '}
+                  <span className="font-mono">{formatSortAddress(token.mint)}</span>
                 </span>
               </span>
             </Row>
@@ -130,6 +136,7 @@ function AuthorizationCard({
 }
 
 export function TaskAuthorizations() {
+  const { t } = useTranslation()
   const { confirm } = useDialog()
   const [list, setList] = useState<TaskAuthorizationList | null>(null)
   const [loading, setLoading] = useState(true)
@@ -197,11 +204,11 @@ export function TaskAuthorizations() {
   const handleRevoke = async (taskSequence: number) => {
     const accountKey = list?.accountKey
     if (!accountKey || revoking !== null) return
-    const accepted = await confirm(revokeTaskConfirm(taskSequence))
+    const accepted = await confirm(revokeTaskConfirm(taskSequence, t))
     if (!accepted) return
     setRevoking(taskSequence)
     try {
-      await revokeTaskAuthorization(accountKey, taskSequence)
+      await revokeTaskAuthorization(accountKey, taskSequence, t)
       setList(current =>
         current && current.accountKey === accountKey
           ? {
@@ -213,7 +220,7 @@ export function TaskAuthorizations() {
           : current
       )
     } catch {
-      toast.error('Unable to revoke task authorization')
+      toast.error(t('tasks.revokeFailed'))
       void load()
     } finally {
       setRevoking(null)
@@ -224,14 +231,14 @@ export function TaskAuthorizations() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Task Authorizations" showBack />
+      <PageHeader title={t('settings.taskAuthorizations')} showBack />
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-5">
         {loading && list === null ? (
-          <ListSkeleton rows={2} card label="Loading task authorizations" />
+          <ListSkeleton rows={2} card label={t('tasks.loadingAuthorizations')} />
         ) : loadError && list === null ? (
           <div className="py-12">
             <InlineError
-              message="Unable to load task authorizations"
+              message={t('tasks.loadAuthorizationsFailed')}
               onRetry={() => void load()}
               retrying={loading}
             />
@@ -240,14 +247,14 @@ export function TaskAuthorizations() {
           <div className="space-y-3">
             {loadError && (
               <InlineError
-                message="Task authorizations may be out of date"
+                message={t('tasks.staleAuthorizations')}
                 tone="muted"
                 onRetry={() => void load()}
                 retrying={loading}
               />
             )}
             {authorizations.length === 0 ? (
-              <p className="py-16 text-center text-sm text-muted">No active task authorizations</p>
+              <p className="py-16 text-center text-sm text-muted">{t('tasks.noAuthorizations')}</p>
             ) : (
               authorizations.map(authorization => (
                 <AuthorizationCard

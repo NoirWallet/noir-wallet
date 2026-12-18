@@ -80,7 +80,6 @@ import type {
 import {
   detectAddressType,
   formatChainName,
-  formatInsufficientBalance,
   formatSortAddress,
   formatSymbol,
   getAccountDisplayName,
@@ -327,11 +326,8 @@ import {
   resolvePortfolioTransferAvailability,
   resolveZcashTransferAvailability
 } from '@/popup/services/transfer-availability'
-import {
-  getFundingBalance,
-  getFundingAmountError,
-  getFundingAmountErrorCopy
-} from '@/core/wallet/funding-balance'
+import { getFundingBalance, getFundingAmountError } from '@/core/wallet/funding-balance'
+import { getFundingAmountErrorCopy } from '@/popup/services/zcash-send-validation'
 
 type SwapViewStep = 'input' | 'review' | 'approval-pending'
 const CROSS_CHAIN_SEND_CAPABILITIES = Object.freeze({
@@ -1406,7 +1402,7 @@ function SwapWorkflow({
       .catch(error => {
         if (!cancelled) {
           console.error(error)
-          swap.setQuoteError('Could not resume this swap. Check Activity for the latest status.')
+          swap.setQuoteError(t('swap.resumeFailed'))
         }
       })
     return () => {
@@ -2017,32 +2013,32 @@ function SwapWorkflow({
         ? null
         : shieldNativeZecSwap
           ? !swap.isZecSource || !zcashSourceAddress
-            ? 'A Confidential source and Zcash receive address are required'
+            ? t('swap.confidentialSourceRequired')
             : null
           : requiresRecipientAddress || !resolvedRefundAddress
-            ? 'A wallet source and receive account are required'
+            ? t('swap.walletSourceRequired')
             : !isZecDestination && !walletDestinationTarget
-              ? 'No receive account on the destination network'
+              ? t('swap.noReceiveAccount')
               : swap.isZecSource && !hasManagedZcashDestination
-                ? 'Zcash account unavailable'
+                ? t('swap.noZcashAccount')
                 : executionSourceMode === 'private' &&
                     !swap.isZecSource &&
                     !sourcePrivateExecutionAddress
-                  ? 'Incognito source account unavailable'
+                  ? t('swap.noIncognitoSource')
                   : destinationMode === 'private' &&
                       !isZecDestination &&
                       !destinationPrivateExecutionAddress
-                    ? 'Incognito receive account unavailable'
+                    ? t('swap.noIncognitoRecipient')
                     : isZecDestination &&
                         getFundingSourceUnavailableReason(
                           currentWallet?.keySource,
                           zecDestinationType
                         )
-                      ? 'Zcash funding source unavailable'
+                      ? t('swap.noZcashSource')
                       : unsupportedPrivateDestination
-                        ? 'Destination cannot receive this swap'
+                        ? t('swap.destinationUnsupported')
                         : !canReverseSwapPair(swap.tokenIn, swap.tokenOut, enabledSwapChains)
-                          ? 'Reverse source network is unavailable'
+                          ? t('swap.reverseSourceUnavailable')
                           : null
   const canSwitchTokens =
     !swap.isSwitchingTokens &&
@@ -3028,7 +3024,7 @@ function SwapWorkflow({
   const zcashAmountError = swap.isZecSource
     ? getFundingAmountError(swap.amountIn, zcashFundingBalance, zcashAvailability.amount)
     : null
-  const zcashAmountErrorCopy = getFundingAmountErrorCopy(zcashAmountError)
+  const zcashAmountErrorCopy = getFundingAmountErrorCopy(zcashAmountError, t)
   const inputAmountInsufficient = swap.isZecSource
     ? zcashAmountError !== null
     : isSwapSourceAmountInsufficient({
@@ -3215,7 +3211,7 @@ function SwapWorkflow({
       token => token.assetId === record.destinationAssetId
     )
     if (!hasSource || !destination) {
-      swap.setQuoteError('Swap assets are no longer available. Start a new Swap.')
+      swap.setQuoteError(t('swap.assetsUnavailable'))
       return
     }
     const restoredZecType =
@@ -3243,7 +3239,7 @@ function SwapWorkflow({
         !expectedAddress ||
         record.recipientAddress.toLowerCase() !== expectedAddress.toLowerCase()
       ) {
-        swap.setQuoteError('Swap destination changed. Start a new Swap.')
+        swap.setQuoteError(t('swap.destinationChanged'))
         return
       }
     }
@@ -3256,7 +3252,7 @@ function SwapWorkflow({
         recipientAddress: ordinarySwapRequested ? '' : record.recipientAddress
       })
     ) {
-      swap.setQuoteError('Swap changed while restoring. Start a new Swap.')
+      swap.setQuoteError(t('swap.restoreChanged'))
       return
     }
     restoredRecipientAssetId.current = record.destinationAssetId
@@ -3553,9 +3549,7 @@ function SwapWorkflow({
       ) {
         if (viewStep === 'review') {
           if (!liveQuoteRequest || !tokenIn || !tokenOut) {
-            setTransferPreparationError(
-              'Swap inputs changed. Check the selected assets and amount.'
-            )
+            setTransferPreparationError(t('swap.inputsChanged'))
             return
           }
           // Preserve the reviewed layout while the bound replacement quote is requested.
@@ -4397,7 +4391,7 @@ function SwapWorkflow({
               transactionId: outcome.transactionId
             })
           } else if (outcome.status === 'timeout') {
-            setTransferPreparationError('Hardware signing timed out.')
+            setTransferPreparationError(t('send.hardwareTimeout'))
           }
           return
         }
@@ -4649,7 +4643,7 @@ function SwapWorkflow({
                 transactionId: result.transactionId
               })
             } else if (result.status === 'timeout') {
-              setTransferPreparationError('Hardware signing timed out.')
+              setTransferPreparationError(t('send.hardwareTimeout'))
             }
           } catch (error) {
             console.error(error)
@@ -4878,9 +4872,7 @@ function SwapWorkflow({
             setQuoteResult(null)
             setRheaReview(null)
             setLiveQuoteKey(null)
-            swap.setQuoteError(
-              'Token approval is signed but still waiting to broadcast. Resume it from Activity before requesting a new quote.'
-            )
+            swap.setQuoteError(t('swap.approvalUnsent'))
             return
           }
           setSubmittedApproval({
@@ -5070,8 +5062,8 @@ function SwapWorkflow({
     if (liveQuoteRequest?.key !== approvalRecovery.requestKey || hasInsufficientFunds) {
       const message =
         hasInsufficientFunds && swap.tokenIn
-          ? formatInsufficientBalance(swap.tokenIn.symbol)
-          : 'Swap inputs changed. Check the selected assets and amount.'
+          ? insufficientBalanceLabel(t, swap.tokenIn.symbol)
+          : t('swap.inputsChanged')
       setApprovalRecovery({ ...approvalRecovery, error: message })
       return
     }
@@ -6838,7 +6830,7 @@ function SwapWorkflow({
                   !lockedSourceToken &&
                   !walletSourcesLoading &&
                   !swap.areTokensLoading
-                ? 'Source asset is unavailable for cross-chain Send.'
+                ? t('swap.sourceUnavailableForSend')
                 : destinationCatalogError
                   ? destinationCatalogError
                   : destinationTokenMissing
@@ -7206,16 +7198,16 @@ function SwapWorkflow({
   const publicPrivacySendUnavailable =
     publicPrivacySendRequested && !publicPrivacySendInitializing
       ? !publicPrivacySendRouteReady
-        ? 'This Send request has changed.'
+        ? t('swap.sendRequestChanged')
         : lockedAssetFlowReady && !publicPrivacySendFundingReady
-          ? 'Public funds are unavailable for this Send.'
+          ? t('swap.publicUnavailable')
           : null
       : null
   const crossChainSendUnavailable = crossChainSendRequested
     ? currentNetwork !== 'mainnet'
-      ? 'Cross-chain Send is available in Mainnet Mode.'
+      ? t('swap.mainnetOnly')
       : !requestedSourceAssetId
-        ? 'Select an asset in Send first.'
+        ? t('swap.selectSendAsset')
         : null
     : null
   const crossChainWithdrawUnavailable =

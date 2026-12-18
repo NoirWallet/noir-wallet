@@ -22,18 +22,18 @@ export const onboardingMessages = {
     '계정 이름은 1~{max}자여야 합니다',
     '帳戶名稱須包含 1 至 {max} 個字元'
   ],
-  phraseLength: ['Recovery phrase length', '비밀 복구 구문 길이', '助憶詞長度'],
+  phraseLength: ['Recovery phrase length', '비밀 복구 구문 길이', '助記詞長度'],
   words: ['{count} words', '단어 {count}개', '{count} 個單字'],
   wordNumber: ['Word {number}', '{number}번째 단어', '第 {number} 個單字'],
   phraseRestoresAccounts: [
     'This recovery phrase restores the accounts created in this wallet.',
     '이 비밀 복구 구문으로 이 지갑에서 만든 계정을 복원할 수 있습니다.',
-    '這組助憶詞可用來還原在此錢包中建立的帳戶。'
+    '這組助記詞可用來還原在此錢包中建立的帳戶。'
   ],
   networks: ['Networks', '네트워크', '網路'],
   accountNetworks: ['Account networks', '계정 네트워크', '帳戶網路'],
   evmNetworks: ['Ethereum & EVM', '이더리움 및 EVM', '以太坊與 EVM'],
-  networkAddress: ['{network} address', '{network} 주소', '{network} 位址'],
+  networkAddress: ['{network} address', '{network} 주소', '{network} 地址'],
   loading: ['Loading…', '불러오는 중…', '載入中…'],
   zcashSyncWarning: [
     'Zcash synchronization takes time. Uncheck Zcash if you don’t need it now. You can add it later.',
@@ -44,9 +44,9 @@ export const onboardingMessages = {
   backupNextScreen: [
     "On the next screen, you'll see your {count}-word recovery phrase.",
     '다음 화면에서 단어 {count}개로 구성된 비밀 복구 구문을 확인할 수 있습니다.',
-    '下一個畫面會顯示由 {count} 個單字組成的助憶詞。'
+    '下一個畫面會顯示由 {count} 個單字組成的助記詞。'
   ],
-  protectPhrase: ['Protect your recovery phrase', '비밀 복구 구문 보호하기', '保護您的助憶詞'],
+  protectPhrase: ['Protect your recovery phrase', '비밀 복구 구문 보호하기', '保護您的助記詞'],
   storeSafely: ['Store it safely:', '안전하게 보관하세요:', '妥善保管：'],
   writeDown: [
     'Write it down in order and keep it in a safe place offline.',
@@ -57,11 +57,11 @@ export const onboardingMessages = {
   phraseAccessWarning: [
     'Anyone with your recovery phrase can take your funds. Noir Wallet support will never ask for it.',
     '비밀 복구 구문을 아는 사람은 누구든 자산을 가져갈 수 있습니다. Noir Wallet 고객 지원팀은 비밀 복구 구문을 절대 요청하지 않습니다.',
-    '任何取得助憶詞的人都能轉走您的資產。Noir Wallet 客服絕不會索取助憶詞。'
+    '任何取得助記詞的人都能轉走您的資產。Noir Wallet 客服絕不會索取助記詞。'
   ],
   startBackup: ['Start backup', '백업 시작', '開始備份'],
-  viewPhrase: ['View recovery phrase', '비밀 복구 구문 보기', '查看助憶詞'],
-  loadingPhrase: ['Loading recovery phrase', '비밀 복구 구문을 불러오는 중', '正在載入助憶詞'],
+  viewPhrase: ['View recovery phrase', '비밀 복구 구문 보기', '查看助記詞'],
+  loadingPhrase: ['Loading recovery phrase', '비밀 복구 구문을 불러오는 중', '正在載入助記詞'],
   savePhraseWarning: [
     'Write down all {count} words in order and keep them somewhere safe offline.',
     '단어 {count}개를 모두 순서대로 적어 오프라인의 안전한 곳에 보관하세요.',
@@ -70,9 +70,9 @@ export const onboardingMessages = {
   phraseSaved: [
     'I’ve backed up my recovery phrase',
     '비밀 복구 구문을 백업했습니다',
-    '我已備份助憶詞'
+    '我已備份助記詞'
   ],
-  confirmPhrase: ['Confirm Recovery Phrase', '비밀 복구 구문 확인', '確認助憶詞'],
+  confirmPhrase: ['Confirm Recovery Phrase', '비밀 복구 구문 확인', '確認助記詞'],
   selectPhraseWords: [
     'Select the {first} and {second} words.',
     '{first}번째와 {second}번째 단어를 선택하세요.',
@@ -82,16 +82,16 @@ export const onboardingMessages = {
   ordinal: ['{number}', '{number}번째', '第 {number} 個'],
   creatingWallet: ['Creating wallet...', '지갑을 만드는 중…', '正在建立錢包…'],
   creating: ['Creating...', '만드는 중…', '建立中…'],
-  importPhrase: ['Import recovery phrase', '비밀 복구 구문 가져오기', '匯入助憶詞'],
+  importPhrase: ['Import recovery phrase', '비밀 복구 구문 가져오기', '匯入助記詞'],
   enterPhrase: [
     'Enter all {count} words of your recovery phrase in order.',
     '비밀 복구 구문의 단어 {count}개를 순서대로 입력하세요.',
-    '請依序輸入助憶詞的 {count} 個單字。'
+    '請依序輸入助記詞的 {count} 個單字。'
   ],
   exactWordCount: [
     'Recovery phrase must contain exactly {count} words.',
     '비밀 복구 구문은 정확히 {count}개의 단어로 구성되어야 합니다.',
-    '助憶詞必須正好包含 {count} 個單字。'
+    '助記詞必須正好包含 {count} 個單字。'
   ],
   invalidEnglishWords: [
     'Highlighted words are not in the BIP-39 English word list.',
@@ -101,19 +101,19 @@ export const onboardingMessages = {
   invalidChecksum: [
     'Invalid recovery phrase. Check the words and their order.',
     '비밀 복구 구문이 올바르지 않습니다. 단어와 순서를 확인하세요.',
-    '助憶詞無效，請確認單字及順序。'
+    '助記詞無效，請確認單字及順序。'
   ],
   importAccounts: ['Import Accounts', '계정 가져오기', '匯入帳戶'],
   foundAccount: ['We found 1 account', '계정 1개를 찾았습니다', '找到 1 個帳戶'],
   accountSelected: ['1 account selected', '계정 1개 선택됨', '已選擇 1 個帳戶'],
   noAccountsSelected: ['0 accounts selected', '선택된 계정 없음', '未選擇帳戶'],
   selectAccount: ['Select account', '계정 선택', '選擇帳戶'],
-  addressesFailed: ['Could not load addresses.', '주소를 불러오지 못했습니다.', '無法載入位址。'],
+  addressesFailed: ['Could not load addresses.', '주소를 불러오지 못했습니다.', '無法載入地址。'],
   zcashSetup: ['Zcash account setup', 'Zcash 계정 설정', '設定 Zcash 帳戶'],
   zcashReceivedBefore: [
     'Have you used the Zcash account associated with this recovery phrase before?',
     '이 비밀 복구 구문에 연결된 Zcash 계정을 사용한 적이 있나요?',
-    '您曾使用這組助憶詞對應的 Zcash 帳戶嗎？'
+    '您曾使用這組助記詞對應的 Zcash 帳戶嗎？'
   ],
   newZcashAccount: ['New Zcash Account', '새 Zcash 계정', '新的 Zcash 帳戶'],
   restoreZcashAccount: ['Restore Zcash Account', 'Zcash 계정 복원', '還原 Zcash 帳戶'],
@@ -149,7 +149,7 @@ export const onboardingMessages = {
   createPasswordDescription: [
     'This password unlocks Noir Wallet on this device. If you forget it, use your recovery phrase to restore your wallet.',
     '이 비밀번호는 이 기기의 Noir Wallet 잠금을 해제합니다. 비밀번호를 잊으면 비밀 복구 구문으로 지갑을 복원해야 합니다.',
-    '此密碼用於解鎖這部裝置上的 Noir Wallet。若忘記密碼，請使用助憶詞還原錢包。'
+    '此密碼用於解鎖這部裝置上的 Noir Wallet。若忘記密碼，請使用助記詞還原錢包。'
   ],
   importPasswordDescription: [
     'Set a password to unlock Noir Wallet on this device.',
@@ -224,19 +224,19 @@ export const onboardingMessages = {
   missingCredential: [
     'Wallet access data is missing. Restore from your recovery phrase.',
     '지갑 접근 데이터가 없습니다. 비밀 복구 구문으로 복원하세요.',
-    '缺少錢包存取資料，請使用助憶詞還原。'
+    '缺少錢包存取資料，請使用助記詞還原。'
   ],
   invalidCredential: [
     'Wallet access data is damaged. Restore from your recovery phrase.',
     '지갑 접근 데이터가 손상되었습니다. 비밀 복구 구문으로 복원하세요.',
-    '錢包存取資料已損毀，請使用助憶詞還原。'
+    '錢包存取資料已損毀，請使用助記詞還原。'
   ],
   retryUnlock: ['Try unlocking again.', '잠금 해제를 다시 시도하세요.', '請重新解鎖。'],
   resetWallet: ['Reset Wallet', '지갑 초기화', '重設錢包'],
   resetRestore: [
     'After resetting, you can import your software wallets with their recovery phrases or reconnect your hardware wallets.',
     '초기화한 후 비밀 복구 구문으로 소프트웨어 지갑을 다시 가져오거나 하드웨어 지갑을 다시 연결할 수 있습니다.',
-    '重設後，您可以用助憶詞重新匯入軟體錢包，或重新連接硬體錢包。'
+    '重設後，您可以用助記詞重新匯入軟體錢包，或重新連接硬體錢包。'
   ],
   resetRemovesWallet: [
     'Resetting removes all wallets from Noir Wallet on this device.',

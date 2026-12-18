@@ -1,17 +1,15 @@
 import { parseZcashRecipient } from '@/core/zcash/address'
+import { english, type Translator } from '@/i18n/translator'
 import { WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import type { FundingSourceOption } from '@/core/wallet/funding-source'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
   getFundingAmountError,
-  getFundingAmountErrorCopy,
+  type FundingAmountError,
   getFundingBalance,
   type FundingBalance
 } from '@/core/wallet/funding-balance'
-import {
-  getShieldableTransparentBalance,
-  MIN_SHIELDING_BALANCE_MESSAGE
-} from '@/core/zcash/shielding'
+import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
 import { safeBig } from '@/lib/big'
 import { classifyError, isUnmappedError } from '@/lib/errors'
 import { isZcashPreBroadcastError } from '@/core/zcash/transfer-result'
@@ -39,11 +37,21 @@ export function resolveZcashPrivateSendFunding(
     : null
 }
 
-const NU8_AMOUNT_AND_FEE_MESSAGE = 'Not enough spendable ZEC to cover the amount and network fee.'
+export function getFundingAmountErrorCopy(error: FundingAmountError | null, t: Translator) {
+  if (!error) return undefined
+  return error === 'pending'
+    ? t('transaction.pendingFunds')
+    : t('swap.insufficientAsset', { symbol: 'ZEC' })
+}
+
+export function minimumShieldMessage(t: Translator) {
+  return t('send.minimumShield', { amount: WALLET_CONFIG.SHIELDING_THRESHOLD })
+}
 
 export function getNu8SendQuoteFailure(
   error: unknown,
-  quoteExceedsBalance: boolean
+  quoteExceedsBalance: boolean,
+  t: Translator = english
 ): { message: string; amountError: boolean; retryable: boolean } {
   const message = error instanceof Error ? error.message : ''
   if (
@@ -51,7 +59,7 @@ export function getNu8SendQuoteFailure(
     message === 'Bonsai balance does not cover the payment and fee' ||
     /\bInsufficientFunds\s*\{/.test(message)
   ) {
-    return { message: NU8_AMOUNT_AND_FEE_MESSAGE, amountError: true, retryable: false }
+    return { message: t('send.amountAndFee'), amountError: true, retryable: false }
   }
   if (isZcashPreBroadcastError(error)) {
     return { message: error.message, amountError: false, retryable: true }
@@ -63,7 +71,7 @@ export function getNu8SendQuoteFailure(
     }
   }
   return {
-    message: 'Could not quote this Quantum-Safe transfer.',
+    message: t('send.quantumQuoteFailed'),
     amountError: false,
     retryable: true
   }
@@ -133,17 +141,18 @@ export function resolveZcashTransparentShieldMaximum(
 export function getZcashTransparentToShieldMoveAmountError(
   amount: string,
   balance: ZcashBalance | null | undefined,
-  maximumAmount?: string | null
+  maximumAmount?: string | null,
+  t: Translator = english
 ): string | undefined {
   const fundingError = getFundingAmountError(
     amount,
     resolveZcashTransparentShieldFundingBalance(balance),
     maximumAmount
   )
-  if (fundingError) return getFundingAmountErrorCopy(fundingError)
+  if (fundingError) return getFundingAmountErrorCopy(fundingError, t)
   const value = safeBig(amount || '0')
   if (value.gt(0) && value.lt(WALLET_CONFIG.SHIELDING_THRESHOLD)) {
-    return MIN_SHIELDING_BALANCE_MESSAGE
+    return minimumShieldMessage(t)
   }
   return undefined
 }

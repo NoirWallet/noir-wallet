@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import {
   EXTENSION_UPDATE_STORAGE_KEY,
   isExtensionUpdateState,
@@ -7,6 +8,7 @@ import {
 } from '@/lib/extension-update'
 
 export function useExtensionUpdate() {
+  const { t } = useTranslation()
   const [state, setState] = useState<ExtensionUpdateState | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
@@ -50,13 +52,16 @@ export function useExtensionUpdate() {
     }
   }, [])
 
-  const applyUpdate = useCallback(async (version: string): Promise<void> => {
-    const updateState = await readExtensionUpdateState()
-    if (updateState?.status !== 'available' || updateState.version !== version) {
-      throw new Error('The requested extension update is no longer available.')
-    }
-    chrome.runtime.reload()
-  }, [])
+  const applyUpdate = useCallback(
+    async (version: string): Promise<void> => {
+      const updateState = await readExtensionUpdateState()
+      if (updateState?.status !== 'available' || updateState.version !== version) {
+        throw new Error(t('settings.updateUnavailable'))
+      }
+      chrome.runtime.reload()
+    },
+    [t]
+  )
 
   return {
     state,

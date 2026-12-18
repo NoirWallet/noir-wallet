@@ -9,7 +9,8 @@ import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
 import Big from '@/lib/big'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatInsufficientBalance } from '@/lib/format'
+import { formatSymbol } from '@/lib/format'
+import type { Translator } from '@/i18n/translator'
 import {
   formatBaseUnitDecimalAmount,
   formatTokenQuantity,
@@ -199,17 +200,20 @@ function getShieldSwapAmountIssue(
 export function shieldSwapFormAmountError(
   amount: string,
   asset: ShieldFundingAsset | null,
-  balances: readonly Readonly<{ tokenId: string; available: string }>[] | null
+  balances: readonly Readonly<{ tokenId: string; available: string }>[] | null,
+  t: Translator
 ): string | null {
   switch (getShieldSwapAmountIssue(amount, asset, balances)) {
     case 'non-positive':
-      return 'Enter an amount greater than zero'
+      return t('swap.positiveAmount')
     case 'balance-unavailable':
-      return 'Refresh your Shield balance'
-    case 'insufficient':
-      return formatInsufficientBalance(asset?.asset.metadata.symbol)
+      return t('swap.refreshShield')
+    case 'insufficient': {
+      const symbol = formatSymbol(asset?.asset.metadata.symbol)
+      return symbol ? t('swap.insufficientAsset', { symbol }) : t('swap.insufficient')
+    }
     case 'invalid':
-      return 'Enter a valid amount'
+      return t('swap.invalidAmount')
     default:
       return null
   }

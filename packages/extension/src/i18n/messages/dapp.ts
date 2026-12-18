@@ -40,20 +40,68 @@ export const dappMessages = {
   showPermissions: ['View permissions', '권한 보기', '查看權限'],
   hidePermissions: ['Hide permissions', '권한 숨기기', '隱藏權限'],
   authorizedNetworks: ['Authorized networks', '승인된 네트워크', '已授權的網路'],
-  list: ['DApps', '디앱', 'DApp'],
-  loadingList: ['Loading DApps', '디앱 불러오는 중', '正在載入 DApp'],
-  listUnavailable: ['DApps unavailable', '디앱 목록을 불러올 수 없습니다', '無法載入 DApp 清單'],
+  list: ['DApps', '디앱', 'DApps'],
+  loadingList: ['Loading DApps', '디앱 불러오는 중', '正在載入 DApps'],
+  listUnavailable: ['DApps unavailable', '디앱 목록을 불러올 수 없습니다', '無法載入 DApps 清單'],
   open: ['Open {name} {category}', '{name} {category} 열기', '開啟 {name} {category}'],
   connected: ['Connected', '연결됨', '已連線'],
   notConnected: ['Not connected', '연결 안 됨', '未連線'],
   connect: ['Connect', '연결', '連線'],
+  site: ['Site', '사이트', '網站'],
+  connection: ['Connection', '연결', '連線'],
+  taskConnection: [
+    'Connecting lets this site start tasks for this account, each with new task addresses funded from Shield. Funding a task, letting the site trade with it and exporting its keys each need your approval in Noir Wallet.',
+    '연결하면 이 사이트가 이 계정에서 작업을 시작할 수 있습니다. 각 작업에는 Shield에서 자금을 받는 새 작업 주소가 사용됩니다. 작업에 자금을 보내거나, 사이트가 해당 자금으로 거래하도록 허용하거나, 작업 키를 내보내려면 각각 Noir Wallet에서 승인해야 합니다.',
+    '連線後，此網站可為這個帳戶啟動任務。每項任務都會使用新的任務地址，資金來自 Shield。為任務提供資金、允許網站使用任務資金交易，以及匯出任務私鑰，都需要您在 Noir Wallet 中分別核准。'
+  ],
+  invalidConnection: [
+    'This connection request is invalid. Ask the site to try again.',
+    '잘못된 연결 요청입니다. 사이트에서 다시 요청하세요.',
+    '此連線請求無效，請讓網站重新發起請求。'
+  ],
+  approvalUnavailable: [
+    'Approval request is unavailable',
+    '승인 요청을 불러올 수 없습니다',
+    '無法取得核准請求'
+  ],
+  feeEstimateFailed: ['Fee estimation failed', '수수료를 추정하지 못했습니다', '無法預估手續費'],
+  feePreviewUnavailable: [
+    'Fee preview is unavailable',
+    '수수료 미리보기를 사용할 수 없습니다',
+    '無法預覽手續費'
+  ],
+  invalidFeePreview: [
+    'Invalid fee preview',
+    '수수료 미리보기 정보가 올바르지 않습니다',
+    '手續費預覽資料無效'
+  ],
+  invalidFeeReview: [
+    'The wallet returned an invalid fee review',
+    '지갑에서 잘못된 수수료 검토 정보를 반환했습니다',
+    '錢包傳回的手續費檢閱資料無效'
+  ],
+  invalidCapReview: [
+    'The wallet returned an invalid spending cap review',
+    '지갑에서 잘못된 사용 한도 검토 정보를 반환했습니다',
+    '錢包傳回的支出上限檢閱資料無效'
+  ],
+  invalidTransferReview: [
+    'The wallet returned an invalid transfer review',
+    '지갑에서 잘못된 이체 검토 정보를 반환했습니다',
+    '錢包傳回的轉帳檢閱資料無效'
+  ],
+  updateRouteFailed: [
+    'The transfer route could not be updated',
+    '이체 경로를 업데이트하지 못했습니다',
+    '無法更新轉帳路徑'
+  ],
   connectFailed: [
     'Unable to connect this account',
     '이 계정을 연결할 수 없습니다',
     '無法連線至此帳戶'
   ],
-  address: ['DApp address', '디앱 주소', 'DApp 位址'],
-  addressMode: ['DApp address: {mode}', '디앱 주소: {mode}', 'DApp 位址：{mode}'],
+  address: ['DApp address', '디앱 주소', 'DApp 地址'],
+  addressMode: ['DApp address: {mode}', '디앱 주소: {mode}', 'DApp 地址：{mode}'],
   siteNetwork: ['Site network', '사이트 네트워크', '網站網路'],
   switchSiteNetwork: ['Switch site network', '사이트 네트워크 전환', '切換網站網路'],
   switchCurrentNetwork: [
@@ -87,7 +135,7 @@ export const dappMessages = {
   viewBalances: [
     'View selected addresses and balances.',
     '선택한 주소와 잔액을 볼 수 있습니다.',
-    '查看所選位址和餘額。'
+    '查看所選地址和餘額。'
   ],
   approvalRequired: [
     'Transactions and signatures still require your approval.',
@@ -105,7 +153,7 @@ export const dappMessages = {
   context: ['Request context', '요청 정보', '請求資訊'],
   networkIcon: ['{network} network icon', '{network} 네트워크 아이콘', '{network} 網路圖示'],
   currencySymbol: ['Currency symbol', '통화 기호', '貨幣符號'],
-  rpcUrl: ['RPC URL', 'RPC URL', 'RPC 網址'],
+  rpcUrl: ['RPC URL', 'RPC 주소', 'RPC 網址'],
   explorer: ['Block explorer', '블록 탐색기', '區塊瀏覽器'],
   enableAndConnect: ['Enable EVM & Connect', 'EVM 활성화 및 연결', '啟用 EVM 並連線'],
   selectedAccount: ['{count} selected account', '계정 {count}개 선택됨', '已選擇 {count} 個帳戶'],
@@ -134,7 +182,7 @@ export const dappMessages = {
   linkAccounts: [
     'This site will see the addresses and balances of every selected account and can link them together.',
     '이 사이트는 선택한 모든 계정의 주소와 잔액을 볼 수 있으며 계정 간의 연관성을 파악할 수 있습니다.',
-    '此網站將能查看所有已選帳戶的位址和餘額，並可將這些帳戶相互關聯。'
+    '此網站將能查看所有已選帳戶的地址和餘額，並可將這些帳戶相互關聯。'
   ],
   addNetwork: ['Add network', '네트워크 추가', '新增網路'],
   switchNetwork: ['Switch network', '네트워크 전환', '切換網路'],
@@ -212,7 +260,7 @@ export const dappMessages = {
   publicLink: [
     'This transfer is public and links your Incognito address to the recipient.',
     '이 전송은 공개되며 Incognito 주소와 받는 사람의 연관성이 드러납니다.',
-    '這筆轉帳是公開的，會將您的 Incognito 位址與收款人關聯起來。'
+    '這筆轉帳是公開的，會將您的 Incognito 地址與收款人關聯起來。'
   ],
   confidentialTransfer: ['Confidential transfer', 'Confidential 전송', 'Confidential 轉帳'],
   totalSent: ['Total sent', '총 전송액', '發送總額'],

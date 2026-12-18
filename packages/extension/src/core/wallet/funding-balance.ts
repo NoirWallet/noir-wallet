@@ -1,5 +1,4 @@
 import { safeBig } from '../../lib/big'
-import { formatInsufficientBalance } from '../../lib/format'
 import type { FundingSource, ZcashBalance } from '../../types/wallet'
 
 export interface FundingBalance {
@@ -34,16 +33,4 @@ export function getFundingAmountError(
       : 'insufficient'
   }
   return maximumAmount != null && value.gt(maximumAmount) ? 'fee' : null
-}
-
-export function getFundingAmountErrorCopy(error: FundingAmountError | null): string | undefined {
-  switch (error) {
-    case 'pending':
-      return 'Wait for pending funds or lower the amount.'
-    case 'insufficient':
-    case 'fee':
-      return formatInsufficientBalance('ZEC')
-    default:
-      return undefined
-  }
 }

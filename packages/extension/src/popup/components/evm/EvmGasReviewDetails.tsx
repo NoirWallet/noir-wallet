@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { AmountDisplay } from '../common/AmountDisplay'
 import {
@@ -19,11 +20,12 @@ export function EvmGasReviewDetails({
   readonly maxFeePerGasWei: string | null
   readonly maxPriorityFeePerGasWei: string | null
 }) {
+  const { t } = useTranslation()
   const fees = gasPriceWei
-    ? [{ label: 'Gas price', value: gasPriceWei }]
+    ? [{ label: t('send.gasPrice'), value: gasPriceWei }]
     : [
-        { label: 'Max fee per gas', value: maxFeePerGasWei ?? '0' },
-        { label: 'Priority fee per gas', value: maxPriorityFeePerGasWei ?? '0' }
+        { label: t('send.feePerGas'), value: maxFeePerGasWei ?? '0' },
+        { label: t('transaction.priorityPerGas'), value: maxPriorityFeePerGasWei ?? '0' }
       ]
 
   return (
@@ -32,7 +34,7 @@ export function EvmGasReviewDetails({
         <TransactionActionRow label="Nonce">
           <span className="font-mono">{nonce}</span>
         </TransactionActionRow>
-        <TransactionActionRow label="Gas limit">
+        <TransactionActionRow label={t('send.gasLimit')}>
           <span className="font-mono">{gasLimit}</span>
         </TransactionActionRow>
         {fees.map(({ label, value }) => (

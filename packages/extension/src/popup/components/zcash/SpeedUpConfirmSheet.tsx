@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { NetworkFeeTierPicker } from '../transaction/NetworkFeeTierPicker'
@@ -48,6 +49,8 @@ export function SpeedUpConfirmSheet({
   isConfirming,
   onConfirm
 }: SpeedUpConfirmSheetProps) {
+  const { t } = useTranslation()
+  const [amountPrefix, amountSuffix] = t('transaction.reducedAmount').split('{amount}')
   const [tier, setTier] = useState<FeeTier>('fast')
   const fundingSource = tx?.fromType ?? 'shielded'
 
@@ -131,17 +134,17 @@ export function SpeedUpConfirmSheet({
         style={open ? { animation: 'none' } : undefined}
       >
         <DialogHeader className="px-5 pt-5 pb-5">
-          <DialogTitle className="text-center">Speed Up</DialogTitle>
+          <DialogTitle className="text-center">{t('activity.speedUp')}</DialogTitle>
           <DialogDescription className="sr-only">
-            Review a new transaction to the same recipient
+            {t('transaction.reviewSpeedUp')}
           </DialogDescription>
         </DialogHeader>
         <div className="px-5 pb-5">
           <TransactionActionReview
-            backLabel="Cancel"
+            backLabel={t('common.cancel')}
             onBack={() => onOpenChange(false)}
             backDisabled={isConfirming}
-            confirmLabel={retryEstimate ? 'Retry' : 'Speed Up'}
+            confirmLabel={t(retryEstimate ? 'common.retry' : 'activity.speedUp')}
             onConfirm={retryEstimate ?? confirm}
             disabled={isConfirming || (!retryEstimate && (!feeReady || unavailable))}
             loading={isConfirming}
@@ -151,26 +154,27 @@ export function SpeedUpConfirmSheet({
                   className={`col-start-1 row-start-1 ${amountAdjusted ? 'invisible' : ''}`}
                   aria-hidden={amountAdjusted}
                 >
-                  This sends a new transaction.
+                  {t('transaction.newTransaction')}
                 </span>
                 <span
                   className={`col-start-1 row-start-1 ${amountAdjusted ? '' : 'invisible'}`}
                   aria-hidden={!amountAdjusted}
                 >
-                  Amount reduced from <AmountDisplay value={tx?.amount} symbol="ZEC" /> to cover the
-                  fee. This sends a new transaction.
+                  {amountPrefix}
+                  <AmountDisplay value={tx?.amount} symbol="ZEC" />
+                  {amountSuffix}
                 </span>
               </div>
             }
           >
             <TransactionActionRows>
-              <TransactionActionRow label="Recipient">
+              <TransactionActionRow label={t('send.recipient')}>
                 {tx?.to && <TransactionReviewParty address={tx.to} />}
               </TransactionActionRow>
-              <TransactionActionRow label="Amount">
+              <TransactionActionRow label={t('send.amount')}>
                 <AmountDisplay value={displayedAmount} symbol="ZEC" />
               </TransactionActionRow>
-              <TransactionActionRow label="Network fee">
+              <TransactionActionRow label={t('send.networkFee')}>
                 <NetworkFeeTierPicker
                   chainFamily="zcash"
                   tier={tier}

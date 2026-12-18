@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { PageHeader } from '../../components/common/PageHeader'
 import { useNavigate } from '../../provider/Router'
@@ -35,11 +36,7 @@ import {
 } from '@/lib/hardware-signing-error'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import { bundledTrustedErc20Metadata } from '@/popup/services/signing-review/evm-review-metadata'
-import {
-  LEDGER_DEVICE_BUSY_MESSAGE,
-  LEDGER_SELECTION_CANCELLED_MESSAGE,
-  ledgerUserErrorMessage
-} from '@/lib/ledger/user-error'
+import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -53,9 +50,8 @@ type LedgerSignLink =
     }
   | { readonly status: 'manual' }
 
-const LEDGER_LINK_CLOSED = 'Could not open the Ledger connection. Connect it again.'
-
 export function LedgerSign() {
+  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const networkMode = useWalletStore(state => state.currentNetwork)
   const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
@@ -64,8 +60,14 @@ export function LedgerSign() {
   const [step, setStep] = useState<
     'loading' | 'review' | 'device' | 'signing' | 'success' | 'error'
   >('loading')
-  const [error, setError] = useState('')
-  const [interaction, setInteraction] = useState('')
+  const [error, setError] = useState<string | { key: MessageKey }>('')
+  const deviceBusy = error === LEDGER_DEVICE_BUSY_MESSAGE
+  const errorText = deviceBusy
+    ? t('hardware.ledgerBusy')
+    : typeof error === 'string'
+      ? error
+      : t(error.key)
+  const [interaction, setInteraction] = useState<MessageKey>('hardware.openLedgerApp')
   const [swapApprovalId, setSwapApprovalId] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const terminal = useRef(false)
@@ -73,9 +75,9 @@ export function LedgerSign() {
   const lastTransport = useRef<LedgerTransport>('usb')
   const purposeTitle =
     view?.purpose === 'confidential-session'
-      ? 'Authorize NEAR Confidential'
+      ? t('hardware.authorizeConfidential')
       : view?.purpose === 'confidential-order-status'
-        ? 'Authorize swap status tracking'
+        ? t('hardware.authorizeTracking')
         : undefined
   useEffect(() => {
     let disposed = false
@@ -118,7 +120,7 @@ export function LedgerSign() {
       () => {
         if (terminal.current) return
         cancel()
-        setError('Request expired. Review this action again.')
+        setError({ key: 'hardware.requestExpired' })
         setStep('error')
       },
       Math.max(0, view.expiresAt - Date.now())
@@ -130,7 +132,7 @@ export function LedgerSign() {
         (message.requestId === undefined || message.requestId === view.requestId)
       ) {
         cancel()
-        setError('Request cancelled. Review this action again.')
+        setError({ key: 'hardware.requestCancelled' })
         setStep('error')
       }
     }
@@ -196,7 +198,7 @@ export function LedgerSign() {
     const controller = new AbortController()
     abort.current = controller
     setError('')
-    setInteraction(`Open the ${ledgerRequestDeviceApp(view.request)} app on your Ledger`)
+    setInteraction('hardware.openLedgerApp')
     setStep('signing')
     let stage = 'device signing'
     try {
@@ -207,7 +209,7 @@ export function LedgerSign() {
         transport,
         device,
         signal: controller.signal,
-        onInteraction: () => setInteraction('Review and confirm on your Ledger')
+        onInteraction: () => setInteraction('hardware.confirmLedger')
       })
       controller.signal.throwIfAborted()
       stage = 'submission'
@@ -230,21 +232,19 @@ export function LedgerSign() {
       if (isHardwareDeviceSelectionCancelled(cause)) {
         logger.info(`[Hardware signing] Ledger device selection cancelled: ${diagnostic}`)
         setLink({ status: 'manual' })
-        setError(LEDGER_SELECTION_CANCELLED_MESSAGE)
+        setError({ key: 'hardware.noLedgerSelected' })
         setStep('device')
         return
       }
       logger.error(`[Hardware signing] Ledger ${stage} failed: ${diagnostic}`)
       if (stage === 'device signing' && isLedgerTransportUnavailable(cause)) {
         setLink({ status: 'manual' })
-        setError(LEDGER_LINK_CLOSED)
+        setError({ key: 'hardware.reconnectLedger' })
         setStep('device')
         return
       }
       if (view.purpose && stage === 'device signing' && Date.now() < view.expiresAt) {
-        setError(
-          ledgerUserErrorMessage(cause) ?? 'Could not sign. Check your Ledger and try again.'
-        )
+        setError(ledgerUserErrorMessage(cause) ?? { key: 'hardware.ledgerSignFailed' })
         setStep('device')
         return
       }
@@ -323,7 +323,7 @@ export function LedgerSign() {
           view.request.kind === 'typed-data' ? JSON.stringify(view.request.typedData) : undefined
         }
         walletTitle={purposeTitle}
-        confirmLabel={presentation.label}
+        confirmLabel={presentation.label ? t('hardware.connectLedger') : undefined}
         confirmLoading={presentation.loading}
         onReject={() => void close()}
         onConfirm={() => {
@@ -341,11 +341,11 @@ export function LedgerSign() {
   }
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title={purposeTitle ?? 'Sign with Ledger'} />
+      <PageHeader title={purposeTitle ?? t('hardware.signWith', { device: 'Ledger' })} />
       {step === 'loading' ? (
         <div
           role="status"
-          aria-label="Loading signing request"
+          aria-label={t('hardware.loadingRequest')}
           className="page-content space-y-5 pt-5"
         >
           <div className="flex flex-col items-center gap-3">
@@ -371,31 +371,31 @@ export function LedgerSign() {
           {step === 'device' && view && (
             <>
               <Icon icon="lucide:usb" width={32} />
-              <p>Open the {ledgerRequestDeviceApp(view.request)} app</p>
+              <p>{t('hardware.openApp', { app: ledgerRequestDeviceApp(view.request) })}</p>
               {error && (
                 <p role="alert" className="text-sm text-danger">
-                  {error}
+                  {errorText}
                 </p>
               )}
               {view.request.kind === 'bip322-simple' && (
-                <p className="text-sm text-muted">
-                  Your Ledger will display a zero-amount transaction for this message signature.
-                </p>
+                <p className="text-sm text-muted">{t('hardware.zeroAmount')}</p>
               )}
             </>
           )}
-          {step === 'signing' && <p>{interaction}</p>}
+          {step === 'signing' && view && (
+            <p>{t(interaction, { app: ledgerRequestDeviceApp(view.request) })}</p>
+          )}
           {step === 'success' && (
             <>
               <Icon icon="lucide:check-circle-2" width={32} className="text-primary" />
-              <p>Signature submitted</p>
+              <p>{t('hardware.signatureSubmitted')}</p>
             </>
           )}
           {step === 'error' && (
             <>
               <Icon icon="lucide:alert-triangle" width={32} className="text-warning" />
               <p role="alert" className="text-sm">
-                {error}
+                {errorText}
               </p>
             </>
           )}
@@ -404,21 +404,21 @@ export function LedgerSign() {
       <div className="page-footer space-y-2">
         {step === 'success' && swapApprovalId && (
           <Button className="w-full" onClick={() => void continueSwap()}>
-            Continue Swap
+            {t('activity.continueSwap')}
           </Button>
         )}
-        {step === 'error' && error === LEDGER_DEVICE_BUSY_MESSAGE && (
+        {step === 'error' && deviceBusy && (
           <Button className="w-full" onClick={() => void sign(lastTransport.current)}>
-            Retry
+            {t('common.retry')}
           </Button>
         )}
         {step === 'device' && (
           <>
             <Button className="w-full" onClick={() => void sign('usb')}>
-              Connect via USB
+              {t('hardware.connectUsb')}
             </Button>
             <Button className="w-full" variant="outline" onClick={() => void sign('bluetooth')}>
-              Connect via Bluetooth
+              {t('hardware.connectBluetooth')}
             </Button>
           </>
         )}
@@ -427,7 +427,7 @@ export function LedgerSign() {
           variant={step === 'success' ? 'default' : 'outline'}
           onClick={() => void close()}
         >
-          {step === 'success' || step === 'error' ? 'Close' : 'Cancel'}
+          {step === 'success' || step === 'error' ? t('common.close') : t('common.cancel')}
         </Button>
       </div>
     </div>

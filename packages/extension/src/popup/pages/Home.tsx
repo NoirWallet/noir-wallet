@@ -586,9 +586,14 @@ export function Home({
     scopeKey: modeScopeKey
   })
   // Task addresses on BSC hold BNB; the overview only prices SOL.
-  const taskWalletsSummary = summarizeTaskWallets(taskWallets.overview, {
-    bnbUsd: findAssetPrice(assetPrices, BNB_PRICE_ASSET_ID)?.priceUsd ?? null
-  })
+  const taskWalletsSummary = summarizeTaskWallets(
+    taskWallets.overview,
+    {
+      bnbUsd: findAssetPrice(assetPrices, BNB_PRICE_ASSET_ID)?.priceUsd ?? null
+    },
+    undefined,
+    t
+  )
   const portfolioDisplay = resolveHomeAssetDomainDisplay({
     portfolio: multichainPortfolio,
     walletId: effectiveWalletId,

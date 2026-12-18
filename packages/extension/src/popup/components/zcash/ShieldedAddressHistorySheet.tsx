@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { CopyFeedbackIcon } from '../common/CopyToast'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { orderShieldedReceiveAddresses } from '@/core/wallet/shielded-address-history'
@@ -31,20 +32,21 @@ export function ShieldedAddressHistorySheet({
   onCopy,
   isCopied
 }: ShieldedAddressHistorySheetProps) {
+  const { t } = useTranslation()
   const ordered = orderShieldedReceiveAddresses(addresses, current)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent position="bottom" scroll="body" className="gap-0 p-0">
         <DialogHeader className="border-b border-border px-5 pb-4 pt-5">
-          <DialogTitle className="text-center">Shield addresses</DialogTitle>
+          <DialogTitle className="text-center">{t('transaction.shieldAddresses')}</DialogTitle>
           <DialogDescription className="sr-only">
-            Choose the default shielded receiving address
+            {t('transaction.chooseShieldedAddress')}
           </DialogDescription>
         </DialogHeader>
         <div
           role="region"
-          aria-label="Shield address history"
+          aria-label={t('networks.shieldAddressHistory')}
           className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-4"
         >
           {error && (
@@ -65,7 +67,7 @@ export function ShieldedAddressHistorySheet({
               >
                 <button
                   type="button"
-                  aria-label="Use this shielded address"
+                  aria-label={t('transaction.useShieldedAddress')}
                   aria-pressed={isCurrent}
                   disabled={disabled || isCurrent || selectingAddress !== null}
                   onClick={() => onSelect(address.shielded)}
@@ -80,7 +82,11 @@ export function ShieldedAddressHistorySheet({
                   <span className="min-w-0 truncate font-mono text-xs" title={address.shielded}>
                     {formatSortAddress(address.shielded)}
                   </span>
-                  {isCurrent && <span className="text-xs text-primary">Current</span>}
+                  {isCurrent && (
+                    <span className="shrink-0 text-xs text-primary">
+                      {t('transaction.current')}
+                    </span>
+                  )}
                   {isSelecting && (
                     <Icon
                       icon="lucide:loader-circle"
@@ -92,7 +98,7 @@ export function ShieldedAddressHistorySheet({
                 </button>
                 <button
                   type="button"
-                  aria-label="Copy shielded address"
+                  aria-label={t('transaction.copyShieldedAddress')}
                   disabled={selectingAddress !== null}
                   onClick={() => onCopy(address.shielded, index)}
                   className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-foreground/10 hover:text-foreground disabled:opacity-40"

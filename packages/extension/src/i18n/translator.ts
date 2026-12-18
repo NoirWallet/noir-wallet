@@ -2,6 +2,7 @@ import { WALLET_LOCALES, type WalletLocale } from './locale'
 import { accountMessages } from './messages/account'
 import { activityMessages } from './messages/activity'
 import { dappMessages } from './messages/dapp'
+import { hardwareMessages } from './messages/hardware'
 import { networksMessages } from './messages/networks'
 import { swapMessages } from './messages/swap'
 import { transportMessages } from './messages/transport'
@@ -10,6 +11,11 @@ import { portfolioMessages } from './messages/portfolio'
 import { recoveryMessages } from './messages/recovery'
 import { sendMessages } from './messages/send'
 import { settingsMessages } from './messages/settings'
+import { signingMessages } from './messages/signing'
+import { tasksMessages } from './messages/tasks'
+import { transactionMessages } from './messages/transaction'
+import { votingMessages } from './messages/voting'
+import { termsMessages } from './messages/terms'
 import { commonMessages } from './messages/common'
 
 export type MessageCatalog = Readonly<Record<string, readonly [string, string, string]>>
@@ -19,6 +25,7 @@ const catalogs = {
   account: accountMessages,
   activity: activityMessages,
   dapp: dappMessages,
+  hardware: hardwareMessages,
   networks: networksMessages,
   swap: swapMessages,
   common: commonMessages,
@@ -27,7 +34,12 @@ const catalogs = {
   portfolio: portfolioMessages,
   recovery: recoveryMessages,
   send: sendMessages,
-  settings: settingsMessages
+  settings: settingsMessages,
+  signing: signingMessages,
+  tasks: tasksMessages,
+  transaction: transactionMessages,
+  voting: votingMessages,
+  terms: termsMessages
 }
 
 type Catalogs = typeof catalogs

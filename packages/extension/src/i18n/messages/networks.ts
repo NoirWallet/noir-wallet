@@ -17,7 +17,7 @@ export const networksMessages = {
   currencyName: ['Native currency name', '기본 통화 이름', '原生幣名稱'],
   symbol: ['Symbol', '심볼', '代號'],
   decimals: ['Decimals', '소수 자릿수', '小數位數'],
-  defaultRpcUrl: ['Default RPC URL', '기본 RPC URL', '預設 RPC 網址'],
+  defaultRpcUrl: ['Default RPC URL', '기본 RPC 주소', '預設 RPC 網址'],
   explorerUrl: ['Explorer URL', '탐색기 URL', '區塊瀏覽器網址'],
   optional: ['Optional', '선택 사항', '選填'],
   alreadyAdded: ['This chain is already added', '이미 추가된 체인입니다', '已新增此鏈'],
@@ -119,7 +119,7 @@ export const networksMessages = {
     '請輸入 HTTPS 端點。localhost 可使用 HTTP。'
   ],
   customRpcName: ['Custom RPC name', '사용자 지정 RPC 이름', '自訂 RPC 名稱'],
-  rpcUrl: ['{name} RPC URL', '{name} RPC URL', '{name} RPC 網址'],
+  rpcUrl: ['{name} RPC URL', '{name} RPC 주소', '{name} RPC 網址'],
   providerPresets: ['Provider presets', '기본 제공업체', '預設服務提供者'],
   verifyAdd: ['Verify & Add', '확인 후 추가', '驗證並新增'],
   removeRpc: ['Remove Custom RPC?', '사용자 지정 RPC를 제거할까요?', '要移除自訂 RPC 嗎？'],
@@ -174,7 +174,7 @@ export const networksMessages = {
   searchBySymbol: [
     'Search Tokens by symbol or address',
     '심볼 또는 주소로 토큰 검색',
-    '依代號或位址搜尋代幣'
+    '依代號或地址搜尋代幣'
   ],
   manageTokensNetwork: ['Manage Tokens network', '토큰 관리 네트워크', '管理代幣的網路'],
   loadingCustomTokens: [
@@ -208,10 +208,10 @@ export const networksMessages = {
   ],
   addToken: ['Add Token', '토큰 추가', '新增代幣'],
   tokenNetwork: ['Token network', '토큰 네트워크', '代幣網路'],
-  tokenAddress: ['Token address', '토큰 주소', '代幣位址'],
-  evmContractAddress: ['EVM contract address', 'EVM 컨트랙트 주소', 'EVM 合約位址'],
-  splMintAddress: ['SPL Token mint address', 'SPL 토큰 민트 주소', 'SPL 代幣鑄造位址'],
-  mintAddress: ['Token mint address', '토큰 민트 주소', '代幣鑄造位址'],
+  tokenAddress: ['Token address', '토큰 주소', '代幣地址'],
+  evmContractAddress: ['EVM contract address', 'EVM 컨트랙트 주소', 'EVM 合約地址'],
+  splMintAddress: ['SPL Token mint address', 'SPL 토큰 민트 주소', 'SPL 代幣鑄造地址'],
+  mintAddress: ['Token mint address', '토큰 민트 주소', '代幣鑄造地址'],
   nearContractAccount: ['NEP-141 contract account', 'NEP-141 컨트랙트 계정', 'NEP-141 合約帳戶'],
   tokenDecimals: ['{count} decimals', '소수점 이하 {count}자리', '小數點後 {count} 位'],
   trustWarning: [
@@ -229,7 +229,7 @@ export const networksMessages = {
   checkContract: [
     'Check the network and contract address.',
     '네트워크와 컨트랙트 주소를 확인하세요.',
-    '請檢查網路和合約位址。'
+    '請檢查網路和合約地址。'
   ],
   tokenAdded: ['Token Added', '토큰 추가 완료', '已新增代幣'],
   tokenVisible: [
@@ -277,7 +277,7 @@ export const networksMessages = {
   addressesFailed: [
     'Unable to load Zcash addresses for this account.',
     '이 계정의 Zcash 주소를 불러오지 못했습니다.',
-    '無法載入此帳戶的 Zcash 位址。'
+    '無法載入此帳戶的 Zcash 地址。'
   ],
   syncStart: ['Sync start', '동기화 시작 지점', '同步起點'],
   birthdayDate: ['Birthday date', '시작 날짜', '起始日期'],
@@ -286,17 +286,17 @@ export const networksMessages = {
   copyAddressWithValue: [
     'Copy {type} address: {address}',
     '{type} 주소 복사: {address}',
-    '複製{type}位址：{address}'
+    '複製{type}地址：{address}'
   ],
-  preparingAddress: ['Preparing address...', '주소 준비 중…', '正在準備位址…'],
+  preparingAddress: ['Preparing address...', '주소 준비 중…', '正在準備地址…'],
   waitingForSync: ['Waiting for sync...', '동기화 대기 중…', '正在等待同步…'],
-  generatingAddress: ['Generating address...', '주소 생성 중…', '正在產生位址…'],
+  generatingAddress: ['Generating address...', '주소 생성 중…', '正在產生地址…'],
   generateShieldedAddress: [
     'Generate new shielded address',
     '새 보호 주소 생성',
-    '產生新的隱私位址'
+    '產生新的隱私地址'
   ],
-  shieldAddressHistory: ['Shield address history', 'Shield 주소 내역', 'Shield 位址紀錄'],
+  shieldAddressHistory: ['Shield address history', 'Shield 주소 내역', 'Shield 地址紀錄'],
   derivationPath: ['Derivation path', '파생 경로', '衍生路徑'],
   accountPath: ['Account derivation path', '계정 파생 경로', '帳戶衍生路徑'],
   copyAccountPath: [
@@ -307,12 +307,12 @@ export const networksMessages = {
   transparentPath: [
     'Transparent address derivation path',
     '투명 주소 파생 경로',
-    '透明位址衍生路徑'
+    '透明地址衍生路徑'
   ],
   copyTransparentPath: [
     'Copy Zcash transparent address derivation path',
     'Zcash 투명 주소 파생 경로 복사',
-    '複製 Zcash 透明位址衍生路徑'
+    '複製 Zcash 透明地址衍生路徑'
   ],
   registrationDate: ['Registration Date', '지갑 생성일', '錢包建立日期'],
   creationDateHint: [

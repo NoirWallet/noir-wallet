@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { isWalletLockedError } from '@/lib/errors'
 import type { SwitcherAccount } from '../services/account-list-model'
 import type { AccountNetworksCatalogView } from '../services/account-networks-client'
@@ -18,6 +19,7 @@ export interface AccountSwitchProps {
 }
 
 export function useAccountSwitch() {
+  const { t } = useTranslation()
   const { replace } = useNavigate()
   const { alert } = useDialog()
   const latest = useRef<SwitchSelection | null>(null)
@@ -59,9 +61,8 @@ export function useAccountSwitch() {
           replace('/unlock?redirect=%2F')
         } else {
           void alert({
-            title: 'Unable to switch account',
-            message:
-              error instanceof Error ? error.message : 'Account switch failed. Please try again.'
+            title: t('account.switchFailed'),
+            message: error instanceof Error ? error.message : t('send.tryAgain')
           })
         }
       }

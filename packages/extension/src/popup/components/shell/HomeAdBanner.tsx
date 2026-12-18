@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { loadHomeAd, readCachedHomeAd } from '../../services/home-ad-client'
 
 export function HomeAdBanner() {
+  const { t } = useTranslation()
   const [ad, setAd] = useState(readCachedHomeAd)
   const [dismissed, setDismissed] = useState(false)
 
@@ -32,7 +34,7 @@ export function HomeAdBanner() {
       <button
         type="button"
         onClick={() => setDismissed(true)}
-        aria-label="Dismiss advertisement"
+        aria-label={t('common.dismissAd')}
         className="absolute right-1 top-1 grid size-6 cursor-pointer place-items-center rounded-full bg-black/55 text-white/80 hover:text-white focus-visible:outline-2 focus-visible:outline-primary"
       >
         <Icon icon="lucide:x" width={13} height={13} />
