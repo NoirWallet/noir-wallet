@@ -23,6 +23,7 @@ import {
   incomingEvmTokenReceipts
 } from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
 import { TokenTradabilityService } from '../../../src/services/tokens/token-tradability.ts'
+import { getPancakeSwapTokenIcon } from '../../../src/services/tokens/pancakeswap.ts'
 
 const NOW = 1_800_000_000_000
 const ADDRESS = `0x${'1'.repeat(40)}`
@@ -470,7 +471,7 @@ test('waits three minutes after failed discovery and 24 hours after success acro
   expect(requests).toHaveLength(5)
 })
 
-test('uses the Four.Meme icon only when discovery and stored metadata have no icon', async () => {
+test('uses the PancakeSwap icon only when discovery and stored metadata have no icon', async context => {
   const chains = createInitialProductChainRegistry('mainnet')
   const record = createDetectedEvmAssetRecord(chains, {
     chainId: 'eip155:1',
@@ -480,7 +481,17 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
     lastSeenAt: NOW
   })
   const saved = []
-  let iconReads = 0
+  const logoURI = 'https://tokens.pancakeswap.finance/example.png'
+  const token = { ...record.metadata, chainId: 1, address: CONTRACT, logoURI }
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      tokens: [
+        { ...token, chainId: 56, logoURI: 'https://tokens.pancakeswap.finance/other.png' },
+        token
+      ]
+    })
+  )
+  const resolveIconUrl = context.mock.fn(getPancakeSwapTokenIcon)
   let now = NOW
   let discoveryIcon
   const coordinator = new DetectedEvmAssetCoordinator({
@@ -507,22 +518,20 @@ test('uses the Four.Meme icon only when discovery and stored metadata have no ic
     resolveRpc: () => {
       throw new Error('Existing Token metadata must not be queried again')
     },
-    resolveIconUrl: async () => {
-      iconReads++
-      return 'https://static.four.meme/market/example.png'
-    },
+    resolveIconUrl,
     now: () => now
   })
 
   await coordinator.refresh([{ address: ADDRESS, chainIds: ['eip155:1'] }])
-  expect(saved[0].metadata.iconUrl).toBe('https://static.four.meme/market/example.png')
-  expect(iconReads).toBe(1)
+  expect(saved[0].metadata.iconUrl).toBe(logoURI)
+  const url = new URL(fetchMock.mock.calls[0].arguments[0])
+  expect(url.searchParams.get('tokens')).toBe(`1:${CONTRACT}`)
 
   discoveryIcon = 'https://history.example/token-icon?source=example'
   now += 5 * 60_000
   await coordinator.refresh([{ address: ADDRESS, chainIds: ['eip155:1'] }], { force: true })
   expect(saved[1].metadata.iconUrl).toBe(discoveryIcon)
-  expect(iconReads).toBe(1)
+  expect(resolveIconUrl.mock.callCount()).toBe(1)
 })
 
 test('persists detected inventory and exact hidden AssetIds in network-isolated storage', async () => {

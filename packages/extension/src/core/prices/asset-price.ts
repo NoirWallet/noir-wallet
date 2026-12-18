@@ -6,7 +6,7 @@ export const ASSET_PRICE_QUOTE_SOURCES = Object.freeze({
   dexScreener: 'dex-screener',
   oneClick: 'near-intents-1click',
   rheaBatch: 'rhea-batch',
-  fourMeme: 'four-meme',
+  pancakeSwap: 'pancakeswap',
   defiLlama: 'defi-llama',
   confidentialCatalog: 'confidential-catalog'
 } as const)
@@ -78,12 +78,15 @@ export function normalizeUsdPrice(value: string | number): string | null {
   }
 }
 
-export function isRheaBatchPrice(quote: AssetPriceQuote): boolean {
-  return quote.source === ASSET_PRICE_QUOTE_SOURCES.rheaBatch
+export function isBatchPrice(quote: AssetPriceQuote): boolean {
+  return (
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.rheaBatch ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.pancakeSwap
+  )
 }
 
 export function assetPriceAgeTimestamp(quote: AssetPriceQuote): number {
-  return isRheaBatchPrice(quote) ? quote.fetchedAt : quote.sourceUpdatedAt
+  return isBatchPrice(quote) ? quote.fetchedAt : quote.sourceUpdatedAt
 }
 
 export function isFreshWalletAssetPrice(
@@ -154,7 +157,7 @@ function readQuote(value: unknown): AssetPriceQuote {
     (value.source !== ASSET_PRICE_QUOTE_SOURCES.dexScreener &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.oneClick &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.rheaBatch &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.fourMeme &&
+      value.source !== ASSET_PRICE_QUOTE_SOURCES.pancakeSwap &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.defiLlama &&
       value.source !== ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog) ||
     typeof value.priceUsd !== 'string' ||

@@ -11,7 +11,6 @@ import {
 } from '../../../../src/popup/services/chain-selection-availability.ts'
 import { privateKeyImportFamilyOptions } from '../../../../src/popup/services/private-key-import-options.ts'
 import { supportsEvmPrivateExecution } from '../../../../src/core/chains/evm/execution-capability.ts'
-import { buildAddTokenNetworks } from '../../../../src/popup/services/add-token-model.ts'
 import { buildSendAssetSelectionModel } from '../../../../src/popup/services/send-asset-order.ts'
 import {
   buildKeystoneNetworkBundles,
@@ -71,17 +70,6 @@ describe('Chain selection availability', () => {
         .filter(option => option.enabled)
         .map(option => option.family),
       ['eip155']
-    )
-    assert.deepEqual(
-      buildAddTokenNetworks('mainnet', [], DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS).map(network => ({
-        family: network.family,
-        disabled: network.disabled ?? false
-      })),
-      [
-        { family: 'bitcoin', disabled: true },
-        { family: 'solana', disabled: true },
-        { family: 'near', disabled: true }
-      ]
     )
   })
 

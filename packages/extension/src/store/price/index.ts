@@ -14,7 +14,7 @@ import {
   type AssetMarketHistoryReadModel
 } from '@/core/prices'
 import { isFreshWalletAssetPrice } from '@/core/prices/asset-price'
-import { supportsRheaBatchPrice } from '@/services/market/rhea-batch-prices'
+import { supportsBatchPrice } from './batch-price-requests'
 import type { Network } from '@/types'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 
@@ -171,7 +171,7 @@ export class AssetPriceClient {
     if (network !== 'mainnet') return null
     const assetIds = new Set<string>()
     for (const id of candidates) {
-      if (id && supportsRheaBatchPrice(id)) assetIds.add(id)
+      if (id && supportsBatchPrice(id)) assetIds.add(id)
       if (assetIds.size === MAXIMUM_PICKER_PRICE_ITEMS) break
     }
     if (assetIds.size === 0) return null
@@ -245,7 +245,7 @@ export class AssetPriceClient {
           if (entry.demand.kind === 'assets') assets = true
           else
             for (const id of entry.demand.assetIds) {
-              if (id && supportsRheaBatchPrice(id)) swapAssetIds.add(id)
+              if (id && supportsBatchPrice(id)) swapAssetIds.add(id)
             }
         }
       }

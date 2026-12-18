@@ -170,12 +170,7 @@ export const networksMessages = {
   ],
 
   manageTokens: ['Manage Tokens', '토큰 관리', '管理代幣'],
-  searchTokens: ['Search Tokens', '토큰 검색', '搜尋代幣'],
-  searchBySymbol: [
-    'Search Tokens by symbol or address',
-    '심볼 또는 주소로 토큰 검색',
-    '依代號或地址搜尋代幣'
-  ],
+  searchOrAddTokens: ['Search or add tokens', '토큰 검색 또는 추가', '搜尋或新增代幣'],
   manageTokensNetwork: ['Manage Tokens network', '토큰 관리 네트워크', '管理代幣的網路'],
   loadingCustomTokens: [
     'Loading custom Tokens',
@@ -206,43 +201,7 @@ export const networksMessages = {
     '{network}에서 {symbol} 비활성화',
     '在 {network} 停用 {symbol}'
   ],
-  addToken: ['Add Token', '토큰 추가', '新增代幣'],
-  tokenNetwork: ['Token network', '토큰 네트워크', '代幣網路'],
-  tokenAddress: ['Token address', '토큰 주소', '代幣地址'],
-  evmContractAddress: ['EVM contract address', 'EVM 컨트랙트 주소', 'EVM 合約地址'],
-  splMintAddress: ['SPL Token mint address', 'SPL 토큰 민트 주소', 'SPL 代幣鑄造地址'],
-  mintAddress: ['Token mint address', '토큰 민트 주소', '代幣鑄造地址'],
-  nearContractAccount: ['NEP-141 contract account', 'NEP-141 컨트랙트 계정', 'NEP-141 合約帳戶'],
-  tokenDecimals: ['{count} decimals', '소수점 이하 {count}자리', '小數點後 {count} 位'],
-  trustWarning: [
-    'Anyone can create a Token. Only add tokens you trust.',
-    '누구나 토큰을 만들 수 있습니다. 신뢰할 수 있는 토큰만 추가하세요.',
-    '任何人都能建立代幣。請只新增您信任的代幣。'
-  ],
-  verifyToken: ['Verify Token', '토큰 확인', '驗證代幣'],
-  unsupportedToken: [
-    'This Token is not supported by the current Intents catalog.',
-    '현재 Intents 목록에서 지원하지 않는 토큰입니다.',
-    '目前的 Intents 清單不支援此代幣。'
-  ],
-  verifyTokenFailed: ['Token Verification Failed', '토큰 확인 실패', '代幣驗證失敗'],
-  checkContract: [
-    'Check the network and contract address.',
-    '네트워크와 컨트랙트 주소를 확인하세요.',
-    '請檢查網路和合約地址。'
-  ],
-  tokenAdded: ['Token Added', '토큰 추가 완료', '已新增代幣'],
-  tokenVisible: [
-    '{symbol} is now visible in your wallet.',
-    '이제 지갑에 {symbol} 토큰이 표시됩니다.',
-    '錢包中現已顯示 {symbol}。'
-  ],
   addTokenFailed: ['Token Could Not Be Added', '토큰을 추가하지 못했습니다', '無法新增代幣'],
-  reviewToken: [
-    'Review the Token and try again.',
-    '토큰을 확인하고 다시 시도하세요.',
-    '請檢查代幣後重試。'
-  ],
   removeTokenDescription: [
     'This only hides the Token from Noir Wallet. It does not move or delete your balance.',
     'Noir Wallet에서 이 토큰만 숨깁니다. 잔액은 이동하거나 삭제하지 않습니다.',

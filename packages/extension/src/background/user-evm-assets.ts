@@ -22,9 +22,9 @@ import {
 import { EvmTokenDiscoverySchedule } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import { getCachedBackgroundRheaSwapTokens } from './rhea-swap'
+import { getPancakeSwapTokenIcon } from '@/services/tokens/pancakeswap'
 import { DetectedEvmAssetCoordinator } from '@/services/tokens/detected-evm-asset-coordinator'
 import { TokenTradabilityService } from '@/services/tokens/token-tradability'
-import type { AssetPriceStore } from '@/store/price/background'
 
 const tokenDiscoverySchedule = new EvmTokenDiscoverySchedule(DEFAULT_NETWORK)
 const tokenTradabilityOptions = { readCatalog: getCachedBackgroundRheaSwapTokens }
@@ -46,7 +46,7 @@ interface BackgroundUserEvmAssetRuntime {
 export async function createBackgroundUserEvmAssetRuntime(
   evmNetworks: readonly EvmNetworkConfig[],
   customEvmNetworks: readonly EvmNetworkConfig[],
-  prices: Pick<AssetPriceStore, 'clearUserAssetPool' | 'getTokenIcon'>,
+  pools: { clearUserAssetPool(assetId: string): Promise<void> },
   refreshSwapCatalog: () => Promise<void>
 ): Promise<BackgroundUserEvmAssetRuntime> {
   const chains = createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
@@ -71,10 +71,10 @@ export async function createBackgroundUserEvmAssetRuntime(
     chains,
     bundledAssets,
     repository,
-    clearPoolMapping: assetId => prices.clearUserAssetPool(assetId),
+    clearPoolMapping: assetId => pools.clearUserAssetPool(assetId),
     resolveIconUrl: async assetId =>
       (await detectedRepository.list().catch(() => [])).find(asset => asset.assetId === assetId)
-        ?.metadata.iconUrl ?? (await prices.getTokenIcon(assetId)),
+        ?.metadata.iconUrl ?? (await getPancakeSwapTokenIcon(assetId)),
     resolveRpc
   })
   const tradability = backgroundTokenTradability[DEFAULT_NETWORK]
@@ -86,7 +86,7 @@ export async function createBackgroundUserEvmAssetRuntime(
     bundledAssets,
     filterCandidates: candidates =>
       tradability.filter(candidates, { evmNetworks, refreshCatalog: refreshSwapCatalog }),
-    resolveIconUrl: assetId => prices.getTokenIcon(assetId),
+    resolveIconUrl: getPancakeSwapTokenIcon,
     resolveRpc
   })
   let records: readonly UserEvmAssetRecord[] = Object.freeze([])

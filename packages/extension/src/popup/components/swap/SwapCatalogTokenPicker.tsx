@@ -6,7 +6,11 @@ import { resolveCatalogPriceAssetId } from '@/core/prices/catalog-price-identity
 import { getZcashChainId } from '@/core/chains/registry'
 import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { RHEA_SWAP_CHAIN_CATALOG } from '@/core/services/rhea-swap'
-import type { InspectedTokenAddress } from '@/popup/services/token-address-discovery'
+import {
+  isEvmTokenContractAddress,
+  type InspectedTokenAddress,
+  type TokenAddressMatch
+} from '@/popup/services/token-address-discovery'
 import { formatChainName, formatSymbol } from '@/lib/format'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { TokenBalanceDisplay } from '../tokens/TokenBalanceDisplay'
@@ -53,6 +57,7 @@ export interface SwapCatalogTokenPickerProps {
   availableNetworks?: readonly TokenSelectorNetwork[]
   onFilterChange?: (filter: { readonly search: string; readonly network: string }) => void
   onDiscoveredToken?: (result: InspectedTokenAddress) => string | void
+  acceptsDiscoveredToken?: (match: TokenAddressMatch) => boolean
   extraItems?: readonly TokenSelectorExtraItem[]
   spotPriceNetwork?: Network
 }
@@ -73,6 +78,7 @@ export function SwapCatalogTokenPicker({
   availableNetworks,
   onFilterChange,
   onDiscoveredToken,
+  acceptsDiscoveredToken,
   extraItems = [],
   spotPriceNetwork
 }: SwapCatalogTokenPickerProps) {
@@ -242,9 +248,25 @@ export function SwapCatalogTokenPicker({
         )
     }
   }
-  const discoveryChain = RHEA_SWAP_CHAIN_CATALOG.find(
-    chain => chain.walletFamily === 'evm' && chain.blockchain === effectiveBlockchain
-  )
+  const address = search.trim().toLowerCase()
+  const discoveryChains = isEvmTokenContractAddress(address)
+    ? RHEA_SWAP_CHAIN_CATALOG.filter(
+        chain =>
+          chain.walletFamily === 'evm' &&
+          (effectiveBlockchain === 'all' || chain.blockchain === effectiveBlockchain) &&
+          configuredNetworks.some(
+            option => option.id === chain.blockchain && !option.disabledReason
+          )
+      )
+    : []
+  const knownChainIds = discoveryChains
+    .filter(chain =>
+      filteredTokens.some(
+        token =>
+          token.blockchain === chain.blockchain && token.contractAddress?.toLowerCase() === address
+      )
+    )
+    .map(chain => `eip155:${chain.apiChainId}`)
   const selectedDisplayId = selectedToken ? getNativeEvmSwapDisplayId(selectedToken) : null
   const selectedDisplayToken = selectedDisplayId
     ? filteredTokens.find(token => getNativeEvmSwapDisplayId(token) === selectedDisplayId)
@@ -287,7 +309,9 @@ export function SwapCatalogTokenPicker({
         onDiscoveredToken && currentWalletId && currentAccountId
           ? {
               scopeKey: `${currentNetwork}:${currentWalletId}:${currentAccountId}`,
-              chainId: discoveryChain ? `eip155:${discoveryChain.apiChainId}` : null,
+              chainIds: discoveryChains.map(chain => `eip155:${chain.apiChainId}`),
+              knownChainIds,
+              accepts: acceptsDiscoveredToken,
               onAdded: onDiscoveredToken
             }
           : undefined

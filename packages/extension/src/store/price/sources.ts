@@ -38,10 +38,8 @@ import {
   type AssetPriceQuote,
   type AssetPriceReadModel
 } from '@/core/prices'
-import { assetPriceAgeTimestamp, isRheaBatchPrice } from '@/core/prices/asset-price'
-import { readRheaBatchPrices } from '@/services/market/rhea-batch-prices'
-import { FourMemeAssetPriceService } from './four-meme-asset-price-service'
-import type { FourMemeMarketClient } from './four-meme-market-client'
+import { assetPriceAgeTimestamp, isBatchPrice } from '@/core/prices/asset-price'
+import { readBatchPrices } from './batch-price-requests'
 import { DexScreenerMarketChangeService } from './dex-screener-market-change-service'
 import { parseMarketChangeCacheSnapshot, type MarketChangeReadModel } from './market-change-cache'
 import { DefiLlamaMarketChangeService } from './defi-llama-market-change-service'
@@ -64,8 +62,6 @@ const PRICE_CACHE_KEYS = {
   marketChange: 'asset_market_change_cache_v1',
   defiLlama: 'defi_llama_market_change_cache_v1',
   userAssetMarket: 'user_asset_market_cache_v1',
-  fourMemeToken: 'four_meme_price_cache_v1',
-  fourMemeQuote: 'four_meme_quote_price_cache_v1',
   userAssetOneClick: 'user_asset_one_click_price_cache_v1'
 } as const
 
@@ -181,7 +177,7 @@ function buildAssetPriceModel(
 interface BatchPriceSource {
   readonly bundledAssetIds: ReadonlySet<string>
   readonly userAssetIds: ReadonlySet<string>
-  readonly read: typeof readRheaBatchPrices
+  readonly read: typeof readBatchPrices
   readonly cache: {
     get(): Promise<AssetPriceReadModel | null>
     put(model: AssetPriceReadModel): Promise<void>
@@ -189,7 +185,7 @@ interface BatchPriceSource {
 }
 
 function ageBatchQuote(quote: AssetPriceQuote, now: number): AssetPriceQuote | null {
-  if (!isRheaBatchPrice(quote)) return null
+  if (!isBatchPrice(quote)) return null
   const age = now - assetPriceAgeTimestamp(quote)
   if (age < -ASSET_PRICE_FRESH_MS || age > ASSET_PRICE_EXPIRES_MS) return null
   return age > ASSET_PRICE_FRESH_MS && quote.freshness === 'fresh'
@@ -380,21 +376,17 @@ export function createBackgroundAssetPriceService(
   network: Network,
   scope: ChromeAssetPriceCacheScope,
   poolCache: UserAssetDexPoolCacheRepository,
-  fourMeme: FourMemeMarketClient,
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   protocolPriceMappings: readonly IntentsProtocolAssetPriceMapping[] = [],
   readCatalog?: import('./one-click-asset-price-service').OneClickAssetPriceServiceOptions['readCatalog'],
-  readBatchPrices?: typeof readRheaBatchPrices
+  readPrices = readBatchPrices
 ): BackgroundAssetPriceService {
   const chains = createBuildFeatureGatedChainRegistry(createInitialProductChainRegistry(network))
   const userAssetIds = userEvmAssets.map(
     asset => `${asset.chainId}/${asset.namespace}:${asset.reference}`
   )
   const oneClickMappings = getUserAssetOneClickPriceMappings(userEvmAssets)
-  const bnbTokenIds = userAssetIds.filter(assetId =>
-    /^eip155:56\/erc20:0x[0-9a-f]{40}$/.test(assetId)
-  )
   const assets = createAssetRegistry(
     chains,
     filterAssetDefinitionsForChains(
@@ -461,22 +453,6 @@ export function createBackgroundAssetPriceService(
             PRICE_CACHE_KEYS.userAssetMarket,
             parseMarketChangeCacheSnapshot
           ),
-          ...(network !== 'mainnet' || bnbTokenIds.length === 0
-            ? {}
-            : {
-                fourMeme: new FourMemeAssetPriceService({
-                  assetIds: bnbTokenIds,
-                  client: fourMeme,
-                  cache: scope.repository(
-                    PRICE_CACHE_KEYS.fourMemeToken,
-                    parseAssetPriceCacheSnapshot
-                  ),
-                  quotePriceCache: scope.repository(
-                    PRICE_CACHE_KEYS.fourMemeQuote,
-                    parseAssetPriceCacheSnapshot
-                  )
-                })
-              }),
           ...(oneClickMappings.length === 0
             ? {}
             : {
@@ -494,7 +470,7 @@ export function createBackgroundAssetPriceService(
       ? {
           bundledAssetIds: registeredAssetIds,
           userAssetIds: new Set(userAssetIds),
-          read: readBatchPrices ?? readRheaBatchPrices,
+          read: readPrices,
           cache: scope.repository(PRICE_CACHE_KEYS.batch, value =>
             value === null ? null : parseAssetPriceReadModel(value)
           )
@@ -508,8 +484,8 @@ export function clearUserAssetPriceCaches(): Promise<void> {
     USER_ASSET_DEX_POOL_CACHE_STORAGE_KEY,
     PRICE_CACHE_KEYS.userAssetMarket,
     PRICE_CACHE_KEYS.userAssetOneClick,
-    PRICE_CACHE_KEYS.fourMemeToken,
-    PRICE_CACHE_KEYS.fourMemeQuote,
+    'four_meme_price_cache_v1',
+    'four_meme_quote_price_cache_v1',
     PRICE_CACHE_KEYS.defiLlama,
     PRICE_CACHE_KEYS.batch
   ]

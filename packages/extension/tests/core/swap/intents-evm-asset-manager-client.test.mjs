@@ -1,11 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
-  findManagedIntentsAssetByReference,
   resolveManagedIntentsAsset,
   resolveManagedIntentsAssets,
   resolveSwapTokenAssetIds
 } from '../../../src/core/services/intents-managed-assets.ts'
+import {
+  buildManagedTokenRows,
+  filterManagedTokenRows
+} from '../../../src/popup/services/managed-token-list.ts'
 import { resolveEvmNetworkCatalog } from '../../../src/core/chains/evm-runtime-config.ts'
 import { DEFAULT_CHAIN_ENDPOINT_SETTINGS } from '../../../src/core/chains/chain-endpoint-settings.ts'
 
@@ -175,21 +178,20 @@ test('resolves the exact Swap destination without symbol or chain ambiguity', ()
 })
 
 test('finds NEP-141 and SPL Tokens by their exact chain-native address', () => {
-  const assets = resolveManagedIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks)
-
-  expect(
-    findManagedIntentsAssetByReference(
-      assets,
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
-      SOLANA_USDC.contractAddress
-    )
-  ).toMatchObject({ protocolAssetId: SOLANA_USDC.assetId })
-  expect(
-    findManagedIntentsAssetByReference(assets, 'near:mainnet', NEAR_USDT.contractAddress)
-  ).toMatchObject({ protocolAssetId: NEAR_USDT.assetId })
-  expect(
-    findManagedIntentsAssetByReference(assets, 'near:mainnet', SOLANA_USDC.contractAddress)
-  ).toBeNull()
+  const rows = buildManagedTokenRows({
+    networks,
+    userAssets: [],
+    detectedAssets: [],
+    catalogAssets: resolveManagedIntentsAssets([SOLANA_USDC, NEAR_USDT], 'mainnet', networks),
+    protocolAssetIds: new Set()
+  })
+  for (const token of [SOLANA_USDC, NEAR_USDT]) {
+    expect(filterManagedTokenRows(rows, null, token.contractAddress)).toMatchObject([
+      { catalogAsset: { protocolAssetId: token.assetId } }
+    ])
+  }
+  expect(filterManagedTokenRows(rows, null, SOLANA_USDC.contractAddress.toLowerCase())).toEqual([])
+  expect(filterManagedTokenRows(rows, 'near:mainnet', SOLANA_USDC.contractAddress)).toEqual([])
 })
 
 test('adapts a newly configured EVM chain through its icon-chain identifier', () => {

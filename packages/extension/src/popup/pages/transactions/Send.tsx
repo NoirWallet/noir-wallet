@@ -248,7 +248,8 @@ function AssetSelection({
           accountScope
             ? {
                 scopeKey: `${runtimeNetwork}:${accountScope.walletId}:${accountScope.accountId}`,
-                chainId: selectedNetwork.startsWith('eip155:') ? selectedNetwork : null,
+                chainIds: selectedNetwork.startsWith('eip155:') ? [selectedNetwork] : [],
+                rpcOnly: true,
                 onAdded: async () => {
                   await onRetry()
                   return t('send.addedToWallet')

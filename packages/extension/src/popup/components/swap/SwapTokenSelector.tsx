@@ -65,7 +65,7 @@ interface SwapBalanceScope {
 
 interface SwapTokenSelectorProps extends Omit<
   SwapCatalogTokenPickerProps,
-  'tokens' | 'onSelect' | 'balances' | 'onDiscoveredToken'
+  'tokens' | 'onSelect' | 'balances' | 'onDiscoveredToken' | 'acceptsDiscoveredToken'
 > {
   readonly accountScope?: Readonly<{ walletId: string; accountId: string }> | null
   readonly initialTokens: readonly RheaSwapToken[]
@@ -430,6 +430,17 @@ export function SwapTokenSelector({
         pricesByTokenKey={pricesByTokenKey}
         catalogLoading={loadingNetwork === filter.network}
         onFilterChange={handleFilterChange}
+        acceptsDiscoveredToken={({ chainId, token }) => {
+          if (!managedReady || !token.contractAddress || hiddenAssetIds.has(token.assetId))
+            return false
+          const route = toWalletEvmSwapToken({
+            chainId,
+            assetId: token.assetId,
+            contractAddress: token.contractAddress,
+            metadata: token
+          })
+          return Boolean(route && (!filterLocalTokens || filterLocalTokens([route]).length))
+        }}
         onDiscoveredToken={result => {
           if (scopeInvalidated.current) return t('swap.accountChanged')
           const matched =

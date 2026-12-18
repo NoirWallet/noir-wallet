@@ -13,14 +13,12 @@ import {
   type TokenPickerBalance,
   type TokenPickerPolicy
 } from '@/popup/services/token-selector-visibility'
-import { TokenIcon } from './TokenIcon'
+import { TokenAddressResults } from './TokenAddressResults'
+import { isEvmTokenContractAddress } from '@/popup/services/token-address-discovery'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
 import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
-import {
-  useTokenPickerDiscovery,
-  type TokenPickerDiscovery
-} from '@/popup/hooks/useTokenPickerDiscovery'
+import type { TokenPickerDiscovery } from '@/popup/hooks/useTokenPickerDiscovery'
 import {
   filterTokenPickerRows,
   type TokenSearchFields
@@ -75,7 +73,9 @@ interface TokenPickerProps<Row> {
   readonly loading?: boolean
   readonly toolbar?: ReactNode
   readonly afterRows?: ReactNode
-  readonly discovery?: TokenPickerDiscovery
+  readonly discovery?: TokenPickerDiscovery & {
+    knownChainIds?: readonly string[]
+  }
   readonly spotPrices?: PickerSpotPrices<Row>
 }
 
@@ -156,7 +156,8 @@ export function TokenPicker<Row>({
       })),
     [filtered, virtualWindow.startIndex, virtualWindow.endIndex, toItem]
   )
-  const tokenDiscovery = useTokenPickerDiscovery(discovery, search, filtered.length > 0)
+  const addressSearch =
+    discovery && isEvmTokenContractAddress(search) && discovery.chainIds.length > 0
   const orderedNetworks = sortTokenSelectorNetworks(networks, network => ({
     id: network.id,
     name: network.label
@@ -165,30 +166,6 @@ export function TokenPicker<Row>({
   const primary = available.slice(0, 6)
   const more = available.slice(primary.length)
   const disabled = orderedNetworks.filter(network => network.disabledReason)
-  const inspectedResult = tokenDiscovery.result
-  const discoveredAddress = inspectedResult?.candidate.contractAddress
-  const discoveredNetwork =
-    available.find(network => network.id === effectiveNetwork)?.label ?? t('common.selectedNetwork')
-  const discoveredItem: TokenSelectionItem | null = inspectedResult
-    ? {
-        key: 'discovered:' + inspectedResult.candidate.assetId,
-        symbol: inspectedResult.token.symbol,
-        subtitle: `${discoveredNetwork} · ${discoveredAddress?.slice(0, 8)}...${discoveredAddress?.slice(-6)}`,
-        title: discoveredAddress,
-        ariaLabel: t(tokenDiscovery.adding ? 'common.addingToWallet' : 'common.addToWallet', {
-          symbol: inspectedResult.token.symbol,
-          network: discoveredNetwork
-        }),
-        icon: <TokenIcon token={inspectedResult.token} size={32} />,
-        symbolSuffix: (
-          <span className="text-xs text-primary">
-            {t(tokenDiscovery.adding ? 'common.adding' : 'common.add')}
-          </span>
-        ),
-        disabledReason: tokenDiscovery.adding ? t('common.addingToken') : undefined,
-        busy: tokenDiscovery.adding
-      }
-    : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -282,18 +259,8 @@ export function TokenPicker<Row>({
             )}
           </div>
         )}
-        {tokenDiscovery.inspecting && (
-          <p role="status" className="mt-2 text-xs text-muted">
-            {t('common.verifyingToken')}
-          </p>
-        )}
-        {tokenDiscovery.needsChain && (
+        {discovery?.rpcOnly && !addressSearch && isEvmTokenContractAddress(search) && (
           <p className="mt-2 text-xs text-muted">{t('common.selectEvm')}</p>
-        )}
-        {tokenDiscovery.error && (
-          <p role="alert" className="mt-2 text-xs text-destructive">
-            {tokenDiscovery.error}
-          </p>
         )}
       </div>
       <div
@@ -303,19 +270,19 @@ export function TokenPicker<Row>({
         onScroll={virtualWindow.onScroll}
         onKeyDown={virtualWindow.onKeyDown}
       >
-        {discoveredItem ? (
-          <TokenPickerRow
-            item={discoveredItem}
-            selected={false}
-            onSelect={() => void tokenDiscovery.addToken()}
+        {addressSearch && discovery && (!discovery.rpcOnly || !filtered.length) && (
+          <TokenAddressResults
+            discovery={discovery}
+            search={search}
+            knownChainIds={discovery.knownChainIds ?? []}
+            hasMatches={filtered.length > 0}
           />
-        ) : (loading || tokenDiscovery.inspecting) && filtered.length === 0 ? (
+        )}
+        {addressSearch && !filtered.length ? null : loading && filtered.length === 0 ? (
           <ListSkeleton rows={5} label={t('common.loadingTokens')} className="px-1" />
         ) : filtered.length === 0 ? (
           <div className="py-8 text-center">
-            <p className="text-sm text-muted" role={tokenDiscovery.added ? 'status' : undefined}>
-              {tokenDiscovery.added ?? emptyMessage}
-            </p>
+            <p className="text-sm text-muted">{emptyMessage}</p>
             {emptyAction && orderedRows.length === 0 && !search.trim() && (
               <Button type="button" variant="link" className="mt-1" onClick={emptyAction.onClick}>
                 {emptyAction.label}
