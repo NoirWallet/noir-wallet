@@ -18,6 +18,7 @@ import {
   safeNumber,
   timestamp,
   tokenMetadata,
+  tokenName,
   transferFields
 } from './history-fields'
 import { readBoundedBody } from './read-bounded-body'
@@ -81,6 +82,32 @@ function transaction(raw: Record<string, unknown>, fields: BaseFields): HistoryT
   }
 }
 
+function tokenDecimals(value: unknown) {
+  return typeof value === 'string' && /^\d{1,3}$/.test(value) ? Number(value) : value
+}
+
+function detectedToken(row: unknown, network: string) {
+  if (
+    !isRecord(row) ||
+    typeof row.type !== 'string' ||
+    (row.chainId !== undefined && String(row.chainId) !== network)
+  ) {
+    throw new UpstreamError(502, 'Invalid token list')
+  }
+  if (!/^ERC-?20$/i.test(row.type) || row.balance === '0') return []
+  const metadata = tokenMetadata(row.symbol, tokenDecimals(row.decimals))
+  if (!metadata) throw new UpstreamError(502, 'Invalid token balance')
+  const { contractAddress } = transferFields(row.contractAddress, undefined)
+  return [
+    {
+      chainId: `eip155:${network}`,
+      contractAddress,
+      balanceRawInteger: decimal(row.balance),
+      metadata: { name: tokenName(row.name), ...metadata }
+    }
+  ]
+}
+
 function transfer(raw: Record<string, unknown>, fields: BaseFields): HistoryTransfer | null {
   if (
     raw.tokenID != null ||
@@ -88,20 +115,21 @@ function transfer(raw: Record<string, unknown>, fields: BaseFields): HistoryTran
     (typeof raw.tokenType === 'string' && !/^ERC-?20$/i.test(raw.tokenType))
   )
     return null
-  const decimals =
-    typeof raw.tokenDecimal === 'string' && /^\d{1,3}$/.test(raw.tokenDecimal)
-      ? Number(raw.tokenDecimal)
-      : undefined
   return {
     ...fields,
     to: address(raw.to),
     amountRaw: decimal(raw.value),
     ...transferFields(raw.contractAddress, raw.logIndex),
-    ...tokenMetadata(raw.tokenSymbol, decimals)
+    ...tokenMetadata(raw.tokenSymbol, tokenDecimals(raw.tokenDecimal))
   }
 }
 
-async function readRows(response: Response, limit: number, name: string): Promise<unknown[]> {
+async function readRows(
+  response: Response,
+  limit: number,
+  name: string,
+  action: string | null
+): Promise<unknown[]> {
   const bytes = await readBoundedBody(
     response,
     8 * 1024 * 1024,
@@ -113,7 +141,9 @@ async function readRows(response: Response, limit: number, name: string): Promis
     if (
       data.status === '0' &&
       data.result.length === 0 &&
-      (data.message === 'No transactions found' || data.message === 'No token transfers found')
+      (action === 'tokenlist'
+        ? data.message === 'No tokens found'
+        : data.message === 'No transactions found' || data.message === 'No token transfers found')
     )
       return []
   }
@@ -128,7 +158,7 @@ async function readRows(response: Response, limit: number, name: string): Promis
   throw new UpstreamError(502, `Invalid ${name} history response`)
 }
 
-function createProvider(explorer: Explorer, key: string): HistoryProvider {
+function createProvider(explorer: Explorer, key: string) {
   const { name } = explorer
   let cooldownUntil = 0
 
@@ -163,7 +193,7 @@ function createProvider(explorer: Explorer, key: string): HistoryProvider {
       throw new UpstreamError(502, `${name} request failed`)
     }
     try {
-      return await readRows(response, limit, name)
+      return await readRows(response, limit, name, params.get('action'))
     } catch (error) {
       if (error instanceof UpstreamError && error.retryAfterSeconds) {
         cooldownUntil = Math.max(cooldownUntil, Date.now() + error.retryAfterSeconds * 1_000)
@@ -217,7 +247,7 @@ function createProvider(explorer: Explorer, key: string): HistoryProvider {
     }
   }
 
-  return {
+  const provider: HistoryProvider = {
     cursorPrefix: explorer.cursorPrefix,
     chainIds: explorer.chainIds,
     singleChainOnly: true,
@@ -225,11 +255,19 @@ function createProvider(explorer: Explorer, key: string): HistoryProvider {
     transactions: (query, signal) => readPage('transactions', query, signal, transaction),
     transfers: (query, signal) => readPage('transfers', query, signal, transfer)
   }
+  return {
+    ...provider,
+    async tokenList(network: string, owner: string, signal: AbortSignal) {
+      const params = new URLSearchParams({ module: 'account', action: 'tokenlist', address: owner })
+      const rows = await request(params, network, 10_000, signal)
+      return rows.flatMap(row => detectedToken(row, network))
+    }
+  }
 }
 
 function explorerProvider(explorer: Explorer) {
-  let current: { key: string; provider: HistoryProvider } | undefined
-  return (secret: unknown): HistoryProvider | undefined => {
+  let current: { key: string; provider: ReturnType<typeof createProvider> } | undefined
+  return (secret: unknown) => {
     const key = typeof secret === 'string' ? secret.trim() : ''
     if (!explorer.keyPattern.test(key)) return undefined
     if (current?.key !== key) current = { key, provider: createProvider(explorer, key) }

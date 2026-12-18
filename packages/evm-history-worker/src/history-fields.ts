@@ -58,6 +58,15 @@ export function transferFields(contract: unknown, index: unknown) {
   }
 }
 
+export function tokenName(value: unknown) {
+  if (typeof value !== 'string') throw new InvalidHistoryItem()
+  const name = value.normalize('NFC')
+  if (!name || name.trim() !== name || [...name].length > 128 || DISPLAY_CONTROLS.test(name)) {
+    throw new InvalidHistoryItem()
+  }
+  return name
+}
+
 export function tokenMetadata(symbol: unknown, decimals: unknown) {
   if (typeof symbol !== 'string' || typeof decimals !== 'number') return
   const normalized = symbol.normalize('NFC')
