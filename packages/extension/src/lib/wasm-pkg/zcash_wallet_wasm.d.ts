@@ -1288,7 +1288,7 @@ export function set_sync_timing_enabled(enabled: boolean): void
  * Sign the same UTF-8 message digest as sign_message_with_transparent using
  * Bonsai and the wallet-specific ZcashMsg context. The account is a ZIP 32
  * index and the external receiver index defaults to zero.
- * Returns a Bonsai-only address, hex public key (40 bytes) and hex signature (7812 bytes).
+ * Returns a Bonsai-only address, hex public key (40 bytes) and standard Base64 signature (7812 bytes).
  */
 export function sign_message_with_bonsai(
   network: string,
@@ -1365,8 +1365,8 @@ export function task_worker_entry_point(ptr: number): void
 export function validate_mnemonic(phrase: string): void
 
 /**
- * Verify a ZcashMsg signature against the expected network and single-key
- * Bonsai address. Malformed inputs and mismatched signatures return false.
+ * Verify a standard Base64 ZcashMsg signature and hex public key against the expected
+ * network and single-key Bonsai address. Malformed inputs and mismatches return false.
  */
 export function verify_message_with_bonsai(
   network: string,
@@ -1927,11 +1927,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22071: (a: number, b: number, c: number, d: number) => void
   readonly __wasm_bindgen_func_elem_22088: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14131: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22073: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14055: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22105: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14123: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22090: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14047: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
