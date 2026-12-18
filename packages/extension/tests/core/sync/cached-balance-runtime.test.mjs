@@ -2,9 +2,22 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { mapWasmAccountBalanceToZcashBalance } from '../../../src/core/wallet/balance-summary.ts'
+import { isSyncOccupyingWallet } from '../../../src/background/sync-status-policy.ts'
+import {
+  WalletRecoveryBusyError,
+  withWalletRecovery
+} from '../../../src/background/zcash-recovery.ts'
+import {
+  mapWasmAccountBalanceToZcashBalance,
+  zeroZcashBalance
+} from '../../../src/core/wallet/balance-summary.ts'
+import {
+  getFullZcashRecoveryBirthdayHeight,
+  isValidZcashBirthdayHeight
+} from '../../../src/core/wallet/birthday-height.ts'
+import { WALLET_CONFIG, ZEC_DECIMALS } from '../../../src/config/wallet.ts'
+import { parseAccountHistoryBatch } from '../../../src/core/worker/account-history.ts'
 import * as bonsai from '../../../src/core/zcash/bonsai.ts'
-import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import {
   runSpendabilitySnapshotRefresh,
   runWithSpendabilityRecovery
@@ -109,24 +122,38 @@ function createRuntime(overrides = {}) {
         refreshCache() {}
       }
     },
-    '@/core/wallet/balance-summary': { mapWasmAccountBalanceToZcashBalance },
+    '@/core/wallet/balance-summary': { mapWasmAccountBalanceToZcashBalance, zeroZcashBalance },
+    '@/core/wallet/birthday-height': {
+      getFullZcashRecoveryBirthdayHeight,
+      isValidZcashBirthdayHeight
+    },
+    '@/lib/indexed-db': {
+      loadTransactions: async () => [],
+      hasWalletDb: overrides.hasWalletDb,
+      getWalletPersistenceQuarantine: overrides.getWalletPersistenceQuarantine
+    },
+    '@/lib/sync-job-store': { syncJobStore: overrides.syncJobStore },
+    '@/lib/wallet-metadata-storage': { clearWalletHistoryJobs: overrides.clearWalletHistoryJobs },
+    '@/lib/sync-abort': { async clearSyncAbort() {}, signalSyncAbort: overrides.signalSyncAbort },
+    '@/core/worker/account-history': { parseAccountHistoryBatch },
+    '@/core/worker/client': {
+      getWorkerClient:
+        overrides.getWorkerClient ?? (() => ({ abortPendingInit() {}, clearUnhealthy() {} }))
+    },
     '@/core/wallet/spendability-recovery': {
       runSpendabilitySnapshotRefresh,
       runWithSpendabilityRecovery
     },
     '@/lib/big': { safeBig },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
-    '@/config/wallet': { WALLET_CONFIG, ZEC_DECIMALS: 8 },
+    '@/config/wallet': { WALLET_CONFIG, ZEC_DECIMALS },
+    './sync-status-policy': { isSyncOccupyingWallet },
+    './zcash-recovery': { WalletRecoveryBusyError, withWalletRecovery },
     '@/core/zcash/bonsai': bonsai,
-    '@/lib/indexed-db': { loadTransactions: async () => [] },
     '@/infrastructure/persistence/repositories/local-activity': {
       writeLocalActivity: async () => ({ transactions: [] })
     },
     './zcash-mempool-activity': { reconcileMempoolReceives: async () => [] },
-    './sync-status-policy': {
-      isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
-        operationActive || persistedSyncing || preflight
-    },
     './transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }
@@ -523,9 +550,123 @@ test('sync preflight reports a failed network tip even when the wallet was caugh
   assert.equal(isRpcEndpointError(result.networkTipError), true)
 })
 
-test('startup preserves the current network and refreshes after WASM and cache hydration', async () => {
+test('manual resync publishes only the selected wallet reset after its snapshot is durable', async () => {
+  const clearedHistoryJobs = []
+  const removedJobs = []
+  const aborts = []
+  const { runtime, walletState, accountData, oldBalance } = createRuntime({
+    signalSyncAbort: async walletId => aborts.push(walletId),
+    clearWalletHistoryJobs: async (...scope) => {
+      assert.deepEqual(saved, [{ key: 'mainnet_wallet', commitResync: true }])
+      clearedHistoryJobs.push(scope)
+    },
+    syncJobStore: {
+      async remove(...scope) {
+        removedJobs.push(scope)
+      }
+    }
+  })
+  const account = walletState.wallets[0].accounts[0]
+  account.birthdayHeight = 3000000
+  walletState.updateAccountInWallets = (_walletId, _accountId, patch) =>
+    Object.assign(account, patch)
+  const saved = []
+  const started = []
+  let canSave = false
+  runtime.setSessionPassword('test password')
+  runtime.loadWalletCredential = async () => ({ kind: 'software' })
+  runtime.clearRuntimeCaches = () => {}
+  runtime.createWasmAccount = async () => {}
+  runtime.getOrCreateWalletCore = () => ({
+    clearSession() {},
+    async reloadRuntime() {},
+    restoreFromDB: async () => true,
+    async persistDb(key, options) {
+      if (!canSave) throw new Error('storage full')
+      saved.push({ key, ...options })
+    }
+  })
+  runtime.bindCredentialToCore = () => {}
+  runtime.clearPersistedScanHeight = () => {}
+  runtime.broadcastBalanceUpdate = () => {}
+  runtime.startSyncFor = walletId => started.push(walletId)
+  const resync = () => runtime.resyncZcashWallet('wallet', 'account', 2900000)
+  accountData.getWalletSyncState = () => ({ isSyncing: true, syncProgress: 42 })
+  runtime.onSyncAbortRequested = walletId => {
+    assert.equal(runtime.activeSyncWalletIds.delete(walletId), true)
+  }
+  walletState.currentWalletId = 'other'
+  await assert.rejects(resync(), /Switch to this wallet/)
+  walletState.currentWalletId = 'wallet'
+  await assert.rejects(resync(), /storage full/)
+  assert.deepEqual(aborts, [])
+  assert.equal(account.birthdayHeight, 3000000)
+  assert.equal(accountData.balances.get('mainnet_wallet_account'), oldBalance)
+  assert.deepEqual(removedJobs, [])
+  assert.deepEqual(clearedHistoryJobs, [])
+  assert.deepEqual(started, [])
+  canSave = true
+  runtime.activeSyncWalletIds.add('wallet')
+  await resync()
+  assert.deepEqual(aborts, ['wallet'])
+  assert.equal(account.birthdayHeight, 2900000)
+  assert.deepEqual(saved, [{ key: 'mainnet_wallet', commitResync: true }])
+  assert.deepEqual(removedJobs, [['wallet', 'mainnet']])
+  assert.deepEqual(clearedHistoryJobs, [['wallet', 'mainnet']])
+  assert.deepEqual(started, ['wallet'])
+})
+
+test('history recovery closes its Worker session without committing on cancellation', async () => {
+  const scanning = deferred()
+  const scanResult = deferred()
+  const cancellation = new AbortController()
+  const checkpoints = []
+  const abortedWallets = []
+  let ended = false
+  const client = {
+    async recoveryCheckpoint(stage) {
+      checkpoints.push(stage)
+      return true
+    },
+    async beginSyncSession() {},
+    async endSyncSession() {
+      ended = true
+    },
+    async extendAccountHistoryBatch() {
+      scanning.resolve()
+      return scanResult.promise
+    }
+  }
+  const { runtime } = createRuntime({
+    getWorkerClient: () => client,
+    hasWalletDb: async () => true,
+    getWalletPersistenceQuarantine: async () => null,
+    signalSyncAbort: async walletId => abortedWallets.push(walletId)
+  })
+  runtime.setSessionPassword('test password')
+  runtime.getOrCreateWalletCore = () => ({ async ensureInitialized() {} })
+  const startHeight = getFullZcashRecoveryBirthdayHeight('mainnet')
+  const recovery = runtime.extendAccountHistoryBatch(
+    'wallet',
+    'account',
+    { startHeight, endExclusive: startHeight + 1 },
+    startHeight,
+    async () => {},
+    cancellation.signal
+  )
+  await Promise.race([scanning.promise, recovery])
+  cancellation.abort()
+  scanResult.resolve('applied')
+  await assert.rejects(recovery, { name: 'AbortError' })
+  assert.deepEqual(checkpoints, ['prepare'])
+  assert.deepEqual(abortedWallets, ['wallet'])
+  assert.equal(ended, true)
+})
+
+test('startup returns before WASM init and refreshes after account cache hydration', async () => {
   const fixture = createRuntime()
-  fixture.walletState.setCurrentNetwork = () => assert.fail('Startup rewrote the active network')
+  fixture.walletState.setCurrentNetwork = () =>
+    assert.fail('Startup must not rewrite the current network')
   const initialized = deferred()
   const core = { initialize: () => initialized.promise }
   fixture.runtime.getOrCreateWalletCore = () => core

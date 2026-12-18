@@ -1,6 +1,7 @@
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
 
+import { parseAccountHistoryBatch } from '@/core/worker/account-history'
 import { getOffscreenClient, onZcashWorkerCreated } from '@/core/worker/client'
 import { CONCURRENT_WALLET_READS } from '@/core/worker/wallet-operation-queue'
 import { isZcashAccountIndex } from '@/core/wallet/account-index'
@@ -24,7 +25,7 @@ import {
   sendThroughTunnel,
   prewarmTransportTunnelForSend
 } from './transport-host'
-import type { RPCSchema, ZcashTransactionContext } from '@/core/worker/types'
+import type { RPCSchema, SyncOwner, ZcashTransactionContext } from '@/core/worker/types'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '@/core/worker/rpc-errors'
 import {
   isTransactionSubmissionUnknown,
@@ -35,10 +36,12 @@ import { replayJournalPages } from '@/lib/sync-journal'
 import { zcashWorkerBroadcastResult } from '@/lib/transaction-replacement'
 import {
   getJournalManifest,
+  getWalletPersistenceQuarantine,
   loadJournalPage,
   loadWalletDb,
   quarantineWalletPersistence,
-  saveWalletDb
+  saveWalletDb,
+  type JournalManifest
 } from '@/lib/indexed-db'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import {
@@ -256,8 +259,14 @@ const reinitializingByWallet = new Map<string, Promise<void>>()
 const pendingInitByWallet = new Map<string, Promise<any>>()
 const pendingInitStartedAt = new Map<string, number>()
 const activeSyncBatchByWallet = new Map<string, Promise<unknown>>()
-type SyncOwner = { ownerId: string; ownerStartedAt: number }
-type SyncSessionEntry = SyncOwner & { promise: Promise<void>; resolve: () => void }
+type SyncSessionEntry = SyncOwner & {
+  promise: Promise<void>
+  resolve: () => void
+  historyCheckpoint?: {
+    generation: number
+    journal: Pick<JournalManifest, 'baseSnapshotSeq' | 'nextSeq'> | null
+  }
+}
 const activeSyncSessionByWallet = new Map<string, SyncSessionEntry>()
 const syncOwnerByWallet = new Map<string, SyncOwner>()
 const walletGenerationByWallet = new Map<string, number>()
@@ -355,12 +364,13 @@ function assertCurrentSyncOwner(walletId: string, owner: SyncOwner): void {
   }
 }
 
-function assertActiveSyncOwner(walletId: string, owner: SyncOwner): void {
+function assertActiveSyncOwner(walletId: string, owner: SyncOwner): SyncSessionEntry {
   assertCurrentSyncOwner(walletId, owner)
   const active = activeSyncSessionByWallet.get(walletId)
   if (active?.ownerId !== owner.ownerId || active.ownerStartedAt !== owner.ownerStartedAt) {
     throw new Error('STALE_WALLET_RPC: active sync session required')
   }
+  return active
 }
 
 function parseSyncBatchTarget(payload: Readonly<Record<string, unknown>>): {
@@ -469,8 +479,8 @@ async function executeWalletReload(
     }
 
     let dbBytes: Uint8Array | undefined
-    if (dbKey) {
-      const loaded = await loadWalletDb(dbKey)
+    if (dbKey && !resetWallet) {
+      const loaded = await loadWalletDb(dbKey, initPayload)
       if (loaded) {
         offscreenLog(`[WALLET RELOAD] loaded ${loaded.length} bytes from ${dbKey}`, walletId)
         dbBytes = loaded
@@ -493,7 +503,7 @@ async function executeWalletReload(
           syncRecovery: syncRecovery ? { network, lightwalletdUrl } : undefined
         })
         .catch(error => {
-          if (syncRecovery || requireSnapshot) throw error
+          if (resetWallet || syncRecovery || requireSnapshot) throw error
         })
     } else {
       offscreenWarn('[WALLET RELOAD] no snapshot found, keeping in-memory wallet', walletId)
@@ -646,6 +656,7 @@ const SOFT_READ_RPC_METHODS = new Set([
   'wallet.getTransactionHistory',
   'wallet.getAccountIds',
   'wallet.getBonsaiStatus',
+  'wallet.getAccountHistoryCoverage',
   'wallet.getBonsaiBalance',
   'wallet.getWalletSummary'
 ])
@@ -700,8 +711,16 @@ function isWalletDirty(walletId?: string): boolean {
   return !!walletId && dirtyWalletsByWallet.has(walletId)
 }
 
+function hasPendingHistoryCheckpoint(walletId?: string): boolean {
+  return !!walletId && !!activeSyncSessionByWallet.get(walletId)?.historyCheckpoint
+}
+
 function canReadWallet(walletId: string): boolean {
-  return !isWalletDirty(walletId) && getWalletLane(walletId)?.state !== 'reload'
+  return (
+    !isWalletDirty(walletId) &&
+    !hasPendingHistoryCheckpoint(walletId) &&
+    getWalletLane(walletId)?.state !== 'reload'
+  )
 }
 
 function markWalletDirty(walletId: string): void {
@@ -746,6 +765,7 @@ function endSyncSession(walletId: string, owner?: SyncOwner): void {
     (syncOwnerByWallet.get(walletId)?.ownerId !== owner.ownerId || entry.ownerId !== owner.ownerId)
   )
     return
+  if (entry.historyCheckpoint && !isWalletDirty(walletId)) markWalletDirty(walletId)
   entry.resolve()
   activeSyncSessionByWallet.delete(walletId)
   syncSessionStartedAt.delete(walletId)
@@ -755,6 +775,12 @@ function endSyncSession(walletId: string, owner?: SyncOwner): void {
 
 function isSyncUnsafeReadActive(walletId?: string): boolean {
   return isSyncSessionActive(walletId) || isSyncBatchActive(walletId)
+}
+
+function assertWalletSnapshotReadable(walletId: string): void {
+  if (isWalletDirty(walletId) || hasPendingHistoryCheckpoint(walletId)) {
+    throw new Error('WALLET_DIRTY: wallet checkpoint is unavailable')
+  }
 }
 
 function isExclusiveRpc(method: string): boolean {
@@ -914,7 +940,7 @@ async function ensureWalletInitialized(walletId?: string): Promise<void> {
       await waitForSyncOperationsWithGeneration(walletId, generationBefore)
       let dbBytes: Uint8Array | undefined
       if (payload.dbKey) {
-        const loaded = await loadWalletDb(payload.dbKey)
+        const loaded = await loadWalletDb(payload.dbKey, payload)
         if (loaded) {
           offscreenLog(`Loaded ${loaded.length} bytes from IndexedDB for reinit`, payload.walletId)
           dbBytes = loaded
@@ -1020,7 +1046,7 @@ async function restoreEmptyFastPathWallet(
   const { walletId, network, dbKey, ...connection } = payload
   if (initResult !== 'empty' || !dbKey) return initResult
 
-  const dbBytes = await loadWalletDb(dbKey)
+  const dbBytes = await loadWalletDb(dbKey, payload)
   if (!dbBytes) {
     offscreenWarn(`Fast-path initialized an empty wallet; no snapshot found for ${dbKey}`, walletId)
     return initResult
@@ -1095,7 +1121,7 @@ async function restoreWalletFromPersistedDb(walletId: string): Promise<boolean> 
     return false
   }
 
-  const dbBytes = await loadWalletDb(payload.dbKey)
+  const dbBytes = await loadWalletDb(payload.dbKey, payload)
   if (!dbBytes) {
     offscreenWarn(`No persisted DB found for transaction rollback: ${payload.dbKey}`, walletId)
     return false
@@ -1123,6 +1149,8 @@ async function persistWalletDbAfterTransaction(walletId: string): Promise<void> 
     return
   }
 
+  const generation = getWalletGeneration(walletId)
+  assertWalletSnapshotReadable(walletId)
   const result = await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
   const chunks = toDbChunks(result)
   const totalBytes = chunks.reduce((sum, c) => sum + c.byteLength, 0)
@@ -1130,6 +1158,8 @@ async function persistWalletDbAfterTransaction(walletId: string): Promise<void> 
     `Persisting wallet DB after transaction: ${totalBytes} bytes for key: ${payload.dbKey}`,
     walletId
   )
+  assertWalletGeneration(walletId, generation)
+  assertWalletSnapshotReadable(walletId)
   await saveWalletDb(payload.dbKey, chunks)
 }
 
@@ -1576,7 +1606,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           offscreenLog(`Loading persisted DB from IndexedDB, key: ${dbKey}`, walletId)
           pendingInit = (async () => {
             await waitForSyncOperationsWithGeneration(walletId, generationBefore)
-            const dbBytes = await loadWalletDb(dbKey)
+            const dbBytes = await loadWalletDb(dbKey, initPayload)
             loadedDbBytes = dbBytes
             if (dbBytes) {
               offscreenLog(`Loaded ${dbBytes.length} bytes from IndexedDB for ${dbKey}`, walletId)
@@ -1747,6 +1777,146 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     } catch (error) {
       sendResponse({ error: error instanceof Error ? error.message : String(error) })
     }
+    return true
+  }
+
+  if (
+    rpcMessage.method === 'wallet.recoveryCheckpoint' ||
+    rpcMessage.method === 'wallet.extendAccountHistoryBatch'
+  ) {
+    const { walletId, stage, range, accountIndex, targetHeight } = rpcMessage.payload
+    const fields =
+      rpcMessage.method === 'wallet.recoveryCheckpoint'
+        ? ['stage']
+        : ['accountIndex', 'range', 'targetHeight']
+    if (
+      !hasExactRuntimeKeys(rpcMessage.payload, [
+        'walletId',
+        'ownerId',
+        'ownerStartedAt',
+        ...fields
+      ]) ||
+      typeof walletId !== 'string' ||
+      !walletId
+    ) {
+      sendResponse({ error: 'Invalid Zcash recovery request' })
+      return true
+    }
+    if (rpcMessage.method === 'wallet.recoveryCheckpoint' && stage === 'prepare') {
+      void (async () => {
+        const owner = parseSyncOwner(rpcMessage.payload)
+        await reconcileWalletState(walletId, owner)
+        assertCurrentSyncOwner(walletId, owner)
+        const payload = initPayloadsByWallet.get(walletId)
+        if (
+          !payload ||
+          payload.dbKey !== `${payload.network}_${walletId}` ||
+          (await getWalletPersistenceQuarantine(payload.dbKey))
+        ) {
+          throw new Error('Wallet checkpoint is unavailable')
+        }
+        assertCurrentSyncOwner(walletId, owner)
+        await ensureWalletReadyForTransfer(walletId)
+        assertCurrentSyncOwner(walletId, owner)
+        sendResponse({ result: true })
+      })().catch(() => sendResponse({ error: 'Zcash recovery checkpoint is unavailable' }))
+      return true
+    }
+
+    try {
+      const owner = parseSyncOwner(rpcMessage.payload)
+      const session = assertActiveSyncOwner(walletId, owner)
+      const generation = getWalletGeneration(walletId)
+      const payload = initPayloadsByWallet.get(walletId)
+      if (
+        !payload ||
+        payload.dbKey !== `${payload.network}_${walletId}` ||
+        isWalletDirty(walletId) ||
+        isSyncAbortRequested(walletId) ||
+        isSyncBatchActive(walletId) ||
+        getWalletLane(walletId)
+      ) {
+        throw new Error('Zcash recovery checkpoint is unavailable')
+      }
+      const assertCheckpointCurrent = () => {
+        assertWalletGeneration(walletId, generation)
+        if (
+          assertActiveSyncOwner(walletId, owner) !== session ||
+          isWalletDirty(walletId) ||
+          isSyncAbortRequested(walletId) ||
+          getWalletLane(walletId)
+        ) {
+          throw new Error('Zcash recovery was interrupted')
+        }
+      }
+      let request: Promise<RPCSchema['wallet.extendAccountHistoryBatch']['response'] | true>
+      if (rpcMessage.method === 'wallet.extendAccountHistoryBatch' && !session.historyCheckpoint) {
+        if (!isZcashAccountIndex(accountIndex)) throw new Error('Invalid Zcash history account')
+        const batch = parseAccountHistoryBatch(payload.network, range, targetHeight)
+        request = (async () => {
+          const journal = await getJournalManifest(payload.network, walletId, true)
+          assertCheckpointCurrent()
+          if (journal && journal.nextSeq > (journal.baseSnapshotSeq ?? 0)) {
+            throw new Error('Zcash sync journal must be settled before history recovery')
+          }
+          session.historyCheckpoint = { generation, journal }
+          const result = await zcashWorkerClient.requestToWorker(
+            'wallet.extendAccountHistoryBatch',
+            {
+              ...owner,
+              walletId,
+              accountIndex,
+              ...batch
+            }
+          )
+          assertCheckpointCurrent()
+          if (result === 'incompatible') delete session.historyCheckpoint
+          return result
+        })()
+      } else if (
+        rpcMessage.method === 'wallet.recoveryCheckpoint' &&
+        stage === 'commit' &&
+        session.historyCheckpoint?.generation === generation
+      ) {
+        const key = payload.dbKey
+        const { journal } = session.historyCheckpoint
+        request = (async (): Promise<true> => {
+          const chunks = toDbChunks(
+            await zcashWorkerClient.requestToWorker('wallet.dbToBytes', { walletId })
+          )
+          assertCheckpointCurrent()
+          await saveWalletDb(key, chunks, { replaceSyncJournal: { expected: journal } })
+          delete session.historyCheckpoint
+          return true
+        })()
+      } else {
+        throw new Error('Invalid Zcash recovery checkpoint')
+      }
+      const pending = request
+        .then(result => sendResponse({ result }))
+        .catch(() => {
+          if (getWalletGeneration(walletId) === generation) markWalletDirty(walletId)
+          sendResponse({ error: 'Zcash recovery could not complete' })
+        })
+        .finally(() => {
+          if (activeSyncBatchByWallet.get(walletId) === pending)
+            activeSyncBatchByWallet.delete(walletId)
+        })
+      activeSyncBatchByWallet.set(walletId, pending)
+    } catch {
+      sendResponse({ error: 'Zcash recovery could not complete' })
+    }
+    return true
+  }
+
+  if (
+    rpcMessage.method === 'wallet.getAccountHistoryCoverage' &&
+    (!hasExactRuntimeKeys(rpcMessage.payload, ['walletId', 'accountIndex']) ||
+      typeof rpcMessage.payload.walletId !== 'string' ||
+      !rpcMessage.payload.walletId ||
+      !isZcashAccountIndex(rpcMessage.payload.accountIndex))
+  ) {
+    sendResponse({ error: 'Invalid Zcash history coverage request' })
     return true
   }
 
@@ -1993,6 +2163,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const {
       walletId,
       key,
+      commitResync,
       allowDuringSyncSession,
       debugRequestId: requestId
     } = message.payload as RPCSchema['wallet.persistDb']['request']
@@ -2000,11 +2171,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       typeof requestId === 'string' && /^zcash-(?:sync|history)-\d+$/.test(requestId)
         ? requestId
         : undefined
+    const generation = getWalletGeneration(walletId)
     ;(async () => {
       if (walletId && !allowDuringSyncSession) {
-        const generationBefore = getWalletGeneration(walletId)
         try {
-          await waitForSyncOperationsWithGeneration(walletId, generationBefore)
+          await waitForSyncOperationsWithGeneration(walletId, generation)
         } catch (e: any) {
           const msg = e?.message || String(e)
           if (msg.includes('STALE_WALLET_RPC')) {
@@ -2015,6 +2186,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }
       try {
+        assertWalletGeneration(walletId, generation)
+        assertWalletSnapshotReadable(walletId)
         const result = await traceDebugStage(
           debugRequestId,
           'offscreen-snapshot-worker-roundtrip',
@@ -2024,6 +2197,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const totalBytes = chunks.reduce((sum, c) => sum + c.byteLength, 0)
 
         const MIN_VALID_DB_SIZE = 1000
+        if (commitResync === true) {
+          assertWalletGeneration(walletId, generation)
+          const current = initPayloadsByWallet.get(walletId)
+          if (
+            !current ||
+            current.dbKey !== key ||
+            key !== `${current.network}_${walletId}` ||
+            isWalletDirty(walletId) ||
+            isSyncUnsafeReadActive(walletId) ||
+            totalBytes < MIN_VALID_DB_SIZE
+          ) {
+            throw new Error('Cannot commit an incomplete or stale wallet resync')
+          }
+        }
         if (totalBytes < MIN_VALID_DB_SIZE) {
           const existing = await loadWalletDb(key)
           if (existing && existing.length > totalBytes) {
@@ -2042,13 +2229,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             : `persistDb: saving ${totalBytes} bytes for key: ${key}`,
           walletId
         )
+        assertWalletGeneration(walletId, generation)
+        assertWalletSnapshotReadable(walletId)
         await traceDebugStage(debugRequestId, 'offscreen-write-snapshot', () =>
-          saveWalletDb(key, chunks)
+          saveWalletDb(
+            key,
+            chunks,
+            commitResync === true ? { replaceSyncJournal: 'resync' } : undefined
+          )
         )
         sendResponse({ result: true })
-      } catch (error: any) {
-        offscreenError('persistDb failed', error, walletId)
-        sendResponse({ error: error?.message || String(error) })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message.includes('STALE_WALLET_RPC')) {
+          sendRetryableError(sendResponse, message, walletId)
+        } else {
+          offscreenError('persistDb failed', error, walletId)
+          sendResponse({ error: message })
+        }
       }
     })()
     return true
@@ -2076,9 +2274,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (
       message.method === 'wallet.getWalletSummary' &&
       allowDuringSync &&
-      isSyncBatchActive(rpcWalletId)
+      (isSyncBatchActive(rpcWalletId) || hasPendingHistoryCheckpoint(rpcWalletId))
     ) {
-      offscreenWarn('getWalletSummary deferred while prepareSyncBatch is running', rpcWalletId)
+      offscreenWarn('getWalletSummary deferred during sync batch', rpcWalletId)
       sendResponse({ error: 'SYNC_BUSY: wallet sync batch in progress', retryable: true })
       return true
     }

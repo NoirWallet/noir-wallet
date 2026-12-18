@@ -316,17 +316,20 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
         listener({ type: 'SYNC_PROGRESS', network, walletId, ...push }, sender)
       replies[firstReply + 1].resolve({
         ...scope,
-        isSyncing: true,
+        isSyncing: oldReplyFails,
+        manualResyncRequired: !oldReplyFails,
         currentHeight: 90,
         lastPersistedHeight: 70,
         balance: { total: '2' }
       })
       await currentRead
+      expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
 
       if (!oldReplyFails) {
         replies[firstReply].resolve({
           ...scope,
-          isSyncing: true,
+          isSyncing: false,
+          manualResyncRequired: true,
           currentHeight: 10,
           lastPersistedHeight: 9,
           balance: { total: '1' }
@@ -349,6 +352,7 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       replies[firstReply + 2].resolve({
         ...scope,
         isSyncing: false,
+        manualResyncRequired: true,
         lastPersistedHeight: null,
         balance: { total: '4' }
       })
@@ -357,6 +361,86 @@ test('isolates Zcash snapshot reads across account switches and keeps newer push
       expect(
         useAccountDataStore.getState().getWalletSyncState(network, walletId).lastPersistedHeight
       ).toBeUndefined()
+      expect(store.getZcashSyncStatus().manualResyncRequired).toBe(true)
+      for (const listener of listeners)
+        listener({ type: 'SYNC_PROGRESS', network, walletId, isSyncing: true }, sender)
+      expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
+      await new Promise(resolve => setImmediate(resolve))
+      expect(replies).toHaveLength(firstReply + 3)
+
+      if (!oldReplyFails) {
+        const emitProgress = (progress, source = sender) => {
+          for (const listener of listeners)
+            listener({ type: 'SYNC_PROGRESS', network, walletId, ...progress }, source)
+        }
+        emitProgress({ isSyncing: false, syncReason: 'wallet_state_error' })
+        const stoppedRead = read()
+        await new Promise(resolve => setImmediate(resolve))
+        expect(replies).toHaveLength(firstReply + 4)
+        replies[firstReply + 3].resolve({ ...scope, isSyncing: false, manualResyncRequired: true })
+        await stoppedRead
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(true)
+
+        const pendingRead = read()
+        await new Promise(resolve => setImmediate(resolve))
+        emitProgress({ isSyncing: false, manualResyncRequired: true })
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(true)
+        replies[firstReply + 4].resolve({ ...scope, isSyncing: false, manualResyncRequired: false })
+        await pendingRead
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(true)
+        expect(replies).toHaveLength(firstReply + 5)
+
+        emitProgress({ isSyncing: false, manualResyncRequired: false }, { id: extensionId })
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(true)
+        await new Promise(resolve => setImmediate(resolve))
+        expect(replies).toHaveLength(firstReply + 6)
+        const confirmation = read()
+        replies[firstReply + 5].resolve({ ...scope, isSyncing: false, manualResyncRequired: false })
+        await confirmation
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
+
+        emitProgress(
+          { isSyncing: false, manualResyncRequired: true },
+          { id: extensionId, url: 'https://example.invalid/', tab: { id: 1 } }
+        )
+        await new Promise(resolve => setImmediate(resolve))
+        expect(replies).toHaveLength(firstReply + 6)
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
+
+        emitProgress({ isSyncing: false, manualResyncRequired: true })
+        emitProgress({ isSyncing: false, syncReason: 'wallet_state_error' })
+        const failedConfirmation = read()
+        await new Promise(resolve => setImmediate(resolve))
+        expect(replies).toHaveLength(firstReply + 7)
+        replies[firstReply + 6].reject(new Error('Sync state is unavailable'))
+        await failedConfirmation
+        expect(store.getZcashSyncStatus().status).toBe('error')
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
+
+        const siblingAccountId = 'other-account'
+        emitProgress({ accountId, balance: { total: '7' } })
+        setCurrentAccount(walletId, siblingAccountId)
+        const siblingRead = store.retryZcashBalanceRead(network, walletId, siblingAccountId)
+        await new Promise(resolve => setImmediate(resolve))
+        expect(replies).toHaveLength(firstReply + 8)
+        emitProgress({ isSyncing: false, manualResyncRequired: false })
+        replies[firstReply + 7].resolve({
+          ...scope,
+          accountId: siblingAccountId,
+          isSyncing: false,
+          manualResyncRequired: true
+        })
+        await siblingRead
+        expect(store.getZcashSyncStatus().manualResyncRequired).toBe(false)
+
+        emitProgress({ accountId, balance: { total: '8' } })
+        setCurrentAccount(walletId, accountId)
+        const returnRead = read()
+        await new Promise(resolve => setImmediate(resolve))
+        expect(store.readZcashBalance(network, walletId, accountId)?.total).toBe('4')
+        replies[firstReply + 8].resolve({ ...scope, isSyncing: false, manualResyncRequired: false })
+        await returnRead
+      }
     } finally {
       unwatch()
       unwatchSync()

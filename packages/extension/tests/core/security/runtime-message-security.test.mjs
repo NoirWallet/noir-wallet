@@ -621,9 +621,17 @@ test.describe('Runtime message security', () => {
     expect(isTrustedRuntimeMessageSender('ADD_SOFTWARE_WALLET', popupSender, extensionId)).toBe(
       true
     )
-    expect(isTrustedRuntimeMessageSender('RESYNC_ZCASH_WALLET', popupSender, extensionId)).toBe(
-      true
-    )
+    for (const type of [
+      'RESYNC_ZCASH_WALLET',
+      'ZCASH_HISTORY_STATUS',
+      'ZCASH_HISTORY_MONTH',
+      'ZCASH_HISTORY_START',
+      'ZCASH_HISTORY_RESUME'
+    ]) {
+      expect(isTrustedRuntimeMessageSender(type, popupSender, extensionId)).toBe(true)
+      expect(isTrustedRuntimeMessageSender(type, contentScriptSender, extensionId)).toBe(false)
+      expect(isTrustedRuntimeMessageSender(type, serviceWorkerSender, extensionId)).toBe(false)
+    }
     expect(
       isTrustedRuntimeMessageSender('GET_ADDITIONAL_RECEIVE_TARGETS', popupSender, extensionId)
     ).toBe(true)
@@ -708,9 +716,6 @@ test.describe('Runtime message security', () => {
         contentScriptSender,
         extensionId
       )
-    ).toBe(false)
-    expect(
-      isTrustedRuntimeMessageSender('RESYNC_ZCASH_WALLET', contentScriptSender, extensionId)
     ).toBe(false)
     expect(
       isTrustedRuntimeMessageSender(
@@ -951,6 +956,28 @@ test.describe('Runtime message security', () => {
     expect(parseKeyringWorkerRpcRuntimeMessage(internalMessage).type).toBe('KEYRING_WORKER_RPC')
     expect(() => parseWorkerRpcRuntimeMessage(internalMessage)).toThrow(/invalid/i)
     expect(() => parseKeyringWorkerRpcRuntimeMessage(publicMessage)).toThrow(/invalid/i)
+    const commit = {
+      method: 'wallet.persistDb',
+      payload: { walletId: 'wallet-1', key: 'mainnet_wallet-1', commitResync: true }
+    }
+    expect(() => parseWorkerRpcRuntimeMessage({ ...publicMessage, ...commit })).toThrow(
+      /background-only/i
+    )
+    expect(parseKeyringWorkerRpcRuntimeMessage({ ...internalMessage, ...commit }).payload).toEqual(
+      commit.payload
+    )
+    for (const method of [
+      'wallet.recoveryCheckpoint',
+      'wallet.getAccountHistoryCoverage',
+      'wallet.extendAccountHistoryBatch'
+    ]) {
+      expect(() => parseWorkerRpcRuntimeMessage({ ...publicMessage, method })).toThrow(
+        /background-only/i
+      )
+      expect(parseKeyringWorkerRpcRuntimeMessage({ ...internalMessage, method }).method).toBe(
+        method
+      )
+    }
     expect(() =>
       parseWorkerRpcRuntimeMessage({
         ...publicMessage,
@@ -1416,27 +1443,24 @@ test.describe('Runtime message security', () => {
         chainFamily: 'solana'
       })
     ).toThrow(/schema/i)
-    expect(
-      parseTrustedExtensionRuntimeMessage({
-        type: 'RESYNC_ZCASH_WALLET',
-        walletId: 'wallet-1',
-        accountId: 'account-1',
-        birthdayHeight: 3_000_000
-      })
-    ).toEqual({
-      type: 'RESYNC_ZCASH_WALLET',
-      walletId: 'wallet-1',
-      accountId: 'account-1',
-      birthdayHeight: 3_000_000
-    })
-    expect(() =>
-      parseTrustedExtensionRuntimeMessage({
-        type: 'RESYNC_ZCASH_WALLET',
-        walletId: 'wallet-1',
-        accountId: 'account-1',
-        birthdayHeight: 0
-      })
-    ).toThrow(/schema/i)
+    const scope = { walletId: 'wallet-1', accountId: 'account-1' }
+    const resync = { type: 'RESYNC_ZCASH_WALLET', ...scope, birthdayHeight: 3_000_000 }
+    const start = { type: 'ZCASH_HISTORY_START', ...scope, day: '2024-02-29' }
+    for (const request of [resync, { ...resync, requiredOnNetwork: 'mainnet' }, start]) {
+      expect(parseTrustedExtensionRuntimeMessage(request)).toEqual(request)
+    }
+    for (const invalid of [
+      { ...resync, requiredOnNetwork: 'unknown' },
+      { ...resync, birthdayHeight: 0 },
+      { ...start, day: '2025-02-29' },
+      { ...start, accountId: ' ' },
+      { ...start, startHeight: 1, endExclusive: 2 },
+      { type: 'ZCASH_HISTORY_START', ...scope },
+      { type: 'ZCASH_HISTORY_MONTH', ...scope, month: '2025-13' },
+      { type: 'ZCASH_HISTORY_RESUME', ...scope, day: start.day }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage(invalid)).toThrow(/schema/i)
+    }
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'ADD_SOFTWARE_WALLET',

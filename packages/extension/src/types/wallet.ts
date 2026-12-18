@@ -7,6 +7,7 @@ export type Network = 'mainnet' | 'testnet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import type { OneClickOrder } from '@/core/services/near-intents/one-click-order'
 import type { BonsaiAccountProjection } from '@/core/zcash/bonsai'
+import type { ZcashHistoryJob } from '@/lib/zcash-history-extension'
 
 export type AddressType = 'transparent' | 'shielded' | 'bonsai'
 export type FundingSource = AddressType
@@ -66,6 +67,7 @@ export interface AccountData {
   networkAddresses?: Partial<Record<Network, AccountAddresses>>
   /** Network-scoped scan birthday. `birthdayHeight` is the active-network projection. */
   networkBirthdayHeights?: Partial<Record<Network, number>>
+  networkHistoryJobs?: Partial<Record<Network, ZcashHistoryJob>>
   /** Network-scoped enabled chain families; absent selections retain legacy behavior. */
   networkSelections?: Partial<Record<Network, readonly AccountNetworkFamily[]>>
   /** Explicit chain choices; absent values retain family-level compatibility. */

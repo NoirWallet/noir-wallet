@@ -31,6 +31,7 @@ export type SyncStateSnapshot = {
   accountId?: string
   etaMs?: number | null
   syncReason?: SyncReason | null
+  manualResyncRequired?: boolean
   transactionHistoryRefreshFailed?: boolean
   balance?: ZcashBalance | null
 }
@@ -166,7 +167,7 @@ export class SyncScheduler {
     }
   }
 
-  abortSync(walletId?: string): void {
+  abortSync(walletId?: string): Promise<void> | void {
     if (this.readinessWait && (!walletId || this.readinessWait.walletId === walletId)) {
       this.readinessWait.controller.abort()
     }
@@ -192,8 +193,8 @@ export class SyncScheduler {
       this.activeScans.get(walletId)?.cancel.abort()
       this.cancelledPreflightWalletIds.add(walletId)
       backgroundZcashWalletRuntime.finishSyncPreflight(walletId)
-      signalSyncAbort(walletId).catch(() => {})
       logger.log('Sync abort requested', walletId)
+      return signalSyncAbort(walletId)
     } else {
       for (const [activeWalletId, scan] of this.activeScans) {
         scan.cancel.abort()
@@ -338,8 +339,7 @@ export class SyncScheduler {
     walletId: string,
     timeoutMs = WALLET_CONFIG.SYNC.MAX_BLOCKING_WAIT_MS
   ): Promise<boolean> {
-    this.abortSync(walletId)
-    await signalSyncAbort(walletId).catch(() => {})
+    await this.abortSync(walletId)
     return this.waitForWalletSyncIdle(walletId, timeoutMs)
   }
 
@@ -622,6 +622,9 @@ export class SyncScheduler {
     if (!quarantine?.snapshotQuarantined && !quarantine?.journalQuarantined) return false
     if (backgroundZcashWalletRuntime.canRecoverSyncJournal(quarantine)) return false
 
+    const manualResyncRequired = await backgroundZcashWalletRuntime
+      .isManualResyncRequired(network, walletId, quarantine)
+      .catch(() => false)
     backgroundZcashWalletRuntime.finishSyncPreflight(walletId)
     this.preflightWalletIds.delete(walletId)
     useAccountDataStore.getState().setWalletSyncStateFor(network, walletId, {
@@ -640,6 +643,7 @@ export class SyncScheduler {
         syncProgress: 0,
         lastPersistedHeight: null,
         etaMs: null,
+        manualResyncRequired,
         syncReason: 'wallet_state_error'
       })
       .catch(() => {})
