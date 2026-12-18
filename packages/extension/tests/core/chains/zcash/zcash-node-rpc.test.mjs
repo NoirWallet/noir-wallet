@@ -79,6 +79,7 @@ test('uses the selected lightwalletd for confirmations when no JSON indexer is c
   assert.deepEqual(await lookupTransaction(rpc, txid), {
     status: 'confirmed',
     confirmations: 3,
+    blockHeight: 100,
     tip: 102
   })
   transaction = () => reply([10, 1, 42])
@@ -127,7 +128,12 @@ test('uses the selected lightwalletd for confirmations when no JSON indexer is c
     context.mock.timers.tick(5000)
     return pending
   }
-  assert.deepEqual(await lookup(), { status: 'confirmed', confirmations: 2, tip: 102 })
+  assert.deepEqual(await lookup(), {
+    status: 'confirmed',
+    confirmations: 2,
+    blockHeight: 101,
+    tip: 102
+  })
   assert.deepEqual(queried, [
     'lightwalletd.example',
     'lightwalletd.example',

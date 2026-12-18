@@ -28,6 +28,7 @@ import { partitionVerboseTransactions } from './transparent-history-cache.ts'
 import { MAX_ZCASH_ACTIVITY_DISCOVERIES } from '../activity/activity-types.ts'
 import {
   incomingActivityHash,
+  isMinedZcashHeight,
   mergeTransactionUpdate,
   mergeZcashReceiveObservation,
   synchronizeInternalTransferConfirmations,
@@ -65,6 +66,12 @@ function externalReceivesAwaitingConfirmation(transactions: TransactionDetail[])
   return pending
 }
 
+export interface ReceiveObservation {
+  confirmations: number
+  blockHeight?: number
+  deferSettlement?: boolean
+}
+
 export async function readExternalReceiveConfirmations(
   transactions: TransactionDetail[],
   rpc: ZcashConfirmationRpc,
@@ -72,27 +79,31 @@ export async function readExternalReceiveConfirmations(
   signal?: AbortSignal
 ) {
   const pending = externalReceivesAwaitingConfirmation(transactions)
-  const receipts = new Map<string, number | undefined>()
+  const receipts = new Map<string, TransactionDetail>()
   for (const [tx, hash] of pending) {
-    receipts.set(hash, tx.status === 'success' ? undefined : tx.blockHeight)
+    if (!receipts.has(hash) || tx.type === 'receive') receipts.set(hash, tx)
   }
-  const observed = new Map<string, number>()
+  const observed = new Map<string, ReceiveObservation>()
   let requiredScanHeight = 0
   await mapWithConcurrency(
     [...receipts].slice(0, MAX_RECENT_TXS),
     FETCH_CONCURRENCY,
-    async ([hash, height]) => {
+    async ([hash, tx]) => {
       if (signal?.aborted) return
       const lookup = await lookupTransaction(rpc, hash, signal, 'history')
       if (lookup.status !== 'confirmed') return
-      if (height && lookup.confirmations >= ZCASH_CONFIRMATIONS) {
-        const spendableHeight = height + ZCASH_CONFIRMATIONS - 1
-        if (scannedHeight < spendableHeight) {
-          requiredScanHeight = Math.max(requiredScanHeight, spendableHeight)
-          return
+      const observation: ReceiveObservation = { confirmations: lookup.confirmations }
+      const height = lookup.blockHeight ?? tx.blockHeight
+      if (tx.type === 'receive' && isMinedZcashHeight(height)) {
+        if (lookup.confirmations < (tx.confirmations ?? 0)) return
+        observation.blockHeight = height
+        const target = height + ZCASH_CONFIRMATIONS - 1
+        if (lookup.confirmations >= ZCASH_CONFIRMATIONS && scannedHeight < target) {
+          requiredScanHeight = Math.max(requiredScanHeight, target)
+          observation.deferSettlement = true
         }
       }
-      observed.set(hash, lookup.confirmations)
+      observed.set(hash, observation)
     }
   )
   return { observed, requiredScanHeight }
@@ -100,21 +111,27 @@ export async function readExternalReceiveConfirmations(
 
 export function applyExternalReceiveConfirmations(
   transactions: Transaction[],
-  observed: ReadonlyMap<string, number>
+  observed: ReadonlyMap<string, ReceiveObservation>
 ): Transaction[] {
   const eligible = externalReceivesAwaitingConfirmation(transactions)
   let changed = false
   const updated = transactions.map(transaction => {
     const hash = eligible.get(transaction)
     if (!hash) return transaction
-    const confirmations = observed.get(hash)
-    if (confirmations == null || confirmations < (transaction.confirmations ?? 0))
+    const observation = observed.get(hash)
+    if (!observation || observation.confirmations < (transaction.confirmations ?? 0))
       return transaction
+    const { confirmations, blockHeight, deferSettlement } = observation
+    if (transaction.type === 'receive' && blockHeight && transaction.blockHeight !== blockHeight) {
+      transaction = { ...transaction, blockHeight }
+      changed = true
+    }
     if (transaction.status === 'success') {
       if (confirmations === transaction.confirmations) return transaction
       changed = true
       return { ...transaction, confirmations }
     }
+    if (deferSettlement) return transaction
     const status = confirmations >= ZCASH_CONFIRMATIONS ? 'success' : 'confirming'
     if (
       confirmations === transaction.confirmations &&
@@ -220,6 +237,7 @@ export function mapVerboseTransactionToReceive(
   return {
     id: `rpc_treceive_${tx.txid}`,
     txHash: tx.txid,
+    ...(isMinedZcashHeight(tx.height) ? { blockHeight: tx.height } : {}),
     ...receiptProgress(Math.max(0, tx.confirmations ?? 0, confirmationHint)),
     type: 'receive',
     amount: formatBaseUnitDecimalAmount(amount, ZEC_DECIMALS),

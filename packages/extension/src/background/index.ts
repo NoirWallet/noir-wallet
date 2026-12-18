@@ -2752,6 +2752,15 @@ async function requestPeriodicBalanceSync(
   if (!isCurrent()) return 'skipped'
   if (!Number.isSafeInteger(networkHeight) || networkHeight <= 0) return 'probe-failed'
   if (networkHeight - scannedHeight() < minGap) {
+    if (hasUnlockSession && minGap === 1) {
+      const { balanceHeight, receiveRetry } = useAccountDataStore
+        .getState()
+        .getSyncState(currentNetwork, currentWalletId, currentAccount.id)
+      if (receiveRetry && now < receiveRetry.until && (balanceHeight ?? 0) < scannedHeight()) {
+        await backgroundZcashWalletRuntime.refreshBalances(currentWalletId, { canApply: isCurrent })
+        if (!isCurrent()) return 'skipped'
+      }
+    }
     await chrome.storage.session.set({ [probeKey]: { height: networkHeight, observedAt: now } })
     return 'idle'
   }

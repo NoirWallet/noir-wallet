@@ -55,6 +55,11 @@ interface WalletRouted {
   walletId: string
 }
 
+export interface WalletSummaryOptions {
+  allowDuringSync?: boolean
+  requireFresh?: boolean
+}
+
 export interface JournalReplayOptions {
   /** Finish applying completed batches before persisting an interrupted sync. */
   allowAfterAbort?: boolean
@@ -295,7 +300,7 @@ export interface RPCSchema {
     response: WasmTransactionEntry[]
   }
   'wallet.getWalletSummary': {
-    request: WalletRouted & { allowDuringSync?: boolean; requireFresh?: boolean }
+    request: WalletRouted & WalletSummaryOptions
     response: {
       account_balances: Record<string, any>
       chain_tip_height: number

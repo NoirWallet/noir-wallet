@@ -16,7 +16,8 @@ import {
 import {
   applyExternalReceiveConfirmations,
   associateIncomingIntentsTransactions,
-  mergeTransactionsWithWasmHistory
+  mergeTransactionsWithWasmHistory,
+  type ReceiveObservation
 } from './transparent-history.ts'
 
 type TerminalStatus = 'success' | 'failed'
@@ -60,7 +61,7 @@ export type LocalZcashActivityWrite =
       receipts: Transaction[]
       addresses?: AccountAddresses
     }
-  | { kind: 'receive-confirmations'; observed: ReadonlyMap<string, number> }
+  | { kind: 'receive-confirmations'; observed: ReadonlyMap<string, ReceiveObservation> }
   | {
       kind: 'recipients'
       addresses: ReadonlyMap<string, string>

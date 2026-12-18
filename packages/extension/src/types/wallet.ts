@@ -204,6 +204,7 @@ export interface Transaction {
   /** Destination-chain transaction hash reported by an Intents or RHEA order. */
   destinationTxHash?: string
   settledSelfTransferAmount?: string
+  blockHeight?: number
   /** Current destination-chain confirmation count when known. */
   confirmations?: number
   /** Confirmations required before this transaction is final or spendable. */
@@ -233,8 +234,6 @@ export interface SendTransactionParams {
  * Transaction detail (extended info)
  */
 export interface TransactionDetail extends Transaction {
-  confirmations?: number
-  blockHeight?: number
   networkFee?: string
 }
 

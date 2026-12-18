@@ -122,6 +122,10 @@ export function mergeTransactionUpdate(
   return { ...transaction, ...updates }
 }
 
+export function isMinedZcashHeight(height: number | undefined): height is number {
+  return height != null && Number.isSafeInteger(height) && height > 0 && height < 0xffffffff
+}
+
 export function mergeZcashReceiveObservation(
   transaction: Transaction,
   observation: Transaction
@@ -155,6 +159,10 @@ export function mergeZcashReceiveObservation(
     transaction,
     {
       ...observation,
+      ...(isMinedZcashHeight(transaction.blockHeight) &&
+      (preserveConfirmation || !isMinedZcashHeight(observation.blockHeight))
+        ? { blockHeight: transaction.blockHeight }
+        : {}),
       ...(transaction.depositAddress ? { depositAddress: transaction.depositAddress } : {}),
       ...(preserveConfirmation
         ? {

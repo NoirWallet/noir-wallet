@@ -1,4 +1,5 @@
 import { request, type RequestPurpose } from './fetch/index.ts'
+import { isMinedZcashHeight } from './transaction-status.ts'
 import type { NetworkConfig } from '@/config/networks'
 import {
   lightwalletd,
@@ -104,7 +105,7 @@ const TX_NOT_FOUND_RPC_CODE = -5
 export type ZcashConfirmationRpc = Pick<NetworkConfig, 'nodeRpcUrl'> & LightwalletdPool
 
 export type TxLookup =
-  | { status: 'confirmed'; confirmations: number; tip?: number }
+  | { status: 'confirmed'; confirmations: number; blockHeight?: number; tip?: number }
   | { status: 'mempool' }
   | { status: 'notfound' }
   | { status: 'error' }
@@ -137,7 +138,12 @@ export async function lookupTransaction(
     if (!Number.isSafeInteger(confirmations) || confirmations < 0) {
       return { status: 'error' }
     }
-    return confirmations > 0 ? { status: 'confirmed', confirmations } : { status: 'mempool' }
+    if (confirmations === 0) return { status: 'mempool' }
+    return {
+      status: 'confirmed',
+      confirmations,
+      ...(isMinedZcashHeight(tx.height) ? { blockHeight: tx.height } : {})
+    }
   } catch (error) {
     if (error instanceof ZcashRpcError && error.code === TX_NOT_FOUND_RPC_CODE) {
       return { status: 'notfound' }

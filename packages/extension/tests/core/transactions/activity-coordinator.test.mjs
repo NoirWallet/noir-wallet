@@ -144,6 +144,47 @@ async function mempoolActivity(context, network = 'mainnet', addresses, siblingS
   return { descriptor, messages, history, sources, target, hit, read, receive, credits, scan }
 }
 
+async function receiptMonitor(context) {
+  const activity = await mempoolActivity(context)
+  globalThis.location = new URL('chrome-extension://test/index.html')
+  context.after(() => delete globalThis.location)
+  const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
+  const { network, walletId } = activity.target.subscription
+  const { accountId } = scope
+  const wallet = { id: walletId, accounts: [{ id: 'other' }, { id: accountId }] }
+  const selection = {
+    ...useWalletStore.getState(),
+    currentAccountId: accountId,
+    getCurrentWallet: () => wallet
+  }
+  context.mock.method(useWalletStore, 'getState', () => selection)
+  const balance = {}
+  const sync = {}
+  const data = useAccountDataStore.getState()
+  context.mock.method(data, 'getBalance', (chain, wallet, account) =>
+    chain === network && wallet === walletId && account === accountId ? balance : null
+  )
+  context.mock.method(data, 'getSyncState', () => sync)
+  context.mock.method(data, 'setSyncStateFor', (_network, _wallet, _account, patch) =>
+    Object.assign(sync, patch)
+  )
+  const createMonitor = () => {
+    const monitor = new ZcashTxMonitor()
+    const observe = (transactions, id = accountId) =>
+      monitor.observeReceives(
+        { walletId, accountId: id, accountKey: `${network}_${walletId}_${id}` },
+        transactions
+      )
+    for (const account of wallet.accounts) observe([], account.id)
+    const active = (height, unlocked = true, now = Date.now()) =>
+      monitor.hasActiveTransactions(network, walletId, height, now, unlocked)
+    return { observe, active }
+  }
+  return { ...activity, createMonitor, selection, balance, sync }
+}
+
 async function repositoryWithEvmTransfer(transactionHash) {
   const repository = new InMemoryTransactionRepository()
   const graph = createEvmTransferGraph({
@@ -294,26 +335,10 @@ test.describe('Activity coordinator', () => {
   })
 
   test('bounds unmined acceleration and keeps scanning through receipt settlement', async context => {
-    const { hit, history, read, receive, target, scan } = await mempoolActivity(context)
-    globalThis.location = new URL('chrome-extension://test/index.html')
-    context.after(() => delete globalThis.location)
-    const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
-    const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
-    const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
-    const { network, walletId } = target.subscription
-    const { accountId } = scope
-    const wallet = { id: walletId, accounts: [{ id: 'other' }, { id: accountId }] }
-    context.mock.method(useWalletStore.getState(), 'getCurrentWallet', () => wallet)
+    const { hit, history, read, receive, scan, createMonitor, selection, balance } =
+      await receiptMonitor(context)
     context.mock.timers.enable({ apis: ['Date'], now: 1_500 })
-    const monitor = new ZcashTxMonitor()
-    const accountScope = id => ({
-      walletId,
-      accountId: id,
-      accountKey: `${network}_${walletId}_${id}`
-    })
-    for (const account of wallet.accounts) monitor.observeReceives(accountScope(account.id), [])
-    const active = (height, unlocked = true) =>
-      monitor.hasActiveTransactions(network, walletId, height, Date.now(), unlocked)
+    const { active, observe } = createMonitor()
     await receive()
     expect(await active(119)).toBe(true)
     expect(await active(119, false)).toBe(false)
@@ -330,28 +355,46 @@ test.describe('Activity coordinator', () => {
         confirmations: 1
       })
     )
-    monitor.observeReceives(accountScope(accountId), history)
+    observe(history)
     expect((await read())[0].provisional).toBeFalsy()
     expect(await active(121, false)).toBe(true)
     expect(await active(122, false)).toBe(false)
-    const state = useWalletStore.getState()
-    const selection = { ...state, currentAccountId: accountId }
-    context.mock.method(useWalletStore, 'getState', () => selection)
-    const pending = { bonsaiAccount: { pendingZats: '5' } }
-    context.mock.method(useAccountDataStore.getState(), 'getBalance', (chain, wallet, account) =>
-      chain === network && wallet === walletId && account === accountId ? pending : null
-    )
+    balance.bonsaiAccount = { pendingZats: '5' }
     expect(await active(122)).toBe(true)
     expect(await active(122, false)).toBe(false)
     selection.currentAccountId = 'other'
     expect(await active(122)).toBe(false)
-    selection.currentAccountId = accountId
-    pending.bonsaiAccount.pendingZats = '0'
+    selection.currentAccountId = scope.accountId
+    balance.bonsaiAccount.pendingZats = '0'
     expect(await active(123)).toBe(false)
     await receive([{ ...hit, txid: 'b'.repeat(64), expiryHeight: 124 }])
     expect(await active(123)).toBe(true)
     await scan(124)
     expect(await active(124)).toBe(false)
+  })
+
+  test('keeps Legacy receipts active through balance refresh and bounds missing-height recovery across restarts', async context => {
+    const { createMonitor, sync, balance } = await receiptMonitor(context)
+    const active = (height, now, blockHeight, unlocked = true) => {
+      const monitor = createMonitor()
+      monitor.observe([
+        zcashTransaction({ fromType: 'transparent', confirmations: 8, blockHeight })
+      ])
+      return monitor.active(height, unlocked, now)
+    }
+    sync.balanceHeight = 101
+    expect(await active(102, 1000, 100)).toBe(true)
+    sync.balanceHeight = 102
+    balance.pending = { transparent: '0.005428' }
+    expect(await active(102, 2000, 100)).toBe(true)
+    balance.pending.transparent = '0'
+    expect(await active(102, 3000, 100)).toBe(false)
+    balance.pending.transparent = '0.005428'
+    expect(await active(102, 4000, undefined, false)).toBe(false)
+    expect(await active(102, 4000)).toBe(true)
+    expect(await active(104, 603999)).toBe(true)
+    expect(await active(104, 604000)).toBe(false)
+    expect(await active(104, 605000, 104)).toBe(true)
   })
 
   test('keeps EVM confirmation evidence and new shielded receipts in a full history window', async context => {

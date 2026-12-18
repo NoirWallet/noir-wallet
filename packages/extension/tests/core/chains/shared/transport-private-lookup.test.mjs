@@ -238,7 +238,7 @@ test('lightwalletd receipt history routes binary GetTransaction separately from 
   })
   const receipt = { id: `wasm_${txid}`, txHash: txid, type: 'receive', status: 'confirming' }
   const { observed } = await readExternalReceiveConfirmations([receipt], rpc, 102)
-  assert.equal(observed.get(txid), 3)
+  assert.deepEqual(observed.get(txid), { confirmations: 3, blockHeight: 100 })
   assert.deepEqual(await lookupTransaction(rpc, txid), { status: 'notfound' })
   assert.equal(requests.length, 1)
   assert.match(requests[0].url, /\/GetTransaction$/)
