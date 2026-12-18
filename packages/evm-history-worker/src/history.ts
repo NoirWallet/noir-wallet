@@ -62,9 +62,10 @@ export interface HistoryProvider {
   readonly cursorPrefix: `${string}:`
   readonly chainIds: readonly ChainId[]
   readonly singleChainOnly?: boolean
+  readonly preferBeforeBatch?: boolean
   readonly maxBatchChains?: number
   readonly isPageToken: (token: unknown) => token is string
-  readonly transactions: (
+  readonly transactions?: (
     query: HistoryQuery,
     signal: AbortSignal
   ) => Promise<HistoryPage<HistoryTransaction>>
@@ -82,7 +83,7 @@ interface HistoryRoute {
 
 interface HistoryRequest extends HistoryRoute {
   readonly split?: readonly HistoryRoute[]
-  readonly groups?: { size: number; cursor?: string }
+  readonly groups?: { size: number; cursor?: string; preferred?: readonly HistoryProvider[] }
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -118,7 +119,7 @@ function route(
 
 export function parseHistoryRequest(
   value: unknown,
-  providers: readonly HistoryProvider[],
+  configured: readonly HistoryProvider[],
   knownChains: readonly ChainId[]
 ): HistoryRequest | null {
   if (!isRecord(value) || Object.keys(value).some(key => !REQUEST_FIELDS.has(key))) return null
@@ -132,7 +133,7 @@ export function parseHistoryRequest(
     !chainIds.every(
       chainId =>
         knownChains.includes(chainId) ||
-        providers.some(provider => provider.chainIds.includes(chainId))
+        configured.some(provider => provider.chainIds.includes(chainId))
     ) ||
     new Set(chainIds).size !== chainIds.length ||
     !isEvmAddress(address) ||
@@ -142,9 +143,17 @@ export function parseHistoryRequest(
   ) {
     return null
   }
+  const providers = configured.filter(provider => provider[kind])
   const query = { chainIds, address: address.toLowerCase(), fromBlock }
   if (cursor === undefined || isGroupCursor(cursor)) {
     const size = route(providers, kind, query)?.providers[0]?.maxBatchChains
+    const preferred = providers.filter(
+      provider =>
+        provider.preferBeforeBatch && chainIds.some(chain => provider.chainIds.includes(chain))
+    )
+    if (chainIds.length > 1 && preferred.length) {
+      return { kind, query, providers, groups: { size: size ?? 1, cursor, preferred } }
+    }
     if (size && chainIds.length > size) return { kind, query, providers, groups: { size, cursor } }
     if (cursor !== undefined) return null
   }
@@ -198,7 +207,9 @@ async function readProviderPage(
   { kind, query }: HistoryRoute,
   signal: AbortSignal
 ) {
-  const { items, nextPageToken, failedChainIds } = await provider[kind](query, signal)
+  const read = provider[kind]
+  if (!read) throw new UpstreamError(503, 'History provider unavailable')
+  const { items, nextPageToken, failedChainIds } = await read(query, signal)
   const nextCursor = nextPageToken === undefined ? undefined : provider.cursorPrefix + nextPageToken
   if (nextPageToken !== undefined && !provider.isPageToken(nextPageToken)) {
     throw new Error('Invalid history page token')
@@ -307,8 +318,23 @@ export async function readHistoryPage(
 ) {
   const { groups, query, kind, providers } = request
   if (!groups) return readBatch(request, signal)
+  const { preferred } = groups
+  const fallback = preferred
+    ? providers.filter(provider => !preferred.includes(provider))
+    : providers
   let failure: unknown
   let completed = 0
+  async function readPreferred(chainId: ChainId, pageSize: number, active: AbortSignal) {
+    const single = route(preferred ?? [], kind, { ...query, chainIds: [chainId], pageSize })
+    if (!single?.providers.length) return
+    try {
+      const page = await readRoute(single, active)
+      completed++
+      return page
+    } catch (error) {
+      failure ??= error
+    }
+  }
   const { pages, nextCursor } = await readHistoryGroups(
     {
       origin,
@@ -320,7 +346,12 @@ export async function readHistoryPage(
     },
     signal,
     async (chainIds, pageSize, cursor, active) => {
-      const batch = historyRoutes(providers, kind, { ...query, chainIds, pageSize }, cursor)
+      const batch = historyRoutes(
+        cursor ? providers : fallback,
+        kind,
+        { ...query, chainIds, pageSize },
+        cursor
+      )
       try {
         if (!batch) throw new UpstreamError(503, 'History provider unavailable')
         const page = await readBatch(batch, active)
@@ -333,7 +364,8 @@ export async function readHistoryPage(
         failure ??= error
         return { items: [], failedChainIds: chainIds }
       }
-    }
+    },
+    preferred ? readPreferred : undefined
   )
   if (!completed) throw failure
   const items = pages.flatMap<HistoryTransaction | HistoryTransfer>(page => page.items)

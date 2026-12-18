@@ -58,28 +58,35 @@ export function transferFields(contract: unknown, index: unknown) {
   }
 }
 
-export function tokenName(value: unknown) {
-  if (typeof value !== 'string') throw new InvalidHistoryItem()
-  const name = value.normalize('NFC')
-  if (!name || name.trim() !== name || [...name].length > 128 || DISPLAY_CONTROLS.test(name)) {
-    throw new InvalidHistoryItem()
+function displayText(value: unknown, maxCodePoints: number) {
+  if (typeof value !== 'string') return
+  const normalized = value.normalize('NFC')
+  if (
+    normalized.length > 0 &&
+    normalized.length <= maxCodePoints * 2 &&
+    normalized.trim() === normalized &&
+    [...normalized].length <= maxCodePoints &&
+    !DISPLAY_CONTROLS.test(normalized)
+  ) {
+    return normalized
   }
-  return name
 }
 
 export function tokenMetadata(symbol: unknown, decimals: unknown) {
-  if (typeof symbol !== 'string' || typeof decimals !== 'number') return
-  const normalized = symbol.normalize('NFC')
+  const normalized = displayText(symbol, 32)
   if (
-    normalized.length > 0 &&
-    normalized.length <= 64 &&
-    normalized.trim() === normalized &&
-    [...normalized].length <= 32 &&
-    !DISPLAY_CONTROLS.test(normalized) &&
+    normalized &&
+    typeof decimals === 'number' &&
     Number.isSafeInteger(decimals) &&
     decimals >= 0 &&
     decimals <= 255
   ) {
     return { symbol: normalized, decimals }
   }
+}
+
+export function balanceMetadata(name: unknown, symbol: unknown, decimals: unknown) {
+  const normalized = displayText(name, 128)
+  const metadata = tokenMetadata(symbol, decimals)
+  if (normalized && metadata) return { name: normalized, ...metadata }
 }

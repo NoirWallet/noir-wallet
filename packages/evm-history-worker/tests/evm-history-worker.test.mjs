@@ -875,7 +875,12 @@ test.describe('EVM history Worker', () => {
     let count = 512
     globalThis.fetch = async () =>
       rpcResponse({
-        assets: [{ ...assets[0], balanceRawInteger: '0' }, ...assets.slice(0, count)]
+        assets: [
+          { ...assets[0], balanceRawInteger: '0' },
+          { ...assets[0], contractAddress: CONTRACT, tokenSymbol: 'X'.repeat(33) },
+          { ...assets[1], contractAddress: CONTRACT, tokenName: 'Hidden\u200bName' },
+          ...assets.slice(0, count)
+        ]
       })
     try {
       for (count of [512, 513]) {
