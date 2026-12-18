@@ -346,6 +346,27 @@ export function chainsOf(rows: readonly Row[]): string[] {
   )
 }
 
+/** The page's two tabs: the BN254 monitor and post-quantum readiness */
+export type View = 'bn254' | 'pq'
+
+/**
+ * The tab a page address opens: ?view=pq or #post-quantum opens post-quantum readiness, anything
+ * else the BN254 monitor
+ */
+export function viewFromAddress(search: string, hash: string): View {
+  return new URLSearchParams(search).get('view') === 'pq' || hash === '#post-quantum'
+    ? 'pq'
+    : 'bn254'
+}
+
+/** The address query for a tab and the list's filters; the BN254 tab is the default and adds nothing */
+export function addressQuery(view: View, filters: Filters): string {
+  const query = new URLSearchParams(filtersToQuery(filters))
+  if (view === 'pq') query.set('view', 'pq')
+  const text = query.toString()
+  return text ? `?${text}` : ''
+}
+
 /** The value if it is one of the allowed ones, otherwise 'all' */
 export function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | 'all' {
   return value !== null && (allowed as readonly string[]).includes(value) ? (value as T) : 'all'

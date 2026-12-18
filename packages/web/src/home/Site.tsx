@@ -99,9 +99,10 @@ export function SiteFooter({
           </li>
         ))}
       </ul>
-      {/* The BN254 monitor, and the release notes with the latest version (releases.ts) */}
+      {/* The BN254 monitor and its post-quantum tab, and the release notes with the latest version (releases.ts) */}
       <p className="foot-links" data-reveal="up">
         <a href="/BN254Monitor">BN254Monitor</a>
+        <a href="/BN254Monitor?view=pq">Post-Quantum Readiness</a>
         <a href="/changelog">
           Changelog
           <span className="foot-ver">v{__LATEST_RELEASE__.version}</span>

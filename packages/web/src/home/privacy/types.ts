@@ -226,6 +226,98 @@ export interface FlowsData extends SourceStamp {
   readonly protocols: Readonly<Record<string, FlowFigures>>
 }
 
+/** PQ Tracker's stage scale (pqtracker.xyz/method), research first */
+export type PqStage =
+  | 'research'
+  | 'draft-spec'
+  | 'devnet'
+  | 'public-testnet'
+  | 'mainnet'
+  | 'default'
+export const PQ_STAGES: readonly PqStage[] = [
+  'research',
+  'draft-spec',
+  'devnet',
+  'public-testnet',
+  'mainnet',
+  'default'
+]
+
+/**
+ * Where one part of a chain stands: a stage, nothing to replace ('not-applicable', as with proof
+ * of work, which PQ Tracker shows as already post-quantum for consensus), or a layer 2 part that
+ * changes only when Ethereum does ('follows-l1')
+ */
+export type PqPart = PqStage | 'not-applicable' | 'follows-l1'
+
+/** The eight parts of a chain PQ Tracker grades, in its order */
+export type PqMetric =
+  | 'accounts'
+  | 'consensus'
+  | 'legacy'
+  | 'apps'
+  | 'data'
+  | 'proofs'
+  | 'bridges'
+  | 'network'
+export const PQ_METRICS: readonly PqMetric[] = [
+  'accounts',
+  'consensus',
+  'legacy',
+  'apps',
+  'data',
+  'proofs',
+  'bridges',
+  'network'
+]
+
+/** A source PQ Tracker cites for a chain */
+export interface PqSource {
+  readonly label: string
+  readonly url: string
+  /** YYYY-MM-DD, when the source gives one */
+  readonly date: string | null
+}
+
+/** A chain's post-quantum progress, as PQ Tracker grades it */
+export interface PqChain {
+  /** PQ Tracker's id, also its page: pqtracker.xyz/chains/<id>/ */
+  readonly id: string
+  readonly name: string
+  readonly symbol: string
+  readonly layer: 'L1' | 'L2'
+  /** Where each part stands; accounts is whether users can move funds to post-quantum signatures */
+  readonly parts: Readonly<Record<PqMetric, PqPart>>
+  /** The post-quantum signature schemes the chain has chosen or proposed */
+  readonly schemes: readonly string[]
+  readonly next: {
+    readonly label: string | null
+    readonly date: string | null
+    /** What the milestone is meant to deliver */
+    readonly deliverable: string | null
+  }
+  /** What a user can do about quantum risk on the chain today */
+  readonly usable: string | null
+  /** Where the chain's post-quantum work is heading */
+  readonly direction: string | null
+  /** The first few sources PQ Tracker cites; its chain page has the rest */
+  readonly sources: readonly PqSource[]
+  /** When PQ Tracker last checked the chain against its primary sources, YYYY-MM-DD */
+  readonly checked: string
+}
+
+export interface PqData extends SourceStamp {
+  /** When PQ Tracker generated its file, ISO 8601 */
+  readonly generatedAt: string
+  readonly chains: readonly PqChain[]
+}
+
+/** Whether Noir's install channels have Quantum-Safe ZEC (Bonsai) on Mainnet, from its RPC registry */
+export interface BonsaiFlags extends SourceStamp {
+  readonly chromeStore: boolean
+  readonly nonStore: boolean
+}
+
 /** Everything the dashboard reads from outside, as served by the privacy-data Worker */
 export interface MarketDocument {
   readonly version: 1
@@ -234,6 +326,9 @@ export interface MarketDocument {
   readonly coingecko: CoinGeckoData | null
   readonly zecstats: ZecStatsData | null
   readonly flows: FlowsData | null
+  /** Absent from documents saved before the post-quantum section */
+  readonly pq?: PqData | null
+  readonly bonsai?: BonsaiFlags | null
 }
 
 /** What the market document has to cover for the registry's valuations */

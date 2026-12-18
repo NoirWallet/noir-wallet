@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import {
   buildDataset,
   chainsOf,
+  addressQuery,
   filtersFromQuery,
   filtersToQuery,
   matches,
@@ -11,7 +12,8 @@ import {
   poolChange,
   segmentOf,
   STALE_AFTER_MS,
-  summarize
+  summarize,
+  viewFromAddress
 } from '../src/home/privacy/dataset.ts'
 import {
   formatAgo,
@@ -88,9 +90,48 @@ const ZECSTATS = {
   }
 }
 
+// The post-quantum parts of a market document (privacy/pq.ts; tests/pq.test.mjs covers them)
+const PQ = {
+  fetchedAt: AT,
+  url: 'https://pqtracker.xyz/api/chains.json',
+  generatedAt: AT,
+  chains: [
+    {
+      id: 'zcash',
+      name: 'Zcash',
+      symbol: 'ZEC',
+      layer: 'L1',
+      parts: {
+        accounts: 'public-testnet',
+        consensus: 'not-applicable',
+        legacy: 'draft-spec',
+        apps: 'not-applicable',
+        data: 'not-applicable',
+        proofs: 'draft-spec',
+        bridges: 'research',
+        network: 'public-testnet'
+      },
+      schemes: ['Bonsai'],
+      next: { label: 'NU8 on Mainnet', date: '17 Dec 2026 (expected)', deliverable: null },
+      usable: 'Bonsai addresses on Testnet.',
+      direction: null,
+      sources: [{ label: 'ZIP 280', url: 'https://zips.z.cash/zip-0280', date: null }],
+      checked: '2026-12-14'
+    }
+  ]
+}
+const BONSAI = {
+  fetchedAt: AT,
+  url: 'https://rpc.zknoir.com/v1/rpc-endpoints',
+  chromeStore: false,
+  nonStore: true
+}
+
 const MARKET = {
   version: 1,
   generatedAt: AT,
+  pq: PQ,
+  bonsai: BONSAI,
   defillama: {
     fetchedAt: AT,
     url: 'https://api.llama.fi/protocols',
@@ -256,8 +297,14 @@ test('a source that fails keeps its last figures; a price refresh reads CoinGeck
   }
   const now = () => new Date(NOW)
   const all = await fetchMarket(needsOf(ENTRIES), { fetch: fakeFetch, now, previous: MARKET })
-  assert.equal(calls.length, 3)
+  // DefiLlama, CoinGecko, ZecStats, PQ Tracker and the RPC registry; PQ Tracker's answer here
+  // is not a chains file, so its last stages stay
+  assert.equal(calls.length, 5)
+  assert.ok(calls.some(url => url.includes('rpc.zknoir.com')))
+  assert.ok(calls.some(url => url.includes('pqtracker.xyz')))
   assert.equal(all.defillama, MARKET.defillama)
+  assert.equal(all.pq, MARKET.pq)
+  assert.equal(all.bonsai, MARKET.bonsai)
   assert.equal(all.coingecko.coins.monero.price, 310)
   assert.equal(all.zecstats.fetchedAt, new Date(NOW).toISOString())
 
@@ -523,4 +570,15 @@ test('the page sets no typeface of its own and keeps to three weights', () => {
   for (const [, weight] of css.matchAll(/font-weight\s*:\s*([^;]+);/g)) {
     assert.ok(['400', '500', '600'].includes(weight.trim()), `font-weight: ${weight.trim()}`)
   }
+})
+
+test('the address opens a tab, and each tab keeps its own address', () => {
+  assert.equal(viewFromAddress('', ''), 'bn254')
+  assert.equal(viewFromAddress('?view=pq', ''), 'pq')
+  assert.equal(viewFromAddress('?risk=bn254&view=pq', ''), 'pq')
+  assert.equal(viewFromAddress('', '#post-quantum'), 'pq')
+  assert.equal(viewFromAddress('?view=other', '#railgun'), 'bn254')
+  assert.equal(addressQuery('bn254', NO_FILTERS), '')
+  assert.equal(addressQuery('pq', NO_FILTERS), '?view=pq')
+  assert.equal(addressQuery('pq', { ...NO_FILTERS, risk: 'bn254' }), '?risk=bn254&view=pq')
 })

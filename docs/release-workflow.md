@@ -235,6 +235,49 @@ Deployment uses the committed Wrangler configuration, including runtime caching 
 
 After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
 
+## BN254 Monitor Data Worker
+
+`packages/privacy-data` is the `noir-privacy-data` Worker. It serves the figures for `https://www.zknoir.com/BN254Monitor` from its workers.dev address (`https://noir-privacy-data.aidai524.workers.dev/api/privacy`, open CORS) and runs every five minutes:
+
+- prices every run;
+- DefiLlama TVL, ZecStats, PQ Tracker's stages (`https://pqtracker.xyz/api/chains.json`) and Noir's RPC registry (the Quantum-Safe ZEC flags) every fifteen minutes;
+- the BN254 protocols' flows, and the PQ Tracker check below, every hour.
+
+While the Worker does not answer, the page shows the snapshots saved with the site (`pnpm --filter @noir-wallet/web privacy:snapshot` and `privacy:pq`).
+
+Set these runtime secrets in the Worker's **Settings → Variables and Secrets**, or from `packages/privacy-data` with `pnpm exec wrangler secret put <NAME>`:
+
+| Secret              | Value                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `COINGECKO_API_KEY` | A CoinGecko Demo API key. CoinGecko answers 429 to Workers without one: prices go missing and the monitor's total comes out far too low |
+| `SLACK_WEBHOOK_URL` | Optional. A Slack incoming webhook for the PQ Tracker check. Only `https://hooks.slack.com/` addresses are used                         |
+
+Deploy from the reviewed checkout with the Cloudflare account that owns the Worker:
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<account ID> pnpm --filter @noir-wallet/privacy-data run deploy
+```
+
+Then check that `/api/privacy` answers JSON with recent `fetchedAt` times for `coingecko`, `defillama`, `zecstats`, `pq` and `bonsai`.
+
+### PQ Tracker Check
+
+Every hour the Worker checks PQ Tracker's stages against PQ Tracker's own milestones (`https://pqtracker.xyz/api/milestones.json`), for the chains the post-quantum tab lists first. It flags:
+
+- a done milestone whose stage has not caught up, such as NU8 on Zcash Mainnet while Zcash's accounts were still graded Public testnet;
+- a stage milestone well past its date;
+- a chain, or PQ Tracker's file, not checked lately;
+- a correction that PQ Tracker has since changed;
+- an entry of our own that is two weeks old, or whose chain PQ Tracker now lists.
+
+The result is at `https://noir-privacy-data.aidai524.workers.dev/api/privacy/pq-checks`. With `SLACK_WEBHOOK_URL` set, new alerts are posted to Slack; one that Slack does not take is sent again on the next check.
+
+To look for yourself, run `pnpm --filter @noir-wallet/web privacy:pq-check` locally. It prints how fresh each of the Worker's sources is, whether our copy of PQ Tracker matches the file PQ Tracker serves, the same check run on PQ Tracker's current files, our chains as the tab shows them, PQ Tracker's latest updates and recent releases and merged pull requests in the repositories PQ Tracker watches for those chains (set `GITHUB_TOKEN` for a higher GitHub rate limit). It never fetches DefiLlama, whose terms forbid automated access: it lists the rows to compare on DefiLlama's page by hand, and `--open` opens that page. It exits with 1 when something needs a look.
+
+The check never changes a stage. To correct one, check the primary source, then add an entry to `PQ_OVERRIDES` in `packages/web/src/home/privacy/pq.ts` with the stage PQ Tracker shows (`was`), the corrected stage, the source and the day it was checked, and email PQ Tracker at maintainers@altresear.ch. A correction holds only while PQ Tracker still shows `was`. Once PQ Tracker changes it, the correction stops and the check asks for the entry to be removed.
+
+A chain PQ Tracker does not list yet can go in `OWN_CHAINS`, in the same file. Grade all eight parts with [PQ Tracker's method](https://pqtracker.xyz/method/) from the chain's own documents, code and mainnet, never from another tracker, and write down what shows each stage. The page marks the entry as checked by Noir. Nothing updates it, so check it again when the check asks and set `checked` to that day. Once PQ Tracker lists the chain, the page shows PQ Tracker's entry instead and the check asks for ours to be removed.
+
 ## History Proxy Deployment
 
 The History proxy at `https://history-proxy.zknoir.com` is maintained and deployed separately from this repository. Extension builds use the public origin only. Keep provider credentials out of the extension and its build environment.
