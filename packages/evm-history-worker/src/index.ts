@@ -367,16 +367,18 @@ function mapDetectedToken(asset: AnkrAccountAsset, publicOrigin: string) {
   }
 }
 
-function discoveryResult(
-  detected: NonNullable<ReturnType<typeof mapDetectedToken>>[],
-  partial = false
-) {
+type DetectedToken = NonNullable<ReturnType<typeof mapDetectedToken>>
+
+function assertUniqueBalances(detected: DetectedToken[]) {
   if (
     new Set(detected.map(asset => `${asset.chainId}/${asset.contractAddress}`)).size !==
     detected.length
   ) {
     throw new UpstreamError(502, 'Duplicate token balances')
   }
+}
+
+function discoveryResult(detected: DetectedToken[], partial = false) {
   return {
     version: 1,
     assets: detected.slice(0, MAX_DISCOVERED_TOKEN_COUNT),
@@ -385,30 +387,49 @@ function discoveryResult(
 }
 
 async function handleAccountBalances(
-  blockchains: readonly string[],
+  chainIds: readonly string[],
   address: string,
   client: AnkrClient | undefined,
   explorer: ReturnType<typeof getBlockscoutHistoryProvider>,
   publicOrigin: string,
   signal: AbortSignal
 ): Promise<unknown> {
-  const networks = blockchains.map(chain => ANKR_TO_CHAIN_ID[chain])
-  if (explorer && networks.every(id => explorer.chainIds.some(chain => chain === `eip155:${id}`))) {
-    try {
-      return await withDeadline(signal, 8_000, async active => {
-        const detected: NonNullable<ReturnType<typeof mapDetectedToken>>[] = []
-        for (const network of networks) {
-          active.throwIfAborted()
-          detected.push(...(await explorer.tokenList(network, address, active)))
-          if (detected.length > MAX_DISCOVERED_TOKEN_COUNT) break
-        }
-        return discoveryResult(detected)
+  const preferred = chainIds.filter(id =>
+    explorer?.chainIds.some(chain => chain === `eip155:${id}`)
+  )
+  const pending = new Set(chainIds.filter(id => CHAIN_ID_TO_ANKR[id] || preferred.includes(id)))
+  if (!client && pending.size > preferred.length) {
+    throw new UpstreamError(503, 'Balance provider unavailable')
+  }
+  const detected: DetectedToken[] = []
+  if (explorer && preferred.length) {
+    const results = await Promise.allSettled(
+      preferred.map(async network => {
+        const tokens = await withDeadline(signal, 8_000, active =>
+          explorer.tokenList(network, address, active)
+        )
+        assertUniqueBalances(tokens)
+        return tokens
       })
-    } catch (error) {
-      if (!client || signal.aborted) throw error
+    )
+    if (signal.aborted) throw new UpstreamError(499, 'Request cancelled')
+    for (const [index, result] of results.entries()) {
+      const network = preferred[index]
+      if (result.status === 'rejected') {
+        if (!client || !CHAIN_ID_TO_ANKR[network]) throw result.reason
+        continue
+      }
+      detected.push(...result.value)
+      pending.delete(network)
     }
   }
-  if (!client) throw new UpstreamError(503, 'Balance provider unavailable')
+  if (!pending.size || detected.length > MAX_DISCOVERED_TOKEN_COUNT) {
+    return discoveryResult(detected)
+  }
+  const blockchains = Array.from(pending, id => CHAIN_ID_TO_ANKR[id])
+  if (!client || blockchains.some(chain => !chain)) {
+    throw new UpstreamError(503, 'Balance provider unavailable')
+  }
   const result = await client.request(
     'ankr_getAccountBalance',
     {
@@ -434,10 +455,11 @@ async function handleAccountBalances(
   if (assets.some(asset => !expected.has(asset.blockchain))) {
     throw new UpstreamError(502, 'Ankr returned balances for another blockchain')
   }
-  const detected = assets
+  const fallback = assets
     .map(asset => mapDetectedToken(asset, publicOrigin))
-    .filter((asset): asset is NonNullable<ReturnType<typeof mapDetectedToken>> => asset !== null)
-  return discoveryResult(detected, Boolean(result.nextPageToken))
+    .filter(asset => asset !== null)
+  assertUniqueBalances(fallback)
+  return discoveryResult([...detected, ...fallback], Boolean(result.nextPageToken))
 }
 
 export const evmHistoryWorker = {
@@ -564,23 +586,16 @@ export const evmHistoryWorker = {
       ) {
         return jsonResponse({ error: 'Invalid chain IDs' }, 400, cors)
       }
-      return limitedJsonResponse(request, env, cors, 'balances', async () => {
-        const blockchains = chainIds.flatMap(chainId => {
-          const blockchain = CHAIN_ID_TO_ANKR[chainId]
-          return blockchain ? [blockchain] : []
-        })
-        if (blockchains.length === 0) {
-          return { version: 1, assets: [], partial: false }
-        }
-        return handleAccountBalances(
-          blockchains,
+      return limitedJsonResponse(request, env, cors, 'balances', () =>
+        handleAccountBalances(
+          chainIds,
           address.toLowerCase(),
           client,
           explorer,
           url.origin,
           request.signal
         )
-      })
+      )
     }
 
     if (url.pathname !== '/') return jsonResponse({ error: 'Not found' }, 404, cors)

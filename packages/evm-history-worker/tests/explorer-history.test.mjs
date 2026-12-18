@@ -102,10 +102,10 @@ test.describe('Explorer history routing', () => {
     assert.equal(upstream.mock.callCount(), 2)
   })
 
-  test('discovers tokens without Ankr and retries the whole inventory on a damaged chain', async context => {
+  test('keeps complete Blockscout balances and batches only damaged and uncovered chains', async context => {
     const env = { ...workerEnv(), BLOCKSCOUT_API_KEY: 'proapi_discovery' }
-    const request = () =>
-      new Request(`https://history.example/balances?address=${ADDRESS}&chainIds=1,42161`)
+    const request = (chains = '1,42161,10') =>
+      new Request(`https://history.example/balances?address=${ADDRESS}&chainIds=${chains}`)
     const token = {
       type: 'ERC-20',
       balance: '9007199254740993',
@@ -116,11 +116,25 @@ test.describe('Explorer history routing', () => {
     }
     const batches = []
     let damaged = false
+    let blockchain = 'arbitrum'
     context.mock.method(globalThis, 'fetch', async (input, init) => {
       const url = new URL(input)
       if (url.hostname === 'rpc.ankr.com') {
         batches.push(JSON.parse(init.body).params.blockchain)
-        return rpcResponse({ assets: [] })
+        return rpcResponse({
+          assets: [
+            {
+              blockchain,
+              contractAddress: CONTRACT,
+              balanceRawInteger: '42',
+              tokenDecimals: 6,
+              tokenName: token.name,
+              tokenSymbol: token.symbol,
+              tokenType: 'ERC20'
+            }
+          ],
+          nextPageToken: 'next'
+        })
       }
       assert.equal(url.searchParams.get('action'), 'tokenlist')
       assert.equal(url.searchParams.get('address'), ADDRESS)
@@ -128,31 +142,30 @@ test.describe('Explorer history routing', () => {
         return Response.json({ status: '1', message: 'OK', result: [token, { type: 'ERC-721' }] })
       }
       return Response.json(
-        damaged
+        damaged && url.searchParams.get('chain_id') === '42161'
           ? { status: '1', message: 'OK', result: [{ ...token, chainId: '1' }] }
           : { status: '0', message: 'No tokens found', result: [] }
       )
     })
     const response = await evmHistoryWorker.fetch(request(), { ...env, ANKR_API_KEYS: undefined })
-    assert.deepEqual(await response.json(), {
-      version: 1,
-      partial: false,
-      assets: [
-        {
-          chainId: 'eip155:1',
-          contractAddress: CONTRACT,
-          balanceRawInteger: token.balance,
-          metadata: { name: 'Dollar', symbol: 'USD', decimals: 6 }
-        }
-      ]
-    })
+    const ethereum = {
+      chainId: 'eip155:1',
+      contractAddress: CONTRACT,
+      balanceRawInteger: token.balance,
+      metadata: { name: 'Dollar', symbol: 'USD', decimals: 6 }
+    }
+    assert.deepEqual(await response.json(), { version: 1, partial: false, assets: [ethereum] })
     damaged = true
-    assert.deepEqual(await (await evmHistoryWorker.fetch(request(), env)).json(), {
+    const mixed = await evmHistoryWorker.fetch(request('1,8453,42161,10'), env)
+    assert.deepEqual(batches, [['base', 'arbitrum']])
+    assert.deepEqual(await mixed.json(), {
       version: 1,
-      partial: false,
-      assets: []
+      partial: true,
+      assets: [ethereum, { ...ethereum, chainId: 'eip155:42161', balanceRawInteger: '42' }]
     })
-    assert.deepEqual(batches, [['eth', 'arbitrum']])
+    blockchain = 'optimism'
+    assert.equal((await evmHistoryWorker.fetch(request(), env)).status, 502)
+    assert.deepEqual(batches[1], ['arbitrum'])
   })
 
   test('prefers explorers and resumes only unfinished chains at the same page size and head', async context => {
