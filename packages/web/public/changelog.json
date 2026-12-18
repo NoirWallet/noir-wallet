@@ -1,6 +1,15 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.0": {
+      "notifyUpdate": false,
+      "changes": [
+        "Find and add tokens across EVM networks by pasting a contract address.",
+        "Fund BNB Chain trading tasks with shielded ZEC.",
+        "Use Noir Wallet in Korean or Traditional Chinese.",
+        "Improved ZEC fee estimates and balance updates. Fixed duplicate swap entries in Activity."
+      ]
+    },
     "2.2.1": {
       "notifyUpdate": true,
       "changes": [
