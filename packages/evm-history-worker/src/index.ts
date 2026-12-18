@@ -18,6 +18,7 @@ import {
   parseHistoryRequest,
   readHistoryPage
 } from './history'
+import { balanceMetadata } from './history-fields'
 import { readBoundedBody } from './read-bounded-body'
 
 export { BaseAcrossReceiptIndex }
@@ -243,9 +244,9 @@ interface AnkrAccountAsset {
   balanceRawInteger: string
   blockchain: string
   contractAddress?: string
-  tokenDecimals: number
-  tokenName: string
-  tokenSymbol: string
+  tokenDecimals?: unknown
+  tokenName?: unknown
+  tokenSymbol?: unknown
   tokenType: string
   thumbnail?: string
 }
@@ -255,9 +256,6 @@ function isAnkrAccountAsset(value: unknown): value is AnkrAccountAsset {
     isRecord(value) &&
     typeof value.balanceRawInteger === 'string' &&
     typeof value.blockchain === 'string' &&
-    typeof value.tokenDecimals === 'number' &&
-    typeof value.tokenName === 'string' &&
-    typeof value.tokenSymbol === 'string' &&
     typeof value.tokenType === 'string' &&
     (value.contractAddress === undefined || typeof value.contractAddress === 'string') &&
     (value.thumbnail === undefined || typeof value.thumbnail === 'string')
@@ -289,7 +287,7 @@ function proxiedTokenIconUrl(value: unknown, publicOrigin: string): string | und
   if (!source) return undefined
   const proxy = new URL('/token-icon', publicOrigin)
   proxy.searchParams.set('source', source.toString())
-  return proxy.toString()
+  return proxy.href.length <= 2_048 ? proxy.href : undefined
 }
 
 async function proxyTokenIcon(
@@ -345,22 +343,19 @@ function mapDetectedToken(asset: AnkrAccountAsset, publicOrigin: string) {
     /^0x0{40}$/.test(contractAddress) ||
     !/^(0|[1-9][0-9]{0,127})$/.test(asset.balanceRawInteger) ||
     asset.balanceRawInteger === '0' ||
-    !Number.isSafeInteger(asset.tokenDecimals) ||
-    asset.tokenDecimals < 0 ||
-    asset.tokenDecimals > 255 ||
     asset.tokenType.toUpperCase() !== 'ERC20'
   ) {
     return null
   }
+  const metadata = balanceMetadata(asset.tokenName, asset.tokenSymbol, asset.tokenDecimals)
+  if (!metadata) return null
   const iconUrl = proxiedTokenIconUrl(asset.thumbnail, publicOrigin)
   return {
     chainId: `eip155:${chainId}`,
     contractAddress,
     balanceRawInteger: asset.balanceRawInteger,
     metadata: {
-      name: asset.tokenName,
-      symbol: asset.tokenSymbol,
-      decimals: asset.tokenDecimals,
+      ...metadata,
       ...(iconUrl ? { iconUrl } : {})
     }
   }

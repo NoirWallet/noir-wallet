@@ -139,7 +139,15 @@ test.describe('Explorer history routing', () => {
       assert.equal(url.searchParams.get('action'), 'tokenlist')
       assert.equal(url.searchParams.get('address'), ADDRESS)
       if (url.searchParams.get('chain_id') === '1') {
-        return Response.json({ status: '1', message: 'OK', result: [token, { type: 'ERC-721' }] })
+        return Response.json({
+          status: '1',
+          message: 'OK',
+          result: [
+            token,
+            { ...token, contractAddress: ADDRESS, symbol: 'X'.repeat(33) },
+            { type: 'ERC-721' }
+          ]
+        })
       }
       return Response.json(
         damaged && url.searchParams.get('chain_id') === '42161'
