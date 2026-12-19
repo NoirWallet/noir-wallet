@@ -1,6 +1,4 @@
-import { parseCanonicalBase64 } from './solana-rpc-codecs'
-
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+import { encodeSolanaBase58, parseCanonicalBase64 } from './solana-rpc-codecs'
 
 export interface SignedSolanaTransaction {
   readonly transactionBase64: string
@@ -8,30 +6,14 @@ export interface SignedSolanaTransaction {
   readonly messageBase64: string
 }
 
-function encodeBase58(bytes: Uint8Array): string {
-  const digits = [0]
-  for (const byte of bytes) {
-    let carry = byte
-    for (let index = 0; index < digits.length; index += 1) {
-      carry += digits[index] << 8
-      digits[index] = carry % 58
-      carry = Math.floor(carry / 58)
-    }
-    while (carry > 0) {
-      digits.push(carry % 58)
-      carry = Math.floor(carry / 58)
-    }
+export function readSolanaTransactionSignature(transaction: Uint8Array): string {
+  const signatureCount = transaction[0]
+  if (!signatureCount || transaction.byteLength <= 1 + signatureCount * 64) {
+    throw new Error('Invalid Solana signed transaction')
   }
-  let leadingZeros = 0
-  while (leadingZeros < bytes.byteLength && bytes[leadingZeros] === 0) leadingZeros += 1
-  const significant =
-    digits.length === 1 && digits[0] === 0
-      ? ''
-      : [...digits]
-          .reverse()
-          .map(digit => BASE58_ALPHABET[digit])
-          .join('')
-  return '1'.repeat(leadingZeros) + significant
+  const signature = transaction.subarray(1, 65)
+  if (signature.every(byte => byte === 0)) throw new Error('Signed Solana signature is empty')
+  return encodeSolanaBase58(signature)
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -52,9 +34,7 @@ export function parseSignedSolanaTransaction(
   if (transaction.byteLength < 66 || transaction[0] !== 1) {
     throw new Error('Signed Solana transaction must contain exactly one signature')
   }
-  const signature = transaction.subarray(1, 65)
-  if (signature.every(byte => byte === 0)) throw new Error('Signed Solana signature is empty')
-  const transactionHash = encodeBase58(signature)
+  const transactionHash = readSolanaTransactionSignature(transaction)
   if (transactionHashValue !== transactionHash) {
     throw new Error('Signed Solana transaction hash does not match its signature')
   }

@@ -17,6 +17,8 @@ const {
   writeTransportRouteGroup
 } = await import('../../../../src/core/transport/preferences.ts')
 const { PRIVATE_TRANSPORT } = await import('../../../../src/config/private-transport.ts')
+const { broadcastTransaction } =
+  await import('../../../../src/infrastructure/chains/transaction-broadcast.ts')
 const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-storage-adapter.ts')
 const { isTrustedRuntimeMessageSender, parseTrustedExtensionRuntimeMessage } =
   await import('../../../../src/lib/runtime-message-security.ts')
@@ -57,6 +59,30 @@ const settings = state => JSON.stringify({ state, version: 0 })
 const EVERY_GROUP = ['estimate', 'broadcast', 'history']
 const ALL_GROUPS = Object.fromEntries(EVERY_GROUP.map(group => [group, true]))
 const NO_GROUPS = Object.fromEntries(EVERY_GROUP.map(group => [group, false]))
+
+test('private routing never fans out signed bytes or retries an uncertain delivery', async context => {
+  stubExtensionStorage(context, {
+    [SETTINGS_KEY]: settings({
+      privateTransportEnabled: true,
+      privateTransportGroups: ['broadcast']
+    })
+  })
+  const attempts = []
+  const endpoints = ['https://primary.example', 'https://secondary.example']
+  await assert.rejects(
+    broadcastTransaction(
+      endpoints,
+      async endpoint => {
+        attempts.push(endpoint)
+        throw new Error('uncertain delivery')
+      },
+      { url: endpoint => endpoint }
+    ),
+    /uncertain delivery/
+  )
+  assert.deepEqual(attempts, [endpoints[0]])
+})
+
 test('unreadable settings leave the routing preference unknown instead of off', async t => {
   assert.throws(() => parseTransportRouting('{not json'))
   assert.throws(() => parseTransportRouting(null))

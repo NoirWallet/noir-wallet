@@ -46,6 +46,7 @@ import { deriveZcashViewingKeyIdentities } from '../../infrastructure/keyring/zc
 import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
+import { BROADCAST_POLICY } from '../../config/rpc-endpoints'
 import { lightwalletd } from '../../infrastructure/chains/zcash/lightwalletd-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import { FeeQuoteRegistry } from '../zcash/fee-quotes'
@@ -892,6 +893,15 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
     function getWallet(walletId: string): WebWallet {
       return getWalletEntry(walletId).instance
+    }
+
+    async function getBroadcastWallet(walletId: string): Promise<WebWallet> {
+      const wallet = getWallet(walletId)
+      if ('set_broadcast_policy' in wallet && typeof wallet.set_broadcast_policy === 'function') {
+        const privateRoute = await workerTransport?.usesPrivateBroadcast()
+        wallet.set_broadcast_policy(privateRoute ? { maxEndpoints: 1 } : BROADCAST_POLICY)
+      }
+      return wallet
     }
 
     function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
@@ -1753,8 +1763,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         const { walletId, fullBase64, signedBase64, submissionDeadline } =
           payload as RPCSchema['pczt.proveSend']['request']
         result = await runForWallet(walletId, async () => {
+          const w = await getBroadcastWallet(walletId)
           assertRheaSwapSubmissionDeadline(submissionDeadline)
-          const w = getWallet(walletId)
           return proveHardwarePczt({
             readFull: () => Pczt.from_bytes(base64ToBytes(fullBase64)),
             readSigned: () => Pczt.from_bytes(base64ToBytes(signedBase64)),
@@ -1838,7 +1848,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           'Invalid approved Zcash transfer fee.'
         )
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
+          const w = await getBroadcastWallet(walletId)
           const walletNetwork = getWalletNet(walletId)
           if (
             nu8 &&
@@ -1996,7 +2006,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         const { walletId, accountIndex, seedPhrase, marginalFeeZats, feeQuoteId } =
           payload as RPCSchema['transaction.oneclick_shield']['request']
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
+          const w = await getBroadcastWallet(walletId)
           const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
           const walletNetwork = getWalletNet(walletId)
           const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)

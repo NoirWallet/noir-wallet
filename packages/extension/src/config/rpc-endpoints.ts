@@ -17,6 +17,7 @@ export interface RpcEndpointGroup {
 export const RPC_REGISTRY_URL = 'https://rpc.zknoir.com/v1/rpc-endpoints?scope=multichain'
 export const RPC_PROBE_TIMEOUT_MS = 5_000
 export const RPC_REGISTRY_FETCH_TIMEOUT_MS = 3_000
+export const BROADCAST_POLICY = Object.freeze({ maxEndpoints: 5 })
 export const MAX_GRPC_WEB_RESPONSE_BYTES = 1_048_576
 
 export const RPC_DEFAULT_ENDPOINTS = {

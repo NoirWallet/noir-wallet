@@ -25,6 +25,7 @@ interface PrivateBroadcastFetchScope {
 
 interface PrivateBroadcastFetchController {
   resolve: TransportResolver
+  usesPrivateBroadcast(): Promise<boolean>
   duringWalletSync<T>(operation: () => Promise<T>): Promise<T>
   beginSend(): () => void
 }
@@ -112,6 +113,23 @@ export function createTransportPrivateBroadcastFetch(
   const requestTimeoutMs = options.requestTimeoutMs ?? PRIVATE_TRANSPORT.workerRequestTimeoutMs
   const modeTimeoutMs = options.modeTimeoutMs ?? PRIVATE_TRANSPORT.workerModeTimeoutMs
 
+  async function providerFor(
+    activePort: MessagePort,
+    category: TransportRouteCategory,
+    signal?: AbortSignal | null
+  ) {
+    try {
+      const mode = await exchange(activePort, { kind: 'mode' }, signal, modeTimeoutMs)
+      if (activePort !== port || mode.kind !== 'mode' || !isTransportRouting(mode.routing)) {
+        throw new TypeError(TRANSPORT_UNAVAILABLE_ERROR)
+      }
+      return selectTransportProvider(mode.routing, TRANSPORT_CATEGORY_GROUPS[category])
+    } catch {
+      signal?.throwIfAborted()
+      throw workerFailure()
+    }
+  }
+
   async function tunnelFetch(
     activePort: MessagePort,
     request: Request,
@@ -140,23 +158,17 @@ export function createTransportPrivateBroadcastFetch(
   }
 
   return {
+    async usesPrivateBroadcast() {
+      if (!port) throw workerFailure()
+      return (await providerFor(port, 'broadcast')) !== null
+    },
     async resolve(input, _init, purpose, signal) {
       const url = requestUrl(input, options.base)
       const category = url && lightwalletdKind(url, purpose, walletSyncDirect())
       if (!category) return null
       const activePort = port
       if (!activePort) throw workerFailure()
-      let providerId: string | null
-      try {
-        const mode = await exchange(activePort, { kind: 'mode' }, signal, modeTimeoutMs)
-        if (activePort !== port || mode.kind !== 'mode' || !isTransportRouting(mode.routing)) {
-          throw new TypeError(TRANSPORT_UNAVAILABLE_ERROR)
-        }
-        providerId = selectTransportProvider(mode.routing, TRANSPORT_CATEGORY_GROUPS[category])
-      } catch {
-        signal?.throwIfAborted()
-        throw workerFailure()
-      }
+      const providerId = await providerFor(activePort, category, signal)
       signal?.throwIfAborted()
       if (providerId === null) return null
       return {
