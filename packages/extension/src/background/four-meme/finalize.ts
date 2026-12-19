@@ -1,12 +1,21 @@
 import { FOUR_MEME_BSC_ZEC } from './origin'
 import type { FourMemeUnsignedTx } from './execute'
+import { RHEA_API_URL } from '@/config/intents'
+import { postFourMemeRheaJson } from './rhea'
 
-const OMNI_TRADE_FINALIZE_URL = 'https://api.rhea.finance/crosschain/swap/omnitrade/finalize'
+const OMNI_TRADE_FINALIZE_URL = `${RHEA_API_URL}/crosschain/swap/omnitrade/finalize`
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null
+}
+
+function readTxValue(value: unknown): string {
+  if (typeof value === 'string' && value.length > 0) return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (typeof value === 'bigint') return value.toString()
+  return '0'
 }
 
 function readTx(value: unknown): FourMemeUnsignedTx | undefined {
@@ -15,7 +24,7 @@ function readTx(value: unknown): FourMemeUnsignedTx | undefined {
   return Object.freeze({
     to: record.to,
     data: record.data,
-    value: typeof record.value === 'string' ? record.value : '0',
+    value: readTxValue(record.value),
     ...(typeof record.from === 'string' ? { from: record.from } : {})
   })
 }
@@ -36,22 +45,21 @@ export async function finalizeFourMemeOmniTrade(input: {
   readonly amount: string
 }): Promise<FourMemeFinalizedExecution> {
   const signature = input.signature.replace(/^0x/i, '')
-  const response = await fetch(OMNI_TRADE_FINALIZE_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
+  const data = await postFourMemeRheaJson(
+    OMNI_TRADE_FINALIZE_URL,
+    {
       signature,
       mcaSigning: { messageToSign: input.messageToSign }
-    })
-  })
-  const parsed: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
-    throw new Error('Privacy Mode execution failed.')
-  }
-  const envelope = asRecord(parsed)
-  const data = envelope && 'data' in envelope ? envelope.data : parsed
+    },
+    'Privacy Mode execution failed.'
+  )
   const wrapped = asRecord(data)
-  const txSource = wrapped && 'tx' in wrapped ? wrapped.tx : data
+  const txSource =
+    wrapped && 'tx' in wrapped
+      ? wrapped.tx
+      : wrapped && 'unsignedTx' in wrapped
+        ? wrapped.unsignedTx
+        : data
   const approveSource = wrapped && 'approve' in wrapped ? wrapped.approve : undefined
   const approveRecord = asRecord(approveSource)
   const approve = readTx(approveRecord?.tx ?? approveSource)

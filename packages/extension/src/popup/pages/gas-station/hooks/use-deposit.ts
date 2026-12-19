@@ -8,7 +8,7 @@ import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
-import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
+import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { toast } from '@/store/toast-store'
 import { useWalletStore } from '@/store/wallet-store'
 import {
@@ -55,14 +55,15 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     activeAccount?.walletId === walletId &&
     activeAccount?.accountId === accountId
   const selectedInContext = selectedAsset?.context === `${network}:${walletId}:${accountId}`
-  const portfolio = usePortfolioSnapshot(
-    validScope && open ? (selectedInContext ? selectedAsset.walletId : walletId) : null,
-    validScope && open ? (selectedInContext ? selectedAsset.accountId : accountId) : null,
-    {
-      enabled: open && validScope,
-      refreshConfidential: false
-    }
-  )
+  const portfolioWalletId =
+    validScope && open ? (selectedInContext ? selectedAsset.walletId : walletId) : null
+  const portfolioAccountId =
+    validScope && open ? (selectedInContext ? selectedAsset.accountId : accountId) : null
+  const portfolio = usePortfolioSnapshot(portfolioWalletId, portfolioAccountId, {
+    enabled: open && validScope,
+    refreshConfidential: false
+  })
+  const zcash = useZcashBalance(network, portfolioWalletId, portfolioAccountId)
   const prices = useAssetPrices(network, open, { kind: 'assets' })
   const { chains } = useChains(gasStationApi)
   const depositTarget = useGasStationChainStore(state =>
@@ -81,7 +82,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     address: string
     scope: string
   } | null>(null)
-  const [sent, setSent] = useState(false)
   const [catalog, setCatalog] = useState<
     readonly import('@/core/services/intents-api').SwapToken[]
   >([])
@@ -92,7 +92,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const [quoteState, setQuoteState] = useState<{ key: string; quote: QuoteResult } | null>(null)
   const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
   const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
-  const assets = listDepositAssets(validScope ? portfolio.model : null)
+  const assets = listDepositAssets(validScope ? portfolio.model : null, { network, zcash })
   const asset = selectedAsset
     ? validScope && selectedInContext
       ? (assets.find(item => item.assetId === selectedAsset.asset.assetId) ?? null)
@@ -413,14 +413,13 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     setSendError(null)
     try {
       const submission = await approveGasStationDepositSend(send)
-      preparedRef.current = null
-      setPreparedSend(null)
-      setPreparedKey(null)
       if (submission.value.status !== 'broadcast') {
+        preparedRef.current = null
+        setPreparedSend(null)
+        setPreparedKey(null)
         setSendError(
           'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
         )
-        setSent(true)
         return
       }
       const pending = {
@@ -428,28 +427,25 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         scope: JSON.stringify([network, send.context.walletId, send.context.accountId])
       }
       setPendingReport(pending)
-      setSent(true)
-      try {
-        await report(pending.address, pending.scope)
-      } catch {
-        setSendError(
-          'Transfer submitted, but the deposit report could not be confirmed. Check your activity before sending again.'
-        )
-        return
-      }
-      setPendingReport(null)
-      setSent(false)
       setSendError(null)
       toast.success('Deposit submitted', 'Your deposit is awaiting confirmation.')
       onOpenChange(false)
+      preparedRef.current = null
+      setPreparedSend(null)
+      setPreparedKey(null)
       try {
         onUpdate?.()
       } catch {}
+      try {
+        await report(pending.address, pending.scope)
+      } catch (error) {
+        console.log(error)
+      }
+      setPendingReport(null)
     } catch (error) {
       preparedRef.current = null
       setPreparedSend(null)
       setPreparedKey(null)
-      setSent(true)
       setSendError(
         `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
       )
@@ -522,7 +518,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     pendingReport,
     reviewActive,
     sendError,
-    sent,
     canClose: !busyRef.current,
     changeAmount,
     selectPreset,

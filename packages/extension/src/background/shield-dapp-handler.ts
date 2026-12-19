@@ -10,14 +10,30 @@ import { isAddress } from 'viem'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
-import { hasFourMemeExecutionScope, isFourMemeQueryMethod } from './four-meme/params'
+import {
+  hasFourMemeExecutionScope,
+  isFourMemeMcaMethod,
+  isFourMemeQueryMethod
+} from './four-meme/params'
+import {
+  approveFourMemeShield,
+  executeApprovedFourMemeMcaFunding,
+  getFourMemePayer,
+  getFourMemeMcaFunding,
+  setFourMemeSetupStatus,
+  signFourMemeMessage
+} from './four-meme/mca-channel'
 import {
   executeFourMemeShield,
   getFourMemeBalance,
   getFourMemeReceivingAddress,
   getFourMemeShieldStatus,
+  readFourMemeApprove,
   readFourMemeExecution,
-  readFourMemeQuery
+  readFourMemeMcaFunding,
+  readFourMemeQuery,
+  readFourMemeSignMessage,
+  readFourMemeStatusUpdate
 } from './four-meme/shield'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'
@@ -372,7 +388,9 @@ export async function handleShieldDAppRequest(input: {
     walletConnected: input.walletConnected
   }
   const fourMemeRequest =
-    isFourMemeQueryMethod(input.method) || hasFourMemeExecutionScope(input.method, input.params)
+    isFourMemeQueryMethod(input.method) ||
+    isFourMemeMcaMethod(input.method) ||
+    hasFourMemeExecutionScope(input.method, input.params)
   if (fourMemeRequest) {
     const { origin, scope } = await requireConnectedShieldSite(site)
     if (isFourMemeQueryMethod(input.method)) {
@@ -383,11 +401,70 @@ export async function handleShieldDAppRequest(input: {
       if (input.method === 'shield_getBalance') {
         return getFourMemeBalance({ origin, scope, fourMeme: query.params })
       }
+      if (input.method === 'shield_getFourMemePayer') {
+        return getFourMemePayer({ origin, scope })
+      }
+      if (input.method === 'shield_getFourMemeMcaFunding') {
+        return getFourMemeMcaFunding({
+          origin,
+          scope,
+          direction: query.direction,
+          params: query.params
+        })
+      }
       return getFourMemeShieldStatus({
         origin,
         scope,
         direction: query.direction,
         params: query.params
+      })
+    }
+    if (input.method === 'shield_approveFourMeme') {
+      const approval = readFourMemeApprove(input.params)
+      return approveFourMemeShield({
+        origin,
+        scope,
+        direction: approval.direction,
+        amount: approval.amount,
+        params: approval.params,
+        quoteId: approval.quoteId,
+        review: approval.review,
+        requestApproval: input.requestApproval,
+        verifySite: async () => {
+          await requireConnectedShieldSite(site)
+        }
+      })
+    }
+    if (input.method === 'shield_signFourMemeMessage') {
+      const signing = readFourMemeSignMessage(input.params)
+      return signFourMemeMessage({
+        origin,
+        scope,
+        direction: signing.direction,
+        amount: signing.amount,
+        params: signing.params,
+        message: signing.message
+      })
+    }
+    if (input.method === 'shield_executeFourMemeMcaFunding') {
+      const funding = readFourMemeMcaFunding(input.params)
+      return executeApprovedFourMemeMcaFunding({
+        origin,
+        scope,
+        direction: funding.direction,
+        amount: funding.amount,
+        params: funding.params,
+        nativeTransfer: funding.nativeTransfer
+      })
+    }
+    if (input.method === 'shield_setFourMemeStatus') {
+      const update = readFourMemeStatusUpdate(input.params)
+      return setFourMemeSetupStatus({
+        origin,
+        scope,
+        direction: update.direction,
+        amount: update.amount,
+        params: update.params
       })
     }
     const execution = readFourMemeExecution(
@@ -400,6 +477,7 @@ export async function handleShieldDAppRequest(input: {
       direction: input.method === 'shield_transfer' ? 'unshield' : 'shield',
       amount: execution.amount,
       params: execution.params,
+      requestId: execution.requestId,
       quoteId: execution.quoteId,
       build: execution.build,
       review: execution.review,

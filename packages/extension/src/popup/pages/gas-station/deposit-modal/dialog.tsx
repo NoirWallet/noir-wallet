@@ -37,7 +37,6 @@ export function GasStationDepositDialog({
     pendingReport,
     reviewActive,
     sendError,
-    sent,
     prepare,
     confirm
   } = deposit
@@ -58,7 +57,9 @@ export function GasStationDepositDialog({
           className="gap-0 rounded-none border-0 bg-[#1E1E27] px-4 pb-[19px] pt-[18px] text-white shadow-none"
         >
           <div className="flex h-[34px] items-start justify-between px-1">
-            <DialogTitle className="text-lg font-medium leading-[23px]">Gas Deposit</DialogTitle>
+            <DialogTitle className="text-lg font-medium leading-[23px]">
+              {reviewActive ? 'Confirm Deposit' : 'Gas Deposit'}
+            </DialogTitle>
             <button
               type="button"
               onClick={() => {
@@ -78,7 +79,7 @@ export function GasStationDepositDialog({
             </button>
           </div>
           <div className="mt-[18px]">
-            {!reviewActive && !sent && (
+            {!reviewActive && (
               <>
                 <GasStationDepositAmount
                   amount={amount}
@@ -95,7 +96,7 @@ export function GasStationDepositDialog({
               </>
             )}
           </div>
-          {!reviewActive && !sent && (
+          {!reviewActive && (
             <>
               <div className="mt-[13px] flex items-center justify-between text-sm leading-[18px]">
                 <span className="text-[#A7A9AF]">Est. Receive</span>
@@ -153,15 +154,6 @@ export function GasStationDepositDialog({
               onConfirm={() => void confirm()}
               onCancel={deposit.cancelReview}
             />
-          )}
-          {sent && (
-            <div role="status" className="space-y-3 py-5 text-sm">
-              <p>
-                {pendingReport
-                  ? 'Transfer submitted; deposit record needs reporting.'
-                  : 'Transfer submitted. Check your activity for its status.'}
-              </p>
-            </div>
           )}
           {sendError && !reviewActive && (
             <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">

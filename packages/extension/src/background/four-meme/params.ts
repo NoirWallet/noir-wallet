@@ -58,6 +58,40 @@ export function parseFourMemeParams(value: unknown): FourMemeParams {
   })
 }
 
+function parseRequestId(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new ShieldProviderError(-32602, 'Shield request ID is invalid.')
+  }
+  const requestId = value.trim()
+  if (requestId.length === 0 || requestId.length > 128 || requestId !== value) {
+    throw new ShieldProviderError(-32602, 'Shield request ID is invalid.')
+  }
+  return requestId
+}
+
+export function parseFourMemeStatusParams(value: unknown): FourMemeParams & {
+  readonly requestId?: string
+} {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record)
+  if (
+    !keys.every(key => ['chain', 'token', 'referenceId', 'requestId'].includes(key)) ||
+    !['chain', 'token', 'referenceId'].every(key => keys.includes(key))
+  ) {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+  const params = parseFourMemeParams({
+    chain: record.chain,
+    token: record.token,
+    referenceId: record.referenceId
+  })
+  if (!Object.prototype.hasOwnProperty.call(record, 'requestId')) return params
+  return Object.freeze({ ...params, requestId: parseRequestId(record.requestId) })
+}
+
 function readAmount(value: unknown): string {
   if (
     typeof value !== 'string' ||
@@ -76,6 +110,7 @@ export function readFourMemeExecution(
 ): {
   amount: string
   params: FourMemeParams
+  requestId: string
   quoteId: string
   build: unknown
   review: unknown
@@ -87,7 +122,7 @@ export function readFourMemeExecution(
   const scopeKey = direction === 'unshield' ? 'unshield' : 'fourMeme'
   const forbidden = direction === 'unshield' ? 'fourMeme' : 'unshield'
   const keys = Object.keys(record)
-  const allowed = ['layer', 'amount', scopeKey, 'quoteId', 'build', 'review']
+  const allowed = ['layer', 'amount', scopeKey, 'quoteId', 'build', 'review', 'requestId']
   if (
     record.layer !== 'near-confidential' ||
     Object.prototype.hasOwnProperty.call(record, forbidden) ||
@@ -111,6 +146,7 @@ export function readFourMemeExecution(
   return {
     amount: readAmount(record.amount),
     params: parseFourMemeParams(record[scopeKey]),
+    requestId: parseRequestId(record.requestId),
     quoteId: record.quoteId,
     build: record.build,
     review: record.review
@@ -121,8 +157,170 @@ export function isFourMemeQueryMethod(method: string): boolean {
   return (
     method === 'shield_getReceivingAddress' ||
     method === 'shield_getBalance' ||
-    method === 'shield_getShieldStatus'
+    method === 'shield_getShieldStatus' ||
+    method === 'shield_getFourMemePayer' ||
+    method === 'shield_getFourMemeMcaFunding'
   )
+}
+
+export function isFourMemeMcaMethod(method: string): boolean {
+  return (
+    method === 'shield_approveFourMeme' ||
+    method === 'shield_signFourMemeMessage' ||
+    method === 'shield_executeFourMemeMcaFunding' ||
+    method === 'shield_setFourMemeStatus'
+  )
+}
+
+function readFourMemeScopeParams(params: unknown): {
+  direction: FourMemeDirection
+  params: FourMemeParams
+  record: Record<string, unknown>
+} {
+  if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+  const record = params as Record<string, unknown>
+  const hasFourMeme = Object.prototype.hasOwnProperty.call(record, 'fourMeme')
+  const hasUnshield = Object.prototype.hasOwnProperty.call(record, 'unshield')
+  if (hasFourMeme === hasUnshield) {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+  return {
+    direction: hasUnshield ? 'unshield' : 'shield',
+    params: parseFourMemeParams(hasUnshield ? record.unshield : record.fourMeme),
+    record
+  }
+}
+
+function requireExactKeys(record: Record<string, unknown>, allowed: readonly string[]): void {
+  const keys = Object.keys(record)
+  if (keys.length !== allowed.length || keys.some(key => !allowed.includes(key))) {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+}
+
+export function readFourMemeApprove(params: unknown): {
+  amount: string
+  direction: FourMemeDirection
+  params: FourMemeParams
+  quoteId: string
+  review: unknown
+} {
+  const scoped = readFourMemeScopeParams(params)
+  const scopeKey = scoped.direction === 'unshield' ? 'unshield' : 'fourMeme'
+  requireExactKeys(scoped.record, ['layer', 'amount', scopeKey, 'quoteId', 'review'])
+  if (scoped.record.layer !== 'near-confidential') {
+    throw new ShieldProviderError(-32602, 'Shield receive is invalid.')
+  }
+  if (
+    typeof scoped.record.quoteId !== 'string' ||
+    scoped.record.quoteId.length === 0 ||
+    scoped.record.quoteId.length > 128
+  ) {
+    throw new ShieldProviderError(-32602, 'Shield quote ID is invalid.')
+  }
+  return {
+    amount: readAmount(scoped.record.amount),
+    direction: scoped.direction,
+    params: scoped.params,
+    quoteId: scoped.record.quoteId,
+    review: scoped.record.review
+  }
+}
+
+export function readFourMemeSignMessage(params: unknown): {
+  amount: string
+  direction: FourMemeDirection
+  params: FourMemeParams
+  message: string
+} {
+  const scoped = readFourMemeScopeParams(params)
+  const scopeKey = scoped.direction === 'unshield' ? 'unshield' : 'fourMeme'
+  requireExactKeys(scoped.record, ['layer', 'amount', scopeKey, 'message'])
+  if (scoped.record.layer !== 'near-confidential') {
+    throw new ShieldProviderError(-32602, 'Shield receive is invalid.')
+  }
+  if (
+    typeof scoped.record.message !== 'string' ||
+    scoped.record.message.length === 0 ||
+    scoped.record.message.length > 16_384
+  ) {
+    throw new ShieldProviderError(-32602, 'Shield signing message is invalid.')
+  }
+  return {
+    amount: readAmount(scoped.record.amount),
+    direction: scoped.direction,
+    params: scoped.params,
+    message: scoped.record.message
+  }
+}
+
+function readEvmAddress(value: unknown, message: string): string {
+  if (typeof value !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(value)) {
+    throw new ShieldProviderError(-32602, message)
+  }
+  return value
+}
+
+function readWeiAmount(value: unknown): string {
+  if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) {
+    throw new ShieldProviderError(-32602, 'MCA setup funding amount is invalid.')
+  }
+  return value
+}
+
+export function readFourMemeMcaFunding(params: unknown): {
+  amount: string
+  direction: FourMemeDirection
+  params: FourMemeParams
+  nativeTransfer: { to: string; value: string; from: string }
+} {
+  const scoped = readFourMemeScopeParams(params)
+  const scopeKey = scoped.direction === 'unshield' ? 'unshield' : 'fourMeme'
+  requireExactKeys(scoped.record, ['layer', 'amount', scopeKey, 'nativeTransfer'])
+  if (scoped.record.layer !== 'near-confidential') {
+    throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+  }
+  const transfer = scoped.record.nativeTransfer
+  if (typeof transfer !== 'object' || transfer === null || Array.isArray(transfer)) {
+    throw new ShieldProviderError(-32602, 'MCA setup funding is unavailable.')
+  }
+  const record = transfer as Record<string, unknown>
+  requireExactKeys(record, ['to', 'value', 'from'])
+  return {
+    amount: readAmount(scoped.record.amount),
+    direction: scoped.direction,
+    params: scoped.params,
+    nativeTransfer: {
+      to: readEvmAddress(record.to, 'MCA setup deposit address is invalid.'),
+      value: readWeiAmount(record.value),
+      from: readEvmAddress(record.from, 'MCA setup payer address is invalid.')
+    }
+  }
+}
+
+export function readFourMemeStatusUpdate(params: unknown): {
+  amount: string
+  direction: FourMemeDirection
+  params: FourMemeParams
+  status: 'setting-up-account'
+} {
+  const scoped = readFourMemeScopeParams(params)
+  const scopeKey = scoped.direction === 'unshield' ? 'unshield' : 'fourMeme'
+  requireExactKeys(scoped.record, ['layer', 'amount', scopeKey, 'status'])
+  if (
+    scoped.record.layer !== 'near-confidential' ||
+    scoped.record.status !== 'setting-up-account'
+  ) {
+    throw new ShieldProviderError(-32602, 'Shield status is invalid.')
+  }
+  return {
+    amount: readAmount(scoped.record.amount),
+    direction: scoped.direction,
+    params: scoped.params,
+    status: 'setting-up-account'
+  }
 }
 
 export function hasFourMemeExecutionScope(method: string, params: unknown): boolean {
@@ -142,7 +340,7 @@ export function readFourMemeQuery(
   params: unknown
 ): {
   direction: FourMemeDirection
-  params: FourMemeParams
+  params: FourMemeParams & { readonly requestId?: string }
 } {
   if (typeof params !== 'object' || params === null || Array.isArray(params)) {
     throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
@@ -151,6 +349,19 @@ export function readFourMemeQuery(
   const hasFourMeme = Object.prototype.hasOwnProperty.call(record, 'fourMeme')
   const hasUnshield = Object.prototype.hasOwnProperty.call(record, 'unshield')
   if (method === 'shield_getShieldStatus') {
+    if (hasFourMeme === hasUnshield) {
+      throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+    }
+    const keys = Object.keys(record)
+    if (keys.length !== 1) {
+      throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
+    }
+    return {
+      direction: hasUnshield ? 'unshield' : 'shield',
+      params: parseFourMemeStatusParams(hasUnshield ? record.unshield : record.fourMeme)
+    }
+  }
+  if (method === 'shield_getFourMemePayer' || method === 'shield_getFourMemeMcaFunding') {
     if (hasFourMeme === hasUnshield) {
       throw new ShieldProviderError(-32602, 'four.meme parameters are invalid.')
     }

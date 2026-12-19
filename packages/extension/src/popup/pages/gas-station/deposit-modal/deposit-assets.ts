@@ -1,6 +1,16 @@
 import Big from '@/lib/big'
+import { getZcashChainId } from '@/core/chains/registry'
+import { getFundingBalance } from '@/core/wallet/funding-balance'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
-import type { PortfolioReadModel } from '@/core/portfolio'
+import type { PortfolioAssetView, PortfolioReadModel } from '@/core/portfolio'
+import type { Network } from '@/types'
+import type { FundingSource, ZcashBalance } from '@/types/wallet'
+
+export interface DepositAssetBalanceContext {
+  readonly network: Network
+  readonly zcash?: ZcashBalance | null
+  readonly source?: FundingSource
+}
 
 export interface DepositAsset {
   readonly key: string
@@ -13,8 +23,40 @@ export interface DepositAsset {
   readonly available: string
 }
 
+/**
+ * Spendable amount shown by the deposit token selector.
+ * Zcash uses the selected funding source; other assets prefer the public account balance.
+ */
+export function resolveDepositAssetAvailable(
+  view: PortfolioAssetView,
+  context?: DepositAssetBalanceContext
+): string {
+  if (
+    context &&
+    view.asset.kind === 'native' &&
+    view.asset.chainId === getZcashChainId(context.network)
+  ) {
+    if (!context.zcash) {
+      return formatBaseUnitDecimalAmount(view.balance.availableRaw, view.metadata.decimals)
+    }
+    return getFundingBalance(context.zcash, context.source ?? 'transparent').available
+  }
+  const publicRaw = view.balance.mainRaw
+  const availableRaw = view.balance.availableRaw
+  const raw =
+    publicRaw === undefined
+      ? availableRaw
+      : BigInt(publicRaw) < BigInt(availableRaw)
+        ? publicRaw
+        : availableRaw
+  return formatBaseUnitDecimalAmount(raw, view.metadata.decimals)
+}
+
 /** The picker lists wallet-held assets, independently of Gas Station deposit availability. */
-export function listDepositAssets(portfolio: PortfolioReadModel | null): DepositAsset[] {
+export function listDepositAssets(
+  portfolio: PortfolioReadModel | null,
+  context?: DepositAssetBalanceContext
+): DepositAsset[] {
   if (!portfolio) return []
   return portfolio.assets.map(view => ({
     key: view.asset.id,
@@ -26,7 +68,7 @@ export function listDepositAssets(portfolio: PortfolioReadModel | null): Deposit
     symbol: view.metadata.symbol,
     iconUrl: view.metadata.iconUrl,
     decimals: view.metadata.decimals,
-    available: formatBaseUnitDecimalAmount(view.balance.availableRaw, view.metadata.decimals)
+    available: resolveDepositAssetAvailable(view, context)
   }))
 }
 

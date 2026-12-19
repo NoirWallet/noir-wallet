@@ -3,8 +3,10 @@ import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
+import { backgroundZcashWalletRuntime } from '../zcash-wallet-runtime'
 import {
   createFourMemeBscRpc,
+  hasFourMemeReceivingDepositAfter,
   isEmptyFourMemeAddress,
   readFourMemeNativeBalance,
   readFourMemeZecBalance
@@ -12,7 +14,14 @@ import {
 import { executeFourMemeBuild, parseFourMemeBuild, type FourMemeBuild } from './execute'
 import { fourMemeBuildDigest } from './digest'
 import { deriveFourMemeReceivingAddress } from './keyring'
-import { FOUR_MEME_CHAIN_ID, FOUR_MEME_GAS_BOOTSTRAP_WEI, isFourMemeOrigin } from './origin'
+import { FOUR_MEME_CHAIN_ID, isFourMemeOrigin } from './origin'
+import { estimateFourMemeReceivingNativeCost } from './gas-estimate'
+import {
+  hasFourMemeDestinationReceive,
+  isFourMemeShieldSettled,
+  isFourMemeUnshieldSettled
+} from './status'
+import { fourMemeApprovalSessionKey, readFourMemeApproval, writeFourMemeApproval } from './session'
 import type { FourMemeParams, FourMemeScope } from './params'
 import {
   readFourMemeBatch,
@@ -27,30 +36,43 @@ import {
 
 const repository = new IndexedDbStorageV2Repository()
 const TERMINAL_STATUSES = new Set<FourMemeStatusName>(['completed'])
-const approvedSessions = new Map<string, number>()
+const IN_FLIGHT_STATUSES = new Set<FourMemeStatusName>([
+  'awaiting-approval',
+  'awaiting-gas',
+  'funding-gas',
+  'setting-up-account',
+  'bridging',
+  'confidential-processing',
+  'confirming'
+])
 
 export type { FourMemeParams, FourMemeScope }
 export {
   hasFourMemeExecutionScope,
+  isFourMemeMcaMethod,
   isFourMemeQueryMethod,
   parseFourMemeParams,
+  readFourMemeApprove,
   readFourMemeExecution,
-  readFourMemeQuery
+  readFourMemeMcaFunding,
+  readFourMemeQuery,
+  readFourMemeSignMessage,
+  readFourMemeStatusUpdate
 } from './params'
 
-function requireMainnet(): void {
+export function requireMainnet(): void {
   if (DEFAULT_NETWORK !== 'mainnet') {
     throw new ShieldProviderError(4200, 'four.meme Shield is available only in Mainnet Mode.')
   }
 }
 
-function requireOrigin(origin: string): void {
+export function requireOrigin(origin: string): void {
   if (!isFourMemeOrigin(origin)) {
     throw new ShieldProviderError(4100, 'This site is not authorized for four.meme Shield.')
   }
 }
 
-async function requireSoftwareAccount(scope: FourMemeScope): Promise<number> {
+export async function requireSoftwareAccount(scope: FourMemeScope): Promise<number> {
   const snapshot = await readActiveStorageV2Snapshot(repository)
   const keyDomain = snapshot?.keyDomains.find(item => item.id === scope.keyDomainId)
   const account = snapshot?.accounts.find(
@@ -71,19 +93,31 @@ function publicReceiving(record: FourMemeReceivingRecord, referenceId: string) {
   })
 }
 
-async function persistStatus(
+export async function persistStatus(
   scope: FourMemeScope,
   direction: FourMemeDirection,
-  record: { status: FourMemeStatusName; referenceId: string; transactionHash?: string }
+  record: {
+    status: FourMemeStatusName
+    referenceId: string
+    requestId?: string
+    transactionHash?: string
+    receivingBalanceRaw?: string
+  }
 ): Promise<void> {
   const stored = await readFourMemeStatus(
     scope.network,
     scope.keyDomainId,
     scope.accountId,
     direction,
-    record.referenceId
+    record.referenceId,
+    record.requestId
   )
-  if (stored && TERMINAL_STATUSES.has(stored.status) && stored.status !== record.status) {
+  if (
+    record.requestId &&
+    stored &&
+    TERMINAL_STATUSES.has(stored.status) &&
+    stored.status !== record.status
+  ) {
     return
   }
   await writeFourMemeStatus(scope.network, scope.keyDomainId, scope.accountId, direction, record)
@@ -215,7 +249,13 @@ async function refreshFourMemeStatus(input: {
   readonly scope: FourMemeScope
   readonly direction: FourMemeDirection
   readonly params: FourMemeParams
-  readonly stored: { status: FourMemeStatusName; transactionHash?: string }
+  readonly stored: {
+    status: FourMemeStatusName
+    requestId?: string
+    transactionHash?: string
+    receivingBalanceRaw?: string
+    updatedAt: number
+  }
 }): Promise<FourMemeStatusName> {
   if (TERMINAL_STATUSES.has(input.stored.status) || input.stored.status === 'failed') {
     return input.stored.status
@@ -227,37 +267,91 @@ async function refreshFourMemeStatus(input: {
   ) {
     return input.stored.status
   }
-  const receiving = await getFourMemeReceivingAddress({
-    origin: input.origin,
-    scope: input.scope,
-    fourMeme: input.params
-  })
-  const balance = await readFourMemeZecBalance(createFourMemeBscRpc(), receiving.address)
-  if (input.direction === 'shield' && balance.raw === '0' && input.stored.transactionHash) {
-    await persistStatus(input.scope, 'shield', {
-      status: 'completed',
-      referenceId: input.params.referenceId,
-      transactionHash: input.stored.transactionHash
-    })
-    return 'completed'
+  const rpc = createFourMemeBscRpc()
+  if (input.direction === 'shield' && input.stored.transactionHash) {
+    const receipt = await rpc.getTransactionReceipt(input.stored.transactionHash)
+    if (receipt?.status === 'failed') {
+      await persistStatus(input.scope, 'shield', {
+        status: 'failed',
+        referenceId: input.params.referenceId,
+        ...(input.stored.requestId ? { requestId: input.stored.requestId } : {}),
+        transactionHash: input.stored.transactionHash
+      })
+      return 'failed'
+    }
+    const destinationReceived = await hasShieldDestinationReceive(
+      input.scope,
+      input.stored.updatedAt
+    )
+    if (
+      isFourMemeShieldSettled({
+        sourceSucceeded: receipt?.status === 'success',
+        destinationReceived
+      })
+    ) {
+      await persistStatus(input.scope, 'shield', {
+        status: 'completed',
+        referenceId: input.params.referenceId,
+        ...(input.stored.requestId ? { requestId: input.stored.requestId } : {}),
+        transactionHash: input.stored.transactionHash
+      })
+      return 'completed'
+    }
+    return input.stored.status
   }
-  if (input.direction === 'unshield' && balance.raw !== '0') {
-    await persistStatus(input.scope, 'unshield', {
-      status: 'completed',
-      referenceId: input.params.referenceId,
-      ...(input.stored.transactionHash ? { transactionHash: input.stored.transactionHash } : {}),
-      ...(balance.transactionHash ? { transactionHash: balance.transactionHash } : {})
+  if (input.direction === 'unshield' && input.stored.transactionHash) {
+    const receiving = await getFourMemeReceivingAddress({
+      origin: input.origin,
+      scope: input.scope,
+      fourMeme: input.params
     })
-    return 'completed'
+    const balance = await readFourMemeZecBalance(rpc, receiving.address)
+    const received = isFourMemeUnshieldSettled({
+      currentBalanceRaw: balance.raw,
+      ...(input.stored.receivingBalanceRaw
+        ? { previousBalanceRaw: input.stored.receivingBalanceRaw }
+        : {}),
+      depositAfterStart: input.stored.receivingBalanceRaw
+        ? false
+        : await hasFourMemeReceivingDepositAfter(rpc, receiving.address, input.stored.updatedAt)
+    })
+    if (received) {
+      await persistStatus(input.scope, 'unshield', {
+        status: 'completed',
+        referenceId: input.params.referenceId,
+        ...(input.stored.requestId ? { requestId: input.stored.requestId } : {}),
+        ...(input.stored.receivingBalanceRaw
+          ? { receivingBalanceRaw: input.stored.receivingBalanceRaw }
+          : {}),
+        transactionHash: input.stored.transactionHash
+      })
+      return 'completed'
+    }
   }
   return input.stored.status
+}
+
+async function hasShieldDestinationReceive(
+  scope: FourMemeScope,
+  sinceMs: number
+): Promise<boolean> {
+  try {
+    backgroundZcashWalletRuntime.requestSync()
+    const entries = await backgroundZcashWalletRuntime.getTransactionHistory(
+      scope.keyDomainId,
+      scope.accountId
+    )
+    return hasFourMemeDestinationReceive(entries, sinceMs)
+  } catch {
+    return false
+  }
 }
 
 export async function getFourMemeShieldStatus(input: {
   readonly origin: string
   readonly scope: FourMemeScope
   readonly direction: FourMemeDirection
-  readonly params: FourMemeParams
+  readonly params: FourMemeParams & { readonly requestId?: string }
 }) {
   requireMainnet()
   requireOrigin(input.origin)
@@ -267,7 +361,8 @@ export async function getFourMemeShieldStatus(input: {
     input.scope.keyDomainId,
     input.scope.accountId,
     input.direction,
-    input.params.referenceId
+    input.params.referenceId,
+    input.params.requestId
   )
   if (stored) {
     const status = await refreshFourMemeStatus({ ...input, stored })
@@ -276,12 +371,29 @@ export async function getFourMemeShieldStatus(input: {
       input.scope.keyDomainId,
       input.scope.accountId,
       input.direction,
-      input.params.referenceId
+      input.params.referenceId,
+      input.params.requestId ?? stored.requestId
     )
     return Object.freeze({
       status,
       referenceId: input.params.referenceId,
+      ...(latest?.requestId ? { requestId: latest.requestId } : {}),
       ...(latest?.transactionHash ? { transactionHash: latest.transactionHash } : {})
+    })
+  }
+  if (input.params.requestId) {
+    if (input.direction === 'unshield') {
+      return Object.freeze({ status: 'ready-to-shield', referenceId: input.params.referenceId })
+    }
+    const receiving = await getFourMemeReceivingAddress({
+      origin: input.origin,
+      scope: input.scope,
+      fourMeme: input.params
+    })
+    const balance = await readFourMemeZecBalance(createFourMemeBscRpc(), receiving.address)
+    return Object.freeze({
+      status: balance.raw === '0' ? 'awaiting-deposit' : 'ready-to-shield',
+      referenceId: input.params.referenceId
     })
   }
   if (input.direction === 'unshield') {
@@ -306,7 +418,7 @@ export async function getFourMemeShieldStatus(input: {
   })
 }
 
-async function readShieldedAddress(scope: FourMemeScope): Promise<string> {
+export async function readShieldedAddress(scope: FourMemeScope): Promise<string> {
   const account = useWalletStore.getState().getAccount(scope.keyDomainId, scope.accountId)
   const shielded = account?.addresses?.shielded
   if (typeof shielded !== 'string' || shielded.length === 0) {
@@ -315,7 +427,7 @@ async function readShieldedAddress(scope: FourMemeScope): Promise<string> {
   return shielded
 }
 
-function parseReview(value: unknown): Record<string, string> {
+export function parseReview(value: unknown): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new ShieldProviderError(-32602, 'Shield review is invalid.')
   }
@@ -327,6 +439,9 @@ function parseReview(value: unknown): Record<string, string> {
     'totalFee',
     'requiresMcaSetup',
     'requiresGasBootstrap',
+    'mcaSetupFeeBnb',
+    'mcaSetupFeeZec',
+    'payerAddress',
     'expiresAt'
   ]) {
     const field = record[key]
@@ -340,34 +455,13 @@ function parseReview(value: unknown): Record<string, string> {
   return review
 }
 
-function approvalSessionKey(input: {
-  origin: string
-  scope: FourMemeScope
-  direction: FourMemeDirection
-  referenceId: string
-  amount: string
-  from: string
-  to: string
-}): string {
-  return [
-    input.origin,
-    input.scope.network,
-    input.scope.keyDomainId,
-    input.scope.accountId,
-    input.direction,
-    input.referenceId,
-    input.amount,
-    input.from.toLowerCase(),
-    input.to.toLowerCase()
-  ].join(':')
-}
-
 export async function executeFourMemeShield(input: {
   readonly origin: string
   readonly scope: FourMemeScope
   readonly direction: FourMemeDirection
   readonly amount: string
   readonly params: FourMemeParams
+  readonly requestId: string
   readonly quoteId: string
   readonly build: unknown
   readonly review: unknown
@@ -414,13 +508,29 @@ export async function executeFourMemeShield(input: {
     if (BigInt(balance.raw) <= 0n) {
       await persistStatus(input.scope, 'shield', {
         status: 'awaiting-deposit',
-        referenceId: input.params.referenceId
+        referenceId: input.params.referenceId,
+        requestId: input.requestId
       })
       throw new ShieldProviderError(-32602, 'Shield amount exceeds the receiving address balance.')
     }
   }
   const native = await readFourMemeNativeBalance(rpc, receiving.address)
-  const gasSource = native >= FOUR_MEME_GAS_BOOTSTRAP_WEI ? 'BNB' : 'Noir Gas Station'
+  const reviewTransactions = [
+    ...(build.approve && input.direction === 'shield' ? [build.approve] : []),
+    ...(build.transaction ? [build.transaction] : [])
+  ]
+  const estimatedFee =
+    reviewTransactions.length > 0
+      ? await estimateFourMemeReceivingNativeCost(rpc, receiving.address, reviewTransactions)
+      : 0n
+  const gasSource =
+    reviewTransactions.length > 0
+      ? native >= estimatedFee
+        ? 'BNB'
+        : 'Noir Gas Station'
+      : native > 0n
+        ? 'BNB'
+        : 'Noir Gas Station'
   const from = input.direction === 'shield' ? receiving.address : shielded
   const to = input.direction === 'shield' ? shielded : receiving.address
   const stored = await readFourMemeStatus(
@@ -428,38 +538,44 @@ export async function executeFourMemeShield(input: {
     input.scope.keyDomainId,
     input.scope.accountId,
     input.direction,
-    input.params.referenceId
+    input.params.referenceId,
+    input.requestId
   )
-  if (stored?.status === 'completed' && stored.transactionHash) {
+  if (stored && (stored.status === 'completed' || stored.transactionHash)) {
     return Object.freeze({
-      id: `${input.direction}:${input.params.referenceId}`,
-      status: 'completed',
-      referenceId: input.params.referenceId,
-      transactionHash: stored.transactionHash
-    })
-  }
-  if (stored?.transactionHash && (stored.status === 'confirming' || stored.status === 'bridging')) {
-    return Object.freeze({
-      id: `${input.direction}:${input.params.referenceId}`,
+      id: `${input.direction}:${input.params.referenceId}:${input.requestId}`,
       status: stored.status,
       referenceId: input.params.referenceId,
-      transactionHash: stored.transactionHash
+      requestId: input.requestId,
+      ...(stored.transactionHash ? { transactionHash: stored.transactionHash } : {})
     })
   }
-  const sessionKey = approvalSessionKey({
+  const latest = await readFourMemeStatus(
+    input.scope.network,
+    input.scope.keyDomainId,
+    input.scope.accountId,
+    input.direction,
+    input.params.referenceId
+  )
+  if (latest && IN_FLIGHT_STATUSES.has(latest.status) && latest.requestId !== input.requestId) {
+    throw new ShieldProviderError(-32602, 'A Shield request is already in progress.')
+  }
+  const sessionKey = fourMemeApprovalSessionKey({
     origin: input.origin,
     scope: input.scope,
     direction: input.direction,
     referenceId: input.params.referenceId,
+    requestId: input.requestId,
     amount: input.amount,
     from,
     to
   })
-  const approvedUntil = approvedSessions.get(sessionKey) ?? 0
+  const approvedUntil = readFourMemeApproval(sessionKey)
   if (approvedUntil <= Date.now()) {
     await persistStatus(input.scope, input.direction, {
       status: 'awaiting-approval',
-      referenceId: input.params.referenceId
+      referenceId: input.params.referenceId,
+      requestId: input.requestId
     })
     if (!input.requestApproval) {
       throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
@@ -482,26 +598,33 @@ export async function executeFourMemeShield(input: {
         gasSource,
         requestedBy: 'four.meme',
         requiresMcaSetup: review.requiresMcaSetup ?? 'false',
+        ...(review.mcaSetupFeeBnb ? { mcaSetupFeeBnb: review.mcaSetupFeeBnb } : {}),
+        ...(review.payerAddress ? { payerAddress: review.payerAddress } : {}),
         expiresAt: review.expiresAt
       })
     )
     if (!approved) {
       await persistStatus(input.scope, input.direction, {
         status: 'rejected',
-        referenceId: input.params.referenceId
+        referenceId: input.params.referenceId,
+        requestId: input.requestId
       })
       throw new ShieldProviderError(4001, 'The Shield request was rejected.')
     }
-    approvedSessions.set(sessionKey, Number(review.expiresAt))
+    writeFourMemeApproval(sessionKey, Number(review.expiresAt), review.requiresMcaSetup === 'true')
   }
   await input.verifySite()
   if (Number(review.expiresAt) <= Date.now()) {
     throw new ShieldProviderError(-32602, 'Shield quote has expired.')
   }
   try {
+    if (build.mca?.required) {
+      throw new ShieldProviderError(-32602, 'MCA account is required.')
+    }
     await persistStatus(input.scope, input.direction, {
-      status: build.mca?.required ? 'setting-up-account' : 'bridging',
-      referenceId: input.params.referenceId
+      status: 'bridging',
+      referenceId: input.params.referenceId,
+      requestId: input.requestId
     })
     const batch = await readFourMemeBatch(
       input.scope.network,
@@ -512,6 +635,7 @@ export async function executeFourMemeShield(input: {
     if (!record) throw new ShieldProviderError(-32602, 'Shield receiving address is unavailable.')
     const executed = await executeFourMemeBuild({
       build,
+      requestId: input.requestId,
       network: input.scope.network,
       keyDomainId: input.scope.keyDomainId,
       accountId: input.scope.accountId,
@@ -522,20 +646,28 @@ export async function executeFourMemeShield(input: {
       onStatus: async status => {
         await persistStatus(input.scope, input.direction, {
           status,
-          referenceId: input.params.referenceId
+          referenceId: input.params.referenceId,
+          requestId: input.requestId
         })
       }
     })
     const status = executed.transactionHash ? 'confirming' : 'bridging'
+    const receivingBalanceRaw =
+      input.direction === 'unshield'
+        ? (await readFourMemeZecBalance(rpc, receiving.address)).raw
+        : undefined
     await persistStatus(input.scope, input.direction, {
       status,
       referenceId: input.params.referenceId,
-      ...(executed.transactionHash ? { transactionHash: executed.transactionHash } : {})
+      requestId: input.requestId,
+      ...(executed.transactionHash ? { transactionHash: executed.transactionHash } : {}),
+      ...(receivingBalanceRaw !== undefined ? { receivingBalanceRaw } : {})
     })
     return Object.freeze({
-      id: `${input.direction}:${input.params.referenceId}`,
+      id: `${input.direction}:${input.params.referenceId}:${input.requestId}`,
       status,
       referenceId: input.params.referenceId,
+      requestId: input.requestId,
       ...(executed.transactionHash ? { transactionHash: executed.transactionHash } : {})
     })
   } catch (error) {
@@ -544,7 +676,8 @@ export async function executeFourMemeShield(input: {
     const status = /Gas Station balance is unavailable/i.test(message) ? 'awaiting-gas' : 'failed'
     await persistStatus(input.scope, input.direction, {
       status,
-      referenceId: input.params.referenceId
+      referenceId: input.params.referenceId,
+      requestId: input.requestId
     })
     throw error
   }

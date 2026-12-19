@@ -1,12 +1,13 @@
+import { marginalFeeForTier } from '@/core/zcash/fee-policy'
 import { requireSuccessfulTransfer } from '@/core/zcash/transfer-result'
+import { fourMemeKeyringTransaction } from '@/infrastructure/keyring/multichain/four-meme-key'
 import { backgroundZcashWalletRuntime } from '../zcash-wallet-runtime'
 import { fourMemeBuildDigest, type FourMemeMcaBuild, type FourMemeUnsignedTx } from './digest'
-import { ensureFourMemeMca } from './mca'
 import { signFourMemeReceivingPayload } from './keyring'
-import { createFourMemeBscRpc, readFourMemeNativeBalance, type FourMemeBscRpc } from './bsc'
+import { createFourMemeBscRpc, type FourMemeBscRpc } from './bsc'
 import { finalizeFourMemeOmniTrade } from './finalize'
-import { FOUR_MEME_BSC_ZEC, FOUR_MEME_GAS_BOOTSTRAP_WEI } from './origin'
-import { fundFourMemeReceivingAddress, isGasStationBalanceError } from './gas'
+import { FOUR_MEME_BSC_ZEC } from './origin'
+import { ensureFourMemeGas } from './gas-estimate'
 import type { FourMemeDirection } from './store'
 import type { Network } from '@/types'
 
@@ -36,6 +37,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+function readTxValue(value: unknown): string {
+  if (typeof value === 'string' && value.length > 0) return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (typeof value === 'bigint') return value.toString()
+  return '0'
+}
+
 function readTx(value: unknown): FourMemeUnsignedTx | undefined {
   const record = asRecord(value)
   if (!record) return undefined
@@ -43,7 +51,7 @@ function readTx(value: unknown): FourMemeUnsignedTx | undefined {
   return Object.freeze({
     to: record.to,
     data: record.data,
-    value: typeof record.value === 'string' ? record.value : '0',
+    value: readTxValue(record.value),
     ...(typeof record.from === 'string' ? { from: record.from } : {})
   })
 }
@@ -121,16 +129,14 @@ async function fillAndSignTransaction(input: {
     accountIndex: input.accountIndex,
     addressIndex: input.addressIndex,
     kind: 'transaction',
-    transaction: {
-      type: 'legacy',
-      chainId: 56,
-      nonce: Number(BigInt(nonce)),
-      gas: BigInt(gas),
-      gasPrice: BigInt(gasPrice),
+    transaction: fourMemeKeyringTransaction({
+      nonce,
+      gas,
+      gasPrice,
       to: input.tx.to,
       data: input.tx.data,
-      value: BigInt(input.tx.value || '0')
-    }
+      value: input.tx.value
+    })
   })
   if (!signed.signedTransaction) throw new Error('Four.meme transaction signing failed')
   return signed.signedTransaction
@@ -149,39 +155,15 @@ async function waitForReceipt(rpc: FourMemeBscRpc, hash: string): Promise<void> 
   throw new Error('The BNB Chain transaction was not confirmed.')
 }
 
-export async function ensureFourMemeGas(input: {
-  readonly rpc: FourMemeBscRpc
-  readonly network: Network
-  readonly keyDomainId: string
-  readonly accountIndex: number
-  readonly addressIndex: number
-  readonly address: string
-  readonly direction: FourMemeDirection
-  readonly referenceId: string
-  readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
-}): Promise<void> {
-  const native = await readFourMemeNativeBalance(input.rpc, input.address)
-  if (native >= FOUR_MEME_GAS_BOOTSTRAP_WEI) return
-  await input.onStatus('funding-gas')
-  try {
-    await fundFourMemeReceivingAddress({
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      address: input.address,
-      amount: FOUR_MEME_GAS_BOOTSTRAP_WEI.toString(),
-      direction: input.direction,
-      referenceId: input.referenceId,
-      onStatus: () => undefined
-    })
-  } catch (error) {
-    if (isGasStationBalanceError(error)) {
-      await input.onStatus('awaiting-gas')
-      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
-    }
-    throw error
-  }
+function receivingTransactions(
+  direction: FourMemeDirection,
+  approve: FourMemeUnsignedTx | undefined,
+  transaction: FourMemeUnsignedTx | undefined
+): FourMemeUnsignedTx[] {
+  const transactions: FourMemeUnsignedTx[] = []
+  if (approve && direction === 'shield') transactions.push(approve)
+  if (transaction) transactions.push(transaction)
+  return transactions
 }
 
 async function signAndBroadcastReceivingTx(input: {
@@ -216,11 +198,13 @@ async function sendShieldedUnshield(input: {
 }): Promise<string> {
   const core = await backgroundZcashWalletRuntime.getWalletCore(input.keyDomainId, input.accountId)
   const feeQuote = await core.getFeeQuote()
+  // The quote stores the base rate. Transfers must use the approved standard tier.
+  const marginalFeeZats = marginalFeeForTier('standard', feeQuote.standardMarginalFeeZats)
   const estimate = await core.estimateTransferFee(
     input.to,
     input.amount,
     undefined,
-    feeQuote.standardMarginalFeeZats,
+    marginalFeeZats,
     'shielded',
     undefined,
     feeQuote.id
@@ -230,7 +214,7 @@ async function sendShieldedUnshield(input: {
       to: input.to,
       amount: input.amount,
       fundingSource: 'shielded',
-      marginalFeeZats: feeQuote.standardMarginalFeeZats,
+      marginalFeeZats,
       feeQuoteId: feeQuote.id
     },
     estimate.feeZats,
@@ -244,6 +228,7 @@ async function sendShieldedUnshield(input: {
 
 export async function executeFourMemeBuild(input: {
   readonly build: FourMemeBuild
+  readonly requestId: string
   readonly network: Network
   readonly keyDomainId: string
   readonly accountId: string
@@ -257,40 +242,10 @@ export async function executeFourMemeBuild(input: {
 }): Promise<{ transactionHash?: string }> {
   const rpc = createFourMemeBscRpc()
   await rpc.assertExpectedChain()
-  const needsReceivingGas =
-    input.build.direction === 'shield' || Boolean(input.build.transaction || input.build.approve)
-  if (needsReceivingGas) {
-    await ensureFourMemeGas({
-      rpc,
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      address: input.receivingAddress,
-      direction: input.build.direction,
-      referenceId: input.build.referenceId,
-      onStatus: async status => {
-        await input.onStatus?.(status)
-      }
-    })
-  }
-
   if (input.build.mca?.required) {
-    await input.onStatus?.('setting-up-account')
-    await ensureFourMemeMca({
-      rpc,
-      keyDomainId: input.keyDomainId,
-      accountId: input.accountId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      receivingAddress: input.receivingAddress,
-      shieldedAddress: input.shieldedAddress,
-      direction: input.build.direction,
-      mca: input.build.mca
-    })
+    throw new Error('MCA account is required.')
   }
 
-  await input.onStatus?.('bridging')
   let approve = input.build.approve
   let transaction = input.build.transaction
   let zcashTransfer = input.build.zcashTransfer
@@ -312,6 +267,28 @@ export async function executeFourMemeBuild(input: {
     transaction = finalized.transaction ?? transaction
     zcashTransfer = finalized.zcashTransfer ?? zcashTransfer
   }
+
+  const transactions = receivingTransactions(input.build.direction, approve, transaction)
+  if (transactions.length > 0) {
+    await ensureFourMemeGas({
+      rpc,
+      network: input.network,
+      keyDomainId: input.keyDomainId,
+      accountIndex: input.accountIndex,
+      addressIndex: input.addressIndex,
+      address: input.receivingAddress,
+      direction: input.build.direction,
+      referenceId: input.build.referenceId,
+      requestId: input.requestId,
+      stage: 'execute',
+      transactions,
+      onStatus: async status => {
+        await input.onStatus?.(status)
+      }
+    })
+  }
+
+  await input.onStatus?.('bridging')
 
   let transactionHash: string | undefined
   if (approve && input.build.direction === 'shield') {

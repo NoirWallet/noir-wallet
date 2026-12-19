@@ -71,6 +71,52 @@ export async function readFourMemeZecBalance(
   })
 }
 
+/** True when a ZEC deposit to the receiving address landed after the Unshield started. */
+export async function hasFourMemeReceivingDepositAfter(
+  rpc: FourMemeBscRpc,
+  address: string,
+  sinceMs: number
+): Promise<boolean> {
+  try {
+    const latestHex = await rpc.requestDAppRead('eth_blockNumber', [])
+    const latest = typeof latestHex === 'string' ? BigInt(latestHex) : 0n
+    const fromBlock = latest > 20_000n ? latest - 20_000n : 0n
+    const logs = await rpc.requestDAppRead(
+      'eth_getLogs',
+      [
+        {
+          address: FOUR_MEME_BSC_ZEC,
+          fromBlock: `0x${fromBlock.toString(16)}`,
+          toBlock: 'latest',
+          topics: [TRANSFER_TOPIC, null, `0x${padAddress(address)}`]
+        }
+      ],
+      undefined,
+      'history'
+    )
+    if (!Array.isArray(logs) || logs.length === 0) return false
+    const latestLog = logs[logs.length - 1]
+    if (
+      !latestLog ||
+      typeof latestLog !== 'object' ||
+      typeof (latestLog as { blockNumber?: unknown }).blockNumber !== 'string'
+    ) {
+      return false
+    }
+    const block = await rpc.requestDAppRead('eth_getBlockByNumber', [
+      (latestLog as { blockNumber: string }).blockNumber,
+      false
+    ])
+    if (!block || typeof block !== 'object') return false
+    const timestampHex = (block as { timestamp?: unknown }).timestamp
+    if (typeof timestampHex !== 'string') return false
+    const timestampMs = Number(BigInt(timestampHex) * 1000n)
+    return timestampMs + 600_000 >= sinceMs
+  } catch {
+    return false
+  }
+}
+
 export async function readFourMemeNativeBalance(
   rpc: FourMemeBscRpc,
   address: string

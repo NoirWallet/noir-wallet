@@ -63,7 +63,7 @@ export interface DepositReportRequest {
   deposit_address: string
 }
 export interface DepositReport {
-  id: string
+  id: number | string
   status: 'REPORTED' | 'CREDITED'
 }
 export interface GasQuote {
@@ -211,9 +211,9 @@ const bindings = (v: unknown): v is Bindings =>
 const boundAddress = (v: unknown): boolean => fields(v, { chain_family: str, address: str })
 const bindResult = (v: unknown): v is BindResult =>
   fields(v, { bound: value => array(value, boundAddress) })
-const deposit = (v: unknown): v is DepositReport =>
+const deposit = (v: unknown): v is Omit<DepositReport, 'id'> & { id: string | number } =>
   fields(v, {
-    id: str,
+    id: value => str(value) || (num(value) && (value as number) >= 0),
     status: value => value === 'REPORTED' || value === 'CREDITED'
   })
 const quoteResult = (v: unknown): v is GasQuote =>

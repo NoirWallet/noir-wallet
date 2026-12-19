@@ -319,11 +319,13 @@ function AppContent() {
   const location = useLocation()
   useWalletSurfaceNavigation(!isLoading && !initializationFailure)
   usePersistedExtensionContextSync()
-  const { navigate } = useNavigate()
+  const { navigate, replace } = useNavigate()
   const promptPathRef = useRef('/')
   const navigateRef = useRef(navigate)
+  const replaceRef = useRef(replace)
   promptPathRef.current = `${location.pathname}${location.search}`
   navigateRef.current = navigate
+  replaceRef.current = replace
 
   // useNavigate() changes whenever the pathname changes. Reconnecting the prompt
   // port on that change drops the in-flight approval before the page can load it.
@@ -331,7 +333,8 @@ function AppContent() {
     () =>
       connectExtensionPromptSurface(
         path => navigateRef.current(path),
-        () => promptPathRef.current
+        () => promptPathRef.current,
+        path => replaceRef.current(path)
       ),
     []
   )

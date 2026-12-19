@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { QuoteResult } from '@/core/services/intents-api'
+import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { Button } from '@/popup/components/ui/button'
 import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
 import type { PreparedQuoteDepositTransfer } from '@/popup/services/quote-deposit-transfer-client'
+import { GasStationReviewRow } from '../components/review-row'
 
 type DepositTransfer = Extract<PreparedQuoteDepositTransfer, { family: 'evm' | 'near' | 'solana' }>
 type DepositQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult']>['quote']>
@@ -84,60 +87,50 @@ export function GasStationDepositReview({
     : '—'
 
   return (
-    <section aria-label="Review gas deposit" className="space-y-4 text-white">
-      <dl className="space-y-3 text-sm">
-        <div className="flex justify-between gap-4">
-          <dt className="text-[#A7A9AF]">Send</dt>
-          <dd className="text-right">
-            {sourceAmount} {source.symbol}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-[#A7A9AF]">
-            {prepared.family === 'evm' ? 'Max network fee' : 'Network fee'}
-          </dt>
-          <dd className="text-right">{fee ? `${fee.amount} ${fee.symbol}` : '—'}</dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="shrink-0 text-[#A7A9AF]">Deposit address</dt>
-          <dd className="min-w-0 break-all text-right">{destination ?? '—'}</dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-[#A7A9AF]">Expected</dt>
-          <dd className="text-right">{expected} USDC</dd>
-        </div>
-        <div className="flex justify-between gap-4">
-          <dt className="text-[#A7A9AF]">Minimum</dt>
-          <dd className="text-right">{minimum} USDC</dd>
-        </div>
+    <section aria-label="Review gas deposit" className="mt-[18px]">
+      <dl>
+        <GasStationReviewRow label="Send" value={`${sourceAmount} ${source.symbol}`} />
+        <GasStationReviewRow
+          label={prepared.family === 'evm' ? 'Max network fee' : 'Network fee'}
+          value={fee ? `${fee.amount} ${fee.symbol}` : '—'}
+        />
+        <GasStationReviewRow
+          label="Deposit address"
+          value={destination ? formatSortAddress(destination) : '—'}
+        />
+        <GasStationReviewRow label="Expected" value={`${expected} USDC`} />
+        <GasStationReviewRow label="Minimum" value={`${minimum} USDC`} />
       </dl>
       {!valid && (
-        <p role="alert" className="text-sm text-[#FFB5B5]">
+        <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
           Quote or transfer is no longer valid. Get a new quote.
         </p>
       )}
       {error && (
-        <p role="alert" className="text-sm text-[#FFB5B5]">
+        <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
           {error}
         </p>
       )}
-      <div className="flex gap-3">
-        <button
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2.5">
+        <Button
           type="button"
-          onClick={onCancel}
+          variant="outline"
+          size="wallet"
+          className="border-white/10 bg-card"
           disabled={busy}
-          className="flex-1 rounded-lg border border-white/20 p-3 disabled:opacity-50"
+          onClick={onCancel}
         >
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
-          onClick={onConfirm}
+          size="wallet"
           disabled={busy || !valid}
-          className="flex-1 rounded-lg bg-[#00D18A] p-3 font-semibold text-black disabled:opacity-50"
+          isLoading={busy}
+          onClick={onConfirm}
         >
           {busy ? 'Submitting…' : 'Confirm'}
-        </button>
+        </Button>
       </div>
     </section>
   )

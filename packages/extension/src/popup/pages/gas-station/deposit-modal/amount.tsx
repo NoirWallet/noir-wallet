@@ -1,3 +1,4 @@
+import { formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import type { DepositAsset } from './deposit-assets'
 
@@ -56,7 +57,9 @@ export function GasStationDepositAmount({
       </div>
       <div className="mt-2 flex items-center justify-between text-xs leading-4 text-[#8B8E93]">
         <span>{tokenAmount === null ? '—' : `${tokenAmount} ${asset?.symbol ?? ''}`}</span>
-        <span>{asset ? `${asset.available} ${asset.symbol} available` : '—'}</span>
+        <span>
+          {asset ? `${formatTokenQuantity(asset.available)} ${asset.symbol} available` : '—'}
+        </span>
       </div>
     </div>
   )

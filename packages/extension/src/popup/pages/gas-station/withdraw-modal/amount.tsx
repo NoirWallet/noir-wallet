@@ -37,17 +37,26 @@ export function GasStationWithdrawAmount({
           </button>
         ))}
       </div>
-      <div className="mt-[25px] flex items-center justify-center text-[30px] font-semibold leading-[39px] text-white">
-        <span aria-hidden="true">$</span>
-        <input
-          type="text"
-          inputMode="decimal"
-          value={amount}
-          onChange={event => onAmountChange(event.target.value)}
-          placeholder="0.00"
-          aria-label="Withdrawal amount in USD including fee"
-          className="w-[140px] bg-transparent text-center outline-none placeholder:text-white"
-        />
+      <div className="mt-[25px] gap-[6px] flex max-w-full items-center justify-center text-[30px] font-semibold leading-[39px] text-white">
+        <span aria-hidden="true" className="shrink-0">
+          $
+        </span>
+        <span className="inline-grid max-w-full">
+          {/* Mirror the typed value so the field grows with content and $ stays adjacent. */}
+          <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre">
+            {`${amount || '0.00'}\u00a0`}
+          </span>
+          <input
+            type="text"
+            inputMode="decimal"
+            size={1}
+            value={amount}
+            onChange={event => onAmountChange(event.target.value)}
+            placeholder="0.00"
+            aria-label="Withdrawal amount in USD including fee"
+            className="col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none placeholder:text-white/30"
+          />
+        </span>
       </div>
       <div className="mt-[9px] flex items-center gap-2 text-xs leading-4 text-[#8B8E93]">
         <span>{available === null ? '—' : `$${available}`}</span>

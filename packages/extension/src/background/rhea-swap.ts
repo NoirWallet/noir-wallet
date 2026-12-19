@@ -43,6 +43,7 @@ import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawRefundAddress
 } from './public-confidential-transfer'
+import { RHEA_API_URL } from '@/config/intents'
 
 export async function readRheaZcashTransferDeadline(
   binding: QuoteBinding | undefined,
@@ -497,7 +498,7 @@ export function createBackgroundRheaSwapService(
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
-    baseUrl: 'https://api.rhea.finance',
+    baseUrl: RHEA_API_URL,
     accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig

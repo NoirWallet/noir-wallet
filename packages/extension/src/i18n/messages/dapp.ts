@@ -345,6 +345,25 @@ export const dappMessages = {
   signingAccount: ['Signing account', '서명 계정', '簽署帳戶'],
   sendFromShield: ['Send from Shield', 'Shield에서 전송', '從 Shield 發送'],
   receiveIntoShield: ['Receive into Shield', 'Shield로 받기', '收款至 Shield'],
+  createMcaAccount: ['Create MCA account', 'Create MCA account', 'Create MCA account'],
+  createMcaAccountSummary: [
+    'Create a cross-chain account for this four.meme receiving address.',
+    'Create a cross-chain account for this four.meme receiving address.',
+    'Create a cross-chain account for this four.meme receiving address.'
+  ],
+  reviewMcaAccount: [
+    'Review this MCA account setup.',
+    'Review this MCA account setup.',
+    'Review this MCA account setup.'
+  ],
+  mcaReceivingAddress: ['Receiving address', 'Receiving address', 'Receiving address'],
+  mcaSetupFee: ['Account setup fee', 'Account setup fee', 'Account setup fee'],
+  mcaPayerAccount: ['Paid from main account', 'Paid from main account', 'Paid from main account'],
+  invalidMcaAccount: [
+    'The MCA account setup request is invalid or expired.',
+    'The MCA account setup request is invalid or expired.',
+    'The MCA account setup request is invalid or expired.'
+  ],
   transferSummary: [
     '{amount} {symbol} to {address} on {network}',
     '{network}에서 {address} 주소로 {amount} {symbol} 전송',

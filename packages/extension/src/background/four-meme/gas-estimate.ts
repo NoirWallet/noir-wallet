@@ -1,0 +1,140 @@
+import { padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
+import type { EvmRpcCall } from '@/infrastructure/chains/evm/evm-rpc-client'
+import { readFourMemeNativeBalance, type FourMemeBscRpc } from './bsc'
+import { fundFourMemeReceivingAddress, isGasStationBalanceError } from './gas'
+import type { FourMemeUnsignedTx } from './digest'
+import type { FourMemeDirection } from './store'
+import type { Network } from '@/types'
+
+export type FourMemeGasStage = 'mca' | 'execute'
+
+/** Conservative gas limit when BSC refuses to estimate a value-bearing bridge call. */
+const FOUR_MEME_VALUE_TX_FALLBACK_GAS = 500_000n
+
+function txValueRaw(value: string): string {
+  return value.startsWith('0x') ? BigInt(value).toString() : BigInt(value || '0').toString()
+}
+
+function readErrorText(error: unknown): string {
+  if (!(error instanceof Error)) return ''
+  const rpcMessage =
+    'rpcMessage' in error && typeof error.rpcMessage === 'string' ? error.rpcMessage : ''
+  return `${error.message} ${rpcMessage}`
+}
+
+/** BSC estimateGas fails before Gas Station funding when the bridge call attaches native value. */
+export function isFourMemeInsufficientNativeFunds(error: unknown): boolean {
+  return /insufficient funds/i.test(readErrorText(error))
+}
+
+/** Native BNB attached to receiving-address transactions, including the Omni Bridge relayer fee. */
+export function fourMemeTransactionValue(transactions: readonly FourMemeUnsignedTx[]): bigint {
+  return transactions.reduce((sum, tx) => sum + BigInt(txValueRaw(tx.value)), 0n)
+}
+
+function receivingCall(from: string, tx: FourMemeUnsignedTx): EvmRpcCall {
+  return {
+    from,
+    to: tx.to,
+    data: tx.data,
+    valueRaw: txValueRaw(tx.value)
+  }
+}
+
+/** Native units still missing after the receiving address pays the estimated fee. */
+export function fourMemeGasShortfall(nativeBalance: bigint, estimatedFee: bigint): bigint {
+  return nativeBalance >= estimatedFee ? 0n : estimatedFee - nativeBalance
+}
+
+async function estimateCallGas(
+  rpc: FourMemeBscRpc,
+  call: EvmRpcCall,
+  preceding: EvmRpcCall | undefined
+): Promise<bigint> {
+  try {
+    if (preceding) {
+      const sequential = await rpc.estimateGasAfterCall(preceding, call)
+      if (sequential) return BigInt(sequential)
+    }
+    return padEvmGasEstimate(BigInt(await rpc.estimateGas(call)))
+  } catch (error) {
+    if (BigInt(call.valueRaw) > 0n && isFourMemeInsufficientNativeFunds(error)) {
+      return padEvmGasEstimate(FOUR_MEME_VALUE_TX_FALLBACK_GAS)
+    }
+    throw error
+  }
+}
+
+/** Fee for the receiving-address transactions, using padded gas limits and the current gas price. */
+export async function estimateFourMemeReceivingGasFee(
+  rpc: FourMemeBscRpc,
+  from: string,
+  transactions: readonly FourMemeUnsignedTx[]
+): Promise<bigint> {
+  if (transactions.length === 0) return 0n
+  const gasPrice = BigInt(await rpc.getGasPrice())
+  let totalGas = 0n
+  let preceding: EvmRpcCall | undefined
+  for (const tx of transactions) {
+    const call = receivingCall(from, tx)
+    totalGas += await estimateCallGas(rpc, call, preceding)
+    preceding = call
+  }
+  return totalGas * gasPrice
+}
+
+/** Gas plus attached native value. Gas Station funds this shortfall before broadcast. */
+export async function estimateFourMemeReceivingNativeCost(
+  rpc: FourMemeBscRpc,
+  from: string,
+  transactions: readonly FourMemeUnsignedTx[]
+): Promise<bigint> {
+  const gasFee = await estimateFourMemeReceivingGasFee(rpc, from, transactions)
+  return gasFee + fourMemeTransactionValue(transactions)
+}
+
+export async function ensureFourMemeGas(input: {
+  readonly rpc: FourMemeBscRpc
+  readonly network: Network
+  readonly keyDomainId: string
+  readonly accountIndex: number
+  readonly addressIndex: number
+  readonly address: string
+  readonly direction: FourMemeDirection
+  readonly referenceId: string
+  readonly requestId?: string
+  readonly stage: FourMemeGasStage
+  readonly transactions: readonly FourMemeUnsignedTx[]
+  readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
+}): Promise<void> {
+  const estimatedFee = await estimateFourMemeReceivingNativeCost(
+    input.rpc,
+    input.address,
+    input.transactions
+  )
+  const native = await readFourMemeNativeBalance(input.rpc, input.address)
+  const shortfall = fourMemeGasShortfall(native, estimatedFee)
+  if (shortfall === 0n) return
+  await input.onStatus('funding-gas')
+  try {
+    await fundFourMemeReceivingAddress({
+      network: input.network,
+      keyDomainId: input.keyDomainId,
+      accountIndex: input.accountIndex,
+      addressIndex: input.addressIndex,
+      address: input.address,
+      amount: shortfall.toString(),
+      direction: input.direction,
+      referenceId: input.referenceId,
+      requestId: input.requestId,
+      stage: input.stage,
+      onStatus: () => undefined
+    })
+  } catch (error) {
+    if (isGasStationBalanceError(error)) {
+      await input.onStatus('awaiting-gas')
+      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
+    }
+    throw error
+  }
+}

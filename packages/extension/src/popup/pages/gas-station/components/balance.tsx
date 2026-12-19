@@ -1,8 +1,46 @@
 import { useEffect, useState } from 'react'
 import { formatFiatAmount } from '@/lib/number-format'
+import { Popover, PopoverContent, PopoverTrigger } from '@/popup/components/ui/popover'
 import { useSettingsStore } from '@/store/settings-store'
 import { GasStationIcon } from '../icons/pump'
 import { PriorityInfoIcon } from '../icons/priority-info'
+
+const PRIORITY_USE_HELP =
+  'When enabled, Gas Station balance will be used first to pay transaction fees instead of native tokens.'
+
+function PriorityUseHelp() {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="About priority use"
+          className="inline-flex size-3.5 shrink-0 items-center justify-center text-[#8B8E93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          onMouseEnter={() => setOpen(true)}
+          onMouseLeave={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onClick={event => event.preventDefault()}
+        >
+          <PriorityInfoIcon />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="center"
+        sideOffset={8}
+        collisionPadding={16}
+        onOpenAutoFocus={event => event.preventDefault()}
+        onCloseAutoFocus={event => event.preventDefault()}
+        className="pointer-events-none w-64 max-w-[calc(100vw-2rem)] p-3 text-xs leading-5"
+      >
+        {PRIORITY_USE_HELP}
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 export function GasStationBalance({ available }: { available: string }) {
   const priorityUse = useSettingsStore(state => state.gasStationPriorityUse)
@@ -31,9 +69,7 @@ export function GasStationBalance({ available }: { available: string }) {
       <h2 className="text-sm font-medium leading-[18px] text-[#A7A9AF]">Gas Balance</h2>
       <div className="mt-5 flex items-center gap-1">
         <span className="text-xs leading-4">Priority use</span>
-        <span className="text-[#8B8E93]" title="Priority use">
-          <PriorityInfoIcon />
-        </span>
+        <PriorityUseHelp />
         <button
           type="button"
           role="switch"

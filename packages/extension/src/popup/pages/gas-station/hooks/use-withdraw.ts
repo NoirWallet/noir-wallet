@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CreateWithdrawalRequest, Withdrawal, Submission } from '../api/endpoints'
-import { gasStationApi } from '../api/endpoints'
+import type { CreateWithdrawalRequest } from '../api/endpoints'
 
 export type WithdrawalIntent = Pick<
   CreateWithdrawalRequest,
   'chain' | 'token' | 'recipient' | 'amount'
 >
-const TERMINAL = new Set(['SETTLED', 'RELEASED', 'REJECTED'])
 // Chrome does not provide MessageSender.documentId for every extension popup.
 const pageId = crypto.randomUUID()
 class WithdrawalCommandError extends Error {
@@ -49,15 +47,21 @@ async function command(
   return response.result
 }
 
+function dismissRecoveredSubmission(recovered: unknown) {
+  if (!recovered || typeof recovered !== 'object' || !('submission' in recovered)) return false
+  const recoveryId =
+    'recoveryId' in recovered && typeof recovered.recoveryId === 'string'
+      ? recovered.recoveryId
+      : null
+  if (recoveryId) void command('dismiss', { id: recoveryId }).catch(() => {})
+  return true
+}
+
 export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: () => void) {
   const [review, setReview] = useState<{ id: string; intent: WithdrawalIntent } | null>(null)
-  const [submission, setSubmission] = useState<Submission | null>(null)
-  const [withdrawal, setWithdrawal] = useState<Withdrawal | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [retryPending, setRetryPending] = useState(false)
-  const [attempt, setAttempt] = useState(0)
-  const [startedAt, setStartedAt] = useState(0)
   const inFlight = useRef(false)
   const onUpdateRef = useRef(onUpdate)
   onUpdateRef.current = onUpdate
@@ -68,7 +72,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
   enabledRef.current = enabled
   const prepare = useCallback(
     async (intent: WithdrawalIntent) => {
-      if (!scope || !enabled || inFlight.current || reviewId.current || submission) return
+      if (!scope || !enabled || inFlight.current || reviewId.current) return
       inFlight.current = true
       setBusy(true)
       setError(null)
@@ -88,14 +92,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
           try {
             const recovered = await command('recover', {})
             if (activeScope.current !== scope || !enabledRef.current) return
-            if (recovered && typeof recovered === 'object' && 'submission' in recovered) {
-              const value = recovered.submission as Submission
-              setSubmission(value)
-              void command('dismiss', {
-                id: (recovered as unknown as { recoveryId: string }).recoveryId
-              }).catch(() => {})
-              setStartedAt(Date.now())
-              setAttempt(0)
+            if (dismissRecoveredSubmission(recovered)) {
               onUpdateRef.current?.()
               return
             }
@@ -116,7 +113,7 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
         setBusy(false)
       }
     },
-    [scope, enabled, submission]
+    [scope, enabled]
   )
   const cancel = useCallback(() => {
     const id = reviewId.current
@@ -126,11 +123,11 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     if (id && !inFlight.current) void command('cancel', { id }).catch(() => {})
   }, [])
   const confirm = useCallback(async () => {
-    if (inFlight.current || submission) return
+    if (inFlight.current) return false
     const id = review?.id
     if (!id || !scope || !enabled) {
       setError('Withdrawal review is unavailable. Reopen the withdrawal and try again.')
-      return
+      return false
     }
     // The review visible to the user is the authority for this click; a stale
     // ref must never turn a confirmation into an unreported no-op.
@@ -140,36 +137,24 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     setError(null)
     try {
       setRetryPending(true)
-      const result = (await command('confirm', { id })) as Submission
-      if (activeScope.current !== scope || !enabledRef.current) return
+      await command('confirm', { id })
+      if (activeScope.current !== scope || !enabledRef.current) return false
       reviewId.current = null
       setRetryPending(false)
-      setReview(null)
-      setSubmission(result)
       void command('dismiss', { id }).catch(() => {})
-      setWithdrawal(null)
-      setStartedAt(Date.now())
-      setAttempt(0)
       onUpdateRef.current?.()
+      return true
     } catch (cause) {
       if (activeScope.current === scope) {
         if (cause instanceof WithdrawalCommandError && cause.retryable) {
           try {
             const recovered = await command('recover', {})
-            if (activeScope.current !== scope || !enabledRef.current) return
-            if (recovered && typeof recovered === 'object' && 'submission' in recovered) {
-              const value = recovered.submission as Submission
+            if (activeScope.current !== scope || !enabledRef.current) return false
+            if (dismissRecoveredSubmission(recovered)) {
               reviewId.current = null
-              setReview(null)
               setRetryPending(false)
-              setSubmission(value)
-              void command('dismiss', {
-                id: (recovered as unknown as { recoveryId: string }).recoveryId
-              }).catch(() => {})
-              setStartedAt(Date.now())
-              setAttempt(0)
               onUpdateRef.current?.()
-              return
+              return true
             }
             if (recovered && typeof recovered === 'object' && 'id' in recovered) {
               const value = recovered as { id: string; intent: WithdrawalIntent }
@@ -186,25 +171,19 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
         }
         setError(cause instanceof Error ? cause.message : 'Withdrawal unavailable')
       }
+      return false
     } finally {
       inFlight.current = false
       if (activeScope.current === scope) setBusy(false)
     }
-  }, [scope, enabled, review, submission])
+  }, [scope, enabled, review])
   useEffect(() => {
     if (!scope || !enabled) return
     let cancelled = false
     void command('recover', {})
       .then(result => {
-        if (cancelled || !result || reviewId.current || submission) return
-        if (typeof result === 'object' && 'submission' in result) {
-          const value = result.submission as Submission
-          const recoveryId = (result as unknown as { recoveryId: string }).recoveryId
-          setSubmission(value)
-          void command('dismiss', { id: recoveryId }).catch(() => {})
-          setWithdrawal(null)
-          setStartedAt(Date.now())
-          setAttempt(0)
+        if (cancelled || !result || reviewId.current) return
+        if (dismissRecoveredSubmission(result)) {
           onUpdateRef.current?.()
           return
         }
@@ -217,40 +196,11 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
     return () => {
       cancelled = true
     }
-  }, [scope, enabled, submission])
+  }, [scope, enabled])
   useEffect(() => {
     cancel()
-    setSubmission(null)
-    setWithdrawal(null)
     setError(null)
   }, [scope, cancel])
-  useEffect(() => {
-    if (!scope || !enabled || !submission || (withdrawal && TERMINAL.has(withdrawal.status))) return
-    const controller = new AbortController()
-    const timer = setTimeout(
-      () => {
-        void gasStationApi
-          .withdrawal(submission.id, controller.signal)
-          .then(result => {
-            if (controller.signal.aborted) return
-            setWithdrawal(result)
-            setAttempt(value => value + 1)
-            if (TERMINAL.has(result.status)) onUpdateRef.current?.()
-          })
-          .catch(cause => {
-            if (!controller.signal.aborted) {
-              setError(cause instanceof Error ? cause.message : 'Unable to refresh withdrawal')
-              setAttempt(value => value + 1)
-            }
-          })
-      },
-      Date.now() - startedAt > 180_000 ? 15_000 : 2_500
-    )
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [scope, enabled, submission, withdrawal, startedAt, attempt])
   useEffect(
     () => () => {
       const id = reviewId.current
@@ -260,21 +210,10 @@ export function useWithdraw(scope: string | null, enabled: boolean, onUpdate?: (
   )
   const reset = useCallback(() => {
     cancel()
-    if (submission)
-      void command('recover', {})
-        .then(value => {
-          if (value && typeof value === 'object' && 'recoveryId' in value)
-            void command('dismiss', { id: value.recoveryId as string }).catch(() => {})
-        })
-        .catch(() => {})
-    setSubmission(null)
-    setWithdrawal(null)
     setError(null)
-  }, [cancel, submission])
+  }, [cancel])
   return {
     review,
-    submission,
-    withdrawal,
     error,
     busy,
     retryPending,

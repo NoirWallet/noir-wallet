@@ -71,6 +71,8 @@ export async function fundFourMemeReceivingAddress(input: {
   readonly amount: string
   readonly direction: FourMemeDirection
   readonly referenceId: string
+  readonly requestId?: string
+  readonly stage: 'mca' | 'execute'
   readonly onStatus: (status: string) => void
 }): Promise<void> {
   await bindFourMemeReceivingAddress(input)
@@ -83,7 +85,12 @@ export async function fundFourMemeReceivingAddress(input: {
     }
     throw error
   }
-  const idempotencyKey = await fourMemeGasIdempotencyKey(input.direction, input.referenceId)
+  const idempotencyKey = await fourMemeGasIdempotencyKey(
+    input.direction,
+    input.referenceId,
+    input.stage,
+    input.requestId
+  )
   const created = await api.createGasRequest({
     idempotency_key: idempotencyKey,
     chain: 'bnb',

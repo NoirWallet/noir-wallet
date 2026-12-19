@@ -10,6 +10,7 @@ import { useChains } from '../hooks/use-chains'
 import { useWithdraw } from '../hooks/use-withdraw'
 import { GasStationWithdrawAmount } from './amount'
 import { GasStationWithdrawDestination } from './destination'
+import { GasStationWithdrawReview } from './review'
 
 const units = (value: string): bigint => {
   const [whole, fraction = ''] = value.split('.')
@@ -130,32 +131,17 @@ export function GasStationWithdrawDialog({
     units(balance.debt) === 0n &&
     units(amount) <= units(balance.available) &&
     !!selectedToken
-  const payout =
-    withdrawal.withdrawal &&
-    chains
-      ?.find(item => item.chain === withdrawal.withdrawal?.chain)
-      ?.tokens.find(token => token.symbol === withdrawal.withdrawal?.token)
-  const payoutText =
-    withdrawal.withdrawal &&
-    payout &&
-    payout.decimals >= 0 &&
-    payout.decimals <= 36 &&
-    /^\d+$/.test(withdrawal.withdrawal.payout_amount)
-      ? (() => {
-          const scale = 10n ** BigInt(payout.decimals)
-          const raw = BigInt(withdrawal.withdrawal!.payout_amount)
-          const fraction = (raw % scale)
-            .toString()
-            .padStart(payout.decimals, '0')
-            .replace(/0+$/, '')
-          return `${raw / scale}${fraction ? `.${fraction}` : ''}`
-        })()
-      : null
   const close = () => {
     if (withdrawal.busy || withdrawal.retryPending) return
     if (withdrawal.review) withdrawal.cancel()
-    if (withdrawal.submission) withdrawal.reset()
     onOpenChange(false)
+  }
+  const confirmWithdrawal = () => {
+    void withdrawal.confirm().then(submitted => {
+      if (!submitted) return
+      withdrawal.reset()
+      onOpenChange(false)
+    })
   }
   return (
     <Dialog
@@ -172,7 +158,9 @@ export function GasStationWithdrawDialog({
         className="gap-0 rounded-none border-0 bg-[#1E1E27] px-4 pb-[19px] pt-[18px] text-white shadow-none"
       >
         <div className="flex h-[34px] items-start justify-between px-1">
-          <DialogTitle className="text-lg font-medium leading-[23px]">Withdraw</DialogTitle>
+          <DialogTitle className="text-lg font-medium leading-[23px]">
+            {withdrawal.review ? 'Confirm Withdrawal' : 'Withdraw'}
+          </DialogTitle>
           <button
             type="button"
             onClick={close}
@@ -189,7 +177,7 @@ export function GasStationWithdrawDialog({
             </svg>
           </button>
         </div>
-        {!withdrawal.review && !withdrawal.submission ? (
+        {!withdrawal.review ? (
           <>
             <div className="mt-[18px]">
               <GasStationWithdrawAmount
@@ -244,67 +232,15 @@ export function GasStationWithdrawDialog({
               {withdrawal.busy ? 'Preparing…' : 'Withdraw'}
             </button>
           </>
-        ) : withdrawal.review ? (
-          <>
-            <h2 className="font-semibold">Confirm withdrawal</h2>
-            <p>Amount (including fee): ${withdrawal.review.intent.amount}</p>
-            <p>
-              Receive: {withdrawal.review.intent.token} on{' '}
-              {withdrawal.review.intent.chain.toUpperCase()}
-            </p>
-            <p className="break-all">To: {withdrawal.review.intent.recipient}</p>
-            <p>
-              Network fees are deducted from the amount. The final receive amount is determined
-              after processing.
-            </p>
-            {withdrawal.error && <p role="alert">{withdrawal.error}</p>}
-            <div className="flex gap-3">
-              <button
-                type="button"
-                disabled={withdrawal.busy || withdrawal.retryPending}
-                onClick={withdrawal.cancel}
-              >
-                Back
-              </button>
-              <button
-                type="button"
-                disabled={withdrawal.busy}
-                onClick={() => void withdrawal.confirm()}
-                className="flex-1 rounded-lg bg-[#00D18A] p-3 font-semibold text-black disabled:opacity-50"
-              >
-                {withdrawal.busy
-                  ? 'Submitting…'
-                  : withdrawal.retryPending
-                    ? 'Retry same withdrawal'
-                    : 'Confirm withdrawal'}
-              </button>
-            </div>
-          </>
         ) : (
-          <div role="status">
-            <p>
-              {withdrawal.withdrawal?.status === 'PENDING_REVIEW'
-                ? 'Under review'
-                : withdrawal.withdrawal?.status === 'SETTLED'
-                  ? 'Completed'
-                  : withdrawal.withdrawal?.status === 'REJECTED'
-                    ? 'Rejected'
-                    : withdrawal.withdrawal?.status === 'RELEASED'
-                      ? 'Released, no charge'
-                      : 'Processing'}
-            </p>
-            {payoutText && (
-              <p>
-                {withdrawal.withdrawal?.status === 'SETTLED' ? 'Received' : 'Estimated receive'}:{' '}
-                {payoutText} {withdrawal.withdrawal?.token}
-              </p>
-            )}
-            {withdrawal.withdrawal?.status === 'SETTLED' && (
-              <p>Charged: ${withdrawal.withdrawal.charge_usd}</p>
-            )}
-            {withdrawal.withdrawal?.error && <p>{withdrawal.withdrawal.error}</p>}
-            {withdrawal.error && <p role="alert">{withdrawal.error}</p>}
-          </div>
+          <GasStationWithdrawReview
+            intent={withdrawal.review.intent}
+            busy={withdrawal.busy}
+            retryPending={withdrawal.retryPending}
+            error={withdrawal.error}
+            onBack={withdrawal.cancel}
+            onConfirm={confirmWithdrawal}
+          />
         )}
       </DialogContent>
     </Dialog>

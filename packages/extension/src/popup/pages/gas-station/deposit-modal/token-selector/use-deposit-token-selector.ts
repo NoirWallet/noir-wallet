@@ -2,18 +2,13 @@ import { useMemo, useState } from 'react'
 import Big from '@/lib/big'
 import { findAssetPrice } from '@/core/prices'
 import { getZcashChainId } from '@/core/chains/registry'
-import { getFundingBalance } from '@/core/wallet/funding-balance'
-import {
-  formatBaseUnitDecimalAmount,
-  formatFiatAmount,
-  formatTokenQuantity
-} from '@/lib/number-format'
+import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { usePortfolioSnapshot, useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useWalletStore } from '@/store/wallet-store'
 import type { DepositAsset } from '../deposit-assets'
-import { listDepositAssets } from '../deposit-assets'
+import { listDepositAssets, resolveDepositAssetAvailable } from '../deposit-assets'
 
 export interface DepositTokenRow {
   readonly id: string
@@ -88,7 +83,7 @@ export function useDepositTokenSelector(open: boolean) {
   const tokens = useMemo(() => {
     if (!validScope || !portfolio.model || !walletId || !accountId) return []
     const rows: DepositTokenRow[] = []
-    for (const asset of listDepositAssets(portfolio.model)) {
+    for (const asset of listDepositAssets(portfolio.model, { network, zcash })) {
       const view = portfolio.model.assets.find(item => item.asset.id === asset.assetId)
       if (!view) continue
       const price = findAssetPrice(prices, asset.assetId)?.priceUsd
@@ -114,7 +109,7 @@ export function useDepositTokenSelector(open: boolean) {
       if (view.asset.kind === 'native' && view.asset.chainId === getZcashChainId(network)) {
         if (!zcash) continue
         for (const source of ['transparent', 'shielded', 'bonsai'] as const) {
-          const amount = getFundingBalance(zcash, source).available
+          const amount = resolveDepositAssetAvailable(view, { network, zcash, source })
           if (source === 'bonsai' && !zcash.bonsaiAccount) continue
           if (new Big(amount).eq(0)) continue
           add(
@@ -125,18 +120,7 @@ export function useDepositTokenSelector(open: boolean) {
           )
         }
       } else {
-        const publicRaw = view.balance.mainRaw
-        const availableRaw = view.balance.availableRaw
-        const amount =
-          publicRaw === undefined
-            ? asset.available
-            : formatBaseUnitDecimalAmount(
-                (BigInt(publicRaw) < BigInt(availableRaw)
-                  ? BigInt(publicRaw)
-                  : BigInt(availableRaw)
-                ).toString(),
-                asset.decimals
-              )
+        const amount = resolveDepositAssetAvailable(view)
         if (new Big(amount).gt(0)) add('Public wallet balance', amount, 'public')
       }
     }

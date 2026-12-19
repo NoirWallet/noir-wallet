@@ -30,7 +30,15 @@ export interface FourMemeReceivingRecord {
 export interface FourMemeStatusRecord {
   readonly status: FourMemeStatusName
   readonly referenceId: string
+  readonly requestId?: string
   readonly transactionHash?: string
+  readonly receivingBalanceRaw?: string
+  readonly updatedAt: number
+}
+
+export interface FourMemeMcaFundingReceipt {
+  readonly transactionHash: string
+  readonly depositAddress?: string
   readonly updatedAt: number
 }
 
@@ -51,9 +59,31 @@ function statusKey(
   keyDomainId: string,
   accountId: string,
   direction: FourMemeDirection,
+  referenceId: string,
+  requestId?: string
+): string {
+  const base = `four-meme:status:${network}:${keyDomainId}:${accountId}:${direction}:${referenceId}`
+  return requestId ? `${base}:${requestId}` : base
+}
+
+function latestStatusKey(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
   referenceId: string
 ): string {
-  return `four-meme:status:${network}:${keyDomainId}:${accountId}:${direction}:${referenceId}`
+  return `four-meme:status-latest:${network}:${keyDomainId}:${accountId}:${direction}:${referenceId}`
+}
+
+function fundingKey(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string
+): string {
+  return `four-meme:mca-funding:${network}:${keyDomainId}:${accountId}:${direction}:${referenceId}`
 }
 
 async function withBatchLock<T>(key: string, operation: () => Promise<T>): Promise<T> {
@@ -132,16 +162,7 @@ export async function withFourMemeBatchLock<T>(
   return withBatchLock(batchKey(network, keyDomainId, accountId), operation)
 }
 
-export async function readFourMemeStatus(
-  network: Network,
-  keyDomainId: string,
-  accountId: string,
-  direction: FourMemeDirection,
-  referenceId: string
-): Promise<FourMemeStatusRecord | null> {
-  const key = statusKey(network, keyDomainId, accountId, direction, referenceId)
-  const stored = await chrome.storage.local.get(key)
-  const value = stored[key]
+function parseStatusRecord(value: unknown): FourMemeStatusRecord | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const record = value as Partial<FourMemeStatusRecord>
   if (
@@ -154,11 +175,50 @@ export async function readFourMemeStatus(
   return Object.freeze({
     status: record.status as FourMemeStatusName,
     referenceId: record.referenceId,
+    ...(typeof record.requestId === 'string' && record.requestId.length > 0
+      ? { requestId: record.requestId }
+      : {}),
     ...(typeof record.transactionHash === 'string'
       ? { transactionHash: record.transactionHash }
       : {}),
+    ...(typeof record.receivingBalanceRaw === 'string'
+      ? { receivingBalanceRaw: record.receivingBalanceRaw }
+      : {}),
     updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
   })
+}
+
+async function readStoredStatus(key: string): Promise<FourMemeStatusRecord | null> {
+  const stored = await chrome.storage.local.get(key)
+  return parseStatusRecord(stored[key])
+}
+
+export async function readFourMemeStatus(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string,
+  requestId?: string
+): Promise<FourMemeStatusRecord | null> {
+  if (requestId) {
+    return readStoredStatus(
+      statusKey(network, keyDomainId, accountId, direction, referenceId, requestId)
+    )
+  }
+  const latest = await chrome.storage.local.get(
+    latestStatusKey(network, keyDomainId, accountId, direction, referenceId)
+  )
+  const latestRequestId =
+    latest[latestStatusKey(network, keyDomainId, accountId, direction, referenceId)]
+  if (typeof latestRequestId === 'string' && latestRequestId.length > 0) {
+    const current = await readStoredStatus(
+      statusKey(network, keyDomainId, accountId, direction, referenceId, latestRequestId)
+    )
+    if (current) return current
+  }
+  // Older wallets stored one status per referenceId.
+  return readStoredStatus(statusKey(network, keyDomainId, accountId, direction, referenceId))
 }
 
 export async function writeFourMemeStatus(
@@ -169,8 +229,85 @@ export async function writeFourMemeStatus(
   record: Omit<FourMemeStatusRecord, 'updatedAt'>
 ): Promise<FourMemeStatusRecord> {
   const stored = Object.freeze({ ...record, updatedAt: Date.now() })
+  const writes: Record<string, unknown> = {
+    [statusKey(network, keyDomainId, accountId, direction, record.referenceId, record.requestId)]:
+      stored
+  }
+  if (record.requestId) {
+    writes[latestStatusKey(network, keyDomainId, accountId, direction, record.referenceId)] =
+      record.requestId
+    writes[statusKey(network, keyDomainId, accountId, direction, record.referenceId)] = stored
+  }
+  await chrome.storage.local.set(writes)
+  return stored
+}
+
+export async function readFourMemeMcaFundingReceipt(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string
+): Promise<FourMemeMcaFundingReceipt | null> {
+  const key = fundingKey(network, keyDomainId, accountId, direction, referenceId)
+  const stored = await chrome.storage.local.get(key)
+  const value = stored[key]
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const record = value as Partial<FourMemeMcaFundingReceipt>
+  if (typeof record.transactionHash !== 'string' || record.transactionHash.length === 0) return null
+  return Object.freeze({
+    transactionHash: record.transactionHash,
+    ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
+      ? { depositAddress: record.depositAddress }
+      : {}),
+    updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
+  })
+}
+
+export async function listFourMemeMcaFundingReceipts(
+  network: Network,
+  keyDomainId: string,
+  accountId: string
+): Promise<readonly FourMemeMcaFundingReceipt[]> {
+  const prefix = `four-meme:mca-funding:${network}:${keyDomainId}:${accountId}:`
+  const stored = await chrome.storage.local.get(null)
+  const receipts: FourMemeMcaFundingReceipt[] = []
+  for (const [key, value] of Object.entries(stored)) {
+    if (
+      !key.startsWith(prefix) ||
+      typeof value !== 'object' ||
+      value === null ||
+      Array.isArray(value)
+    ) {
+      continue
+    }
+    const record = value as Partial<FourMemeMcaFundingReceipt>
+    if (typeof record.transactionHash !== 'string' || record.transactionHash.length === 0) continue
+    receipts.push(
+      Object.freeze({
+        transactionHash: record.transactionHash,
+        ...(typeof record.depositAddress === 'string' && record.depositAddress.length > 0
+          ? { depositAddress: record.depositAddress }
+          : {}),
+        updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : 0
+      })
+    )
+  }
+  return Object.freeze(receipts)
+}
+
+export async function writeFourMemeMcaFundingReceipt(
+  network: Network,
+  keyDomainId: string,
+  accountId: string,
+  direction: FourMemeDirection,
+  referenceId: string,
+  transactionHash: string,
+  depositAddress: string
+): Promise<FourMemeMcaFundingReceipt> {
+  const stored = Object.freeze({ transactionHash, depositAddress, updatedAt: Date.now() })
   await chrome.storage.local.set({
-    [statusKey(network, keyDomainId, accountId, direction, record.referenceId)]: stored
+    [fundingKey(network, keyDomainId, accountId, direction, referenceId)]: stored
   })
   return stored
 }

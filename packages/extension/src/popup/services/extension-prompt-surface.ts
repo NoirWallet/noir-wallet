@@ -5,6 +5,7 @@ const PROMPT_PATHS = new Set(['/approval', '/unlock', '/evm-wallet-choice'])
 
 let activePort: chrome.runtime.Port | null = null
 let navigateTo: ((path: string) => void) | null = null
+let replaceTo: ((path: string) => void) | null = null
 let readPath: (() => string) | null = null
 let returnPath = '/'
 let activePromptId: string | null = null
@@ -41,7 +42,9 @@ function onPortMessage(message: unknown): void {
     const currentPath = readPath?.() ?? returnPath
     if (!isPromptPath(currentPath)) returnPath = currentPath
     activePromptId = message.promptId
-    navigateTo(message.route)
+    // Replace an in-flight prompt so Back cannot reopen a finished request.
+    if (isPromptPath(currentPath) && replaceTo) replaceTo(message.route)
+    else navigateTo(message.route)
     // Report the requested route now. The router effect can still be on the previous page.
     activePort?.postMessage({ type: 'ROUTE', path: message.route })
     return
@@ -127,10 +130,12 @@ async function isCurrentSidePanelDocument(): Promise<boolean> {
 
 export function connectExtensionPromptSurface(
   navigate: (path: string) => void,
-  getPath: () => string
+  getPath: () => string,
+  replace?: (path: string) => void
 ): () => void {
   if (!chrome.runtime?.connect) return () => {}
   navigateTo = navigate
+  replaceTo = replace ?? null
   readPath = getPath
   let disposed = false
   let port: chrome.runtime.Port | null = null
@@ -187,5 +192,8 @@ export function finishExtensionPrompt(): void {
   }
   const path = returnPath || '/'
   activePromptId = null
-  navigateTo(isPromptPath(path) ? '/' : path)
+  const target = isPromptPath(path) ? '/' : path
+  // Replace the prompt route so Gas Station Back does not reopen a completed request.
+  if (replaceTo) replaceTo(target)
+  else navigateTo(target)
 }
