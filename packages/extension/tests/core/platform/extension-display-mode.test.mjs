@@ -8,7 +8,10 @@ import {
   readPersistedSidePanelMode,
   readSidePanelMode
 } from '../../../src/background/extension-display-mode.ts'
-import { openExtensionPrompt } from '../../../src/background/extension-prompt-surface.ts'
+import {
+  isSidePanelPromptSender,
+  openExtensionPrompt
+} from '../../../src/background/extension-prompt-surface.ts'
 import {
   isSidePanelSurface,
   readStoredExtensionDisplayMode
@@ -262,6 +265,14 @@ test.describe('extension display mode', () => {
     expect(port.sent).toEqual([
       { type: 'SHOW_PROMPT', promptId: port.sent[0].promptId, route: '/approval?requestId=abc' }
     ])
+    expect(isSidePanelPromptSender(port.sender, '/approval?requestId=abc')).toBe(true)
+    expect(isSidePanelPromptSender(port.sender, '/approval?requestId=def')).toBe(false)
+    expect(
+      isSidePanelPromptSender(
+        { ...port.sender, documentId: 'other-doc' },
+        '/approval?requestId=abc'
+      )
+    ).toBe(false)
 
     globalThis.chrome.runtime.getContexts = async () => [
       {
@@ -281,6 +292,7 @@ test.describe('extension display mode', () => {
     expect(created[0].url).toBe('index.html#approval?requestId=def')
     expect(created[0].type).toBe('popup')
     session.finish()
+    expect(isSidePanelPromptSender(port.sender, '/approval?requestId=abc')).toBe(false)
     popup.finish()
   })
 
