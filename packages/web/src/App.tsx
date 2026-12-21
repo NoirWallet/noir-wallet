@@ -1,17 +1,44 @@
-import { lazy, startTransition, Suspense, useEffect, useLayoutEffect, useState } from 'react'
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ComponentType
+} from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
 import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
 import { currentAddress } from './moved'
-import { pageUrl, seoPageFor } from './seo'
+import { BN254, pageUrl, QUANTUM, seoPageFor } from './seo'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
 const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
 const Changelog = lazy(() => import('./home/Changelog'))
-const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
-const PqReadiness = lazy(() => import('./home/PqReadiness'))
+
+/** The page this document was loaded for */
+const FIRST_PATH = currentAddress(window.location).path
+
+/**
+ * A page that a tab opens in place. A new version of the site may have replaced its code since this
+ * document was loaded; loading the address again then brings the new page.
+ */
+function tabPage(path: string, load: () => Promise<{ default: ComponentType }>) {
+  return lazy(() =>
+    load().catch(error => {
+      if (path === FIRST_PATH) throw error
+      window.location.reload()
+      return new Promise<never>(() => {})
+    })
+  )
+}
+const loadMonitor = () => import('./home/PrivacyDashboard')
+const loadTracker = () => import('./home/PqReadiness')
+const PrivacyDashboard = tabPage(BN254.path, loadMonitor)
+const PqReadiness = tabPage(QUANTUM.path, loadTracker)
 
 export default function App() {
   const [{ path, search, hash, opened }, setAddress] = useState(() => ({
@@ -59,6 +86,14 @@ export default function App() {
       window.history.replaceState(window.history.state, '', `${path}${search}${hash}`)
     }
   }, [path, search, hash])
+
+  // The code of the page behind the other tab, so that a click on it does not wait
+  useEffect(() => {
+    const load = path === QUANTUM.path ? loadMonitor : path === BN254.path ? loadTracker : undefined
+    if (!load) return
+    const timer = setTimeout(() => load().catch(() => {}), 1500)
+    return () => clearTimeout(timer)
+  }, [path])
 
   // Phones share a page by its canonical address, which the HTML gives for the page that was loaded
   useEffect(() => {
