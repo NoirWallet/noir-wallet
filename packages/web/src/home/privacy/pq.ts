@@ -1,5 +1,5 @@
 /**
- * The chains the post-quantum tab covers, and whether Quantum-Safe ZEC is on in Noir.
+ * The chains the quantum tracker covers, and whether Quantum-Safe ZEC is on in Noir.
  *
  * Noir's own status is worked out, not written down: Quantum-Safe ZEC (Bonsai signatures) is live
  * once the RPC registry turns it on for an install channel. NU8, which it needs, activated on

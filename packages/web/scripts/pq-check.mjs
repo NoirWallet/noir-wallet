@@ -1,4 +1,4 @@
-// Says which chains of the post-quantum tab need a fresh look. It never changes a status or a text.
+// Says which chains of the quantum tracker need a fresh look. It never changes a status or a text.
 //   pnpm --filter @noir-wallet/web privacy:pq-check             dates that have come due
 //   pnpm --filter @noir-wallet/web privacy:pq-check --sources   also opens every source
 //   pnpm --filter @noir-wallet/web privacy:pq-check --checked sui,aptos

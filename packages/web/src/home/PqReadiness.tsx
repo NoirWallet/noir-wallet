@@ -1,31 +1,27 @@
 /**
- * The quantum tracker, /BN254Monitor's post-quantum tab (?view=pq): where each chain stands on
- * post-quantum signing, what Noir supports and what to do today. The first board and the rows
- * below it cover Noir's chains; the groups and the list cover the whole market. A chain opens in a
- * side panel (PqChainPanel.tsx) with its own address, ?view=pq#chain-zcash.
+ * /PQAI, the quantum tracker: where each chain stands on post-quantum signing, what Noir supports
+ * and what to do today. The first board and the rows below it cover Noir's chains; the groups and
+ * the list cover the whole market. A chain opens in a side panel (PqChainPanel.tsx) with its own
+ * address, /PQAI#chain-zcash. The page was a tab of the BN254 monitor at first; moved.ts brings the
+ * old links here.
  *
  * Where each chain stands is ours, checked by hand against its own sources
- * (privacy/pq-notes.ts, privacy/pq-others.ts). Whether Quantum-Safe ZEC is on in Noir is live, with
- * the rest of the market document.
+ * (privacy/pq-notes.ts, privacy/pq-others.ts). Whether Quantum-Safe ZEC is on in Noir is live, from
+ * the privacy-data Worker.
  */
 import './pq-readiness.css'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { QUANTUM } from '../seo'
 import { PqChainPanel, type PanelChain } from './PqChainPanel'
 import { PqIcon, type PqIconName } from './PqIcons'
 import { PqList, type ListFilter } from './PqList'
 import { Coin } from './PqLogos'
 import { Identity, Meter } from './PqMarks'
+import { PqFooter, PqHeader } from './PqShell'
 import { PqWaves } from './PqWaves'
+import { MARKET_URL } from './privacy/address'
 import { formatDayFirst } from './privacy/format'
-import { quantumSafeZec, type QuantumSafeZec } from './privacy/pq'
+import { quantumSafeZec, readBonsai, type QuantumSafeZec } from './privacy/pq'
 import { MARKET_GROUPS, PQ_MARKET, isNoirChain, statusLine } from './privacy/pq-market'
 import {
   NOIR_PQ,
@@ -47,7 +43,6 @@ import {
   chainHash,
   type PqStatus
 } from './privacy/pq-status'
-import type { MarketDocument } from './privacy/types'
 import { docsUrlFor, walletLinkProps } from './walletStore'
 
 const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' } as const
@@ -509,24 +504,13 @@ function Upcoming({ now, onOpen }: { now: number; onOpen: OpenChain }) {
   )
 }
 
-/** A link to the page's other tab: a plain click switches without loading the page again */
-function Bn254Link({ onShow }: { onShow: () => void }) {
-  return (
-    <a
-      className="pq-link"
-      href="/BN254Monitor"
-      onClick={(event: MouseEvent) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-        event.preventDefault()
-        onShow()
-      }}
-    >
-      Read the BN254 alert
-    </a>
-  )
-}
+const BN254_LINK = (
+  <a className="pq-link" href="/BN254Monitor">
+    Read the BN254 alert
+  </a>
+)
 
-function History({ onShowBn254 }: { onShowBn254: () => void }) {
+function History() {
   const events: readonly (readonly [string, ReactNode])[] = [
     [
       '2 Dec',
@@ -540,7 +524,7 @@ function History({ onShowBn254 }: { onShowBn254: () => void }) {
       '6 Dec',
       <>
         The Ethereum Foundation warned about BN254, a separate issue for some privacy apps.{' '}
-        <Bn254Link onShow={onShowBn254} />
+        {BN254_LINK}
       </>
     ],
     [
@@ -588,7 +572,7 @@ function History({ onShowBn254 }: { onShowBn254: () => void }) {
   )
 }
 
-function Questions({ onShowBn254 }: { onShowBn254: () => void }) {
+function Questions() {
   const items: readonly (readonly [string, ReactNode])[] = [
     [
       'What does post-quantum signing mean?',
@@ -615,7 +599,7 @@ function Questions({ onShowBn254 }: { onShowBn254: () => void }) {
       <>
         The BN254 alert covers a separate issue affecting some privacy apps. It applies even without
         a quantum computer. This tracker covers changes to how wallets sign transactions.{' '}
-        <Bn254Link onShow={onShowBn254} />
+        {BN254_LINK}
       </>
     ],
     [
@@ -663,7 +647,7 @@ function Closing({ zec }: { zec: QuantumSafeZec }) {
 }
 
 /** Which chain's panel is open; the address keeps it (#chain-zcash), and Back closes it */
-function usePanel(active: boolean) {
+function usePanel() {
   const [open, setOpen] = useState<{ id: string; atNoir: boolean } | null>(() => {
     const id = chainFromHash(window.location.hash)
     return id ? { id, atNoir: false } : null
@@ -699,7 +683,7 @@ function usePanel(active: boolean) {
     else history.replaceState(history.state, '', `${location.pathname}${location.search}`)
   }, [])
   const shown = useMemo<PanelChain | null>(() => {
-    const chain = active && open ? PQ_MARKET.find(({ id }) => id === open.id) : undefined
+    const chain = open ? PQ_MARKET.find(({ id }) => id === open.id) : undefined
     if (!chain || !open) return null
     // Previous and next stay among Noir's chains, or run through the whole market
     const set = isNoirChain(chain) ? PQ_CHAINS : PQ_MARKET
@@ -710,91 +694,110 @@ function usePanel(active: boolean) {
       next: set[(at + 1) % set.length],
       atNoir: open.atNoir
     }
-  }, [active, open])
+  }, [open])
   return { shown, show, close }
 }
 
-export function PqReadiness({
-  market,
-  now,
-  active,
-  onShowBn254
-}: {
-  market: MarketDocument
-  now: number
-  /** Whether this tab is the one showing: the panel opens only then */
-  active: boolean
-  onShowBn254: () => void
-}) {
-  // On in every install channel since NU8 went live; the registry's answer replaces this
-  const zec = market.bonsai ? quantumSafeZec(market.bonsai) : 'live'
+/** Whether Quantum-Safe ZEC is on in Noir. It has been, in every install channel, since NU8 went
+ live, so the page says so until the Worker answers */
+function useQuantumSafeZec(): QuantumSafeZec {
+  const [zec, setZec] = useState<QuantumSafeZec>('live')
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(MARKET_URL, {
+      signal: controller.signal,
+      headers: { Accept: 'application/json' },
+      credentials: 'omit'
+    })
+      .then(response => (response.ok ? response.json() : null))
+      .then((market: { bonsai?: unknown } | null) => {
+        const flags = readBonsai(market?.bonsai)
+        if (flags) setZec(quantumSafeZec(flags))
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
+  return zec
+}
+
+export default function PqReadiness() {
+  const zec = useQuantumSafeZec()
+  // Dates that pass while the page is open leave it on the next visit
+  const [now] = useState(() => Date.now())
   const [scope, setScope] = useState<Scope>('all')
-  const { shown, show, close } = usePanel(active)
+  const { shown, show, close } = usePanel()
+  useEffect(() => {
+    document.title = QUANTUM.title
+  }, [])
 
   return (
-    <div id="post-quantum">
-      <section className="pq-hero" aria-labelledby="pq-title">
-        <PqWaves place="hero" />
-        <div className="pq-wrap pq-hero-grid">
-          <div className="pq-intro">
-            <p className="pq-label">
-              <span className="pq-pulse" />
-              Noir Quantum Tracker <b>·</b> <time dateTime={PQ_CHECKED}>Updated {CHECKED}</time>
-            </p>
-            <h1 id="pq-title">
-              Is your wallet
-              <br />
-              <span>quantum-ready?</span>
-            </h1>
-            <p className="pq-lede">
-              Noir was one of the first wallets to support post-quantum (PQ) signing on Zcash. We’re
-              working to bring that same day-one support to more chains, making the transition to
-              post-quantum security simple for everyone.
-            </p>
-            <div className="pq-calls">
-              <button type="button" className="pq-cta" onClick={() => show('zcash', true)}>
-                <PqIcon name="shield" size={20} />
-                See how to move ZEC
-              </button>
-              <a className="pq-secondary" href="#pq-market">
-                <PqIcon name="compare" size={17} />
-                Compare {PQ_MARKET.length} chains
-              </a>
+    <div className="pq-page">
+      <PqHeader />
+      <main>
+        <section className="pq-hero" aria-labelledby="pq-title">
+          <PqWaves place="hero" />
+          <div className="pq-wrap pq-hero-grid">
+            <div className="pq-intro">
+              <p className="pq-label">
+                <span className="pq-pulse" />
+                Noir Quantum Tracker <b>·</b> <time dateTime={PQ_CHECKED}>Updated {CHECKED}</time>
+              </p>
+              <h1 id="pq-title">
+                Is your wallet
+                <br />
+                <span>quantum-ready?</span>
+              </h1>
+              <p className="pq-lede">
+                Noir was one of the first wallets to support post-quantum (PQ) signing on Zcash.
+                We’re working to bring that same day-one support to more chains, making the
+                transition to post-quantum security simple for everyone.
+              </p>
+              <div className="pq-calls">
+                <button type="button" className="pq-cta" onClick={() => show('zcash', true)}>
+                  <PqIcon name="shield" size={20} />
+                  See how to move ZEC
+                </button>
+                <a className="pq-secondary" href="#pq-market">
+                  <PqIcon name="compare" size={17} />
+                  Compare {PQ_MARKET.length} chains
+                </a>
+              </div>
+              <p className="pq-notice">
+                <PqIcon name="info" size={16} />
+                <span>
+                  Moving ZEC is optional. Balances and transfers at Quantum-Safe addresses are
+                  public. ZEC you keep in Shield stays private.
+                </span>
+              </p>
             </div>
-            <p className="pq-notice">
-              <PqIcon name="info" size={16} />
-              <span>
-                Moving ZEC is optional. Balances and transfers at Quantum-Safe addresses are public.
-                ZEC you keep in Shield stays private.
-              </span>
-            </p>
+            <Board
+              zec={zec}
+              now={now}
+              onMore={() => {
+                setScope('noir')
+                document.getElementById('pq-chains')?.scrollIntoView({ block: 'start' })
+              }}
+              onOpen={show}
+            />
           </div>
-          <Board
-            zec={zec}
-            now={now}
-            onMore={() => {
-              setScope('noir')
-              document.getElementById('pq-chains')?.scrollIntoView({ block: 'start' })
-            }}
-            onOpen={show}
-          />
+        </section>
+        <div className="pq-wrap">
+          <Legend />
+          <Networks zec={zec} now={now} scope={scope} onScope={setScope} onOpen={show} />
+          <Market now={now} onOpen={show} />
+          <Actions zec={zec} onOpen={show} />
+          <Upcoming now={now} onOpen={show} />
+          <History />
+          <Questions />
+          <Closing zec={zec} />
+          <p id="pq-sources" className="pq-disclaimer">
+            Noir last reviewed network sources on {CHECKED}. Dates may change. This information does
+            not constitute investment or security advice. This tracker never asks you to connect a
+            wallet or enter a recovery phrase.
+          </p>
         </div>
-      </section>
-      <div className="pq-wrap">
-        <Legend />
-        <Networks zec={zec} now={now} scope={scope} onScope={setScope} onOpen={show} />
-        <Market now={now} onOpen={show} />
-        <Actions zec={zec} onOpen={show} />
-        <Upcoming now={now} onOpen={show} />
-        <History onShowBn254={onShowBn254} />
-        <Questions onShowBn254={onShowBn254} />
-        <Closing zec={zec} />
-        <p id="pq-sources" className="pq-disclaimer">
-          Noir last reviewed network sources on {CHECKED}. Dates may change. This information does
-          not constitute investment or security advice. This tracker never asks you to connect a
-          wallet or enter a recovery phrase.
-        </p>
-      </div>
+      </main>
+      <PqFooter />
       <PqChainPanel shown={shown} zec={zec} now={now} onOpen={show} onClose={close} />
     </div>
   )

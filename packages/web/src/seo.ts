@@ -31,6 +31,8 @@ export interface SeoPage {
   description: string
   /** The page's main heading, which visitors and crawlers without JavaScript see */
   heading: string
+  /** What link previews say instead of the title and description */
+  share?: { title: string; description: string }
   /** Listed in sitemap.xml; pages that are not open yet stay out */
   listed: boolean
 }
@@ -99,6 +101,20 @@ export const PRIVACY: SeoPage = {
   listed: true
 }
 
+export const QUANTUM: SeoPage = {
+  path: '/PQAI',
+  title: 'Post-Quantum Wallet Tracker | Noir Wallet',
+  description:
+    'Check which chains support post-quantum signing, see what’s coming to Noir Wallet and learn how to move ZEC to a post-quantum address.',
+  heading: 'Is your wallet quantum-ready?',
+  share: {
+    title: 'Is your wallet quantum-ready?',
+    description:
+      'Noir supported Zcash’s post-quantum upgrade from day one. See what you can use today and what’s next for your chain.'
+  },
+  listed: true
+}
+
 export const SEO_PAGES: readonly SeoPage[] = [
   HOME,
   ZCASH_WALLET,
@@ -106,7 +122,8 @@ export const SEO_PAGES: readonly SeoPage[] = [
   CAMPAIGN,
   FEEDBACK_REWARDS,
   CHANGELOG,
-  PRIVACY
+  PRIVACY,
+  QUANTUM
 ]
 
 /** What a build needs to know about where it is served */
@@ -184,6 +201,7 @@ function structuredData(build: SeoBuild) {
 export function headTags(page: SeoPage, build: SeoBuild): string {
   const url = pageUrl(page)
   const image = `${build.origin}${SHARE_IMAGE.path}`
+  const { title, description } = page.share ?? page
   const meta = (key: 'name' | 'property', name: string, content: string | number) =>
     `<meta ${key}="${name}" content="${escapeHtml(String(content))}" />`
 
@@ -197,8 +215,8 @@ export function headTags(page: SeoPage, build: SeoBuild): string {
     meta('property', 'og:site_name', SITE_NAME),
     meta('property', 'og:locale', 'en_US'),
     meta('property', 'og:url', url),
-    meta('property', 'og:title', page.title),
-    meta('property', 'og:description', page.description),
+    meta('property', 'og:title', title),
+    meta('property', 'og:description', description),
     meta('property', 'og:image', image),
     meta('property', 'og:image:type', SHARE_IMAGE.type),
     meta('property', 'og:image:width', SHARE_IMAGE.width),
@@ -206,8 +224,8 @@ export function headTags(page: SeoPage, build: SeoBuild): string {
     meta('property', 'og:image:alt', SHARE_IMAGE.alt),
     meta('name', 'twitter:card', 'summary_large_image'),
     meta('name', 'twitter:site', X_HANDLE),
-    meta('name', 'twitter:title', page.title),
-    meta('name', 'twitter:description', page.description),
+    meta('name', 'twitter:title', title),
+    meta('name', 'twitter:description', description),
     meta('name', 'twitter:image', image),
     meta('name', 'twitter:image:alt', SHARE_IMAGE.alt)
   ]

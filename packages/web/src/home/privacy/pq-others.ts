@@ -1,5 +1,5 @@
 /**
- * The post-quantum tab's chains that are not in Noir. Checked by hand, on the days in pq-checked.ts. Free of browser, React and Vite globals.
+ * The quantum tracker's chains that are not in Noir. Checked by hand, on the days in pq-checked.ts. Free of browser, React and Vite globals.
  */
 import type { PqSource } from './pq-notes'
 import type { PqAddress, PqStatus } from './pq-status'

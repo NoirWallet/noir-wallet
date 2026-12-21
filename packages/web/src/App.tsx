@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
 import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
+import { currentAddress } from './moved'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
@@ -9,29 +10,10 @@ const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
 const Changelog = lazy(() => import('./home/Changelog'))
 const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
-
-function normalizePath(path: string): string {
-  if (path.length > 1 && path.endsWith('/')) {
-    return path.slice(0, -1)
-  }
-  return path
-}
-
-/**
- * Pages that moved within the site. Old links (posts, the wallet) still open them, and the address
- * bar switches to the new path without a reload.
- */
-const MOVED_PATHS: Readonly<Record<string, string>> = {
-  '/shield-and-win': '/campaign',
-  '/feedback-rewards': '/feedback',
-  // The BN254 monitor's preview address, and its path typed in lower case
-  '/privacy': '/BN254Monitor',
-  '/bn254monitor': '/BN254Monitor'
-}
+const PqReadiness = lazy(() => import('./home/PqReadiness'))
 
 export default function App() {
-  const requestedPath = normalizePath(window.location.pathname)
-  const path = MOVED_PATHS[requestedPath] ?? requestedPath
+  const { path, search, hash } = currentAddress(window.location)
   const redirectUrl =
     path === '/github'
       ? __WALLET_REPOSITORY_URL__
@@ -45,12 +27,13 @@ export default function App() {
     }
   }, [redirectUrl])
 
+  // A page's own changes to its address come later and stay, so this looks at the path alone
   useEffect(() => {
-    if (path !== requestedPath) {
-      const { search, hash } = window.location
+    const { pathname } = window.location
+    if (pathname !== path && pathname !== `${path}/`) {
       window.history.replaceState(window.history.state, '', `${path}${search}${hash}`)
     }
-  }, [path, requestedPath])
+  }, [path, search, hash])
 
   if (redirectUrl) {
     return null
@@ -91,6 +74,12 @@ export default function App() {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <PrivacyDashboard />
+      </Suspense>
+    )
+  } else if (path === '/PQAI') {
+    page = (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#050808' }} />}>
+        <PqReadiness />
       </Suspense>
     )
   }

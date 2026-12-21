@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 /** The quantum tracker's line icons, drawn for its design; the rest of the site uses Icon.tsx */
 const SHAPES = {
   download: <path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5" />,
-  tracker: <path d="M1 12h5l3-9 5 18 3-9h6" />,
   alert: (
     <path d="M11 4a1.2 1.2 0 0 1 2 0l9 15a1.2 1.2 0 0 1-1 2H3a1.2 1.2 0 0 1-1-2ZM12 9v5m0 3v.3" />
   ),

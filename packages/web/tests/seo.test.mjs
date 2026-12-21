@@ -8,6 +8,7 @@ import {
   FEEDBACK_REWARDS,
   HOME,
   PRIVACY_WALLET,
+  QUANTUM,
   ZCASH_WALLET,
   SEO_PAGES,
   SHARE_IMAGE,
@@ -59,7 +60,8 @@ test('each page is written to the file served at its path', () => {
     'campaign.html',
     'feedback.html',
     'changelog.html',
-    'BN254Monitor.html'
+    'BN254Monitor.html',
+    'PQAI.html'
   ])
 })
 
@@ -101,6 +103,16 @@ test('each page gets its own head and no-JavaScript content from index.html', ()
   }
   assert.equal(pageUrl(HOME), 'https://www.zknoir.com/')
   assert.equal(pageUrl(CAMPAIGN), 'https://www.zknoir.com/campaign')
+})
+
+test('a page can say something else in link previews than in search results', () => {
+  const html = headTags(QUANTUM, LIVE)
+  assert.ok(html.includes(`<title>${QUANTUM.title}</title>`))
+  assert.equal(attribute(html, 'name="description"'), QUANTUM.description)
+  for (const [name, text] of Object.entries(QUANTUM.share)) {
+    assert.equal(attribute(html, `property="og:${name}"`), text)
+    assert.equal(attribute(html, `name="twitter:${name}"`), text)
+  }
 })
 
 test('titles and descriptions are escaped for HTML', () => {
@@ -154,6 +166,7 @@ test('the dev server picks the page by path and falls back to the home page', ()
   assert.equal(seoPageFor('/campaign/?utm_source=x#prizes'), CAMPAIGN)
   assert.equal(seoPageFor('/feedback'), FEEDBACK_REWARDS)
   assert.equal(seoPageFor('/changelog/#v2.1.3'), CHANGELOG)
+  assert.equal(seoPageFor('/PQAI#chain-zcash'), QUANTUM)
   assert.equal(seoPageFor('/frost'), HOME)
 })
 
@@ -169,7 +182,8 @@ test('the sitemap lists the open pages, and robots.txt points to it', () => {
       'https://www.zknoir.com/campaign',
       'https://www.zknoir.com/feedback',
       'https://www.zknoir.com/changelog',
-      'https://www.zknoir.com/BN254Monitor'
+      'https://www.zknoir.com/BN254Monitor',
+      'https://www.zknoir.com/PQAI'
     ]
   )
   assert.match(robotsTxt(), /^User-agent: \*$/m)

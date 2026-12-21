@@ -98,13 +98,13 @@ export function SiteFooter({
           </li>
         ))}
       </ul>
-      {/* The BN254 monitor and its post-quantum tab, the feedback program, and the release notes
-          with the latest version (releases.ts) */}
+      {/* The BN254 monitor, the quantum tracker, the feedback program, and the release notes with
+          the latest version (releases.ts) */}
       <p className="foot-links" data-reveal="up">
         <a href="/zcash-wallet">Zcash Wallet</a>
         <a href="/privacy-wallet">Privacy Wallet</a>
         <a href="/BN254Monitor">BN254Monitor</a>
-        <a href="/BN254Monitor?view=pq">Post-Quantum Readiness</a>
+        <a href="/PQAI">Post-Quantum Readiness</a>
         <a href="/feedback">Feedback Rewards</a>
         <a href="/changelog">
           Changelog

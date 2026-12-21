@@ -1,5 +1,5 @@
 /**
- * The day each chain of the post-quantum tab was last checked against its sources. Written by
+ * The day each chain of the quantum tracker was last checked against its sources. Written by
  * scripts/pq-check.mjs (--checked); the page shows it, and says so when it is too long ago.
  */
 export const CHECKED_ON: Readonly<Record<string, string>> = {

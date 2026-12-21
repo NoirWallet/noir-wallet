@@ -1,7 +1,7 @@
-// Saves what each chain of the post-quantum tab is worth (src/home/privacy/pq-values.ts), which
+// Saves what each chain of the quantum tracker is worth (src/home/privacy/pq-values.ts), which
 // orders the chains and shows as their size in the list: the market value of the chain's own coin from CoinGecko, or the value
 // held on the chain from DefiLlama where it has no coin of its own. Add a chain here when adding it
-// to the tab, then run:
+// to the page, then run:
 //   pnpm --filter @noir-wallet/web privacy:pq-values
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

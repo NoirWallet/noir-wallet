@@ -1,5 +1,5 @@
 /**
- * The post-quantum tab's plain-language model: four steps, by one question: can you move your
+ * The quantum tracker's plain-language model: four steps, by one question: can you move your
  * assets to a quantum-safe key on the live network? Free of browser, React and Vite globals, like
  * the rest of privacy/.
  */

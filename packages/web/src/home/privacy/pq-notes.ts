@@ -1,5 +1,5 @@
 /**
- * The chains in Noir or coming to it, for the post-quantum tab: where each stands, what works
+ * The chains in Noir or coming to it, for the quantum tracker: where each stands, what works
  * today, what comes next and a dated history. We grade and write these ourselves, from each
  * project's own documents, code and releases (`sources`), never from another tracker. Nothing
  * updates them: scripts/pq-check.mjs says which to read again, and pq-checked.ts keeps the days.

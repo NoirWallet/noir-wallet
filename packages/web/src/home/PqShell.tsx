@@ -1,6 +1,6 @@
 /**
- * The quantum tracker's own header and footer. They come with its design and show on its tab only;
- * the BN254 tab and every other page keep the site's (Site.tsx).
+ * The quantum tracker's own header and footer. They come with its design; every other page has the
+ * site's (Site.tsx).
  */
 import { useEffect, useRef, useState } from 'react'
 import { SOCIAL } from './content'
@@ -76,7 +76,7 @@ export function PqFooter() {
             <a href="/zcash-wallet">Zcash Wallet</a>
             <a href="/privacy-wallet">Privacy Wallet</a>
             <a href="/BN254Monitor">BN254 Monitor</a>
-            <a href="/BN254Monitor?view=pq">Quantum Tracker</a>
+            <a href="/PQAI">Quantum Tracker</a>
             <a href="/feedback">Feedback Rewards</a>
             <a href="/changelog">Release Notes v{__LATEST_RELEASE__.version}</a>
           </nav>

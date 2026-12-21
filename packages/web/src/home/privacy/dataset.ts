@@ -6,7 +6,6 @@
  */
 import { CURVE_LABELS } from './labels'
 import { ZCASH_COIN } from './market'
-import { chainFromHash } from './pq-status'
 import {
   CATEGORIES,
   CURVES,
@@ -345,29 +344,6 @@ export function chainsOf(rows: readonly Row[]): string[] {
   return [...value.keys()].sort(
     (left, right) => (value.get(right) ?? 0) - (value.get(left) ?? 0) || left.localeCompare(right)
   )
-}
-
-/** The page's two tabs: the BN254 monitor and post-quantum readiness */
-export type View = 'bn254' | 'pq'
-
-/**
- * The tab a page address opens: ?view=pq, #post-quantum or a chain's panel (#chain-zcash) opens
- * the quantum tracker, anything else the BN254 monitor
- */
-export function viewFromAddress(search: string, hash: string): View {
-  return new URLSearchParams(search).get('view') === 'pq' ||
-    hash === '#post-quantum' ||
-    chainFromHash(hash) !== null
-    ? 'pq'
-    : 'bn254'
-}
-
-/** The address query for a tab and the list's filters; the BN254 tab is the default and adds nothing */
-export function addressQuery(view: View, filters: Filters): string {
-  const query = new URLSearchParams(filtersToQuery(filters))
-  if (view === 'pq') query.set('view', 'pq')
-  const text = query.toString()
-  return text ? `?${text}` : ''
 }
 
 /** The value if it is one of the allowed ones, otherwise 'all' */

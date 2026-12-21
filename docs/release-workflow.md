@@ -305,9 +305,9 @@ CLOUDFLARE_ACCOUNT_ID=<account ID> pnpm --filter @noir-wallet/privacy-data run d
 
 Then check that `/api/privacy` answers JSON with recent `fetchedAt` times for `coingecko`, `defillama`, `zecstats` and `bonsai`.
 
-### Post-Quantum Tab
+### Quantum Tracker
 
-The post-quantum tab (`?view=pq`) covers the chains in Noir, those coming to it, the other chains users can choose in Swap (`pq-notes.ts`) and chains Noir does not offer (`pq-others.ts`), all in `packages/web/src/home/privacy`. `packages/web/tests/pq.test.mjs` fails when the extension adds a chain the page does not list. Statuses, texts and dates are written by hand. Nothing publishes a change to them without a review.
+The quantum tracker at `https://www.zknoir.com/PQAI` covers the chains in Noir, those coming to it, the other chains users can choose in Swap (`pq-notes.ts`) and chains Noir does not offer (`pq-others.ts`), all in `packages/web/src/home/privacy`. `packages/web/tests/pq.test.mjs` fails when the extension adds a chain the page does not list. Statuses, texts and dates are written by hand. Nothing publishes a change to them without a review.
 
 `pnpm --filter @noir-wallet/web privacy:pq-check` lists the dates that have come due and the chains not checked for over 14 days. With `--sources` it also opens every source and lists those whose words on quantum safety changed, and those a script cannot read, such as posts on X. Set `GITHUB_TOKEN` for GitHub's higher rate limit.
 

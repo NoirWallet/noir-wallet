@@ -1,5 +1,5 @@
 /**
- * The post-quantum tab's whole market: the chains in Noir or coming to it, with the others we
+ * The quantum tracker's whole market: the chains in Noir or coming to it, with the others we
  * check. Free of browser, React and Vite globals.
  */
 import { PQ_CHAINS, isAhead, type PqChain } from './pq-notes'

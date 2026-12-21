@@ -57,7 +57,7 @@ export function PqWaves({ place }: { place: WavesPlace }) {
         motion.draw(seconds)
       } else drawStill(canvas, shape)
     }
-    // Runs at first, when a hidden tab opens, on resizing and once the fonts have moved the words
+    // Runs at first, on resizing and once the fonts have moved the words
     const sizes = new ResizeObserver(() => {
       cancelAnimationFrame(fitting)
       fitting = requestAnimationFrame(fit)
