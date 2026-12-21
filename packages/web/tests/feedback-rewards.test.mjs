@@ -11,6 +11,7 @@ import {
   ROUND_DAYS,
   ROUND_POOL,
   changeoverLine,
+  entryRound,
   longMoment,
   payoutDay,
   programState,
@@ -102,6 +103,18 @@ test('the small print and the sent letter follow the schedule', () => {
   assert.equal(changeoverLine([]), 'Round dates are coming soon.')
   assert.equal(roundDates(rounds[0]), 'Dec 21 – Jan 4')
   assert.equal(roundDates(rounds[5]), 'Mar 1 – Mar 15')
+})
+
+test('the envelope on the other pages shows while a round is open, once per round after a close', () => {
+  const at = (iso, closedIn = null) => entryRound(rounds, new Date(iso), closedIn)
+  assert.equal(at('2026-12-20T23:59:00Z'), null)
+  assert.equal(at('2026-12-21T00:00:00Z'), 1)
+  assert.equal(at('2026-12-25T00:00:00Z', 1), null)
+  // The next round brings it back
+  assert.equal(at('2027-01-04T00:00:00Z', 1), 2)
+  assert.equal(at('2027-03-14T23:59:00Z'), 6)
+  assert.equal(at('2027-03-15T00:00:00Z'), null)
+  assert.equal(entryRound([], new Date(), null), null)
 })
 
 test('a round’s review is to be held while it is open, then in review until it is posted', () => {

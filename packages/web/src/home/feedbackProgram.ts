@@ -98,6 +98,19 @@ export function programState(rounds: readonly Round[], now: Date): ProgramState 
     : { phase: 'over', round: rounds[rounds.length - 1] }
 }
 
+/**
+ * The round the entry on the other pages (FeedbackEntry.tsx) stands for: the open one, or null when
+ * none is open or the visitor closed the entry in this round.
+ */
+export function entryRound(
+  rounds: readonly Round[],
+  now: Date,
+  closedIn: number | null
+): number | null {
+  const state = programState(rounds, now)
+  return state.phase === 'live' && state.round.number !== closedIn ? state.round.number : null
+}
+
 const longDayFormat = new Intl.DateTimeFormat('en-US', {
   month: 'long',
   day: 'numeric',

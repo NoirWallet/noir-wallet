@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
+import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
@@ -97,6 +98,7 @@ export default function App() {
   return (
     <>
       {page}
+      {path !== '/feedback' && <FeedbackEntry />}
       <ZendeskControls />
     </>
   )

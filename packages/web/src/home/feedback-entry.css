@@ -1,0 +1,154 @@
+/* The feedback program's entry in the bottom-left corner (FeedbackEntry.tsx): an envelope sealed with
+   a ZEC coin, level with the support chat in the other corner. Pages with styles of their own show
+   it too, so it brings everything it needs. */
+.fe,
+.fe * {
+  box-sizing: border-box;
+}
+.fe {
+  position: fixed;
+  z-index: 46;
+  left: 30px;
+  bottom: 26px;
+  width: 122px;
+  height: 98px;
+  animation: fe-in 0.45s 0.8s ease-out backwards;
+  transition:
+    translate 0.25s ease-out,
+    opacity 0.2s,
+    visibility 0.2s;
+}
+/* Out of the way of the home page's main button (FeedbackEntry.tsx) */
+.fe[data-aside] {
+  opacity: 0;
+  visibility: hidden;
+}
+@keyframes fe-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+.fe-link {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.fe-mail {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  transform: rotate(-5deg);
+  transition: transform 0.2s ease;
+  filter: drop-shadow(0 10px 16px rgb(0 0 0 / 0.55));
+}
+.fe-mail svg {
+  display: block;
+  width: 108px;
+  height: 72px;
+}
+/* The seal, where the flap closes */
+.fe-mail img {
+  position: absolute;
+  left: 37px;
+  top: 21px;
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
+}
+.fe-tag {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 0 11px;
+  border-radius: 13px;
+  background: #ffcc00;
+  color: #141414;
+  font:
+    600 13px/26px 'DM Sans',
+    'Inter',
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.45);
+}
+@media (hover: hover) {
+  .fe-link:hover .fe-mail {
+    transform: translateY(-4px);
+  }
+}
+.fe-link:focus-visible {
+  outline: 2px solid #3dffbe;
+  outline-offset: 4px;
+}
+
+/* Close, like the campaign ticket's (campaign.css), with room around it for a finger */
+.fe-close {
+  position: absolute;
+  top: -11px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 50%;
+  background: rgb(10 10 10 / 0.88);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.fe-close::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.fe-close:hover {
+  background: #262626;
+  border-color: rgb(255 255 255 / 0.5);
+}
+.fe-close:focus-visible {
+  outline: 2px solid #3dffbe;
+  outline-offset: 2px;
+}
+.fe-close svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+
+@media (max-width: 759px) {
+  .fe {
+    left: 12px;
+    scale: 0.9;
+    transform-origin: 0 100%;
+  }
+  /* Above the partners' band pinned to the bottom of the home page, as the support chat is */
+  :root:has(.band) .fe {
+    bottom: 90px;
+  }
+}
+/* The wallet demo covers the page (site.css, extension/demo.css) */
+:root:has(:is(.xo, .xo-loading)) .fe {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fe {
+    animation: none;
+    transition: none;
+  }
+  .fe-mail {
+    transition: none;
+  }
+}
+@media print {
+  .fe {
+    display: none;
+  }
+}
