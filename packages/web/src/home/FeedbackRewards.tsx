@@ -31,12 +31,12 @@ import {
   PRIZES,
   PROMPTS,
   ROUND_POOL,
+  changeoverLine,
   longMoment,
   programState,
   roundDates,
   roundLine,
   roundsFrom,
-  scheduleLine,
   type ProgramState
 } from './feedbackProgram'
 import { PublicReview } from './FeedbackReview'
@@ -187,7 +187,17 @@ function Rules({ onReview }: { onReview: () => void }) {
       <div className="fr-faq">
         <details>
           <summary>When does it run?</summary>
-          <p>{scheduleLine(ROUNDS)} Each round is judged on its own, so you can win twice.</p>
+          <ul className="fr-dates">
+            {ROUNDS.map(round => (
+              <li key={round.number}>
+                <span>Round {round.number}</span>
+                {roundDates(round)}
+              </li>
+            ))}
+          </ul>
+          <p>
+            {changeoverLine(ROUNDS)} Each one is judged on its own, so you can win more than once.
+          </p>
         </details>
         <details>
           <summary>Who can win?</summary>
@@ -223,7 +233,7 @@ function Rules({ onReview }: { onReview: () => void }) {
   )
 }
 
-/** The letter while a round is open, a note once it's sent, or after the trial */
+/** The letter while a round is open, a note once it's sent, or after the last round */
 function Letter({
   state,
   text,
@@ -252,7 +262,7 @@ function Letter({
     return (
       <div className="fr-done fr-paper">
         <h2 className="fr-dear">Thank you for writing to us.</h2>
-        <p className="fr-done-text">The trial has ended, so letters are closed.</p>
+        <p className="fr-done-text">All rounds are over, so letters are closed.</p>
         <p className="fr-done-actions">
           <button type="button" className="fr-link" onClick={onReview}>
             See the public review

@@ -1,9 +1,9 @@
 /**
  * Community Feedback Rewards (/feedback-rewards, FeedbackRewards.tsx): people write to the team
  * ("Dear Noir,"), and after each round the team picks the three most useful letters, which share
- * 0.5 ZEC. It starts as a trial of two two-week rounds. Each round's public review opens in a
- * dialog on the page (FeedbackReview.tsx). Security issues go to the HackenProof bug bounty
- * instead.
+ * 0.5 ZEC. It runs for six two-week rounds, from Dec 21, 2026 to Mar 15, 2027. Each round's public
+ * review opens in a dialog on the page (FeedbackReview.tsx). Security issues go to the HackenProof
+ * bug bounty instead.
  *
  * Letters go to the feedback Worker (packages/web-vote, /api/feedback), whose wrangler.json keeps
  * the same schedule; the tests check that the two agree. Once a round's review is out, add it to
@@ -12,10 +12,10 @@
 import type { Persona, PromptId } from '../lib/feedback-letter'
 
 /** When round 1 opens, as an ISO time with its zone */
-// 00:00 UTC on Dec 9, 2026 (08:00 Beijing time)
-export const FIRST_ROUND_START: string | null = '2026-12-09T00:00:00Z'
+// 00:00 UTC on Dec 21, 2026 (08:00 Beijing time)
+export const FIRST_ROUND_START: string | null = '2026-12-21T00:00:00Z'
 export const ROUND_DAYS = 14
-export const ROUND_COUNT = 2
+export const ROUND_COUNT = 6
 
 /** Prize pool of each round (ZEC) and its split among the top three */
 export const ROUND_POOL = '0.5'
@@ -71,7 +71,7 @@ const DAY_MS = 86_400_000
 
 export type Round = { number: number; start: Date; end: Date }
 
-/** The trial's rounds, back to back from the first start; none while the start is unset or invalid */
+/** The rounds, back to back from the first start; none while the start is unset or invalid */
 export function roundsFrom(start: string | null): Round[] {
   const first = start ? new Date(start).getTime() : Number.NaN
   if (Number.isNaN(first)) return []
@@ -109,7 +109,7 @@ const shortDayFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC'
 })
 
-/** "December 23" */
+/** "January 4" */
 function longDay(date: Date): string {
   return longDayFormat.format(date)
 }
@@ -121,7 +121,7 @@ function utcTime(date: Date): string {
   return `${hours}:${minutes} UTC`
 }
 
-/** "December 23, 00:00 UTC" */
+/** "January 4, 00:00 UTC" */
 export function longMoment(date: Date): string {
   return `${longDay(date)}, ${utcTime(date)}`
 }
@@ -136,25 +136,17 @@ export function roundLine(state: ProgramState): string {
     case 'live':
       return `Round ${state.round.number} closes ${longMoment(state.round.end)}.`
     case 'over':
-      return `The trial ended ${longMoment(state.round.end)}.`
+      return `The last round closed ${longMoment(state.round.end)}.`
   }
 }
 
-/** "Round 1 runs December 9 to December 23. Round 2 runs … Both change over at 00:00 UTC." */
-export function scheduleLine(rounds: readonly Round[]): string {
+/** Under the list of rounds: "Rounds open and close at 00:00 UTC." */
+export function changeoverLine(rounds: readonly Round[]): string {
   if (rounds.length === 0) return 'Round dates are coming soon.'
-  const runs = rounds.map(
-    round => `Round ${round.number} runs ${longDay(round.start)} to ${longDay(round.end)}.`
-  )
-  const time = utcTime(rounds[0].start)
-  const changeover =
-    rounds.length === 1
-      ? `It opens and closes at ${time}.`
-      : `${rounds.length === 2 ? 'Both' : 'They'} change over at ${time}.`
-  return [...runs, changeover].join(' ')
+  return `Rounds open and close at ${utcTime(rounds[0].start)}.`
 }
 
-/** "Dec 9 – Dec 23" */
+/** "Dec 21 – Jan 4" */
 export function roundDates(round: Round): string {
   return `${shortDayFormat.format(round.start)} – ${shortDayFormat.format(round.end)}`
 }

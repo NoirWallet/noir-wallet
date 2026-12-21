@@ -291,7 +291,7 @@
   text-decoration: underline;
 }
 
-/* After sending, and after the trial */
+/* After sending, and after the last round */
 .fr-done-text {
   max-width: 560px;
   margin-top: 10px;
@@ -379,6 +379,19 @@
 .fr-faq details p {
   padding-bottom: 12px;
   font-size: 13px;
+}
+/* The rounds' dates, lined up beside their numbers */
+.fr-dates {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 0 8px;
+  font-size: 13px;
+  list-style: none;
+}
+.fr-dates li {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
 }
 .fr-rules-links {
   display: grid;

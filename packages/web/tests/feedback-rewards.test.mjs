@@ -10,6 +10,7 @@ import {
   ROUND_COUNT,
   ROUND_DAYS,
   ROUND_POOL,
+  changeoverLine,
   longMoment,
   payoutDay,
   programState,
@@ -17,8 +18,7 @@ import {
   reviewPhase,
   roundDates,
   roundLine,
-  roundsFrom,
-  scheduleLine
+  roundsFrom
 } from '../src/home/feedbackProgram.ts'
 import {
   LETTER_LIMITS,
@@ -39,8 +39,7 @@ import {
   TEST_ROUND as WORKER_TEST_ROUND
 } from '../../web-vote/src/feedback-api.ts'
 
-const START = '2026-12-09T00:00:00Z'
-const rounds = roundsFrom(START)
+const rounds = roundsFrom(FIRST_ROUND_START)
 
 // A Sapling address made for the tests, with a valid checksum (nobody holds its keys)
 const SAPLING = 'zs1qynykuy4ht0sg22wwwvtmcs893ghdx7qu59z74renmp7srfj2a72r3htzq645laye8hpxpsx8ad'
@@ -70,12 +69,16 @@ test('the form and the Worker check addresses with the same code', () => {
   assert.equal(site, worker)
 })
 
-test('rounds run back to back for two weeks each', () => {
+test('six rounds run back to back for two weeks each', () => {
   assert.deepEqual(
     rounds.map(round => [round.number, round.start.toISOString(), round.end.toISOString()]),
     [
-      [1, '2026-12-09T00:00:00.000Z', '2026-12-23T00:00:00.000Z'],
-      [2, '2026-12-23T00:00:00.000Z', '2027-01-06T00:00:00.000Z']
+      [1, '2026-12-21T00:00:00.000Z', '2027-01-04T00:00:00.000Z'],
+      [2, '2027-01-04T00:00:00.000Z', '2027-01-18T00:00:00.000Z'],
+      [3, '2027-01-18T00:00:00.000Z', '2027-02-01T00:00:00.000Z'],
+      [4, '2027-02-01T00:00:00.000Z', '2027-02-15T00:00:00.000Z'],
+      [5, '2027-02-15T00:00:00.000Z', '2027-03-01T00:00:00.000Z'],
+      [6, '2027-03-01T00:00:00.000Z', '2027-03-15T00:00:00.000Z']
     ]
   )
   assert.deepEqual(roundsFrom(null), [])
@@ -84,35 +87,34 @@ test('rounds run back to back for two weeks each', () => {
 
 test('the hero says when the round closes, or when letters open', () => {
   const at = iso => roundLine(programState(rounds, new Date(iso)))
-  assert.equal(at('2026-12-08T12:00:00Z'), 'Round 1 opens December 9, 00:00 UTC.')
-  assert.equal(at(START), 'Round 1 closes December 23, 00:00 UTC.')
-  assert.equal(at('2026-12-23T00:00:00Z'), 'Round 2 closes January 6, 00:00 UTC.')
-  assert.equal(at('2027-01-06T00:00:00Z'), 'The trial ended January 6, 00:00 UTC.')
-  assert.equal(roundLine(programState([], new Date(START))), 'Round dates are coming soon.')
-  assert.equal(longMoment(new Date('2026-12-23T00:00:00Z')), 'December 23, 00:00 UTC')
+  assert.equal(at('2026-12-20T12:00:00Z'), 'Round 1 opens December 21, 00:00 UTC.')
+  assert.equal(at('2026-12-21T00:00:00Z'), 'Round 1 closes January 4, 00:00 UTC.')
+  assert.equal(at('2027-01-04T00:00:00Z'), 'Round 2 closes January 18, 00:00 UTC.')
+  assert.equal(at('2027-03-14T23:59:00Z'), 'Round 6 closes March 15, 00:00 UTC.')
+  assert.equal(at('2027-03-15T00:00:00Z'), 'The last round closed March 15, 00:00 UTC.')
+  assert.equal(roundLine(programState([], new Date())), 'Round dates are coming soon.')
+  assert.equal(longMoment(new Date('2027-01-04T00:00:00Z')), 'January 4, 00:00 UTC')
 })
 
 test('the small print and the sent letter follow the schedule', () => {
-  assert.equal(
-    scheduleLine(rounds),
-    'Round 1 runs December 9 to December 23. Round 2 runs December 23 to January 6. Both change over at 00:00 UTC.'
-  )
-  assert.equal(roundDates(rounds[0]), 'Dec 9 – Dec 23')
-  assert.equal(roundDates(rounds[1]), 'Dec 23 – Jan 6')
+  assert.equal(changeoverLine(rounds), 'Rounds open and close at 00:00 UTC.')
+  assert.equal(changeoverLine([]), 'Round dates are coming soon.')
+  assert.equal(roundDates(rounds[0]), 'Dec 21 – Jan 4')
+  assert.equal(roundDates(rounds[5]), 'Mar 1 – Mar 15')
 })
 
 test('a round’s review is to be held while it is open, then in review until it is posted', () => {
   const at = iso => new Date(iso)
-  assert.equal(reviewPhase(rounds[1], undefined, at('2026-12-10T00:00:00Z')), 'upcoming')
-  assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-10T00:00:00Z')), 'open')
+  assert.equal(reviewPhase(rounds[1], undefined, at('2026-12-22T00:00:00Z')), 'upcoming')
+  assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-22T00:00:00Z')), 'open')
   assert.equal(
-    reviewNote(rounds[0], undefined, at('2026-12-10T00:00:00Z')),
-    'Round 1 closes December 23, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
+    reviewNote(rounds[0], undefined, at('2026-12-22T00:00:00Z')),
+    'Round 1 closes January 4, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
   )
-  assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-24T00:00:00Z')), 'in-review')
+  assert.equal(reviewPhase(rounds[0], undefined, at('2027-01-05T00:00:00Z')), 'in-review')
   const review = {
     round: 1,
-    posted: '2026-12-26T12:00:00Z',
+    posted: '2027-01-07T12:00:00Z',
     summary: ['We heard a lot about sync.'],
     winners: [
       { place: 1, quote: 'I got lost when…', paid: null },
@@ -120,17 +122,17 @@ test('a round’s review is to be held while it is open, then in review until it
       { place: 3, quote: 'I wish Noir could…', paid: null }
     ]
   }
-  assert.equal(reviewPhase(rounds[0], review, at('2026-12-27T00:00:00Z')), 'posted')
+  assert.equal(reviewPhase(rounds[0], review, at('2027-01-08T00:00:00Z')), 'posted')
   assert.equal(
-    reviewNote(rounds[0], review, at('2026-12-27T00:00:00Z')),
-    'Objections are open until December 28, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
+    reviewNote(rounds[0], review, at('2027-01-08T00:00:00Z')),
+    'Objections are open until January 9, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
   )
   const paid = {
     ...review,
-    winners: review.winners.map(winner => ({ ...winner, paid: '2026-12-28' }))
+    winners: review.winners.map(winner => ({ ...winner, paid: '2027-01-09' }))
   }
-  assert.equal(reviewPhase(rounds[0], paid, at('2026-12-29T00:00:00Z')), 'paid')
-  assert.equal(payoutDay('2026-12-28'), 'Dec 28')
+  assert.equal(reviewPhase(rounds[0], paid, at('2027-01-10T00:00:00Z')), 'paid')
+  assert.equal(payoutDay('2027-01-09'), 'Jan 9')
 })
 
 test('posted reviews name a real round, each place once, and well-formed payouts', () => {

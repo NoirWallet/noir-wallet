@@ -19,9 +19,9 @@
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://www.zknoir.com,https://zknoir.com",
-    "FEEDBACK_FIRST_ROUND_START": "2026-12-09T00:00:00Z",
+    "FEEDBACK_FIRST_ROUND_START": "2026-12-21T00:00:00Z",
     "FEEDBACK_ROUND_DAYS": "14",
-    "FEEDBACK_ROUND_COUNT": "2",
+    "FEEDBACK_ROUND_COUNT": "6",
     "FEEDBACK_PREVIEW_SUFFIX": ".noir-wallet.pages.dev",
     "TURNSTILE_SITE_KEY": ""
   },
@@ -40,9 +40,9 @@
       "vars": {
         "ALLOWED_ORIGINS": "http://localhost:5001,http://127.0.0.1:5001",
         "MAIL_MODE": "disabled",
-        "FEEDBACK_FIRST_ROUND_START": "2026-12-09T00:00:00Z",
+        "FEEDBACK_FIRST_ROUND_START": "2026-12-21T00:00:00Z",
         "FEEDBACK_ROUND_DAYS": "14",
-        "FEEDBACK_ROUND_COUNT": "2",
+        "FEEDBACK_ROUND_COUNT": "6",
         "TURNSTILE_SITE_KEY": ""
       },
       "secrets": { "required": [] },
