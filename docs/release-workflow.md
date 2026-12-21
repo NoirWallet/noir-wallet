@@ -241,7 +241,7 @@ In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**,
 
 They can also be set from `packages/web-vote` with `pnpm exec wrangler secret put <NAME> --env=""`, which asks for the value. Keep them in Worker Secrets only, like the signup secrets. Anyone with the Slack webhook URL can post to the channel.
 
-A Slack post gives the round (or says it is a test letter), the letter's number, the writer's persona, whether the letter has a link or a contact, and its first 400 characters. The reward address and the contact never go to Slack. After 20 posts in an hour, one note says the rest are in the export. Posts go out after the writer gets their answer, and a Slack failure never fails a letter.
+A Slack post gives the round (or says it is a test letter), the letter's number, the writer's persona, the whole letter and its enclosed link, and says whether the writer left a contact. The reward address and the contact itself never go to Slack. After 20 posts in an hour, one note says the rest are in the export. Posts go out after the writer gets their answer, and a Slack failure never fails a letter.
 
 To read the letters, download the export:
 

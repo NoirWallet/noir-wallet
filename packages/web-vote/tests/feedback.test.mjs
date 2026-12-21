@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { handleFeedbackRequest, lettersCsv, roundAt, scheduleFrom } from '../src/feedback-api.ts'
+import {
+  LETTER_LIMITS,
+  handleFeedbackRequest,
+  lettersCsv,
+  roundAt,
+  scheduleFrom
+} from '../src/feedback-api.ts'
 import { FeedbackStore, NOTICES_PER_HOUR, SENDER_LIMITS } from '../src/feedback-store.ts'
 import { isSlackWebhook, postToSlack, slackMessage } from '../src/slack.ts'
 import { checkShieldedAddress, decodeBech32 } from '../src/zcash-address.ts'
@@ -568,7 +574,7 @@ test('each new letter gets a Slack note without its address or contact; a resend
       number: 1,
       persona: 'zcash',
       letter: LETTER.letter,
-      link: true,
+      link: LETTER.link,
       contact: true
     }
   })
@@ -598,21 +604,32 @@ test('past the hourly limit Slack gets one note saying so, then nothing until th
   assert.equal((await store.letters(1)).length, NOTICES_PER_HOUR + 3)
 })
 
-test('Slack notes quote the opening and escape markup, so a letter cannot mention anyone', () => {
+test('Slack notes carry the whole letter and its link, and escape markup, so a letter cannot mention anyone', () => {
   const notice = {
     kind: 'letter',
     round: 1,
     number: 12,
     persona: 'zcash',
     letter: 'I got lost when <!channel> & <https://evil.example|here>\nSecond line.',
-    link: true,
-    contact: false
+    link: 'https://docs.google.com/document/d/1?a=1&b=2',
+    contact: true
   }
   assert.deepEqual(slackMessage(notice), {
-    text: '*New letter* · Round 1 · No. 12 · Zcash user · with a link\n> I got lost when &lt;!channel&gt; &amp; &lt;https://evil.example|here&gt;\n> Second line.'
+    text: '*New letter* · Round 1 · No. 12 · Zcash user · with a contact\n> I got lost when &lt;!channel&gt; &amp; &lt;https://evil.example|here&gt;\n> Second line.\nEnclosed: https://docs.google.com/document/d/1?a=1&amp;b=2',
+    // No previews of strangers' pages and pictures in the channel
+    unfurl_links: false,
+    unfurl_media: false
   })
-  const long = slackMessage({ ...notice, persona: null, link: false, letter: 'x'.repeat(450) }).text
-  assert.equal(long, `*New letter* · Round 1 · No. 12\n> ${'x'.repeat(400)}…`)
+  const plain = { ...notice, persona: null, link: null, contact: false }
+  const longest = 'x'.repeat(LETTER_LIMITS.letterMax)
+  assert.equal(
+    slackMessage({ ...plain, letter: longest }).text,
+    `*New letter* · Round 1 · No. 12\n> ${longest}`
+  )
+  // Even one that is all markup stays below the 40,000 characters at which Slack cuts a message
+  const markup = '&\n'.repeat(LETTER_LIMITS.letterMax / 2)
+  assert.ok(slackMessage({ ...plain, letter: markup }).text.length < 40_000)
+  assert.ok(slackMessage({ ...plain, letter: markup.replaceAll('\n', '&') }).text.length < 40_000)
   assert.match(slackMessage({ kind: 'overflow' }).text, /export/)
   assert.ok(isSlackWebhook('https://hooks.slack.com/services/T0/B0/x'))
   assert.equal(isSlackWebhook('https://evil.example/hooks.slack.com/'), false)
@@ -754,7 +771,7 @@ test('letters from a preview are tests: taken any time, kept as round 0, and lab
       number: 2,
       persona: null,
       letter: 'test',
-      link: false,
+      link: null,
       contact: false
     }).text,
     /^\*Test letter\* · from a branch preview, not counted · No\. 2\n> test$/

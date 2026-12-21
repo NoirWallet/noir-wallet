@@ -22,7 +22,7 @@ export type Notice =
       number: number
       persona: Persona | null
       letter: string
-      link: boolean
+      link: string | null
       contact: boolean
     }
   | { kind: 'overflow' }
@@ -141,7 +141,7 @@ export class FeedbackStore implements FeedbackRepository {
       number,
       persona: entry.persona,
       letter: entry.letter,
-      link: entry.link !== null,
+      link: entry.link,
       contact: entry.contact !== null
     }
   }
