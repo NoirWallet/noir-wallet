@@ -1,17 +1,30 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
-import { prepareWalletStoreForUse, useWalletStore } from '@/store/wallet-store'
+import {
+  prepareWalletStoreForUse,
+  rehydrateWalletStore,
+  useWalletStore
+} from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
+import { startWalletRefresh } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { toast } from '@/store/toast-store'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { accountNetworksClient } from '../services/account-networks-client'
-import { didCredentialSessionEnd } from '@/core/wallet/credential-session-state'
+import {
+  didCredentialSessionEnd,
+  didCredentialSessionStart
+} from '@/core/wallet/credential-session-state'
+import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
-import { resolveWalletEntryRoute } from '@/popup/services/home-navigation'
+import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
+import {
+  isExtensionPromptOpen,
+  isExtensionPromptPath
+} from '@/popup/services/extension-prompt-surface'
 import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 
 /**
@@ -21,15 +34,15 @@ import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 export function useAppRouting() {
   const { replace } = useNavigate()
   const location = useLocation()
+  const pathnameRef = useRef(location.pathname)
+  pathnameRef.current = location.pathname
   const [isLoading, setIsLoading] = useState(true)
   const hasProjectedWallet = useWalletStore(state => state.wallets.length > 0)
   const [hasCatalogWallet, setHasCatalogWallet] = useState(false)
   const hasAnyWallet = hasProjectedWallet || hasCatalogWallet
-  const [initializationFailure, setInitializationFailure] = useState<'upgrade' | 'startup' | null>(
-    null
-  )
+  const [initializationFailure, setInitializationFailure] = useState(false)
 
-  const { setCurrentAccount } = useWalletStore()
+  const { setCurrentAccount, currentWalletId, currentAccountId } = useWalletStore()
   const { autoLockMs, loadSettings } = useSettingsStore()
   const { getPendingNotifications, markAsNotified } = useAccountDataStore()
 
@@ -46,7 +59,6 @@ export function useAppRouting() {
   const isHardwareTab = useRef(window.location.hash.includes('/hardware/'))
   const keepTabRoute = isHardwareTab.current || isShieldHardwareTab(window.location.search)
   const isActivationDApp = useRef(window.location.hash.includes('from=dapp'))
-  const isUpdatePage = useRef(window.location.hash.includes('/update'))
   const walletEntryRoute = useRef(resolveWalletEntryRoute(window.location.hash))
 
   const routeToUnlock = useCallback(() => {
@@ -109,6 +121,7 @@ export function useAppRouting() {
       isLoading ||
       !hasAnyWallet ||
       location.pathname === '/unlock' ||
+      location.pathname === '/evm-wallet-choice' ||
       location.pathname === '/update' ||
       location.pathname === '/terms-of-use' ||
       location.pathname.startsWith('/onboarding') ||
@@ -146,6 +159,17 @@ export function useAppRouting() {
       window.removeEventListener('focus', onResume)
     }
   }, [hasAnyWallet, handleAutoLock, isLoading, location.pathname])
+
+  const refreshEnabled =
+    !isLoading &&
+    hasAnyWallet &&
+    location.pathname !== '/unlock' &&
+    !location.pathname.startsWith('/onboarding') &&
+    !isDApp.current &&
+    !keepTabRoute
+  useEffect(() => {
+    if (refreshEnabled) return startWalletRefresh()
+  }, [refreshEnabled, currentWalletId, currentAccountId])
 
   // Idle detection: lock after autoLockMs of no user interaction while popup is open
   useEffect(() => {
@@ -219,19 +243,9 @@ export function useAppRouting() {
    * Handles both normal popup and dApp-triggered windows
    */
   const checkWalletStatus = async () => {
-    let initializationPhase: 'upgrade' | 'startup' = 'upgrade'
-
-    setIsLoading(true)
-
     try {
       await prepareWalletStoreForUse()
-      initializationPhase = 'startup'
-      setInitializationFailure(null)
       await loadSettings()
-
-      if (isUpdatePage.current) {
-        return
-      }
 
       const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0
       const hasNativeWallet = hasRetainedV1Wallet ? false : await accountNetworksClient.hasWallet()
@@ -307,21 +321,109 @@ export function useAppRouting() {
       // This ensures activity time is updated even if user closes popup immediately
       await SecureStorage.saveLastActivityTime()
 
-      // dApp windows and hardware tabs stay on their route; normal popup goes home
-      if ((!isDApp.current || isActivationDApp.current) && !keepTabRoute) {
+      // dApp windows and hardware tabs stay on their route; normal popup goes home.
+      // A side panel prompt navigates during this startup work. Do not send it home.
+      if (
+        !isExtensionPromptOpen() &&
+        !isExtensionPromptPath(pathnameRef.current) &&
+        (!isDApp.current || isActivationDApp.current) &&
+        !keepTabRoute
+      ) {
         replace(walletEntryRoute.current)
       }
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)
-      setInitializationFailure(initializationPhase)
+      setInitializationFailure(true)
     } finally {
       setIsLoading(false)
     }
   }
 
+  useEffect(() => {
+    if (
+      isLoading ||
+      keepTabRoute ||
+      location.pathname !== '/onboarding' ||
+      (isDApp.current && !isActivationDApp.current)
+    ) {
+      return
+    }
+
+    let cancelled = false
+    let running = false
+    let rerun = false
+
+    const externalWalletIsReady = async (): Promise<boolean> => {
+      await rehydrateWalletStore()
+      if (cancelled) return false
+      const projected = useWalletStore.getState().wallets.length > 0
+      const native = projected ? false : await accountNetworksClient.hasWallet()
+      if (cancelled || (!projected && !native)) return false
+      const session: unknown = await chrome.runtime.sendMessage({
+        type: 'CHECK_WALLET_AUTO_LOCK'
+      })
+      if (cancelled) return false
+      if (!session || typeof session !== 'object' || !('active' in session)) {
+        throw new Error('Unable to check wallet auto-lock')
+      }
+      return session.active === true
+    }
+
+    const resumeWelcome = () => {
+      if (running) {
+        rerun = true
+        return
+      }
+      running = true
+      void (async () => {
+        try {
+          do {
+            rerun = false
+            if (!(await externalWalletIsReady())) continue
+            if (!cancelled) await checkWalletStatus()
+            return
+          } while (rerun && !cancelled)
+        } catch (error) {
+          console.error('[useAppRouting] Welcome resume failed:', error)
+        } finally {
+          running = false
+        }
+      })()
+    }
+
+    const handleAccountContextChanged = (
+      message: unknown,
+      sender: chrome.runtime.MessageSender
+    ) => {
+      if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
+      if (
+        typeof message !== 'object' ||
+        message === null ||
+        (message as { type?: unknown }).type !== 'ACCOUNT_CONTEXT_CHANGED'
+      ) {
+        return
+      }
+      resumeWelcome()
+    }
+
+    const handleSessionStart = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string
+    ) => {
+      if (didCredentialSessionStart(changes, areaName)) resumeWelcome()
+    }
+
+    chrome.runtime.onMessage.addListener(handleAccountContextChanged)
+    chrome.storage.onChanged.addListener(handleSessionStart)
+    return () => {
+      cancelled = true
+      chrome.runtime.onMessage.removeListener(handleAccountContextChanged)
+      chrome.storage.onChanged.removeListener(handleSessionStart)
+    }
+  }, [isLoading, keepTabRoute, location.pathname])
+
   return {
     isLoading,
-    initializationFailure,
-    retryInitialization: checkWalletStatus
+    initializationFailure
   }
 }

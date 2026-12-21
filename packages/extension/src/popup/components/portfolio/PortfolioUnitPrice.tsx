@@ -1,4 +1,5 @@
 import Big from '@/lib/big'
+import { useTranslation } from '@/i18n'
 import { formatPercentage, formatTokenPrice } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -14,6 +15,7 @@ export function PortfolioUnitPrice({
   readonly changeFreshness?: 'fresh' | 'stale' | null
   readonly loading?: boolean
 }) {
+  const { t } = useTranslation()
   if (price === null && loading) return <Skeleton className="mt-1 h-3 w-20" />
 
   const change = percent24h == null ? null : new Big(percent24h)
@@ -29,8 +31,13 @@ export function PortfolioUnitPrice({
       </span>
       {change && formattedChange && (
         <span
-          aria-label={`${formattedChange} over 24 hours${changeFreshness === 'stale' ? ', last available data' : ''}`}
-          title={changeFreshness === 'stale' ? 'Last available 24h change' : '24h change'}
+          aria-label={t(
+            changeFreshness === 'stale'
+              ? 'transaction.staleChangeValue'
+              : 'transaction.changeValue',
+            { change: formattedChange }
+          )}
+          title={t(changeFreshness === 'stale' ? 'transaction.staleChange' : 'transaction.change')}
           className={cn(
             'shrink-0',
             change.gt(0) ? 'text-success' : change.lt(0) ? 'text-danger' : 'text-muted'

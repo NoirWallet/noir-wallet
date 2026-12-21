@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import type { SigningSummary } from '@/core/keyring/domain'
 import { cn } from '@/lib/utils'
 import {
@@ -8,6 +9,7 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
+import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import {
@@ -23,8 +25,21 @@ import {
   type SigningSummaryReviewRow,
   type SigningSummaryReviewSection
 } from '@/popup/services/signing-review'
+import {
+  type EvmDappConfirmation,
+  presentEvmDappConfirmation
+} from '@/popup/services/signing-review/evm-confirmation-template'
+import { EvmDappConfirmationReview } from './EvmDappConfirmationReview'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { ExecutionAccountBadge } from '@/popup/components/account/ExecutionAccountSelector'
+
+const evmTitleKeys = {
+  'spending-cap-transaction': 'dapp.capRequest',
+  'spending-cap-signature': 'dapp.capRequest',
+  sending: 'dapp.sending',
+  'transaction-request': 'dapp.transactionRequest',
+  'signature-request': 'dapp.signatureRequest'
+} as const satisfies Record<EvmDappConfirmation['kind'], MessageKey>
 
 export type SigningRequestSource =
   | { readonly kind: 'wallet' }
@@ -49,6 +64,11 @@ export interface SigningSummaryReviewProps {
   readonly notice?: ReactNode
   readonly walletTitle?: string
   readonly evmPresentation?: EvmReviewPresentationOptions
+  readonly confirmLabel?: string
+  readonly confirmLoading?: boolean
+  readonly typedDataJson?: string | null
+  readonly siteAmountRaw?: string | null
+  readonly onEditSpendingCap?: (amountRaw: string) => Promise<void>
   readonly onReject: () => void
   readonly onConfirm: () => void
 }
@@ -60,7 +80,8 @@ function ReviewValue({
   readonly row: SigningSummaryReviewRow
   readonly accountMode?: DAppExecutionMode
 }) {
-  const showPrivateAccount = row.label === 'From' && accountMode === 'private'
+  const { t } = useTranslation()
+  const showPrivateAccount = row.role === 'from' && accountMode === 'private'
 
   return (
     <p
@@ -83,7 +104,10 @@ function ReviewValue({
         row.value
       )}
       {showPrivateAccount && (
-        <span aria-label="Incognito account" className="mt-1.5 flex justify-end leading-none">
+        <span
+          aria-label={t('account.incognitoAccount')}
+          className="mt-1.5 flex justify-end leading-none"
+        >
           <ExecutionAccountBadge mode="private" />
         </span>
       )}
@@ -91,8 +115,26 @@ function ReviewValue({
   )
 }
 
-function ReviewLabel({ label }: { label: string }) {
-  if (label === 'Maximum fee' || label === 'RPC total fee' || label === 'Fee') return 'Network fee'
+function walletNetworkValue(chainName: string, networkName: string, iconChain?: string): ReactNode {
+  if (!iconChain) return `${chainName} · ${networkName}`
+  return (
+    <span className="inline-flex max-w-full items-center justify-end gap-1.5">
+      <ChainIcon
+        chain={iconChain}
+        width={16}
+        height={16}
+        className="rounded-full"
+        showTooltip={false}
+      />
+      <span className="min-w-0 truncate">{networkName}</span>
+    </span>
+  )
+}
+
+function ReviewLabel({ row }: { row: SigningSummaryReviewRow }) {
+  const { t } = useTranslation()
+  if (isFeeRow(row)) return t('send.networkFee')
+  const { label } = row
   const separatorIndex = label.indexOf('.')
   if (separatorIndex < 0) return label
 
@@ -106,21 +148,18 @@ function ReviewLabel({ label }: { label: string }) {
 }
 
 function isPrimaryMessageRow(row: SigningSummaryReviewRow): boolean {
-  return row.label === 'Content' || row.label.startsWith('Message.')
+  return row.role === 'content' || row.label.startsWith('Message.')
 }
 
-function isAdvancedTransactionRow(sectionTitle: string, row: SigningSummaryReviewRow): boolean {
-  if (
-    row.label === 'Execution' ||
-    sectionTitle === 'Request' ||
-    sectionTitle === 'Contract data' ||
-    /^Inputs \(/.test(sectionTitle)
-  ) {
-    return true
-  }
-  return /^(?:Schema|Chain ID|Signer|PSBT version|Signing inputs|Gas limit|Nonce|Transaction type|Method selector|Gas price|Max fee per gas|Priority fee per gas|Message version|Recent blockhash|Required signers|Address table lookups|Compute unit limit|CU price|Max priority fee|Simulation|Simulated units|Public key|Script|Outpoint|Sighash|Signing hash|TRON prefix|Timestamp|Expiration|Reference |Instruction \d+$)|(?: encoding| size| SHA-256)$/.test(
-    row.label
-  )
+function isFeeRow(row: SigningSummaryReviewRow): boolean {
+  return row.role === 'fee' || row.role === 'rpc-fee'
+}
+
+function isAdvancedTransactionRow(
+  section: SigningSummaryReviewSection,
+  row: SigningSummaryReviewRow
+): boolean {
+  return section.advanced === true || row.role === 'advanced'
 }
 
 function ReviewRows({
@@ -136,7 +175,7 @@ function ReviewRows({
       className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
     >
       <span className="min-w-0 break-words text-xs leading-5 text-muted">
-        <ReviewLabel label={row.label} />
+        <ReviewLabel row={row} />
       </span>
       <ReviewValue row={row} accountMode={accountMode} />
     </div>
@@ -148,31 +187,63 @@ function AdvancedReview({
 }: {
   readonly sections: readonly SigningSummaryReviewSection[]
 }) {
+  const { t } = useTranslation()
   if (sections.length === 0) return null
 
   return (
-    <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-1 px-1 text-sm text-muted transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+    <details className="group rounded-2xl bg-card/70 px-4 py-3">
+      <summary className="flex cursor-pointer list-none items-center gap-1 text-sm text-foreground/80 [&::-webkit-details-marker]:hidden">
         <Icon
           icon="lucide:chevron-right"
           width={15}
           height={15}
-          className="transition-transform group-open:rotate-90"
+          className="text-muted transition-transform group-open:rotate-90"
         />
-        Advanced
+        <span className="flex-1">{t('dapp.advanced')}</span>
       </summary>
-      <div className="mt-2 space-y-3">
-        {sections.map(section => (
+      <div className="mt-2 border-t border-border/60 pt-1">
+        {sections.map((section, sectionIndex) => (
           <section
             key={section.title}
             aria-label={section.title}
-            className="space-y-2 overflow-hidden rounded-xl border border-border bg-card/25 px-3 py-2"
+            className={sectionIndex > 0 ? 'mt-2 border-t border-border/60 pt-1' : undefined}
           >
             <ReviewRows rows={section.rows} />
           </section>
         ))}
       </div>
     </details>
+  )
+}
+
+function evmTemplateAdvancedSections(
+  model: ReturnType<typeof buildSigningSummaryReviewModel>,
+  message: boolean
+): readonly SigningSummaryReviewSection[] {
+  return model.sections
+    .map(section => ({
+      ...section,
+      rows: section.rows.filter(row =>
+        message ? !isPrimaryMessageRow(row) : isAdvancedTransactionRow(section, row)
+      )
+    }))
+    .filter(section => section.rows.length > 0)
+}
+
+function reviewedNetworkFee(
+  model: ReturnType<typeof buildSigningSummaryReviewModel>,
+  feeControl: ReactNode | undefined
+): ReactNode {
+  if (feeControl) return feeControl
+  const feeRow = model.sections.flatMap(section => section.rows).find(isFeeRow)
+  if (!feeRow) return undefined
+  return (
+    <span
+      title={feeRow.title ?? feeRow.value}
+      className="font-sans text-sm tabular-nums text-foreground/90"
+    >
+      {feeRow.value}
+    </span>
   )
 }
 
@@ -187,9 +258,10 @@ function DAppMessageReview({
   readonly iconChain?: string
   readonly networkName: string
 }) {
+  const { t } = useTranslation()
   const { copyToClipboard, showToast, isCopied } = useCopyToClipboard()
   const primaryRows = model.sections.flatMap(section => section.rows.filter(isPrimaryMessageRow))
-  const fallbackRows = model.sections.find(section => section.title !== 'Request')?.rows ?? []
+  const fallbackRows = model.sections.find(section => !section.advanced)?.rows ?? []
   const messageRows = primaryRows.length > 0 ? primaryRows : fallbackRows
   const advancedSections = model.sections
     .map(section => ({
@@ -197,18 +269,18 @@ function DAppMessageReview({
       rows: section.rows.filter(row => !messageRows.includes(row))
     }))
     .filter(section => section.rows.length > 0)
-  const copyValue = messageRows.map(row => row.value).join('\n')
+  const copyValue = messageRows.map(row => row.copyText ?? row.value).join('\n')
 
   return (
     <>
       <CopyToast show={showToast} />
-      <section aria-label="Message" className="rounded-2xl bg-card/70 p-4">
+      <section aria-label={t('dapp.message')} className="rounded-2xl bg-card/70 p-4">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="text-sm text-foreground/80">Message</h2>
+          <h2 className="text-sm text-foreground/80">{t('dapp.message')}</h2>
           <button
             type="button"
-            aria-label="Copy message"
-            title="Copy message"
+            aria-label={t('dapp.copyMessage')}
+            title={t('dapp.copyMessage')}
             className="flex size-7 items-center justify-center rounded-lg text-muted transition-colors hover:bg-foreground/10 hover:text-foreground"
             onClick={() => void copyToClipboard(copyValue)}
           >
@@ -254,16 +326,17 @@ function DAppTokenAuthorizationReview({
   readonly accountName: string
   readonly accountMode?: DAppExecutionMode
 }) {
+  const { t } = useTranslation()
   const authorization = model.tokenAuthorization
   if (!authorization) return null
   return (
     <>
-      <section aria-label="Authorized tokens" className="rounded-2xl bg-card/70 p-4">
+      <section aria-label={t('dapp.authorizedTokens')} className="rounded-2xl bg-card/70 p-4">
         <span className="rounded-md bg-foreground/5 px-2 py-1 text-xs text-muted">
           {authorization.protocol}
         </span>
         {authorization.kind === 'transfer' && (
-          <p className="mt-3 text-sm text-muted">Maximum transferable</p>
+          <p className="mt-3 text-sm text-muted">{t('dapp.maxTransferable')}</p>
         )}
         <div className="mt-4 space-y-4">
           {authorization.tokens.map((token, index) => (
@@ -273,7 +346,7 @@ function DAppTokenAuthorizationReview({
                 <div className="min-w-0 flex-1">
                   {token.symbol === null && (
                     <p className="mb-1 text-sm text-muted">
-                      {token.unlimited ? 'Unknown token' : 'Unknown token · raw amount'}
+                      {t(token.unlimited ? 'dapp.unknownToken' : 'dapp.rawTokenAmount')}
                     </p>
                   )}
                   <div
@@ -284,7 +357,9 @@ function DAppTokenAuthorizationReview({
                     )}
                   >
                     {token.unlimited ? (
-                      <span className="break-words">Unlimited {token.symbol ?? ''}</span>
+                      <span className="break-words">
+                        {t('dapp.unlimited')} {token.symbol ?? ''}
+                      </span>
                     ) : (
                       <AmountDisplay value={token.amount} symbol={token.symbol ?? undefined} />
                     )}
@@ -296,7 +371,7 @@ function DAppTokenAuthorizationReview({
               </p>
               {token.expiration && (
                 <div className="mt-2 flex items-start justify-between gap-3 text-xs leading-5">
-                  <span className="shrink-0 text-muted">Authorization expiry</span>
+                  <span className="shrink-0 text-muted">{t('dapp.authorizationExpiry')}</span>
                   <span className="text-right">{token.expiration}</span>
                 </div>
               )}
@@ -304,23 +379,26 @@ function DAppTokenAuthorizationReview({
           ))}
         </div>
       </section>
-      <section aria-label="Authorization details" className="rounded-2xl bg-card/70 px-4 py-1">
+      <section
+        aria-label={t('dapp.authorizationDetails')}
+        className="rounded-2xl bg-card/70 px-4 py-1"
+      >
         <ReviewRows
           rows={[
             {
-              label: 'Authorized spender',
+              label: t('dapp.authorizedSpender'),
               value: authorization.spender,
               code: true,
               breakAll: true
             },
-            { label: 'Signature submit by', value: authorization.signatureDeadline },
+            { label: t('dapp.signatureDeadline'), value: authorization.signatureDeadline },
             ...(authorization.kind === 'transfer'
-              ? [{ label: 'Recipient', value: 'Not specified in signature' }]
+              ? [{ label: t('send.recipient'), value: t('dapp.recipientUnspecified') }]
               : [])
           ]}
         />
         <div className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5 text-xs leading-5">
-          <span className="text-muted">Signing account</span>
+          <span className="text-muted">{t('dapp.signingAccount')}</span>
           <div className="min-w-0 text-right">
             <p className="break-words">{accountName}</p>
             <p className="break-all font-mono">{authorization.owner}</p>
@@ -353,34 +431,18 @@ function DAppTransactionReview({
   readonly accountMode?: DAppExecutionMode
   readonly feeControl?: ReactNode
 }) {
-  const feeRow = model.sections
-    .flatMap(section => section.rows)
-    .find(
-      row => row.label === 'Fee' || row.label === 'Maximum fee' || row.label === 'RPC total fee'
-    )
-  const networkFee =
-    feeControl ??
-    (feeRow ? (
-      <span
-        title={feeRow.title ?? feeRow.value}
-        className="font-sans text-sm tabular-nums text-foreground/90"
-      >
-        {feeRow.value}
-      </span>
-    ) : undefined)
+  const networkFee = reviewedNetworkFee(model, feeControl)
   const detailSections = model.sections
-    .filter(section => section.title !== 'Request')
+    .filter(section => !section.advanced)
     .map(section => ({
       ...section,
-      rows: section.rows.filter(
-        row => !isAdvancedTransactionRow(section.title, row) && row !== feeRow
-      )
+      rows: section.rows.filter(row => !isAdvancedTransactionRow(section, row) && !isFeeRow(row))
     }))
     .filter(section => section.rows.length > 0)
   const advancedSections = model.sections
     .map(section => ({
       ...section,
-      rows: section.rows.filter(row => isAdvancedTransactionRow(section.title, row))
+      rows: section.rows.filter(row => isAdvancedTransactionRow(section, row))
     }))
     .filter(section => section.rows.length > 0)
 
@@ -431,10 +493,20 @@ export function SigningSummaryReview({
   notice,
   walletTitle,
   evmPresentation,
+  confirmLabel: confirmLabelOverride,
+  confirmLoading = false,
+  typedDataJson,
+  siteAmountRaw,
+  onEditSpendingCap,
   onReject,
   onConfirm
 }: SigningSummaryReviewProps) {
-  const model = buildSigningSummaryReviewModel(summary, evmPresentation)
+  const { t } = useTranslation()
+  const model = buildSigningSummaryReviewModel(summary, evmPresentation, t)
+  const evmConfirmation =
+    source.kind === 'dapp'
+      ? presentEvmDappConfirmation(summary, evmPresentation ?? {}, typedDataJson, t)
+      : null
   const isBlocked = model.level === 'blocked'
   const isDAppMessage = source.kind === 'dapp' && model.operation === 'message'
   const isDAppTransaction = source.kind === 'dapp' && model.operation === 'transaction'
@@ -445,15 +517,17 @@ export function SigningSummaryReview({
     ? model.issues.filter(issue => issue.code !== 'unrecognized-call')
     : model.issues
   const isCaution = model.level === 'caution' && visibleIssues.length > 0
-  const confirmLabel = isBlocked
-    ? 'Signing blocked'
+  const reviewConfirmLabel = isBlocked
+    ? t('dapp.signingBlocked')
     : isCaution
-      ? 'Confirm anyway'
+      ? t('dapp.confirmAnyway')
       : isDAppTokenAuthorization
-        ? 'Sign authorization'
+        ? t('dapp.signAuthorization')
         : model.operation === 'message'
-          ? 'Sign message'
-          : 'Confirm'
+          ? t('dapp.signMessage')
+          : t('common.confirm')
+  const renderedConfirmLabel =
+    !isBlocked && confirmLabelOverride !== undefined ? confirmLabelOverride : reviewConfirmLabel
   const requestTone = isBlocked ? 'blocked' : isCaution ? 'caution' : 'standard'
 
   return (
@@ -467,34 +541,36 @@ export function SigningSummaryReview({
             disabled={isSubmitting}
             onClick={onReject}
           >
-            Reject
+            {t('dapp.reject')}
           </Button>
           <Button
             variant={isBlocked ? 'secondary' : 'default'}
             size="lg"
             className="flex-1"
             disabled={isBlocked || confirmDisabled}
-            isLoading={isSubmitting}
+            isLoading={isSubmitting || confirmLoading}
             onClick={onConfirm}
           >
-            {confirmLabel}
+            {renderedConfirmLabel}
           </Button>
         </div>
       }
     >
-      <main aria-label="Signing request review" className="space-y-5">
+      <main aria-label={t('dapp.signingReview')} className="space-y-5">
         {source.kind === 'dapp' ? (
           <DAppRequestHeader
             domain={source.domain}
             pageUrl={source.pageUrl}
             action={
-              isDAppTokenAuthorization
-                ? model.title
-                : model.operation === 'message'
-                  ? 'Sign message'
-                  : 'Review transaction'
+              evmConfirmation
+                ? t(evmTitleKeys[evmConfirmation.kind])
+                : isDAppTokenAuthorization
+                  ? model.title
+                  : model.operation === 'message'
+                    ? t('dapp.signMessage')
+                    : t('dapp.reviewTransaction')
             }
-            description={model.description}
+            description={evmConfirmation ? undefined : model.description}
             tone={requestTone}
           />
         ) : (
@@ -502,28 +578,37 @@ export function SigningSummaryReview({
             chain={chainName}
             title={walletTitle ?? model.title}
             description={model.description}
-            badge={isBlocked ? 'Blocked' : isCaution ? 'Extra review required' : 'Decoded request'}
+            badge={t(isBlocked ? 'dapp.blocked' : isCaution ? 'dapp.extraReview' : 'dapp.decoded')}
             tone={requestTone}
           />
         )}
 
         {source.kind === 'wallet' && (
           <ApprovalContextCard
-            ariaLabel="Signing context"
+            ariaLabel={t('dapp.signingContext')}
             rows={[
-              { label: 'Network', value: `${chainName} · ${networkName}` },
-              { label: 'Account', value: accountName },
-              { label: 'Address', value: accountAddress, code: true, title: accountAddress }
+              {
+                label: t('send.network'),
+                value: walletNetworkValue(chainName, networkName, iconChain)
+              },
+              { label: t('portfolio.account'), value: accountName },
+              {
+                label: t('portfolio.address'),
+                value: accountAddress,
+                code: true,
+                title: accountAddress
+              }
             ]}
           />
         )}
 
         {source.kind === 'dapp' &&
           accountMode === 'private' &&
+          !evmConfirmation &&
           !isDAppTransaction &&
           !isDAppTokenAuthorization && (
             <section
-              aria-label="Incognito account"
+              aria-label={t('account.incognitoAccount')}
               className="flex min-w-0 items-center gap-2 rounded-xl bg-primary/6 px-3 py-2"
             >
               <ExecutionAccountBadge mode="private" />
@@ -540,11 +625,11 @@ export function SigningSummaryReview({
 
         {source.kind === 'wallet' && feeControl && (
           <section
-            aria-label="Network fee"
+            aria-label={t('send.networkFee')}
             className="rounded-xl border border-border bg-card/35 p-3"
           >
             <div className="flex items-center justify-between gap-3">
-              <span className="text-xs text-muted">Network fee</span>
+              <span className="text-xs text-muted">{t('send.networkFee')}</span>
               {feeControl}
             </div>
           </section>
@@ -553,7 +638,7 @@ export function SigningSummaryReview({
         {visibleIssues.length > 0 && (
           <section
             role={isBlocked ? 'alert' : 'status'}
-            aria-label={isBlocked ? 'Signing blocked' : 'Signing warnings'}
+            aria-label={t(isBlocked ? 'dapp.signingBlocked' : 'dapp.signingWarnings')}
             className={cn(
               'space-y-3 rounded-xl border p-3',
               isBlocked
@@ -577,7 +662,25 @@ export function SigningSummaryReview({
           </section>
         )}
 
-        {isDAppTokenAuthorization ? (
+        {evmConfirmation && source.kind === 'dapp' ? (
+          <EvmDappConfirmationReview
+            confirmation={evmConfirmation}
+            domain={source.domain}
+            chainName={chainName}
+            iconChain={iconChain}
+            networkName={networkName}
+            accountAddress={accountAddress}
+            accountMode={accountMode}
+            fee={reviewedNetworkFee(model, feeControl)}
+            advancedSections={evmTemplateAdvancedSections(
+              model,
+              evmConfirmation.kind === 'signature-request' ||
+                evmConfirmation.kind === 'spending-cap-signature'
+            )}
+            siteAmountRaw={siteAmountRaw}
+            onEditSpendingCap={onEditSpendingCap}
+          />
+        ) : isDAppTokenAuthorization ? (
           <DAppTokenAuthorizationReview
             model={model}
             chainName={chainName}
@@ -610,16 +713,14 @@ export function SigningSummaryReview({
               </h2>
               <div className="space-y-2 overflow-hidden rounded-xl border border-border bg-card/25 px-3 py-2">
                 {section.rows
-                  .filter(
-                    row => !feeControl || (row.label !== 'Fee' && row.label !== 'Maximum fee')
-                  )
+                  .filter(row => !feeControl || row.role !== 'fee')
                   .map((row, index) => (
                     <div
                       key={`${row.label}-${index}`}
                       className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
                     >
                       <span className="min-w-0 break-words text-xs leading-5 text-muted">
-                        <ReviewLabel label={row.label} />
+                        <ReviewLabel row={row} />
                       </span>
                       <ReviewValue row={row} />
                     </div>

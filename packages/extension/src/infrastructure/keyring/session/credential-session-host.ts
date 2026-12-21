@@ -35,6 +35,10 @@ interface ZcashCredentialCapsuleInput {
 
 export interface ZcashCredentialSessionPort {
   bind(input: ZcashCredentialCapsuleInput): Promise<void>
+  preparePublicKeys(
+    input: ZcashCredentialCapsuleInput &
+      NonNullable<CredentialSessionUnlockCredential['zcashAccounts']>
+  ): Promise<void>
   exportViewingKey(
     input: ZcashCredentialCapsuleInput & {
       readonly network: Network
@@ -131,6 +135,10 @@ export class CredentialSessionHost {
 
   unlock(input: unknown): Promise<KeyringSessionDescriptor> {
     return this.enqueue(() => this.unlockInternal(parseCredentialSessionUnlockInput(input)))
+  }
+
+  get sessionLifetime() {
+    return this.descriptor && { expiresAt: this.descriptor.expiresAt }
   }
 
   attest(expected: unknown): Promise<KeyringSessionDescriptor> {
@@ -332,6 +340,16 @@ export class CredentialSessionHost {
           (!capsule || capsule.credentialGenerationId !== credential.credentialGenerationId)
         ) {
           throw new Error('Credential capsule binding mismatch')
+        }
+        if (capsule && credential.zcashAccounts?.accountIndexes.length) {
+          await this.options.zcash.preparePublicKeys({
+            keyDomainId: credential.keyDomainId,
+            credentialGenerationId: credential.credentialGenerationId,
+            globalUnlockEpoch,
+            masterKey,
+            capsule,
+            ...credential.zcashAccounts
+          })
         }
         await this.options.multichain.unlock({
           keyDomainId: credential.keyDomainId,

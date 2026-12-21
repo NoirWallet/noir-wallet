@@ -16,6 +16,8 @@ import { NETWORK_FEE_TIERS, type NetworkFeeTier } from '@/core/transactions/doma
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { Network } from '@/types'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
+import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
 import { evmWalletClient } from './evm-wallet-client'
@@ -54,6 +56,8 @@ export interface PrepareConfidentialFundingRequest {
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
   readonly dedupKey?: string
+  /** Shield send only. Cover fixes the recipient amount; deduct fixes the amount spent. */
+  readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
 }
 
 export function getConfidentialFundingResult(plan: ConfidentialFundingPlan): Readonly<{
@@ -150,7 +154,9 @@ function parsePreview(value: unknown): ConfidentialFundingPreview {
     (value.timeEstimateSeconds !== undefined &&
       (typeof value.timeEstimateSeconds !== 'number' ||
         !Number.isSafeInteger(value.timeEstimateSeconds) ||
-        value.timeEstimateSeconds <= 0))
+        value.timeEstimateSeconds <= 0)) ||
+    (value.amountInRaw !== undefined &&
+      (typeof value.amountInRaw !== 'string' || !/^[1-9]\d*$/.test(value.amountInRaw)))
   ) {
     throw new Error('Confidential funding preview is invalid')
   }
@@ -158,6 +164,7 @@ function parsePreview(value: unknown): ConfidentialFundingPreview {
     amountOutRaw: value.amountOutRaw,
     minimumOutputRaw: value.minimumOutputRaw,
     expiresAt: value.expiresAt,
+    ...(value.amountInRaw === undefined ? {} : { amountInRaw: value.amountInRaw }),
     ...(value.appFeeBps === undefined ? {} : { appFeeBps: value.appFeeBps }),
     ...(value.timeEstimateSeconds === undefined
       ? {}
@@ -184,15 +191,23 @@ function parseClusterNetworkFee(value: unknown) {
 function matchesExternalRecipient(
   recipient: unknown,
   destination: unknown,
-  network: unknown
+  network: unknown,
+  purpose: unknown
 ): boolean {
   if (typeof recipient !== 'string' || typeof destination !== 'string') return false
   if (/^0x[0-9a-fA-F]{40}$/.test(recipient)) {
     return !/^0x0{40}$/i.test(recipient) && recipient.toLowerCase() === destination.toLowerCase()
   }
   if (network !== 'mainnet' && network !== 'testnet') return false
+  if (purpose === 'native-zec-swap' && hasTransparentIncludingUnifiedEncoding(recipient, network))
+    return recipient === destination
   try {
     return parseZcashAddress(recipient, network).address === destination
+  } catch {
+    // Not a Zcash address: Shield also pays SOL and Solana USDC to a Solana address.
+  }
+  try {
+    return parseSolanaPublicKey(recipient) === recipient && recipient === destination
   } catch {
     return false
   }
@@ -226,7 +241,8 @@ function parseReview(value: unknown): ConfidentialFundingReview {
         !matchesExternalRecipient(
           review.externalRecipient,
           review.destinationAddress,
-          review.network
+          review.network,
+          review.purpose
         ))) ||
     (review.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(review.purpose) ||
@@ -301,7 +317,8 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
         !matchesExternalRecipient(
           plan.externalRecipient,
           plan.destination.address,
-          plan.network
+          plan.network,
+          plan.purpose
         ))) ||
     (plan.purpose !== undefined &&
       (!CONFIDENTIAL_FUNDING_PURPOSES.includes(plan.purpose) ||

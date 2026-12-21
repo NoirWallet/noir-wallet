@@ -175,6 +175,8 @@ export function mapTransactionGraphToActivityItem(
   const senderAddress = graph.root.intent?.sender?.address.toLowerCase()
   const recipientAddress = graph.root.intent?.recipient?.address.toLowerCase()
   const protocol = graph.root.intent?.protocol
+  const refundedRheaSwap =
+    protocol?.provider === 'rhea-cross-chain-dex' && graph.root.failure?.code === 'refunded'
   // Wallet-originated activity belongs to the signer, even when the recipient is another owned account.
   const privateExecution =
     (protocol?.provider === 'rhea-cross-chain-dex' && protocol.balanceTransfer === 'withdraw') ||
@@ -195,27 +197,29 @@ export function mapTransactionGraphToActivityItem(
           snapshot: graph.root.intent
         }),
     segments: Object.freeze(
-      graph.segments.map(segment =>
-        Object.freeze({
-          id: segment.id,
-          role: segment.role,
-          target: segment.target,
-          status: segment.status,
-          ...(segment.evidence === undefined
-            ? {}
-            : {
-                evidence:
-                  graph.root.status === 'failed' ||
-                  graph.root.reconfirming === true ||
-                  segment.evidence.replacementTransactionHash !== undefined ||
-                  segment.reconfirming === true
-                    ? withoutAssetEffects(segment.evidence)
-                    : segment.evidence
-              }),
-          ...(segment.failure === undefined ? {} : { failureCode: segment.failure.code }),
-          ...(segment.reconfirming === true ? { reconfirming: true as const } : {})
-        })
-      )
+      graph.segments
+        .filter(segment => !refundedRheaSwap || segment.role !== 'destination')
+        .map(segment =>
+          Object.freeze({
+            id: segment.id,
+            role: segment.role,
+            target: segment.target,
+            status: segment.status,
+            ...(segment.evidence === undefined
+              ? {}
+              : {
+                  evidence:
+                    graph.root.status === 'failed' ||
+                    graph.root.reconfirming === true ||
+                    segment.evidence.replacementTransactionHash !== undefined ||
+                    segment.reconfirming === true
+                      ? withoutAssetEffects(segment.evidence)
+                      : segment.evidence
+                }),
+            ...(segment.failure === undefined ? {} : { failureCode: segment.failure.code }),
+            ...(segment.reconfirming === true ? { reconfirming: true as const } : {})
+          })
+        )
     ),
     completeness: graph.root.intent === undefined ? 'partial' : 'complete',
     createdAt: graph.root.createdAt,
@@ -240,7 +244,7 @@ function preferredAssetEffects(
   return primary.completeness === 'complete' ? primary : rpc
 }
 
-function normalizeHexHash(chainId: string, hash: string): string {
+export function normalizeHexHash(chainId: string, hash: string): string {
   const namespace = chainId.slice(0, chainId.indexOf(':'))
   return (namespace === 'eip155' || namespace === 'bip122') && /^(?:0x)?[0-9a-fA-F]+$/.test(hash)
     ? hash.toLowerCase()
@@ -255,6 +259,47 @@ export function isActivityReceive(item: ActivityItem): boolean {
 
 function activityRecordKey(item: ActivityItem): string {
   return `${item.source}:${item.id}`
+}
+
+function publicZcashTransferKey(item: ActivityItem): string | undefined {
+  if (
+    item.source !== 'zcash-v1' ||
+    item.assetDomains?.[0] !== 'public' ||
+    item.segments.length !== 1
+  )
+    return undefined
+  const [segment] = item.segments
+  const hash = segment.evidence?.transactionHash
+  if (segment.target.kind !== 'onchain' || !hash) return undefined
+  return `${segment.target.chainId}:${normalizeHexHash(segment.target.chainId, hash)}`
+}
+
+function sortActivityItems(items: ActivityItem[]) {
+  const sends = new Map<string, ActivityItem>()
+  for (const item of items) {
+    if (item.kind !== 'transfer' || item.snapshot?.direction !== 'outgoing') continue
+    const key = publicZcashTransferKey(item)
+    if (key) sends.set(key, item)
+  }
+  const pairedSends = new Map<ActivityItem, ActivityItem>()
+  if (sends.size) {
+    for (const item of items) {
+      if (!isActivityReceive(item)) continue
+      const key = publicZcashTransferKey(item)
+      const send = key && sends.get(key)
+      if (send) pairedSends.set(item, send)
+    }
+  }
+  items.sort((left, right) => {
+    const leftAnchor = pairedSends.get(left) ?? left
+    const rightAnchor = pairedSends.get(right) ?? right
+    return (
+      rightAnchor.createdAt - leftAnchor.createdAt ||
+      rightAnchor.updatedAt - leftAnchor.updatedAt ||
+      leftAnchor.id.localeCompare(rightAnchor.id) ||
+      Number(pairedSends.has(right)) - Number(pairedSends.has(left))
+    )
+  })
 }
 
 export function mergeActivityHistoryItems(
@@ -524,6 +569,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
         'snapshot',
         'failureCode',
         'reconfirming',
+        'provisional',
         'accountMode',
         'assetDomains',
         'cancellationStatus',
@@ -541,6 +587,12 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
     !Array.isArray(value.segments) ||
     value.segments.length > 32 ||
     (value.reconfirming !== undefined && value.reconfirming !== true) ||
+    (value.provisional !== undefined &&
+      (value.provisional !== true ||
+        value.source !== 'zcash-v1' ||
+        value.kind !== 'receive' ||
+        (value.status !== 'broadcast' &&
+          !(value.status === 'failed' && value.failureCode === 'cancelled')))) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))
   ) {
@@ -591,6 +643,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
     updatedAt,
     ...(failureCode === undefined ? {} : { failureCode }),
     ...(value.reconfirming === true ? { reconfirming: true as const } : {}),
+    ...(value.provisional === true ? { provisional: true as const } : {}),
     ...(value.cancellationStatus === undefined
       ? {}
       : { cancellationStatus: value.cancellationStatus }),
@@ -682,15 +735,18 @@ export function parseActivityReadModel(value: unknown): ActivityReadModel {
 export function buildActivityReadModel(input: {
   readonly scope: ActivityScope
   readonly localGraphs: readonly TransactionGraph[]
+  readonly zcashItems?: readonly ActivityItem[]
   readonly supplementalItems?: readonly ActivityItem[]
   readonly privateExecutionAddresses?: readonly string[]
   readonly limit?: number
   readonly hasMore?: boolean
 }): ActivityReadModel {
   const scope = parseScope(input.scope)
+  const zcashItems = input.zcashItems ?? []
   const supplementalItems = input.supplementalItems ?? []
   if (
     input.localGraphs.length > ACTIVITY_READ_LIMITS.sourceItems ||
+    zcashItems.length > ACTIVITY_READ_LIMITS.sourceItems ||
     supplementalItems.length > ACTIVITY_READ_LIMITS.sourceItems
   ) {
     throw new Error('Activity source item limit exceeded')
@@ -873,8 +929,9 @@ export function buildActivityReadModel(input: {
         })
       })
       .filter(item => !isUnbroadcastUserCancellation(item)),
-    ...supplementalItems.filter(
+    ...[...zcashItems, ...supplementalItems].filter(
       item =>
+        !hiddenEvmReplacementKeys.size ||
         !scopesMatch(item.scope, scope) ||
         !itemIdentityKeys(item).some(key => hiddenEvmReplacementKeys.has(key))
     )
@@ -906,12 +963,7 @@ export function buildActivityReadModel(input: {
     keys.forEach(key => identityIndexes.set(key, index))
     deduplicated.push(item)
   }
-  deduplicated.sort(
-    (left, right) =>
-      right.createdAt - left.createdAt ||
-      right.updatedAt - left.updatedAt ||
-      left.id.localeCompare(right.id)
-  )
+  sortActivityItems(deduplicated)
   const items = Object.freeze(deduplicated.slice(0, limit))
   return Object.freeze({
     scope,

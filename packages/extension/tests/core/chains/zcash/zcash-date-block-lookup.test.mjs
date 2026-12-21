@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { expect } from '@playwright/test'
-import { lookupBlockHeightByTime } from '../../../../src/core/zcash/date-block-lookup.ts'
+import { lightwalletd } from '../../../../src/infrastructure/chains/zcash/lightwalletd-client.ts'
+import { getNetworkConfig } from '../../../../src/lib/runtime-network.ts'
 import { setActiveChainEndpointSettings } from '../../../../src/core/chains/chain-endpoint-settings.ts'
 import { getZcashChainId } from '../../../../src/core/chains/registry'
 
@@ -58,17 +60,11 @@ test.describe('worker-free birthday lookup', () => {
     ]) {
       const latestHeight = activationHeight + 10
       const rpc = blockRpc(latestHeight)
-      const options = { fetchFunction: rpc.fetchFunction }
-      await assert.strictEqual(
-        await lookupBlockHeightByTime(activationHeight * 10, network, options),
-        0
-      )
-      await assert.strictEqual(
-        await lookupBlockHeightByTime(latestHeight * 10, network, options),
-        latestHeight
-      )
-      await assert.strictEqual(
-        await lookupBlockHeightByTime(activationHeight * 10 + 55, network, options),
+      const client = lightwalletd(getNetworkConfig(network), { fetcher: rpc.fetchFunction })
+      assert.equal(await client.getBlockHeightByTime(activationHeight * 10), 0)
+      assert.equal(await client.getBlockHeightByTime(latestHeight * 10), latestHeight)
+      assert.equal(
+        await client.getBlockHeightByTime(activationHeight * 10 + 55),
         activationHeight + 6
       )
       assert.ok(rpc.requestedHeights.includes(activationHeight))
@@ -79,27 +75,13 @@ test.describe('worker-free birthday lookup', () => {
   test('limits the whole lookup to one budget', async () => {
     let requests = 0
     const rpc = blockRpc(419_210)
-    const fetchFunction = async (url, options) => {
+    const fetcher = async (url, options) => {
       requests += 1
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, 25)
-        options.signal.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer)
-            reject(new DOMException('Aborted', 'AbortError'))
-          },
-          { once: true }
-        )
-      })
+      await delay(25, undefined, { signal: options.signal })
       return rpc.fetchFunction(url, options)
     }
-    await assert.rejects(
-      lookupBlockHeightByTime(4_192_055, 'mainnet', {
-        fetchFunction,
-        timeoutMs: 65
-      })
-    )
+    const client = lightwalletd(getNetworkConfig('mainnet'), { fetcher })
+    await assert.rejects(client.getBlockHeightByTime(4_192_055, 65), { name: 'TimeoutError' })
     assert.ok(requests >= 2)
   })
 
@@ -107,26 +89,15 @@ test.describe('worker-free birthday lookup', () => {
     const controller = new AbortController()
     const rpc = blockRpc(419_210)
     let reachedBlockRequest = false
-    const fetchFunction = async (url, options) => {
+    const fetcher = async (url, options) => {
       if (String(url).endsWith('/GetLatestBlock')) return rpc.fetchFunction(url, options)
       reachedBlockRequest = true
       controller.abort()
-      return new Promise((_, reject) => {
-        if (options.signal.aborted) reject(new DOMException('Aborted', 'AbortError'))
-        else
-          options.signal.addEventListener(
-            'abort',
-            () => reject(new DOMException('Aborted', 'AbortError')),
-            { once: true }
-          )
-      })
+      options.signal.throwIfAborted()
+      return rpc.fetchFunction(url, options)
     }
-    await assert.rejects(
-      lookupBlockHeightByTime(4_192_055, 'mainnet', {
-        fetchFunction,
-        signal: controller.signal
-      })
-    )
+    const client = lightwalletd(getNetworkConfig('mainnet'), { fetcher, signal: controller.signal })
+    await assert.rejects(client.getBlockHeightByTime(4_192_055), { name: 'AbortError' })
     assert.strictEqual(reachedBlockRequest, true)
   })
 })
@@ -150,12 +121,13 @@ test('keeps date lookup on the selected custom RPC for either global network', a
     try {
       const rpc = blockRpc(activationHeight + 10)
       const urls = []
-      await lookupBlockHeightByTime(activationHeight * 10 + 55, network, {
-        fetchFunction: async (requestUrl, options) => {
+      const client = lightwalletd(getNetworkConfig(network), {
+        fetcher: async (requestUrl, options) => {
           urls.push(String(requestUrl))
           return rpc.fetchFunction(requestUrl, options)
         }
       })
+      await client.getBlockHeightByTime(activationHeight * 10 + 55)
       expect(urls.length).toBeGreaterThan(0)
       expect(urls.every(requestUrl => requestUrl.startsWith(url + '/'))).toBe(true)
     } finally {

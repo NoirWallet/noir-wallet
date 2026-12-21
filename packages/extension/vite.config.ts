@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { crx, type CrxPlugin } from '@crxjs/vite-plugin'
 import zip from 'vite-plugin-zip-pack'
 import manifest from './manifest.config'
+import { providers } from './scripts/lib/transport-providers'
 import path from 'path'
 import { mkdirSync, readFileSync, renameSync, watch, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -17,9 +18,11 @@ import {
 } from './src/config/multichain-feature-flags'
 import { findProhibitedRuntimeModules } from './scripts/lib/runtime-module-policy.mjs'
 import { collectLedgerDependencyNotices } from './scripts/lib/ledger-dependency-notices.mjs'
+import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/build-console.mjs'
 import {
-  resolveHistoryApiOrigin,
-  shouldEnableAnalyticsReporting
+  isLocalInstallBuild,
+  resolveBscTaskRpcUrls,
+  resolveHistoryApiOrigin
 } from './scripts/lib/extension-build-config'
 
 const require = createRequire(import.meta.url)
@@ -39,32 +42,26 @@ const networkMode = requestedNetworkMode ?? 'mainnet'
 const buildChannel = process.env.BUILD_CHANNEL || 'development'
 const debugLogsEnabled = buildChannel !== 'production'
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
-const analyticsReportingEnabled = shouldEnableAnalyticsReporting(
-  buildChannel,
-  networkMode,
-  isPlaywrightBuild
-)
-const gaApiSecret = analyticsReportingEnabled ? process.env.GA_API_SECRET?.trim() || '' : ''
-const customAnalyticsPassword = analyticsReportingEnabled
-  ? process.env.CUSTOM_ANALYTICS_PASSWORD || ''
-  : ''
-if (analyticsReportingEnabled && (!gaApiSecret || !customAnalyticsPassword.trim())) {
-  throw new Error(
-    'Distributed mainnet builds require GA_API_SECRET and CUSTOM_ANALYTICS_PASSWORD build variables'
-  )
-}
 const localDevelopmentEnv =
   buildChannel === 'development' ? loadEnv('development', __dirname, '') : {}
-const rheaSwapAccessToken =
-  (process.env.RHEA_SWAP_ACCESS_TOKEN ?? localDevelopmentEnv.RHEA_SWAP_ACCESS_TOKEN)?.trim() ?? ''
-if ((buildChannel === 'beta' || buildChannel === 'production') && !rheaSwapAccessToken) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is required for release builds')
+function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_TOKEN') {
+  const token = (process.env[name] ?? localDevelopmentEnv[name])?.trim() ?? ''
+  if ((buildChannel === 'beta' || buildChannel === 'production') && !token) {
+    throw new Error(`${name} is required for release builds`)
+  }
+  if (token.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(token)) {
+    throw new Error(`${name} is invalid`)
+  }
+  return token
 }
-if (rheaSwapAccessToken.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(rheaSwapAccessToken)) {
-  throw new Error('RHEA_SWAP_ACCESS_TOKEN is invalid')
-}
+const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
+const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
+const bscTaskRpcUrls = resolveBscTaskRpcUrls(
+  process.env.BSC_TASK_RPC_URLS ?? localDevelopmentEnv.BSC_TASK_RPC_URLS
+)
 const isExtensionDevServer = process.env.EXTENSION_DEV_SERVER === '1' && !isPlaywrightBuild
+const isLocalInstall = isLocalInstallBuild(process.env)
 const extensionUpdatesEnabled = buildChannel === 'production' || isPlaywrightBuild
 const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
 if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
@@ -86,13 +83,14 @@ const readEarlyEvmProviderSource = () =>
     "'__NOIR_WALLET_RDNS__'",
     JSON.stringify(NOIR_WALLET_RDNS)
   )
-const buildOutDir = isExtensionDevServer
-  ? 'dist-dev'
-  : isPlaywrightBuild
-    ? path.posix.join('e2e-dist', e2eBuildProfile)
-    : networkMode === 'testnet'
-      ? path.posix.join('e2e-dist', 'testnet-build-check')
-      : 'dist'
+const buildOutDir =
+  isExtensionDevServer || isLocalInstall
+    ? 'dist-dev'
+    : isPlaywrightBuild
+      ? path.posix.join('e2e-dist', e2eBuildProfile)
+      : networkMode === 'testnet'
+        ? path.posix.join('e2e-dist', 'testnet-build-check')
+        : 'dist'
 
 const preferredExtensionDevServerPort = 5004
 
@@ -111,10 +109,6 @@ async function findExtensionDevServerPort(): Promise<number> {
 const extensionDevServerPort = isExtensionDevServer
   ? await findExtensionDevServerPort()
   : preferredExtensionDevServerPort
-
-function stripDiagnosticCallbacks(code: string): string {
-  return code.replace(/\.catch\(\s*console\.(?:log|info|warn|error)\s*\)/g, '.catch(() => {})')
-}
 
 const WASM_WINDOW_ACCESSOR =
   /typeof window(?:\s*===\s*['"]undefined['"]|\s*>\s*['"]u['"])\s*\?\s*null\s*:\s*window/g
@@ -156,15 +150,13 @@ export default defineConfig({
     __BUILD_CHANNEL__: JSON.stringify(buildChannel),
     __NETWORK_MODE__: JSON.stringify(networkMode),
     __DEBUG_LOGS__: JSON.stringify(debugLogsEnabled),
+    __TRANSPORT_PROVIDERS__: providers.length ? JSON.stringify(providers) : 'undefined',
     __EXTENSION_UPDATES_ENABLED__: JSON.stringify(extensionUpdatesEnabled),
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
-    __GA_API_SECRET__: JSON.stringify(gaApiSecret),
-    __CUSTOM_ANALYTICS_PASSWORD__: JSON.stringify(customAnalyticsPassword),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
-    __CONFIDENTIAL_ONE_CLICK_API_URL__: JSON.stringify(
-      process.env.CONFIDENTIAL_ONE_CLICK_API_URL ?? ''
-    ),
+    __BSC_TASK_RPC_URLS__: JSON.stringify(bscTaskRpcUrls),
+    __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),
     'import.meta.env.NOIR_PROVIDER_ICON_DATA_URL': JSON.stringify(providerIconDataUrl),
     'import.meta.env.NOIR_WALLET_RDNS': JSON.stringify(NOIR_WALLET_RDNS),
@@ -172,10 +164,9 @@ export default defineConfig({
     'import.meta.env.NOIR_NETWORK_MODE': JSON.stringify(networkMode),
     'import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS': JSON.stringify(enabledChainFeatureFlags)
   },
-  esbuild: {
-    drop: debugLogsEnabled ? [] : ['console', 'debugger']
-  },
+  esbuild: { drop: debugLogsEnabled ? [] : productionConsoleDrop },
   plugins: [
+    ...(!debugLogsEnabled ? [stripProductionConsole()] : []),
     react(),
     tailwindcss(),
     crx({ manifest }),
@@ -253,7 +244,7 @@ export default defineConfig({
         return renderedManifest
       }
     } as CrxPlugin,
-    ...(!isPlaywrightBuild
+    ...(!isPlaywrightBuild && !isLocalInstall
       ? [
           zip({
             inDir: buildOutDir,
@@ -297,25 +288,6 @@ export default defineConfig({
             `Prohibited vulnerable runtime module entered the build: ${prohibitedModules.join(', ')}`
           )
         }
-      }
-    },
-    {
-      name: 'strip-production-diagnostic-callbacks',
-      enforce: 'post',
-      generateBundle(_options, bundle) {
-        if (debugLogsEnabled) return
-        for (const output of Object.values(bundle)) {
-          if (output.type === 'chunk') {
-            output.code = stripDiagnosticCallbacks(output.code)
-          } else if (output.fileName.endsWith('.js') && typeof output.source === 'string') {
-            output.source = stripDiagnosticCallbacks(output.source)
-          }
-        }
-      },
-      renderChunk(code) {
-        if (debugLogsEnabled) return null
-        const stripped = stripDiagnosticCallbacks(code)
-        return stripped === code ? null : { code: stripped, map: null }
       }
     },
     {
@@ -379,6 +351,7 @@ export default defineConfig({
       input: {
         popup: 'index.html',
         offscreen: 'src/offscreen/index.html',
+        ...Object.fromEntries(providers.map(({ id, page }) => [`transport-${id}`, page])),
         ...(isPlaywrightBuild
           ? {
               credentialRepositoryIntegration:
@@ -400,7 +373,10 @@ export default defineConfig({
   // Ensure worker files are not processed
   worker: {
     format: 'es',
-    plugins: () => [adaptWasmWindowGlobalsForWorker()]
+    plugins: () => [
+      adaptWasmWindowGlobalsForWorker(),
+      ...(!debugLogsEnabled ? [stripProductionConsole()] : [])
+    ]
   },
   server: {
     port: extensionDevServerPort,

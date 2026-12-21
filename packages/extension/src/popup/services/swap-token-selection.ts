@@ -1,13 +1,41 @@
+import type { RheaSwapToken } from '@/core/services/rhea-swap'
+import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SavedSwapTokenSelection } from '@/store/swap-store'
-import { getEnabledSwapChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
+import { getSwapDisplayChains, getSwapCatalogDisplaySeeds } from './swap-catalog-loading'
 import { EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { ManagedTokenRow } from './managed-token-list'
 import { toManagedEvmSwapToken, toWalletEvmQuoteToken } from './token-address-discovery'
+
+function managedAssetId(token: RheaSwapToken): string | null {
+  if (token.isNative) return null
+  if (/^[1-9]\d*$/.test(token.rheaChainId)) {
+    const address = token.rheaAddress.toLowerCase()
+    if (!/^0x[0-9a-f]{40}$/.test(address) || /^0x0{40}$/.test(address)) return null
+    return `eip155:${token.rheaChainId}/erc20:${address}`
+  }
+  return (
+    resolveIntentsWalletAsset({ ...token, contractAddress: token.rheaAddress }, DEFAULT_NETWORK)
+      ?.assetId ?? null
+  )
+}
+
+export function filterManuallyHiddenSwapTokens(
+  tokens: readonly RheaSwapToken[],
+  hiddenAssetIds: ReadonlySet<string>
+): readonly RheaSwapToken[] {
+  if (hiddenAssetIds.size === 0) return tokens
+  return tokens.filter(token => {
+    if (hiddenAssetIds.has(token.assetId)) return false
+    const managedId = managedAssetId(token)
+    return !managedId || !hiddenAssetIds.has(managedId)
+  })
+}
 
 function isNativeToken(token: SwapToken): boolean {
   return (
@@ -30,6 +58,19 @@ export function getDefaultSwapSourceAssetId(tokens: readonly SwapToken[]): strin
 export interface ResolvedSwapTokenSelection<T extends SwapToken = SwapToken> {
   readonly tokenIn: T | null
   readonly tokenOut: T | null
+}
+
+export function resolveSwapApprovalTokenPair<Token extends SwapToken>(input: {
+  readonly sourceAssetId: string
+  readonly destinationAssetId: string
+  readonly sourceTokens: readonly Token[]
+  readonly destinationTokens: readonly Token[]
+}): { tokenIn: Token; tokenOut: Token } | null {
+  const { sourceAssetId, destinationAssetId, sourceTokens, destinationTokens } = input
+  if (!sourceAssetId || sourceAssetId === destinationAssetId) return null
+  const tokenIn = sourceTokens.find(token => token.assetId === sourceAssetId)
+  const tokenOut = destinationTokens.find(token => token.assetId === destinationAssetId)
+  return tokenIn && tokenOut ? { tokenIn, tokenOut } : null
 }
 
 export function matchesSwapTokenSearch(token: SwapToken, search: string): boolean {
@@ -151,7 +192,7 @@ export function resolveSharedSwapPair(
   saved: SavedSwapTokenSelection | undefined,
   enabledChains: readonly ChainDefinition[] | undefined
 ): SavedSwapTokenSelection {
-  const enabled = getEnabledSwapChains(enabledChains)
+  const enabled = getSwapDisplayChains(enabledChains)
   const seeds = getSwapCatalogDisplaySeeds(enabled.map(chain => chain.tokenListChainId))
   const defaultPair = resolveSwapTokenSelection({
     tokens: seeds,
@@ -315,7 +356,7 @@ export function resolveSwapTokenSelection<T extends SwapToken>(input: {
   readonly savedWalletDestination?: T | null
   readonly enabledChains?: readonly ChainDefinition[]
 }): ResolvedSwapTokenSelection<T> | null {
-  const enabledBlockchains = getEnabledSwapChains(input.enabledChains).map(
+  const enabledBlockchains = getSwapDisplayChains(input.enabledChains).map(
     chain => chain.blockchain
   )
   const walletSourceTokens = input.walletSourceTokens.filter(token =>

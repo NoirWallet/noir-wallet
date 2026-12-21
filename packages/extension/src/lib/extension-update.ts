@@ -1,11 +1,6 @@
-import { fetchJsonWithTimeout } from './fetch-utils.ts'
-
 export const EXTENSION_UPDATE_STORAGE_KEY = 'extension_update_notice'
-export const PRODUCT_RELEASE_NOTES_URL = 'https://www.zknoir.com/changelog.json'
 
 const RELEASE_NOTES_SCHEMA_VERSION = 1
-const RELEASE_NOTES_TIMEOUT_MS = 5_000
-const RELEASE_NOTES_MAX_BYTES = 64 * 1024
 const RELEASE_NOTES_MAX_CHANGES = 8
 const RELEASE_NOTES_TOP_LEVEL_KEYS = new Set(['schemaVersion', 'releases'])
 const RELEASE_NOTES_ENTRY_KEYS = new Set(['changes', 'notifyUpdate'])
@@ -165,19 +160,6 @@ export function shouldNotifyExtensionUpdate(
   }
 
   return shouldNotify
-}
-
-export async function fetchShouldNotifyExtensionUpdate(
-  currentVersion: string,
-  availableVersion: string
-): Promise<boolean> {
-  const manifest = await fetchJsonWithTimeout(PRODUCT_RELEASE_NOTES_URL, {
-    cache: 'no-store',
-    credentials: 'omit',
-    timeoutMs: RELEASE_NOTES_TIMEOUT_MS,
-    maxBytes: RELEASE_NOTES_MAX_BYTES
-  })
-  return shouldNotifyExtensionUpdate(manifest, currentVersion, availableVersion)
 }
 
 export function isExtensionUpdateState(value: unknown): value is ExtensionUpdateState {

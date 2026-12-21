@@ -28,7 +28,7 @@ generated packages and do not require that source checkout.
 - [Wallet user guide](./packages/docs/content/docs/wallet-guide/index.mdx)
 - [SDK integration guide](./packages/docs/content/docs/noir-sdk-integration.mdx) and [provider API](./packages/docs/content/docs/developers/provider-api.mdx)
 - [Multichain product and architecture index](./docs/mutil-chain/README.md)
-- [Analytics events](./docs/analytics-events.md) and [error messages](./docs/error-messages.md)
+- [Error messages](./docs/error-messages.md)
 - [Release operations](./docs/release-workflow.md) and [developer release history](./CHANGELOG.md)
 
 The documentation site's source is `packages/docs/content/docs/`. The top-level `docs/` directory contains English maintenance references.
@@ -41,6 +41,17 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 - **Multichain Accounts**: Zcash and EVM networks follow the wallet's global Mainnet/Testnet Mode; deferred chains remain feature-gated
 - **dApp Integration**: TypeScript SDK for seamless wallet connection and transaction signing
 - **Optimistic UI**: Instant interface response with background computation for better UX
+
+## Supported networks
+
+- Zcash (transparent + shielded: Sapling, Orchard, Ironwood)
+- BNB Chain: BNB Smart Chain (BSC) Mainnet, chain ID 56 / Testnet, chain ID 97
+- Ethereum, Base, Arbitrum and custom EVM networks
+
+## Security
+
+- Audits by BlockSec: Noir Wallet Token Wrap (Dec 2026), Zcash Wallet WASM (Jun 2026) — [blocksecteam/audit-reports](https://github.com/blocksecteam/audit-reports)
+- Bug bounty: [hackenproof.com/programs/noirwallet](https://hackenproof.com/programs/noirwallet)
 
 ## Quick Start
 
@@ -57,8 +68,8 @@ The SDK and its example are included in the clone. `packages/zcash-wallet-wasm/`
 ### Development
 
 For Swap and Confidential Funding development, copy `.env.example` to
-`packages/extension/.env.local` and replace `RHEA_SWAP_ACCESS_TOKEN` with a development
-token. Keep this local file out of Git. Release builds use process environment variables
+`packages/extension/.env.local` and set `RHEA_SWAP_ACCESS_TOKEN` and `RHEA_SEND_ACCESS_TOKEN`
+to their respective development tokens. Keep this local file out of Git. Release builds use process environment variables
 instead; see the [release runbook](docs/release-workflow.md).
 
 Start the development servers with hot reload:

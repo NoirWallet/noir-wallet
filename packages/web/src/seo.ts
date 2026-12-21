@@ -37,10 +37,28 @@ export interface SeoPage {
 
 export const HOME: SeoPage = {
   path: '/',
-  title: 'Noir Wallet - The Privacy-First Multichain Wallet',
+  title: 'Noir Wallet | Privacy-First Crypto Wallet for Zcash & EVM',
   description:
-    'Noir Wallet is the privacy-first multichain wallet. Send funds and use DeFi without exposing your balance, positions, or on-chain identity.',
-  heading: 'The Privacy-First Multichain Wallet',
+    'Noir Wallet is a self-custodial multichain crypto wallet for Chrome. Send shielded ZEC, manage EVM assets, swap across chains and access private DeFi.',
+  heading: 'The Privacy-first Multichain Wallet',
+  listed: true
+}
+
+export const ZCASH_WALLET: SeoPage = {
+  path: '/zcash-wallet',
+  title: 'Zcash Wallet for Chrome | Noir Wallet',
+  description:
+    'Send and receive shielded ZEC in Chrome with Noir Wallet. Learn how Zcash shielding works, manage Ethereum assets and connect Ledger or Keystone.',
+  heading: 'Zcash Wallet for Chrome',
+  listed: true
+}
+
+export const PRIVACY_WALLET: SeoPage = {
+  path: '/privacy-wallet',
+  title: 'Privacy Crypto Wallet | Noir Wallet',
+  description:
+    'Choose how to pay and use DeFi with Noir Wallet. Compare public transfers, shielded Zcash payments and a separate Incognito address for EVM apps.',
+  heading: 'Privacy Crypto Wallet',
   listed: true
 }
 
@@ -82,7 +100,15 @@ export const PRIVACY: SeoPage = {
   listed: true
 }
 
-export const SEO_PAGES: readonly SeoPage[] = [HOME, CAMPAIGN, FEEDBACK_REWARDS, CHANGELOG, PRIVACY]
+export const SEO_PAGES: readonly SeoPage[] = [
+  HOME,
+  ZCASH_WALLET,
+  PRIVACY_WALLET,
+  CAMPAIGN,
+  FEEDBACK_REWARDS,
+  CHANGELOG,
+  PRIVACY
+]
 
 /** What a build needs to know about where it is served */
 export interface SeoBuild {
@@ -227,8 +253,8 @@ function fill(html: string, mark: RegExp, content: string): string {
 }
 
 /** A page's HTML: index.html with the page's head tags and no-JavaScript content filled in */
-export function pageHtml(template: string, page: SeoPage, build: SeoBuild): string {
-  return fill(fill(template, HEAD_MARK, headTags(page, build)), BODY_MARK, noscriptHtml(page))
+export function pageHtml(template: string, page: SeoPage, build: SeoBuild, body: string): string {
+  return fill(fill(template, HEAD_MARK, headTags(page, build)), BODY_MARK, body)
 }
 
 export function sitemapXml(pages: readonly SeoPage[]): string {

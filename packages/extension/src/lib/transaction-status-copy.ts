@@ -1,3 +1,5 @@
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
+import { ZCASH_TRANSACTION_EXPIRED_MESSAGE } from '@/core/zcash/wallet-rpc-errors'
 import type { SwapStatusType } from '@/core/services/intents-api'
 import type { Transaction, TransactionStatus, TransactionType } from '@/types'
 import type { TxFailureReason } from '@/types/wallet'
@@ -116,7 +118,7 @@ const INTENTS_STATUS_COPY: Record<
   FAILED: ({ actionName }) => {
     const description = `The ${actionName.toLowerCase()} could not be processed. Check the transaction details.`
     return {
-      title: `${actionName} Failed`,
+      title: `${actionName} not completed`,
       label: 'Failed',
       compactLabel: 'Failed',
       description,
@@ -134,7 +136,7 @@ export function getIntentsStatusCopy(
   const hasDestinationTxHash = options.hasDestinationTxHash ?? false
 
   if (status === 'SUCCESS' && options.waitsForZcashConfirmations) {
-    const requiredConfirmations = options.requiredConfirmations ?? 10
+    const requiredConfirmations = options.requiredConfirmations ?? ZCASH_CONFIRMATIONS
     const confirmations = options.destinationConfirmations
     const hasConfirmationCount = confirmations != null
     const remainingConfirmations = hasConfirmationCount
@@ -340,9 +342,12 @@ export function getStandardTransactionResultCopy(
         resultStatus: 'success'
       }
     case 'failed':
+      if (options.error === ZCASH_TRANSACTION_EXPIRED_MESSAGE) {
+        return getConfirmationFailureResultCopy('expired')
+      }
       return {
-        title: options.shield ? 'Shielding Failed' : 'Transaction Failed',
-        description: options.error || 'Something went wrong',
+        title: options.shield ? 'Shielding not completed' : 'Transaction not completed',
+        description: options.error || 'Check Activity before trying again.',
         resultStatus: 'failed'
       }
   }
@@ -363,12 +368,19 @@ export function getConfirmedTransactionResultCopy(): TransactionResultCopy {
 export function getConfirmationFailureResultCopy(
   failureReason?: TxFailureReason
 ): TransactionResultCopy {
+  if (failureReason === 'expired' || failureReason === 'timeout') {
+    return {
+      title: 'Transaction cancelled',
+      description:
+        failureReason === 'expired'
+          ? ZCASH_TRANSACTION_EXPIRED_MESSAGE
+          : 'Confirmation timed out. Check Activity before trying again.',
+      resultStatus: 'neutral'
+    }
+  }
   return {
-    title: 'Transaction Failed',
-    description:
-      failureReason === 'expired'
-        ? 'Your transaction expired before it was mined. Resend it with a higher fee.'
-        : 'Your transaction could not be confirmed on the blockchain.',
+    title: 'Transaction not completed',
+    description: 'Your transaction could not be confirmed on the blockchain.',
     resultStatus: 'failed'
   }
 }

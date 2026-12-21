@@ -6,6 +6,7 @@ import { SearchInput } from '../ui/input'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { ChainIcon } from './ChainIcon'
 import { PageHeader } from './PageHeader'
+import { useTranslation } from '@/i18n'
 
 export interface ChainSelectorOption {
   readonly id: string
@@ -37,7 +38,7 @@ export function ChainSelector({
   options,
   selectedId,
   onSelect,
-  title = 'Select Network',
+  title: customTitle,
   label,
   loading = false,
   allowSelectionWhileLoading = false,
@@ -45,6 +46,8 @@ export function ChainSelector({
   onRetry,
   enabledFirst = false
 }: ChainSelectorProps) {
+  const { t } = useTranslation()
+  const title = customTitle ?? t('common.selectNetwork')
   const [search, setSearch] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [selectionError, setSelectionError] = useState('')
@@ -90,7 +93,7 @@ export function ChainSelector({
         onOpenAutoFocus={event => event.preventDefault()}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <DialogDescription className="sr-only">Choose a network</DialogDescription>
+        <DialogDescription className="sr-only">{t('common.chooseNetwork')}</DialogDescription>
         <PageHeader
           title={title}
           showBack
@@ -101,8 +104,8 @@ export function ChainSelector({
           <SearchInput
             value={search}
             onChange={event => setSearch(event.target.value)}
-            placeholder="Search network"
-            aria-label="Search networks"
+            placeholder={t('common.searchNetwork')}
+            aria-label={t('common.searchNetwork')}
             className="h-[45px] rounded-xl border-white/5 bg-card"
           />
         </div>
@@ -144,14 +147,18 @@ export function ChainSelector({
                   <Icon
                     icon="lucide:loader-circle"
                     className="size-4 animate-spin"
-                    aria-label="Switching network"
+                    aria-label={t('common.switchingNetwork')}
                   />
                 )}
               </button>
             ))}
           </div>
           {loading && (
-            <div role="status" aria-label="Loading networks" className="flex justify-center py-4">
+            <div
+              role="status"
+              aria-label={t('common.loadingNetworks')}
+              className="flex justify-center py-4"
+            >
               <Icon
                 icon="lucide:loader-circle"
                 className="size-4 animate-spin text-muted"
@@ -160,7 +167,7 @@ export function ChainSelector({
             </div>
           )}
           {!loading && filtered.length === 0 && (
-            <p className="px-4 py-6 text-sm text-muted">No networks found</p>
+            <p className="px-4 py-6 text-sm text-muted">{t('common.noNetworksFound')}</p>
           )}
           {(error || selectionError) && (
             <div className="px-4 py-3 text-sm">
@@ -169,7 +176,7 @@ export function ChainSelector({
               </p>
               {onRetry && (
                 <button type="button" onClick={onRetry} className="mt-2 text-primary">
-                  Retry
+                  {t('common.retry')}
                 </button>
               )}
             </div>

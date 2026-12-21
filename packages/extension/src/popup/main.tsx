@@ -7,6 +7,9 @@ import walletPrivateIcon from './lib/wallet-private-icon.json'
 import walletDesignIcons from './lib/wallet-design-icons.json'
 import './index.css'
 import { initializeRuntimeNetwork } from '@/lib/runtime-network'
+import { WalletStartupRetry } from './components/ui/wallet-initializing'
+import { LocaleProvider } from '@/i18n'
+import { getBrowserWalletLocale, readLocalePreference } from '@/i18n/locale'
 
 // Navigation and action icons must remain available without the Iconify API.
 addCollection(walletUiIcons)
@@ -17,26 +20,29 @@ if (new URLSearchParams(window.location.search).get('surface') === 'side-panel')
   document.documentElement.dataset.surface = 'side-panel'
 }
 
-async function bootstrap(): Promise<void> {
+async function loadApp() {
   await initializeRuntimeNetwork()
-  const { default: App } = await import('./App')
+  return (await import('./App')).default
+}
+
+async function bootstrap() {
+  const [initialPreference, App] = await Promise.all([
+    readLocalePreference().catch(() => 'browser' as const),
+    loadApp().catch(error => {
+      console.error('[Popup] Initialization failed:', error)
+      return WalletStartupRetry
+    })
+  ])
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <App />
+      <LocaleProvider
+        initialPreference={initialPreference}
+        browserLocale={getBrowserWalletLocale()}
+      >
+        <App />
+      </LocaleProvider>
     </React.StrictMode>
   )
 }
 
-void bootstrap().catch(error => {
-  console.error('[Popup] Network initialization failed:', error)
-  ReactDOM.createRoot(document.getElementById('root')!).render(
-    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-center text-foreground">
-      <div>
-        <h1 className="text-lg font-semibold">Wallet unavailable</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Noir Wallet could not load its network settings. Close and reopen the wallet to try again.
-        </p>
-      </div>
-    </main>
-  )
-})
+void bootstrap()

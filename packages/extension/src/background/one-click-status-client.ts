@@ -1,10 +1,11 @@
 import type { OneClickOrder, OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { DedupPromise } from '@/lib/async-utils'
-import { FetchHttpError, FetchTimeoutError, type fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { FetchHttpError, FetchTimeoutError } from '@/lib/fetch'
 import {
   OneClickStatusApi,
   parseOneClickChallenge,
-  type OneClickChallenge
+  type OneClickChallenge,
+  type OneClickStatusRequest
 } from '@/services/swap/one-click-status-api'
 import type { Network } from '@/types/wallet'
 
@@ -31,7 +32,7 @@ interface Options {
     scope: OneClickTokenScope
   ) => Promise<((challenge: OneClickChallenge) => Promise<Record<string, string> | null>) | null>
   readonly now?: () => number
-  readonly request?: typeof fetchJsonWithTimeout
+  readonly request?: OneClickStatusRequest
 }
 
 export function oneClickTokenKey(scope: OneClickTokenScope): string {
@@ -46,6 +47,8 @@ export function oneClickTokenKey(scope: OneClickTokenScope): string {
       : scope.viewer.walletAddress
   ])
 }
+
+export class OneClickAuthorizationRequired extends Error {}
 
 export class OneClickStatusClient {
   private readonly auth = new Map<string, DedupPromise<string | null>>()
@@ -108,7 +111,7 @@ export class OneClickStatusClient {
   async query(
     scope: OneClickTokenScope,
     order: OneClickOrder,
-    signal?: AbortSignal
+    { signal, requireAuthorization }: { signal?: AbortSignal; requireAuthorization?: boolean } = {}
   ): Promise<unknown | null> {
     signal?.throwIfAborted()
     if ((this.backoff.get(scope.endpoint)?.until ?? 0) > this.now()) return null
@@ -116,7 +119,11 @@ export class OneClickStatusClient {
       for (const attempt of [0, 1]) {
         const token = await this.getToken(scope)
         signal?.throwIfAborted()
-        if (!token) return null
+        if (!token) {
+          if (requireAuthorization)
+            throw new OneClickAuthorizationRequired('1Click order authorization is required')
+          return null
+        }
         try {
           const status = await this.api.query(scope.endpoint, token, order, signal)
           this.backoff.delete(scope.endpoint)

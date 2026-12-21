@@ -5,27 +5,34 @@ import { buildZcashPublicPrivateSendPreviewRequest } from '@/popup/services/publ
 import { rheaSwapClient, getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import { isRheaSwapQuoteFresh, getRheaSwapQuoteDeadline } from '@/popup/services/swap-page-model'
 import type { RheaSwapQuoteMode, RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { NearIntentsSwapType } from '@/popup/services/near-confidential-send'
 
 export function useZcashPrivateSendPreview({
   enabled,
   scopeKey,
   sender,
+  fundingSource,
   recipient,
   amount,
   available,
   feeTier,
   slippage,
-  quoteMode
+  quoteMode,
+  swapType = 'EXACT_INPUT'
 }: {
   readonly enabled: boolean
   readonly scopeKey: string
   readonly sender: string
+  readonly fundingSource: Parameters<
+    typeof buildZcashPublicPrivateSendPreviewRequest
+  >[0]['fundingSource']
   readonly recipient: string
   readonly amount: string
   readonly available: string
   readonly feeTier: FeeTier
   readonly slippage: number
   readonly quoteMode: RheaSwapQuoteMode
+  readonly swapType?: NearIntentsSwapType
 }) {
   const [preview, setPreview] = useState<{
     key: string
@@ -39,8 +46,18 @@ export function useZcashPrivateSendPreview({
     sender &&
     recipient &&
     safeBig(amount || '0').gt(0) &&
-    safeBig(amount || '0').lte(available)
-      ? JSON.stringify([scopeKey, sender, recipient, amount, feeTier, slippage, quoteMode])
+    (swapType === 'EXACT_OUTPUT' || safeBig(amount || '0').lte(available))
+      ? JSON.stringify([
+          scopeKey,
+          fundingSource,
+          sender,
+          recipient,
+          amount,
+          feeTier,
+          slippage,
+          quoteMode,
+          swapType
+        ])
       : null
   const currentKey = useRef(key)
   currentKey.current = key
@@ -60,7 +77,7 @@ export function useZcashPrivateSendPreview({
             rheaSwapClient.listTokens({ direction: 'from', tokenListChainIds: [900010] }),
             rheaSwapClient.listTokens({ direction: 'cross-chain-to', tokenListChainIds: [900010] })
           ])
-          if (cancelled) return
+          if (cancelled || currentKey.current !== key) return
           const request = buildZcashPublicPrivateSendPreviewRequest({
             sourceTokens: source.tokens,
             destinationTokens: destination.tokens,
@@ -68,16 +85,26 @@ export function useZcashPrivateSendPreview({
             slippage,
             quoteMode,
             sender,
-            recipient
+            fundingSource,
+            recipient,
+            swapType
           })
           if (!request) throw new Error('Confidential route unavailable')
-          const quote = await rheaSwapClient.quote(request.request, 'public-private-send')
+          const quote = await rheaSwapClient.quote(
+            request.request,
+            'public-private-send',
+            fundingSource
+          )
           if (cancelled || currentKey.current !== key) {
             void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
             return
           }
           quoteHandle = quote.quoteHandle
-          if (!isRheaSwapQuoteFresh(quote) || quote.recipient !== recipient)
+          if (
+            !isRheaSwapQuoteFresh(quote) ||
+            quote.recipient !== recipient ||
+            (swapType === 'EXACT_OUTPUT' && !quote.amountIn)
+          )
             throw new Error('Quote expired. Try again.')
           setPreview({ key, quote, amountRaw: request.amount })
           expiryTimer = window.setTimeout(
@@ -109,5 +136,11 @@ export function useZcashPrivateSendPreview({
   }, [key, retryCount])
 
   const error = failure?.key === key ? failure.message : null
-  return { preview, error, ready, key, retry: () => setRetryCount(value => value + 1) }
+  return {
+    preview: ready ? preview : null,
+    error,
+    ready,
+    key,
+    retry: () => setRetryCount(value => value + 1)
+  }
 }

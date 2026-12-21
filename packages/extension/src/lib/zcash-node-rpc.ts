@@ -1,6 +1,13 @@
-import { fetchJsonWithTimeout, jsonRequestInit } from './fetch-utils.ts'
+import { request, type RequestPurpose } from './fetch/index.ts'
+import { isMinedZcashHeight } from './transaction-status.ts'
+import type { NetworkConfig } from '@/config/networks'
+import {
+  lightwalletd,
+  type LightwalletdPool
+} from '@/infrastructure/chains/zcash/lightwalletd-client'
 
 const RPC_TIMEOUT_MS = 10_000
+type ZcashLookupPurpose = Extract<RequestPurpose, 'history' | 'transaction'>
 
 interface JsonRpcResponse<T> {
   result?: T
@@ -8,7 +15,7 @@ interface JsonRpcResponse<T> {
 }
 
 /** JSON-RPC error that preserves the node's numeric code (e.g. -5 = unknown tx). */
-export class ZcashRpcError extends Error {
+class ZcashRpcError extends Error {
   code?: number
 
   constructor(message: string, code?: number) {
@@ -47,14 +54,17 @@ export interface VerboseTransaction {
 /**
  * Calls a zcashd-style JSON-RPC method on the self-hosted node
  */
-export async function zcashNodeRpc<T>(
+async function zcashNodeRpc<T>(
   baseUrl: string,
   method: string,
   params: unknown[] = [],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose?: ZcashLookupPurpose
 ): Promise<T> {
-  const json = await fetchJsonWithTimeout<JsonRpcResponse<T>>(baseUrl, {
-    ...jsonRequestInit({ method: 'POST', signal }, { jsonrpc: '2.0', id: 1, method, params }),
+  const json = await request<JsonRpcResponse<T>>(baseUrl, {
+    json: { jsonrpc: '2.0', id: 1, method, params },
+    signal,
+    purpose,
     timeoutMs: RPC_TIMEOUT_MS,
     maxBytes: 32 * 1024 * 1024
   })
@@ -83,16 +93,19 @@ export function getAddressTxids(
 export function getVerboseTransaction(
   baseUrl: string,
   txid: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose: ZcashLookupPurpose = 'transaction'
 ): Promise<VerboseTransaction> {
-  return zcashNodeRpc<VerboseTransaction>(baseUrl, 'getrawtransaction', [txid, 1], signal)
+  return zcashNodeRpc<VerboseTransaction>(baseUrl, 'getrawtransaction', [txid, 1], signal, purpose)
 }
 
 /** zcashd error code for an unknown txid ("No information available about transaction"). */
 const TX_NOT_FOUND_RPC_CODE = -5
 
+export type ZcashConfirmationRpc = Pick<NetworkConfig, 'nodeRpcUrl'> & LightwalletdPool
+
 export type TxLookup =
-  | { status: 'confirmed'; confirmations: number }
+  | { status: 'confirmed'; confirmations: number; blockHeight?: number; tip?: number }
   | { status: 'mempool' }
   | { status: 'notfound' }
   | { status: 'error' }
@@ -103,12 +116,17 @@ export type TxLookup =
  * so callers never fail a live transaction on a flaky lookup.
  */
 export async function lookupTransaction(
-  baseUrl: string,
+  rpc: ZcashConfirmationRpc,
   txid: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  purpose: ZcashLookupPurpose = 'transaction'
 ): Promise<TxLookup> {
   try {
-    const tx = await getVerboseTransaction(baseUrl, txid, signal)
+    if (!rpc.nodeRpcUrl) {
+      if (!/^[0-9a-f]{64}$/i.test(txid)) return { status: 'error' }
+      return await lightwalletd(rpc, { signal, purpose }).lookupTransaction(txid)
+    }
+    const tx = await getVerboseTransaction(rpc.nodeRpcUrl, txid, signal, purpose)
     if (
       !txid.trim() ||
       typeof tx?.txid !== 'string' ||
@@ -120,7 +138,12 @@ export async function lookupTransaction(
     if (!Number.isSafeInteger(confirmations) || confirmations < 0) {
       return { status: 'error' }
     }
-    return confirmations > 0 ? { status: 'confirmed', confirmations } : { status: 'mempool' }
+    if (confirmations === 0) return { status: 'mempool' }
+    return {
+      status: 'confirmed',
+      confirmations,
+      ...(isMinedZcashHeight(tx.height) ? { blockHeight: tx.height } : {})
+    }
   } catch (error) {
     if (error instanceof ZcashRpcError && error.code === TX_NOT_FOUND_RPC_CODE) {
       return { status: 'notfound' }
@@ -134,17 +157,18 @@ export async function lookupTransaction(
  * does not know the transaction or the query fails
  */
 export async function getTransactionConfirmations(
-  baseUrl: string,
-  txid: string
+  rpc: ZcashConfirmationRpc,
+  txid: string,
+  signal?: AbortSignal
 ): Promise<number | null> {
-  const lookup = await lookupTransaction(baseUrl, txid)
+  const lookup = await lookupTransaction(rpc, txid, signal)
   if (lookup.status === 'confirmed') return lookup.confirmations
   if (lookup.status === 'mempool') return 0
   return null
 }
 
 export async function pollingTransactionConfirmations(
-  baseUrl: string,
+  rpc: ZcashConfirmationRpc,
   txid: string,
   requiredConfirmations: number,
   onConfirmations?: (confirmations: number) => void,
@@ -159,7 +183,7 @@ export async function pollingTransactionConfirmations(
       throw new DOMException('Transaction confirmation polling aborted', 'AbortError')
     }
 
-    const confirmations = await getTransactionConfirmations(baseUrl, txid)
+    const confirmations = await getTransactionConfirmations(rpc, txid, signal)
     if (signal?.aborted) {
       throw new DOMException('Transaction confirmation polling aborted', 'AbortError')
     }
@@ -191,10 +215,12 @@ export async function pollingTransactionConfirmations(
 /**
  * Returns the current chain tip height, or null when the query fails.
  */
-export async function getBlockCount(baseUrl: string): Promise<number | null> {
+export async function getBlockCount(rpc: ZcashConfirmationRpc): Promise<number | null> {
   try {
-    const height = await zcashNodeRpc<number>(baseUrl, 'getblockcount', [])
-    return typeof height === 'number' ? height : null
+    const height = rpc.nodeRpcUrl
+      ? await zcashNodeRpc<number>(rpc.nodeRpcUrl, 'getblockcount')
+      : await lightwalletd(rpc).getLatestBlockHeight()
+    return Number.isSafeInteger(height) && height > 0 && height <= 0xffffffff ? height : null
   } catch {
     return null
   }

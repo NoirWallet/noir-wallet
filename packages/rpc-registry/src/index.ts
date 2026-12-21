@@ -5,9 +5,9 @@ import {
   parseStoredSnapshot,
   type MonitorSnapshot
 } from './alert-state'
-import { getRpcTargets, probeAllTargets } from './probes'
+import { getRpcTargets, probeAllTargets, probeTarget } from './probes'
 import { sendSlackNotification } from './slack'
-import { resultKey, type ProbeResult } from './types'
+import { resultKey, type ProbeCheck, type ProbeResult } from './types'
 import { handleRegistryRequest } from './api'
 import { serveStatusPage } from './status-page'
 import { RPC_REGISTRY } from './registry'
@@ -22,9 +22,7 @@ import {
 const STORAGE_KEY = 'monitor-snapshot-v2'
 const QUARANTINE_KEY = 'endpoint-quarantine-v1'
 const COORDINATOR_NAME = 'rpc-registry'
-const SCHEDULE_INTERVAL_MS = 5 * 60_000
-const ROTATION_SIZE = 3
-const SLOTS_PER_HOUR = 12
+const TARGETS = getRpcTargets()
 
 interface Env {
   SLACK_WEBHOOK_URL: string
@@ -39,7 +37,18 @@ export interface MonitorRunSummary {
 }
 
 export class MonitorCoordinator extends DurableObject<Env> {
-  private inFlight?: Promise<MonitorRunSummary | undefined>
+  private pending = Promise.resolve()
+
+  async probe(
+    chainId: string,
+    targetId: string,
+    fullHistory: boolean,
+    only?: ProbeCheck[]
+  ): Promise<ProbeResult[]> {
+    const target = TARGETS.find(item => item.chainId === chainId && item.id === targetId)
+    if (!target) throw new Error('Unknown RPC monitor target')
+    return probeTarget(target, fetch, undefined, { fullHistory, only })
+  }
 
   async getStatus(): Promise<MonitorStatus> {
     const stored = await this.ctx.storage.get([STORAGE_KEY, QUARANTINE_KEY])
@@ -49,37 +58,59 @@ export class MonitorCoordinator extends DurableObject<Env> {
     })
   }
 
-  run(scheduledTime: number): Promise<MonitorRunSummary | undefined> {
-    if (this.inFlight) return this.inFlight
+  async alarm(): Promise<void> {
+    await this.run()
+  }
 
-    const run = this.execute(scheduledTime)
-    this.inFlight = run
-    const clearInFlight = () => {
-      if (this.inFlight === run) this.inFlight = undefined
-    }
-    void run.then(clearInFlight, clearInFlight)
+  run(scheduledTime?: number): Promise<MonitorRunSummary | undefined> {
+    const run = this.pending.then(() => this.execute(scheduledTime))
+    this.pending = run.then(
+      () => undefined,
+      () => undefined
+    )
     return run
   }
 
-  private async execute(scheduledTime: number): Promise<MonitorRunSummary | undefined> {
+  private async execute(scheduledTime?: number): Promise<MonitorRunSummary | undefined> {
     const { snapshot: previous, quarantine: previousQuarantine } = await this.getStatus()
-    if (previous.lastScheduledTime !== undefined && previous.lastScheduledTime >= scheduledTime)
+    if (
+      scheduledTime !== undefined &&
+      previous.lastScheduledTime !== undefined &&
+      previous.lastScheduledTime >= scheduledTime
+    )
       return
 
+    const now = Date.now()
+    const fullHistory = scheduledTime !== undefined && new Date(scheduledTime).getUTCMinutes() === 0
+    const due = new Map<string, ProbeCheck[]>()
+    if (scheduledTime === undefined) {
+      for (const state of Object.values(previous.checks)) {
+        if (state.nextRetryAt === undefined || state.nextRetryAt > now) continue
+        const key = `${state.chainId}:${state.targetId}`
+        const checks = due.get(key) ?? []
+        checks.push({ check: state.check, pool: state.pool, fullHistory: state.fullHistory })
+        due.set(key, checks)
+      }
+    }
+    const targets =
+      scheduledTime === undefined
+        ? TARGETS.filter(target => due.has(`${target.chainId}:${target.id}`))
+        : TARGETS
+    const results = await probeAllTargets(targets, async ({ chainId, id }) => {
+      try {
+        const worker = this.env.MONITOR_COORDINATOR.getByName(`probe:${chainId}:${id}`)
+        return await worker.probe(chainId, id, fullHistory, due.get(`${chainId}:${id}`))
+      } catch (error) {
+        console.error(
+          JSON.stringify({ event: 'rpc_probe_failed', chainId, id, error: safeErrorMessage(error) })
+        )
+        return []
+      }
+    })
     const checkedAt = Date.now()
-    const targets = getRpcTargets()
-    const slot = Math.floor(scheduledTime / SCHEDULE_INTERVAL_MS)
-    const cohort = slot % ROTATION_SIZE
-    const fullHistory = slot % SLOTS_PER_HOUR < ROTATION_SIZE
-    const results = await probeAllTargets(
-      targets.filter((_, index) => index % ROTATION_SIZE === cohort),
-      undefined,
-      undefined,
-      fullHistory
-    )
     const transition = advanceMonitorState(previous, results, checkedAt)
     let snapshot: MonitorSnapshot = transition.snapshot
-    snapshot.lastScheduledTime = scheduledTime
+    if (scheduledTime !== undefined) snapshot.lastScheduledTime = scheduledTime
     const notificationErrors: string[] = []
     const { quarantine, changes: availabilityChanges } = updateEndpointQuarantine(
       RPC_REGISTRY,
@@ -89,6 +120,17 @@ export class MonitorCoordinator extends DurableObject<Env> {
     )
 
     await this.ctx.storage.put({ [STORAGE_KEY]: snapshot, [QUARANTINE_KEY]: quarantine })
+    const deadlines = Object.values(snapshot.checks)
+      .filter(state =>
+        TARGETS.some(target => target.chainId === state.chainId && target.id === state.targetId)
+      )
+      .flatMap(state => {
+        if (state.nextRetryAt === undefined) return []
+        return [state.nextRetryAt <= now ? checkedAt + 120_000 : state.nextRetryAt]
+      })
+    if (deadlines.length) {
+      await this.ctx.storage.setAlarm(Math.min(...deadlines))
+    } else await this.ctx.storage.deleteAlarm()
 
     for (const notification of transition.notifications) {
       try {

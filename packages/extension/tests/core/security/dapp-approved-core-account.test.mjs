@@ -89,6 +89,7 @@ test('shared wallet core sends the approved account after its active account cha
   core.accountIndex = 1
   await core.sendTransaction(
     { to: 't1-recipient', amount: '1', fundingSource: 'shielded' },
+    '10000',
     undefined,
     0
   )
@@ -96,6 +97,7 @@ test('shared wallet core sends the approved account after its active account cha
   assert.equal(requests[0].accountIndex, 0)
   assert.equal(requests[0].accountId, undefined)
   assert.equal(requests[0].seedPhrase, 'test phrase')
+  assert.equal(requests[0].approvedFeeZats, '10000')
   assert.equal(wasmAccountId, 11)
 })
 

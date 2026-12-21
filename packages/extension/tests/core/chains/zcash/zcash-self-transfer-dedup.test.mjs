@@ -57,6 +57,32 @@ test('shows a Shield send and its observed transparent receive in their own Acti
   ])
 })
 
+test('lists the public ZEC credit above its own send even when the block time is earlier', () => {
+  const scope = { keyDomainId: 'wallet:activity', accountId: 'account:activity' }
+  const txHash = 'ab'.repeat(32)
+  const send = transaction({ id: '001-send', txHash, from: 'tu1wallet', fromType: 'bonsai' })
+  const receipt = transaction({
+    id: `rpc_treceive_${txHash}`,
+    txHash: txHash.toUpperCase(),
+    type: 'receive',
+    from: '',
+    fromType: 'transparent'
+  })
+  const other = { ...receipt, id: 'other', txHash: 'cd'.repeat(32), timestamp: 1 }
+  for (const [status, timestamp] of [
+    ['confirming', 2],
+    ['success', 0]
+  ]) {
+    const zcashItems = [send, other, { ...receipt, timestamp }].map(entry =>
+      mapZcashV1TransactionToActivityItem({ ...entry, status }, scope)
+    )
+    const input = { scope, localGraphs: [], zcashItems }
+    const { items } = buildActivityReadModel(input)
+    expect(items.map(item => item.id)).toEqual([receipt.id, send.id, other.id])
+    expect(buildActivityReadModel({ ...input, limit: 1 }).items[0].id).toBe(receipt.id)
+  }
+})
+
 test('preserves the transparent receive side of an Unshield transaction', () => {
   const unshield = transaction({ type: 'unshield' })
   const receivedSide = transaction({
@@ -73,12 +99,13 @@ test('preserves the transparent receive side of an Unshield transaction', () => 
 })
 
 test('shows a scanned Shield credit before confirmation for a Public ZEC send to the same account', () => {
-  const addresses = { transparent: 't1wallet', shielded: 'u1wallet', fullUnified: 'u1full' }
-  const publicSend = transaction({
-    to: addresses.fullUnified,
-    from: addresses.transparent,
-    fromType: 'transparent'
-  })
+  checkShieldCredit('transparent', 't1wallet', 'u1full')
+  checkShieldCredit('bonsai', 'tu1wallet', 'u1wallet')
+})
+
+function checkShieldCredit(fromType, from, to) {
+  const addresses = { [fromType]: from, shielded: 'u1wallet', fullUnified: 'u1full' }
+  const publicSend = transaction({ fromType, from, to })
   const shieldCredit = transaction({
     id: 'wasm_self-transfer',
     type: 'shield',
@@ -127,7 +154,7 @@ test('shows a scanned Shield credit before confirmation for a Public ZEC send to
       addresses
     ).transactions.map(entry => entry.type)
   ).toEqual(['send'])
-})
+}
 
 test('a settled withdrawal alone does not create a public ZEC receipt', () => {
   const chainId = ZCASH_CHAIN_IDS.mainnet

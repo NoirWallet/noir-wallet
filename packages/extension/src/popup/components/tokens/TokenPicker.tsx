@@ -5,6 +5,7 @@ import { ChainIcon } from '../common/ChainIcon'
 import { ChainSelector } from '../common/ChainSelector'
 import { ListSkeleton } from '../ui/skeleton'
 import { SearchInput } from '../ui/input'
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import {
   isExtraTokenPickerAsset,
@@ -12,13 +13,12 @@ import {
   type TokenPickerBalance,
   type TokenPickerPolicy
 } from '@/popup/services/token-selector-visibility'
-import { TokenIcon } from './TokenIcon'
+import { TokenAddressResults } from './TokenAddressResults'
+import { isEvmTokenContractAddress } from '@/popup/services/token-address-discovery'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { useTokenSelectorWindow } from '@/popup/hooks/useTokenSelectorWindow'
-import {
-  useTokenPickerDiscovery,
-  type TokenPickerDiscovery
-} from '@/popup/hooks/useTokenPickerDiscovery'
+import { usePickerSpotPrices, type PickerSpotPrices } from '@/popup/hooks/useAssetPrices'
+import type { TokenPickerDiscovery } from '@/popup/hooks/useTokenPickerDiscovery'
 import {
   filterTokenPickerRows,
   type TokenSearchFields
@@ -72,9 +72,11 @@ interface TokenPickerProps<Row> {
   readonly emptyMessage?: string
   readonly loading?: boolean
   readonly toolbar?: ReactNode
-  readonly status?: ReactNode
   readonly afterRows?: ReactNode
-  readonly discovery?: TokenPickerDiscovery
+  readonly discovery?: TokenPickerDiscovery & {
+    knownChainIds?: readonly string[]
+  }
+  readonly spotPrices?: PickerSpotPrices<Row>
 }
 
 export function TokenPicker<Row>({
@@ -89,13 +91,15 @@ export function TokenPicker<Row>({
   emptyAction,
   selectedKey,
   onSelect,
-  emptyMessage = 'No tokens found',
+  emptyMessage: customEmptyMessage,
   loading = false,
   toolbar,
-  status,
   afterRows,
-  discovery
+  discovery,
+  spotPrices
 }: TokenPickerProps<Row>) {
+  const { t } = useTranslation()
+  const emptyMessage = customEmptyMessage ?? t('common.noTokens')
   const [localSearch, setSearch] = useState('')
   const [localNetwork, setNetwork] = useState(initialNetwork)
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
@@ -138,6 +142,7 @@ export function TokenPicker<Row>({
     () => (extras?.size && !showExtraAssets ? matching.filter(row => !extras.has(row)) : matching),
     [extras, matching, showExtraAssets]
   )
+  usePickerSpotPrices(filtered, spotPrices)
   const virtualWindow = useTokenSelectorWindow(
     `${filter?.queryKey ?? `${deferredNetwork}:${deferredSearch}`}:${showExtraAssets}`,
     filtered.length,
@@ -151,7 +156,8 @@ export function TokenPicker<Row>({
       })),
     [filtered, virtualWindow.startIndex, virtualWindow.endIndex, toItem]
   )
-  const tokenDiscovery = useTokenPickerDiscovery(discovery, search, filtered.length > 0)
+  const addressSearch =
+    discovery && isEvmTokenContractAddress(search) && discovery.chainIds.length > 0
   const orderedNetworks = sortTokenSelectorNetworks(networks, network => ({
     id: network.id,
     name: network.label
@@ -160,24 +166,6 @@ export function TokenPicker<Row>({
   const primary = available.slice(0, 6)
   const more = available.slice(primary.length)
   const disabled = orderedNetworks.filter(network => network.disabledReason)
-  const inspectedResult = tokenDiscovery.result
-  const discoveredAddress = inspectedResult?.candidate.contractAddress
-  const discoveredNetwork = available.find(network => network.id === effectiveNetwork)?.label
-  const discoveredItem: TokenSelectionItem | null = inspectedResult
-    ? {
-        key: 'discovered:' + inspectedResult.candidate.assetId,
-        symbol: inspectedResult.token.symbol,
-        subtitle: `${discoveredNetwork ?? 'Selected network'} · ${discoveredAddress?.slice(0, 8)}...${discoveredAddress?.slice(-6)}`,
-        title: discoveredAddress,
-        ariaLabel: `${tokenDiscovery.adding ? 'Adding' : 'Add'} ${inspectedResult.token.symbol} on ${discoveredNetwork ?? 'selected network'} to wallet`,
-        icon: <TokenIcon token={inspectedResult.token} size={32} />,
-        symbolSuffix: (
-          <span className="text-xs text-primary">{tokenDiscovery.adding ? 'Adding' : 'Add'}</span>
-        ),
-        disabledReason: tokenDiscovery.adding ? 'Adding token' : undefined,
-        busy: tokenDiscovery.adding
-      }
-    : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -187,7 +175,7 @@ export function TokenPicker<Row>({
         selectedId={effectiveNetwork}
         onSelect={selectNetwork}
         options={[
-          { id: 'all', name: 'All networks' },
+          { id: 'all', name: t('common.allNetworks') },
           ...orderedNetworks.map(network => ({
             id: network.id,
             name: network.label,
@@ -201,8 +189,8 @@ export function TokenPicker<Row>({
         <SearchInput
           value={search}
           onChange={event => onSearchChange(event.target.value)}
-          aria-label="Search tokens"
-          placeholder="Search tokens"
+          aria-label={t('common.searchTokens')}
+          placeholder={t('common.searchTokens')}
           className="h-[45px] rounded-xl border-transparent bg-card"
           autoFocus
         />
@@ -211,13 +199,13 @@ export function TokenPicker<Row>({
           <div
             className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1"
             role="group"
-            aria-label="Filter assets by network"
+            aria-label={t('common.filterAssets')}
           >
             <button
               type="button"
               onClick={() => selectNetwork('all')}
               aria-pressed={effectiveNetwork === 'all'}
-              title="All networks"
+              title={t('common.allNetworks')}
               className={cn(
                 'wallet-interactive flex size-9 shrink-0 items-center justify-center rounded-md border text-sm focus-visible:outline-2 focus-visible:outline-primary',
                 effectiveNetwork === 'all'
@@ -225,7 +213,7 @@ export function TokenPicker<Row>({
                   : 'border-transparent bg-card text-muted hover:text-foreground'
               )}
             >
-              All
+              {t('common.all')}
             </button>
             {primary.map(network => (
               <button
@@ -256,8 +244,8 @@ export function TokenPicker<Row>({
             {(more.length > 0 || disabled.length > 0) && (
               <button
                 type="button"
-                aria-label="More networks"
-                title="More networks"
+                aria-label={t('common.moreNetworks')}
+                title={t('common.moreNetworks')}
                 onClick={() => setNetworkPickerOpen(true)}
                 className={cn(
                   'wallet-interactive flex size-9 shrink-0 items-center justify-center rounded-md border bg-card focus-visible:outline-2 focus-visible:outline-primary',
@@ -271,19 +259,8 @@ export function TokenPicker<Row>({
             )}
           </div>
         )}
-        {status}
-        {tokenDiscovery.inspecting && (
-          <p role="status" className="mt-2 text-xs text-muted">
-            Verifying token...
-          </p>
-        )}
-        {tokenDiscovery.needsChain && (
-          <p className="mt-2 text-xs text-muted">Select an EVM network to find this token</p>
-        )}
-        {tokenDiscovery.error && (
-          <p role="alert" className="mt-2 text-xs text-destructive">
-            {tokenDiscovery.error}
-          </p>
+        {discovery?.rpcOnly && !addressSearch && isEvmTokenContractAddress(search) && (
+          <p className="mt-2 text-xs text-muted">{t('common.selectEvm')}</p>
         )}
       </div>
       <div
@@ -293,21 +270,25 @@ export function TokenPicker<Row>({
         onScroll={virtualWindow.onScroll}
         onKeyDown={virtualWindow.onKeyDown}
       >
-        {discoveredItem ? (
-          <TokenPickerRow
-            item={discoveredItem}
-            selected={false}
-            onSelect={() => void tokenDiscovery.addToken()}
+        {addressSearch && discovery && (!discovery.rpcOnly || !filtered.length) && (
+          <TokenAddressResults
+            discovery={discovery}
+            search={search}
+            knownChainIds={discovery.knownChainIds ?? []}
+            hasMatches={filtered.length > 0}
           />
-        ) : (loading || tokenDiscovery.inspecting) && filtered.length === 0 ? (
-          <ListSkeleton rows={5} label="Loading tokens" className="px-1" />
+        )}
+        {addressSearch && !filtered.length ? null : loading && filtered.length === 0 ? (
+          <ListSkeleton rows={5} label={t('common.loadingTokens')} className="px-1" />
         ) : filtered.length === 0 ? (
-          <p
-            className="py-8 text-center text-sm text-muted"
-            role={tokenDiscovery.added ? 'status' : undefined}
-          >
-            {tokenDiscovery.added ?? emptyMessage}
-          </p>
+          <div className="py-8 text-center">
+            <p className="text-sm text-muted">{emptyMessage}</p>
+            {emptyAction && orderedRows.length === 0 && !search.trim() && (
+              <Button type="button" variant="link" className="mt-1" onClick={emptyAction.onClick}>
+                {emptyAction.label}
+              </Button>
+            )}
+          </div>
         ) : (
           <div>
             <div
@@ -336,13 +317,6 @@ export function TokenPicker<Row>({
           </div>
         )}
         {afterRows}
-        {emptyAction && !loading && orderedRows.length === 0 && !search.trim() && (
-          <div className="px-3 py-3">
-            <Button size="wallet" className="w-full" onClick={emptyAction.onClick}>
-              {emptyAction.label}
-            </Button>
-          </div>
-        )}
         {hasExtraAssets && (
           <button
             type="button"
@@ -350,7 +324,7 @@ export function TokenPicker<Row>({
             aria-expanded={showExtraAssets}
             onClick={() => setShowExtraAssets(value => !value)}
           >
-            {showExtraAssets ? 'Show fewer assets' : 'Show more assets'}
+            {t(showExtraAssets ? 'common.fewerAssets' : 'common.moreAssets')}
           </button>
         )}
       </div>

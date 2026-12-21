@@ -1,9 +1,14 @@
-import { getProbeIssue, isCheckUnavailable, type MonitorSnapshot } from './alert-state'
-import type { RpcRegistryDocument } from './registry'
-import { resultKey, type ProbeResult } from './types'
+import {
+  DELIST_DELAY_MS,
+  RECOVERY_THRESHOLD,
+  getProbeIssue,
+  isCheckUnavailable,
+  type MonitorSnapshot
+} from './alert-state'
+import { publicRpcEndpoint, type RpcRegistryDocument } from './registry'
+import { isMonitoringOnly, resultKey, type ProbeResult } from './types'
 
 const DELIST_AFTER = 3
-const RELIST_AFTER = 2
 
 interface QuarantinedEndpoint {
   url: string
@@ -25,13 +30,6 @@ export interface EndpointAvailabilityChange {
   checks: string[]
 }
 
-function isProtectedEndpoint(chainId: string, endpointId: string, index: number): boolean {
-  if (chainId === 'zcash-mainnet') {
-    return endpointId === 'zec-rocks' || endpointId === 'deltarpc-web-2'
-  }
-  return index === 0
-}
-
 export function reconcileStoredAvailability({
   snapshot,
   quarantine
@@ -51,11 +49,9 @@ export function reconcileStoredAvailability({
       consecutiveFailures: 0,
       consecutiveOutages: 0,
       incidentOpen: false,
-      pendingRecovery: false,
-      severity: undefined,
-      incidentStartedAt: undefined,
-      recoveredAt: undefined,
-      lastAlertAt: undefined,
+      outageSince: undefined,
+      degradedSince: undefined,
+      nextRetryAt: undefined,
       lastSuccessAt: Math.max(state.lastFailureAt ?? 0, state.lastSuccessAt ?? 0),
       lastFailureAt: undefined,
       lastIssueReason: undefined,
@@ -84,6 +80,7 @@ export function updateEndpointQuarantine(
   const changes: EndpointAvailabilityChange[] = []
   const resultsByEndpoint = new Map<string, ProbeResult[]>()
   for (const result of results) {
+    if (isMonitoringOnly(result.check)) continue
     const key = `${result.chainId}:${result.targetId}`
     const matching = resultsByEndpoint.get(key)
     if (matching) matching.push(result)
@@ -92,8 +89,8 @@ export function updateEndpointQuarantine(
 
   for (const chain of registry.chains) {
     if (chain.probe !== 'zcash-lightwalletd-grpc-web') continue
-    for (const [index, endpoint] of chain.endpoints.entries()) {
-      if (isProtectedEndpoint(chain.id, endpoint.id, index)) continue
+    for (const endpoint of chain.endpoints) {
+      if (endpoint.fallback) continue
       const key = `${chain.id}:${endpoint.id}`
       const current = previous[key]?.url === endpoint.url ? previous[key] : undefined
       const observations = resultsByEndpoint.get(key)
@@ -105,7 +102,14 @@ export function updateEndpointQuarantine(
       const outages = observations
         .filter(result => result.outcome === 'failure')
         .map(resultKey)
-        .filter(check => (snapshot.checks[check]?.consecutiveOutages ?? 0) >= DELIST_AFTER)
+        .filter(check => {
+          const state = snapshot.checks[check]
+          return (
+            (state?.consecutiveOutages ?? 0) >= DELIST_AFTER &&
+            state.outageSince !== undefined &&
+            (state.lastFailureAt ?? 0) - state.outageSince >= DELIST_DELAY_MS
+          )
+        })
       if (!current && outages.length === 0) continue
 
       const blockedChecks = [...new Set([...(current?.blockedChecks ?? []), ...outages])]
@@ -115,9 +119,16 @@ export function updateEndpointQuarantine(
       const cleanRounds = isClean ? (current?.cleanRounds ?? 0) + 1 : 0
       if (
         current &&
-        cleanRounds >= RELIST_AFTER &&
+        cleanRounds >= RECOVERY_THRESHOLD &&
         blockedChecks.every(
-          check => (snapshot.checks[check]?.consecutiveSuccesses ?? 0) >= RELIST_AFTER
+          check => (snapshot.checks[check]?.consecutiveSuccesses ?? 0) >= RECOVERY_THRESHOLD
+        ) &&
+        !Object.values(snapshot.checks).some(
+          state =>
+            state.chainId === chain.id &&
+            state.targetId === endpoint.id &&
+            !isMonitoringOnly(state.check) &&
+            isCheckUnavailable(state)
         )
       ) {
         changes.push({
@@ -150,7 +161,7 @@ export function publishRpcRegistry(
 ): RpcRegistryDocument {
   const unavailable = new Set(
     Object.values(snapshot.checks)
-      .filter(isCheckUnavailable)
+      .filter(state => !isMonitoringOnly(state.check) && isCheckUnavailable(state))
       .map(state => `${state.chainId}:${state.targetId}`)
   )
   return {
@@ -158,9 +169,8 @@ export function publishRpcRegistry(
     chains: registry.chains.map(chain => {
       if (chain.probe !== 'zcash-lightwalletd-grpc-web') return chain
       const endpoints = chain.endpoints.filter(
-        (endpoint, index) =>
-          isProtectedEndpoint(chain.id, endpoint.id, index) ||
-          quarantine[`${chain.id}:${endpoint.id}`]?.url !== endpoint.url
+        endpoint =>
+          endpoint.fallback || quarantine[`${chain.id}:${endpoint.id}`]?.url !== endpoint.url
       )
       if (chain.id === 'zcash-mainnet') {
         endpoints.sort(
@@ -169,7 +179,7 @@ export function publishRpcRegistry(
             Number(unavailable.has(`${chain.id}:${right.id}`))
         )
       }
-      return { ...chain, endpoints }
+      return { ...chain, endpoints: endpoints.map(publicRpcEndpoint) }
     })
   }
 }

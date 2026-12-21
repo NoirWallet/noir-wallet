@@ -1,16 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import type { SwapStatus } from '@/core/services/intents-api'
-import {
-  TransactionResult,
-  TransactionResultDetailRow,
-  type TransactionStatus
-} from '../transaction/TransactionResult'
+import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
 import { formatChainName } from '@/lib/format'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
 import type { Network } from '@/types'
@@ -21,9 +17,15 @@ import { buildActivityPresentationCatalog } from '@/popup/services/activity-pres
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import {
+  ActivitySwapResultDetails,
   ActivityTransactionBody,
-  buildActivityTransactionView
+  ActivityTransactionProgress
 } from '../transaction/ActivityTransactionBody'
+import {
+  buildActivityTransactionView,
+  type ActivityTransactionView,
+  type SwapReviewDetails
+} from '@/popup/services/activity-transaction-model'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
 import type { AccountNetworksView } from '@/popup/services/account-networks-client'
 import {
@@ -36,9 +38,12 @@ import { TransactionProgressSteps } from '../transaction/TransactionProgressStep
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import {
   getConfidentialFundingStatusCopy,
-  getSwapTransactionReference,
+  getSwapTransactionReferences,
   getSwapResultAction,
+  getSwapResultStatus,
+  waitsForSwapZcashDestination,
   getSwapActionLabels,
+  getSwapResultProgressSteps,
   type ConfidentialFundingStatusView
 } from '@/popup/services/swap-status-model'
 
@@ -70,24 +75,35 @@ interface SwapStatusDisplayProps {
   onViewActivity: () => void
   viewActivityDisabled?: boolean
   activityItem?: ActivityItem | null
+  fallbackParties?: ActivityTransactionView | null
+  reviewDetails?: SwapReviewDetails
   approvalProgress?: SwapApprovalProgress
-  beforeSubmission?: {
-    readonly error?: string | null
-    readonly onContinue?: () => void
-    readonly continueDisabled?: boolean
-  }
+  beforeSubmission?:
+    | { readonly kind: 'submitting' }
+    | {
+        readonly kind: 'retry'
+        readonly error: string
+        readonly onRetry: () => void
+        readonly onEdit: () => void
+        readonly disabled: boolean
+      }
+    | { readonly kind: 'approval-failed'; readonly error?: string; readonly onEdit: () => void }
+    | {
+        readonly kind: 'review-required'
+        readonly error?: string
+        readonly onContinue: () => void
+        readonly continueDisabled: boolean
+      }
   activeAccount?: AccountNetworksView | null
   portfolio?: PortfolioReadModel | null
 }
 
-function TxHashLink({ hash, label, url }: { hash: string; label: string; url: string }) {
-  return (
-    <div className="flex justify-between items-center py-3 border-b border-white/10">
-      <span className="text-sm text-muted">{label}</span>
-      <TransactionReferenceValue hash={hash} url={url} />
-    </div>
-  )
-}
+const beforeSubmissionLabels = {
+  'approval-failed': 'activity.failed',
+  submitting: 'swap.submitting',
+  retry: 'swap.quoteUnavailable',
+  'review-required': 'swap.reviewRequired'
+} as const
 
 export function SwapStatusDisplay({
   network,
@@ -116,22 +132,23 @@ export function SwapStatusDisplay({
   onViewActivity,
   viewActivityDisabled,
   activityItem,
+  fallbackParties,
+  reviewDetails,
   approvalProgress,
   beforeSubmission,
   activeAccount,
   portfolio
 }: SwapStatusDisplayProps) {
+  const { t } = useTranslation()
   const currentStatus = status?.status || 'PENDING_DEPOSIT'
   const destinationTxHash = status?.swapDetails?.destinationChainTxHashes?.[0]?.hash
-  const requiredConfirmations = WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS
-  const waitsForZcashDestination =
-    !providerSettlesDestination &&
-    !internalDestination &&
-    currentStatus === 'SUCCESS' &&
-    isZcashDestination({
-      destinationAsset: status?.destinationAsset,
-      destinationChain: destinationChainHint
-    })
+  const requiredConfirmations = ZCASH_CONFIRMATIONS
+  const waitsForZcashDestination = waitsForSwapZcashDestination(
+    status,
+    destinationChainHint,
+    internalDestination,
+    providerSettlesDestination
+  )
   const destinationIsSpendable =
     destinationConfirmations != null && destinationConfirmations >= requiredConfirmations
   const waitsForSpendability = waitsForZcashDestination && !destinationIsSpendable
@@ -157,7 +174,7 @@ export function SwapStatusDisplay({
     waitsForDestinationConfirmations: waitsForSpendability,
     destinationConfirmations,
     requiredConfirmations,
-    signedOrder
+    signedOrder: signedOrder && !beforeSubmission
   })
   const approvalStep = approvalProgress && getSwapApprovalProgressStep(approvalProgress)
   const approvalReference = approvalProgress?.transactionHash && (
@@ -171,44 +188,63 @@ export function SwapStatusDisplay({
       compact
     />
   )
-  const submittingOrigin =
-    !!beforeSubmission && !beforeSubmission.error && approvalProgress?.status === 'confirmed'
+  const submitting = beforeSubmission?.kind === 'submitting'
+  const approvalFailed = beforeSubmission?.kind === 'approval-failed'
   const sourceNetwork = originChainHint && formatChainName(originChainHint)
-  const destinationNetwork = destinationChainHint && formatChainName(destinationChainHint)
-  const fallbackSteps = approvalStep
-    ? progress.steps
-        .filter(step => step.id === 'origin' || originChainHint !== destinationChainHint)
-        .map(step => {
-          switch (step.id) {
-            case 'origin':
-              return {
-                ...step,
-                label: 'Origin transaction',
-                detail: sourceNetwork,
-                ...(submittingOrigin ? { state: 'active' as const, statusLabel: 'Submitting' } : {})
-              }
-            case 'intents':
-              return { ...step, label: 'Cross-chain' }
-            case 'destination':
-              return { ...step, label: 'Destination transaction', detail: destinationNetwork }
-            default:
-              return step
-          }
-        })
+  const destinationNetwork = internalDestination
+    ? 'NEAR Confidential'
+    : destinationChainHint && formatChainName(destinationChainHint)
+  const transactionReferences = getSwapTransactionReferences({
+    status,
+    originTxHash,
+    originChain: originChainHint,
+    destinationChain: destinationChainHint,
+    network
+  })
+  const detailedResult = (actionLabel === 'Swap' && !confidentialFunding) || !!approvalProgress
+  const fallbackSteps = detailedResult
+    ? getSwapResultProgressSteps({
+        steps: progress.steps,
+        sourceNetwork,
+        destinationNetwork,
+        router,
+        signedOrder,
+        internalDestination,
+        hasSeparateSettlement: transactionReferences.some(reference => reference.role !== 'origin'),
+        submittingOrigin:
+          submitting && (!approvalProgress || approvalProgress.status === 'confirmed')
+      })
     : progress.steps
-  const steps = approvalStep ? [approvalStep, ...fallbackSteps] : fallbackSteps
-  const referenceByStepId =
-    approvalStep && approvalReference ? new Map([[approvalStep.id, approvalReference]]) : undefined
-  const txStatus: TransactionStatus = statusCopy.resultStatus
+  const downstreamSteps = approvalFailed
+    ? fallbackSteps.map(step => ({
+        ...step,
+        state: 'pending' as const,
+        statusLabel: t('activity.notStarted')
+      }))
+    : fallbackSteps
+  const steps = approvalStep ? [approvalStep, ...downstreamSteps] : downstreamSteps
+  const fallbackStatus = getSwapResultStatus(beforeSubmission?.kind, statusCopy, originTxHash)
+  const txStatus = fallbackStatus.result
+  const fallbackLabel = beforeSubmission
+    ? t(beforeSubmissionLabels[beforeSubmission.kind])
+    : txStatus === 'success'
+      ? t('activity.completed')
+      : txStatus === 'failed' || txStatus === 'warning'
+        ? fallbackStatus.label
+        : originTxHash
+          ? t('send.submittedStatus')
+          : t('activity.pending')
   const resultAction = getSwapResultAction(
     txStatus,
     confidentialFunding?.phase === 'needs-auth' && onResumeConfidentialFunding !== undefined,
     !!confidentialFunding
   )
 
-  const labels = getSwapActionLabels(actionName)
   const isSend = actionName === 'Send' || actionName === 'Cross-chain Send'
   const showExchangeAmounts = !actionName || actionName === 'Swap'
+  const labels = showExchangeAmounts
+    ? { sendLabel: t('common.send'), receiveLabel: t('portfolio.receive') }
+    : getSwapActionLabels(actionName)
   const showFee = !!fee
   const showDestinationAmount = showExchangeAmounts && confidentialFunding?.phase !== 'refunded'
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
@@ -235,86 +271,116 @@ export function SwapStatusDisplay({
       }),
     [network, endpointSettings, userEvmAssets, detectedEvmAssets, catalogTokens, scopedPortfolio]
   )
+  const fallback = {
+    ...reviewDetails,
+    toLabel: internalDestination ? destinationNetwork : undefined,
+    source: { value: amountIn, symbol: tokenInSymbol },
+    destination: { value: amountOut, symbol: tokenOutSymbol },
+    sourceNetwork,
+    destinationNetwork,
+    fee: fee ? { value: fee, symbol: 'ZEC' } : reviewDetails?.fee
+  }
   const activityView = activityItem
-    ? buildActivityTransactionView({
-        item: activityItem,
-        network,
-        assetMetadata: activityCatalog.assetMetadata,
-        chainMetadata: activityCatalog.chainMetadata,
-        executionAddressModes:
-          activeAccount?.walletId === activityItem.scope.keyDomainId &&
-          activeAccount.accountId === activityItem.scope.accountId
-            ? buildActivityExecutionAddressModes(activeAccount.networks)
-            : undefined,
-        confidentialPlan,
-        refunded: confidentialFunding?.phase === 'refunded',
-        fallback: {
-          source: { value: amountIn, symbol: tokenInSymbol },
-          destination: { value: amountOut, symbol: tokenOutSymbol },
-          ...(originChainHint ? { sourceNetwork: originChainHint } : {}),
-          ...(destinationChainHint ? { destinationNetwork: destinationChainHint } : {}),
-          ...(fee ? { fee: { value: fee, symbol: 'ZEC', label: 'Network fee' } } : {})
-        }
-      })
+    ? buildActivityTransactionView(
+        {
+          item: activityItem,
+          network,
+          assetMetadata: activityCatalog.assetMetadata,
+          chainMetadata: activityCatalog.chainMetadata,
+          executionAddressModes:
+            activeAccount?.walletId === activityItem.scope.keyDomainId &&
+            activeAccount.accountId === activityItem.scope.accountId
+              ? buildActivityExecutionAddressModes(activeAccount.networks)
+              : undefined,
+          confidentialPlan,
+          refunded: confidentialFunding?.phase === 'refunded',
+          fallback
+        },
+        t
+      )
     : null
-  const fallbackReferences = [
-    ...(!status?.swapDetails?.originChainTxHashes?.length && originTxHash
-      ? [
-          {
-            role: 'origin' as const,
-            hash: originTxHash,
-            assetId: status?.originAsset,
-            chain: originChainHint
-          }
-        ]
-      : []),
-    ...(status?.swapDetails?.originChainTxHashes?.map(tx => ({
-      role: 'origin' as const,
-      hash: tx.hash,
-      assetId: status.originAsset,
-      chain: originChainHint
-    })) ?? []),
-    ...(status?.swapDetails?.destinationChainTxHashes?.map(tx => ({
-      role: 'destination' as const,
-      hash: tx.hash,
-      assetId: status.destinationAsset,
-      chain: destinationChainHint
-    })) ?? [])
-  ].map(reference => ({
-    role: reference.role,
-    hash: reference.hash,
-    ...getSwapTransactionReference(reference.assetId, reference.chain, reference.hash, network)
-  }))
-  const transactionReferences = fallbackReferences
-    .filter(
-      (reference, index, all) =>
-        all.findIndex(candidate =>
-          reference.url
-            ? candidate.url === reference.url
-            : candidate.role === reference.role && candidate.hash === reference.hash
-        ) === index
+  const precedingProgress = approvalStep
+    ? { step: approvalStep, reference: approvalReference }
+    : undefined
+  const referenceByStepId = new Map<string, ReactNode>()
+  if (approvalStep && approvalReference) {
+    referenceByStepId.set(approvalStep.id, approvalReference)
+  }
+  for (const step of downstreamSteps) {
+    const references = transactionReferences.filter(
+      reference =>
+        reference.role === step.id || (reference.role === 'refund' && step.id === 'destination')
     )
-    .map(reference => ({ ...reference, label: `${reference.label} Tx` }))
+    if (references.length > 0) {
+      referenceByStepId.set(
+        step.id,
+        <div className="space-y-1">
+          {references.map(({ hash, url }) => (
+            <TransactionReferenceValue key={hash} hash={hash} url={url} compact />
+          ))}
+        </div>
+      )
+    }
+  }
 
   return (
     <TransactionResult
       status={txStatus}
       showStatus={isSend || !!confidentialFunding}
-      title={confidentialFunding ? statusCopy.title : progress.title}
-      description={confidentialFunding ? statusCopy.description : progress.description}
+      title={
+        approvalFailed
+          ? t('swap.approvalFailed')
+          : submitting
+            ? t('swap.submitting')
+            : confidentialFunding
+              ? statusCopy.title
+              : progress.title
+      }
+      description={
+        submitting || approvalFailed
+          ? undefined
+          : confidentialFunding
+            ? statusCopy.description
+            : progress.description
+      }
       footer={
-        beforeSubmission ? (
+        beforeSubmission?.kind === 'retry' ? (
           <div className="w-full space-y-2">
-            {beforeSubmission.error && <TransactionNotice message={beforeSubmission.error} />}
-            {beforeSubmission.onContinue && (
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
+            <div className="flex gap-2">
               <Button
-                className="h-[45px] w-full"
-                onClick={beforeSubmission.onContinue}
-                disabled={beforeSubmission.continueDisabled}
+                variant="secondary"
+                className="h-[45px] flex-1"
+                onClick={beforeSubmission.onEdit}
               >
-                Review New Quote
+                {t('swap.backToEdit')}
               </Button>
-            )}
+              <Button
+                className="h-[45px] flex-1"
+                onClick={beforeSubmission.onRetry}
+                disabled={beforeSubmission.disabled}
+              >
+                {t('common.retry')}
+              </Button>
+            </div>
+          </div>
+        ) : beforeSubmission?.kind === 'approval-failed' ? (
+          <div className="w-full space-y-2">
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
+            <Button className="h-[45px] w-full" onClick={beforeSubmission.onEdit}>
+              {t('swap.backToEdit')}
+            </Button>
+          </div>
+        ) : beforeSubmission?.kind === 'review-required' ? (
+          <div className="w-full space-y-2">
+            <TransactionNotice message={beforeSubmission.error} tone="muted" role="alert" />
+            <Button
+              className="h-[45px] w-full"
+              onClick={beforeSubmission.onContinue}
+              disabled={beforeSubmission.continueDisabled}
+            >
+              {t('swap.reviewQuote')}
+            </Button>
           </div>
         ) : resultAction === 'continue' && onResumeConfidentialFunding ? (
           <Button
@@ -323,46 +389,62 @@ export function SwapStatusDisplay({
             isLoading={resumingConfidentialFunding}
             className="h-[45px] w-full"
           >
-            Continue
+            {t('common.continue')}
           </Button>
         ) : (
           <Button
             onClick={resultAction === 'done' ? onClose : onViewActivity}
-            disabled={resultAction !== 'done' && viewActivityDisabled}
+            disabled={submitting || (resultAction !== 'done' && viewActivityDisabled)}
             className="h-[45px] w-full"
           >
-            {resultAction === 'done' ? 'Done' : 'View Activity'}
+            {resultAction === 'done' ? t('common.done') : t('send.viewActivity')}
           </Button>
         )
       }
     >
-      {activityView ? (
+      {detailedResult ? (
+        <ActivitySwapResultDetails
+          view={activityView}
+          parties={activityView ?? fallbackParties}
+          fallback={fallback}
+          sourceRoute={sourceNetwork ? { name: sourceNetwork, alias: originChainHint } : undefined}
+          destinationRoute={
+            destinationNetwork
+              ? {
+                  name: destinationNetwork,
+                  alias: internalDestination ? 'near' : destinationChainHint
+                }
+              : undefined
+          }
+          status={{ ...fallbackStatus, label: fallbackLabel }}
+          settled={currentStatus === 'SUCCESS' && !waitsForSpendability}
+          refunded={
+            activityView?.isRefunded ??
+            (currentStatus === 'REFUNDED' || confidentialFunding?.phase === 'refunded')
+          }
+          progress={
+            activityView ? (
+              <ActivityTransactionProgress
+                view={activityView}
+                precedingProgress={precedingProgress}
+                fallbackReferences={transactionReferences}
+                showProgress
+              />
+            ) : (
+              <TransactionProgressSteps
+                steps={steps}
+                referenceByStepId={referenceByStepId}
+                className="mt-5"
+              />
+            )
+          }
+        />
+      ) : activityView ? (
         <ActivityTransactionBody
           view={activityView}
           showAmountsAsDetails
-          precedingProgress={
-            approvalStep ? { step: approvalStep, reference: approvalReference } : undefined
-          }
+          precedingProgress={precedingProgress}
         />
-      ) : beforeSubmission ? (
-        <>
-          <TransactionResultDetailRow label="Amount">
-            <AmountDisplay value={amountIn} prefix="−" symbol={tokenInSymbol} />
-          </TransactionResultDetailRow>
-          <TransactionResultDetailRow label="Expected receive">
-            <AmountDisplay value={amountOut} symbol={tokenOutSymbol} />
-          </TransactionResultDetailRow>
-          {sourceNetwork && destinationNetwork && (
-            <TransactionResultDetailRow label="Route">
-              {sourceNetwork} → {destinationNetwork}
-            </TransactionResultDetailRow>
-          )}
-          <TransactionProgressSteps
-            steps={steps}
-            referenceByStepId={referenceByStepId}
-            className="mt-5"
-          />
-        </>
       ) : (
         <div className="w-full space-y-3">
           <TransactionProgressSteps
@@ -372,7 +454,7 @@ export function SwapStatusDisplay({
           />
           <div className="flex min-w-0 items-center justify-between gap-3 border-b border-white/10 py-3">
             <span className="text-sm text-muted">
-              {showExchangeAmounts ? labels.sendLabel : 'Amount'}
+              {showExchangeAmounts ? labels.sendLabel : t('send.amount')}
             </span>
             <AmountDisplay
               value={amountIn}
@@ -395,7 +477,7 @@ export function SwapStatusDisplay({
 
           {showFee && (
             <div className="flex min-w-0 items-center justify-between gap-3 border-b border-white/10 py-3">
-              <span className="text-sm text-muted">Network fee</span>
+              <span className="text-sm text-muted">{t('send.networkFee')}</span>
               <AmountDisplay
                 value={fee}
                 symbol="ZEC"
@@ -405,10 +487,6 @@ export function SwapStatusDisplay({
               />
             </div>
           )}
-
-          {transactionReferences.map((reference, index) => (
-            <TxHashLink key={`${reference.url}:${reference.hash}:${index}`} {...reference} />
-          ))}
         </div>
       )}
     </TransactionResult>

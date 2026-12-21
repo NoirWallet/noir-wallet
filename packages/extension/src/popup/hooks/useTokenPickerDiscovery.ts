@@ -1,99 +1,78 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import {
-  addInspectedToken,
-  inspectTokenAddress,
-  isEvmTokenContractAddress,
-  type InspectedTokenAddress
+  addTokenAddressMatch,
+  discoverTokenAddresses,
+  type InspectedTokenAddress,
+  type TokenAddressMatch
 } from '@/popup/services/token-address-discovery'
 
 export interface TokenPickerDiscovery {
   readonly scopeKey: string
-  readonly chainId: string | null
+  readonly chainIds: readonly string[]
+  readonly rpcOnly?: boolean
+  readonly accepts?: (match: TokenAddressMatch) => boolean
   readonly onAdded: (result: InspectedTokenAddress) => string | void | Promise<string | void>
 }
 
 export function useTokenPickerDiscovery(
-  discovery: TokenPickerDiscovery | undefined,
-  search: string,
-  hasMatches: boolean
+  discovery: TokenPickerDiscovery,
+  address: string,
+  knownChainIds: readonly string[]
 ) {
-  const contractAddress = search.trim()
-  const key = `${discovery?.scopeKey ?? ''}:${discovery?.chainId ?? ''}:${contractAddress.toLowerCase()}`
-  const latestKey = useRef(key)
-  const generation = useRef(0)
-  const mounted = useRef(false)
-  if (latestKey.current !== key) generation.current += 1
-  latestKey.current = key
-
-  const [inspected, setInspected] = useState<{ key: string; result: InspectedTokenAddress } | null>(
-    null
-  )
-  const [error, setError] = useState<{ key: string; message: string } | null>(null)
-  const [inspectingKey, setInspectingKey] = useState<string | null>(null)
-  const [addingKey, setAddingKey] = useState<string | null>(null)
-  const [added, setAdded] = useState<{ key: string; message: string } | null>(null)
-  const addressSearch = Boolean(discovery) && isEvmTokenContractAddress(contractAddress)
-  const chainId = discovery?.chainId
-
+  const { t } = useTranslation()
+  const [matches, setMatches] = useState<readonly TokenAddressMatch[]>([])
+  const [searching, setSearching] = useState(true)
+  const [adding, setAdding] = useState<string | null>(null)
+  const [added, setAdded] = useState<string | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const controller = useRef<AbortController | null>(null)
+  const [chainIds] = useState(() => discovery.chainIds.filter(id => !knownChainIds.includes(id)))
+  const rpcOnly = discovery.rpcOnly
   useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!addressSearch || !chainId || hasMatches) return
-    let cancelled = false
-    const requestGeneration = generation.current
-    const isCurrent = () =>
-      !cancelled && mounted.current && generation.current === requestGeneration
-    setError(null)
-    setInspectingKey(key)
-    void inspectTokenAddress({ chainId, contractAddress })
-      .then(result => {
-        if (isCurrent()) setInspected({ key, result })
-      })
-      .catch(() => {
-        if (isCurrent()) setError({ key, message: 'Token could not be verified on this network' })
-      })
+    const request = new AbortController()
+    controller.current = request
+    void discoverTokenAddresses({
+      chainIds,
+      contractAddress: address,
+      signal: request.signal,
+      rpcOnly,
+      onMatch: match => setMatches(previous => [...previous, match])
+    })
+      .catch(() => {})
       .finally(() => {
-        if (isCurrent()) setInspectingKey(null)
+        if (!request.signal.aborted) setSearching(false)
       })
-    return () => {
-      cancelled = true
-    }
-  }, [addressSearch, chainId, contractAddress, hasMatches, key])
+    return () => request.abort()
+  }, [address, chainIds, rpcOnly])
 
-  const result = !hasMatches && inspected?.key === key ? inspected.result : null
-
-  async function addToken() {
-    if (!result || !discovery || addingKey || latestKey.current !== key) return
-    const requestGeneration = generation.current
-    const isCurrent = () => mounted.current && generation.current === requestGeneration
-    setError(null)
-    setAddingKey(key)
+  async function add(match: TokenAddressMatch) {
+    const signal = controller.current?.signal
+    if (!signal || signal.aborted || adding) return
+    setAdding(match.chainId)
+    setFailed(null)
     try {
-      await addInspectedToken(result.candidate)
-      if (!isCurrent()) return
-      const message = (await discovery.onAdded(result)) || 'Added to wallet'
-      if (!isCurrent()) return
-      setInspected(null)
-      setAdded({ key, message })
+      const result = await addTokenAddressMatch(match, signal)
+      if (signal.aborted) return
+      const message = await discovery.onAdded(result)
+      if (signal.aborted) return
+      setMatches(current => current.filter(item => item.chainId !== match.chainId))
+      setAdded(message || t('send.addedToWallet'))
     } catch {
-      if (isCurrent()) setError({ key, message: 'Could not add token' })
+      if (!signal.aborted) setFailed(match.chainId)
     } finally {
-      if (mounted.current) setAddingKey(null)
+      if (!signal.aborted) setAdding(null)
     }
   }
 
   return {
-    result,
-    needsChain: addressSearch && !chainId,
-    inspecting: !hasMatches && inspectingKey === key,
-    adding: addingKey === key,
-    error: error?.key === key ? error.message : undefined,
-    added: added?.key === key ? added.message : undefined,
-    addToken
+    matches: matches.filter(
+      match => !knownChainIds.includes(match.chainId) && (discovery.accepts?.(match) ?? true)
+    ),
+    searching,
+    adding,
+    added,
+    failed,
+    add
   }
 }

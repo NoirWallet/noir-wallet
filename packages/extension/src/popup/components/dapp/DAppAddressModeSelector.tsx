@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import { cn } from '@/lib/utils'
 import {
@@ -28,15 +29,16 @@ export function DAppAddressModeSelector({
   readonly compact?: boolean
   readonly disabled?: boolean
 }) {
+  const { t } = useTranslation()
   const incognito = executionMode === 'private'
-  const label = incognito ? 'Incognito' : 'Public'
+  const label = incognito ? 'Incognito' : t('portfolio.public')
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={executionMode ? `DApp address: ${label}` : 'DApp address'}
+          aria-label={executionMode ? t('dapp.addressMode', { mode: label }) : t('dapp.address')}
           aria-busy={control.busy || undefined}
           data-incognito={incognito || undefined}
           disabled={!executionMode || control.busy || disabled}
@@ -64,7 +66,7 @@ export function DAppAddressModeSelector({
         >
           <DropdownMenuRadioItem value="main">
             <Icon icon="lucide:eye" aria-hidden="true" />
-            Public
+            {t('portfolio.public')}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="private" disabled={!control.incognitoAvailable}>
             <Icon icon="noir:private-assets" className="text-private" aria-hidden="true" />

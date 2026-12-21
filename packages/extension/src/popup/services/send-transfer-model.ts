@@ -4,6 +4,12 @@ import type { PortfolioAssetView } from '@/core/portfolio'
 import type { SolanaTransferReview } from '@/popup/services/solana-wallet-client'
 import type { NearTransferReview } from '@/popup/services/near-wallet-client'
 
+export function assertRoutableAssetId(assetId: string): void {
+  if (!assetId || assetId.length > 512 || /[\u0000-\u001f\u007f]/.test(assetId)) {
+    throw new Error('Invalid asset route')
+  }
+}
+
 export function parseSendAmount(amount: string, decimals: number): string | null {
   try {
     const raw = parseDisplayUnitAmount(amount, decimals)

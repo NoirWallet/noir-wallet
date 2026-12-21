@@ -1,4 +1,4 @@
-import { FetchTimeoutError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchError, request, withFetchBatchTimeout, type RequestPurpose } from '@/lib/fetch'
 
 interface RpcEndpoint {
   readonly url: string
@@ -15,6 +15,7 @@ interface JsonRpcRequestOptions {
   readonly timeoutMs: number
   readonly maxBytes: number
   readonly signal?: AbortSignal
+  readonly purpose?: RequestPurpose
 }
 
 type JsonRpcHttpResponse =
@@ -31,23 +32,15 @@ export type JsonRpcTransport = (
 
 export async function fetchJsonRpcResponse(
   url: string,
-  request: JsonRpcRequest,
+  payload: JsonRpcRequest,
   options: JsonRpcRequestOptions,
   fetcher?: typeof fetch
 ): Promise<JsonRpcHttpResponse> {
-  const response = await fetchWithTimeout(url, {
-    ...jsonRequestInit(
-      {
-        method: 'POST',
-        cache: 'no-store',
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer'
-      },
-      request
-    ),
+  const response = await request(url, {
     ...options,
+    json: payload,
     fetcher,
+    responseType: 'response',
     acceptHttpErrors: 'status-only'
   })
   if (!response.ok) return { ok: false, status: response.status }
@@ -92,8 +85,6 @@ export function createJsonRpcFailoverFetch(
   let activeIndex = 0
 
   return async (_input, request, options, fetcher = fetchImplementation) => {
-    const timeout = AbortSignal.timeout(options.timeoutMs)
-    const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout
     const { method, id } = request
     const mayRetry =
       method !== 'sendTransaction' &&
@@ -101,45 +92,52 @@ export function createJsonRpcFailoverFetch(
       method !== 'broadcast_tx_commit'
     let lastError: unknown
     const startIndex = activeIndex
-    try {
-      for (let offset = 0; offset < endpoints.length; offset += 1) {
-        signal.throwIfAborted()
-        const index = (startIndex + offset) % endpoints.length
-        const url = endpoints[index].url
-        try {
-          if (!verified.has(url)) {
-            await attest(url, signal)
-            signal.throwIfAborted()
-            verified.add(url)
-          }
-        } catch (error) {
-          verified.delete(url)
+    return withFetchBatchTimeout(
+      options.timeoutMs,
+      async signal => {
+        for (let offset = 0; offset < endpoints.length; offset += 1) {
           signal.throwIfAborted()
-          lastError = error
-          continue
-        }
-        try {
-          const response = await fetchJsonRpcResponse(url, request, { ...options, signal }, fetcher)
-          signal.throwIfAborted()
-          if (mayRetry && isRetryableJsonRpcResponse(response, id)) {
-            lastError = new Error('RPC endpoint returned an invalid or unavailable response')
+          const index = (startIndex + offset) % endpoints.length
+          const url = endpoints[index].url
+          try {
+            if (!verified.has(url)) {
+              await attest(url, signal)
+              signal.throwIfAborted()
+              verified.add(url)
+            }
+          } catch (error) {
+            if (!FetchError.canRetry(error)) throw error
             verified.delete(url)
+            signal.throwIfAborted()
+            lastError = error
             continue
           }
-          activeIndex = index
-          return response
-        } catch (error) {
-          signal.throwIfAborted()
-          verified.delete(url)
-          if (!mayRetry) throw error
-          lastError = error
+          try {
+            const response = await fetchJsonRpcResponse(
+              url,
+              request,
+              { ...options, signal },
+              fetcher
+            )
+            signal.throwIfAborted()
+            if (mayRetry && isRetryableJsonRpcResponse(response, id)) {
+              lastError = new Error('RPC endpoint returned an invalid or unavailable response')
+              verified.delete(url)
+              continue
+            }
+            activeIndex = index
+            return response
+          } catch (error) {
+            if (!FetchError.canRetry(error)) throw error
+            signal.throwIfAborted()
+            verified.delete(url)
+            if (!mayRetry) throw error
+            lastError = error
+          }
         }
-      }
-      throw lastError ?? new Error('All RPC endpoints are unavailable')
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason
-      if (timeout.aborted) throw new FetchTimeoutError(options.timeoutMs)
-      throw error
-    }
+        throw lastError ?? new Error('All RPC endpoints are unavailable')
+      },
+      options.signal
+    )
   }
 }

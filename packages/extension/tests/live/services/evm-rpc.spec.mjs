@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { getEvmNetworkConfigs } from '../../../src/config/networks.ts'
 import {
-  createConfiguredEvmActivityHistorySource,
+  createEvmHistoryRoutes,
   createConfiguredEvmRpcClient
 } from '../../../src/infrastructure/chains/evm/index.ts'
 
@@ -19,6 +19,7 @@ test.describe('live trusted EVM RPC profiles', () => {
   for (const network of ['mainnet', 'testnet']) {
     test(`probes every ${network} chain, trusted USDC contract, and default finality`, async () => {
       const configuredNetworks = getEvmNetworkConfigs(network)
+      const { sources } = await createEvmHistoryRoutes(configuredNetworks).resolve()
       for (const [index, configuredNetwork] of configuredNetworks.entries()) {
         const client = createConfiguredEvmRpcClient(network, configuredNetwork)
         await client.assertExpectedChain()
@@ -32,10 +33,10 @@ test.describe('live trusted EVM RPC profiles', () => {
             )
           ).toBeGreaterThanOrEqual(0n)
         }
-        const history = createConfiguredEvmActivityHistorySource(network, configuredNetwork)
+        const history = sources[index]
         if (configuredNetwork.historyApiUrl) {
-          expect(history).toBeDefined()
-          const activity = await history.readAddressActivity({
+          expect(history.kind).toBe('direct')
+          const activity = await history.source.readAddressActivity({
             scope: PROBE_SCOPE,
             address: READ_ONLY_PROBE_ADDRESS
           })
@@ -46,7 +47,7 @@ test.describe('live trusted EVM RPC profiles', () => {
             )
           ).toBe(true)
         } else {
-          expect(history).toBeUndefined()
+          expect(history.kind).toBe('cache')
         }
         if (index === 0) {
           const [latest, finalized] = await Promise.all([

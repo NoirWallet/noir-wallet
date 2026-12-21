@@ -11,13 +11,19 @@ import {
   parseTransactionSegmentId
 } from '../../../src/core/transactions/domain/index.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import {
+  createStoredTransactionGraphRecord,
+  parseStoredTransactionGraphRecord
+} from '../../../src/infrastructure/persistence/repositories/indexed-db-transaction-database.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
-import { getRheaSwapProgressStatus } from '../../../src/lib/swap-progress.ts'
+import { getRheaSwapProgressStatus } from '../../../src/core/services/swap-progress.ts'
 import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'
+import { getActivityTransactionReferences } from '../../../src/popup/services/activity-transaction-references.ts'
+import { getActivityProgressSteps } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:near', accountId: 'account:near' }
 const sourceHashes = ['1'.repeat(32), `${'1'.repeat(31)}2`]
@@ -215,6 +221,74 @@ async function prepareConfirmedSameChainSource(binding, evidence) {
   assert.equal(result.status, 'applied')
   return { repository, graph: result.graph, origin }
 }
+
+test('a refunded BNB to Arbitrum swap links the refund on BNB Chain only', async () => {
+  const binding = sameChainBinding()
+  const { repository, graph, origin } = await prepareConfirmedSameChainSource({
+    ...binding,
+    router: 'preswap-nearintents',
+    isCrossChain: true,
+    origin: { ...binding.origin, chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
+    destination: {
+      ...binding.destination,
+      chainId: 'eip155:42161',
+      assetId: `eip155:42161/erc20:${binding.destination.protocolAssetId}`
+    }
+  })
+  const notifications = []
+  const monitor = new RheaSwapTransactionMonitor(
+    {
+      async recordTransactionSubmission() {},
+      async reportSubmission() {},
+      async getOrderStatus() {
+        return { status: 'refunded', destinationHash: null, refundHash: destinationHash }
+      },
+      async retireReportedSubmission() {}
+    },
+    { notifyStatus: (_handle, value) => notifications.push(value) }
+  )
+  monitor.repository = repository
+  assert.equal(await monitor.checkGraph(graph), true)
+  const refunded = await repository.get(scope, graph.root.id)
+  assert.equal(refunded.root.failure.code, 'refunded')
+  assert.equal(refunded.segments.find(segment => segment.role === 'destination').status, 'created')
+  const activity = mapTransactionGraphToActivityItem(refunded)
+  assert.deepEqual(
+    getActivityTransactionReferences(activity).map(reference => [
+      reference.chainId,
+      reference.hash
+    ]),
+    [
+      ['eip155:56', origin.evidence.transactionHash],
+      ['eip155:56', destinationHash]
+    ]
+  )
+  assert.deepEqual(notifications[0].swapDetails.refundChainTxHashes, [{ hash: destinationHash }])
+  assert.equal(notifications[0].swapDetails.destinationChainTxHashes, undefined)
+
+  const legacy = mapTransactionGraphToActivityItem({
+    ...refunded,
+    segments: refunded.segments.map(segment => {
+      if (segment.role === 'destination') {
+        return { ...segment, status: 'broadcast', evidence: { transactionHash: destinationHash } }
+      }
+      if (segment.role === 'refund') return { ...segment, evidence: undefined }
+      if (segment.role === 'origin') return { ...segment, status: 'broadcast' }
+      return segment
+    })
+  })
+  const legacySteps = getActivityProgressSteps(legacy, chainId => chainId)
+  assert.deepEqual(
+    legacySteps.map(step => step.label),
+    ['Origin transaction', 'Crosschain', 'Refund transaction']
+  )
+  assert.equal(legacySteps[0].state, 'complete')
+  assert.equal(legacySteps[0].statusLabel, 'Confirmed')
+  assert.deepEqual(
+    getActivityTransactionReferences(legacy).map(reference => reference.hash),
+    [origin.evidence.transactionHash]
+  )
+})
 
 test('keeps ordinary same-chain onchain completion independent of backend status', async () => {
   const { repository, graph, origin } = await prepareConfirmedSameChainSource()
@@ -544,6 +618,46 @@ function graph() {
     now: 1_000
   })
 }
+
+test('reads legacy NEAR swap progress labels without weakening graph validation', () => {
+  const stored = structuredClone(createStoredTransactionGraphRecord(graph()))
+  const legacy = {
+    ...stored,
+    graph: {
+      ...stored.graph,
+      segments: stored.graph.segments.map((segment, index) =>
+        index < 2
+          ? { ...segment, evidence: { ...segment.evidence, progressLabel: `Step ${index + 1}` } }
+          : segment
+      )
+    }
+  }
+  const recovered = parseStoredTransactionGraphRecord(legacy).graph
+  assert.deepEqual(recovered, stored.graph)
+  assert.equal(legacy.graph.segments[0].evidence.progressLabel, 'Step 1')
+
+  for (const evidence of [
+    { ...legacy.graph.segments[0].evidence, progressLabel: 1 },
+    { ...legacy.graph.segments[0].evidence, progressLabel: 'Step 1', unexpected: true }
+  ]) {
+    const invalid = {
+      ...legacy,
+      graph: {
+        ...legacy.graph,
+        segments: [{ ...legacy.graph.segments[0], evidence }, ...legacy.graph.segments.slice(1)]
+      }
+    }
+    assert.throws(() => parseStoredTransactionGraphRecord(invalid))
+  }
+  const wrongOrigin = {
+    ...legacy,
+    graph: {
+      ...legacy.graph,
+      root: { ...legacy.graph.root, intent: { ...legacy.graph.root.intent, protocol: undefined } }
+    }
+  }
+  assert.throws(() => parseStoredTransactionGraphRecord(wrongOrigin))
+})
 
 async function broadcast(repository, current, segmentIndex, observedAt) {
   const segment = current.segments.filter(candidate => candidate.role === 'origin')[segmentIndex]

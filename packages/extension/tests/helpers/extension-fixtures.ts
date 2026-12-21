@@ -10,11 +10,9 @@ import {
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { captureScreenshot } from './screenshot-fixture'
 import { NETWORKS } from '../../src/config/networks'
 import { DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS } from '../../src/config/multichain-feature-flags'
 
-export { captureScreenshot } from './screenshot-fixture'
 export { waitForBackgroundWalletInitialization } from './background-initialization'
 
 type ExtensionFixtures = {
@@ -92,7 +90,7 @@ export async function selectImportedZcashHistory(
     await page.getByRole('radio', { name: 'Restore Zcash Account' }).click()
     await page.getByRole('radio', { name: 'Block height' }).click()
     await page
-      .getByRole('textbox', { name: 'Zcash birthday height' })
+      .getByRole('textbox', { name: 'Zcash scan start block height' })
       .fill(String(options.birthdayHeight))
   }
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -101,7 +99,11 @@ export async function selectImportedZcashHistory(
 export async function mockUnknownZcashAccountHistory(
   context: BrowserContext
 ): Promise<() => Promise<void>> {
-  const urls = new Set(Object.values(NETWORKS).map(network => new URL(network.nodeRpcUrl).href))
+  const urls = new Set(
+    Object.values(NETWORKS).flatMap(network =>
+      network.nodeRpcUrl ? [new URL(network.nodeRpcUrl).href] : []
+    )
+  )
   const matcher = (url: URL) => urls.has(url.href)
   const handler = async (route: Route) => {
     const request = route.request().postDataJSON() as { method?: unknown } | null

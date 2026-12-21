@@ -1,11 +1,10 @@
-import bs58check from 'bs58check'
 import { encodeFunctionData, erc20Abi, isAddress, type Address } from 'viem'
 import {
   isNoirPublicConfidentialTransferReferral,
   NOIR_SWAP_REFERRAL,
   ZEC_ZCASH_ASSET
 } from '@/config/intents'
-import { parseZcashAddress } from '@/core/address-book/address-book'
+import { isZcashPaymentAddress, parseZcashAddress } from '@/core/zcash/address'
 import { getEvmRouteAssetIdentity } from '@/core/chains/cross-chain-asset-group'
 import type { SwapToken } from '@/core/services/intents-api'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
@@ -18,6 +17,7 @@ import {
   getRheaSwapTokenRouteAddress,
   isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
+  rheaFeePurpose,
   RHEA_SWAP_CHAIN_CATALOG
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import { ONE_CLICK_CONFIDENTIAL_BRIDGE } from '@/core/services/rhea-swap/rhea-swap-protocol'
@@ -107,6 +107,7 @@ export class PublicConfidentialTransfer {
         router: ROUTER,
         estimatedOut: result.quote.amountOut,
         minAmountOut: result.quote.minAmountOut,
+        amountIn: result.quote.amountIn,
         appFeeBps: confidentialQuoteAppFeeBps(result),
         expiresAt: Date.parse(result.quote.deadline),
         bridge: {
@@ -135,23 +136,30 @@ export class PublicConfidentialTransfer {
     ) {
       throw new Error('Confidential transfer assets changed. Get a new quote.')
     }
-    const directViewer = isPrivateWithdrawPurpose(scope?.purpose)
-      ? undefined
-      : publicConfidentialRefundViewer(quote.fromChain, request.sender, scope?.purpose)
+    const bonsaiRefund = quote.fromChain === 'zcash' && scope?.zcashFundingSource === 'bonsai'
+    const directViewer =
+      bonsaiRefund || isPrivateWithdrawPurpose(scope?.purpose)
+        ? undefined
+        : publicConfidentialRefundViewer(quote.fromChain, request.sender, scope?.purpose)
     const refundScheme =
-      quote.fromChain === 'zcash' ? parseZcashAddress(request.sender, 'mainnet').scheme : undefined
+      quote.fromChain === 'zcash' && !bonsaiRefund
+        ? parseZcashAddress(request.sender, 'mainnet').scheme
+        : undefined
     const viewer =
       directViewer ??
-      (scope && (refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
+      (scope &&
+      (bonsaiRefund || refundScheme === 'zcash-full-unified' || refundScheme === 'zcash-sapling')
         ? await this.resolveZcashViewer?.(
             { network: 'mainnet', walletId: scope.walletId, accountId: scope.accountId },
             request.sender,
-            'shielded'
+            bonsaiRefund ? 'bonsai' : 'shielded'
           )
         : undefined)
     const result = await this.requestQuote(
       {
         ...quote,
+        amountIn: request.amountIn,
+        swapType: request.swapType,
         sender: request.sender,
         recipient: request.recipient,
         confidentiality: request.confidentiality,
@@ -166,6 +174,10 @@ export class PublicConfidentialTransfer {
     )
     const { amountIn, amountOut, minAmountOut, depositAddress, depositMemo, timeEstimate } =
       result.quote
+    const quotedFeeBps = quote.route.raw.appFeeBps
+    if (typeof quotedFeeBps === 'number' && quotedFeeBps !== confidentialQuoteAppFeeBps(result)) {
+      throw new Error('Confidential transfer fees changed. Get a new quote.')
+    }
     if (depositMemo || !depositAddress)
       throw new Error('Unsupported confidential deposit instructions')
     const zcash = quote.fromChain === 'zcash'
@@ -224,9 +236,15 @@ export class PublicConfidentialTransfer {
     signal?: AbortSignal
   ) {
     const referral = request.extensions?.referral
+    // Cover keeps confidentiality and the same-chain referral. The public exact-output
+    // shortcut is only for quotes that omit confidentiality and settle as noir_swap.
+    const publicExactOutput =
+      request.swapType === 'EXACT_OUTPUT' &&
+      request.fromChain !== request.toChain &&
+      request.confidentiality !== 'basic'
     if (
       (!isNoirPublicConfidentialTransferReferral(referral) && referral !== NOIR_SWAP_REFERRAL) ||
-      request.confidentiality !== 'basic' ||
+      (request.confidentiality !== 'basic' && !publicExactOutput) ||
       !request.recipient ||
       (!/^[1-9]\d*$/.test(request.fromChain) && request.fromChain !== 'zcash')
     ) {
@@ -234,6 +252,11 @@ export class PublicConfidentialTransfer {
     }
     const binding = {
       referral,
+      feePurpose: scope?.purpose
+        ? rheaFeePurpose(scope.purpose)
+        : referral === NOIR_SWAP_REFERRAL
+          ? 'swap'
+          : 'send',
       originAsset,
       destinationAsset,
       recipient: /^[1-9]\d*$/.test(request.toChain)
@@ -242,7 +265,9 @@ export class PublicConfidentialTransfer {
       amountRaw: request.amountIn,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      slippageBps: request.slippageBps
+      slippageBps: request.slippageBps,
+      swapType: request.swapType ?? 'EXACT_INPUT',
+      requireConfidentiality: publicExactOutput ? false : undefined
     } as const
     if (scope && isPrivateWithdrawPurpose(scope.purpose)) {
       const refundAddress = await this.resolvePrivateWithdrawRefundAddress?.(scope)
@@ -274,10 +299,7 @@ export class PublicConfidentialTransfer {
   }
 
   private zcashTransfer(depositAddress: string, amount: string) {
-    if (
-      !parseZcashAddress(depositAddress, 'mainnet').scheme.startsWith('zcash-transparent-') ||
-      bs58check.decodeUnsafe(depositAddress)?.length !== 22
-    ) {
+    if (!isZcashPaymentAddress(depositAddress, 'mainnet')) {
       throw new Error('Invalid confidential Zcash deposit address')
     }
     return { kind: 'zcash_transfer', depositAddress, amount, decimals: 8 }

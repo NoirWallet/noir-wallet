@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { UR } from '@/lib/keystone'
 import { base64ToBytes } from '@/lib/bytes'
 import { parseTransactionId, type TransactionId } from '@/core/transactions/domain'
@@ -68,6 +69,8 @@ function KeystoneTransferSigning<SigningId extends string>({
   signingId: SigningId | null
 }) {
   const { client } = adapter
+  const { t } = useTranslation()
+  const bitcoin = family === 'bitcoin'
   const [step, setStep] = useState<Step>('loading')
   const [request, setRequest] =
     useState<Awaited<ReturnType<typeof client.getExternalSigningRequest>>>(null)
@@ -219,12 +222,14 @@ function KeystoneTransferSigning<SigningId extends string>({
 
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title={adapter.title} />
+      <PageHeader
+        title={bitcoin ? t('hardware.signBitcoin') : t('hardware.signWith', { device: 'Keystone' })}
+      />
 
       {step === 'loading' && (
         <div
           role="status"
-          aria-label={`Loading ${adapter.name} signing request`}
+          aria-label={t('hardware.loadingChainRequest', { chain: adapter.name })}
           className="page-content space-y-5"
         >
           <Skeleton className="h-24 rounded-xl" />
@@ -239,14 +244,14 @@ function KeystoneTransferSigning<SigningId extends string>({
         <CenteredNotice
           icon="lucide:alert-triangle"
           iconClass="text-warning"
-          title="Request unavailable"
+          title={t('hardware.unavailableTitle')}
           description={
             error ??
             (adapter.signatureOnly
-              ? 'This signing request expired or was cancelled. Review the action again in Noir Wallet.'
-              : `This ${adapter.name} signing request expired, was cancelled, or belongs to another Wallet. Start a new send from Noir Wallet.`)
+              ? t('hardware.invalidSignatureRequest')
+              : t('hardware.invalidTransferRequest', { chain: adapter.name }))
           }
-          actionText="Close"
+          actionText={t('common.close')}
           onAction={() => void close()}
         />
       )}
@@ -260,14 +265,16 @@ function KeystoneTransferSigning<SigningId extends string>({
                   <Icon icon="lucide:shield-check" width={18} height={18} />
                 </div>
                 <div>
-                  <p className="text-sm font-medium">Approved in Noir Wallet</p>
+                  <p className="text-sm font-medium">{t('hardware.approved')}</p>
                   {adapter.showNetworkInReview && !personalSign && (
                     <p className="mt-1 text-xs font-medium text-foreground">{networkName}</p>
                   )}
                   <p className="mt-1 text-xs leading-5 text-muted">
                     {personalSign
-                      ? 'Scan this request and verify the message on Keystone before signing.'
-                      : adapter.reviewPrompt}
+                      ? t('hardware.verifyMessage')
+                      : bitcoin
+                        ? t('hardware.verifyBitcoin')
+                        : t('hardware.verifyTransfer')}
                   </p>
                 </div>
               </div>
@@ -279,10 +286,10 @@ function KeystoneTransferSigning<SigningId extends string>({
           <div className="page-footer space-y-3">
             <Button className="h-[45px] w-full" onClick={() => setStep('scan')}>
               <Icon icon="lucide:camera" width={16} height={16} className="mr-2" />
-              {adapter.scanAction}
+              {bitcoin ? t('hardware.scanSignedTransaction') : t('hardware.scanSignature')}
             </Button>
             <Button variant="outline" className="h-[45px] w-full" onClick={() => void close()}>
-              Close
+              {t('common.close')}
             </Button>
           </div>
         </>
@@ -292,8 +299,7 @@ function KeystoneTransferSigning<SigningId extends string>({
         <>
           <div className="page-content">
             <p className="mb-4 text-center text-sm text-muted">
-              Scan the signed <span className="font-mono">{adapter.responseType}</span> QR shown by
-              Keystone.
+              {t('hardware.scanResponse', { type: adapter.responseType })}
             </p>
             <QRScanner key={scannerKey} onScan={handleScan} />
             {scanError && <p className="mt-3 text-center text-xs text-danger">{scanError}</p>}
@@ -304,7 +310,7 @@ function KeystoneTransferSigning<SigningId extends string>({
               className="h-[45px] w-full"
               onClick={() => setStep('show-qr')}
             >
-              Back to QR Code
+              {t('hardware.backToQr')}
             </Button>
           </div>
         </>
@@ -313,14 +319,16 @@ function KeystoneTransferSigning<SigningId extends string>({
       {step === 'verifying' && request && (
         <div className="page-content space-y-5 pt-5">
           <HardwareSigningProgress
-            title={personalSign ? 'Verifying signature' : 'Verifying signed transaction'}
+            title={
+              personalSign ? t('hardware.verifyingSignature') : t('hardware.verifyingTransaction')
+            }
           >
             <div className="space-y-3 rounded-lg bg-card p-4">
-              <DetailRow label="Signature">
-                <span className="text-sm">Received from Keystone</span>
+              <DetailRow label={t('hardware.signature')}>
+                <span className="text-sm">{t('hardware.received')}</span>
               </DetailRow>
               {!personalSign && (
-                <DetailRow label={adapter.detailLabel}>
+                <DetailRow label={bitcoin ? t('portfolio.asset') : t('send.network')}>
                   <span className="text-sm">{networkName}</span>
                 </DetailRow>
               )}
@@ -339,30 +347,41 @@ function KeystoneTransferSigning<SigningId extends string>({
           iconClass="text-primary"
           title={
             submission.status === 'broadcast'
-              ? adapter.sentTitle
+              ? bitcoin
+                ? t('hardware.bitcoinSent')
+                : t('hardware.transactionSent')
               : personalSign
-                ? 'Message signed'
-                : 'Transaction signed'
+                ? t('hardware.messageSigned')
+                : t('hardware.transactionSigned')
           }
           description={
             submission.status === 'broadcast'
-              ? adapter.sentDescription(networkName)
+              ? bitcoin
+                ? t('hardware.bitcoinBroadcast')
+                : t('hardware.transactionBroadcast', { network: networkName })
               : submission.status === 'signed'
-                ? 'Return to Noir Wallet to continue.'
-                : 'The signed transaction is saved. Noir Wallet will retry broadcast when the network is available.'
+                ? t('hardware.returnToWallet')
+                : t('hardware.broadcastPending')
           }
-          actionText="Done"
+          actionText={t('common.done')}
           onAction={() => void close()}
         />
       )}
 
       {step === 'failed' && (
         <CenteredNotice
-          icon="lucide:x-circle"
-          iconClass="text-danger"
-          title={adapter.failureTitle}
-          description={error ?? adapter.failureDescription}
-          actionText="Close"
+          icon="lucide:triangle-alert"
+          iconClass="text-warning"
+          title={bitcoin ? t('hardware.signingIncomplete') : t('hardware.signatureRejected')}
+          description={
+            error ??
+            (bitcoin
+              ? t('hardware.bitcoinFailed')
+              : adapter.signatureOnly
+                ? t('hardware.signatureMismatch')
+                : t('hardware.transferMismatch'))
+          }
+          actionText={t('common.close')}
           onAction={() => void close()}
         />
       )}

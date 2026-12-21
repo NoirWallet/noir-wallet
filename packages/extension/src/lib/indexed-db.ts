@@ -350,8 +350,13 @@ async function getConnection(): Promise<IDBDatabase> {
 export async function saveWalletDb(
   key: string,
   data: Uint8Array | Uint8Array[],
-  options?: { replaceSyncJournal?: boolean }
+  options?: {
+    replaceSyncJournal?:
+      | true
+      | { expected: Pick<JournalManifest, 'baseSnapshotSeq' | 'nextSeq'> | null }
+  }
 ): Promise<void> {
+  const replacement = options?.replaceSyncJournal
   const chunks = toStorageChunks(Array.isArray(data) ? data : [data])
   if (chunks.length === 0) {
     throw new Error('Failed to serialize wallet database snapshot: empty snapshot')
@@ -395,7 +400,7 @@ export async function saveWalletDb(
         STORE_NAME,
         WALLET_PERSISTENCE_QUARANTINE_STORE_NAME,
         WRITE_BLOCK_STORE_NAME,
-        ...(options?.replaceSyncJournal ? [JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME] : [])
+        ...(replacement ? [JOURNAL_STORE_NAME, JOURNAL_MANIFEST_STORE_NAME] : [])
       ],
       'readwrite'
     )
@@ -424,14 +429,24 @@ export async function saveWalletDb(
               store.delete(walletDbChunkRange(key))
               chunks.forEach((chunk, i) => store.put(chunk, walletDbChunkKey(key, i)))
               store.put(manifest, key)
-              if (options?.replaceSyncJournal) {
-                transaction
-                  .objectStore(JOURNAL_STORE_NAME)
-                  .delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]))
+              if (replacement) {
                 const journalManifests = transaction.objectStore(JOURNAL_MANIFEST_STORE_NAME)
                 const request = journalManifests.get(key)
                 request.onsuccess = () => {
                   const journal = request.result as JournalManifest | undefined
+                  if (replacement !== true) {
+                    const { expected } = replacement
+                    if (
+                      (journal?.nextSeq ?? null) !== (expected?.nextSeq ?? null) ||
+                      (journal?.baseSnapshotSeq ?? null) !== (expected?.baseSnapshotSeq ?? null)
+                    ) {
+                      abortWith(new Error('Sync journal changed before checkpoint commit'))
+                      return
+                    }
+                  }
+                  transaction
+                    .objectStore(JOURNAL_STORE_NAME)
+                    .delete(IDBKeyRange.bound([key, 0], [key, Number.MAX_SAFE_INTEGER]))
                   if (!journal) return
                   journalManifests.put(
                     {
@@ -797,7 +812,8 @@ export async function loadVotingState(key: string): Promise<VotingStateEntry | n
 export async function saveVotingState(
   key: string,
   bytes: Uint8Array,
-  revision: bigint
+  revision: bigint,
+  previousRevision: string | undefined
 ): Promise<void> {
   const db = await getConnection()
   return new Promise((resolve, reject) => {
@@ -818,6 +834,9 @@ export async function saveVotingState(
           const current = request.result as VotingStateEntry | undefined
           try {
             if (validateVotingCheckpoint(current, bytes, revision) === 'unchanged') return
+            if (current?.revision !== previousRevision) {
+              throw new Error('Voting checkpoint changed since the session last read or wrote it')
+            }
             store.put(
               {
                 revision: revision.toString(),
@@ -1338,6 +1357,40 @@ export async function appendJournalEntry(
     tx.oncomplete = () => resolve(assignedSeq)
     tx.onerror = () => reject(guard.error ?? tx.error)
     tx.onabort = () => reject(guard.error ?? tx.error ?? new Error('Journal append aborted'))
+  })
+}
+
+export async function loadJournalScanRanges(
+  network: string,
+  walletId: string,
+  fromSeq: number,
+  toSeq: number
+): Promise<Array<{ start: number; end: number }>> {
+  const db = await getConnection()
+  const walletKey = journalWalletKey(network, walletId)
+  const range = IDBKeyRange.bound([walletKey, fromSeq], [walletKey, toSeq], false, true)
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(JOURNAL_STORE_NAME, 'readonly')
+    const request = tx.objectStore(JOURNAL_STORE_NAME).openCursor(range)
+    const ranges: Array<{ start: number; end: number }> = []
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) return
+      const { seq, rangeStart, rangeEnd, data } = cursor.value as JournalEntry
+      if (seq !== fromSeq + ranges.length || !(data instanceof Uint8Array) || data.length < 8) {
+        tx.abort()
+        return
+      }
+      const header = new DataView(data.buffer, data.byteOffset, data.byteLength)
+      if (header.getUint32(0, true) !== rangeStart || header.getUint32(4, true) !== rangeEnd) {
+        tx.abort()
+        return
+      }
+      ranges.push({ start: rangeStart, end: rangeEnd })
+      cursor.continue()
+    }
+    tx.oncomplete = () => resolve(ranges.length === toSeq - fromSeq ? ranges : [])
+    tx.onabort = () => reject(tx.error ?? new Error('Sync journal range read aborted'))
   })
 }
 

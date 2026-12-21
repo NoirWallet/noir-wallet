@@ -1,12 +1,18 @@
 import type { PortfolioReadModel } from '@/core/portfolio'
+import type { SavedSwapTokenSelection } from '@/store/swap-store'
+import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { decodeFunctionData, parseAbi } from 'viem'
-import { parseZcashAddress } from '@/core/address-book/address-book'
-import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
+import {
+  isFundingSource,
+  isZcashPaymentAddress,
+  normalizeZcashTransparentRecipient
+} from '@/core/zcash/address'
 import { isZecToken, type SwapToken } from '@/core/services/intents-api'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { getSwapChainCatalog } from './swap-catalog-loading'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
   type RheaSwapQuoteRequest,
@@ -16,7 +22,6 @@ import {
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
 import { safeBig } from '@/lib/big'
 import {
-  parseAmount,
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,
   parseDisplayUnitAmount
@@ -31,8 +36,9 @@ import {
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
 import type { AdditionalReceiveTargetsView } from '@/popup/services/receive-targets-client'
-import type { FundingSource, Network } from '@/types'
+import type { AccountAddresses, FundingSource, Network } from '@/types'
 import {
+  parseShieldSwapZecSourceParam,
   shieldSwapZecSourceParam,
   type ShieldSwapZecSourceKind
 } from '@/popup/services/shield-swap-zec-sources'
@@ -116,7 +122,9 @@ export function resolveSwapRecipientChainId(
   network: Network
 ): string | null {
   if (!token) return null
-  const descriptor = RHEA_SWAP_CHAIN_CATALOG.find(chain => chain.apiChainId === token.rheaChainId)
+  const descriptor = getSwapChainCatalog(network).find(
+    chain => chain.apiChainId === token.rheaChainId
+  )
   if (!descriptor) return null
   if (/^\d+$/.test(descriptor.apiChainId)) return `eip155:${descriptor.apiChainId}`
   return (
@@ -193,16 +201,17 @@ export function confidentialDestinationFormToken(
 
 export function resolveManagedSwapRecipient(input: {
   readonly address: string
-  readonly zcashAddresses?: Readonly<{ shielded: string; transparent: string }>
+  readonly zcashAddresses?: AccountAddresses
   readonly walletAddress?: string
   readonly privateAddress?: string
   readonly isEvm: boolean
-}): 'shielded' | 'transparent' | 'main' | 'private' | null {
+}): FundingSource | 'main' | 'private' | null {
   if (!input.address) return null
   if (input.zcashAddresses) {
-    if (input.address === input.zcashAddresses.shielded) return 'shielded'
-    if (input.address === input.zcashAddresses.transparent) return 'transparent'
-    return null
+    const type = Object.entries(input.zcashAddresses).find(
+      ([, address]) => address === input.address
+    )?.[0]
+    return isFundingSource(type) ? type : null
   }
   const matches = (candidate: string | undefined) =>
     candidate &&
@@ -233,36 +242,129 @@ export {
 } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 
 export function resolveShieldDomainZecFundingSource(input: {
-  readonly ordinarySwapRequested: boolean
-  readonly shieldZecSource: ShieldSwapZecSourceKind | null
   readonly isZecSource: boolean
   readonly selectedFundingSource: FundingSource
   readonly publicPrivacySendRequested?: boolean
+  readonly publicPrivacyFundingSource?: FundingSource
+  readonly privateSwapRequested?: boolean
 }): FundingSource {
-  if (input.publicPrivacySendRequested && input.isZecSource) return 'transparent'
-  if (
-    input.ordinarySwapRequested &&
-    input.shieldZecSource === 'native-shielded' &&
-    input.isZecSource
-  ) {
-    return 'shielded'
-  }
-  if (
-    input.ordinarySwapRequested &&
-    input.shieldZecSource === 'native-transparent' &&
-    input.isZecSource
-  ) {
-    return 'transparent'
-  }
-  if (input.ordinarySwapRequested && input.isZecSource) return input.selectedFundingSource
+  if (!input.isZecSource) return input.selectedFundingSource
+  if (input.publicPrivacySendRequested)
+    return input.publicPrivacyFundingSource ?? input.selectedFundingSource
+  if (input.privateSwapRequested) return 'shielded'
   return input.selectedFundingSource
 }
 
-export function shieldConfidentialSwapActive(input: {
-  readonly shieldSwapSelected: boolean
-  readonly shieldZecSource: ShieldSwapZecSourceKind | null
-}): boolean {
-  return input.shieldSwapSelected && input.shieldZecSource === 'intents'
+type SwapDomain = 'public' | 'private' | 'shield'
+type SwapTokenRef = Pick<SwapToken, 'assetId' | 'symbol'>
+export type SwapSelection =
+  | { kind: 'wallet'; fundingSource: FundingSource; address?: string }
+  | { kind: 'native-zec'; fundingSource: FundingSource; address?: string }
+  | { kind: 'confidential'; destination: FundingSource | null }
+
+export interface SwapSession {
+  domain: SwapDomain | null
+  selection: SwapSelection | null
+  pair: SavedSwapTokenSelection | null
+  amount: string
+  revision: number
+}
+
+export function resolveSwapEntry(path: string, params: URLSearchParams): SwapSession | null {
+  const shield = path === '/shield-swap' || params.get('balanceDomain') === 'shield'
+  const provider = params.get('provider')
+  const destination = params.get('nativeZecDestination')
+  const funding = params.get('fundingSource')
+  let selection: SwapSelection | null = null
+  if (shield) {
+    if (provider && provider !== 'zcash-shield' && provider !== 'near-confidential') return null
+    const legacySource =
+      params.get('balanceDomain') === 'shield' && isFundingSource(funding) ? funding : null
+    const source =
+      parseShieldSwapZecSourceParam(params.get('shieldZecSource')) ??
+      legacySource ??
+      (provider === 'zcash-shield' ? 'shielded' : null)
+    if (source && source !== 'intents') {
+      if (provider === 'near-confidential' || destination) return null
+      selection = { kind: 'native-zec', fundingSource: source }
+    } else if (source || provider || destination || params.has('source') || params.has('assetId')) {
+      if (provider === 'zcash-shield' || (destination && !isFundingSource(destination))) return null
+      selection = {
+        kind: 'confidential',
+        destination: isFundingSource(destination) ? destination : null
+      }
+    }
+  } else if (isFundingSource(funding)) {
+    selection = { kind: 'wallet', fundingSource: funding }
+  }
+  return { domain: shield ? 'shield' : null, selection, pair: null, amount: '', revision: 0 }
+}
+
+export type SwapSessionAction =
+  | { type: 'amount'; value: string }
+  | { type: 'domain'; domain: SwapDomain }
+  | {
+      type: 'restore'
+      domain: 'public' | 'private'
+      from: SwapTokenRef
+      to: SwapTokenRef
+      amount: string
+    }
+  | { type: 'funding'; selection: SwapSelection }
+  | {
+      type: 'pair'
+      from: SwapTokenRef | null
+      to: SwapTokenRef | null
+      selection?: SwapSelection
+      keepAmount?: boolean
+    }
+  | { type: 'reverse'; from: SwapTokenRef; to: SwapTokenRef; selection: SwapSelection }
+
+export function swapSessionReducer(state: SwapSession, action: SwapSessionAction): SwapSession {
+  if (action.type === 'amount')
+    return state.amount === action.value ? state : { ...state, amount: action.value }
+  const next = { ...state, revision: state.revision + 1, amount: '' }
+  if (action.type === 'domain') return { ...next, domain: action.domain, selection: null }
+  if (action.type === 'funding') return { ...next, selection: action.selection }
+  const reverse = action.type === 'reverse'
+  const from = reverse ? action.to : action.from
+  const to = reverse ? action.from : action.to
+  const restoring = action.type === 'restore'
+  const selection = restoring ? null : (action.selection ?? state.selection)
+  return {
+    ...next,
+    selection,
+    domain: restoring ? action.domain : state.domain,
+    amount: restoring ? action.amount : !reverse && action.keepAmount ? state.amount : '',
+    pair: {
+      tokenInId: from?.assetId ?? null,
+      tokenInSymbol: from?.symbol,
+      tokenOutId:
+        selection?.kind === 'confidential' && selection.destination
+          ? ZEC_ZCASH_ASSET
+          : (to?.assetId ?? null),
+      tokenOutSymbol: to?.symbol
+    }
+  }
+}
+
+export function resolveReviewedZcashDepositAmount(input: {
+  readonly reviewing: boolean
+  readonly quoteHandle: string | undefined
+  readonly review: RheaSwapReviewView | null
+  readonly depositAddress: string
+}): string | null {
+  const { reviewing, quoteHandle, review, depositAddress } = input
+  if (
+    !reviewing ||
+    !review ||
+    review.quoteHandle !== quoteHandle ||
+    review.execution.kind !== 'zcash-transfer' ||
+    review.execution.target !== depositAddress ||
+    review.execution.amountRaw !== review.amountIn
+  )
+    return null
+  return formatBaseUnitDecimalAmount(review.amountIn, 8)
 }
 
 export function resolveSwapReviewAction(input: {
@@ -561,15 +663,6 @@ export function filterSelectableSwapDestinationTokens(input: {
     : available
 }
 
-export function isValidSwapZcashRecipient(address: string, network: Network): boolean {
-  try {
-    parseZcashAddress(address, network)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export function resolveScopedSwapZcashRecipient(
   selection: Readonly<{ scope: string | null; address: string }>,
   activeScope: string | null,
@@ -580,7 +673,7 @@ export function resolveScopedSwapZcashRecipient(
   const valid =
     fundingSource === 'transparent'
       ? normalizeZcashTransparentRecipient(address, network) === address
-      : isValidSwapZcashRecipient(address, network)
+      : isZcashPaymentAddress(address, network)
   return Object.freeze({
     address,
     error: address && !valid ? 'Enter a valid Zcash address.' : null
@@ -638,14 +731,13 @@ export function buildLiveSwapQuoteRequest(input: {
   readonly recipientAddress: string
   readonly privateRecipientAddress?: string
   readonly confidentiality?: 'basic'
-  readonly zcashFundingSource?: 'transparent' | 'shielded'
+  readonly swapType?: RheaSwapQuoteRequest['swapType']
+  readonly zcashFundingSource?: FundingSource
   readonly blocked: boolean
 }): Readonly<{
   key: string
   scopeKey: string
   amount: string
-  slippageTolerance: number
-  confidentiality?: 'basic'
   request: RheaSwapQuoteRequest
 }> | null {
   if (
@@ -662,9 +754,10 @@ export function buildLiveSwapQuoteRequest(input: {
     return null
   }
   try {
-    const amount = parseDisplayUnitAmount(input.amountIn, input.tokenIn.decimals)
+    const amountDecimals =
+      input.swapType === 'EXACT_OUTPUT' ? input.tokenOut.decimals : input.tokenIn.decimals
+    const amount = parseDisplayUnitAmount(input.amountIn, amountDecimals)
     if (BigInt(amount) <= 0n) return null
-    const slippageTolerance = Math.round(input.slippage * 100)
     const request: RheaSwapQuoteRequest = {
       fromChain: input.tokenIn.rheaChainId,
       toChain: input.tokenOut.rheaChainId,
@@ -683,10 +776,11 @@ export function buildLiveSwapQuoteRequest(input: {
         isNative: input.tokenOut.isNative
       },
       amountIn: amount,
-      slippageBps: slippageTolerance,
+      slippageBps: Math.round(input.slippage * 100),
       quoteMode: input.quoteMode ?? 'best-price',
       sender: input.refundAddress,
       recipient: input.recipientAddress,
+      ...(input.swapType === undefined ? {} : { swapType: input.swapType }),
       ...(input.confidentiality === undefined ? {} : { confidentiality: input.confidentiality })
     }
     return Object.freeze({
@@ -703,9 +797,7 @@ export function buildLiveSwapQuoteRequest(input: {
         request
       ]),
       amount,
-      slippageTolerance,
-      request,
-      ...(input.confidentiality === undefined ? {} : { confidentiality: input.confidentiality })
+      request
     })
   } catch {
     return null
@@ -718,13 +810,12 @@ export interface SwapQuoteRefreshTarget {
 }
 
 export function createSwapQuoteRefreshTarget(
-  request: ReturnType<typeof buildLiveSwapQuoteRequest>,
-  amount?: { readonly decimal: string; readonly decimals: number }
+  request: ReturnType<typeof buildLiveSwapQuoteRequest>
 ): SwapQuoteRefreshTarget | null {
   if (!request) return null
   return {
     scopeKey: request.scopeKey,
-    amount: amount ? parseAmount(amount.decimal, amount.decimals) : request.amount
+    amount: request.amount
   }
 }
 

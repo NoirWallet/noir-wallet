@@ -50,6 +50,21 @@ test.describe('dApp approval request boundary', () => {
     })
   })
 
+  test("loads the window that exports a task's keys in every build", () => {
+    const exportKeys = response({ action: 'taskKeyExport', data: { taskSequence: 4 } })
+    for (const channel of ['development', 'beta', 'production']) {
+      globalThis.__BUILD_CHANNEL__ = channel
+      try {
+        expect(parsePendingApprovalResponse(exportKeys, requestId)).toMatchObject({
+          status: 'ready',
+          request: { action: 'taskKeyExport', data: { taskSequence: 4 } }
+        })
+      } finally {
+        delete globalThis.__BUILD_CHANNEL__
+      }
+    }
+  })
+
   test('accepts the Private Gas funding approval action', () => {
     expect(
       parsePendingApprovalResponse(

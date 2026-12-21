@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { TransactionNotice } from './TransactionNotice'
 
 export function ShieldHardwareTabNotice({ path }: Readonly<{ path: string }>) {
+  const { t } = useTranslation()
   const [opening, setOpening] = useState(false)
   const [failed, setFailed] = useState(false)
   const open = async () => {
@@ -21,8 +23,8 @@ export function ShieldHardwareTabNotice({ path }: Readonly<{ path: string }>) {
     <TransactionNotice
       className="mx-4 mt-6"
       tone={failed ? 'warning' : 'muted'}
-      message={failed ? 'Could not open the wallet tab.' : 'Continue with your hardware wallet.'}
-      retryLabel="Open wallet tab"
+      message={t(failed ? 'transaction.walletTabFailed' : 'transaction.continueHardware')}
+      retryLabel={t('transaction.openWalletTab')}
       retrying={opening}
       onRetry={() => void open()}
     />

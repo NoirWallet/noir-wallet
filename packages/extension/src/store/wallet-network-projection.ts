@@ -1,4 +1,4 @@
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import { firstProjectedAccount, isAccountProjected } from '@/core/wallet/account-network-selection'
 import type { AccountData, Network, WalletItem } from '@/types'
 import {
   mergeShieldedReceiveAddressHistory,
@@ -92,13 +92,16 @@ export function projectWalletNetwork(wallet: WalletItem, network: Network): Wall
   }
 }
 
-export function hasKeystoneWalletMissingNetworkProjection(
+export function networkSwitchFallback(
   wallets: readonly WalletItem[],
-  network: Network
-): boolean {
-  return wallets.some(
-    wallet =>
-      isZcashHardwareKeySource(wallet.keySource) &&
-      wallet.accounts.some(account => !account.networkAddresses?.[network])
-  )
+  currentWalletId: string | null,
+  currentAccountId: string | null
+) {
+  const current = wallets.find(wallet => wallet.id === currentWalletId)
+  const account = current?.accounts.find(item => item.id === currentAccountId)
+  if (!current || !account || isAccountProjected(current, account)) return null
+  const fallback = firstProjectedAccount(wallets, true)
+  if (!fallback)
+    throw new Error('Add a wallet that supports the target network before switching networks.')
+  return fallback
 }

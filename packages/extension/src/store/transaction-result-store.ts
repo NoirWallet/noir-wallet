@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
 import type { SwapStatus } from '@/core/services/intents-api'
-import { mergeSwapProgressStatus } from '@/lib/swap-progress'
+import { mergeSwapProgressStatus } from '@/core/services/swap-progress'
 import type { CreateAddressBookContactInput } from '@/core/address-book/address-book'
 import type { FundingSource, Network } from '@/types'
 import type { HomeAssetDomain } from '@/popup/services/home-navigation'
 import type { SwapApprovalProgress } from '@/popup/services/transaction-progress'
+import type { SwapReviewDetails } from '@/popup/services/activity-transaction-model'
 import type {
   ConfidentialFundingPhase,
   ConfidentialFundingProgress
@@ -48,6 +49,7 @@ interface SwapTransactionResult {
   originChain?: string
   originTxHash?: string
   activityTransactionId?: string
+  reviewDetails?: SwapReviewDetails & { readonly accountKey: string }
   approvalProgress?: SwapApprovalProgress
   zcashAccountKey?: string
   zcashTransactionId?: string
@@ -77,6 +79,7 @@ export interface ZcashSendRetryDraft {
   readonly walletId: string
   readonly accountId: string
   readonly fundingSource: FundingSource
+  readonly sourceAddress?: string
   readonly toAddress: string
   readonly amount: string
   readonly memo: string
@@ -100,12 +103,6 @@ interface TransactionResultStore {
     transactionId?: string
   ) => void
   updateSwapStatus: (status: SwapStatus) => void
-  updateSwapOriginTransaction: (
-    chain: string,
-    txHash: string | undefined,
-    transaction?: { accountKey: string; transactionId: string },
-    quoteHandle?: string
-  ) => void
   updateConfidentialFunding: (input: {
     phase: ConfidentialFundingPhase
     completed: number
@@ -145,25 +142,6 @@ export const useTransactionResultStore = create<TransactionResultStore>()((set, 
     if (!current || current.type !== 'swap') return
     const merged = mergeSwapProgressStatus(current.status, status)
     if (merged !== current.status) set({ data: { ...current, status: merged } })
-  },
-
-  updateSwapOriginTransaction: (chain, txHash, transaction, quoteHandle) => {
-    const current = get().data
-    if (!current || current.type !== 'swap') return
-    if (quoteHandle && current.rheaQuoteHandle !== quoteHandle) return
-    set({
-      data: {
-        ...current,
-        originChain: chain,
-        ...(txHash ? { originTxHash: txHash } : {}),
-        ...(transaction
-          ? {
-              zcashAccountKey: transaction.accountKey,
-              zcashTransactionId: transaction.transactionId
-            }
-          : {})
-      }
-    })
   },
 
   updateConfidentialFunding: input => {

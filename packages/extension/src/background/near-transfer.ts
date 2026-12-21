@@ -25,7 +25,6 @@ import type { StorageV2ReadRepository } from '@/ports/repositories'
 import { credentialSession } from './credential-session'
 import { nearLedgerSigningBridge } from './ledger-signing-bridge'
 import { NEAR_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
-import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import {
   isSelectedTransferScope,
   requireSelectedTransferNetwork
@@ -87,6 +86,8 @@ export function createBackgroundNearTransferController(
     ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK),
     ...protocolAssets
   ])
+  const scheduleMonitor = () =>
+    chrome.alarms.create(NEAR_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   const orchestrator = new NearTransferOrchestrator({
     repository: new IndexedDbTransactionRepository(),
     pendingStore: new ChromeSessionNearPendingTransferStore(),
@@ -97,13 +98,8 @@ export function createBackgroundNearTransferController(
     rpc: createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl }),
     assets,
     canBroadcastSigned: scope => isSelectedTransferScope(storageRepository, scope, 'near'),
-    onPendingBroadcast: () =>
-      chrome.alarms.create(NEAR_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 }),
-    onMonitoringRequired: (graph, recovered) => {
-      if (recovered || graph.root.intent?.protocol?.provider === 'rhea-cross-chain-dex')
-        reportBackgroundSendBroadcast(graph)
-      return chrome.alarms.create(NEAR_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
-    }
+    onPendingBroadcast: scheduleMonitor,
+    onMonitoringRequired: scheduleMonitor
   })
   return new BackgroundNearTransferController({
     orchestrator,

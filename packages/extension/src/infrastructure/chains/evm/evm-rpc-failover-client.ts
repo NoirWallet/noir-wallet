@@ -1,5 +1,6 @@
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
 import type { RpcEndpointOption } from '@/config/rpc-endpoints'
+import { FetchError } from '@/lib/fetch'
 import {
   createEvmRpcClient,
   EvmRpcError,
@@ -13,12 +14,18 @@ import {
   type EvmNonceQueueRpc,
   type EvmRpcBlockTag,
   type EvmRpcCall,
+  type EvmSequentialSimulationRpc,
   type EvmTransactionLocation,
   type EvmTransactionReceipt,
   type EvmTransactionRpc
 } from './evm-rpc-client'
 
-type EvmRpc = EvmBalanceRpc & EvmContractRpc & EvmTransactionRpc & EvmBroadcastRpc & EvmDAppReadRpc
+type EvmRpc = EvmBalanceRpc &
+  EvmContractRpc &
+  EvmTransactionRpc &
+  EvmBroadcastRpc &
+  EvmDAppReadRpc &
+  EvmSequentialSimulationRpc
 
 export interface EvmRpcFailoverClientConfig {
   readonly chainId: string
@@ -112,7 +119,8 @@ export function createEvmRpcFailoverClient(
   const run = async <T>(
     operation: (state: EndpointState) => Promise<T>,
     signal?: AbortSignal,
-    attest = true
+    attest = true,
+    retryUnsupportedMethod = false
   ): Promise<T> => {
     if (signal?.aborted) throw new EvmRpcError('cancelled', 'EVM RPC request was cancelled')
     const endpoints = snapshotEndpoints()
@@ -133,6 +141,11 @@ export function createEvmRpcFailoverClient(
         activeKey = state.key
         return result
       } catch (error) {
+        if (!FetchError.canRetry(error)) throw error
+        if (retryUnsupportedMethod && error instanceof EvmRpcError && error.rpcCode === -32601) {
+          lastRetryableError = error
+          continue
+        }
         if (!isRetryableEndpointFailure(error)) throw error
         state.attested = false
         lastRetryableError = error
@@ -162,14 +175,15 @@ export function createEvmRpcFailoverClient(
     requestDAppRead: (
       method: EvmDAppReadMethod,
       params: readonly unknown[] | Readonly<Record<string, unknown>>,
-      signal?: AbortSignal
-    ) => run(state => state.client.requestDAppRead(method, params, signal), signal),
+      signal?: AbortSignal,
+      purpose?: 'history'
+    ) => run(state => state.client.requestDAppRead(method, params, signal, purpose), signal),
     getNativeBalance: (address: string, signal?: AbortSignal) =>
       run(state => state.client.getNativeBalance(address, signal), signal),
     getErc20Balance: (contract: string, address: string, signal?: AbortSignal) =>
       run(state => state.client.getErc20Balance(contract, address, signal), signal),
-    getCode: (address: string, signal?: AbortSignal) =>
-      run(state => state.client.getCode(address, signal), signal),
+    getCode: (address: string, signal?: AbortSignal, purpose?: 'metadata') =>
+      run(state => state.client.getCode(address, signal, purpose), signal),
     callContract: (address: string, data: string, signal?: AbortSignal) =>
       run(state => state.client.callContract(address, data, signal), signal),
     call: (call: EvmDAppRpcCall, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>
@@ -182,6 +196,13 @@ export function createEvmRpcFailoverClient(
       run(state => state.client.simulateCall(call, signal), signal),
     estimateGas: (call: EvmDAppRpcCall, signal?: AbortSignal) =>
       run(state => state.client.estimateGas(call, signal), signal),
+    estimateGasAfterCall: (preceding: EvmRpcCall, transaction: EvmRpcCall, signal?: AbortSignal) =>
+      run(
+        state => state.client.estimateGasAfterCall(preceding, transaction, signal),
+        signal,
+        true,
+        true
+      ),
     getMaximumPriorityFeePerGas: (signal?: AbortSignal) =>
       run(state => state.client.getMaximumPriorityFeePerGas(signal), signal),
     getGasPrice: (signal?: AbortSignal) => run(state => state.client.getGasPrice(signal), signal),

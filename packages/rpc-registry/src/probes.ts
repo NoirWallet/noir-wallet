@@ -1,22 +1,27 @@
 import {
   decodeBlockHeight,
+  decodeBonsaiHeight,
   encodeBlockRequest,
   encodeBlockRangeRequest,
   encodeGrpcWebRequest,
   encodeSubtreeRootsRequest,
   encodeTransactionRequest,
   encodeTransparentRequest,
+  firstDataFrameSize,
+  GRPC_FRAME_HEADER_BYTES,
   parseGrpcWebResponse,
   validateAddressUtxo,
   validateCompactBlock,
+  validateMempoolSample,
   validateRawTransaction,
   validateSubtreeRoot,
   validateTreeState
 } from './grpc-web'
 import {
-  CHECK_NAMES,
   SUBTREE_POOLS,
+  isBonsaiCheck,
   type CheckName,
+  type ProbeCheck,
   type ProbeAttempt,
   type ProbeResult,
   type RpcTarget,
@@ -30,7 +35,6 @@ const FAILURE_RETRY_COUNT = 2
 const TARGET_CONCURRENCY = 4
 const SUBTREE_SAMPLE_SIZE = 4
 const MAINNET_HISTORY_FLOOR = { sapling: 1_000, orchard: 700 }
-const RPC_REQUEST_BUDGET = 45
 
 const CHECK_TIMEOUTS: Record<CheckName, number> = {
   GetLatestBlock: 8_000,
@@ -40,6 +44,10 @@ const CHECK_TIMEOUTS: Record<CheckName, number> = {
   GetTransaction: 12_000,
   GetTaddressTxids: 12_000,
   GetAddressUtxosStream: 12_000,
+  GetMempoolStream: 10_000,
+  GetLightdInfo: 10_000,
+  GetAddressUtxos: 10_000,
+  GetTaddressTransactions: 10_000,
   GetSubtreeRoots: 20_000
 }
 
@@ -47,9 +55,17 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 
 interface RpcResponse {
   dataFrames: Uint8Array[]
+  idle?: boolean
+  firstMessageMs?: number
 }
 
-export type ProbeTimeouts = Record<CheckName, number>
+export type ProbeTimeouts = Record<CheckName, number> & { subtreeFirstMessageMs?: number }
+
+type RpcRequest = (
+  method: CheckName,
+  payload: Uint8Array,
+  onFirstMessage?: (elapsedMs: number) => void
+) => Promise<RpcResponse>
 
 export function getRpcTargets(): RpcTarget[] {
   return getMonitorTargets().map(target => ({
@@ -60,27 +76,15 @@ export function getRpcTargets(): RpcTarget[] {
 
 export async function probeAllTargets(
   targets: RpcTarget[],
-  fetchFunction: FetchFunction = fetch,
-  timeouts: ProbeTimeouts = CHECK_TIMEOUTS,
-  fullHistory = false
+  probe: (target: RpcTarget) => Promise<ProbeResult[]>
 ): Promise<ProbeResult[]> {
   const results: ProbeResult[][] = []
   let nextIndex = 0
-  let retrySlots =
-    RPC_REQUEST_BUDGET - targets.length * (CHECK_NAMES.length + SUBTREE_POOLS.length - 1)
-  const reserveRetry = () => {
-    if (retrySlots <= 0) return false
-    retrySlots -= 1
-    return true
-  }
   await Promise.all(
     Array.from({ length: Math.min(TARGET_CONCURRENCY, targets.length) }, async () => {
       while (nextIndex < targets.length) {
         const index = nextIndex++
-        results[index] = await probeTarget(targets[index], fetchFunction, timeouts, {
-          reserveRetry,
-          fullHistory
-        })
+        results[index] = await probe(targets[index])
       }
     })
   )
@@ -91,22 +95,26 @@ export async function probeTarget(
   target: RpcTarget,
   fetchFunction: FetchFunction = fetch,
   timeouts: ProbeTimeouts = CHECK_TIMEOUTS,
-  {
-    reserveRetry = () => false,
-    fullHistory = false
-  }: {
-    reserveRetry?: () => boolean
-    fullHistory?: boolean
-  } = {}
+  { fullHistory = false, only }: { fullHistory?: boolean; only?: ProbeCheck[] } = {}
 ): Promise<ProbeResult[]> {
-  const request = (method: CheckName, payload: Uint8Array) =>
-    requestRpc(target, method, payload, timeouts[method], fetchFunction)
+  const selected = new Set(only?.map(item => item.check))
+  const needs = (method: CheckName) => !only || selected.has(method)
+  const needsTip =
+    !only ||
+    only.some(
+      ({ check }) =>
+        !isBonsaiCheck(check) && check !== 'GetMempoolStream' && check !== 'GetSubtreeRoots'
+    )
+  const request: RpcRequest = (method, payload, onFirstMessage) =>
+    requestRpc(target, method, payload, timeouts, fetchFunction, onFirstMessage)
   const check = (method: CheckName, operation: () => Promise<number | void>) =>
-    runWithRetries(() => runCheck(target, method, operation), reserveRetry)
-  const latest = await check('GetLatestBlock', async () =>
-    decodeBlockHeight(await expectUnary(request('GetLatestBlock', new Uint8Array())))
-  )
-  const tip = latest.observedHeight
+    runWithRetries(() => runCheck(target, method, operation))
+  const latest = needsTip
+    ? await check('GetLatestBlock', async () =>
+        decodeBlockHeight(await expectUnary(request('GetLatestBlock', new Uint8Array())))
+      )
+    : undefined
+  const tip = latest?.observedHeight
   const height = tip === undefined ? undefined : Math.max(1, tip - 10)
   let txid: Uint8Array | undefined
   const skipped = (method: CheckName, reason: string): ProbeResult => ({
@@ -129,67 +137,113 @@ export async function probeTarget(
       ? skipped(method, 'Skipped because GetLatestBlock failed')
       : { ...(await check(method, () => operation(height))), observedHeight: tip }
 
-  const results = [latest]
-  results.push(
-    await atHeight('GetBlockRange', async height => {
-      validateCompactBlock(
-        await expectUnary(request('GetBlockRange', encodeBlockRangeRequest(height))),
-        height
-      )
-    })
-  )
-  results.push(
-    await atHeight('GetBlock', async height => {
-      txid = validateCompactBlock(
-        await expectUnary(request('GetBlock', encodeBlockRequest(height))),
-        height
-      )
-    })
-  )
-  results.push(
-    await atHeight('GetTreeState', async height => {
-      validateTreeState(
-        await expectUnary(request('GetTreeState', encodeBlockRequest(height))),
-        height,
-        target.network
-      )
-    })
-  )
-  const minedTxid = txid
-  results.push(
-    minedTxid === undefined
-      ? skipped('GetTransaction', 'Skipped because GetBlock did not provide a transaction ID')
-      : await atHeight('GetTransaction', async height => {
-          const transaction = await expectUnary(
-            request('GetTransaction', encodeTransactionRequest(minedTxid))
-          )
-          validateRawTransaction(transaction, height)
-        })
-  )
-  results.push(
-    await atHeight('GetTaddressTxids', async height => {
-      const { dataFrames } = await request(
-        'GetTaddressTxids',
-        encodeTransparentRequest('GetTaddressTxids', target.network, height)
-      )
-      dataFrames.forEach(transaction => validateRawTransaction(transaction, height))
-    })
-  )
-  results.push(
-    await atHeight('GetAddressUtxosStream', async height => {
-      const { dataFrames } = await request(
-        'GetAddressUtxosStream',
-        encodeTransparentRequest('GetAddressUtxosStream', target.network, height)
-      )
-      if (dataFrames.length > 1) throw new Error('UTXO stream exceeded requested entry limit')
-      dataFrames.forEach(validateAddressUtxo)
-    })
-  )
-  for (const pool of SUBTREE_POOLS) {
+  const results = latest ? [latest] : []
+  if (needs('GetBlockRange'))
     results.push(
-      await runWithRetries(
-        () => probeSubtree(target, tip, request, pool, fullHistory),
-        reserveRetry
+      await atHeight('GetBlockRange', async height => {
+        validateCompactBlock(
+          await expectUnary(request('GetBlockRange', encodeBlockRangeRequest(height))),
+          height
+        )
+      })
+    )
+  if (needs('GetBlock') || needs('GetTransaction'))
+    results.push(
+      await atHeight('GetBlock', async height => {
+        txid = validateCompactBlock(
+          await expectUnary(request('GetBlock', encodeBlockRequest(height))),
+          height
+        )
+      })
+    )
+  if (needs('GetTreeState'))
+    results.push(
+      await atHeight('GetTreeState', async height => {
+        validateTreeState(
+          await expectUnary(request('GetTreeState', encodeBlockRequest(height))),
+          height,
+          target.network
+        )
+      })
+    )
+  const minedTxid = txid
+  if (needs('GetTransaction'))
+    results.push(
+      minedTxid === undefined
+        ? skipped('GetTransaction', 'Skipped because GetBlock did not provide a transaction ID')
+        : await atHeight('GetTransaction', async height => {
+            const transaction = await expectUnary(
+              request('GetTransaction', encodeTransactionRequest(minedTxid))
+            )
+            validateRawTransaction(transaction, height)
+          })
+    )
+  if (needs('GetTaddressTxids'))
+    results.push(
+      await atHeight('GetTaddressTxids', async height => {
+        const { dataFrames } = await request(
+          'GetTaddressTxids',
+          encodeTransparentRequest('GetTaddressTxids', target.network, height)
+        )
+        dataFrames.forEach(transaction => validateRawTransaction(transaction, height))
+      })
+    )
+  if (needs('GetAddressUtxosStream'))
+    results.push(
+      await atHeight('GetAddressUtxosStream', async height => {
+        const { dataFrames } = await request(
+          'GetAddressUtxosStream',
+          encodeTransparentRequest('GetAddressUtxosStream', target.network, height)
+        )
+        if (dataFrames.length > 1) throw new Error('UTXO stream exceeded requested entry limit')
+        dataFrames.forEach(validateAddressUtxo)
+      })
+    )
+  if (needs('GetMempoolStream'))
+    results.push(
+      await runWithRetries(async () => {
+        const method = 'GetMempoolStream'
+        let sample: RpcResponse | undefined
+        const result = await runCheck(target, method, async () => {
+          sample = await request(method, new Uint8Array())
+        })
+        if (sample?.idle) return skipped(method, 'No mempool data during sample')
+        return { ...result, firstMessageMs: sample?.firstMessageMs, observedHeight: tip }
+      })
+    )
+  if (target.network === 'mainnet' && (!only || only.some(item => isBonsaiCheck(item.check)))) {
+    const info = await check('GetLightdInfo', async () =>
+      decodeBonsaiHeight(await expectUnary(request('GetLightdInfo', new Uint8Array())))
+    )
+    results.push(info)
+    const bonsaiHeight = info.observedHeight
+    const probeBonsai = async (method: 'GetAddressUtxos' | 'GetTaddressTransactions') => {
+      if (bonsaiHeight === undefined) return skipped(method, 'Skipped because GetLightdInfo failed')
+      const result = await check(method, async () => {
+        const response = request(
+          method,
+          encodeTransparentRequest(method, target.network, bonsaiHeight)
+        )
+        const count =
+          method === 'GetAddressUtxos'
+            ? (await expectUnary(response)).length
+            : (await response).dataFrames.length
+        if (count !== 0) throw new Error('Unexpected data for empty Bonsai receiver')
+      })
+      return { ...result, observedHeight: bonsaiHeight }
+    }
+    const queries = ['GetAddressUtxos', 'GetTaddressTransactions'] as const
+    results.push(...(await Promise.all(queries.filter(needs).map(probeBonsai))))
+  }
+  const roots = only
+    ? only.filter(item => item.check === 'GetSubtreeRoots')
+    : SUBTREE_POOLS.map(pool => ({ pool, fullHistory }))
+  for (const root of roots) {
+    const pool = root.pool
+    if (!pool) continue
+    results.push(
+      await runWithRetries(() =>
+        probeSubtree(target, tip, request, pool, Boolean(root.fullHistory))
       )
     )
   }
@@ -204,18 +258,16 @@ async function expectUnary(response: Promise<RpcResponse>): Promise<Uint8Array> 
   return dataFrames[0]
 }
 
-async function runWithRetries(
-  operation: () => Promise<ProbeResult>,
-  reserveRetry: () => boolean
-): Promise<ProbeResult> {
+async function runWithRetries(operation: () => Promise<ProbeResult>): Promise<ProbeResult> {
   const attemptDetails: ProbeAttempt[] = []
   let result = await operation()
   while (result.outcome !== 'skipped') {
-    const { outcome, elapsedMs, error } = result
-    attemptDetails.push({ outcome, elapsedMs, ...(error === undefined ? {} : { error }) })
-    if (outcome === 'success' || attemptDetails.length > FAILURE_RETRY_COUNT || !reserveRetry())
-      break
-    result = await operation()
+    const { outcome, elapsedMs, firstMessageMs, error } = result
+    attemptDetails.push({ outcome, elapsedMs, firstMessageMs, error })
+    if (outcome === 'success' || attemptDetails.length > FAILURE_RETRY_COUNT) break
+    const retry = await operation()
+    if (retry.outcome === 'skipped') break
+    result = retry
   }
   return { ...result, attempts: attemptDetails.length, attemptDetails }
 }
@@ -223,7 +275,7 @@ async function runWithRetries(
 async function probeSubtree(
   target: RpcTarget,
   observedHeight: number | undefined,
-  request: (method: CheckName, payload: Uint8Array) => Promise<RpcResponse>,
+  request: RpcRequest,
   pool: SubtreePool,
   fullHistory: boolean
 ): Promise<ProbeResult> {
@@ -238,8 +290,11 @@ async function probeSubtree(
         : sampleSize
   const maxEntries = checkFullHistory ? 0 : sampleSize
   let rootCount: number | undefined
+  let firstMessageMs: number | undefined
   const result = await runCheck(target, check, async () => {
-    const { dataFrames } = await request(check, encodeSubtreeRootsRequest(pool, maxEntries))
+    const { dataFrames } = await request(check, encodeSubtreeRootsRequest(pool, maxEntries), ms => {
+      firstMessageMs = ms
+    })
     rootCount = dataFrames.length
     if (rootCount < minRoots || (maxEntries > 0 && rootCount > maxEntries)) {
       const expected = checkFullHistory
@@ -252,18 +307,38 @@ async function probeSubtree(
     dataFrames.forEach(validateSubtreeRoot)
   })
   if (observedHeight !== undefined) result.observedHeight = observedHeight
-  return { ...result, pool, rootCount, ...(checkFullHistory ? { fullHistory: true } : {}) }
+  return {
+    ...result,
+    pool,
+    rootCount,
+    firstMessageMs,
+    ...(checkFullHistory ? { fullHistory: true } : {})
+  }
 }
 
 async function requestRpc(
   target: RpcTarget,
   method: CheckName,
   payload: Uint8Array,
-  timeoutMs: number,
-  fetchFunction: FetchFunction
+  timeouts: ProbeTimeouts,
+  fetchFunction: FetchFunction,
+  onFirstMessage?: (elapsedMs: number) => void
 ): Promise<RpcResponse> {
+  const startedAt = Date.now()
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  const timeoutMs = timeouts[method]
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`Timed out after ${timeoutMs}ms`)),
+    timeoutMs
+  )
+  const firstMs = timeouts.subtreeFirstMessageMs ?? 10_000
+  const firstTimeout =
+    onFirstMessage && firstMs < timeoutMs
+      ? setTimeout(
+          () => controller.abort(new Error(`First message timed out after ${firstMs}ms`)),
+          firstMs
+        )
+      : null
   try {
     const response = await fetchFunction(`${target.url}${SERVICE_PATH}${method}`, {
       method: 'POST',
@@ -286,15 +361,37 @@ async function requestRpc(
       throw new Error(`Unexpected content type: ${contentType || 'missing'}`)
     }
 
-    const body = await readResponseBody(response, MAX_RESPONSE_BYTES)
+    const mempool = method === 'GetMempoolStream'
+    if (
+      mempool &&
+      response.headers.has('grpc-status') &&
+      response.headers.get('grpc-status') !== '0'
+    ) {
+      void response.body?.cancel().catch(() => {})
+      parseGrpcWebResponse(new Uint8Array(), response.headers)
+    }
+    const body = await readResponseBody(
+      response,
+      controller.signal,
+      mempool,
+      onFirstMessage &&
+        (() => {
+          clearTimeout(firstTimeout)
+          onFirstMessage(Date.now() - startedAt)
+        })
+    )
+    if (!body) return { dataFrames: [], idle: true }
+    if (mempool) {
+      const received = validateMempoolSample(body, response.headers)
+      return { dataFrames: [], firstMessageMs: received ? Date.now() - startedAt : undefined }
+    }
     const parsed = parseGrpcWebResponse(body, response.headers)
     return { dataFrames: parsed.dataFrames }
   } catch (error) {
-    if (controller.signal.aborted) {
-      throw new Error(`Timed out after ${timeoutMs}ms`)
-    }
+    controller.signal.throwIfAborted()
     throw error
   } finally {
+    clearTimeout(firstTimeout)
     clearTimeout(timeout)
   }
 }
@@ -335,29 +432,63 @@ async function runCheck(
   }
 }
 
-async function readResponseBody(response: Response, maxBytes: number): Promise<Uint8Array> {
+async function readResponseBody(
+  response: Response,
+  signal: AbortSignal,
+  mempool: boolean,
+  onFirstMessage?: () => void
+): Promise<Uint8Array | undefined> {
+  signal.throwIfAborted()
   if (!response.body) {
     return new Uint8Array()
   }
 
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
+  const header = (onFirstMessage || mempool) && new Uint8Array(GRPC_FRAME_HEADER_BYTES)
+  let firstFrameBytes: number | undefined
   let totalBytes = 0
+  const cancel = () => void reader.cancel().catch(() => undefined)
+  signal.addEventListener('abort', cancel, { once: true })
 
   try {
     while (true) {
       const { done, value } = await reader.read()
+      signal.throwIfAborted()
       if (done) break
-      totalBytes += value.length
-      if (totalBytes > maxBytes) {
-        throw new Error(`Response exceeds ${maxBytes} bytes`)
+      if (totalBytes + value.length > MAX_RESPONSE_BYTES) {
+        throw new Error(`Response exceeds ${MAX_RESPONSE_BYTES} bytes`)
       }
+      if (header && totalBytes < header.length) {
+        header.set(value.subarray(0, header.length - totalBytes), totalBytes)
+        if (totalBytes + value.length >= header.length) {
+          firstFrameBytes = firstDataFrameSize(header)
+          if (
+            mempool &&
+            firstFrameBytes !== undefined &&
+            firstFrameBytes > GRPC_FRAME_HEADER_BYTES + 2 * 1024 * 1024
+          ) {
+            throw new Error('Mempool transaction exceeds size limit')
+          }
+        }
+      }
+      totalBytes += value.length
       chunks.push(value)
+      if (firstFrameBytes !== undefined && totalBytes >= firstFrameBytes) {
+        if (mempool) {
+          cancel()
+          break
+        }
+        onFirstMessage?.()
+        firstFrameBytes = undefined
+      }
     }
   } catch (error) {
-    await reader.cancel().catch(() => undefined)
+    if (mempool && signal.aborted && totalBytes === 0) return undefined
+    if (!signal.aborted) cancel()
     throw error
   } finally {
+    signal.removeEventListener('abort', cancel)
     reader.releaseLock()
   }
 

@@ -1,8 +1,10 @@
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { matchesAccountSearch } from '@/lib/account-search'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/store/account-data-store'
+import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import type { AccountData, WalletItem, ZcashBalance } from '@/types'
 import type {
   AccountNetworksCatalogView,
@@ -12,6 +14,7 @@ import type {
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 
 export interface AccountListItem {
+  readonly nativeAccount?: AccountNetworksView
   readonly id: string
   readonly name: string
   readonly addresses: readonly Readonly<{ address: string }>[]
@@ -65,7 +68,38 @@ function compareAccountDisplayOrder(left: AccountDisplayOrder, right: AccountDis
   )
 }
 
+export function catalogAccountDisplayName(
+  account: AccountNetworksView,
+  accountDisplayNames: Readonly<Record<string, string>>
+) {
+  return getAccountDisplayName(
+    account.walletId,
+    account.accountId,
+    account.walletSource.kind === 'private-key' && account.accountDisplayName === 'Account 1'
+      ? account.walletDisplayName
+      : account.accountDisplayName,
+    accountDisplayNames
+  )
+}
+
+export function importedAccountPreferenceKeys(walletId: string, accountId: string) {
+  const scope = buildAccountKey(DEFAULT_NETWORK, walletId, accountId)
+  return { isPinned: `${scope}:pinned`, isHidden: `${scope}:hidden` }
+}
+
+type ImportedAccountPreferences = Readonly<Record<string, true>>
+
+export function importedAccountFlags(
+  walletId: string,
+  accountId: string,
+  preferences?: ImportedAccountPreferences
+) {
+  const keys = importedAccountPreferenceKeys(walletId, accountId)
+  return { isPinned: !!preferences?.[keys.isPinned], isHidden: !!preferences?.[keys.isHidden] }
+}
+
 export function buildAccountSwitcherGroups(input: {
+  readonly importedAccountPreferences?: ImportedAccountPreferences
   readonly wallets: WalletItem[]
   readonly catalogAccounts: readonly AccountNetworksView[]
   readonly accountDisplayNames: Readonly<Record<string, string>>
@@ -91,7 +125,7 @@ export function buildAccountSwitcherGroups(input: {
     for (const account of wallet.accounts) {
       const key = accountListKey(wallet.id, account.id)
       retained.add(key)
-      if (account.isHidden) continue
+      if (account.isHidden || !isAccountProjected(wallet, account)) continue
       accountOrder.set(key, {
         isPinned: Boolean(account.isPinned),
         createdAt: wallet.createdAt,
@@ -111,6 +145,15 @@ export function buildAccountSwitcherGroups(input: {
   }
   for (const account of catalogAccounts) {
     if (retained.has(accountListKey(account.walletId, account.accountId))) continue
+    const flags =
+      account.walletSource.kind === 'private-key'
+        ? importedAccountFlags(
+            account.walletId,
+            account.accountId,
+            input.importedAccountPreferences
+          )
+        : null
+    if (flags?.isHidden) continue
     const groupId =
       account.walletSource.kind === 'private-key' ? 'private-keys' : `wallet:${account.walletId}`
     const group = groups.get(groupId) ?? {
@@ -128,24 +171,19 @@ export function buildAccountSwitcherGroups(input: {
       )
     }
     accountOrder.set(accountListKey(account.walletId, account.accountId), {
-      isPinned: false,
+      isPinned: flags?.isPinned ?? false,
       createdAt: account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER,
       accountIndex: account.accountIndex
     })
-    group.accounts.push({
+    const item = {
       walletId: account.walletId,
       accountId: account.accountId,
-      name: getAccountDisplayName(
-        account.walletId,
-        account.accountId,
-        account.walletSource.kind === 'private-key' && account.accountDisplayName === 'Account 1'
-          ? account.walletDisplayName
-          : account.accountDisplayName,
-        accountDisplayNames
-      ),
+      name: catalogAccountDisplayName(account, accountDisplayNames),
       networks: account.networks,
       active: account.active && !hasRetainedSelection
-    })
+    }
+    if (flags?.isPinned) pinnedAccounts.push(item)
+    else group.accounts.push(item)
     groups.set(groupId, group)
   }
   const sortAccounts = (accounts: SwitcherAccount[]) =>
@@ -218,18 +256,21 @@ export function resolveAccountPortfolioValue(
 ): AccountPortfolioValueSnapshot | null {
   const key = buildAccountKey(network, walletId, accountId)
   const snapshot = portfolioValues.get(key)
-  if (snapshot) return snapshot
+  if (snapshot) return snapshot.complete || snapshot.totalUsd !== '0' ? snapshot : null
   const balance = zcashBalances.get(key)
   if (!balance || zecPrice <= 0) return null
+  const totalUsd = safeBig(balance.total).times(zecPrice)
+  if (totalUsd.eq(0)) return null
   return Object.freeze({
     valuationBasis: 'wallet-assets-v2',
-    totalUsd: safeBig(balance.total).times(zecPrice).toFixed(),
+    totalUsd: totalUsd.toFixed(),
     updatedAt: 0,
     complete: false
   })
 }
 
 export function buildVisibleAccountList(input: {
+  readonly importedAccountPreferences?: ImportedAccountPreferences
   readonly wallets: WalletItem[]
   readonly accountDisplayNames: Record<string, string>
   readonly nativeAccounts: AccountNetworksCatalogView['accounts']
@@ -267,21 +308,24 @@ export function buildVisibleAccountList(input: {
     ])
   )
   const accounts: AccountListItem[] = input.wallets.flatMap(wallet =>
-    wallet.accounts.map(account => ({
-      id: account.id,
-      name: getAccountDisplayName(wallet.id, account.id, account.name, input.accountDisplayNames),
-      addresses: Object.freeze(
-        uniqueSearchAddresses([
-          account.addresses.shielded,
-          account.addresses.transparent,
-          ...catalogAddresses(catalogByAccount.get(accountListKey(wallet.id, account.id)))
-        ])
-      ),
-      isPinned: account.isPinned || false,
-      isHidden: account.isHidden || false,
-      walletId: wallet.id,
-      walletName: formatWalletName(wallet, input.wallets)
-    }))
+    wallet.accounts
+      .filter(account => isAccountProjected(wallet, account))
+      .map(account => ({
+        id: account.id,
+        name: getAccountDisplayName(wallet.id, account.id, account.name, input.accountDisplayNames),
+        addresses: Object.freeze(
+          uniqueSearchAddresses([
+            account.addresses.shielded,
+            account.addresses.transparent,
+            account.addresses.bonsai ?? '',
+            ...catalogAddresses(catalogByAccount.get(accountListKey(wallet.id, account.id)))
+          ])
+        ),
+        isPinned: account.isPinned || false,
+        isHidden: account.isHidden || false,
+        walletId: wallet.id,
+        walletName: formatWalletName(wallet, input.wallets)
+      }))
   )
   const filteredAccounts = accounts.filter(account =>
     matchesAccountSearch(account, input.searchQuery)
@@ -301,21 +345,11 @@ export function buildVisibleAccountList(input: {
       )
     )
   )
-  const sortedAccounts = [...filteredAccounts].sort((left, right) => {
-    return (
-      compareAccountDisplayOrder(
-        accountOrder.get(accountListKey(left.walletId, left.id))!,
-        accountOrder.get(accountListKey(right.walletId, right.id))!
-      ) || Number(left.isHidden) - Number(right.isHidden)
-    )
-  })
-  const retainedAccountKeys = new Set(
-    accounts.map(account => accountListKey(account.walletId, account.id))
-  )
+  const sortedAccounts = [...filteredAccounts]
   const query = input.searchQuery.trim().toLowerCase()
   const nativeAccounts = input.nativeAccounts
     .filter(account => {
-      if (retainedAccountKeys.has(accountListKey(account.walletId, account.accountId))) return false
+      if (accountOrder.has(accountListKey(account.walletId, account.accountId))) return false
       return (
         !query ||
         account.accountDisplayName.toLowerCase().includes(query) ||
@@ -325,11 +359,10 @@ export function buildVisibleAccountList(input: {
         catalogAddresses(account).some(address => address.toLowerCase().includes(query))
       )
     })
-    .map(account =>
-      account.walletSource.kind === 'private-key' && account.accountDisplayName === 'Account 1'
-        ? { ...account, accountDisplayName: account.walletDisplayName }
-        : account
-    )
+    .map(account => ({
+      ...account,
+      accountDisplayName: catalogAccountDisplayName(account, input.accountDisplayNames)
+    }))
   const filteredAccountKeys = new Set(
     filteredAccounts.map(account => accountListKey(account.walletId, account.id))
   )
@@ -402,8 +435,37 @@ export function buildVisibleAccountList(input: {
       groups.set(id, group)
     }
     group.createdAt = Math.min(group.createdAt, account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
+    const flags = importedAccountFlags(
+      account.walletId,
+      account.accountId,
+      input.importedAccountPreferences
+    )
+    if (flags.isHidden || flags.isPinned) {
+      accountOrder.set(accountListKey(account.walletId, account.accountId), {
+        isPinned: flags.isPinned,
+        createdAt: account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER,
+        accountIndex: account.accountIndex
+      })
+      sortedAccounts.push({
+        nativeAccount: account,
+        id: account.accountId,
+        walletId: account.walletId,
+        name: account.accountDisplayName,
+        walletName: account.walletDisplayName,
+        addresses: uniqueSearchAddresses(catalogAddresses(account)),
+        ...flags
+      })
+      continue
+    }
     group.accounts.push({ kind: 'native', account })
   }
+  sortedAccounts.sort(
+    (left, right) =>
+      compareAccountDisplayOrder(
+        accountOrder.get(accountListKey(left.walletId, left.id))!,
+        accountOrder.get(accountListKey(right.walletId, right.id))!
+      ) || Number(left.isHidden) - Number(right.isHidden)
+  )
   const regularEntries = [...groups.values()]
     .sort((left, right) =>
       compareAccountDisplayOrder(

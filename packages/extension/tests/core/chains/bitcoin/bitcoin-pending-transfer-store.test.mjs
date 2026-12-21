@@ -1,7 +1,14 @@
 import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { initEccLib, networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
+import {
+  address as bitcoinAddress,
+  initEccLib,
+  networks,
+  payments,
+  Psbt,
+  Transaction
+} from 'bitcoinjs-lib'
 
 import {
   parseTransactionId,
@@ -49,6 +56,15 @@ function sessionStore() {
   }
 }
 
+// SegWit v0 inputs are signed against their full previous transaction.
+function fundingTransaction(owner, valueSats) {
+  const funding = new Transaction()
+  funding.version = 2
+  funding.addInput(Buffer.alloc(32, 1), 0xffffffff)
+  funding.addOutput(bitcoinAddress.toOutputScript(owner, networks.bitcoin), valueSats)
+  return funding
+}
+
 function preparedContext() {
   const privateKey = Buffer.alloc(32)
   privateKey[31] = 1
@@ -62,6 +78,7 @@ function preparedContext() {
     network: networks.bitcoin
   }).address
   if (!signer || !recipient) throw new Error('Unable to derive Bitcoin test addresses')
+  const funding = fundingTransaction(signer, 50300)
   const selection = selectBitcoinCoins({
     chainId,
     accountIndex: 0,
@@ -79,7 +96,7 @@ function preparedContext() {
         address: signer,
         derivationPath: "m/84'/0'/0'/0/0",
         publicKey: `0x${publicKey.toString('hex')}`,
-        transactionId: 'a'.repeat(64),
+        transactionId: funding.getId(),
         outputIndex: 0,
         valueSats: '50300',
         blockHeight: 899_999
@@ -89,7 +106,8 @@ function preparedContext() {
   const prepared = buildBitcoinPsbt({
     selection,
     masterFingerprint: '0x01020304',
-    lockTime: 900_000
+    lockTime: 900_000,
+    previousTransactions: [{ transactionId: funding.getId(), rawTransactionHex: funding.toHex() }]
   })
   const psbt = Psbt.fromBase64(prepared.psbtBase64)
   return {
@@ -106,7 +124,7 @@ function preparedContext() {
         inputs: [
           {
             index: 0,
-            transactionId: 'a'.repeat(64),
+            transactionId: funding.getId(),
             outputIndex: 0,
             amountSats: '50300',
             sequence: 0xfffffffd,
@@ -155,7 +173,7 @@ function awaitingRecord() {
       addressType: 'p2wpkh',
       transactionId,
       state: 'reserved',
-      outpoints: [{ transactionId: 'a'.repeat(64), outputIndex: 0 }],
+      outpoints: [{ transactionId: fundingTransaction(signer, 50300).getId(), outputIndex: 0 }],
       createdAt: 1_000,
       updatedAt: 1_000
     },

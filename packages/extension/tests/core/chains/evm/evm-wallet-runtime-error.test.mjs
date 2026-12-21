@@ -39,7 +39,15 @@ test.describe('EVM wallet runtime error mapping', () => {
     })
     expect(
       mapEvmWalletRuntimeError(
-        new EvmTransactionError('simulation-failed', 'private revert detail')
+        new EvmTransactionError(
+          'simulation-failed',
+          'EVM transaction simulation failed',
+          undefined,
+          {
+            code: 3,
+            message: 'private revert detail'
+          }
+        )
       )
     ).toEqual({
       code: 'simulation-failed',

@@ -22,7 +22,8 @@ import {
 } from '@/core/chains/registry'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import type { TransactionGraph } from '@/core/transactions/domain'
-import { EXTENSION_ACTIVITY_ROUTE, EXTENSION_POPUP_PATH } from '@/config/extension'
+import { homeActivityPath, type ActivityRoute } from '@/lib/wallet-entry'
+import { InFlightRequests } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getActiveChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
@@ -34,7 +35,7 @@ import {
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { Network, Transaction } from '@/types/wallet'
 
-export const ACTIVITY_RECEIPTS_ALARM = 'activity-receipts'
+export const SEND_QUEUE_NOTIFICATION_ID = 'evm-dapp-send-queue'
 const NOTIFICATION_PREFIX = 'activity-transaction:'
 const TRACKING_EPOCH_KEY = 'activity-notifications-enabled-at'
 const MAX_PENDING_RECEIPTS = 2_000
@@ -54,6 +55,7 @@ interface NotificationState {
 }
 
 interface ActivityNotificationOptions {
+  readonly openActivity: (route: ActivityRoute) => Promise<void>
   readonly activeScope: () => Promise<ScopedAccount | null>
   readonly hasUnlockSession: () => Promise<boolean>
   readonly assetMetadata: (assetId: string) => AssetDisplayMetadata | undefined
@@ -102,7 +104,7 @@ async function notificationId(identity: string): Promise<string> {
 
 export class ActivityNotifications {
   private tail: Promise<unknown> = Promise.resolve()
-  private polling?: Promise<void>
+  private readonly polling = new InFlightRequests<void>()
   private epoch?: Promise<number>
   private readonly successfulReads = new Map<string, Map<string, number>>()
 
@@ -117,10 +119,6 @@ export class ActivityNotifications {
 
   async initialize(): Promise<void> {
     await this.enabledAt()
-    if (!(await chrome.alarms.get(ACTIVITY_RECEIPTS_ALARM))) {
-      await chrome.alarms.create(ACTIVITY_RECEIPTS_ALARM, { periodInMinutes: 5 })
-      await this.refreshReceipts()
-    }
   }
 
   async observeGraph(
@@ -164,17 +162,14 @@ export class ActivityNotifications {
     }
   }
 
-  refreshReceipts(): Promise<void> {
-    if (this.polling) return this.polling
-    this.polling = this.pollReceipts().finally(() => {
-      this.polling = undefined
-    })
-    return this.polling
-  }
-
-  private async pollReceipts(): Promise<void> {
+  async refreshReceipts(): Promise<void> {
     const scope = await this.options.activeScope()
     if (!scope) return
+    const key = notificationStateKey(scope)
+    return this.polling.get(key) ?? this.polling.start([key], () => this.pollReceipts(scope))
+  }
+
+  private async pollReceipts(scope: ScopedAccount): Promise<void> {
     const { keyDomainId, accountId } = scope
     const [activity, epoch, graphs] = await Promise.all([
       this.options.readActivity(true, scope),
@@ -224,27 +219,26 @@ export class ActivityNotifications {
   }
 
   async open(id: string): Promise<void> {
-    if (!id.startsWith(NOTIFICATION_PREFIX)) return
-    const scope = await this.options.activeScope().catch(() => null)
-    let route = EXTENSION_ACTIVITY_ROUTE
-    if (scope) {
-      const delivery = (await readState(scope)).deliveries[id]
-      if (delivery) {
-        const activity = await this.options.readActivity(false, scope).catch(() => null)
-        const item =
-          activity && matchesScope({ ...activity.scope, network: DEFAULT_NETWORK }, scope)
-            ? activity.items.find(item => item.id === delivery.itemId)
-            : undefined
-        if (matchesScope(await this.options.activeScope(), scope)) {
-          const params = new URLSearchParams({ tab: 'activity', transactionId: delivery.itemId })
-          const domain = (item ? getActivityBalanceDomains(item)[0] : undefined) ?? delivery.domain
-          if (domain && domain !== 'public') params.set('domain', domain)
-          route = `/?${params}`
-        }
-      }
-    }
-    await chrome.tabs.create({ url: chrome.runtime.getURL(`${EXTENSION_POPUP_PATH}#${route}`) })
+    if (id !== SEND_QUEUE_NOTIFICATION_ID && !id.startsWith(NOTIFICATION_PREFIX)) return
+    const route =
+      id === SEND_QUEUE_NOTIFICATION_ID ? homeActivityPath() : await this.receiptRoute(id)
+    await this.options.openActivity(route)
     await chrome.notifications.clear(id)
+  }
+
+  private async receiptRoute(id: string): Promise<ActivityRoute> {
+    const scope = await this.options.activeScope().catch(() => null)
+    if (!scope) return homeActivityPath()
+    const delivery = (await readState(scope)).deliveries[id]
+    if (!delivery) return homeActivityPath()
+    const activity = await this.options.readActivity(false, scope).catch(() => null)
+    if (!matchesScope(await this.options.activeScope(), scope)) return homeActivityPath()
+    const item =
+      activity && matchesScope({ ...activity.scope, network: DEFAULT_NETWORK }, scope)
+        ? activity.items.find(item => item.id === delivery.itemId)
+        : undefined
+    const domain = (item ? getActivityBalanceDomains(item)[0] : undefined) ?? delivery.domain
+    return homeActivityPath(domain, delivery.itemId)
   }
 
   private enabledAt(): Promise<number> {

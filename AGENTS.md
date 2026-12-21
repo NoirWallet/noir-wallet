@@ -17,6 +17,7 @@ This is the shared guide for coding agents. `CLAUDE.md` points here without dupl
 
 The popup and approval UI initiate actions; the Background service worker owns dApp requests, approvals, transaction orchestration, monitoring, and sync. Background owns the offscreen document, which keeps the compute Worker and packaged Zcash WASM available across popup lifetimes. The internal multichain command protocol lives in `packages/extension/src/core/keyring/`; the public dApp API belongs to `packages/sdk/` and the [provider guide](./packages/docs/content/docs/developers/provider-api.mdx).
 
+- Call existing services directly within the same trust and execution boundary. Keep a Background adapter only when it owns a distinct responsibility, such as authorization, account binding, or transaction recovery. Remove pass-through wrappers and preserve failure reasons so callers do not have to repeat work to recover them.
 - Render from available local state without waiting for WASM or network initialization. Disable actions until ready, then await their prerequisites in the action handler. Keep non-critical catch-up sync off the UI completion path after a Zcash broadcast is recorded locally.
 - Keep wallet computation and credential persistence behind their existing Worker and keyring boundaries. Do not route secret material through UI or dApp messages for convenience.
 
@@ -34,7 +35,7 @@ V2 ships one extension with a mutually exclusive runtime Mainnet/Testnet Mode. O
 - Keep session credentials in `chrome.storage.session`, never persistent local storage. Treat wallet credential or IndexedDB schema changes as migrations and preserve existing encrypted credentials and snapshots.
 - Persist wallet or account metadata removal before clearing credentials and caches. Use the shared metadata and cache locks so stale extension contexts cannot restore deleted state; retain recovery markers until interrupted cleanup completes.
 - Validate origin, permission, active account, chain, network, and reviewed payload again at every sensitive dApp request and before signing or submission. A late approval or fee update must not replace a rejected review or execute against changed authorization. Bind transaction execution and recovery to the approved account and payload.
-- Never log recovery phrases, passwords, private keys, session material, decrypted data, signatures, addresses, balances, amounts, dApp origins, or raw transaction/request payloads to exported diagnostics. Use the existing diagnostic pipeline for safe failure stages; keep temporary timing details out of persisted logs. See [analytics events](./docs/analytics-events.md) for the separate reporting boundary.
+- Never log recovery phrases, passwords, private keys, session material, decrypted data, signatures, addresses, balances, amounts, dApp origins, or raw transaction/request payloads to exported diagnostics. Use the existing diagnostic pipeline for safe failure stages; keep temporary timing details out of persisted logs.
 - Hardware transaction and signing capabilities must match the vendor adapter and active account. Zcash Keystone and Ledger transactions use their PCZT flows; their message-signing and lending identity methods are unsupported.
 
 ## Async and Transaction Boundaries

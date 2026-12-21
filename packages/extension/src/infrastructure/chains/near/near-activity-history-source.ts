@@ -1,6 +1,6 @@
 import type { ActivityItem, ActivityScope } from '@/core/activity'
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, request } from '@/lib/fetch'
 
 import { readNearAccountId } from './near-rpc-codecs'
 
@@ -191,20 +191,18 @@ export function createNearActivityHistorySource(
     accountId: string,
     direction: NearIndexedTransfer['direction']
   ): Promise<readonly NearIndexedTransfer[]> => {
-    const response = await fetchWithTimeout(`${TRANSFERS_API_ORIGIN}/v0/transfers`, {
-      ...jsonRequestInit(
-        { method: 'POST', cache: 'no-store', credentials: 'omit' },
-        {
-          account_id: accountId,
-          direction: direction === 'incoming' ? 'receiver' : 'sender',
-          desc: true,
-          limit: TRANSFERS_PER_DIRECTION,
-          ignore_system: true
-        }
-      ),
+    const response = await request(`${TRANSFERS_API_ORIGIN}/v0/transfers`, {
+      json: {
+        account_id: accountId,
+        direction: direction === 'incoming' ? 'receiver' : 'sender',
+        desc: true,
+        limit: TRANSFERS_PER_DIRECTION,
+        ignore_system: true
+      },
       timeoutMs: REQUEST_TIMEOUT_MS,
       maxBytes: MAXIMUM_RESPONSE_BYTES,
       fetcher: config.fetchImpl,
+      responseType: 'response',
       acceptHttpErrors: 'status-only'
     }).catch(error => {
       if (error instanceof FetchResponseTooLargeError) {

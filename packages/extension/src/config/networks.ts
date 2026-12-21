@@ -10,9 +10,17 @@ export interface NetworkConfig {
   /** Self-hosted zcashd-style JSON-RPC node (address index + tx queries); empty = unavailable */
   nodeRpcUrl: string
   compactBlockCdn: { baseUrl: string } | null
-  explorerUrl: string
   description: string
 }
+
+export function isBonsaiTestnetRpc(rpcUrl: string): boolean {
+  const origin = new URL(rpcUrl).origin
+  return (
+    origin === RPC_DEFAULT_ENDPOINTS.zcash.testnet.url || origin === 'https://nu8.valargroup.dev'
+  )
+}
+
+export const ZECBLOCK_PRIVATE_URL = 'https://private.zecblock.com'
 
 export const NETWORKS: Record<Network, NetworkConfig> = {
   mainnet: {
@@ -21,8 +29,7 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     chainId: 1,
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.mainnet.url,
     nodeRpcUrl: 'https://zcash-wallet-history.deltarpc.com',
-    compactBlockCdn: { baseUrl: 'https://zcashblocks.deltarpc.com/compact-blocks/v1' },
-    explorerUrl: 'https://blockchair.com/zcash',
+    compactBlockCdn: { baseUrl: 'https://zcashblocks.deltarpc.com/compact-blocks/v3' },
     description: 'Production network for real transactions'
   },
   testnet: {
@@ -30,10 +37,8 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
     name: 'Zcash Testnet',
     chainId: 2,
     rpcUrl: RPC_DEFAULT_ENDPOINTS.zcash.testnet.url,
-    nodeRpcUrl:
-      'https://lingering-lively-dinghy.zec-testnet.quiknode.pro/17d5a5100419bb2d3571523748bc75347495d47d/',
+    nodeRpcUrl: '',
     compactBlockCdn: null,
-    explorerUrl: 'https://testnet.cipherscan.app',
     description: 'Test network for development'
   }
 }
@@ -495,27 +500,6 @@ const KNOWN_EVM_NETWORK_IDENTITIES: Readonly<Record<Network, readonly EvmNetwork
 
 export function getKnownEvmNetworkIdentities(network: Network): readonly EvmNetworkIdentity[] {
   return KNOWN_EVM_NETWORK_IDENTITIES[network]
-}
-
-const EVM_ANKR_HISTORY_BLOCKCHAINS: Readonly<Record<string, string>> = Object.freeze({
-  'eip155:1': 'eth',
-  'eip155:10': 'optimism',
-  'eip155:56': 'bsc',
-  'eip155:100': 'gnosis',
-  'eip155:137': 'polygon',
-  'eip155:196': 'xlayer',
-  'eip155:8453': 'base',
-  'eip155:42161': 'arbitrum',
-  'eip155:43114': 'avalanche',
-  'eip155:11155111': 'eth_sepolia',
-  'eip155:84532': 'base_sepolia',
-  'eip155:11155420': 'optimism_sepolia',
-  'eip155:80002': 'polygon_amoy',
-  'eip155:43113': 'avalanche_fuji'
-})
-
-export function getEvmAnkrHistoryBlockchain(chainId: string): string | undefined {
-  return EVM_ANKR_HISTORY_BLOCKCHAINS[chainId]
 }
 
 export const EVM_NETWORKS = Object.freeze({

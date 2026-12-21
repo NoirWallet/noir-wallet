@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ReactNode } from 'react'
 
@@ -52,9 +53,16 @@ export function AccountAddressSelectorButton({
   readonly disabled?: boolean
   readonly onClick: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <Tooltip
-      content={mode === 'private' ? 'Incognito' : mode === 'custom' ? 'Custom address' : 'Public'}
+      content={
+        mode === 'private'
+          ? 'Incognito'
+          : mode === 'custom'
+            ? t('account.customAddress')
+            : t('portfolio.public')
+      }
     >
       <button
         type="button"
@@ -68,7 +76,11 @@ export function AccountAddressSelectorButton({
         )}
       >
         <span className="truncate font-mono" title={address}>
-          {address ? formatSortAddress(address) : mode === 'custom' ? 'Custom address' : 'Wallet'}
+          {address
+            ? formatSortAddress(address)
+            : mode === 'custom'
+              ? t('account.customAddress')
+              : t('onboarding.wallet')}
         </span>
         {showModeBadge && mode !== 'custom' ? (
           <ExecutionAccountBadge mode={mode} />
@@ -106,7 +118,8 @@ export function ExecutionAccountBadge({
   readonly iconOnly?: boolean
   readonly className?: string
 }) {
-  const label = mode === 'private' ? 'Incognito' : 'Public'
+  const { t } = useTranslation()
+  const label = mode === 'private' ? 'Incognito' : t('portfolio.public')
   const badge = (
     <span
       aria-label={iconOnly ? label : undefined}
@@ -137,7 +150,7 @@ function ExecutionAccountOptionRow({
   locked = disabled,
   label,
   address,
-  unavailableLabel = 'Address unavailable',
+  unavailableLabel,
   detail,
   ariaLabel,
   onClick
@@ -148,7 +161,7 @@ function ExecutionAccountOptionRow({
   readonly locked?: boolean
   readonly label: string
   readonly address?: string
-  readonly unavailableLabel?: string
+  readonly unavailableLabel: string
   readonly detail?: ReactNode
   readonly ariaLabel?: string
   readonly onClick: () => void
@@ -218,7 +231,6 @@ export function ExecutionAccountSelectorDialog({
   mainBalance,
   privateBalance,
   symbol,
-  purpose = 'source',
   onCustomAddress,
   onFundPrivate
 }: {
@@ -232,10 +244,10 @@ export function ExecutionAccountSelectorDialog({
   readonly mainBalance?: string
   readonly privateBalance?: string
   readonly symbol?: string
-  readonly purpose?: 'source' | 'destination'
   readonly onCustomAddress?: () => void
   readonly onFundPrivate?: () => void
 }) {
+  const { t } = useTranslation()
   const options: readonly ExecutionAccountOption[] = [
     { mode: 'main', address: mainAddress, balance: mainBalance },
     { mode: 'private', address: privateAddress, balance: privateBalance }
@@ -245,16 +257,10 @@ export function ExecutionAccountSelectorDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent position="bottom" className="gap-0 p-0" showCloseButton>
         <DialogHeader className="px-5 pb-4 pt-5">
-          <DialogTitle className="text-center">Choose {purpose} account</DialogTitle>
-          <DialogDescription className="sr-only">
-            Choose an account for this action
-          </DialogDescription>
+          <DialogTitle className="text-center">{t('account.chooseSource')}</DialogTitle>
+          <DialogDescription className="sr-only">{t('account.chooseForAction')}</DialogDescription>
         </DialogHeader>
-        <div
-          role="radiogroup"
-          aria-label={`${purpose === 'source' ? 'Source' : 'Destination'} account`}
-          className="space-y-2 px-4 pb-5"
-        >
+        <div role="radiogroup" aria-label={t('account.source')} className="space-y-2 px-4 pb-5">
           {options.map(option => {
             const selected = value === option.mode
             const disabled = option.mode === 'private' && !privateAvailable
@@ -264,9 +270,15 @@ export function ExecutionAccountSelectorDialog({
                 mode={option.mode}
                 selected={selected}
                 disabled={disabled}
-                label={option.mode === 'private' ? 'Incognito account' : 'Public account'}
+                label={
+                  option.mode === 'private'
+                    ? t('account.incognitoAccount')
+                    : t('account.publicAccount')
+                }
                 address={option.address}
-                unavailableLabel={disabled ? 'Not available' : 'Address unavailable'}
+                unavailableLabel={
+                  disabled ? t('account.notAvailable') : t('account.addressUnavailable')
+                }
                 onClick={() => {
                   if (selected) {
                     onOpenChange(false)
@@ -300,7 +312,7 @@ export function ExecutionAccountSelectorDialog({
               }}
             >
               <Icon icon="lucide:map-pin" width={17} height={17} />
-              Custom address
+              {t('account.customAddress')}
             </button>
           )}
         </div>
@@ -315,7 +327,7 @@ export function ExecutionAccountSelectorDialog({
               className="flex items-center justify-center gap-2 rounded-xl text-sm font-medium text-private transition-colors hover:bg-private/10"
             >
               <Icon icon="lucide:plus" width={15} height={15} />
-              Transfer to Incognito
+              {t('account.transferToIncognito')}
             </button>
           </DialogFooter>
         )}

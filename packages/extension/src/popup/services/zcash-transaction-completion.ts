@@ -1,8 +1,27 @@
 import { TimeoutError } from '@/lib/async-utils'
-import { getResponseErrorMessage } from '@/lib/errors'
+import { classifyError, getResponseErrorMessage } from '@/lib/errors'
+import { MIN_SHIELDING_BALANCE_MESSAGE } from '@/core/zcash/shielding'
+import {
+  RPC_ENDPOINT_UNAVAILABLE_MESSAGE,
+  WALLET_BUSY_MESSAGE,
+  ZCASH_TRANSACTION_EXPIRED_MESSAGE
+} from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { decodeZcashPreBroadcastError } from '@/core/zcash/transfer-result'
 import type { ZcashTxCompletedMessage } from '@/types/transaction-messages'
+
+export function getZcashTransactionFailureMessage(error: unknown, code?: unknown): string {
+  const message = error instanceof Error ? error.message : error
+  if (
+    message === MIN_SHIELDING_BALANCE_MESSAGE ||
+    message === ZCASH_TRANSACTION_EXPIRED_MESSAGE ||
+    message === WALLET_BUSY_MESSAGE ||
+    message === RPC_ENDPOINT_UNAVAILABLE_MESSAGE
+  ) {
+    return message
+  }
+  return decodeZcashPreBroadcastError(code)?.message ?? classifyError(error).userMessage
+}
 
 export function waitForZcashTxCompleted(
   accountKey: string,

@@ -28,21 +28,40 @@ export interface PortfolioScope {
   readonly accountId: AccountId
 }
 
-export interface PortfolioBalanceSnapshot {
+export const PORTFOLIO_BALANCE_TOTALS = {
+  totalRaw: 'Portfolio total balance',
+  spendableRaw: 'Portfolio spendable balance',
+  availableRaw: 'Portfolio available balance',
+  pendingRaw: 'Portfolio pending balance'
+} as const
+
+export const PORTFOLIO_AGGREGATED_BALANCE_FACETS = [
+  ['shieldableRaw', 'Portfolio shieldable balance'],
+  ['shieldedRaw', 'Portfolio shielded balance'],
+  ['transparentRaw', 'Portfolio transparent balance'],
+  ['bonsaiRaw', 'Portfolio Bonsai balance'],
+  ['shieldedPendingRaw', 'Portfolio shielded pending balance'],
+  ['transparentPendingRaw', 'Portfolio transparent pending balance'],
+  ['bonsaiPendingRaw', 'Portfolio Bonsai pending balance'],
+  ['mainRaw', 'Portfolio Main balance'],
+  ['privateRaw', 'Portfolio Private balance']
+] as const
+
+export const PORTFOLIO_BALANCE_FACETS = [
+  ...PORTFOLIO_AGGREGATED_BALANCE_FACETS,
+  ['privateOnchainRaw', 'Portfolio Private on-chain balance'],
+  ['confidentialRaw', 'Portfolio Confidential balance']
+] as const
+
+export type PortfolioBalanceFacet = (typeof PORTFOLIO_BALANCE_FACETS)[number][0]
+
+export type PortfolioBalanceView = Readonly<
+  Record<keyof typeof PORTFOLIO_BALANCE_TOTALS, string> &
+    Partial<Record<PortfolioBalanceFacet, string>>
+>
+
+export interface PortfolioBalanceSnapshot extends PortfolioBalanceView {
   readonly assetId: string
-  readonly totalRaw: string
-  readonly spendableRaw: string
-  readonly availableRaw: string
-  readonly pendingRaw: string
-  readonly shieldableRaw?: string
-  readonly shieldedRaw?: string
-  readonly transparentRaw?: string
-  readonly shieldedPendingRaw?: string
-  readonly transparentPendingRaw?: string
-  readonly mainRaw?: string
-  readonly privateRaw?: string
-  readonly privateOnchainRaw?: string
-  readonly confidentialRaw?: string
   readonly updatedAt: number
 }
 
@@ -51,22 +70,6 @@ export interface PortfolioSourceSnapshot {
   readonly status: PortfolioSourceStatus
   readonly balances: readonly PortfolioBalanceSnapshot[]
   readonly errorCode?: PortfolioReadErrorCode
-}
-
-export interface PortfolioBalanceView {
-  readonly totalRaw: string
-  readonly spendableRaw: string
-  readonly availableRaw: string
-  readonly pendingRaw: string
-  readonly shieldableRaw?: string
-  readonly shieldedRaw?: string
-  readonly transparentRaw?: string
-  readonly shieldedPendingRaw?: string
-  readonly transparentPendingRaw?: string
-  readonly mainRaw?: string
-  readonly privateRaw?: string
-  readonly privateOnchainRaw?: string
-  readonly confidentialRaw?: string
 }
 
 export interface PortfolioAssetView {

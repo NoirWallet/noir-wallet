@@ -5,10 +5,11 @@ import { PasswordStrength } from './PasswordStrength'
 import { PasswordInput } from './PasswordInput'
 import { LabeledCheckbox } from '../common/LabeledCheckbox'
 import { PASSWORD_POLICY } from '@/config/wallet'
-import { getNewPasswordValidationError, isNewPasswordValid } from '@/core/wallet/password-policy'
+import { getNewPasswordIssue } from '@/core/wallet/password-policy'
 import { classifyError } from '@/lib/errors'
 import { openModal } from '../../provider/ModalManager'
 import { TermsOfUse } from '../../pages/settings/TermsOfUse'
+import { useTranslation } from '@/i18n'
 
 type PasswordFormMode = 'create' | 'import' | 'change'
 
@@ -31,6 +32,7 @@ export function PasswordForm({
   onSubmit,
   onBack
 }: PasswordFormProps) {
+  const { t } = useTranslation()
   const [currentPassword, setCurrentPassword] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -38,9 +40,11 @@ export function PasswordForm({
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const passwordError = password ? getNewPasswordValidationError(password) : null
+  const passwordIssue = getNewPasswordIssue(password)
+  const passwordLength = { min: PASSWORD_POLICY.MIN_LENGTH, max: PASSWORD_POLICY.MAX_LENGTH }
+  const [termsPrefix, termsSuffix] = t('onboarding.agreeToTerms').split('{terms}')
   const isValid =
-    isNewPasswordValid(password) &&
+    !passwordIssue &&
     password === confirmPassword &&
     (!showTerms || agreedToTerms) &&
     (mode !== 'change' || currentPassword.length > 0)
@@ -73,43 +77,44 @@ export function PasswordForm({
         <div className="space-y-4">
           {mode === 'change' && (
             <PasswordInput
-              label="Current Password"
+              label={t('onboarding.currentPassword')}
               value={currentPassword}
               onChange={setCurrentPassword}
-              placeholder="Enter current password"
+              placeholder={t('onboarding.enterCurrentPassword')}
             />
           )}
 
           <PasswordInput
-            label={mode === 'change' ? 'New Password' : 'Password'}
+            label={t(mode === 'change' ? 'onboarding.newPassword' : 'onboarding.password')}
             value={password}
             onChange={setPassword}
             placeholder={
               mode === 'change'
-                ? 'Enter new password'
-                : `${PASSWORD_POLICY.MIN_LENGTH}–${PASSWORD_POLICY.MAX_LENGTH} characters`
+                ? t('onboarding.enterNewPassword')
+                : t('onboarding.passwordLength', passwordLength)
             }
-            error={passwordError ?? undefined}
+            error={
+              password && passwordIssue
+                ? t(`onboarding.${passwordIssue}`, passwordLength)
+                : undefined
+            }
           />
 
           <PasswordStrength password={password} />
 
           <PasswordInput
-            label="Confirm Password"
+            label={t('onboarding.confirmPassword')}
             value={confirmPassword}
             onChange={setConfirmPassword}
-            placeholder="Confirm password"
+            placeholder={t('onboarding.confirmPasswordPlaceholder')}
             error={
               error ||
               (confirmPassword && password !== confirmPassword
-                ? 'Passwords do not match'
+                ? t('onboarding.passwordsMismatch')
                 : undefined)
             }
           />
-          <div className="text-xs text-muted">
-            * Use {PASSWORD_POLICY.MIN_LENGTH}–{PASSWORD_POLICY.MAX_LENGTH} characters. Spaces and
-            symbols are allowed; your password is used exactly as entered.
-          </div>
+          <div className="text-xs text-muted">{t('onboarding.passwordInstructions')}</div>
         </div>
       </div>
 
@@ -121,19 +126,21 @@ export function PasswordForm({
               onChange={setAgreedToTerms}
               label={
                 <span>
-                  I agree to the{' '}
+                  {termsPrefix}
                   <button
                     type="button"
                     onClick={() =>
                       openModal({
                         showCloseButton: true,
+                        closeLabel: t('common.close'),
                         body: () => <TermsOfUse embedded />
                       })
                     }
                     className="text-muted hover:text-foreground underline cursor-pointer"
                   >
-                    Terms of Use
+                    {t('onboarding.termsOfUse')}
                   </button>
+                  {termsSuffix}
                 </span>
               }
             />
@@ -144,7 +151,7 @@ export function PasswordForm({
           disabled={!isValid || isSubmitting}
           className="w-full h-[45px]"
         >
-          {isSubmitting ? 'Processing...' : submitText}
+          {isSubmitting ? t('onboarding.processing') : submitText}
         </Button>
       </div>
     </div>

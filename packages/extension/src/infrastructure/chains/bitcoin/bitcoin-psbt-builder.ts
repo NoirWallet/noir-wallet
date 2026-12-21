@@ -350,13 +350,21 @@ function keyOrigin(
   }
 }
 
+// The signer verifies every non-Taproot input against its full previous transaction, so a
+// SegWit v0 input cannot misstate the amount it spends; Taproot sighashes already commit to it.
+export function bitcoinInputsNeedPreviousTransactions(
+  addressType: BitcoinCoinSelection['addressType']
+): boolean {
+  return addressType !== 'p2tr'
+}
+
 function parsePreviousTransactions(
   value: unknown,
   selection: BitcoinCoinSelection
 ): ReadonlyMap<string, Transaction> {
-  if (selection.addressType !== 'p2pkh') {
+  if (!bitcoinInputsNeedPreviousTransactions(selection.addressType)) {
     if (value !== undefined) {
-      failInvalidBitcoinTransaction('Previous transactions are only valid for P2PKH inputs')
+      failInvalidBitcoinTransaction('Previous transactions are not used for Taproot inputs')
     }
     return new Map()
   }
@@ -365,7 +373,7 @@ function parsePreviousTransactions(
     value.length === 0 ||
     value.length > BITCOIN_MAXIMUM_SELECTION_UTXOS
   ) {
-    failInvalidBitcoinTransaction('P2PKH inputs require previous transactions')
+    failInvalidBitcoinTransaction('Bitcoin inputs require previous transactions')
   }
   const transactions = new Map<string, Transaction>()
   for (const candidate of value) {
@@ -420,7 +428,7 @@ function addInput(
     utxo.derivationPath,
     masterFingerprint
   )
-  if (selection.addressType === 'p2pkh') {
+  if (bitcoinInputsNeedPreviousTransactions(selection.addressType)) {
     const previous = previousTransactions.get(utxo.transactionId)
     const output = previous?.outs[utxo.outputIndex]
     if (
@@ -436,6 +444,9 @@ function addInput(
       index: utxo.outputIndex,
       sequence: BITCOIN_RBF_SEQUENCE,
       nonWitnessUtxo: previous.toBuffer(),
+      ...(selection.addressType === 'p2pkh'
+        ? {}
+        : { witnessUtxo: { script, value: Number(BigInt(utxo.valueSats)) } }),
       ...origin
     })
     return

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { TransactionResult, TransactionResultDetailRow } from './TransactionResult'
 import { formatSortAddress } from '@/lib/format'
@@ -7,12 +8,18 @@ import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explor
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
-import { getStandardTransactionResultCopy } from '@/lib/transaction-status-copy'
+import {
+  getStandardTransactionResultCopy,
+  type TransactionResultCopy
+} from '@/lib/transaction-status-copy'
 import { TransactionNotice } from './TransactionNotice'
-import { ActivityTransactionBody, type ActivityTransactionView } from './ActivityTransactionBody'
+import { TransactionReferenceValue } from './TransactionReferenceValue'
+import { ActivityTransactionBody } from './ActivityTransactionBody'
+import type { ActivityTransactionView } from '@/popup/services/activity-transaction-model'
 
 export interface StandardTransactionResultProps {
   activityView?: ActivityTransactionView | null
+  resultCopy?: TransactionResultCopy
   step: TransactionStep
   operation?: 'send' | 'move'
   phaseLayout?: boolean
@@ -45,6 +52,7 @@ export interface StandardTransactionResultProps {
 
 export function StandardTransactionResult({
   activityView,
+  resultCopy,
   step,
   operation = 'send',
   phaseLayout = false,
@@ -66,13 +74,14 @@ export function StandardTransactionResult({
   onDone,
   onCancel
 }: StandardTransactionResultProps) {
+  const { t } = useTranslation()
   const zcashChainId = getZcashChainId(DEFAULT_NETWORK)
   const toContact = useAddressBookStore(state =>
     toAddress ? state.getContact(zcashChainId, toAddress) : undefined
   )
   const baseConfig = getStandardTransactionResultCopy(step, { error, shield })
-  const title = customTitle || baseConfig.title
-  const description = customDescription || baseConfig.description
+  const title = resultCopy?.title ?? (customTitle || baseConfig.title)
+  const description = resultCopy?.description ?? (customDescription || baseConfig.description)
   const showStatusDetail =
     phaseLayout && (step === 'submitted' || step === 'confirming' || step === 'success')
 
@@ -82,7 +91,7 @@ export function StandardTransactionResult({
     step === 'confirming' ||
     (step === 'pending' && error) ? (
       <Button onClick={onDone} className="w-full h-[45px]">
-        Done
+        {t('send.done')}
       </Button>
     ) : step === 'failed' ? (
       <div className="space-y-3">
@@ -93,7 +102,7 @@ export function StandardTransactionResult({
         )}
         {onCancel && (
           <Button variant="outline" onClick={onCancel} className="w-full h-[45px]">
-            Cancel
+            {t('common.cancel')}
           </Button>
         )}
       </div>
@@ -101,7 +110,7 @@ export function StandardTransactionResult({
 
   return (
     <TransactionResult
-      status={baseConfig.resultStatus}
+      status={resultCopy?.resultStatus ?? baseConfig.resultStatus}
       title={title}
       description={step === 'failed' ? undefined : description}
       layout="single-asset"
@@ -111,7 +120,8 @@ export function StandardTransactionResult({
       {step === 'failed' && (description || error || failureAction?.retry) && (
         <TransactionNotice
           message={description || error || title}
-          tone="error"
+          tone="muted"
+          role="alert"
           onRetry={failureAction?.retry ? failureAction.onClick : undefined}
           retryLabel={failureAction?.label}
         />
@@ -121,12 +131,14 @@ export function StandardTransactionResult({
       ) : (
         step !== 'failed' && (
           <div className="w-full">
-            <TransactionResultDetailRow label="Amount">
+            <TransactionResultDetailRow label={t('send.amount')}>
               <AmountDisplay value={amount} symbol="ZEC" />
             </TransactionResultDetailRow>
 
             {showFrom && fromAddress && (
-              <TransactionResultDetailRow label={operation === 'send' ? 'Send from' : 'From'}>
+              <TransactionResultDetailRow
+                label={t(operation === 'send' ? 'send.sendFrom' : 'send.from')}
+              >
                 <span className="font-mono" title={fromAddress}>
                   {formatSortAddress(fromAddress)}
                 </span>
@@ -134,7 +146,9 @@ export function StandardTransactionResult({
             )}
 
             {showTo && toAddress && (
-              <TransactionResultDetailRow label={operation === 'send' ? 'Recipient' : 'To'}>
+              <TransactionResultDetailRow
+                label={t(operation === 'send' ? 'send.recipient' : 'send.to')}
+              >
                 <span className="flex flex-col items-end">
                   {toContact?.znsName && (
                     <span className="text-xs text-primary">{toContact.znsName}</span>
@@ -146,17 +160,17 @@ export function StandardTransactionResult({
               </TransactionResultDetailRow>
             )}
 
-            <TransactionResultDetailRow label="Network">
+            <TransactionResultDetailRow label={t('send.network')}>
               {DEFAULT_NETWORK === 'testnet' ? 'Zcash Testnet' : 'Zcash'}
             </TransactionResultDetailRow>
 
             {showStatusDetail && (
-              <TransactionResultDetailRow label="Status">
+              <TransactionResultDetailRow label={t('send.status')}>
                 {step === 'success'
-                  ? 'Confirmed'
+                  ? t('send.confirmedStatus')
                   : step === 'confirming'
-                    ? 'Confirming'
-                    : 'Submitted'}
+                    ? t('send.confirmingStatus')
+                    : t('send.submittedStatus')}
               </TransactionResultDetailRow>
             )}
 
@@ -169,25 +183,17 @@ export function StandardTransactionResult({
             {(step === 'success' || step === 'submitted' || step === 'confirming') &&
               showTime &&
               timestamp && (
-                <TransactionResultDetailRow label="Time">
+                <TransactionResultDetailRow label={t('send.time')}>
                   <span className="text-muted">{new Date(timestamp).toLocaleString()}</span>
                 </TransactionResultDetailRow>
               )}
 
             {showTxHash && txHash && (
-              <TransactionResultDetailRow label="Transaction Hash">
-                <a
-                  href={formatChainTransactionExplorerUrl(
-                    getZcashChainId(DEFAULT_NETWORK),
-                    txHash,
-                    DEFAULT_NETWORK
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-mono text-primary cursor-pointer hover:underline"
-                >
-                  {formatSortAddress(txHash)}
-                </a>
+              <TransactionResultDetailRow label={t('send.txHash')}>
+                <TransactionReferenceValue
+                  hash={txHash}
+                  url={formatChainTransactionExplorerUrl(zcashChainId, txHash, DEFAULT_NETWORK)}
+                />
               </TransactionResultDetailRow>
             )}
           </div>

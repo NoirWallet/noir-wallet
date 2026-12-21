@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ChainDefinition } from '@/core/chains/registry'
 import type { SwapToken } from '@/core/services/intents-api'
@@ -25,6 +26,7 @@ export function ShieldProviderDialog({
   readonly networks: readonly ChainDefinition[]
   readonly tokens: readonly SwapToken[] | null
 }) {
+  const { t } = useTranslation()
   return (
     <Dialog open={open} onOpenChange={next => !next && onClose()}>
       <DialogContent
@@ -34,20 +36,22 @@ export function ShieldProviderDialog({
         className="gap-0 bg-wallet-surface p-0"
       >
         <div className="flex h-14 shrink-0 items-center justify-between px-4">
-          <DialogTitle className="text-base font-medium">Shield Provider</DialogTitle>
+          <DialogTitle className="text-base font-medium">
+            {t('portfolio.shieldProvider')}
+          </DialogTitle>
           <button
             type="button"
-            aria-label="Close Shield Provider"
+            aria-label={t('common.close')}
             onClick={onClose}
             className="wallet-interactive flex size-8 items-center justify-center rounded-md hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-primary"
           >
             <Icon icon="lucide:x" width={18} height={18} />
           </button>
         </div>
-        <DialogDescription className="sr-only">Choose a receiving provider</DialogDescription>
+        <DialogDescription className="sr-only">{t('portfolio.chooseProvider')}</DialogDescription>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-6">
           {providers.map(provider => {
-            const { detailName, description } = SHIELD_PROVIDERS[provider]
+            const { detailName, descriptionKey } = SHIELD_PROVIDERS[provider]
             return (
               <button
                 key={provider}
@@ -65,7 +69,7 @@ export function ShieldProviderDialog({
                   <ShieldProviderLogo provider={provider} size={30} />
                   <span className="min-w-0 text-lg font-semibold leading-6">{detailName}</span>
                 </span>
-                <span className="text-xs leading-4 text-wallet-secondary">{description}</span>
+                <span className="text-xs leading-4 text-wallet-secondary">{t(descriptionKey)}</span>
                 <span className="mt-auto block w-full pt-5">
                   <ShieldProviderSupport provider={provider} networks={networks} tokens={tokens} />
                 </span>

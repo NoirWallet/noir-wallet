@@ -14,6 +14,7 @@ import { calculateTokenFiatValue } from './token-balance-format'
 import { getConfidentialZcashTransferRecipients } from './zcash-self-transfer'
 import { hasNativeZecConfidentialSwapRoute } from './shield-swap-zec-sources'
 import type { AccountNetworksView } from './account-networks-client'
+import { canShieldSolanaFromPublic, listSolanaShieldDepositAssets } from './solana-shield-deposit'
 
 export interface QuickShieldAsset {
   readonly asset: PortfolioAssetView
@@ -24,18 +25,25 @@ export interface QuickShieldAsset {
 }
 export function quickShieldSpendableRaw(
   asset: PortfolioAssetView,
-  nativeZec = false
+  nativeZec = false,
+  includeBonsai = false
 ): string | null {
   const publicRaw = getAssetDomainRaw(asset, 'public')
   const spendable = nativeZec ? asset.balance.shieldableRaw : asset.balance.availableRaw
   if (publicRaw == null || spendable == null) return null
-  return BigInt(spendable) < BigInt(publicRaw) ? spendable : publicRaw
+  const confirmed =
+    nativeZec && includeBonsai
+      ? BigInt(asset.balance.bonsaiRaw ?? '0') - BigInt(asset.balance.bonsaiPendingRaw ?? '0')
+      : 0n
+  const available = BigInt(spendable) + confirmed
+  return available < BigInt(publicRaw) ? available.toString() : publicRaw
 }
 
 export function getQuickShieldAssets({
   model,
   account,
   network,
+  bonsaiEnabled,
   catalog,
   prices,
   enabledFlags
@@ -43,6 +51,7 @@ export function getQuickShieldAssets({
   readonly model: PortfolioReadModel
   readonly account: AccountNetworksView
   readonly network: Network
+  readonly bonsaiEnabled: boolean
   readonly catalog: readonly SwapToken[]
   readonly prices: AssetPriceReadModel | null
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
@@ -73,6 +82,11 @@ export function getQuickShieldAssets({
         )
       : []
   )
+  const solanaAssets = new Set(
+    canShieldSolanaFromPublic(account, network, enabledFlags)
+      ? listSolanaShieldDepositAssets(model, catalog, network).map(item => item.asset.asset.id)
+      : []
+  )
   const zcashAddresses = getConfidentialZcashTransferRecipients(account, network)
   const hasTransparentAddress = zcashAddresses.some(address => address.privacy === 'transparent')
   const canShieldNativeZcash =
@@ -85,7 +99,11 @@ export function getQuickShieldAssets({
     if (chain.capabilities.transaction.status !== 'available') continue
     for (const asset of assets) {
       const nativeZec = chain.id === nativeZcashChain && asset.asset.kind === 'native'
-      const availableRaw = quickShieldSpendableRaw(asset, nativeZec)
+      const availableRaw = quickShieldSpendableRaw(
+        asset,
+        nativeZec,
+        canShieldNativeZcash && walletSource.kind === 'software' && bonsaiEnabled
+      )
       if (availableRaw === null || BigInt(availableRaw) <= 0n) continue
 
       const providers: ShieldProvider[] = []
@@ -96,6 +114,7 @@ export function getQuickShieldAssets({
       ) {
         providers.push('near-confidential')
       }
+      if (solanaAssets.has(asset.asset.id)) providers.push('near-confidential')
       const [provider, ...otherProviders] = providers
       if (!provider) continue
 

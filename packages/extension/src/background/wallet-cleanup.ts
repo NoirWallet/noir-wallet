@@ -56,6 +56,7 @@ import { credentialSession } from './credential-session'
 import { OffscreenCompatibilityWorkerPort } from './offscreen-compatibility-worker'
 import { accountContextTransition } from './account-context-transition'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { ChromeWorkbenchConnectionStore } from './workbench-connections'
 import {
   clearAllSwapApprovalContinuations,
   clearSwapApprovalContinuationsForAccount
@@ -63,6 +64,7 @@ import {
 import { ChromeEvmDAppPrivateTransferStore } from './evm-dapp-private-transfer'
 import { clearActivityNotifications } from './activity-notifications'
 import { WalletMetadataCoordinator } from '@/infrastructure/keyring/wallet-metadata-coordinator'
+import { isAccountProjected } from '@/core/wallet/account-network-selection'
 import { pendingRequestsManager } from './pending-requests'
 import {
   getDetectedEvmAssetCatalogStorageKey,
@@ -76,7 +78,10 @@ import { AssetPriceStore } from '@/store/price/background'
 import { BalanceStore } from '@/store/balance/background'
 import { SWAP_TOKEN_CATALOG_CACHE_STORAGE_KEY } from '@/infrastructure/persistence/swap-token-catalog-storage'
 import { ActivityHistoryCache } from './activity-history-cache'
+import { getTokenDiscoveryTimingStorageKey } from '@/infrastructure/chains/evm/evm-token-discovery-schedule'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
+import { ChromeTaskPeaStore } from './task-pea'
+import { ChromeTaskFundingLoopStore } from './task-funding-loop'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
 import type { StorageV2Snapshot } from '@/ports/repositories'
@@ -184,7 +189,15 @@ export class WalletCleanupCoordinator {
     if (!snapshot.accounts.some(account => account.keyDomainId === walletId)) {
       throw new Error('Wallet has no Accounts')
     }
-    if (!snapshot.accounts.some(account => account.keyDomainId !== walletId)) {
+    const state = useWalletStore.getState()
+    if (
+      !snapshot.accounts.some(account => {
+        if (account.keyDomainId === walletId) return false
+        const wallet = state.getWallet(account.keyDomainId)
+        const retained = wallet?.accounts.find(item => item.id === account.id)
+        return !wallet || !retained || isAccountProjected(wallet, retained)
+      })
+    ) {
       throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
     }
   }
@@ -666,9 +679,9 @@ export class WalletCleanupCoordinator {
     preference: 'isPinned' | 'isHidden',
     value: boolean
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueMetadataMutation(async () => {
       if (!(await credentialSession.hasUnlockSession())) throw new Error('Wallet is locked')
-      await this.hydrateStores()
+      await rehydrateWalletStore()
       const account = useWalletStore.getState().getAccount(walletId, accountId)
       if (!account) throw new Error('Account not found')
       const previousValue = account[preference]
@@ -765,6 +778,8 @@ export class WalletCleanupCoordinator {
             )
           ),
           dappExecutionModeCoordinator.clear(),
+          new ChromeTaskPeaStore().clearAll(),
+          new ChromeTaskFundingLoopStore().clearAll(),
           clearAllSwapApprovalContinuations(),
           new ChromeConfidentialFundingStore().clearAllWalletData(),
           new ChromeEvmDAppPrivateTransferStore().clearAll(),
@@ -774,6 +789,8 @@ export class WalletCleanupCoordinator {
             getUserEvmAssetCatalogStorageKey('testnet'),
             getDetectedEvmAssetCatalogStorageKey('mainnet'),
             getDetectedEvmAssetCatalogStorageKey('testnet'),
+            getTokenDiscoveryTimingStorageKey('mainnet'),
+            getTokenDiscoveryTimingStorageKey('testnet'),
             getTokenVisibilityStorageKey('mainnet'),
             getTokenVisibilityStorageKey('testnet'),
             getLegacyEvmAssetVisibilityStorageKey('mainnet'),
@@ -809,10 +826,13 @@ export class WalletCleanupCoordinator {
       confidentialFundingStore.deleteBalancesByAccountScope(walletId, accountId),
       confidentialFundingStore.deleteSessionsByAccountScope(walletId, accountId),
       confidentialFundingStore.deleteShieldSiteGrantsByAccountScope(walletId, accountId),
+      new ChromeWorkbenchConnectionStore().deleteByAccount(walletId, accountId),
       chrome.storage.local.remove(LEGACY_LENDING_MARKET_CACHE_STORAGE_KEY),
       this.activityHistoryCache.deleteByScope(scope),
       clearActivityNotifications(scope),
       dappExecutionModeCoordinator.removeAccount(walletId, accountId),
+      new ChromeTaskPeaStore().removeAccount(walletId, accountId),
+      new ChromeTaskFundingLoopStore().removeAccount(walletId, accountId),
       clearSwapApprovalContinuationsForAccount(walletId, accountId),
       new ChromeEvmDAppPrivateTransferStore().clearForAccount(walletId, accountId)
     ])
@@ -856,6 +876,8 @@ export class WalletCleanupCoordinator {
             transactionMonitor.removeAccount(walletId),
             zcashTxMonitor.removeAccount(walletId),
             dappHandler.removeAccountReferences(walletId),
+            new ChromeTaskPeaStore().removeKeyDomain(walletId),
+            new ChromeTaskFundingLoopStore().removeKeyDomain(walletId),
             ...accountIds.map(accountId => this.removeMultichainAccountData(walletId, accountId))
           ])
           const cleanupIncomplete = cleanup.some(result => result.status === 'rejected')

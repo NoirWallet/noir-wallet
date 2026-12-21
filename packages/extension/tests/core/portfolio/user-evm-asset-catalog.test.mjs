@@ -18,7 +18,8 @@ import {
   parseUserEvmAssetCatalogSnapshot
 } from '../../../src/infrastructure/chains/evm/index.ts'
 import {
-  addInspectedToken,
+  addTokenAddressMatch,
+  discoverTokenAddresses,
   findVerifiedRheaSwapToken,
   inspectTokenAddress,
   toWalletEvmSwapToken
@@ -219,6 +220,77 @@ test('Intents catalog verification reads current decimals after a cached preview
   expect(metadataRpc.readCount).toBe(6)
 })
 
+test('multi-chain address search fills catalog gaps without trusting a mismatched preview', async context => {
+  const { chains } = createContext()
+  const previousChrome = globalThis.chrome
+  context.after(() => {
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  })
+  const candidate = createUserEvmAssetCandidate(chains, {
+    chainId: 'eip155:1',
+    contractAddress: CONTRACT,
+    metadata: { name: 'Test Token', symbol: 'TEST', decimals: 18 },
+    inspectedAt: NOW
+  })
+  const preview = { ...candidate.metadata, chainId: 1, address: CONTRACT, decimals: 6 }
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      tokens: [
+        { ...preview, logoURI: 'https://tokens.pancakeswap.finance.example/token.png' },
+        preview,
+        { ...preview, chainId: 56 },
+        { ...preview, chainId: 137 },
+        { ...preview, chainId: 8453, address: '0x2222222222222222222222222222222222222222' }
+      ]
+    })
+  )
+  const writes = []
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        if (message.type !== 'INSPECT_USER_EVM_ASSET') writes.push(message.type)
+        return {
+          result: createUserEvmAssetCandidate(chains, {
+            chainId: message.chainId,
+            contractAddress: message.contractAddress,
+            metadata: candidate.metadata,
+            inspectedAt: NOW
+          })
+        }
+      }
+    }
+  }
+  const signal = new AbortController().signal
+  const matches = []
+  await discoverTokenAddresses({
+    chainIds: ['eip155:1', 'eip155:8453', 'eip155:137'],
+    contractAddress: CONTRACT,
+    signal,
+    onMatch: match => matches.push(match)
+  })
+  const url = new URL(fetchMock.mock.calls[0].arguments[0])
+  expect(url.searchParams.get('tokens').split(',').sort()).toEqual([
+    `1:${CONTRACT}`,
+    `8453:${CONTRACT}`
+  ])
+  expect(matches.map(match => match.chainId).sort()).toEqual([
+    'eip155:1',
+    'eip155:137',
+    'eip155:8453'
+  ])
+  expect(matches.find(match => match.chainId === 'eip155:137').inspected.token.decimals).toBe(18)
+  expect(matches.find(match => match.chainId === 'eip155:1').token.icon).toBeNull()
+  expect(matches.find(match => match.chainId === 'eip155:8453').token.decimals).toBe(18)
+  await expect(
+    addTokenAddressMatch(
+      matches.find(match => match.chainId === 'eip155:1'),
+      signal
+    )
+  ).rejects.toThrow(/metadata/)
+  expect(writes).toEqual([])
+})
+
 test('address discovery keeps inspection separate from addition and rejects a cross-chain result', async () => {
   const previousChrome = globalThis.chrome
   const { chains } = createContext()
@@ -266,7 +338,10 @@ test('address discovery keeps inspection separate from addition and rejects a cr
       contractAddress: CONTRACT
     })
     expect(requests).toEqual(['INSPECT_USER_EVM_ASSET', 'INSPECT_USER_EVM_ASSET'])
-    const added = await addInspectedToken(inspected.candidate)
+    const { token: added } = await addTokenAddressMatch(
+      { chainId: candidate.chainId, networkName: 'Ethereum', token: inspected.token, inspected },
+      new AbortController().signal
+    )
     expect(added.assetId).toBe(ASSET_ID)
     expect(requests.at(-1)).toBe('ADD_USER_EVM_ASSET')
 

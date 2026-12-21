@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useState } from 'react'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
@@ -23,8 +24,6 @@ interface ResyncZcashContentProps {
   walletId: string
   accountId: string
   birthdayHeight: number
-  recovery?: boolean
-  onGetHelp?: () => void
   onConfirm: (height: number) => Promise<void>
   close: () => void
 }
@@ -33,11 +32,10 @@ export function ResyncZcashContent({
   walletId,
   accountId,
   birthdayHeight,
-  recovery = false,
-  onGetHelp,
   onConfirm,
   close
 }: ResyncZcashContentProps) {
+  const { t } = useTranslation()
   const [editMode, setEditMode] = useState<ResyncEditMode>('height')
   const [resolvedHeight, setResolvedHeight] = useState(birthdayHeight)
   const [editHeight, setEditHeight] = useState(birthdayHeight > 0 ? birthdayHeight.toString() : '')
@@ -120,14 +118,14 @@ export function ResyncZcashContent({
         }
       } else {
         if (parsedHeight === null) {
-          setError('Enter a valid whole-number Zcash block height.')
+          setError(t('account.invalidHeight'))
           return
         }
         height = parsedHeight
       }
 
       if (!isValidZcashBirthdayHeight(height)) {
-        setError('Enter a valid whole-number Zcash block height.')
+        setError(t('account.invalidHeight'))
         return
       }
 
@@ -142,17 +140,8 @@ export function ResyncZcashContent({
 
   return (
     <div className="space-y-4">
-      {recovery && (
-        <p className="text-sm text-muted">
-          Zcash data could not be loaded. Resync to restore your balance and transaction history.
-        </p>
-      )}
       <div className="p-3 bg-warning-surface rounded-lg border border-warning/20">
-        <p className="text-xs text-warning">
-          This rebuilds local Zcash data for every account in this wallet. EVM and Bitcoin data are
-          not changed. Use the earliest block/date any Zcash account may have funds; a too-recent
-          start point can miss older balances.
-        </p>
+        <p className="text-xs text-warning">{t('account.resyncWarning')}</p>
       </div>
 
       <div>
@@ -168,7 +157,7 @@ export function ResyncZcashContent({
               setError(null)
             }}
           >
-            Birthday Height
+            {t('account.birthdayHeight')}
           </button>
           <button
             className={`text-xs font-medium px-3 py-1.5 rounded-full transition-colors ${
@@ -181,7 +170,7 @@ export function ResyncZcashContent({
               setError(null)
             }}
           >
-            By Date
+            {t('account.byDate')}
           </button>
         </div>
 
@@ -190,18 +179,18 @@ export function ResyncZcashContent({
             <Input
               type="text"
               inputMode="numeric"
-              aria-label="Zcash resync block height"
+              aria-label={t('account.resyncHeight')}
               value={editHeight}
               onChange={e => {
                 setEditHeight(e.target.value)
                 setError(null)
               }}
-              placeholder="e.g. 1000000"
+              placeholder={t('account.heightExample')}
               className="h-[46px] rounded-xl"
             />
             {editHeight && parsedHeight === null && (
               <p role="alert" className="mt-1.5 text-xs text-destructive">
-                Enter a valid whole-number Zcash block height.
+                {t('account.invalidHeight')}
               </p>
             )}
             <p className="text-xs text-muted mt-1.5">
@@ -213,32 +202,24 @@ export function ResyncZcashContent({
             <DatePicker
               value={syncDate}
               onChange={setSyncDate}
-              ariaLabel="Wallet creation date"
+              ariaLabel={t('account.creationDate')}
               minDate={dayjs(DEFAULT_NETWORK === 'mainnet' ? '2018-10-01' : '2018-01-01')}
-              placeholder="Select wallet creation date"
+              placeholder={t('account.selectCreationDate')}
             />
-            <p className="text-xs text-muted mt-1.5">
-              Approximate date when this wallet was first created. The block height will be
-              calculated automatically.
-            </p>
+            <p className="text-xs text-muted mt-1.5">{t('account.creationDateHint')}</p>
           </>
         )}
       </div>
 
       {error && (
-        <div role="alert" className="space-y-2">
-          <p className="text-xs text-destructive">{error}</p>
-          {onGetHelp && (
-            <button type="button" onClick={onGetHelp} className="text-xs text-primary">
-              Get help
-            </button>
-          )}
-        </div>
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
       )}
 
       <div className="flex gap-3 pt-1">
         <Button variant="outline" onClick={close} disabled={isLoading} className="flex-1 h-[45px]">
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           variant="destructive"
@@ -251,7 +232,7 @@ export function ResyncZcashContent({
           }
           className="flex-1 h-[45px]"
         >
-          Resync
+          {t('account.resync')}
         </Button>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { useToastStore, type ToastType } from '@/store/toast-store'
 
 const iconConfig: Record<ToastType, { icon: string; color: string; bg: string }> = {
@@ -9,6 +10,7 @@ const iconConfig: Record<ToastType, { icon: string; color: string; bg: string }>
 }
 
 export function ToastContainer() {
+  const { t } = useTranslation()
   const toasts = useToastStore(state => state.toasts)
   const removeToast = useToastStore(state => state.removeToast)
 
@@ -45,7 +47,7 @@ export function ToastContainer() {
               }}
               className="h-8 rounded-lg px-3 text-xs font-medium text-white/65 transition-colors hover:bg-white/[0.06] hover:text-white"
             >
-              {toast.secondaryAction?.label ?? 'Not now'}
+              {toast.secondaryAction?.label ?? t('common.notNow')}
             </button>
             {toast.action && (
               <button
@@ -87,7 +89,7 @@ export function ToastContainer() {
             <div className="min-w-0">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="truncate text-sm font-semibold leading-5 text-white">{toast.title}</p>
-                <span className="shrink-0 text-[11px] leading-4 text-muted">Now</span>
+                <span className="shrink-0 text-[11px] leading-4 text-muted">{t('common.now')}</span>
               </div>
               {toast.description && (
                 <p className="mt-0.5 line-clamp-2 text-xs leading-4 text-white/65">
@@ -126,7 +128,7 @@ export function ToastContainer() {
           </div>
           <button
             type="button"
-            aria-label="Dismiss notification"
+            aria-label={t('common.dismissNotification')}
             onClick={() => removeToast(toast.id)}
             className="shrink-0 text-muted transition-colors hover:text-white"
           >

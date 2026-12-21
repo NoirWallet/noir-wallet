@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { getFundingBalance } from '../../../src/core/wallet/funding-balance.ts'
+import { previewFeeZats } from '../../../src/core/zcash/fee-policy.ts'
 import {
+  getMaxSpendableZec,
   mapWasmAccountBalanceToZcashBalance,
   zeroZcashBalance
 } from '../../../src/core/wallet/balance-summary.ts'
@@ -24,30 +27,38 @@ test('WASM balance separates selectable sources, pending display, and the SDK fe
     total_balance: 12n * ZAT
   })
 
-  assert.deepEqual(balance.confirmed, { shielded: '6', transparent: '2' })
-  assert.deepEqual(balance.pending, { shielded: '3', transparent: '1', total: '4' })
+  assert.deepEqual(balance.confirmed, { shielded: '6', transparent: '2', bonsai: '0' })
+  assert.deepEqual(balance.pending, { shielded: '3', transparent: '1', bonsai: '0', total: '4' })
   assert.equal(balance.shielded, '9')
   assert.equal(balance.transparent, '3')
   assert.equal(balance.total, '12')
   assert.equal(balance.spendable, '8')
-  assert.equal(balance.available, '7.99960000')
+  const availableZats = BigInt(balance.available.replace('.', ''))
+  assert.equal(8n * ZAT - availableZats, 10_000n + 2n * BigInt(previewFeeZats('standard')))
   assert.deepEqual(zeroZcashBalance().confirmed, {
     shielded: '0',
-    transparent: '0'
+    transparent: '0',
+    bonsai: '0'
   })
 })
 
 test('shieldable pending funds do not become confirmed or available', () => {
-  const balance = mapWasmAccountBalanceToZcashBalance({
+  const wasmBalance = {
     unshielded_balance: 0n,
     unshielded_total_balance: 2n * ZAT,
     unshielded_pending_balance: 2n * ZAT,
     unshielded_shieldable_balance: 2n * ZAT,
     spendable_balance: 0n
+  }
+  const balance = mapWasmAccountBalanceToZcashBalance(wasmBalance, {
+    confirmedZats: 0n,
+    pendingZats: 1n
   })
 
   assert.equal(balance.shieldable, '2')
-  assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0' })
+  assert.deepEqual(balance.confirmed, { shielded: '0', transparent: '0', bonsai: '0' })
+  assert.deepEqual(getFundingBalance(balance, 'bonsai'), { available: '0', pending: '0.00000001' })
+  assert.equal(balance.total, '2.00000001')
   assert.equal(balance.available, '0.00000000')
 })
 
@@ -64,7 +75,7 @@ test('version 0 caches keep conservative availability until fresh WASM data arri
 
   assert.equal(migrated.total, '7')
   assert.equal(migrated.spendable, '5.5')
-  assert.equal(migrated.available, '5.4996')
+  assert.equal(migrated.available, getMaxSpendableZec(old.spendable))
   assert.deepEqual(migrated.confirmed, { shielded: '0', transparent: '0' })
   assert.deepEqual(migrated.pending, old.pending)
   assert.deepEqual(migrateStoredBalance({ shielded: '5', transparent: '2' }).confirmed, {
@@ -95,7 +106,7 @@ test('V1 caches retain known source limits while applying the V2 SDK reserve', (
   }
   const migrated = migrateStoredBalance(stored)
 
-  assert.equal(migrated.available, '7.99960000')
+  assert.equal(migrated.available, getMaxSpendableZec(stored.spendable))
   assert.deepEqual(migrated.confirmed, stored.confirmed)
   assert.deepEqual(migrated.pending, stored.pending)
   assert.equal(migrated.shieldable, '2')
@@ -125,7 +136,7 @@ test('account-data migration preserves portfolio and runtime data while expiring
     const migrated = migrateAccountDataState(persisted, version)
 
     assert.deepEqual(migrated.balances.account.confirmed, balance.confirmed)
-    assert.equal(migrated.balances.account.available, '7.99960000')
+    assert.equal(migrated.balances.account.available, getMaxSpendableZec(balance.spendable))
     assert.equal(migrated.syncStates.wallet.isSyncing, false)
     assert.equal(migrated.syncStates.wallet.currentHeight, 100)
     assert.equal(migrated.syncStates.wallet.lastSyncTime, null)
@@ -138,12 +149,12 @@ test('account-data migration preserves portfolio and runtime data while expiring
   const v0 = migrateAccountDataState(
     {
       balances: {
-        account: { shielded: '5', transparent: '2', spendable: '5', available: '4.9996' }
+        account: { shielded: '5', transparent: '2', spendable: '5', available: '4.9' }
       },
       syncStates: {}
     },
     0
   )
   assert.deepEqual(v0.balances.account.confirmed, { shielded: '0', transparent: '0' })
-  assert.equal(v0.balances.account.available, '4.9996')
+  assert.equal(v0.balances.account.available, '4.9')
 })

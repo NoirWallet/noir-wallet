@@ -18,45 +18,31 @@ interface SlackPayload {
   }>
 }
 
-const COPY = {
-  opened: {
-    level: 'ERROR',
-    state: 'open'
-  },
-  reminder: {
-    level: 'WARN',
-    state: 'ongoing'
-  },
-  recovery: {
-    level: 'INFO',
-    state: 'recovered'
-  }
-} as const
-
 export function formatSlackNotification(
   notification: PlannedNotification,
   generatedAt: number
 ): SlackPayload {
-  const copy = COPY[notification.kind]
+  const { chainId, kind, counts, failed, total } = notification
+  const level = kind === 'recovery' ? 'INFO' : notification.level
   const utcTime = new Date(generatedAt).toISOString()
-  const lines = notification.items.map(item => {
-    const level =
-      item.severity === 'degraded' && notification.kind === 'opened' ? 'WARN' : copy.level
+  const lines = [
+    `${utcTime} ${level} ${chainId} ${kind}: ${failed}/${total} nodes failing`,
+    `RPC: ${counts.rpc} | Bonsai: ${counts.bonsai} | Mempool: ${counts.mempool}`
+  ]
+  const providers = new Map<string, string[]>()
+  for (const item of notification.items) {
     const method = [item.check, item.pool, item.fullHistory ? 'history' : undefined]
       .filter(Boolean)
       .join('/')
-    const reason = notification.kind === 'recovery' || !item.reason ? '' : ` reason=${item.reason}`
-    const provider = RPC_URLS.get(`${item.chainId}:${item.targetId}`) ?? item.targetLabel
-    const elapsed = item.elapsedMs === undefined ? 'unknown' : `${item.elapsedMs}ms`
-    const height = item.lastHeight === undefined ? 'unknown' : String(item.lastHeight)
-    const attempts = item.attempts === undefined ? 'unknown' : String(item.attempts)
-    const error =
-      notification.kind === 'recovery'
-        ? ''
-        : ` error=${formatLogValue(item.error ?? 'Unknown RPC failure')}`
-
-    return `${utcTime} level=${level} state=${copy.state}${reason} chain=${formatLogValue(item.chainId)} provider=${formatLogValue(provider)} method=${method} attempts=${attempts} elapsed=${elapsed} height=${height}${error}`
-  })
+    const provider = RPC_URLS.get(`${chainId}:${item.targetId}`) ?? item.targetLabel
+    const errors = providers.get(provider) ?? []
+    const reason = item.lastError?.match(
+      /^(?:HTTP \d+|gRPC status \d+|(?:First message timed out|Timed out) after \d+ms)/
+    )?.[0]
+    errors.push(reason ? `${method} (${reason})` : method)
+    providers.set(provider, errors)
+  }
+  for (const [provider, errors] of providers) lines.push(`${provider}: ${errors.join(', ')}`)
   const sections: string[] = []
   let section = ''
   for (const line of lines) {
@@ -132,13 +118,4 @@ function validateSlackWebhookUrl(value: string): string {
 
 function escapeMrkdwn(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-}
-
-function truncate(value: string, limit: number): string {
-  return value.length <= limit ? value : `${value.slice(0, limit - 1)}…`
-}
-
-function formatLogValue(value: string): string {
-  const sanitized = truncate(value.replaceAll('`', "'").replace(/\s+/g, ' ').trim(), 180)
-  return JSON.stringify(sanitized)
 }

@@ -18,7 +18,19 @@ interface PendingRequestEntry {
   cancelListener?: () => void
 }
 
-export const EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS = 30 * 60 * 1000
+const EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS = 30 * 60 * 1000
+// The user chooses a password for the key file and types the wallet password.
+const TASK_KEY_EXPORT_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000
+
+/** How long an approval window stays open before it closes as declined. */
+export const APPROVAL_WINDOW_TIMEOUT_MS = 2 * 60 * 1000
+
+/** How long a window that takes the user some time stays open; undefined for others. */
+export function longApprovalTimeoutMs(action: string): number | undefined {
+  if (action === 'evmGasFunding') return EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS
+  if (action === 'taskKeyExport') return TASK_KEY_EXPORT_APPROVAL_TIMEOUT_MS
+  return undefined
+}
 
 export class PendingRequestsManager {
   private requests = new Map<string, PendingRequestEntry>()
@@ -53,7 +65,7 @@ export class PendingRequestsManager {
 
     const expiryTimer = setTimeout(
       () => this.cancel(id),
-      action === 'evmGasFunding' ? EVM_GAS_FUNDING_APPROVAL_TIMEOUT_MS : 5 * 60 * 1000
+      longApprovalTimeoutMs(action) ?? 5 * 60 * 1000
     )
     this.requests.set(id, { request, expiryTimer })
 

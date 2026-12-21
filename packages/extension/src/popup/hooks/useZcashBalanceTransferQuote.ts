@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
 import { zecToZats } from '@/core/services/native-zec-intents-swap'
@@ -60,13 +61,11 @@ export function useZcashBalanceTransferQuote({
   const reviewStatus = describe(reviewScope, reviewedQuote?.quoteId ?? null)
   const reviewReady = Boolean(reviewedQuote && isAccepted(reviewScope, reviewedQuote.quoteId))
   const loading = Boolean(key && !ready && !error)
-  const retry = () => {
-    if (!confirmationInFlight.current) setRetryCount(value => value + 1)
-  }
+  const retry = () => setRetryCount(value => value + 1)
   useQuoteReviewTimer({
     active: Boolean(quote?.key === key && !confirmationInFlight.current),
     expiresAt: quote?.review.expiresAt ?? null,
-    refresh: !reviewing || reviewReady ? retry : undefined,
+    refresh: !reviewing || reviewReady ? () => !confirmationInFlight.current && retry() : undefined,
     autoRefreshMs: Number.POSITIVE_INFINITY
   })
   useEffect(() => {
@@ -134,7 +133,7 @@ export function useZcashBalanceTransferQuote({
           setQuote({ key, review })
         })
         .catch(cause => {
-          if (!cancelled) setError(cause instanceof Error ? cause.message : 'Quote unavailable')
+          if (!cancelled) setError(getSwapQuoteFailureMessage(cause))
         })
     }, 800)
     return () => {

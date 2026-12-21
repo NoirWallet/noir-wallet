@@ -207,19 +207,6 @@ function Security({ state, dispatch }: Base) {
             <XIcon name="next" />
           </button>
         </div>
-        <div className="xd-card-list">
-          <div className="xd-card-row is-tall">
-            <span>
-              <b>Share Google Analytics</b>
-              <small>Wallet addresses are never included in analytics.</small>
-            </span>
-            <Toggle
-              on={state.settings.analytics}
-              label="Share Google Analytics"
-              onChange={on => set({ analytics: on })}
-            />
-          </div>
-        </div>
       </div>
       {info && (
         <Sheet title="Zcash private broadcast" onClose={() => setInfo(false)} className="is-left">
@@ -881,8 +868,7 @@ function Help({ dispatch }: { dispatch: Dispatch<Action> }) {
           <p>Download recent technical logs to help Noir Support investigate an issue.</p>
           <p>
             Logs stay on this device and never include recovery phrases, private keys, passwords,
-            addresses, balances, or transaction amounts. Up to 500 entries from the last 24 hours
-            are kept.
+            addresses, balances, or transaction amounts.
           </p>
         </div>
       </div>

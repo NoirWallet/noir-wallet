@@ -122,14 +122,20 @@ export function filterManagedTokenRows(
   selectedChainId: string | null,
   searchQuery: string
 ): readonly ManagedTokenRow[] {
-  const query = searchQuery.trim().toLowerCase()
+  const reference = searchQuery.trim()
+  const query = reference.toLowerCase()
   return rows.filter(asset => {
     if (selectedChainId && asset.chainId !== selectedChainId) return false
     if (!query) return true
-    return (
+    if (
       asset.metadata.symbol.toLowerCase().includes(query) ||
-      asset.metadata.name.toLowerCase().includes(query) ||
-      asset.reference.toLowerCase() === query
+      asset.metadata.name.toLowerCase().includes(query)
     )
+      return true
+    if (asset.catalogAsset?.namespace === 'token') return asset.reference === reference
+    if (asset.catalogAsset?.namespace === 'nep141') {
+      return asset.reference.toLowerCase().replace(/%5f/g, '_') === query.replace(/%5f/g, '_')
+    }
+    return asset.reference.toLowerCase() === query
   })
 }

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
 import {
   listShieldTokenPickerNetworks,
@@ -12,6 +13,8 @@ import { ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
 import { TokenIcon } from './TokenIcon'
 import { TokenBalanceDisplay } from './TokenBalanceDisplay'
 import type { TokenPickerPolicy } from '@/popup/services/token-selector-visibility'
+import type { Network } from '@/types'
+import { getZcashChainId } from '@/core/chains/registry'
 
 export function shieldTokenSelectionItem(
   item: ShieldTokenPickerItem,
@@ -86,7 +89,8 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   networks: suppliedNetworks,
   toolbar,
   policy,
-  emptyMessage = 'No Shield tokens found'
+  spotPriceNetwork,
+  emptyMessage
 }: {
   readonly rows: readonly Row[]
   readonly selectedKey?: string
@@ -97,8 +101,10 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   readonly networks?: ReturnType<typeof listShieldTokenPickerNetworks>
   readonly toolbar?: ReactNode
   readonly policy?: TokenPickerPolicy
+  readonly spotPriceNetwork?: Network
   readonly emptyMessage?: string
 }) {
+  const { t } = useTranslation()
   const ready = useTokenSelectorReady()
   const networks = useMemo(
     () => (ready ? (suppliedNetworks ?? listShieldTokenPickerNetworks(rows)) : []),
@@ -112,6 +118,15 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
     <TokenPicker<Row>
       adapter={shieldTokenPickerAdapter}
       rows={ready ? rows : []}
+      spotPrices={
+        spotPriceNetwork && {
+          network: spotPriceNetwork,
+          assetId: row =>
+            row.nativeIconChain === 'zcash'
+              ? `${getZcashChainId(spotPriceNetwork)}/slip44:133`
+              : row.assetId
+        }
+      }
       networks={networks}
       initialNetwork={initialNetwork}
       toItem={toItem}
@@ -120,7 +135,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
       selectedKey={selectedKey}
       onSelect={onSelect}
       loading={!ready || loading}
-      emptyMessage={emptyMessage}
+      emptyMessage={emptyMessage ?? t('networks.noShieldTokens')}
       toolbar={toolbar}
     />
   )

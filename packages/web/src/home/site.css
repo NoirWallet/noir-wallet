@@ -750,6 +750,163 @@
   max-width: 1236px;
   margin: 0 auto;
 }
+.wallet-intro {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 64px 42% 64px 0;
+  min-height: min(68vh, 660px);
+  overflow: hidden;
+}
+.wallet-shot {
+  position: absolute;
+  z-index: -1;
+  right: 3%;
+  top: 6%;
+  width: 38%;
+  height: 94%;
+  object-fit: contain;
+  object-position: center top;
+}
+.wallet-intro h1 {
+  font-size: 78px;
+  line-height: 1.06;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.wallet-product p {
+  color: var(--sub);
+  margin-top: 14px;
+}
+.wallet-intro p {
+  font-size: 20px;
+  max-width: 520px;
+  margin: 24px 0 32px;
+}
+.wallet-intro .cta-row {
+  align-items: center;
+  gap: 16px 28px;
+}
+.wallet-product .wallet-link {
+  color: var(--mint);
+  text-underline-offset: 5px;
+}
+.wallet-product h2 {
+  font-size: 40px;
+  line-height: 1.15;
+  font-weight: 500;
+}
+.wallet-options,
+.wallet-questions {
+  padding-top: 48px;
+  border-top: 1px solid var(--line);
+}
+.wallet-options ul,
+.wallet-questions {
+  display: grid;
+  gap: 32px;
+  grid-template-columns: repeat(3, 1fr);
+}
+.wallet-options ul {
+  margin: 36px 0 88px;
+}
+.wallet-options h3 {
+  color: var(--mint);
+  font-size: 23px;
+  font-weight: 500;
+}
+.wallet-questions > div {
+  grid-column: span 2;
+}
+.wallet-questions details {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.wallet-questions details + details {
+  padding-top: 20px;
+}
+.wallet-questions summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  font-size: 20px;
+}
+.wallet-questions summary::after {
+  content: '+';
+  color: var(--mint);
+}
+.wallet-questions [open] summary::after {
+  content: '−';
+}
+.wallet-questions p {
+  margin-bottom: 16px;
+  max-width: 64ch;
+}
+@media (max-width: 1100px) {
+  .wallet-intro h1 {
+    font-size: 54px;
+  }
+  .wallet-product h2 {
+    font-size: 32px;
+  }
+}
+@media (max-width: 759px) {
+  .wallet-intro {
+    padding: 40px 0 0;
+    min-height: 0;
+  }
+  .wallet-intro h1 {
+    font-size: 42px;
+  }
+  .wallet-intro p {
+    margin: 16px 0 20px;
+    font-size: 17px;
+  }
+  .wallet-shot {
+    position: static;
+    order: 1;
+    width: 100%;
+    height: min(37vh, 320px);
+    margin-top: 24px;
+    max-width: 320px;
+    align-self: center;
+  }
+  .wallet-options ul,
+  .wallet-questions {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .wallet-questions > div {
+    grid-column: auto;
+  }
+  .wallet-options,
+  .wallet-questions {
+    padding-top: 32px;
+  }
+  .wallet-options ul {
+    margin: 24px 0 48px;
+  }
+}
+@media (max-width: 374px) {
+  .wallet-intro {
+    padding-top: 24px;
+  }
+  .wallet-intro h1 {
+    font-size: 34px;
+  }
+  .wallet-intro .cta-row {
+    gap: 10px;
+  }
+  .wallet-intro .btn {
+    padding: 0 10px;
+  }
+  .wallet-shot {
+    height: 30vh;
+  }
+}
 .sec-n {
   padding-top: clamp(96px, 11vw, 166px);
 }
@@ -2040,9 +2197,8 @@
   .kf-tab span {
     font-size: 15px;
   }
-
-  /* How Noir Wallet Works becomes one column. The dashed bracket for "no public link" runs down
-     the left, from the middle of the Public account to the middle of the Incognito account. */
+}
+@media (max-width: 759px), (scripting: none) and (max-width: 1395px) {
   .works-fit {
     height: auto;
     margin-top: 40px;
@@ -2195,7 +2351,7 @@
   }
   .wk-recv {
     left: auto;
-    right: -40px;
+    right: max(-40px, 145px - 50vw);
     top: auto;
     bottom: -34px;
     width: 140px;
@@ -2240,7 +2396,9 @@
     font-size: 17px;
     white-space: nowrap;
   }
+}
 
+@media (max-width: 759px) {
   .providers {
     margin-top: 64px;
   }

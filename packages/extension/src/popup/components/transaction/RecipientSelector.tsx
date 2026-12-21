@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { formatSortAddress } from '@/lib/format'
@@ -9,6 +10,8 @@ import {
 } from '@/popup/services/account-networks-client'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { useWalletStore } from '@/store/wallet-store'
+import { useZcashReceivingWallets } from '@/popup/hooks/usePortfolioSnapshot'
+import { useSettingsStore } from '@/store/settings-store'
 import { AddAddressDialog } from '../address-book/AddAddressDialog'
 import {
   getAddressBookContactIconChain,
@@ -24,6 +27,8 @@ import { Tabs, TabsContent } from '../ui/tabs'
 import { PageTabsList, PageTabsTrigger } from '../common/PageTabs'
 import { Tooltip } from '../ui/tooltip'
 import { ExecutionAccountBadge } from '../account/ExecutionAccountSelector'
+import { useZcashFundingLabels, ZcashFundingBadge } from '../zcash/ZcashFundingBadge'
+import { zcashAddressSource } from '@/popup/services/account-network-presentation'
 import { buildAccountSwitcherGroups } from '@/popup/services/account-list-model'
 import {
   buildMyAccountRecipientGroups,
@@ -35,8 +40,6 @@ import {
 const EMPTY_ADDRESSES: readonly string[] = Object.freeze([])
 function addressSchemeLabel(scheme: string): string | null {
   const labels: Readonly<Record<string, string>> = Object.freeze({
-    'zcash-shielded-unified': 'Shield',
-    'zcash-transparent-p2pkh': 'Transparent',
     'bitcoin-p2pkh': 'Legacy',
     'bitcoin-p2sh-p2wpkh': 'Nested SegWit',
     'bitcoin-p2wpkh': 'Native SegWit',
@@ -90,12 +93,15 @@ export function RecipientSelector({
   readonly onSelect: (address: string, displayName?: string) => void
 }) {
   const contacts = useAddressBookStore(state => state.contacts)
+  const zcashFundingLabels = useZcashFundingLabels()
   const wallets = useWalletStore(state => state.wallets)
+  const importedAccountPreferences = useSettingsStore(state => state.importedAccountPreferences)
   const accountDisplayNames = useWalletStore(state => state.accountDisplayNames)
   const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [addingAddress, setAddingAddress] = useState(false)
+  const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const availableAddressBookNetworks = useMemo(
     () => getAddressBookNetworkChoices(catalog),
@@ -153,13 +159,22 @@ export function RecipientSelector({
     }
   }, [chainId])
 
+  const receivingWallets = useZcashReceivingWallets(DEFAULT_NETWORK)
   const accountGroups = useMemo(
     () =>
       buildMyAccountRecipientGroups(catalog, chainId, excludeAddresses, {
+        wallets: receivingWallets,
         includeUnavailableAccounts,
         includeCurrentAccount
       }),
-    [catalog, chainId, excludeAddresses, includeUnavailableAccounts, includeCurrentAccount]
+    [
+      catalog,
+      chainId,
+      receivingWallets,
+      excludeAddresses,
+      includeUnavailableAccounts,
+      includeCurrentAccount
+    ]
   )
   const savedRecipients = useMemo(
     () => buildSavedRecipientList(contacts, chainId, DEFAULT_NETWORK, excludeAddresses),
@@ -171,6 +186,7 @@ export function RecipientSelector({
       buildMyWalletRecipientGroups(
         accountGroups,
         buildAccountSwitcherGroups({
+          importedAccountPreferences,
           wallets,
           catalogAccounts: catalog?.accounts ?? [],
           accountDisplayNames,
@@ -178,7 +194,7 @@ export function RecipientSelector({
           currentAccountId: null
         })
       ),
-    [accountGroups, accountDisplayNames, catalog, wallets]
+    [accountGroups, accountDisplayNames, catalog, wallets, importedAccountPreferences]
   )
   const visibleWalletGroups = walletGroups.flatMap(wallet => {
     const walletMatches = wallet.name.toLowerCase().includes(normalizedQuery)
@@ -202,15 +218,15 @@ export function RecipientSelector({
         <SearchInput
           value={query}
           onChange={event => setQuery(event.target.value)}
-          placeholder="Search accounts or addresses"
-          aria-label="Search accounts or addresses"
+          placeholder={t('send.searchRecipients')}
+          aria-label={t('send.searchRecipients')}
           className="h-[46px] rounded-lg text-sm"
           iconSize={18}
         />
       </div>
       <PageTabsList className="w-full shrink-0 border-b border-white/8 px-3">
-        <PageTabsTrigger value="accounts">My Wallets</PageTabsTrigger>
-        <PageTabsTrigger value="address-book">Address Book</PageTabsTrigger>
+        <PageTabsTrigger value="accounts">{t('send.myWallets')}</PageTabsTrigger>
+        <PageTabsTrigger value="address-book">{t('send.addressBook')}</PageTabsTrigger>
       </PageTabsList>
 
       <TabsContent
@@ -218,13 +234,13 @@ export function RecipientSelector({
         className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 py-4"
       >
         {loading ? (
-          <ListSkeleton rows={3} label="Loading wallet accounts" className="px-1 py-1" card />
+          <ListSkeleton rows={3} label={t('send.loadingAccounts')} className="px-1 py-1" card />
         ) : error ? (
-          <TransactionNotice message="Unable to load accounts" onRetry={loadAccounts} />
+          <TransactionNotice message={t('account.loadFailed')} onRetry={loadAccounts} />
         ) : visibleWalletGroups.length === 0 ? (
           <EmptyState
             icon="lucide:wallet"
-            title={normalizedQuery ? 'No matching accounts' : 'No other accounts'}
+            title={t(normalizedQuery ? 'send.noMatchingAccounts' : 'send.noOtherAccounts')}
           />
         ) : (
           <div className="space-y-5 pb-1">
@@ -248,43 +264,59 @@ export function RecipientSelector({
                             </p>
                             {group.active && (
                               <span className="shrink-0 rounded bg-wallet-selected px-2 py-0.5 text-xs font-medium text-foreground">
-                                Current
+                                {t('dapp.current')}
                               </span>
                             )}
                           </div>
                           {group.addresses.length === 0 ? (
                             <div className="rounded-lg bg-card px-3 py-2.5 text-xs text-muted">
-                              Unavailable on this network
+                              {t('transaction.unavailableNetwork')}
                             </div>
                           ) : (
                             group.addresses.map(address => {
-                              const schemeLabel = addressSchemeLabel(address.scheme)
+                              const source = zcashAddressSource(address)
+                              const schemeLabel = source
+                                ? zcashFundingLabels[source]
+                                : addressSchemeLabel(address.scheme)
                               const unavailableReason = getMyAccountRecipientUnavailableReason(
                                 address,
                                 sendingAddress,
                                 disablePrivateExecutionAddresses,
                                 isEvm ? recipientExecutionMode : undefined
                               )
+                              const addressType = address.executionMode
+                                ? address.executionMode === 'private'
+                                  ? 'Confidential'
+                                  : t('portfolio.public')
+                                : schemeLabel
+                              const name = addressType
+                                ? `${displayName} ${addressType}`
+                                : displayName
                               const addressButton = (
                                 <button
                                   type="button"
-                                  aria-label={`${unavailableReason ? 'Unavailable: ' : 'Send to '}${displayName}${address.executionMode ? ` ${address.executionMode === 'private' ? 'Confidential' : 'Public'}` : schemeLabel ? ` ${schemeLabel}` : ''}${unavailableReason ? `. ${unavailableReason}` : ''}`}
+                                  aria-label={
+                                    unavailableReason
+                                      ? t('transaction.unavailableRecipient', {
+                                          name,
+                                          reason: unavailableReason
+                                        })
+                                      : t('transaction.sendTo', { name })
+                                  }
                                   aria-disabled={unavailableReason ? true : undefined}
                                   onClick={() => {
                                     if (!unavailableReason) onSelect(address.value, displayName)
                                   }}
                                   className={`flex min-w-0 w-full flex-1 items-center gap-3 rounded-lg border border-transparent bg-card px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-primary ${unavailableReason ? 'cursor-not-allowed opacity-65' : 'hover:border-primary/20 hover:bg-white/5'}`}
                                 >
-                                  {schemeLabel && (
-                                    <span
-                                      className={
-                                        schemeLabel === 'Shield'
-                                          ? 'shrink-0 rounded-md bg-success/10 px-2 py-1 text-[10px] text-success'
-                                          : 'shrink-0 rounded-md bg-white/5 px-2 py-1 text-[10px] text-muted'
-                                      }
-                                    >
-                                      {schemeLabel}
-                                    </span>
+                                  {source ? (
+                                    <ZcashFundingBadge source={source} className="px-2 py-1" />
+                                  ) : (
+                                    schemeLabel && (
+                                      <span className="shrink-0 rounded-md bg-white/5 px-2 py-1 text-[10px] text-muted">
+                                        {schemeLabel}
+                                      </span>
+                                    )
                                   )}
                                   {isEvm && address.executionMode && (
                                     <span className="flex shrink-0 items-center gap-1.5 text-sm">
@@ -298,7 +330,9 @@ export function RecipientSelector({
                                           className="text-muted"
                                         />
                                       )}
-                                      {address.executionMode === 'private' ? 'Incognito' : 'Public'}
+                                      {address.executionMode === 'private'
+                                        ? 'Incognito'
+                                        : t('portfolio.public')}
                                     </span>
                                   )}
                                   <p
@@ -351,7 +385,7 @@ export function RecipientSelector({
         {visibleRecipients.length === 0 ? (
           <EmptyState
             icon="lucide:book-user"
-            title={normalizedQuery ? 'No matching recipients' : 'No saved recipients'}
+            title={t(normalizedQuery ? 'send.noMatchingRecipients' : 'send.noSavedRecipients')}
             action={
               addressBookNetwork && (
                 <Button
@@ -360,7 +394,7 @@ export function RecipientSelector({
                   className="mt-5"
                   onClick={() => setAddingAddress(true)}
                 >
-                  Add address
+                  {t('send.addAddress')}
                 </Button>
               )
             }
@@ -374,7 +408,7 @@ export function RecipientSelector({
                 className="ml-auto flex items-center gap-1.5 px-2 pb-2 text-xs text-primary"
               >
                 <Icon icon="lucide:plus" width={14} height={14} />
-                Add address
+                {t('send.addAddress')}
               </button>
             )}
             {visibleRecipients.map(contact => {
@@ -398,7 +432,14 @@ export function RecipientSelector({
               const addressButton = (
                 <button
                   type="button"
-                  aria-label={`${unavailableReason ? 'Unavailable: ' : 'Send to '}${contact.name}${unavailableReason ? `. ${unavailableReason}` : ''}`}
+                  aria-label={
+                    unavailableReason
+                      ? t('transaction.unavailableRecipient', {
+                          name: contact.name,
+                          reason: unavailableReason
+                        })
+                      : t('transaction.sendTo', { name: contact.name })
+                  }
                   aria-disabled={unavailableReason ? true : undefined}
                   onClick={() => {
                     if (!unavailableReason) onSelect(contact.address, contact.name)

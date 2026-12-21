@@ -8,6 +8,7 @@ import {
   readPersistedSidePanelMode,
   readSidePanelMode
 } from '../../../src/background/extension-display-mode.ts'
+import { openExtensionPrompt } from '../../../src/background/extension-prompt-surface.ts'
 import {
   isSidePanelSurface,
   readStoredExtensionDisplayMode
@@ -180,5 +181,459 @@ test.describe('extension display mode', () => {
       }
     ])
     expect(openedWindow).toBe(false)
+  })
+
+  test('opens an approval in the source window side panel and falls back to a popup', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    const connectListeners = new Set()
+    const documentUrl = `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener) {
+            connectListeners.add(listener)
+          }
+        },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: 4,
+              documentId: 'panel-doc',
+              documentUrl
+            }
+          ]
+        }
+      },
+      windows: {
+        async getLastFocused() {
+          return { id: 4, type: 'normal', left: 0, top: 20, width: 1000 }
+        },
+        async get(id) {
+          if (id !== 4) throw new Error('missing window')
+          return { id, type: 'normal', left: 0, top: 20, width: 1000 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 11, tabs: [{ id: 12 }] }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+
+    const messageListeners = new Set()
+    const port = {
+      name: 'extension-prompt-surface',
+      sender: {
+        id: extensionId,
+        documentId: 'panel-doc',
+        url: documentUrl
+      },
+      sent: [],
+      postMessage(message) {
+        this.sent.push(message)
+        if (message.type === 'SHOW_PROMPT') {
+          for (const listener of messageListeners) listener({ type: 'ROUTE', path: message.route })
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          messageListeners.add(listener)
+        }
+      },
+      onDisconnect: { addListener() {} }
+    }
+    const pending = openExtensionPrompt({
+      sourceWindowId: 4,
+      route: '/approval?requestId=abc',
+      popupUrl: 'index.html#approval?requestId=abc'
+    })
+    await Promise.resolve()
+    for (const listener of connectListeners) listener(port)
+    for (const listener of messageListeners) listener({ type: 'REGISTER', windowId: 4 })
+    const session = await pending
+    expect(session.surface).toBe('side-panel')
+    expect(created).toEqual([])
+    expect(port.sent).toEqual([
+      { type: 'SHOW_PROMPT', promptId: port.sent[0].promptId, route: '/approval?requestId=abc' }
+    ])
+
+    globalThis.chrome.runtime.getContexts = async () => [
+      {
+        contextType: 'SIDE_PANEL',
+        windowId: 9,
+        documentId: 'other-doc',
+        documentUrl
+      }
+    ]
+    const popup = await openExtensionPrompt({
+      sourceWindowId: 4,
+      route: '/approval?requestId=def',
+      popupUrl: 'index.html#approval?requestId=def'
+    })
+    expect(popup.surface).toBe('popup')
+    expect(popup.windowId).toBe(11)
+    expect(created[0].url).toBe('index.html#approval?requestId=def')
+    expect(created[0].type).toBe('popup')
+    session.finish()
+    popup.finish()
+  })
+
+  test('keeps a locked side panel on its unlock screen instead of opening a popup', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    const connectListeners = new Set()
+    const documentUrl = `chrome-extension://${extensionId}/index.html`
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener) {
+            connectListeners.add(listener)
+          }
+        },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: 21,
+              documentId: 'locked-panel',
+              documentUrl
+            }
+          ]
+        }
+      },
+      windows: {
+        async get() {
+          for (const listener of connectListeners) listener(port)
+          for (const listener of messageListeners) {
+            listener({ type: 'REGISTER', windowId: 21 })
+            listener({ type: 'ROUTE', path: '/unlock?redirect=%2F' })
+          }
+          return { id: 21, type: 'normal', left: 0, top: 0, width: 1200 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 30 }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+    const messageListeners = new Set()
+    const port = {
+      name: 'extension-prompt-surface',
+      sender: {
+        id: extensionId,
+        documentId: 'locked-panel',
+        url: documentUrl
+      },
+      sent: [],
+      postMessage(message) {
+        this.sent.push(message)
+        if (message.type === 'SHOW_PROMPT') {
+          for (const listener of messageListeners) listener({ type: 'ROUTE', path: message.route })
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          messageListeners.add(listener)
+        }
+      },
+      onDisconnect: { addListener() {} }
+    }
+
+    const session = await openExtensionPrompt({
+      sourceWindowId: 21,
+      route: '/unlock?from=dapp',
+      popupUrl: 'index.html#unlock?from=dapp'
+    })
+
+    expect(session.surface).toBe('side-panel')
+    expect(created).toEqual([])
+    expect(port.sent[0]).toMatchObject({ type: 'SHOW_PROMPT', route: '/unlock?from=dapp' })
+    session.finish()
+  })
+
+  test('uses the open side panel when Chrome reports no window id', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    const connectListeners = new Set()
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener) {
+            connectListeners.add(listener)
+          }
+        },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: -1,
+              documentId: 'unbound-panel',
+              documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+            }
+          ]
+        }
+      },
+      windows: {
+        async get() {
+          for (const listener of connectListeners) listener(port)
+          for (const listener of messageListeners) {
+            listener({ type: 'REGISTER', windowId: 4 })
+            listener({ type: 'ROUTE', path: '/unlock' })
+          }
+          return { id: 4, type: 'normal', left: 0, top: 0, width: 900 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 31 }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+    const messageListeners = new Set()
+    const port = {
+      name: 'extension-prompt-surface',
+      sender: {
+        id: extensionId,
+        documentId: 'unbound-panel',
+        url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+      },
+      sent: [],
+      postMessage(message) {
+        this.sent.push(message)
+        if (message.type === 'SHOW_PROMPT') {
+          for (const listener of messageListeners) listener({ type: 'ROUTE', path: message.route })
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          messageListeners.add(listener)
+        }
+      },
+      onDisconnect: { addListener() {} }
+    }
+
+    const session = await openExtensionPrompt({
+      sourceWindowId: 4,
+      route: '/unlock?from=dapp',
+      popupUrl: 'index.html#unlock?from=dapp'
+    })
+    expect(session.surface).toBe('side-panel')
+    expect(created).toEqual([])
+    session.finish()
+  })
+
+  test('uses the side panel when the port document id differs from getContexts', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    const connectListeners = new Set()
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener) {
+            connectListeners.add(listener)
+          }
+        },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: -1,
+              documentId: 'context-doc',
+              documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+            }
+          ]
+        }
+      },
+      windows: {
+        async get() {
+          for (const listener of connectListeners) listener(port)
+          for (const listener of messageListeners) {
+            listener({ type: 'REGISTER', windowId: 44 })
+            listener({ type: 'ROUTE', path: '/' })
+          }
+          return { id: 44, type: 'normal', left: 0, top: 0, width: 900 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 45 }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+    const messageListeners = new Set()
+    const port = {
+      name: 'extension-prompt-surface',
+      sender: {
+        id: extensionId,
+        documentId: 'port-doc',
+        url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+      },
+      sent: [],
+      postMessage(message) {
+        this.sent.push(message)
+        if (message.type === 'SHOW_PROMPT') {
+          for (const listener of messageListeners) listener({ type: 'ROUTE', path: message.route })
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          messageListeners.add(listener)
+        }
+      },
+      onDisconnect: { addListener() {} }
+    }
+
+    const session = await openExtensionPrompt({
+      sourceWindowId: 44,
+      route: '/approval?requestId=abc',
+      popupUrl: 'index.html#approval?requestId=abc'
+    })
+    expect(session.surface).toBe('side-panel')
+    expect(created).toEqual([])
+    expect(port.sent[0]).toMatchObject({
+      type: 'SHOW_PROMPT',
+      route: '/approval?requestId=abc'
+    })
+    session.finish()
+  })
+
+  test('keeps connect in the side panel when the panel is still on its previous page', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    const connectListeners = new Set()
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: {
+          addListener(listener) {
+            connectListeners.add(listener)
+          }
+        },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: 52,
+              documentId: 'open-panel',
+              documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+            }
+          ]
+        }
+      },
+      windows: {
+        async get() {
+          for (const listener of connectListeners) listener(port)
+          for (const listener of messageListeners) {
+            listener({ type: 'REGISTER', windowId: 52 })
+            listener({ type: 'ROUTE', path: '/' })
+          }
+          return { id: 52, type: 'normal', left: 0, top: 0, width: 900 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 53 }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+    const messageListeners = new Set()
+    const port = {
+      name: 'extension-prompt-surface',
+      sender: {
+        id: extensionId,
+        documentId: 'open-panel',
+        url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+      },
+      sent: [],
+      postMessage(message) {
+        this.sent.push(message)
+        if (message.type === 'SHOW_PROMPT') {
+          for (const listener of messageListeners) listener({ type: 'ROUTE', path: '/' })
+        }
+      },
+      onMessage: {
+        addListener(listener) {
+          messageListeners.add(listener)
+        }
+      },
+      onDisconnect: { addListener() {} }
+    }
+
+    const session = await openExtensionPrompt({
+      sourceWindowId: 52,
+      route: '/approval?requestId=abc',
+      popupUrl: 'index.html#approval?requestId=abc'
+    })
+    expect(session.surface).toBe('side-panel')
+    expect(created).toEqual([])
+    expect(port.sent.some(message => message.type === 'SHOW_PROMPT')).toBe(true)
+    expect(port.sent.some(message => message.type === 'FINISH_PROMPT')).toBe(false)
+    session.finish()
+  })
+
+  test('opens a popup when the side panel never connects', async () => {
+    const extensionId = 'prompt-surface-test'
+    const created = []
+    globalThis.chrome = {
+      runtime: {
+        id: extensionId,
+        ContextType: { SIDE_PANEL: 'SIDE_PANEL' },
+        getURL: path => `chrome-extension://${extensionId}/${path}`,
+        onConnect: { addListener() {} },
+        async getContexts() {
+          return [
+            {
+              contextType: 'SIDE_PANEL',
+              windowId: 61,
+              documentId: 'silent-panel',
+              documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+            }
+          ]
+        }
+      },
+      windows: {
+        async get() {
+          return { id: 61, type: 'normal', left: 0, top: 0, width: 900 }
+        },
+        create: async options => {
+          created.push(options)
+          return { id: 62, tabs: [{ id: 63 }] }
+        },
+        onRemoved: { addListener() {}, removeListener() {} },
+        async remove() {}
+      }
+    }
+
+    const session = await openExtensionPrompt({
+      sourceWindowId: 61,
+      route: '/approval?requestId=abc',
+      popupUrl: 'index.html#approval?requestId=abc'
+    })
+    expect(session.surface).toBe('popup')
+    expect(session.windowId).toBe(62)
+    expect(created[0].url).toBe('index.html#approval?requestId=abc')
+    session.finish()
   })
 })

@@ -205,6 +205,29 @@ test('persists external Shield deposit quote bindings across a restart', async (
         }
       })
     ).rejects.toThrow('Stored external Shield deposit is invalid')
+    // A deposit that lands in Shield as another asset keeps both, bound to its quote.
+    const zec = 'nep141:zec.omft.near'
+    const crossAsset = {
+      ...record,
+      destinationAssetId: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133',
+      destinationProtocolAssetId: zec,
+      quote: {
+        ...record.quote,
+        quoteRequest: { ...record.quote.quoteRequest, destinationAsset: zec }
+      }
+    }
+    await store.putExternalDeposit(crossAsset)
+    expect(await new ChromeConfidentialFundingStore().getExternalDeposit('one')).toEqual(crossAsset)
+    for (const invalid of [
+      { ...crossAsset, destinationProtocolAssetId: source.protocolAssetId },
+      { ...crossAsset, destinationAssetId: source.assetId },
+      { ...crossAsset, quote: record.quote },
+      { ...record, destinationAssetId: crossAsset.destinationAssetId }
+    ]) {
+      await expect(store.putExternalDeposit(invalid)).rejects.toThrow(
+        'Stored external Shield deposit is invalid'
+      )
+    }
     await store.putExternalDeposit(record)
     const partial = { ...record, fundingObservedAt: 2_000, providerStatus: 'EXPIRED' }
     const originalSet = local.set
@@ -488,7 +511,7 @@ test('persists a confidential account transfer and rejects a same-chain transfer
   }
 })
 
-test('Shield site grants stay bound to one origin, network, and account', async () => {
+test('cleans up legacy Shield site grants without deleting the confidential session', async () => {
   const local = storageArea()
   const session = storageArea()
   const previousChrome = globalThis.chrome
@@ -503,46 +526,30 @@ test('Shield site grants stay bound to one origin, network, and account', async 
       refreshExpiresAt: 120_000
     }
     const shop = {
+      schemaVersion: 1,
       origin: 'https://shop.example',
       network: 'mainnet',
       keyDomainId: 'wallet:one',
       accountId: 'account:one'
     }
+    const shopKey =
+      'confidential_shield_site_grant:https%3A%2F%2Fshop.example:mainnet:wallet%3Aone:account%3Aone'
+    const secondAccount = { ...shop, accountId: 'account:two' }
+    const secondAccountKey =
+      'confidential_shield_site_grant:https%3A%2F%2Fshop.example:mainnet:wallet%3Aone:account%3Atwo'
     const other = { ...shop, origin: 'https://other.example' }
+    const otherKey =
+      'confidential_shield_site_grant:https%3A%2F%2Fother.example:mainnet:wallet%3Aone:account%3Aone'
+    const grants = { [shopKey]: shop, [secondAccountKey]: secondAccount, [otherKey]: other }
     await store.putSession('mainnet', 'wallet:one', 'account:one', auth)
-    await store.putShieldSiteGrant(shop)
-    await store.putShieldSiteGrant(other)
-    expect(
-      await store.hasShieldSiteGrant(shop.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(true)
-    await store.deleteShieldSiteGrant(shop.origin, 'mainnet', 'wallet:one', 'account:one')
-    expect(
-      await store.hasShieldSiteGrant(shop.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(false)
-    expect(
-      await store.hasShieldSiteGrant(other.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(true)
-    expect(await store.getSession('mainnet', 'wallet:one', 'account:one')).toEqual(auth)
+    await local.set(grants)
     await store.deleteShieldSiteGrantsByAccountScope('wallet:one', 'account:one')
-    expect(
-      await store.hasShieldSiteGrant(other.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(false)
+    expect(await local.get(null)).toEqual({ [secondAccountKey]: secondAccount })
     expect(await store.getSession('mainnet', 'wallet:one', 'account:one')).toEqual(auth)
 
-    const secondAccount = { ...shop, accountId: 'account:two' }
-    await store.putShieldSiteGrant(shop)
-    await store.putShieldSiteGrant(secondAccount)
-    await store.putShieldSiteGrant(other)
+    await local.set(grants)
     await store.deleteShieldSiteGrantsByOrigin(shop.origin)
-    expect(
-      await store.hasShieldSiteGrant(shop.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(false)
-    expect(
-      await store.hasShieldSiteGrant(shop.origin, 'mainnet', 'wallet:one', 'account:two')
-    ).toBe(false)
-    expect(
-      await store.hasShieldSiteGrant(other.origin, 'mainnet', 'wallet:one', 'account:one')
-    ).toBe(true)
+    expect(await local.get(null)).toEqual({ [otherKey]: other })
   } finally {
     globalThis.chrome = previousChrome
     restoreLocks()

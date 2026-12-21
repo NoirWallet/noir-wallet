@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { runnerImport } from 'vite'
 import {
   CAMPAIGN,
   CHANGELOG,
   FEEDBACK_REWARDS,
   HOME,
+  PRIVACY_WALLET,
+  ZCASH_WALLET,
   SEO_PAGES,
   SHARE_IMAGE,
   SITE_URL,
@@ -21,6 +24,13 @@ import {
 const template = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const LIVE = { origin: SITE_URL, repositoryUrl: 'https://github.com/NoirWallet/noir-wallet' }
 const PREVIEW = { ...LIVE, origin: 'https://ea2928d.noir-wallet.pages.dev' }
+const { module: renderer } = await runnerImport('/src/prerender.tsx', {
+  root: new URL('../', import.meta.url).pathname,
+  define: {
+    __WALLET_REPOSITORY_URL__: JSON.stringify(LIVE.repositoryUrl),
+    __LATEST_RELEASE__: JSON.stringify({ version: '2.0.0', date: '2026-01-01' })
+  }
+})
 
 const count = (text, part) => text.split(part).length - 1
 const attribute = (html, selector) => {
@@ -44,6 +54,8 @@ test('each page has a short title and a description that fits in a search result
 test('each page is written to the file served at its path', () => {
   assert.deepEqual(SEO_PAGES.map(htmlFile), [
     'index.html',
+    'zcash-wallet.html',
+    'privacy-wallet.html',
     'campaign.html',
     'feedback-rewards.html',
     'changelog.html',
@@ -53,7 +65,7 @@ test('each page is written to the file served at its path', () => {
 
 test('each page gets its own head and no-JavaScript content from index.html', () => {
   for (const page of SEO_PAGES) {
-    const html = pageHtml(template, page, LIVE)
+    const html = pageHtml(template, page, LIVE, renderer.renderPage(page))
     assert.doesNotMatch(html, /seo-(head|body)/)
     assert.equal(count(html, '<title>'), 1)
     assert.equal(count(html, 'name="description"'), 1)
@@ -62,27 +74,48 @@ test('each page gets its own head and no-JavaScript content from index.html', ()
     assert.equal(attribute(html, 'property="og:url"'), pageUrl(page))
     assert.equal(attribute(html, 'name="twitter:card"'), 'summary_large_image')
     assert.equal(attribute(html, 'name="twitter:site"'), '@noir_wallet')
-    assert.match(html, /<noscript>[\s\S]*<h1[^>]*>[^<]+<\/h1>[\s\S]*<\/noscript>/)
-    // The head stays before the app's scripts, and the fallback inside the body
+    assert.equal(count(html, '<h1'), 1)
     assert.ok(html.indexOf('<title>') < html.indexOf('</head>'))
-    assert.ok(html.indexOf('<noscript>') > html.indexOf('<body>'))
+    assert.ok(html.indexOf('<h1') > html.indexOf('<body>'))
+    if ([HOME, ZCASH_WALLET, PRIVACY_WALLET].includes(page)) {
+      assert.doesNotMatch(html, /<noscript>/)
+      const main = html.match(/<main[\s>][\s\S]*?<\/main>/)?.[0]
+      assert.ok(main?.includes(page.heading))
+      assert.equal(attribute(html, 'name="description"'), page.description)
+      if (page === HOME) {
+        assert.match(main, /<p class="lede"[^>]*>[^<]*Zcash[^<]*EVM[^<]*<\/p>/)
+      } else {
+        assert.match(main, /shielded ZEC/i)
+      }
+      if (page === ZCASH_WALLET) assert.ok(main.includes('href="/privacy-wallet"'))
+      if (page === PRIVACY_WALLET) assert.ok(main.includes('href="/zcash-wallet"'))
+      assert.match(
+        html,
+        /<a [^>]*href="https:\/\/chromewebstore\.google\.com\/detail\/noir-wallet\/mfoghjbpfanobmnoemoepenjjcmfpmdn"/
+      )
+      assert.ok(html.includes('href="/zcash-wallet"'))
+      assert.ok(html.includes('href="/privacy-wallet"'))
+    } else {
+      assert.match(html, /<noscript>[\s\S]*<h1[^>]*>[^<]+<\/h1>[\s\S]*<\/noscript>/)
+    }
   }
   assert.equal(pageUrl(HOME), 'https://www.zknoir.com/')
   assert.equal(pageUrl(CAMPAIGN), 'https://www.zknoir.com/campaign')
 })
 
 test('titles and descriptions are escaped for HTML', () => {
-  const html = pageHtml(template, CAMPAIGN, LIVE)
+  const html = pageHtml(template, CAMPAIGN, LIVE, renderer.renderPage(CAMPAIGN))
   assert.ok(html.includes('<title>Shield &amp; Win · Noir Wallet</title>'))
   assert.equal(attribute(html, 'property="og:title"'), 'Shield &amp; Win · Noir Wallet')
 })
 
 test('previews show their own share card but point search engines at the live site', () => {
-  const html = pageHtml(template, CAMPAIGN, PREVIEW)
+  const body = renderer.renderPage(CAMPAIGN)
+  const html = pageHtml(template, CAMPAIGN, PREVIEW, body)
   assert.equal(attribute(html, 'property="og:image"'), `${PREVIEW.origin}${SHARE_IMAGE.path}`)
   assert.equal(attribute(html, 'name="twitter:image"'), `${PREVIEW.origin}${SHARE_IMAGE.path}`)
   assert.equal(attribute(html, 'property="og:url"'), 'https://www.zknoir.com/campaign')
-  const live = pageHtml(template, CAMPAIGN, LIVE)
+  const live = pageHtml(template, CAMPAIGN, LIVE, body)
   assert.equal(
     attribute(live, 'property="og:image"'),
     'https://www.zknoir.com/images/share/noir-wallet.jpg'
@@ -90,7 +123,7 @@ test('previews show their own share card but point search engines at the live si
 })
 
 test('only the home page describes the wallet as structured data, with no made-up ratings', () => {
-  for (const page of [CAMPAIGN, FEEDBACK_REWARDS]) {
+  for (const page of SEO_PAGES.filter(page => page !== HOME)) {
     assert.doesNotMatch(headTags(page, LIVE), /ld\+json/)
   }
   const json = headTags(HOME, LIVE).match(
@@ -107,9 +140,12 @@ test('only the home page describes the wallet as structured data, with no made-u
 })
 
 test('a template without exactly one of each marker is refused', () => {
-  assert.throws(() => pageHtml('<html><head></head><body></body></html>', HOME, LIVE), /seo-head/)
+  assert.throws(
+    () => pageHtml('<html><head></head><body></body></html>', HOME, LIVE, ''),
+    /seo-head/
+  )
   const doubled = template.replace('<!-- seo-body', '<!-- seo-body --><!-- seo-body')
-  assert.throws(() => pageHtml(doubled, HOME, LIVE), /seo-body.*has 2/)
+  assert.throws(() => pageHtml(doubled, HOME, LIVE, ''), /seo-body.*has 2/)
 })
 
 test('the dev server picks the page by path and falls back to the home page', () => {
@@ -128,6 +164,8 @@ test('the sitemap lists the open pages, and robots.txt points to it', () => {
     [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]),
     [
       'https://www.zknoir.com/',
+      'https://www.zknoir.com/zcash-wallet',
+      'https://www.zknoir.com/privacy-wallet',
       'https://www.zknoir.com/campaign',
       'https://www.zknoir.com/changelog',
       'https://www.zknoir.com/BN254Monitor'

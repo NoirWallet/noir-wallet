@@ -1,17 +1,27 @@
 import type { UnlockResult } from './zcash-wallet-runtime-client'
+import type { MessageKey } from '@/i18n/translator'
 
-export function getUnlockFailureMessage(result: UnlockResult): string {
+export type UnlockFeedback =
+  | { kind: 'password' | 'form'; key: MessageKey; values?: { count: number } }
+  | { kind: 'form'; message: string }
+
+export function getUnlockFailureFeedback(result: UnlockResult): UnlockFeedback {
   if (result.failure === 'credential_missing') {
-    return 'Wallet access data is missing. Restore from your secret phrase.'
+    return { kind: 'form', key: 'onboarding.missingCredential' }
   }
   if (result.failure === 'credential_invalid') {
-    return 'Wallet access data is damaged. Restore from your secret phrase.'
+    return { kind: 'form', key: 'onboarding.invalidCredential' }
   }
   if (result.failure === 'operation_failed') {
-    return 'Wallet could not be unlocked. Try again.'
+    return { kind: 'form', key: 'onboarding.retryUnlock' }
   }
+  if (result.remainingAttempts === 1) return { kind: 'password', key: 'onboarding.lastAttempt' }
   if (result.remainingAttempts !== undefined && result.remainingAttempts <= 2) {
-    return `Incorrect password. ${result.remainingAttempts} attempts remaining.`
+    return {
+      kind: 'password',
+      key: 'onboarding.remainingAttempts',
+      values: { count: result.remainingAttempts }
+    }
   }
-  return 'Incorrect password'
+  return { kind: 'password', key: 'onboarding.incorrectPassword' }
 }

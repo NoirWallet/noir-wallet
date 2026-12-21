@@ -1,15 +1,17 @@
 import {
   clearExtensionUpdateState,
   compareVersions,
-  fetchShouldNotifyExtensionUpdate,
   isExtensionUpdateState,
   readExtensionUpdateState,
+  shouldNotifyExtensionUpdate,
   writeExtensionUpdateState,
   type ExtensionUpdateState
 } from '@/lib/extension-update'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
+import { request } from '@/lib/fetch'
 import { logger } from '@/lib/logger'
 
+const PRODUCT_RELEASE_NOTES_URL = 'https://www.zknoir.com/changelog.json'
 const updateQueue = new SerialTaskQueue()
 const refreshOperation = new DedupPromise<void>()
 
@@ -25,7 +27,13 @@ async function reconcileUpdateNotice(): Promise<void> {
   const state = await readExtensionUpdateState()
   if (!state) return
 
-  const shouldNotify = await fetchShouldNotifyExtensionUpdate(
+  const manifest = await request(PRODUCT_RELEASE_NOTES_URL, {
+    redirect: 'follow',
+    timeoutMs: 5_000,
+    maxBytes: 64 * 1024
+  })
+  const shouldNotify = shouldNotifyExtensionUpdate(
+    manifest,
     chrome.runtime.getManifest().version,
     state.version
   )

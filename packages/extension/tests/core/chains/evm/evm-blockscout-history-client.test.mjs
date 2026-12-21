@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 
 import { getEvmNetworkConfigs } from '../../../../src/config/networks.ts'
 import { createEvmBlockscoutHistoryClient } from '../../../../src/infrastructure/chains/evm/evm-blockscout-history-client.ts'
-import { createConfiguredEvmActivityHistorySource } from '../../../../src/infrastructure/chains/evm/index.ts'
+import { createEvmHistoryRoutes } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { EvmRpcError } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 
 const ADDRESS = `0x${'1'.repeat(40)}`
@@ -65,15 +65,12 @@ function jsonResponse(result, init = {}) {
   )
 }
 
-function createClient(fetchImplementation, overrides = {}) {
+function createClient(fetchImplementation) {
   return createEvmBlockscoutHistoryClient(
     {
       chainId: 'eip155:1',
       apiUrl: 'https://eth.blockscout.example/api/',
-      nativeAssetId: NATIVE_ASSET,
-      trackedErc20Assets: [{ assetId: USDC_ASSET, contract: USDC, decimals: 6 }],
-      readFinalizedBlockNumber: async () => '101',
-      ...overrides
+      nativeAssetId: NATIVE_ASSET
     },
     fetchImplementation
   )
@@ -89,21 +86,20 @@ async function captureError(promise) {
 }
 
 test.describe('EVM Blockscout history client', () => {
-  test('does not route Ankr-supported chains through Blockscout when the Ankr origin is absent', () => {
-    const sources = getEvmNetworkConfigs('mainnet').map(config => ({
-      chainId: config.chainId,
-      source: createConfiguredEvmActivityHistorySource('mainnet', config)
-    }))
-
-    expect(
-      sources.filter(({ source }) => source !== undefined).map(({ chainId }) => chainId)
-    ).toEqual([])
+  test('uses only configured direct indexers when the proxy origin is absent', async () => {
+    for (const mode of ['mainnet', 'testnet']) {
+      const configs = getEvmNetworkConfigs(mode)
+      const { sources } = await createEvmHistoryRoutes(configs).resolve()
+      expect(sources.map(entry => entry.kind)).toEqual(
+        configs.map(config => (config.historyApiUrl ? 'direct' : 'cache'))
+      )
+    }
   })
 
   test('keeps arbitrary endpoint construction out of the product adapter surface', async () => {
     const productAdapter = await import('../../../../src/infrastructure/chains/evm/index.ts')
 
-    expect(typeof productAdapter.createConfiguredEvmActivityHistorySource).toBe('function')
+    expect(typeof productAdapter.createEvmHistoryRoutes).toBe('function')
     expect(productAdapter).not.toHaveProperty('createEvmBlockscoutHistoryClient')
   })
 
@@ -190,10 +186,10 @@ test.describe('EVM Blockscout history client', () => {
         referrerPolicy: 'no-referrer'
       })
     }
-    expect(requests[1].url.searchParams.get('contractaddress')).toBe(USDC)
+    expect(requests[1].url.searchParams.has('contractaddress')).toBe(false)
   })
 
-  test('rejects untracked ERC-20 transfers returned for a tracked contract request', async () => {
+  test('shows valid account-level transfers outside the bundled asset catalog', async () => {
     const unknown = `0x${'4'.repeat(40)}`
     const requests = []
     const client = createClient(async input => {
@@ -205,10 +201,20 @@ test.describe('EVM Blockscout history client', () => {
     })
     await expect(
       client.readAddressActivity({ scope: SCOPE, address: ADDRESS })
-    ).rejects.toMatchObject({ code: 'invalid-response' })
+    ).resolves.toMatchObject([
+      {
+        snapshot: {
+          direction: 'incoming',
+          primaryAmount: {
+            assetId: `eip155:1/erc20:${unknown}`,
+            amountRaw: '5000000'
+          }
+        }
+      }
+    ])
     const tokenRequests = requests.filter(url => url.searchParams.get('action') === 'tokentx')
     expect(tokenRequests).toHaveLength(1)
-    expect(tokenRequests[0].searchParams.get('contractaddress')).toBe(USDC)
+    expect(tokenRequests[0].searchParams.get('contractaddress')).toBeNull()
   })
 
   test('maps reverted native activity and accepts an exact empty-history envelope', async () => {
@@ -346,22 +352,20 @@ test.describe('EVM Blockscout history client', () => {
     ).rejects.toMatchObject({ code: 'invalid-response' })
   })
 
-  test('uses indexed receipt status without waiting for the RPC finalized boundary', async () => {
-    const client = createClient(
-      async input =>
-        new URL(input).searchParams.get('action') === 'txlist'
-          ? jsonResponse([
-              normalTransaction({ blockNumber: '102', confirmations: '0' }),
-              normalTransaction({
-                blockNumber: '103',
-                confirmations: '0',
-                hash: hash('e'),
-                isError: '1',
-                txreceipt_status: '0'
-              })
-            ])
-          : jsonResponse([]),
-      { readFinalizedBlockNumber: async () => '101' }
+  test('uses indexed receipt status even with zero confirmations', async () => {
+    const client = createClient(async input =>
+      new URL(input).searchParams.get('action') === 'txlist'
+        ? jsonResponse([
+            normalTransaction({ blockNumber: '102', confirmations: '0' }),
+            normalTransaction({
+              blockNumber: '103',
+              confirmations: '0',
+              hash: hash('e'),
+              isError: '1',
+              txreceipt_status: '0'
+            })
+          ])
+        : jsonResponse([])
     )
 
     const items = await client.readAddressActivity({ scope: SCOPE, address: ADDRESS })

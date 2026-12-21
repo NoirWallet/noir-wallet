@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
+import { bech32m } from '@scure/base'
 import {
   getFundingBalance,
   getFundingAmountError
@@ -12,7 +13,10 @@ import {
   resolveZcashFundingAvailability,
   resolveZcashTransferAvailability
 } from '../../../../src/popup/services/transfer-availability.ts'
-import { resolveZcashSelfTransfer } from '../../../../src/popup/services/zcash-self-transfer.ts'
+import {
+  getZcashShieldSources,
+  resolveZcashSelfTransfer
+} from '../../../../src/popup/services/zcash-self-transfer.ts'
 import { resolveZcashTransparentShieldMaximum } from '../../../../src/popup/services/zcash-send-validation.ts'
 
 const balance = {
@@ -39,6 +43,26 @@ test('ZEC Move binds each source to the current account opposite native address'
     fromAddress: addresses.shielded,
     toAddress: addresses.transparent
   })
+  const receivers = [1, 2].map(index => ({
+    address: bech32m.encode('tu', bech32m.toWords(new Uint8Array(32).fill(index))),
+    confirmedZats: String(index * 10000000),
+    pendingZats: '0'
+  }))
+  const funds = { ...balance, bonsaiAccount: { defaultAddress: receivers[0].address, receivers } }
+  const sources = getZcashShieldSources(
+    getFundingSourceOptions(funds, addresses, 'software', true),
+    funds
+  )
+  const selected = sources.find(item => item.address === receivers[1].address)
+  assert.equal(selected.available, '0.2')
+  assert.deepEqual(
+    resolveZcashSelfTransfer(addresses, selected.type, 'mainnet', selected.address),
+    {
+      source: 'bonsai',
+      fromAddress: receivers[1].address,
+      toAddress: addresses.shielded
+    }
+  )
   assert.equal(resolveZcashSelfTransfer(addresses, 'transparent', 'testnet'), null)
   assert.equal(
     resolveZcashSelfTransfer(
@@ -61,21 +85,26 @@ describe('Zcash funding amount validation', () => {
     assert.equal(resolveZcashTransparentShieldMaximum(cappedBalance, '1.99985', null), null)
   })
 
-  test('offers confirmed balances for both sources while keeping Keystone transparent funding disabled', () => {
+  test('offers confirmed balances by source while keeping Keystone transparent funding disabled', () => {
     const addresses = { shielded: 'u1test', transparent: 't1test' }
-    const options = getFundingSourceOptions(balance, addresses, 'software')
+    const funds = {
+      ...balance,
+      bonsaiAccount: { defaultAddress: 'receiver' },
+      confirmed: { ...balance.confirmed, bonsai: '0.25' },
+      pending: { ...balance.pending, bonsai: '0.1' }
+    }
+    const options = getFundingSourceOptions(funds, addresses, 'software', true)
     assert.deepEqual(
-      options.map(({ type, available, pending, disabledReason }) => ({
-        type,
-        available,
-        pending,
-        disabledReason
-      })),
+      options.map(({ type, address, available, pending }) => [type, address, available, pending]),
       [
-        { type: 'shielded', available: '1', pending: '0.5', disabledReason: undefined },
-        { type: 'transparent', available: '2.5', pending: '0.5', disabledReason: undefined }
+        ['shielded', addresses.shielded, '1', '0.5'],
+        ['transparent', addresses.transparent, '2.5', '0.5'],
+        ['bonsai', 'receiver', '0.25', '0.1']
       ]
     )
+    assert.ok(options.every(option => !option.disabledReason))
+    assert.equal(getFundingSourceOptions(funds, addresses, 'software', false).length, 2)
+    assert.equal(getFundingSourceOptions(funds, addresses, 'keystone', true).length, 2)
     assert.equal(getFundingSourceUnavailableReason('ledger', 'transparent'), undefined)
     assert.equal(getFundingSourceUnavailableReason('keystone', 'shielded'), undefined)
     assert.ok(getFundingSourceOptions(balance, addresses, 'keystone')[1].disabledReason)

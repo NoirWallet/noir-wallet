@@ -3,7 +3,7 @@ import {
   parseNearAccountId,
   parseNearPublicKey
 } from '@/core/chains/near'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, request } from '@/lib/fetch'
 import type { Network } from '@/types'
 
 import type { NearReadRpc } from './near-rpc-types'
@@ -18,12 +18,15 @@ export interface NearAccountDiscoveryResult {
   readonly accountIds: readonly string[]
 }
 
-export interface DiscoverNearAccountsInput {
+interface FastNearLookupInput {
   readonly network: Network
   readonly publicKey: string
-  readonly rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
   readonly signal?: AbortSignal
   readonly fetchImpl?: typeof fetch
+}
+
+export interface DiscoverNearAccountsInput extends FastNearLookupInput {
+  readonly rpc: Pick<NearReadRpc, 'getAccount' | 'getAccessKey'>
 }
 
 function discoveryOrigin(network: Network): string {
@@ -52,23 +55,19 @@ function parseDiscoveryResponse(value: unknown, expectedPublicKey: string): read
   return Object.freeze(accountIds)
 }
 
-export async function discoverNearAccounts(
-  input: DiscoverNearAccountsInput
-): Promise<NearAccountDiscoveryResult> {
+export async function lookupFastNearAccountIds(
+  input: FastNearLookupInput
+): Promise<readonly string[]> {
   const publicKey = parseNearPublicKey(input.publicKey)
-  const implicitAccountId = nearImplicitAccountIdFromPublicKey(publicKey)
-  const response = await fetchWithTimeout(
+  const response = await request(
     `${discoveryOrigin(input.network)}/v0/public_key/${encodeURIComponent(publicKey)}`,
     {
-      ...jsonRequestInit({
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: input.signal
-      }),
+      headers: { Accept: 'application/json' },
+      signal: input.signal,
       timeoutMs: DISCOVERY_TIMEOUT_MS,
       maxBytes: MAXIMUM_DISCOVERY_RESPONSE_BYTES,
       fetcher: input.fetchImpl,
+      responseType: 'response',
       acceptHttpErrors: 'status-only'
     }
   ).catch(error => {
@@ -80,7 +79,15 @@ export async function discoverNearAccounts(
   if (!response.ok) {
     throw new Error(`NEAR account discovery failed with HTTP ${response.status}`)
   }
-  const discovered = parseDiscoveryResponse(await response.json(), publicKey)
+  return parseDiscoveryResponse(await response.json(), publicKey)
+}
+
+export async function discoverNearAccounts(
+  input: DiscoverNearAccountsInput
+): Promise<NearAccountDiscoveryResult> {
+  const { publicKey } = input
+  const implicitAccountId = nearImplicitAccountIdFromPublicKey(publicKey)
+  const discovered = await lookupFastNearAccountIds(input)
   const namedCandidates = discovered.filter(accountId => accountId !== implicitAccountId)
   const verified = (
     await Promise.all(

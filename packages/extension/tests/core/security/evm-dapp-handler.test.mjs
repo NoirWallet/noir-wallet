@@ -48,7 +48,6 @@ function harness(overrides = {}) {
   let authorization = null
   let authorizationRevision = 0
   const approvalCalls = []
-  const analyticsEvents = []
   const events = []
   const cancelledApprovalChains = []
   const rejectedTransfers = []
@@ -223,7 +222,6 @@ function harness(overrides = {}) {
     ...transferControllerOverrides
   }
   const options = {
-    analytics: (name, options) => analyticsEvents.push({ name, options }),
     network: EVM_NETWORKS.mainnet,
     manager,
     approval,
@@ -291,7 +289,6 @@ function harness(overrides = {}) {
   }
   return {
     handler: new BackgroundEvmDAppHandler(options),
-    analyticsEvents,
     approvalCalls,
     events,
     cancelledApprovalChains,
@@ -311,37 +308,7 @@ function harness(overrides = {}) {
 }
 
 test.describe('Background EVM dApp handler', () => {
-  test('records approved connections once, message signatures, and disconnect without private data', async () => {
-    const state = harness()
-    const origin = 'https://private-dapp.example'
-    await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
-    await state.handler.request({ method: 'eth_requestAccounts' }, origin, {})
-    await state.handler.request(
-      { method: 'personal_sign', params: ['0x48656c6c6f', account.chainAccount.identity.value] },
-      origin,
-      {}
-    )
-    await state.handler.request(
-      { method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] },
-      origin,
-      {}
-    )
-    expect(state.analyticsEvents.map(event => event.name)).toEqual([
-      'dapp_connected',
-      'dapp_message_signed',
-      'dapp_disconnected'
-    ])
-    expect(state.analyticsEvents[0].options).toMatchObject({
-      chain: 'evm',
-      pageId: 'noir_dapp',
-      extra: { account_count: 1, source: 'approval' }
-    })
-    expect(JSON.stringify(state.analyticsEvents)).not.toContain(origin)
-    expect(JSON.stringify(state.analyticsEvents)).not.toContain(account.chainAccount.identity.value)
-    expect(JSON.stringify(state.analyticsEvents)).not.toContain('48656c6c6f')
-  })
-
-  test('rejected EVM approval reports rejection without a connection or transaction success', async () => {
+  test('returns code 4001 without granting EVM access when the user rejects connection', async () => {
     const state = harness({
       approval: {
         requestExternalApproval: async () => ({ approved: false, requestId: 'rejected' })
@@ -350,12 +317,7 @@ test.describe('Background EVM dApp handler', () => {
     await expect(
       state.handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
     ).rejects.toMatchObject({ code: 4001 })
-    expect(state.analyticsEvents).toEqual([
-      {
-        name: 'dapp_request_rejected',
-        options: { chain: 'evm', pageId: 'noir_dapp', extra: { method: 'connect' } }
-      }
-    ])
+    expect(state.getAuthorization()).toBeNull()
   })
 
   test('suspends EVM account exposure until the newly active account connects', async () => {
@@ -1074,22 +1036,6 @@ test.describe('Background EVM dApp handler', () => {
       addressIndex: 0
     })
     expect(state.privateTransferCalls).toHaveLength(0)
-    expect(
-      state.analyticsEvents.find(event => event.name === 'dapp_transaction_sent')?.options
-    ).toMatchObject({
-      inputSymbol: 'ETH',
-      collector: {
-        sourceDomain: 'private',
-        privacyRoute: 'direct',
-        activityType: 'transfer',
-        transferType: 'external',
-        inputAmount: '0.000000000000000001'
-      }
-    })
-    expect(
-      state.analyticsEvents.find(event => event.name === 'dapp_transaction_sent')?.options.collector
-        .outputAmount
-    ).toBeUndefined()
     expect(state.approvalCalls[1].data).toMatchObject({
       executionMode: 'private',
       sendPrivately: false,
@@ -1146,79 +1092,7 @@ test.describe('Background EVM dApp handler', () => {
 
     expect(state.privateTransferCalls).toHaveLength(1)
     expect(state.privateTransferExecutions).toHaveLength(1)
-    expect(
-      state.analyticsEvents.find(event => event.name === 'dapp_transaction_sent')?.options
-    ).toMatchObject({
-      collector: {
-        sourceDomain: 'private',
-        privacyRoute: 'confidential',
-        provider: 'near_confidential',
-        settlement: 'confirmed',
-        inputAmount: '0.000000000000000002',
-        outputAmount: '0.000000000000000001'
-      }
-    })
     expect(state.approvalCalls.map(call => call.action)).toEqual(['evmConnect', 'evmTransaction'])
-  })
-
-  test('classifies decoded calls without inventing DeFi or unknown-token amounts', async () => {
-    const recipient = '0x2222222222222222222222222222222222222222'
-    const approvalCalldata = `0x095ea7b3${'0'.repeat(24)}${'3'.repeat(40)}${'0'.repeat(63)}1`
-    const transferCalldata = `0xa9059cbb${'0'.repeat(24)}${'3'.repeat(40)}${'0'.repeat(63)}1`
-    for (const [calldata, activityType] of [
-      [approvalCalldata, 'approval'],
-      ['0x12345678', 'contract'],
-      [transferCalldata, 'transfer']
-    ]) {
-      const state = harness({
-        transferController: {
-          async approveForDApp(transactionId, _fingerprint, authorize) {
-            await authorize(account)
-            return {
-              status: 'broadcast',
-              graph: {
-                root: { id: transactionId, status: 'broadcast' },
-                segments: [
-                  {
-                    role: 'origin',
-                    target: { kind: 'onchain' },
-                    status: 'broadcast',
-                    evidence: { transactionHash: `0x${'55'.repeat(32)}` }
-                  }
-                ]
-              }
-            }
-          }
-        }
-      })
-      await state.handler.request({ method: 'eth_requestAccounts' }, 'https://dapp.example', {})
-      await state.handler.request(
-        {
-          method: 'eth_sendTransaction',
-          params: [
-            {
-              from: account.chainAccount.identity.value,
-              to: recipient,
-              value: '0x0',
-              data: calldata
-            }
-          ]
-        },
-        'https://dapp.example',
-        {}
-      )
-      const sent = state.analyticsEvents.find(event => event.name === 'dapp_transaction_sent')
-      expect(sent?.options.collector).toMatchObject({
-        sourceDomain: 'public',
-        privacyRoute: 'direct',
-        activityType,
-        settlement: 'broadcast'
-      })
-      expect(sent?.options.collector.inputAmount).toBeUndefined()
-      expect(sent?.options.collector.usdAmount).toBeUndefined()
-      expect(JSON.stringify(sent)).not.toContain(calldata)
-      expect(JSON.stringify(sent)).not.toContain(recipient)
-    }
   })
 
   for (const scenario of [
@@ -1339,7 +1213,6 @@ test.describe('Background EVM dApp handler', () => {
     ).resolves.toBe(`0x${'66'.repeat(32)}`)
     expect(state.preparedTransfers).toHaveLength(0)
     expect(state.approvalCalls.map(call => call.action)).toEqual(['evmConnect'])
-    expect(state.analyticsEvents.some(event => event.name === 'dapp_transaction_sent')).toBe(false)
   })
 
   test('does not return a recovered Private payment after its account changes', async () => {

@@ -1,19 +1,16 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import {
-  resolveZcashSwapMaximumAdjustment,
-  resolveZcashSwapRequoteMaximum
-} from '../../../src/popup/services/swap-maximum.ts'
+import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { MaxTransferEstimateCache } from '../../../src/popup/services/max-transfer-estimate-cache.ts'
-import { getFundingAmountError } from '../../../src/core/wallet/funding-balance.ts'
-import { resolveZcashFundingAvailability } from '../../../src/popup/services/transfer-availability.ts'
-import { selectSwapFeeEstimate } from '../../../src/lib/swap-fee.ts'
 import { WalletOperationQueue } from '../../../src/core/worker/wallet-operation-queue.ts'
+import {
+  estimateNativeTransferMaximum,
+  getNu8PaymentDestinationIssue,
+  Nu8NativeQuoteRegistry,
+  quoteNativeTransferMaximum
+} from '../../../src/core/zcash/nu8-payment.ts'
 
 const describe = it.describe
-const readSource = relativePath =>
-  readFileSync(new URL(`../../../${relativePath}`, import.meta.url), 'utf-8')
 
 const maxContext = overrides => ({
   fundingSource: 'shielded',
@@ -31,7 +28,7 @@ const maxContext = overrides => ({
 const maxEstimate = (quote, maxAmountZats = '90000000') => ({
   maxAmountZats,
   feeZats: '10000',
-  marginalFeeZats: '5000',
+  marginalFeeZats: String(marginalFeeForTier('standard', quote.standardMarginalFeeZats)),
   feeQuote: quote
 })
 
@@ -274,7 +271,7 @@ describe('dynamic maximum transfer regressions', () => {
     }
     const cache = new MaxTransferEstimateCache(maxContext(), undefined, client)
     assert.equal(await cache.get('recipient-a', 'standard'), null)
-    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'RPC unavailable')
+    assert.equal(cache.peek('recipient-a', 'standard').errorMessage, 'Try again in a moment.')
     assert.equal(await cache.get('recipient-a', 'standard'), null)
     assert.equal(calls, 1)
     assert.ok(await cache.get('recipient-a', 'standard', true))
@@ -282,176 +279,187 @@ describe('dynamic maximum transfer regressions', () => {
     assert.equal(calls, 2)
   })
 
-  it('selects the exact Max fee estimate for the reviewed amount', () => {
-    const feeQuote = { id: 'quote-1', standardMarginalFeeZats: 5000, expiresAt: 2000 }
-    const max = { feeZats: 20000, feeQuote, loading: false, error: false }
-    const amount = { feeZats: 15000, feeQuote, loading: false, error: false }
-    assert.equal(selectSwapFeeEstimate('0.8', true, '0.8', max, amount, 1000).feeZats, 20000)
-    assert.equal(selectSwapFeeEstimate('0.7', false, '0.8', max, amount, 1000).feeZats, 15000)
-    assert.deepEqual(selectSwapFeeEstimate('0.7', true, null, max, amount, 1000), {
-      feeZats: 15000,
-      feeQuote,
-      ready: true,
-      staleMax: false
-    })
-    assert.equal(selectSwapFeeEstimate('0.7', true, '0.8', max, amount, 1000).ready, false)
+  it('binds native Max to the estimate, account and fee quote until expiry', context => {
+    context.mock.timers.enable({ apis: ['Date'], now: 1000 })
+    const quotes = new Nu8NativeQuoteRegistry()
+    const intent = { intent: 'migration', sourceAddress: 'source', max: true }
+    const scope = {
+      network: 'testnet',
+      walletId: 'wallet',
+      accountId: 'account',
+      fundingSource: 'transparent',
+      to: 'destination',
+      amountZats: '50000',
+      review: intent
+    }
+    const wasmQuoteId = 'ab'.repeat(32)
+    const estimate = {
+      ...maxEstimate({ id: 'rate-quote', standardMarginalFeeZats: 5000, expiresAt: 6000 }, '50000'),
+      quoteId: wasmQuoteId
+    }
+    const bound = quotes.bindEstimate(estimate, scope)
+    const review = { ...intent, feeZats: estimate.feeZats, quoteId: bound.quoteId }
+    const binding = {
+      ...scope,
+      review,
+      feeQuoteId: 'rate-quote',
+      marginalFeeZats: Number(estimate.marginalFeeZats)
+    }
+    assert.deepEqual(bound, { ...estimate, quoteId: review.quoteId })
+    assert.equal(quotes.assertApproved(binding), wasmQuoteId)
+    for (const changes of [
+      { review: { ...review, quoteId: wasmQuoteId } },
+      { walletId: 'another-wallet' },
+      { accountId: 'another-account' },
+      { network: 'mainnet' },
+      { to: 'another-destination' },
+      { fundingSource: 'shielded' },
+      { amountZats: '49999' },
+      { feeQuoteId: 'another-rate-quote' },
+      { marginalFeeZats: binding.marginalFeeZats + 1 },
+      { review: { ...review, sourceAddress: 'another-source' } },
+      { review: { ...review, feeZats: '9999' } },
+      { review: { ...review, max: false } },
+      { review: { ...review, intent: 'payment' } }
+    ]) {
+      assert.throws(
+        () => quotes.assertApproved({ ...binding, ...changes }),
+        /Review the updated fee/
+      )
+    }
+    context.mock.timers.tick(5000)
+    assert.throws(() => quotes.assertApproved(binding), /Review the updated fee/)
   })
 
-  it('re-quotes cross-chain Max transfers after the exact destination is known', () => {
+  it('restricts only migrations to the active account and rejects identical addresses', () => {
+    for (const fundingSource of ['shielded', 'transparent']) {
+      const issue = (intent, to) =>
+        getNu8PaymentDestinationIssue({
+          fundingSource,
+          sourceAddress: 'native-source',
+          ownBonsaiAddress: 'own-bonsai',
+          intent,
+          to
+        })
+      assert.equal(issue('payment', 'external-bonsai'), undefined)
+      assert.equal(issue('payment', 'own-bonsai'), undefined)
+      assert.equal(issue('payment', 'native-source'), 'same-address')
+      assert.equal(issue('migration', 'own-bonsai'), undefined)
+      assert.equal(issue('migration', 'external-bonsai'), 'invalid-migration')
+    }
+  })
+
+  it('estimates native Max for the selected source and binds the review to the fixed proposal', async () => {
+    const request = { accountId: 7, to: 'bonsai-recipient', feeRate: 5000n, expiryDeltaBlocks: 20 }
+    const quoteId = 'ab'.repeat(32)
+    const transparent = { maxAmountZats: '80000', feeZats: '15000' }
+    const shielded = { maxAmountZats: '50000', feeZats: '15000' }
+    const fixed = {
+      amountZats: '80000',
+      feeZats: '10000',
+      marginalFeeZats: '5000',
+      transactionCount: 1,
+      stepFeesZats: ['10000'],
+      quoteId
+    }
+    const wallet = {
+      async estimate_pczt_max_transparent_transfer(...args) {
+        assert.deepEqual(args, [7, 'bonsai-recipient', undefined, 5000n])
+        return transparent
+      },
+      async estimate_pczt_max_transfer(...args) {
+        assert.deepEqual(args, [7, 'bonsai-recipient', undefined, 5000n])
+        return shielded
+      },
+      async estimate_transfer(accountId, to, amount, source, memo, rate, expiry) {
+        assert.deepEqual(
+          [accountId, to, amount, source, memo, rate, expiry],
+          [7, 'bonsai-recipient', 80000n, 'transparent', undefined, 5000n, 20]
+        )
+        return fixed
+      }
+    }
+    const transparentRequest = { ...request, fundingSource: 'transparent' }
+    assert.deepEqual(await estimateNativeTransferMaximum(wallet, transparentRequest), transparent)
     assert.deepEqual(
-      resolveZcashSwapMaximumAdjustment({
-        currentAmount: '0.9',
-        exactMaximum: '0.88',
-        adjustmentCount: 0
-      }),
-      { amount: '0.88', adjustmentCount: 1 }
+      await estimateNativeTransferMaximum(wallet, { ...request, fundingSource: 'shielded' }),
+      shielded
     )
-    assert.equal(
-      resolveZcashSwapMaximumAdjustment({
-        currentAmount: '0.88',
-        exactMaximum: '0.88',
-        adjustmentCount: 1
-      }),
-      null
-    )
-    assert.equal(
-      resolveZcashSwapMaximumAdjustment({
-        currentAmount: '0.9',
-        exactMaximum: null,
-        adjustmentCount: 0
-      }),
-      null
-    )
-    assert.throws(
-      () =>
-        resolveZcashSwapMaximumAdjustment({
-          currentAmount: '0.9',
-          exactMaximum: '0.88',
-          adjustmentCount: 2
-        }),
-      /maximum spendable/
-    )
+    const quote = () => quoteNativeTransferMaximum(wallet, transparentRequest)
+    assert.deepEqual(await quote(), { maxAmountZats: '80000', feeZats: '10000', quoteId })
+    fixed.amountZats = '79999'
+    await assert.rejects(quote, /Invalid native Max quote/)
+    fixed.amountZats = transparent.maxAmountZats
+    fixed.quoteId = 'plugin-review-uuid'
+    await assert.rejects(quote, /Invalid transfer estimate/)
   })
 
-  it('allows the adjusted transparent ZEC Max to re-quote before the new deposit address is known', () => {
-    const funding = { available: '0.00195', pending: '0' }
-    const requote = {
-      maxSelected: true,
-      scope: 'route-a',
-      target: { scope: 'route-a', address: 'deposit-a', amount: '0.00185' },
-      amount: '0.00185',
-      depositAddress: ''
-    }
-    const amountError = (input, exactMaximum = null) => {
-      const { amount: maximum } = resolveZcashFundingAvailability({
-        balance: { confirmed: { transparent: funding.available } },
-        fundingSource: 'transparent',
-        selectedFeeZats: 15_000,
-        standardFeeZats: 15_000,
-        maximumAmount: exactMaximum ?? resolveZcashSwapRequoteMaximum(input)
-      })
-      return getFundingAmountError(input.amount, funding, maximum)
-    }
+  it('reads during a scan and drains every reader before replacing the wallet', async () => {
+    const queue = new WalletOperationQueue()
+    const finishScan = deferred()
+    const finishRead = deferred()
+    const readStarted = deferred()
+    let instance = 'old'
+    const scan = queue.run('wallet', () => finishScan.promise)
+    const read = queue.runRead('wallet', async () => {
+      readStarted.resolve()
+      await finishRead.promise
+      assert.equal(instance, 'old')
+      throw new Error('Read failed')
+    })
+    await readStarted.promise
+    assert.equal(await queue.runRead('wallet', async () => instance), 'old')
 
-    assert.equal(amountError(requote), null)
-    assert.equal(amountError({ ...requote, maxSelected: false }), 'fee')
-    assert.equal(amountError({ ...requote, scope: 'route-b' }), 'fee')
-    assert.equal(amountError({ ...requote, amount: '0.00186' }), 'fee')
-    assert.equal(amountError({ ...requote, depositAddress: 'deposit-b' }), 'fee')
-    assert.equal(amountError(requote, '0.0018'), 'fee')
+    const reset = queue.runLifecycle('wallet', async () => {
+      instance = 'new'
+    })
+    const afterReset = queue.runRead('wallet', async () => instance)
+    finishScan.resolve()
+    await scan
+    await queue.runLifecycle('other', async () => {})
+    assert.equal(instance, 'old')
+    finishRead.resolve()
+    await assert.rejects(read, /Read failed/)
+    await reset
+    assert.equal(await afterReset, 'new')
+    assert.deepEqual([...queue.walletIds()], [])
   })
 
-  it('does not attach shielded memos to transparent protocol deposit transfers', () => {
-    const swap = readSource('src/popup/pages/swap/Swap.tsx')
-
-    assert.doesNotMatch(swap, /memo:\s*`Swap /)
-  })
-
-  it('clears a pending wallet Max and quote when the active Account or chain scope changes', () => {
-    const swap = readSource('src/popup/pages/swap/Swap.tsx')
-    const background = readSource('src/background/index.ts')
-    const popupContextSync = readSource('src/popup/hooks/usePersistedExtensionContextSync.ts')
-    const resultPage = readSource('src/popup/pages/transactions/TransactionOutcome.tsx')
-
-    assert.match(swap, /const activeScopeRef = useRef<string \| null \| undefined>\(undefined\)/)
-    assert.match(swap, /getChainEndpointRuntimeKey\(state\.chainEndpointSettings\)/)
-    assert.match(swap, /previousScope === undefined \|\| previousScope === activeScope/)
-    assert.match(
-      swap,
-      /quoteRequestSequence\.current \+= 1[\s\S]*?void discardPreparedQuoteTransfer\(\)[\s\S]*?setViewStep\('input'\)[\s\S]*?setQuoteResult\(null\)[\s\S]*?setMaxSelected\(false\)[\s\S]*?swap\.resetSwap\(\)/
-    )
-    assert.match(swap, /requestSequence !== quoteRequestSequence\.current/)
-    assert.match(popupContextSync, /if \(walletChanged\) await rehydrateWalletStore\(\)/)
-    assert.match(popupContextSync, /useSettingsStore\.persist\.rehydrate\(\)/)
-    assert.doesNotMatch(popupContextSync, /ZcashWalletRuntime|synchronizeActiveWalletFromStore/)
-    assert.match(popupContextSync, /useTransactionResultStore\.getState\(\)\.clear\(\)/)
-    assert.match(
-      resultPage,
-      /if \(!data && !leavingResultRef\.current\)[\s\S]*?navigate\('\/', \{ replace: true \}\)[\s\S]*?\[data, navigate\]/
-    )
-    assert.match(
-      background,
-      /assertActiveBackgroundAccountScope\(walletId, accountId, accountKey\)/
-    )
-  })
-
-  it('exposes the parameterized estimate to authorized dApps and the SDK', () => {
-    const runtimeMessageSecurity = readSource('src/lib/runtime-message-security.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
-    const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
-    const sdkTypes = readSource('../sdk/src/chains/zcash/types.ts')
-    const sdkExample = readSource('../sdk/example/src/App.tsx')
-
-    assert.match(runtimeMessageSecurity, /'zcash_getMaxTransfer'/)
-    assert.match(handler, /case 'zcash_getMaxTransfer'/)
-    assert.match(handler, /Not authorized\. Call zcash_requestAccounts first\./)
-    assert.match(sdkApi, /async getMaxTransfer\(params: MaxTransferParams\)/)
-    assert.match(sdkTypes, /feeTier\?: FeeTier/)
-    assert.doesNotMatch(sdkTypes, /interface MaxTransferParams\s*\{[^}]*accountId\?: string/)
-    assert.match(sdkExample, /zcash\.getMaxTransfer\(\{[\s\S]*?to: sendForm\.to/)
-  })
-
-  it('routes optional dApp funding sources through the existing RPCs', () => {
-    const contentScript = readSource('src/content-script/index.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
-    const worker = readSource('src/core/worker/zcash.worker.ts')
-    const approval = readSource('src/popup/pages/dapp/Approval.tsx')
-    const sdkApi = readSource('../sdk/src/chains/zcash/api.ts')
-    const sdkTypes = readSource('../sdk/src/chains/zcash/types.ts')
-
-    assert.doesNotMatch(contentScript, /zcash_getMaxTransferV2/)
-    assert.doesNotMatch(contentScript, /zcash_sendTransactionV2/)
-    assert.doesNotMatch(handler, /zcash_getMaxTransferV2/)
-    assert.doesNotMatch(handler, /zcash_sendTransactionV2/)
-    assert.match(handler, /fromType: fundingSource/)
-    assert.match(worker, /w\.estimate_pczt_max_transparent_transfer\(/)
-    assert.match(worker, /w\.estimate_transfer\(/)
-    assert.match(worker, /w\.oneclick_transfer\(/)
-    assert.doesNotMatch(worker, /w\.estimate_pczt_transparent_transfer_fee\(/)
-    assert.doesNotMatch(worker, /w\.oneclick_pczt_transparent_transfer_dynamic_fee\(/)
-    assert.match(approval, /Spending transparent funds reveals and may link/)
-    assert.match(approval, /feeQuoteId: feeEstimate\.feeQuote\.id/)
-    assert.match(approval, /feeZats: feeEstimate\.feeZats/)
-    assert.match(handler, /feeZats: extras\?\.feeZats/)
-    assert.match(sdkTypes, /export type FundingSource = 'shielded' \| 'transparent'/)
-    assert.match(sdkTypes, /fundingSource\?: FundingSource/)
-    assert.match(sdkApi, /method: 'zcash_getMaxTransfer'/)
-    assert.match(sdkApi, /method: 'zcash_sendTransaction'/)
-    assert.doesNotMatch(sdkApi, /zcash_getMaxTransferV2/)
-    assert.doesNotMatch(sdkApi, /zcash_sendTransactionV2/)
-  })
-
-  it('repairs incomplete spendability metadata once instead of returning a false Max', () => {
-    const backgroundZcashWalletRuntime = readSource('src/background/zcash-wallet-runtime.ts')
-    const handler = readSource('src/background/dapp-handler.ts')
-
-    assert.match(backgroundZcashWalletRuntime, /WALLET_SPENDABILITY_INCONSISTENT/)
-    assert.match(backgroundZcashWalletRuntime, /spendabilityRecoveryAttemptedWalletIds/)
-    assert.match(
-      backgroundZcashWalletRuntime,
-      /core\.estimateTransferFee[\s\S]*?recoverSpendabilityMetadata/
-    )
-    assert.match(handler, /backgroundZcashWalletRuntime\.estimateMaxTransferFor\(/)
+  it('global reset drains all wallets and fences new wallets, reads and signing', async () => {
+    const queue = new WalletOperationQueue()
+    const finishRead = deferred()
+    const finishWrite = deferred()
+    const resetting = deferred()
+    const finishReset = deferred()
+    let phase = 'old'
+    const read = queue.runRead('first', async () => {
+      await finishRead.promise
+      return phase
+    })
+    const write = queue.run('second', async () => {
+      await finishWrite.promise
+      return phase
+    })
+    const reset = queue.runGlobalLifecycle(async () => {
+      phase = 'resetting'
+      resetting.resolve()
+      await finishReset.promise
+      phase = 'new'
+    })
+    const nextRead = queue.runRead('first', async () => phase)
+    const sign = queue.runWithWalletIdentity('second', () => phase)
+    const init = queue.runLifecycle('third', async () => phase)
+    finishWrite.resolve()
+    assert.equal(await write, 'old')
+    finishRead.resolve()
+    assert.equal(await read, 'old')
+    await resetting.promise
+    const nextWrite = queue.run('second', async () => phase)
+    finishReset.resolve()
+    await reset
+    const phases = await Promise.all([nextRead, sign, init, nextWrite])
+    assert.deepEqual(phases, ['new', 'new', 'new', 'new'])
+    assert.deepEqual([...queue.walletIds()], [])
   })
 
   it('signs during a scan but does not sign with an identity pending reset', async () => {

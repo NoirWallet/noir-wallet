@@ -33,6 +33,9 @@ export function mapEvmWalletRuntimeError(
   if (error instanceof EvmTransactionError && error.code === 'simulation-failed') {
     return createEvmWalletRuntimeError('simulation-failed')
   }
+  if (error instanceof EvmTransactionError && error.code === 'minimum-return-not-met') {
+    return createEvmWalletRuntimeError('minimum-return-not-met')
+  }
   if (error instanceof EvmTransactionError && error.code === 'nonce-recovery-required') {
     return createEvmWalletRuntimeError('nonce-recovery-required')
   }

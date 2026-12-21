@@ -470,9 +470,10 @@ export class Pczt {
    * Strips prover-only data so the PCZT is small enough to transport to an
    * external signer (e.g. Keystone) as an animated QR.
    *
-   * Mirrors the "redact for signer" role used by Zashi: removes spend
+   * Uses the `zcash_client_backend` full signer view: removes spend
    * witnesses (the per-note Merkle authentication paths that dominate the
-   * serialized size) and the `zcash_client_backend` proprietary metadata.
+   * serialized size) from the Sapling, Orchard and Ironwood bundles, dummy
+   * signing keys, and the `zcash_client_backend` proprietary metadata.
    * The signer only needs the spend randomizers, values and derivation
    * paths, so the redacted PCZT still produces valid signatures. The
    * original (full) PCZT must be retained and merged back with [`combine`]
@@ -925,8 +926,19 @@ export class UnifiedSpendingKey {
    * @returns {ProofGenerationKey}
    */
   to_sapling_proof_generation_key() {
-    const ret = wasm.unifiedspendingkey_to_sapling_proof_generation_key(this.__wbg_ptr)
-    return ProofGenerationKey.__wrap(ret)
+    try {
+      const retptr = wasm.__wbindgen_add_to_stack_pointer(-16)
+      wasm.unifiedspendingkey_to_sapling_proof_generation_key(retptr, this.__wbg_ptr)
+      var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true)
+      var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true)
+      var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true)
+      if (r2) {
+        throw takeObject(r1)
+      }
+      return ProofGenerationKey.__wrap(r0)
+    } finally {
+      wasm.__wbindgen_add_to_stack_pointer(16)
+    }
   }
   /**
    * Obtain the UFVK corresponding to this spending key
@@ -1191,6 +1203,18 @@ export class WebVotingSession {
     return takeObject(ret)
   }
   /**
+   * Receives submission progress as `(stage, elapsedMs, completed, total)`.
+   * A negative `elapsedMs` indicates work is in progress. Proof counters are
+   * zero for stage-level events. Pass `null` to clear the listener.
+   * @param {Function | null} [listener]
+   */
+  setProgressListener(listener) {
+    wasm.webvotingsession_setProgressListener(
+      this.__wbg_ptr,
+      isLikeNone(listener) ? 0 : addHeapObject(listener)
+    )
+  }
+  /**
    * @returns {string}
    */
   get storageKey() {
@@ -1284,6 +1308,240 @@ export class WebWallet {
     return takeObject(ret)
   }
   /**
+   * Recover Bonsai history and unspent outputs as of a single indexed block.
+   * Resume with the previous page's next receiver index, height and block hash.
+   * On `BonsaiDiscoveryReorg`, discard the earlier pages and restart from index zero.
+   * @param {number} account_id
+   * @param {string} phrase
+   * @param {string} passphrase
+   * @param {number} start_index
+   * @param {number} limit
+   * @param {number | null} [checkpoint_height]
+   * @param {string | null} [checkpoint_hash]
+   * @returns {BonsaiDiscovery}
+   */
+  bonsai_discover_account(
+    account_id,
+    phrase,
+    passphrase,
+    start_index,
+    limit,
+    checkpoint_height,
+    checkpoint_hash
+  ) {
+    const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    var ptr2 = isLikeNone(checkpoint_hash)
+      ? 0
+      : passStringToWasm0(checkpoint_hash, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    var len2 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_discover_account(
+      this.__wbg_ptr,
+      account_id,
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      start_index,
+      limit,
+      isLikeNone(checkpoint_height) ? Number.MAX_SAFE_INTEGER : checkpoint_height >>> 0,
+      ptr2,
+      len2
+    )
+    return takeObject(ret)
+  }
+  /**
+   * Quote a fixed payment or Max from a receiver already derived or discovered for this account.
+   * `account_id` and `receiver_index` select the source. Pass the destination as `recipient` for both fixed payments and Max.
+   * Omit the amount for Max. Insufficient funds raise `InsufficientTransferFunds`.
+   * @param {number} account_id
+   * @param {number} receiver_index
+   * @param {string} recipient
+   * @param {bigint | null} [value_zats]
+   * @param {number | null} [expiry_delta_blocks]
+   * @returns {BonsaiTransferQuote}
+   */
+  bonsai_estimate_transfer(account_id, receiver_index, recipient, value_zats, expiry_delta_blocks) {
+    const ptr0 = passStringToWasm0(recipient, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_estimate_transfer(
+      this.__wbg_ptr,
+      account_id,
+      receiver_index,
+      ptr0,
+      len0,
+      !isLikeNone(value_zats),
+      isLikeNone(value_zats) ? BigInt(0) : value_zats,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
+    )
+    return takeObject(ret)
+  }
+  /**
+   * Read the balance of one receiver using this wallet's confirmation policy.
+   * @param {string} address
+   * @returns {BonsaiBalance}
+   */
+  bonsai_get_balance(address) {
+    const ptr0 = passStringToWasm0(address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_get_balance(this.__wbg_ptr, ptr0, len0)
+    return takeObject(ret)
+  }
+  /**
+   * Read raw mined UTXOs. Use bonsai_get_balance for spendable and pending totals.
+   * @param {string} address
+   * @returns {BonsaiUtxo[]}
+   */
+  bonsai_get_utxos(address) {
+    const ptr0 = passStringToWasm0(address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_get_utxos(this.__wbg_ptr, ptr0, len0)
+    return takeObject(ret)
+  }
+  /**
+   * Derive and record a Bonsai receiver for a software account on an activated NU8 network.
+   * Index zero can be verified against RPC checkpoints while historical scanning is in progress.
+   * @param {number} account_id
+   * @param {string} phrase
+   * @param {string} passphrase
+   * @param {number} receiver_index
+   * @returns {Promise<string>}
+   */
+  bonsai_receive_address(account_id, phrase, passphrase, receiver_index) {
+    const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_receive_address(
+      this.__wbg_ptr,
+      account_id,
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      receiver_index
+    )
+    return takeObject(ret)
+  }
+  /**
+   * @returns {Promise<boolean>}
+   */
+  bonsai_receive_ready() {
+    const ret = wasm.webwallet_bonsai_receive_ready(this.__wbg_ptr)
+    return takeObject(ret)
+  }
+  /**
+   * Spend the confirmed funds of one Bonsai receiver using an approved Max quote.
+   * @param {number} account_id
+   * @param {string} phrase
+   * @param {string} passphrase
+   * @param {number} receiver_index
+   * @param {string} recipient
+   * @param {string} approved_quote_id
+   * @param {number | null} [expiry_delta_blocks]
+   * @returns {TransferResult}
+   */
+  bonsai_send_all(
+    account_id,
+    phrase,
+    passphrase,
+    receiver_index,
+    recipient,
+    approved_quote_id,
+    expiry_delta_blocks
+  ) {
+    const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    const ptr2 = passStringToWasm0(recipient, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len2 = WASM_VECTOR_LEN
+    const ptr3 = passStringToWasm0(
+      approved_quote_id,
+      wasm.__wbindgen_export,
+      wasm.__wbindgen_export2
+    )
+    const len3 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_send_all(
+      this.__wbg_ptr,
+      account_id,
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      receiver_index,
+      ptr2,
+      len2,
+      ptr3,
+      len3,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
+    )
+    return takeObject(ret)
+  }
+  /**
+   * Read the current chain and PQ service readiness without account credentials.
+   * @returns {BonsaiStatus}
+   */
+  bonsai_status() {
+    const ret = wasm.webwallet_bonsai_status(this.__wbg_ptr)
+    return takeObject(ret)
+  }
+  /**
+   * Pay from one Bonsai receiver after verifying the approved quote. Omit the amount for Max.
+   * Throws `BonsaiQuoteChanged` before submission when the quote can no longer be honored.
+   * @param {number} account_id
+   * @param {string} phrase
+   * @param {string} passphrase
+   * @param {number} receiver_index
+   * @param {string} recipient
+   * @param {string} approved_quote_id
+   * @param {bigint | null} [value_zats]
+   * @param {number | null} [expiry_delta_blocks]
+   * @returns {TransferResult}
+   */
+  bonsai_transfer(
+    account_id,
+    phrase,
+    passphrase,
+    receiver_index,
+    recipient,
+    approved_quote_id,
+    value_zats,
+    expiry_delta_blocks
+  ) {
+    const ptr0 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    const ptr2 = passStringToWasm0(recipient, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len2 = WASM_VECTOR_LEN
+    const ptr3 = passStringToWasm0(
+      approved_quote_id,
+      wasm.__wbindgen_export,
+      wasm.__wbindgen_export2
+    )
+    const len3 = WASM_VECTOR_LEN
+    const ret = wasm.webwallet_bonsai_transfer(
+      this.__wbg_ptr,
+      account_id,
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      receiver_index,
+      ptr2,
+      len2,
+      ptr3,
+      len3,
+      !isLikeNone(value_zats),
+      isLikeNone(value_zats) ? BigInt(0) : value_zats,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
+    )
+    return takeObject(ret)
+  }
+  /**
    * @param {string} account_name
    * @param {string} seed_phrase
    * @param {number} account_hd_index
@@ -1318,7 +1576,7 @@ export class WebWallet {
    *
    * # Arguments
    * * `account_name` - Display name for the account
-   * * `ufvk` - The encoded Unified Full Viewing Key exported by the device
+   * * `ufvk` - The encoded Unified Full Viewing Key exported by the device, with an Orchard or Sapling component
    * * `seed_fingerprint` - 32-byte ZIP-32 seed fingerprint exported by the device
    * * `account_hd_index` - ZIP-32 account index on the device
    * * `birthday_height` - Block height to start scanning from
@@ -1401,29 +1659,6 @@ export class WebWallet {
     const ptr0 = passStringToWasm0(txid, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len0 = WASM_VECTOR_LEN
     const ret = wasm.webwallet_enhance_transaction(this.__wbg_ptr, ptr0, len0)
-    return takeObject(ret)
-  }
-  /**
-   * @param {number} account_id
-   * @param {string} to_address
-   * @param {Uint8Array | null | undefined} memo
-   * @param {bigint} marginal_fee_zats
-   * @returns {Promise<bigint>}
-   */
-  estimate_orchard_migration_fee(account_id, to_address, memo, marginal_fee_zats) {
-    const ptr0 = passStringToWasm0(to_address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
-    const len0 = WASM_VECTOR_LEN
-    var ptr1 = isLikeNone(memo) ? 0 : passArray8ToWasm0(memo, wasm.__wbindgen_export)
-    var len1 = WASM_VECTOR_LEN
-    const ret = wasm.webwallet_estimate_orchard_migration_fee(
-      this.__wbg_ptr,
-      account_id,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-      marginal_fee_zats
-    )
     return takeObject(ret)
   }
   /**
@@ -1817,11 +2052,14 @@ export class WebWallet {
    * # Returns
    *
    * Returns a UnifiedAddresses object containing:
-   * - unified: The shielded unified address (u1 format with Orchard/Sapling receivers only)
+   * - unified: The shielded unified address containing only Orchard/Sapling receivers
    * - orchard: Orchard-only unified address (if available)
-   * - sapling: Sapling-only unified address (u1 format, if available)
+   * - sapling: Sapling-only unified address (if available)
    * - sapling_zs: Sapling traditional address (zs format, if available)
    * - transparent: Transparent P2PKH address (if available)
+   *
+   * Derived unified addresses retain address expiry metadata. Addresses in the
+   * standalone Sapling and transparent formats are omitted when expiry metadata is present.
    *
    * # Example
    *
@@ -1837,6 +2075,8 @@ export class WebWallet {
     return takeObject(ret)
   }
   /**
+   * Return balances tracked by wallet sync. Bonsai outputs are queried separately
+   * and are excluded from the unshielded balance and account total.
    * @returns {Promise<WalletSummary | undefined>}
    */
   get_wallet_summary() {
@@ -1913,55 +2153,6 @@ export class WebWallet {
     } finally {
       wasm.__wbindgen_add_to_stack_pointer(16)
     }
-  }
-  /**
-   * @param {number} account_id
-   * @param {string} to_address
-   * @param {UnifiedSpendingKey} usk
-   * @param {SeedFingerprint} seed_fp
-   * @param {ProofGenerationKey | null | undefined} sapling_proof_gen_key
-   * @param {Uint8Array | null | undefined} memo
-   * @param {bigint} marginal_fee_zats
-   * @param {number | null} [expiry_delta_blocks]
-   * @returns {Promise<string>}
-   */
-  oneclick_pczt_orchard_migration(
-    account_id,
-    to_address,
-    usk,
-    seed_fp,
-    sapling_proof_gen_key,
-    memo,
-    marginal_fee_zats,
-    expiry_delta_blocks
-  ) {
-    const ptr0 = passStringToWasm0(to_address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
-    const len0 = WASM_VECTOR_LEN
-    _assertClass(usk, UnifiedSpendingKey)
-    var ptr1 = usk.__destroy_into_raw()
-    _assertClass(seed_fp, SeedFingerprint)
-    var ptr2 = seed_fp.__destroy_into_raw()
-    let ptr3 = 0
-    if (!isLikeNone(sapling_proof_gen_key)) {
-      _assertClass(sapling_proof_gen_key, ProofGenerationKey)
-      ptr3 = sapling_proof_gen_key.__destroy_into_raw()
-    }
-    var ptr4 = isLikeNone(memo) ? 0 : passArray8ToWasm0(memo, wasm.__wbindgen_export)
-    var len4 = WASM_VECTOR_LEN
-    const ret = wasm.webwallet_oneclick_pczt_orchard_migration(
-      this.__wbg_ptr,
-      account_id,
-      ptr0,
-      len0,
-      ptr1,
-      ptr2,
-      ptr3,
-      ptr4,
-      len4,
-      marginal_fee_zats,
-      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
-    )
-    return takeObject(ret)
   }
   /**
    * @param {number} account_id
@@ -2209,14 +2400,18 @@ export class WebWallet {
     return takeObject(ret)
   }
   /**
+   * Use the marginal fee from the estimate and the total fee approved by the user, in zatoshis.
+   * Throws `TransferFeeChanged` if the new proposal requires a different total fee.
    * @param {number} account_id
    * @param {string} to_address
    * @param {bigint} value
    * @param {UnifiedSpendingKey} usk
    * @param {"shielded" | "transparent"} funding_source
-   * @param {Uint8Array | null} [memo]
-   * @param {bigint | null} [marginal_fee_zats]
+   * @param {Uint8Array | null | undefined} memo
+   * @param {bigint} marginal_fee_zats
+   * @param {bigint} approved_fee_zats
    * @param {number | null} [expiry_delta_blocks]
+   * @param {string | null} [approved_quote_id]
    * @returns {TransferResult}
    */
   oneclick_transfer(
@@ -2227,7 +2422,9 @@ export class WebWallet {
     funding_source,
     memo,
     marginal_fee_zats,
-    expiry_delta_blocks
+    approved_fee_zats,
+    expiry_delta_blocks,
+    approved_quote_id
   ) {
     const ptr0 = passStringToWasm0(to_address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len0 = WASM_VECTOR_LEN
@@ -2237,6 +2434,10 @@ export class WebWallet {
     const len2 = WASM_VECTOR_LEN
     var ptr3 = isLikeNone(memo) ? 0 : passArray8ToWasm0(memo, wasm.__wbindgen_export)
     var len3 = WASM_VECTOR_LEN
+    var ptr4 = isLikeNone(approved_quote_id)
+      ? 0
+      : passStringToWasm0(approved_quote_id, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    var len4 = WASM_VECTOR_LEN
     const ret = wasm.webwallet_oneclick_transfer(
       this.__wbg_ptr,
       account_id,
@@ -2248,9 +2449,11 @@ export class WebWallet {
       len2,
       ptr3,
       len3,
-      !isLikeNone(marginal_fee_zats),
-      isLikeNone(marginal_fee_zats) ? BigInt(0) : marginal_fee_zats,
-      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
+      marginal_fee_zats,
+      approved_fee_zats,
+      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0,
+      ptr4,
+      len4
     )
     return takeObject(ret)
   }
@@ -2309,38 +2512,6 @@ export class WebWallet {
       ptr1,
       len1,
       marginal_fee_zats
-    )
-    return takeObject(ret)
-  }
-  /**
-   * Create a V6 PCZT that sweeps spendable Orchard funds to this account's Ironwood pool.
-   * @param {number} account_id
-   * @param {string} to_address
-   * @param {Uint8Array | null | undefined} memo
-   * @param {bigint} marginal_fee_zats
-   * @param {number | null} [expiry_delta_blocks]
-   * @returns {Promise<Pczt>}
-   */
-  pczt_orchard_migration_create(
-    account_id,
-    to_address,
-    memo,
-    marginal_fee_zats,
-    expiry_delta_blocks
-  ) {
-    const ptr0 = passStringToWasm0(to_address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
-    const len0 = WASM_VECTOR_LEN
-    var ptr1 = isLikeNone(memo) ? 0 : passArray8ToWasm0(memo, wasm.__wbindgen_export)
-    var len1 = WASM_VECTOR_LEN
-    const ret = wasm.webwallet_pczt_orchard_migration_create(
-      this.__wbg_ptr,
-      account_id,
-      ptr0,
-      len0,
-      ptr1,
-      len1,
-      marginal_fee_zats,
-      isLikeNone(expiry_delta_blocks) ? Number.MAX_SAFE_INTEGER : expiry_delta_blocks >>> 0
     )
     return takeObject(ret)
   }
@@ -2419,6 +2590,24 @@ export class WebWallet {
     return takeObject(ret)
   }
   /**
+   * Processes due transparent address history when background mode is enabled.
+   *
+   * A positive budget limits when new address queries may start. Active streams can finish
+   * after the budget expires. Aborting drops active work and preserves cursors for unfinished
+   * ranges. Callers persist completed work by saving the wallet snapshot.
+   * @param {number} budget_ms
+   * @param {AbortSignal} signal
+   * @returns {Promise<TransparentHistorySliceResult>}
+   */
+  process_transparent_history_slice(budget_ms, signal) {
+    const ret = wasm.webwallet_process_transparent_history_slice(
+      this.__wbg_ptr,
+      budget_ms,
+      addHeapObject(signal)
+    )
+    return takeObject(ret)
+  }
+  /**
    * Replay multiple journal entries in sequence (for recovery).
    * @param {Uint8Array[]} entries
    * @returns {Promise<void>}
@@ -2453,6 +2642,19 @@ export class WebWallet {
     const ptr0 = passArray8ToWasm0(journal_data, wasm.__wbindgen_export)
     const len0 = WASM_VECTOR_LEN
     const ret = wasm.webwallet_scan_journal_entry(this.__wbg_ptr, ptr0, len0)
+    return takeObject(ret)
+  }
+  /**
+   * @param {Uint8Array[]} transactions
+   * @param {Map<any, any> | null} [bonsai_defaults]
+   * @returns {MempoolReceive[]}
+   */
+  scan_mempool_transactions(transactions, bonsai_defaults) {
+    const ret = wasm.webwallet_scan_mempool_transactions(
+      this.__wbg_ptr,
+      addHeapObject(transactions),
+      isLikeNone(bonsai_defaults) ? 0 : addHeapObject(bonsai_defaults)
+    )
     return takeObject(ret)
   }
   /**
@@ -2632,6 +2834,45 @@ export function mnemonic_to_addresses(network, phrase, passphrase, account_index
     return takeObject(r0)
   } finally {
     wasm.__wbindgen_add_to_stack_pointer(16)
+  }
+}
+
+/**
+ * @param {string} network
+ * @param {string} phrase
+ * @param {string} passphrase
+ * @param {number} account_index
+ * @returns {string}
+ */
+export function mnemonic_to_bonsai_address(network, phrase, passphrase, account_index) {
+  let deferred5_0
+  let deferred5_1
+  try {
+    const retptr = wasm.__wbindgen_add_to_stack_pointer(-16)
+    const ptr0 = passStringToWasm0(network, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    const ptr2 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len2 = WASM_VECTOR_LEN
+    wasm.mnemonic_to_bonsai_address(retptr, ptr0, len0, ptr1, len1, ptr2, len2, account_index)
+    var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true)
+    var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true)
+    var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true)
+    var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true)
+    var ptr4 = r0
+    var len4 = r1
+    if (r3) {
+      ptr4 = 0
+      len4 = 0
+      throw takeObject(r2)
+    }
+    deferred5_0 = ptr4
+    deferred5_1 = len4
+    return getStringFromWasm0(ptr4, len4)
+  } finally {
+    wasm.__wbindgen_add_to_stack_pointer(16)
+    wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1)
   }
 }
 
@@ -2843,7 +3084,9 @@ export function mnemonic_to_transparent_address(
  *
  * # Returns
  *
- * A JSON object containing individual address types extracted from the unified address
+ * A JSON object containing individual address types extracted from the unified address.
+ * Derived unified addresses retain MUST-understand metadata. Standalone Sapling and
+ * transparent addresses are omitted when they cannot carry that metadata.
  *
  * # Example
  *
@@ -2856,7 +3099,7 @@ export function mnemonic_to_transparent_address(
  * ```
  * @param {string} network
  * @param {string} unified_address
- * @returns {any}
+ * @returns {UnifiedAddressComponents}
  */
 export function parse_unified_address(network, unified_address) {
   try {
@@ -2866,6 +3109,70 @@ export function parse_unified_address(network, unified_address) {
     const ptr1 = passStringToWasm0(unified_address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
     const len1 = WASM_VECTOR_LEN
     wasm.parse_unified_address(retptr, ptr0, len0, ptr1, len1)
+    var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true)
+    var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true)
+    var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true)
+    if (r2) {
+      throw takeObject(r1)
+    }
+    return takeObject(r0)
+  } finally {
+    wasm.__wbindgen_add_to_stack_pointer(16)
+  }
+}
+
+/**
+ * Controls sync timing logs for all wallets using this WASM instance. Disabled by default.
+ * @param {boolean} enabled
+ */
+export function set_sync_timing_enabled(enabled) {
+  wasm.set_sync_timing_enabled(enabled)
+}
+
+/**
+ * Sign the same UTF-8 message digest as sign_message_with_transparent using
+ * Bonsai and the wallet-specific ZcashMsg context. The account is a ZIP 32
+ * index and the external receiver index defaults to zero.
+ * Returns a Bonsai-only address, hex public key (40 bytes) and standard Base64 signature (7812 bytes).
+ * @param {string} network
+ * @param {string} phrase
+ * @param {string} passphrase
+ * @param {number} account_index
+ * @param {string} message
+ * @param {number | null} [receiver_index]
+ * @returns {MessageSignature}
+ */
+export function sign_message_with_bonsai(
+  network,
+  phrase,
+  passphrase,
+  account_index,
+  message,
+  receiver_index
+) {
+  try {
+    const retptr = wasm.__wbindgen_add_to_stack_pointer(-16)
+    const ptr0 = passStringToWasm0(network, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len0 = WASM_VECTOR_LEN
+    const ptr1 = passStringToWasm0(phrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len1 = WASM_VECTOR_LEN
+    const ptr2 = passStringToWasm0(passphrase, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len2 = WASM_VECTOR_LEN
+    const ptr3 = passStringToWasm0(message, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+    const len3 = WASM_VECTOR_LEN
+    wasm.sign_message_with_bonsai(
+      retptr,
+      ptr0,
+      len0,
+      ptr1,
+      len1,
+      ptr2,
+      len2,
+      account_index,
+      ptr3,
+      len3,
+      isLikeNone(receiver_index) ? Number.MAX_SAFE_INTEGER : receiver_index >>> 0
+    )
     var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true)
     var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true)
     var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true)
@@ -2908,7 +3215,7 @@ export function parse_unified_address(network, unified_address) {
  * @param {UnifiedSpendingKey} usk
  * @param {string} message
  * @param {number | null} [address_index]
- * @returns {any}
+ * @returns {MessageSignature}
  */
 export function sign_message_with_transparent(network, usk, message, address_index) {
   try {
@@ -2999,6 +3306,51 @@ export function validate_mnemonic(phrase) {
   } finally {
     wasm.__wbindgen_add_to_stack_pointer(16)
   }
+}
+
+/**
+ * Verify a standard Base64 ZcashMsg signature and hex public key against the expected
+ * network and single-key Bonsai address. Malformed inputs and mismatches return false.
+ * @param {string} network
+ * @param {string} address
+ * @param {string} message
+ * @param {string} pubkey
+ * @param {string} signature
+ * @returns {boolean}
+ */
+export function verify_message_with_bonsai(network, address, message, pubkey, signature) {
+  const ptr0 = passStringToWasm0(network, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+  const len0 = WASM_VECTOR_LEN
+  const ptr1 = passStringToWasm0(address, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+  const len1 = WASM_VECTOR_LEN
+  const ptr2 = passStringToWasm0(message, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+  const len2 = WASM_VECTOR_LEN
+  const ptr3 = passStringToWasm0(pubkey, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+  const len3 = WASM_VECTOR_LEN
+  const ptr4 = passStringToWasm0(signature, wasm.__wbindgen_export, wasm.__wbindgen_export2)
+  const len4 = WASM_VECTOR_LEN
+  const ret = wasm.verify_message_with_bonsai(
+    ptr0,
+    len0,
+    ptr1,
+    len1,
+    ptr2,
+    len2,
+    ptr3,
+    len3,
+    ptr4,
+    len4
+  )
+  return ret !== 0
+}
+
+/**
+ * Warms the shared ZKP2 proving cache. Call after `initThreadPool` resolves.
+ * @returns {Promise<void>}
+ */
+export function warmVoteProvingCache() {
+  const ret = wasm.warmVoteProvingCache()
+  return takeObject(ret)
 }
 
 export class wbg_rayon_PoolBuilder {
@@ -3206,6 +3558,18 @@ function __wbg_get_imports(memory) {
     __wbg_call_40e4174f169eaca7: function () {
       return handleError(function (arg0, arg1, arg2, arg3) {
         const ret = getObject(arg0).call(getObject(arg1), getObject(arg2), getObject(arg3))
+        return addHeapObject(ret)
+      }, arguments)
+    },
+    __wbg_call_7d39dd526ab44e10: function () {
+      return handleError(function (arg0, arg1, arg2, arg3, arg4, arg5) {
+        const ret = getObject(arg0).call(
+          getObject(arg1),
+          getObject(arg2),
+          getObject(arg3),
+          getObject(arg4),
+          getObject(arg5)
+        )
         return addHeapObject(ret)
       }, arguments)
     },
@@ -3563,7 +3927,7 @@ function __wbg_get_imports(memory) {
           const a = state0.a
           state0.a = 0
           try {
-            return __wasm_bindgen_func_elem_16798(a, state0.b, arg0, arg1)
+            return __wasm_bindgen_func_elem_22107(a, state0.b, arg0, arg1)
           } finally {
             state0.a = a
           }
@@ -3603,7 +3967,7 @@ function __wbg_get_imports(memory) {
           const a = state0.a
           state0.a = 0
           try {
-            return __wasm_bindgen_func_elem_16798(a, state0.b, arg0, arg1)
+            return __wasm_bindgen_func_elem_22107(a, state0.b, arg0, arg1)
           } finally {
             state0.a = a
           }
@@ -3654,6 +4018,10 @@ function __wbg_get_imports(memory) {
       const ret = Date.now()
       return ret
     },
+    __wbg_now_e7c6795a7f81e10f: function (arg0) {
+      const ret = getObject(arg0).now()
+      return ret
+    },
     __wbg_of_5d9c1c77975668d1: function (arg0, arg1, arg2) {
       const ret = Array.of(getObject(arg0), getObject(arg1), getObject(arg2))
       return addHeapObject(ret)
@@ -3674,6 +4042,10 @@ function __wbg_get_imports(memory) {
     },
     __wbg_pczt_new: function (arg0) {
       const ret = Pczt.__wrap(arg0)
+      return addHeapObject(ret)
+    },
+    __wbg_performance_3fcf6e32a7e1ed0a: function (arg0) {
+      const ret = getObject(arg0).performance
       return addHeapObject(ret)
     },
     __wbg_performance_757310249566272b: function () {
@@ -3865,6 +4237,10 @@ function __wbg_get_imports(memory) {
       const ret = getObject(arg0).then(getObject(arg1))
       return addHeapObject(ret)
     },
+    __wbg_timeOrigin_f3d5cb4f4a06c2b7: function (arg0) {
+      const ret = getObject(arg0).timeOrigin
+      return ret
+    },
     __wbg_toString_1fcc5569307bd3f3: function (arg0) {
       const ret = getObject(arg0).toString()
       return addHeapObject(ret)
@@ -3904,23 +4280,23 @@ function __wbg_get_imports(memory) {
       console.warn(getObject(arg0), getObject(arg1), getObject(arg2), getObject(arg3))
     },
     __wbindgen_cast_0000000000000001: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 4243, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_12683)
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 4605, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_14125)
       return addHeapObject(ret)
     },
     __wbindgen_cast_0000000000000002: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 5456, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_16781)
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 7110, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_22090)
       return addHeapObject(ret)
     },
     __wbindgen_cast_0000000000000003: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 5458, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_16783)
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 7112, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_22092)
       return addHeapObject(ret)
     },
     __wbindgen_cast_0000000000000004: function (arg0, arg1) {
-      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 4214, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_12605)
+      // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 4576, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+      const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_14049)
       return addHeapObject(ret)
     },
     __wbindgen_cast_0000000000000005: function (arg0) {
@@ -3979,7 +4355,7 @@ function __wbg_get_imports(memory) {
     __wbindgen_object_drop_ref: function (arg0) {
       takeObject(arg0)
     },
-    memory: memory || new WebAssembly.Memory({ initial: 839, maximum: 65536, shared: true })
+    memory: memory || new WebAssembly.Memory({ initial: 852, maximum: 65536, shared: true })
   }
   return {
     __proto__: null,
@@ -3987,22 +4363,22 @@ function __wbg_get_imports(memory) {
   }
 }
 
-function __wasm_bindgen_func_elem_12605(arg0, arg1) {
-  wasm.__wasm_bindgen_func_elem_12605(arg0, arg1)
+function __wasm_bindgen_func_elem_14049(arg0, arg1) {
+  wasm.__wasm_bindgen_func_elem_14049(arg0, arg1)
 }
 
-function __wasm_bindgen_func_elem_12683(arg0, arg1, arg2) {
-  wasm.__wasm_bindgen_func_elem_12683(arg0, arg1, addHeapObject(arg2))
+function __wasm_bindgen_func_elem_14125(arg0, arg1, arg2) {
+  wasm.__wasm_bindgen_func_elem_14125(arg0, arg1, addHeapObject(arg2))
 }
 
-function __wasm_bindgen_func_elem_16783(arg0, arg1, arg2) {
-  wasm.__wasm_bindgen_func_elem_16783(arg0, arg1, addHeapObject(arg2))
+function __wasm_bindgen_func_elem_22092(arg0, arg1, arg2) {
+  wasm.__wasm_bindgen_func_elem_22092(arg0, arg1, addHeapObject(arg2))
 }
 
-function __wasm_bindgen_func_elem_16781(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_22090(arg0, arg1, arg2) {
   try {
     const retptr = wasm.__wbindgen_add_to_stack_pointer(-16)
-    wasm.__wasm_bindgen_func_elem_16781(retptr, arg0, arg1, addHeapObject(arg2))
+    wasm.__wasm_bindgen_func_elem_22090(retptr, arg0, arg1, addHeapObject(arg2))
     var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true)
     var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true)
     if (r1) {
@@ -4013,8 +4389,8 @@ function __wasm_bindgen_func_elem_16781(arg0, arg1, arg2) {
   }
 }
 
-function __wasm_bindgen_func_elem_16798(arg0, arg1, arg2, arg3) {
-  wasm.__wasm_bindgen_func_elem_16798(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3))
+function __wasm_bindgen_func_elem_22107(arg0, arg1, arg2, arg3) {
+  wasm.__wasm_bindgen_func_elem_22107(arg0, arg1, addHeapObject(arg2), addHeapObject(arg3))
 }
 
 const __wbindgen_enum_ReadableStreamType = ['bytes']

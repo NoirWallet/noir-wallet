@@ -1,16 +1,30 @@
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
-import { getZcashChainId } from '@/core/chains/registry'
+import { getZcashChainId, parseChainId } from '@/core/chains/registry'
+import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
+import type { ConfidentialFundingPurpose } from '@/core/services/confidential-funding'
+import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import type { Network } from '@/types'
 
 export function isValidExternalRecipient(
-  address: string,
+  address: unknown,
   destinationChainId: string,
-  network: Network
+  network: Network,
+  purpose?: ConfidentialFundingPurpose
 ): boolean {
+  if (typeof address !== 'string') return false
   if (destinationChainId === getZcashChainId(network)) {
+    if (purpose === 'native-zec-swap' && hasTransparentIncludingUnifiedEncoding(address, network))
+      return true
     try {
       return parseZcashAddress(address, network).address === address
+    } catch {
+      return false
+    }
+  }
+  if (parseChainId(destinationChainId).namespace === 'solana') {
+    try {
+      return parseSolanaPublicKey(address) === address
     } catch {
       return false
     }
@@ -24,7 +38,9 @@ export function externalRecipientsMatch(
   destinationChainId: string,
   network: Network
 ): boolean {
-  return destinationChainId === getZcashChainId(network)
+  // Zcash and Solana encodings are case-sensitive; only EVM hex compares without case.
+  return destinationChainId === getZcashChainId(network) ||
+    parseChainId(destinationChainId).namespace === 'solana'
     ? left === right
     : left.toLowerCase() === right.toLowerCase()
 }

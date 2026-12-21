@@ -1,13 +1,18 @@
 import type { EvmNetworkConfig } from '@/config/networks'
+import { SOLANA_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { AssetDefinitionInput } from '@/core/chains/registry'
+import { connectionAuthorizesAccountForWalletStatus, dappManager } from '@/core/dapp/dapp-manager'
 import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { CreateExternalShieldDepositInput } from '@/core/services/confidential-funding'
 import { ExternalShieldDepositError } from '@/core/services/confidential-funding/confidential-external-deposit'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
 import { mergeShieldedReceiveAddressHistory } from '@/core/wallet/shielded-address-history'
-import { developmentErrorArgs } from '@/lib/development-console'
+import { getBonsaiReceiveAddress, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
+import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
+import { logger } from '@/lib/logger'
+import { ConfidentialFundingApiError } from '@/services/confidential/confidential-http'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
@@ -22,8 +27,15 @@ import type {
 import { getConfidentialFundingMessageHandler } from './confidential-funding-messages'
 import type { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { credentialSession } from './credential-session'
-import { handleShieldDAppRequest, resolveShieldDappScope } from './shield-dapp-handler'
-import { broadcastShieldZcashDeposit } from './shield-zcash-deposit-broadcast'
+import {
+  handleShieldDAppRequest,
+  resolveShieldDappScope,
+  type ShieldDepositApproval
+} from './shield-dapp-handler'
+import {
+  broadcastShieldZcashDeposit,
+  quoteShieldZcashDeposit
+} from './shield-zcash-deposit-broadcast'
 import type { transactionMonitor } from './transaction-monitor'
 
 export function createBackgroundShieldFundingRuntime(deps: {
@@ -34,6 +46,7 @@ export function createBackgroundShieldFundingRuntime(deps: {
   readonly protocolTokens: readonly SwapToken[]
   readonly endpointSettings: ChainEndpointSettings
   readonly store: ChromeConfidentialFundingStore
+  readonly zcashReceivers: ZcashReceiverLookup
   readonly balanceStore: Pick<BalanceStore, 'invalidate' | 'isActiveAccount'>
 }): ConfidentialFundingCoordinator | null {
   return createBackgroundConfidentialFundingCoordinator(
@@ -61,6 +74,7 @@ export function createBackgroundShieldFundingRuntime(deps: {
     },
     deps.store,
     {
+      quoteZcashShieldDeposit: quoteShieldZcashDeposit,
       broadcastZcashShieldDeposit: broadcastShieldZcashDeposit,
       getNativeZecActiveAccount: () => {
         const state = useWalletStore.getState()
@@ -71,6 +85,10 @@ export function createBackgroundShieldFundingRuntime(deps: {
         const zcashAccount =
           account && isAccountNetworkEnabled(account, network, 'zcash') ? account : undefined
         const addresses = zcashAccount?.addresses
+        const bonsaiReceiveAddress =
+          walletId && zcashAccount && isBonsaiEnabled(network)
+            ? getBonsaiReceiveAddress(state.getWallet(walletId), accountId, network)
+            : undefined
         const history = mergeShieldedReceiveAddressHistory(
           zcashAccount?.networkShieldedReceiveAddressHistory?.[network]
         )
@@ -83,13 +101,20 @@ export function createBackgroundShieldFundingRuntime(deps: {
             addresses?.shielded,
             addresses?.fullUnified
           ].filter((address): address is string => Boolean(address)),
+          bonsaiReceiveAddress,
+          ownsBonsaiReceiver: (address: string) =>
+            Boolean(bonsaiReceiveAddress) &&
+            !!walletId &&
+            !!accountId &&
+            deps.zcashReceivers.ownsBonsaiReceiver({ walletId, accountId, address }),
           shieldedRefundAddressHistory: history.flatMap(({ shielded, fullUnified }) => [
             shielded,
             fullUnified
           ])
         }
       }
-    }
+    },
+    { solanaShield: __ENABLED_CHAIN_FEATURE_FLAGS__.includes(SOLANA_CHAIN_FEATURE_FLAG) }
   )
 }
 
@@ -135,7 +160,8 @@ export async function handleShieldDappChainRequest(input: {
   readonly requestExternalApproval: (
     origin: string,
     action: string,
-    summary: Readonly<Record<string, string>>
+    summary: Readonly<Record<string, string>>,
+    options?: { readonly shieldDeposit?: ShieldDepositApproval }
   ) => Promise<Readonly<{ approved: boolean }>>
 }): Promise<unknown> {
   if (!(await credentialSession.hasUnlockSession())) await input.promptUnlock()
@@ -157,24 +183,37 @@ export async function handleShieldDappChainRequest(input: {
     })
   }
   // Signing acquires this same account-context lock. Holding it around
-  // the handler deadlocks the first connect and drops the dApp response.
-  const requestShield = async () =>
-    handleShieldDAppRequest({
+  // the handler deadlocks the first Shield session and drops the dApp response.
+  const requestShield = async () => {
+    let authorizationRevision: number | undefined
+    return handleShieldDAppRequest({
       method: input.method,
       params: input.params,
       coordinator: input.getCoordinator(),
       origin: input.origin,
       scope: await readShieldScope(),
       readScope: readShieldScope,
-      requestApproval: async (action, summary) => {
-        const decision = await input.requestExternalApproval(input.origin, action, summary)
-        return decision.approved
+      walletConnected: async (origin, scope) => {
+        const revision =
+          input.method === 'shield_receive'
+            ? await dappManager.getAuthorizationRevision(origin)
+            : undefined
+        if (authorizationRevision !== undefined && authorizationRevision !== revision) return false
+        const connection = await dappManager.getConnection(origin)
+        if (!connection) return false
+        const authorized = connectionAuthorizesAccountForWalletStatus(connection, {
+          walletId: scope.keyDomainId,
+          accountId: scope.accountId
+        })
+        if (authorized) authorizationRevision = revision
+        return authorized
       },
-      unlock: async () => {
-        await input.promptUnlock()
-        await rehydrateWalletStore()
+      requestApproval: async (action, summary, options) => {
+        const decision = await input.requestExternalApproval(input.origin, action, summary, options)
+        return decision.approved
       }
     })
+  }
   try {
     return await requestShield()
   } catch (error) {
@@ -252,15 +291,8 @@ export function routeConfidentialFundingMessage(
   void operation
     .then(result => sendResponse({ result }))
     .catch(error => {
-      console.error(
-        '[Confidential Funding] Request failed',
-        {
-          operation: message.type,
-          errorName: error instanceof Error ? error.name : 'UnknownError',
-          ...(error instanceof ExternalShieldDepositError ? { failureStage: error.stage } : {})
-        },
-        ...developmentErrorArgs(error)
-      )
+      if (!(error instanceof ConfidentialFundingApiError))
+        logger.error(`[Confidential Funding] ${message.type} failed`, undefined, undefined, error)
       sendResponse({
         error: error instanceof Error ? error.message : 'Confidential funding request failed',
         ...(error instanceof ExternalShieldDepositError ? { depositStage: error.stage } : {})

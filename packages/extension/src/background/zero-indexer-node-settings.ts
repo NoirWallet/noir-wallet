@@ -1,5 +1,8 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/zcash-network-attestation'
+import {
+  attestZcashLightwalletdEndpoint,
+  probeZeroIndexerEndpoint
+} from '@/infrastructure/chains/zcash/lightwalletd-client'
 import {
   readZeroIndexerEnabled,
   ZERO_INDEXER_NODES_STORAGE_KEY,
@@ -8,7 +11,7 @@ import {
 } from '@/infrastructure/chains/zero-indexer-preferences'
 import { DEFAULT_ZERO_INDEXER_REGISTRY, ZERO_INDEXER_REGISTRY_URL } from '@/config/zero-indexer'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { fetchJsonWithTimeout } from '@/lib/fetch-utils'
+import { request } from '@/lib/fetch'
 import {
   createCustomZeroIndexerEndpoint,
   normalizeZeroIndexerUrl,
@@ -23,11 +26,13 @@ import {
 } from '@/core/zcash/zero-indexer'
 
 const REGISTRY_TIMEOUT_MS = 3_000
+const REGISTRY_REFRESH_KEY = 'zero_indexer_registry_refresh_v1'
+const REGISTRY_TTL_MS = 5 * 60_000
+const REGISTRY_RETRY_MS = 60_000
 const PROBE_CACHE_MAX_AGE_MS = 5 * 60_000
 const mutationQueue = new SerialTaskQueue()
 const refreshDedup = new DedupPromise<ZeroIndexerNodeStatus>()
-let registrySuccessAt = 0
-let registryAttemptAt = 0
+const registryRefresh = new DedupPromise<boolean>()
 
 async function verifyZcashRpcEndpoint(
   endpoint: { url: string },
@@ -49,23 +54,60 @@ async function readPreferences(): Promise<ZeroIndexerNodePreferences> {
 
 async function readRegistry(): Promise<ZeroIndexerRegistryDocument> {
   const stored = await chrome.storage.local.get(ZERO_INDEXER_REGISTRY_CACHE_KEY)
-  return (
-    parseZeroIndexerRegistryDocument(stored[ZERO_INDEXER_REGISTRY_CACHE_KEY]) ??
-    DEFAULT_ZERO_INDEXER_REGISTRY
+  return preferCurrentRegistry(
+    parseZeroIndexerRegistryDocument(stored[ZERO_INDEXER_REGISTRY_CACHE_KEY])
   )
 }
 
+function preferCurrentRegistry(
+  registry: ZeroIndexerRegistryDocument | null
+): ZeroIndexerRegistryDocument {
+  if (
+    registry &&
+    Date.parse(registry.updatedAt) >= Date.parse(DEFAULT_ZERO_INDEXER_REGISTRY.updatedAt)
+  ) {
+    return registry
+  }
+  return DEFAULT_ZERO_INDEXER_REGISTRY
+}
+
 async function fetchRegistry(): Promise<ZeroIndexerRegistryDocument> {
-  const document = await fetchJsonWithTimeout(ZERO_INDEXER_REGISTRY_URL, {
-    cache: 'no-store',
-    credentials: 'omit',
-    redirect: 'error',
-    referrerPolicy: 'no-referrer',
+  const document = await request(ZERO_INDEXER_REGISTRY_URL, {
     timeoutMs: REGISTRY_TIMEOUT_MS
   })
   const parsed = parseZeroIndexerRegistryDocument(document)
   if (!parsed) throw new Error('ZeroIndexer registry returned an invalid document')
   return parsed
+}
+
+export async function refreshZeroIndexerRegistry(force = false): Promise<boolean> {
+  if (!force) {
+    const stored = await chrome.storage.local.get(REGISTRY_REFRESH_KEY)
+    const timing = stored[REGISTRY_REFRESH_KEY] as
+      | { checkedAt?: number; success?: boolean }
+      | undefined
+    if (typeof timing?.checkedAt === 'number') {
+      const age = Date.now() - timing.checkedAt
+      if (age >= 0 && age < (timing.success ? REGISTRY_TTL_MS : REGISTRY_RETRY_MS)) return false
+    }
+  }
+  return registryRefresh.run(async () => {
+    try {
+      const [current, fetched] = await Promise.all([readRegistry(), fetchRegistry()])
+      const accepted = Date.parse(fetched.updatedAt) >= Date.parse(current.updatedAt)
+      const changed = accepted && JSON.stringify(current) !== JSON.stringify(fetched)
+      await chrome.storage.local.set({
+        ...(changed ? { [ZERO_INDEXER_REGISTRY_CACHE_KEY]: fetched } : {}),
+        [REGISTRY_REFRESH_KEY]: { checkedAt: Date.now(), success: accepted }
+      })
+      return changed
+    } catch {
+      await chrome.storage.local
+        .set({ [REGISTRY_REFRESH_KEY]: { checkedAt: Date.now(), success: false } })
+        .catch(() => {})
+      return false
+    }
+  })
 }
 
 function buildStatus(
@@ -96,16 +138,10 @@ function buildStatus(
     if (probe && previousUrls.get(endpoint.id) === endpoint.url) probes[endpoint.id] = probe
   }
   const orderedEndpointIds =
-    previous?.network === network
-      ? previous.orderedEndpointIds.filter(id =>
-          managedEndpoints.some(
-            endpoint => endpoint.id === id && previousUrls.get(id) === endpoint.url
-          )
-        )
-      : []
-  for (const endpoint of managedEndpoints) {
-    if (!orderedEndpointIds.includes(endpoint.id)) orderedEndpointIds.push(endpoint.id)
-  }
+    previous?.network === network &&
+    JSON.stringify(previous.managedEndpoints) === JSON.stringify(managedEndpoints)
+      ? previous.orderedEndpointIds
+      : managedEndpoints.map(endpoint => endpoint.id)
   return parseZeroIndexerNodeStatus({
     network,
     enabled,
@@ -177,19 +213,8 @@ export function getZeroIndexerNodeStatus(refresh = false): Promise<ZeroIndexerNo
 }
 
 async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
-  let registry = await readRegistry()
-  const now = Date.now()
-  if (now - registrySuccessAt >= 5 * 60_000 && now - registryAttemptAt >= 60_000) {
-    registryAttemptAt = now
-    try {
-      registry = await fetchRegistry()
-      await chrome.storage.local.set({ [ZERO_INDEXER_REGISTRY_CACHE_KEY]: registry })
-      registrySuccessAt = Date.now()
-    } catch {
-      // The cached registry and bundled defaults keep node selection usable offline.
-    }
-  }
-
+  await refreshZeroIndexerRegistry(true)
+  const registry = await readRegistry()
   const network = DEFAULT_NETWORK
   const preferencesAtProbeStart = await readPreferences()
   const endpoints = [
@@ -199,7 +224,9 @@ async function refreshZeroIndexerNodeStatus(): Promise<ZeroIndexerNodeStatus> {
   const outcomes = await Promise.all(
     endpoints.map(async (endpoint, index) => {
       try {
-        const latencyMs = await verifyZcashRpcEndpoint(endpoint, network)
+        const latencyMs = endpoint.id.startsWith('custom:')
+          ? await verifyZcashRpcEndpoint(endpoint, network)
+          : await probeZeroIndexerEndpoint(endpoint.url)
         return { endpoint, index, probe: { status: 'ok' as const, latencyMs } }
       } catch {
         return { endpoint, index, probe: { status: 'unreachable' as const } }

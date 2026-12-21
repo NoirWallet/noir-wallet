@@ -787,6 +787,88 @@ test.describe('Signing summary review model', () => {
     )
   })
 
+  test('shows Solana token delegations, authority changes and closures', () => {
+    const solana = structuredClone(baseSummaries[7])
+    solana.review = {
+      level: 'caution',
+      issues: [
+        { code: 'token-approval', subjectIndex: 0 },
+        { code: 'authority-change', subjectIndex: 1 }
+      ]
+    }
+    const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+    solana.fields.instructions = [
+      {
+        index: 0,
+        programId: tokenProgram,
+        accounts: [],
+        data: content('base64', 'BPQBAAAAAAAA'),
+        interpretation: {
+          kind: 'spl-token-approve',
+          source: 'TokenAccount1111111111111111111111111111111',
+          delegate: 'Delegate11111111111111111111111111111111111',
+          owner: 'FeePayer111111111111111111111111111111111',
+          amountRaw: '500',
+          mint: null,
+          decimals: null
+        }
+      },
+      {
+        index: 1,
+        programId: tokenProgram,
+        accounts: [],
+        data: content('base64', 'BgAA'),
+        interpretation: {
+          kind: 'spl-token-set-authority',
+          target: 'TokenAccount1111111111111111111111111111111',
+          currentAuthority: 'FeePayer111111111111111111111111111111111',
+          authorityType: 2,
+          newAuthority: null
+        }
+      },
+      {
+        index: 2,
+        programId: tokenProgram,
+        accounts: [],
+        data: content('base64', 'CQ=='),
+        interpretation: {
+          kind: 'spl-token-close-account',
+          account: 'TokenAccount1111111111111111111111111111111',
+          destination: 'FeePayer111111111111111111111111111111111',
+          owner: 'FeePayer111111111111111111111111111111111'
+        }
+      }
+    ]
+    const model = buildSigningSummaryReviewModel(solana)
+    const rows = model.sections.flatMap(section => section.rows)
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'Action',
+          value: 'Approve token delegate',
+          tone: 'danger'
+        }),
+        expect.objectContaining({
+          label: 'Delegate',
+          value: 'Delegate11111111111111111111111111111111111'
+        }),
+        expect.objectContaining({
+          label: 'Action',
+          value: 'Change token authority',
+          tone: 'danger'
+        }),
+        expect.objectContaining({ label: 'Authority type', value: 'Account owner' }),
+        expect.objectContaining({ label: 'New authority', value: 'None (removed)' }),
+        expect.objectContaining({ label: 'Action', value: 'Close token account' }),
+        expect.objectContaining({
+          label: 'Rent destination',
+          value: 'FeePayer111111111111111111111111111111111'
+        })
+      ])
+    )
+    expect(JSON.stringify(model)).toContain('Token authority change')
+  })
+
   test('makes approval, permission, multisign, and unknown calldata risks visible', () => {
     const maxAllowance =
       '115792089237316195423570985008687907853269984665640564039457584007913129639935'

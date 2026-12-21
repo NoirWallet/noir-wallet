@@ -1,8 +1,7 @@
-import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import type { ChainRegistry } from '@/core/chains/registry'
 import { parseAssetDisplayMetadata } from '@/core/chains/registry'
 import { normalizeUserEvmAssetIdentity } from '@/core/chains/user-assets'
-import { FetchResponseTooLargeError, fetchWithTimeout, jsonRequestInit } from '@/lib/fetch-utils'
+import { FetchResponseTooLargeError, request } from '@/lib/fetch'
 
 const MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
 const MAXIMUM_DISCOVERED_TOKEN_COUNT = 512
@@ -67,11 +66,12 @@ export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {
     url.searchParams.set('address', address.toLowerCase())
     url.searchParams.set('chainIds', numericChainIds.join(','))
     try {
-      const response = await fetchWithTimeout(url, {
-        ...jsonRequestInit({ signal }),
-        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+      const response = await request(url, {
+        headers: { Accept: 'application/json' },
+        signal,
         maxBytes: MAXIMUM_RESPONSE_BYTES,
         fetcher: this.options.fetch,
+        responseType: 'response',
         acceptHttpErrors: 'status-only'
       })
       if (!response.ok) throw new Error(`Token discovery request failed (${response.status})`)
@@ -79,10 +79,10 @@ export class EvmTokenDiscoveryClient implements EvmTokenDiscoverySource {
       if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.assets)) {
         throw new Error('Invalid token discovery response')
       }
-      if (value.partial === true) {
-        throw new Error('Token discovery result exceeds the supported inventory')
-      }
-      if (value.partial !== false || value.assets.length > MAXIMUM_DISCOVERED_TOKEN_COUNT) {
+      if (
+        typeof value.partial !== 'boolean' ||
+        value.assets.length > MAXIMUM_DISCOVERED_TOKEN_COUNT
+      ) {
         throw new Error('Invalid token discovery response')
       }
       const allowedChains = new Set(chainIds)

@@ -14,6 +14,8 @@ let approvalUrl = ''
 let notifyApprovalOpened
 let approvalWindowCreates = 0
 let approvalWindowFocuses = 0
+const connectListeners = new Set()
+let approvalWindowRemovals = 0
 
 function waitForApprovalOpened() {
   return new Promise(resolve => {
@@ -45,6 +47,14 @@ globalThis.chrome = {
       removeListener(listener) {
         listeners.delete(listener)
       }
+    },
+    onConnect: {
+      addListener(listener) {
+        connectListeners.add(listener)
+      },
+      removeListener(listener) {
+        connectListeners.delete(listener)
+      }
     }
   },
   windows: {
@@ -61,7 +71,9 @@ globalThis.chrome = {
     async update() {
       approvalWindowFocuses += 1
     },
-    async remove() {}
+    async remove() {
+      approvalWindowRemovals += 1
+    }
   }
 }
 
@@ -89,6 +101,75 @@ function sendApprovalMessage(requestId, message) {
     listener({ ...message, requestId }, sender, resolve)
   })
 }
+
+test('an uncertain dApp ZEC send reports pending and monitors the original transaction', async context => {
+  const { transactionRecorder } = await import('../../../src/background/transaction-recorder.ts')
+  const { backgroundZcashWalletRuntime: runtime } =
+    await import('../../../src/background/zcash-wallet-runtime.ts')
+  const { zcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
+  const { TRANSACTION_PENDING_MESSAGE } =
+    await import('../../../src/lib/transaction-status-copy.ts')
+  const handler = new DAppHandler()
+  const scope = { walletId: 'wallet', accountId: 'account', accountKey: 'mainnet_wallet_account' }
+  const hash = 'ab'.repeat(32)
+  const sendTransaction = context.mock.fn(async () => ({
+    status: 'unknown',
+    txIds: [hash],
+    finalTxId: hash,
+    transactions: [{ txId: hash, status: 'unknown' }]
+  }))
+  const messages = []
+  chrome.runtime.sendMessage = async message => messages.push(message)
+  context.after(() => {
+    delete chrome.runtime.sendMessage
+  })
+  context.mock.method(handler, 'ensurePermission', async () => {})
+  context.mock.method(handler, 'ensureApprovedAccountContext', async () => {})
+  context.mock.method(handler, 'requestUserApprovalWithId', async () => ({
+    ...scope,
+    approved: true,
+    requestId: 'request',
+    feeTier: 'standard',
+    marginalFeeZats: 5000,
+    feeQuoteId: 'quote',
+    feeZats: 10000
+  }))
+  context.mock.method(useWalletStore, 'getState', () => ({
+    currentNetwork: 'mainnet',
+    getWallet: () => ({ keySource: 'software' }),
+    getAccount: () => ({ derivationIndex: 0, addresses: { shielded: 'source' } })
+  }))
+  context.mock.method(runtime, 'prepareDAppAccount', async () => {})
+  context.mock.method(runtime, 'getWalletCore', async () => ({ sendTransaction }))
+  context.mock.method(transactionRecorder, 'addTransaction', async () => ({ id: 'original' }))
+  const update = context.mock.method(transactionRecorder, 'updateTransaction', async () => {})
+  const recover = context.mock.method(zcashTxMonitor, 'recoverUncertainSend', async () => {})
+
+  const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  const payment = { to, fundingSource: 'shielded', amount: '0.1' }
+  await assert.rejects(handler.sendTransaction('https://dapp.example', payment, {}), {
+    message: TRANSACTION_PENDING_MESSAGE
+  })
+  assert.equal(sendTransaction.mock.callCount(), 1)
+  assert.deepEqual(sendTransaction.mock.calls[0].arguments[4], {
+    accountKey: scope.accountKey,
+    transactionId: 'original'
+  })
+  assert.equal(update.mock.callCount(), 0)
+  const [account, id, error] = recover.mock.calls[0].arguments
+  assert.deepEqual([account, id, error.txId], [scope, 'original', hash])
+  assert.deepEqual(
+    messages.find(message => message.type === 'DAPP_TX_RESULT'),
+    {
+      type: 'DAPP_TX_RESULT',
+      requestId: 'request',
+      success: false,
+      completionPending: true,
+      error: TRANSACTION_PENDING_MESSAGE
+    }
+  )
+})
 
 test('clearing Zcash permissions preserves pending approvals for other chains', async () => {
   const handler = new DAppHandler()
@@ -401,4 +482,332 @@ test('rejection cancels an approval during privacy preparation and discards its 
   completePrivacyUpdate({ sendPrivately: true })
   assert.deepEqual(await pendingPrivacyResponse, { error: 'Approval request is no longer active' })
   assert.equal(pendingRequestsManager.get(requestId), null)
+})
+
+test(
+  'a window that finishes the request itself keeps it open until a submit goes through',
+  { timeout: 10_000 },
+  async () => {
+    const submitted = []
+    const handler = new DAppHandler()
+    const approvalOpened = waitForApprovalOpened()
+    const approval = handler.requestExternalApproval(
+      'https://app.zknoir.com',
+      'taskKeyExport',
+      { taskSequence: 4 },
+      {
+        onSubmit: async payload => {
+          submitted.push(payload)
+          if (payload.password !== 'right') throw new Error('Incorrect password')
+          return { file: 'the key file' }
+        }
+      }
+    )
+    await approvalOpened
+    const requestId = new URLSearchParams(approvalUrl.split('?')[1]).get('requestId')
+    const removalsBefore = approvalWindowRemovals
+
+    // A failed submit answers the window with why, and the request stays open.
+    assert.deepEqual(
+      await sendApprovalMessage(requestId, {
+        type: 'DAPP_APPROVAL_SUBMIT',
+        payload: { password: 'wrong' }
+      }),
+      { error: 'Incorrect password' }
+    )
+    assert.ok(pendingRequestsManager.get(requestId))
+    // One that goes through approves the request and answers only the window, which stays open.
+    assert.deepEqual(
+      await sendApprovalMessage(requestId, {
+        type: 'DAPP_APPROVAL_SUBMIT',
+        payload: { password: 'right' }
+      }),
+      { data: { file: 'the key file' } }
+    )
+    assert.deepEqual(await approval, { approved: true, requestId })
+    assert.deepEqual(submitted, [{ password: 'wrong' }, { password: 'right' }])
+    assert.equal(approvalWindowRemovals, removalsBefore)
+    assert.equal(pendingRequestsManager.get(requestId), null)
+    assert.equal(listeners.size, 0)
+  }
+)
+
+test('a changed Shield deposit fee keeps the same approval pending until the displayed fee is confirmed', async () => {
+  const review = { networkFee: '0.0002', networkFeeExpiresAt: String(Date.now() + 60_000) }
+  const opened = waitForApprovalOpened()
+  const approval = new DAppHandler().requestExternalApproval(
+    'https://dapp.example',
+    'shieldReceive',
+    {},
+    {
+      shieldDeposit: {
+        refresh: async () => review,
+        confirm: async displayedFee => (displayedFee === review.networkFee ? undefined : review)
+      }
+    }
+  )
+  await opened
+  const requestId = new URLSearchParams(approvalUrl.split('?')[1]).get('requestId')
+  const confirm = feeZats =>
+    sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: true, feeZats })
+  assert.deepEqual(
+    await sendApprovalMessage(requestId, { type: 'REFRESH_SHIELD_DEPOSIT_FEE' }),
+    review
+  )
+  assert.deepEqual(await confirm(10_000), { review })
+  assert.ok(pendingRequestsManager.get(requestId))
+  assert.deepEqual(await confirm(20_000), { success: true })
+  assert.equal((await approval).approved, true)
+  assert.equal(pendingRequestsManager.get(requestId), null)
+})
+
+function sidePanelPort(documentId) {
+  const messageListeners = new Set()
+  const disconnectListeners = new Set()
+  const port = {
+    name: 'extension-prompt-surface',
+    messageListeners,
+    sender: {
+      id: extensionId,
+      documentId,
+      url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    },
+    sent: [],
+    postMessage(message) {
+      this.sent.push(message)
+      if (message.type === 'SHOW_PROMPT') {
+        for (const listener of messageListeners) {
+          listener({ type: 'ROUTE', path: message.route })
+        }
+      }
+    },
+    onMessage: {
+      addListener(listener) {
+        messageListeners.add(listener)
+      },
+      removeListener(listener) {
+        messageListeners.delete(listener)
+      }
+    },
+    onDisconnect: {
+      addListener(listener) {
+        disconnectListeners.add(listener)
+      },
+      removeListener(listener) {
+        disconnectListeners.delete(listener)
+      }
+    },
+    disconnect() {
+      for (const listener of disconnectListeners) listener()
+    }
+  }
+  for (const listener of connectListeners) listener(port)
+  for (const listener of messageListeners) {
+    listener({ type: 'REGISTER', windowId: 4 })
+  }
+  return port
+}
+
+test('an open side panel receives the approval instead of a popup', async () => {
+  const handler = new DAppHandler()
+  const originalGetLastFocused = chrome.windows.getLastFocused
+  const originalGetContexts = chrome.runtime.getContexts
+  const createdBefore = approvalWindowCreates
+  let port
+  chrome.windows.getLastFocused = async () => {
+    port = sidePanelPort('side-panel-doc')
+    return { id: 4, type: 'normal', left: 0, top: 0, width: 800 }
+  }
+  chrome.runtime.getContexts = async () => [
+    {
+      contextType: 'SIDE_PANEL',
+      windowId: 4,
+      documentId: 'side-panel-doc',
+      documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+  ]
+  try {
+    const approval = handler.requestExternalApproval('https://dapp.example', 'evmConnect', {
+      accounts: []
+    })
+    const shown = await new Promise(resolve => {
+      const started = Date.now()
+      const timer = setInterval(() => {
+        const message = port?.sent.find(entry => entry.type === 'SHOW_PROMPT')
+        if (message || Date.now() - started > 1000) {
+          clearInterval(timer)
+          resolve(message)
+        }
+      }, 10)
+    })
+    assert.equal(shown?.type, 'SHOW_PROMPT')
+    assert.equal(approvalWindowCreates - createdBefore, 0)
+    const requestId = new URLSearchParams(shown.route.split('?')[1]).get('requestId')
+    const sender = {
+      id: extensionId,
+      documentId: 'side-panel-doc',
+      origin: `chrome-extension://${extensionId}`,
+      url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+    let rejected = false
+    ;[...listeners][0](
+      { type: 'DAPP_APPROVAL_RESULT', requestId, success: false },
+      { ...sender, documentId: 'other-doc' },
+      () => {
+        rejected = true
+      }
+    )
+    assert.equal(rejected, false)
+    assert.equal(pendingRequestsManager.get(requestId) === null, false)
+    assert.equal(
+      (
+        await new Promise(resolve => {
+          ;[...listeners][0](
+            { type: 'DAPP_APPROVAL_RESULT', requestId, success: false },
+            sender,
+            resolve
+          )
+        })
+      ).success,
+      true
+    )
+    assert.equal((await approval).approved, false)
+  } finally {
+    port?.disconnect()
+    chrome.windows.getLastFocused = originalGetLastFocused
+    chrome.runtime.getContexts = originalGetContexts
+  }
+})
+
+test('a side panel approves connect when the runtime message has no document id', async () => {
+  const handler = new DAppHandler()
+  const originalGetLastFocused = chrome.windows.getLastFocused
+  const originalGetContexts = chrome.runtime.getContexts
+  let port
+  chrome.windows.getLastFocused = async () => {
+    port = sidePanelPort('side-panel-doc')
+    return { id: 4, type: 'normal', left: 0, top: 0, width: 800 }
+  }
+  chrome.runtime.getContexts = async () => [
+    {
+      contextType: 'SIDE_PANEL',
+      windowId: 4,
+      documentId: 'context-doc',
+      documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+  ]
+  try {
+    const approval = handler.requestExternalApproval('https://dapp.example', 'evmConnect', {
+      accounts: []
+    })
+    const shown = await new Promise(resolve => {
+      const started = Date.now()
+      const timer = setInterval(() => {
+        const message = port?.sent.find(entry => entry.type === 'SHOW_PROMPT')
+        if (message || Date.now() - started > 1000) {
+          clearInterval(timer)
+          resolve(message)
+        }
+      }, 10)
+    })
+    assert.equal(shown?.type, 'SHOW_PROMPT')
+    const requestId = new URLSearchParams(shown.route.split('?')[1]).get('requestId')
+    const sender = {
+      id: extensionId,
+      origin: `chrome-extension://${extensionId}`,
+      url: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+    for (const listener of port.messageListeners) {
+      listener({ type: 'REGISTER', windowId: 91 })
+    }
+    assert.equal(
+      (
+        await new Promise(resolve => {
+          ;[...listeners][0](
+            { type: 'DAPP_APPROVAL_RESULT', requestId, success: false },
+            sender,
+            resolve
+          )
+        })
+      ).success,
+      true
+    )
+    assert.equal((await approval).approved, false)
+  } finally {
+    port?.disconnect()
+    chrome.windows.getLastFocused = originalGetLastFocused
+    chrome.runtime.getContexts = originalGetContexts
+  }
+})
+
+test('a side panel in another window still opens a popup', async () => {
+  const handler = new DAppHandler()
+  const originalGetLastFocused = chrome.windows.getLastFocused
+  const originalGetContexts = chrome.runtime.getContexts
+  const createdBefore = approvalWindowCreates
+  chrome.windows.getLastFocused = async () => ({ id: 4, type: 'normal', left: 10, top: 10, width: 900 })
+  chrome.runtime.getContexts = async () => [
+    {
+      contextType: 'SIDE_PANEL',
+      windowId: 9,
+      documentId: 'other-window',
+      documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+  ]
+  const opened = waitForApprovalOpened()
+  try {
+    const approval = handler.requestExternalApproval('https://dapp.example', 'evmConnect', {
+      accounts: []
+    })
+    await opened
+    assert.equal(approvalWindowCreates - createdBefore, 1)
+    const requestId = new URLSearchParams(approvalUrl.split('?')[1]).get('requestId')
+    await sendApprovalMessage(requestId, { type: 'DAPP_APPROVAL_RESULT', success: false })
+    assert.equal((await approval).approved, false)
+  } finally {
+    chrome.windows.getLastFocused = originalGetLastFocused
+    chrome.runtime.getContexts = originalGetContexts
+  }
+})
+
+test('closing the side panel cancels the approval', async () => {
+  const handler = new DAppHandler()
+  const originalGetLastFocused = chrome.windows.getLastFocused
+  const originalGetContexts = chrome.runtime.getContexts
+  let port
+  chrome.windows.getLastFocused = async () => {
+    port = sidePanelPort('side-panel-doc')
+    return { id: 4, type: 'normal', left: 0, top: 0, width: 800 }
+  }
+  chrome.runtime.getContexts = async () => [
+    {
+      contextType: 'SIDE_PANEL',
+      windowId: 4,
+      documentId: 'side-panel-doc',
+      documentUrl: `chrome-extension://${extensionId}/index.html?surface=side-panel`
+    }
+  ]
+  try {
+    const approval = handler.requestExternalApproval('https://dapp.example', 'evmConnect', {
+      accounts: []
+    })
+    await new Promise((resolve, reject) => {
+      const started = Date.now()
+      const timer = setInterval(() => {
+        if (port?.sent.some(entry => entry.type === 'SHOW_PROMPT')) {
+          clearInterval(timer)
+          resolve()
+        } else if (Date.now() - started > 2000) {
+          clearInterval(timer)
+          reject(new Error('side panel prompt was not shown'))
+        }
+      }, 10)
+    })
+    port?.disconnect()
+    assert.equal((await approval).approved, false)
+    assert.equal(listeners.size, 0)
+  } finally {
+    chrome.windows.getLastFocused = originalGetLastFocused
+    chrome.runtime.getContexts = originalGetContexts
+  }
 })

@@ -1,8 +1,8 @@
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
 import { collectLedgerDependencyNotices } from './lib/ledger-dependency-notices.mjs'
+import { hasStrippedConsoleCode } from './lib/build-console.mjs'
 
 import {
   inspectWasmBindgenPackage,
@@ -12,6 +12,7 @@ import {
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
 const isTestnetBuild = process.env.NETWORK_MODE === 'testnet'
 const isProductionChannel = process.env.BUILD_CHANNEL === 'production'
+const isReleaseChannel = isProductionChannel || process.env.BUILD_CHANNEL === 'beta'
 const networkMode = isTestnetBuild ? 'testnet' : 'mainnet'
 const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
 if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
@@ -77,14 +78,14 @@ await Promise.all([
     moduleName: 'zcash_wallet_wasm',
     engine: 'zcash',
     schemaVersion: 3,
-    sourceCommit: '0d2afe527ff7bff0c9426fcfdf3b151f5872215d'
+    sourceCommit: 'c01da7a0ea1ca01996931273a1912318c044cfb0'
   }),
   verifyPackagedWasm({
     directory: path.join(extensionDirectory, 'src/infrastructure/generated/wasm/multichain'),
     moduleName: 'wallet_wasm',
     engine: 'multichain',
     schemaVersion: 2,
-    sourceCommit: 'cbd8ffbb192d67a3bd19eb5a4dcc38669f5e4f7a'
+    sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
   })
 ])
 
@@ -106,38 +107,6 @@ const files = await collectFiles(outputDirectory)
 const fileSet = new Set(files)
 let containsConformanceRoute = false
 const productionDiagnosticFiles = []
-function containsExecutableDiagnostic(source, fileName) {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true)
-  let found = false
-  function isConsoleExpression(node) {
-    if (ts.isIdentifier(node)) return node.text === 'console'
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === 'console' &&
-      ts.isIdentifier(node.expression)
-    ) {
-      return ['globalThis', 'window', 'self'].includes(node.expression.text)
-    }
-    return false
-  }
-  function visit(node) {
-    if (found) return
-    if (ts.isDebuggerStatement(node)) {
-      found = true
-      return
-    }
-    if (
-      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-      isConsoleExpression(node.expression)
-    ) {
-      found = true
-      return
-    }
-    node.forEachChild(visit)
-  }
-  visit(sourceFile)
-  return found
-}
 
 for (const relativePath of files) {
   if (!textExtensions.has(path.extname(relativePath))) continue
@@ -146,7 +115,7 @@ for (const relativePath of files) {
   if (
     isProductionChannel &&
     path.extname(relativePath) === '.js' &&
-    containsExecutableDiagnostic(content, relativePath)
+    hasStrippedConsoleCode(content, relativePath)
   ) {
     productionDiagnosticFiles.push(relativePath)
   }
@@ -172,6 +141,20 @@ if (productionDiagnosticFiles.length > 0) {
     `Production build contains diagnostic code: ${productionDiagnosticFiles.join(', ')}`
   )
 }
+if (isReleaseChannel) {
+  const manifest = JSON.parse(await readFile(path.join(outputDirectory, 'manifest.json'), 'utf8'))
+  const iconPaths = [
+    ...Object.values(manifest.icons ?? {}),
+    ...Object.values(manifest.action?.default_icon ?? {})
+  ]
+  if (
+    String(manifest.name).startsWith('[Dev]') ||
+    String(manifest.version_name ?? '').includes('-dev.') ||
+    iconPaths.some(icon => String(icon).startsWith('icons/dev/'))
+  ) {
+    throw new Error('Release build carries the test-build icon, name or version')
+  }
+}
 
 console.log(
   [
@@ -179,6 +162,9 @@ console.log(
       ? 'Verified E2E-only Multichain conformance surface'
       : 'Verified production build excludes E2E-only surfaces',
     'Verified packaged Zcash and Multichain WASM integrity',
-    ...(isProductionChannel ? ['Verified production build excludes diagnostic code'] : [])
+    ...(isProductionChannel
+      ? ['Verified production build excludes console.debug/info/warn/log and debugger statements']
+      : []),
+    ...(isReleaseChannel ? ['Verified release build uses the store icon, name and version'] : [])
   ].join('\n')
 )

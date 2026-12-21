@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/utils'
@@ -21,6 +22,7 @@ export function InlineEditableName({
   endContent?: ReactNode
   disabled?: boolean
 }) {
+  const { t } = useTranslation()
   const [displayName, setDisplayName] = useState(value)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
@@ -31,7 +33,7 @@ export function InlineEditableName({
   const savingRef = useRef(false)
   const mountedRef = useRef(true)
   const errorId = useId()
-  const label = kind === 'wallet' ? 'Wallet name' : 'Account name'
+  const label = kind === 'wallet' ? t('account.walletName') : t('onboarding.accountName')
 
   useEffect(() => setDisplayName(value), [value])
   useEffect(() => {
@@ -58,7 +60,7 @@ export function InlineEditableName({
     if (!editingRef.current || savingRef.current) return
     const name = draft.trim()
     if (!name) {
-      setError(`Enter ${kind === 'wallet' ? 'a wallet' : 'an account'} name`)
+      setError(kind === 'wallet' ? t('account.enterWalletName') : t('account.enterAccountName'))
       return
     }
     if (name === displayName) {
@@ -73,7 +75,12 @@ export function InlineEditableName({
       setDisplayName(name)
       finishEditing()
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : `Unable to rename ${kind}`
+      const message =
+        reason instanceof Error
+          ? reason.message
+          : kind === 'wallet'
+            ? t('account.renameWalletFailed')
+            : t('account.renameAccountFailed')
       if (mountedRef.current) setError(message)
       else toast.error(message)
     } finally {
@@ -118,7 +125,7 @@ export function InlineEditableName({
           {saving && (
             <Icon
               icon="lucide:loader-2"
-              aria-label="Saving name"
+              aria-label={t('account.savingName')}
               className="absolute right-1 top-1.5 animate-spin text-muted"
               width={16}
               height={16}
@@ -133,7 +140,10 @@ export function InlineEditableName({
       ) : (
         <button
           type="button"
-          aria-label={`Rename ${kind} ${displayName}`}
+          aria-label={t(
+            kind === 'wallet' ? 'account.renameNamedWallet' : 'account.renameNamedAccount',
+            { name: displayName }
+          )}
           disabled={disabled}
           onClick={() => {
             setDraft(displayName)

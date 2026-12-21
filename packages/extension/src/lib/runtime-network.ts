@@ -18,6 +18,7 @@ export function initializeRuntimeNetwork(): Promise<Network> {
   if (runtimeNetworkReady) return runtimeNetworkReady
   runtimeNetworkReady = chrome.storage.local
     .get(SETTINGS_STORAGE_KEY)
+    .catch(() => chrome.storage.local.get(SETTINGS_STORAGE_KEY))
     .then(settings => {
       DEFAULT_NETWORK = resolvePersistedNetworkMode(
         settings[SETTINGS_STORAGE_KEY],
@@ -46,13 +47,11 @@ export function assertMainnetProtocolFeature(feature: MainnetProtocolFeature): v
 }
 
 export const getNetworkConfig = (
-  network: Network
+  network: Network,
+  settings = getActiveChainEndpointSettings()
 ): NetworkConfig & { lightwalletdFallbackUrls: string[] } => {
   const config = NETWORKS[network] || NETWORKS[DEFAULT_NETWORK]
-  const custom = findChainEndpointOverride(
-    getActiveChainEndpointSettings(),
-    getZcashChainId(config.id)
-  )?.rpc
+  const custom = findChainEndpointOverride(settings, getZcashChainId(config.id))?.rpc
   const [rpcUrl, ...lightwalletdFallbackUrls] =
     custom?.protocol === 'zcash-lightwalletd'
       ? [custom.url]

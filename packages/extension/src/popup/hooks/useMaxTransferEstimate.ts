@@ -39,7 +39,6 @@ export interface MaxTransferEstimateState extends TierEstimate {
   feeByTier: Record<FeeTier, number | null>
   loadingByTier: Record<FeeTier, boolean>
   waitingForSync: boolean
-  markSyncRequired: (error: unknown, startedAtHeight?: number | null) => boolean
 }
 
 interface UseMaxTransferEstimateArgs {
@@ -273,7 +272,6 @@ export function useMaxTransferEstimate({
     update,
     estimateForTarget,
     waitingForSync: recovery.waitingForSync,
-    markSyncRequired,
     feeByTier: {
       standard: standard.fee === null ? null : safeBig(standard.fee).mul(1e8).toNumber(),
       fast: fast.fee === null ? null : safeBig(fast.fee).mul(1e8).toNumber()

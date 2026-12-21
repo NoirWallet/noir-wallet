@@ -1,17 +1,101 @@
 import { parseZcashRecipient } from '@/core/zcash/address'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { english, type Translator } from '@/i18n/translator'
+import { WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
+import type { FundingSourceOption } from '@/core/wallet/funding-source'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import {
   getFundingAmountError,
-  getFundingAmountErrorCopy,
+  type FundingAmountError,
   getFundingBalance,
   type FundingBalance
 } from '@/core/wallet/funding-balance'
-import {
-  getShieldableTransparentBalance,
-  MIN_SHIELDING_BALANCE_MESSAGE
-} from '@/core/zcash/shielding'
+import { getShieldableTransparentBalance } from '@/core/zcash/shielding'
 import { safeBig } from '@/lib/big'
-import type { AccountAddresses, Network, ZcashBalance } from '@/types/wallet'
+import { classifyError, isUnmappedError } from '@/lib/errors'
+import { isZcashPreBroadcastError } from '@/core/zcash/transfer-result'
+import type { Network, ZcashBalance } from '@/types/wallet'
+
+export type ZcashPrivateSendFunding =
+  | { fundingSource: 'bonsai'; sourceAddress: string }
+  | { fundingSource: 'transparent'; sourceAddress?: never }
+
+export function resolveZcashPrivateSendFunding(
+  network: Network,
+  fundingSource: string | undefined,
+  sourceAddress: string | undefined
+): ZcashPrivateSendFunding | null {
+  if (fundingSource === undefined || fundingSource === 'transparent') {
+    return sourceAddress === undefined ? { fundingSource: 'transparent' } : null
+  }
+  return fundingSource === 'bonsai' &&
+    network === 'mainnet' &&
+    typeof sourceAddress === 'string' &&
+    sourceAddress.length > 0 &&
+    sourceAddress.length <= 4096 &&
+    !/[\s\u0000-\u001f\u007f]/.test(sourceAddress)
+    ? { fundingSource, sourceAddress }
+    : null
+}
+
+export function getFundingAmountErrorCopy(error: FundingAmountError | null, t: Translator) {
+  if (!error) return undefined
+  return error === 'pending'
+    ? t('transaction.pendingFunds')
+    : t('swap.insufficientAsset', { symbol: 'ZEC' })
+}
+
+export function minimumShieldMessage(t: Translator) {
+  return t('send.minimumShield', { amount: WALLET_CONFIG.SHIELDING_THRESHOLD })
+}
+
+export function getNu8SendQuoteFailure(
+  error: unknown,
+  quoteExceedsBalance: boolean,
+  t: Translator = english
+): { message: string; amountError: boolean; retryable: boolean } {
+  const message = error instanceof Error ? error.message : ''
+  if (
+    quoteExceedsBalance ||
+    message === 'Bonsai balance does not cover the payment and fee' ||
+    /\bInsufficientFunds\s*\{/.test(message)
+  ) {
+    return { message: t('send.amountAndFee'), amountError: true, retryable: false }
+  }
+  if (isZcashPreBroadcastError(error)) {
+    return { message: error.message, amountError: false, retryable: true }
+  }
+  if (!isUnmappedError(error)) {
+    const failure = classifyError(error)
+    if (!failure.balanceAsset) {
+      return { message: failure.userMessage, amountError: false, retryable: failure.retryable }
+    }
+  }
+  return {
+    message: t('send.quantumQuoteFailed'),
+    amountError: false,
+    retryable: true
+  }
+}
+
+export function getBonsaiSendReceivers(account: ZcashBalance['bonsaiAccount']) {
+  return (account?.receivers ?? [])
+    .filter(receiver => receiver.confirmedZats !== '0' || receiver.pendingZats !== '0')
+    .map(receiver => ({
+      address: receiver.address,
+      available: formatBaseUnitDecimalAmount(receiver.confirmedZats, ZEC_DECIMALS),
+      pending: formatBaseUnitDecimalAmount(receiver.pendingZats, ZEC_DECIMALS)
+    }))
+}
+
+export function getZcashFundingReceivers(
+  option: FundingSourceOption,
+  balance: ZcashBalance | null
+) {
+  if (option.disabledReason || !option.address) return []
+  if (option.type !== 'bonsai') return [option]
+  const receivers = getBonsaiSendReceivers(balance?.bonsaiAccount)
+  return receivers.length ? receivers.map(receiver => ({ ...option, ...receiver })) : [option]
+}
 
 export function resolveZcashSendRecipientInput(input: string, network: Network) {
   const trimmed = input.trim()
@@ -23,22 +107,6 @@ export function resolveZcashSendRecipientInput(input: string, network: Network) 
   } catch {
     return { recipient: null, formatError: 'Enter a valid Zcash address.' }
   }
-}
-
-/** Drop recipient when switching funding source if it is own or not a valid Zcash address. */
-export function shouldRetainZcashSendRecipient(
-  recipient: string,
-  accountAddresses: AccountAddresses | undefined
-): boolean {
-  const trimmed = recipient.trim()
-  if (!trimmed) return true
-  const ownAddresses = accountAddresses
-    ? (Object.values(accountAddresses).filter(
-        (value): value is string => typeof value === 'string' && value.length > 0
-      ) as string[])
-    : []
-  if (ownAddresses.includes(trimmed)) return false
-  return true
 }
 
 export function isZcashSendRecipientReady(
@@ -73,17 +141,18 @@ export function resolveZcashTransparentShieldMaximum(
 export function getZcashTransparentToShieldMoveAmountError(
   amount: string,
   balance: ZcashBalance | null | undefined,
-  maximumAmount?: string | null
+  maximumAmount?: string | null,
+  t: Translator = english
 ): string | undefined {
   const fundingError = getFundingAmountError(
     amount,
     resolveZcashTransparentShieldFundingBalance(balance),
     maximumAmount
   )
-  if (fundingError) return getFundingAmountErrorCopy(fundingError)
+  if (fundingError) return getFundingAmountErrorCopy(fundingError, t)
   const value = safeBig(amount || '0')
   if (value.gt(0) && value.lt(WALLET_CONFIG.SHIELDING_THRESHOLD)) {
-    return MIN_SHIELDING_BALANCE_MESSAGE
+    return minimumShieldMessage(t)
   }
   return undefined
 }

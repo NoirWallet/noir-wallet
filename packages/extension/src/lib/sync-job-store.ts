@@ -22,7 +22,6 @@ export interface SyncJobCompletionState {
   finalPersistFailed: boolean
   skippedFinalPersist: boolean
   hasPendingJournal: boolean
-  hasPendingBalanceSettlement: boolean
 }
 
 export function shouldMarkSyncJobInterrupted(state: SyncJobCompletionState): boolean {

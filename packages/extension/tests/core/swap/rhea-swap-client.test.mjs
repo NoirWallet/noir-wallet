@@ -1,13 +1,66 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { mapEvmWalletRuntimeError } from '../../../src/background/evm-wallet-runtime-error.ts'
+import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import {
   createRheaSwapClient,
   getRheaSwapErrorMessage,
+  getRheaSwapQuoteFailure,
+  getSwapPrepareRequoteMessage,
+  retrySwapRead,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { RHEA_SWAP_CHAIN_CATALOG } from '../../../src/core/services/rhea-swap/index.ts'
-import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
+import {
+  createEvmWalletClient,
+  EvmWalletClientError
+} from '../../../src/popup/services/evm-wallet-client.ts'
 import { isSwapQuotePriceMoved } from '../../../src/popup/services/swap-quote-error-message.ts'
+import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
+import { FetchError } from '../../../src/lib/fetch/errors.ts'
+
+test('does not retry a transport failure at either quote boundary', async () => {
+  let attempts = 0
+  const failure = FetchError.transport('unknown')
+  const api = new RheaSwapApi({
+    baseUrl: 'https://example.test',
+    retry: { baseDelayMs: 0 },
+    fetch: async () => {
+      attempts++
+      throw failure
+    }
+  })
+  const read = () =>
+    api.quote({}).catch(error => {
+      expect(error.cause).toBe(failure)
+      expect(error.retryable).toBe(false)
+      const serialized = new RheaSwapClientError(error.message)
+      expect(getRheaSwapQuoteFailure(serialized)).toEqual({
+        message: error.message,
+        retryable: false
+      })
+      throw serialized
+    })
+  await expect(retrySwapRead(read, () => true)).rejects.toBeInstanceOf(RheaSwapClientError)
+  expect(attempts).toBe(1)
+})
+
+test('stops retrying a transient RHEA API error after the retry budget', async () => {
+  let attempts = 0
+  const api = new RheaSwapApi({
+    baseUrl: 'https://example.test',
+    retry: { maxRetries: 1, baseDelayMs: 0 },
+    fetch: async () => {
+      attempts += 1
+      return Response.json({}, { status: 503 })
+    }
+  })
+
+  await expect(api.quote({})).rejects.toMatchObject({
+    code: 'HTTP_ERROR'
+  })
+  expect(attempts).toBe(2)
+})
 
 function token() {
   return {
@@ -29,17 +82,17 @@ function token() {
 test('shows the useful minimum from RHEA quote and swap errors', () => {
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap returned an invalid response'))
-  ).toBe('Swap provider returned an invalid quote. Try again.')
+  ).toBe('No route found. Try a different amount or token.')
   expect(
     getRheaSwapErrorMessage(new RheaSwapClientError('RHEA Swap build does not match its quote'))
-  ).toBe('Swap transaction details differ from the quote. Get a new quote.')
+  ).toBe('The swap details changed. Get a new quote.')
   expect(
     getRheaSwapErrorMessage(
       new RheaSwapClientError('Temporary swap limits: minimum swap amount is $1,000')
     )
   ).toBe('Minimum swap amount is $1,000.')
   expect(getRheaSwapErrorMessage(new Error('Minimum swap amount is $1,000'))).toBe(
-    'Amount is below the current minimum for this Swap route.'
+    'Minimum swap amount is $1,000.'
   )
   expect(
     getRheaSwapErrorMessage(
@@ -48,12 +101,78 @@ test('shows the useful minimum from RHEA quote and swap errors', () => {
         'RHEA Swap quote expired. Get a new quote and review it again.'
       )
     )
-  ).toBe('Swap quote expired. Get a new quote and review it again.')
-  const moved = new RheaSwapClientError('Price moved too much, please re-quote')
-  expect(isSwapQuotePriceMoved(moved)).toBe(true)
-  expect(getRheaSwapErrorMessage(moved)).toBe('Price moved too much, please re-quote')
-  expect(getRheaSwapErrorMessage(new Error(moved.message))).toBe(moved.message)
+  ).toBe('Quote expired.')
   expect(isSwapQuotePriceMoved(new RheaSwapClientError('Slippage tolerance exceeded'))).toBe(false)
+})
+
+test('retries one invalid swap read and keeps a persistent runtime error out of the UI', async () => {
+  const error = new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
+  let attempts = 0
+  const read = async () => {
+    attempts += 1
+    if (attempts !== 2) throw error
+    return '1000'
+  }
+  expect(await retrySwapRead(read, () => true)).toBe('1000')
+  expect(attempts).toBe(2)
+  await expect(retrySwapRead(read, () => true)).rejects.toBe(error)
+  expect(attempts).toBe(4)
+  for (const failure of [
+    error,
+    new RheaSwapClientError(error.message),
+    new Error('Intents Swap response is invalid'),
+    new Error('The message port closed before a response was received.')
+  ]) {
+    expect(getRheaSwapQuoteFailure(failure)).toEqual({
+      message: 'No route found. Try a different amount or token.',
+      retryable: true
+    })
+  }
+})
+
+test('does not retry a business failure or a read for outdated swap inputs', async () => {
+  const insufficientFunds = new EvmWalletClientError('insufficient-funds', 'Insufficient funds')
+  const invalidResult = new EvmWalletClientError('invalid-response', 'Invalid EVM runtime result')
+  let attempts = 0
+  let current = true
+  const read = error => async () => {
+    attempts += 1
+    throw error
+  }
+  await expect(retrySwapRead(read(insufficientFunds), () => current)).rejects.toBe(
+    insufficientFunds
+  )
+  expect(attempts).toBe(1)
+  const pending = retrySwapRead(read(invalidResult), () => current)
+  await Promise.resolve()
+  current = false
+  await expect(pending).rejects.toBe(invalidResult)
+  expect(attempts).toBe(2)
+})
+
+test('shows the minimum-return failure when preparing a recovered EVM Swap', async () => {
+  const error = new EvmTransactionError('minimum-return-not-met', 'RPC revert')
+  let attempts = 0
+  const client = createEvmWalletClient(async request => {
+    attempts += 1
+    return { error: mapEvmWalletRuntimeError(error, request.type) }
+  })
+  const prepare = () =>
+    client.prepareContractCall({
+      chainId: 'eip155:1',
+      contractAddress: `0x${'1'.repeat(40)}`,
+      valueRaw: '0',
+      calldata: '0xdeadbeef'
+    })
+  const failure = await retrySwapRead(prepare, () => true).catch(error => error)
+  expect(failure).toMatchObject({ code: 'minimum-return-not-met' })
+  expect(attempts).toBe(1)
+  const notice = 'Refresh quote or adjust slippage.'
+  expect(getRheaSwapErrorMessage(failure)).toBe(notice)
+  const sequentialFailure = new RheaSwapClientError(failure.message)
+  expect(
+    getSwapPrepareRequoteMessage('evm-estimate-swap-gas-after-approval', sequentialFailure)
+  ).toBe(notice)
 })
 
 test('shares one catalog request and retains the last complete snapshot after a failed refresh', async () => {
@@ -112,6 +231,30 @@ test('retains both directions for every supported chain without evicting source 
     }
   }
   expect(calls).toBe(initialCalls)
+})
+
+test('accepts native rows that share a RHEA address on separate protocol assets', async () => {
+  // OKX and NEAR Intents SOL are separate native rows that share the wrapped SOL mint.
+  const sol = (assetId, source) => ({
+    ...token(),
+    assetId,
+    blockchain: 'sol',
+    decimals: 9,
+    symbol: 'SOL',
+    rheaChainId: 'solana',
+    tokenListChainId: 501,
+    rheaAddress: 'So11111111111111111111111111111111111111112',
+    sources: [source]
+  })
+  const result = {
+    tokens: [
+      sol('So11111111111111111111111111111111111111112', 'okx'),
+      sol('nep141:sol.omft.near', 'nearIntents')
+    ],
+    failedChainIds: []
+  }
+  const client = createRheaSwapClient(async () => ({ result }))
+  expect(await client.listTokens({ direction: 'from', tokenListChainIds: [501] })).toEqual(result)
 })
 
 test('reads large multi-chain catalogs while isolating and retrying a failed chain', async () => {

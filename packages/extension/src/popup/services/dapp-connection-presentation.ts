@@ -8,7 +8,7 @@ import {
 } from '@/core/chains/registry'
 import type { AccountRef } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
-import type { WalletConnectedDApp } from '@/core/dapp/shield-site-connections'
+import type { WalletConnectedDApp } from '@/core/dapp/workbench-site-connections'
 import type { Network } from '@/types'
 
 export function resolveDAppFooterPalette(
@@ -116,7 +116,7 @@ export function toggleMultichainConnectionAccount(
   return next
 }
 
-const SHIELD_PERMISSION_ID = 'shield'
+const WORKBENCH_PERMISSION_ID = 'workbench'
 
 export function presentDAppPermissions(
   dapp: WalletConnectedDApp,
@@ -163,16 +163,16 @@ export function presentDAppPermissions(
   if (dapp.evmAuthorization) {
     addAccounts('evm', dapp.evmAuthorization.accounts)
   }
-  if (dapp.shieldAccounts) {
-    addAccounts(SHIELD_PERMISSION_ID, dapp.shieldAccounts)
+  if (dapp.workbenchAccounts) {
+    addAccounts(WORKBENCH_PERMISSION_ID, dapp.workbenchAccounts)
   }
 
   return [...accountsByChain].map(([chainId, accounts]) => {
     if (chainId === 'evm') {
       return { chainId, label: 'EVM', iconChain: 'evm', accountCount: accounts.size }
     }
-    if (chainId === SHIELD_PERMISSION_ID) {
-      return { chainId, label: 'NEAR Confidential', iconChain: 'near', accountCount: accounts.size }
+    if (chainId === WORKBENCH_PERMISSION_ID) {
+      return { chainId, label: 'Task addresses', iconChain: 'network', accountCount: accounts.size }
     }
     const parsed = parseChainId(chainId)
     const chain = chains.get(parsed.id)

@@ -17,13 +17,15 @@ import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
 } from '@/popup/services/confidential-funding-client'
-import { ActivityTransactionBody, buildActivityTransactionView } from './ActivityTransactionBody'
+import { ActivityTransactionBody } from './ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import type { ActivityPerspective } from '@/popup/services/activity-action-label'
 import type { ActivityItem } from '@/core/activity'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
 import type { Network } from '@/types'
 import { getActivityStatusPresentation } from '@/popup/services/multichain-activity-presentation'
 import { EvmPendingTransactionActions } from '../evm/EvmPendingTransactionActions'
+import { useTranslation } from '@/i18n'
 import { getShieldFundsNotice } from '@/popup/services/shield-transfer'
 import { TransactionNotice } from './TransactionNotice'
 
@@ -62,6 +64,7 @@ export function ConfidentialActivityView({
   onViewActivity,
   inDialog = false
 }: ConfidentialActivitySheetProps) {
+  const { t } = useTranslation()
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
   const currentAccountId = useWalletStore(state => state.currentAccountId)
@@ -248,30 +251,35 @@ export function ConfidentialActivityView({
       : null
   const refunded = scopedPlan?.phase === 'refunded' || scopedActivity?.failureCode === 'refunded'
   const activityView = scopedActivity
-    ? buildActivityTransactionView({
-        item: scopedActivity,
-        network: plan.network,
-        assetMetadata: catalog.assetMetadata,
-        chainMetadata: catalog.chainMetadata,
-        confidentialPlan: scopedPlan,
-        perspective: display?.perspective,
-        refunded,
-        ...(refunded ? { statusLabel: 'Refunded', statusTone: 'neutral' as const } : {}),
-        fallback: display
-          ? {
-              source: { value: display.amount, symbol: formatSymbol(display.symbol) },
-              ...(display.receiveAmount && display.receiveSymbol
-                ? {
-                    destination: {
-                      value: display.receiveAmount,
-                      symbol: formatSymbol(display.receiveSymbol)
+    ? buildActivityTransactionView(
+        {
+          item: scopedActivity,
+          network: plan.network,
+          assetMetadata: catalog.assetMetadata,
+          chainMetadata: catalog.chainMetadata,
+          confidentialPlan: scopedPlan,
+          perspective: display?.perspective,
+          refunded,
+          ...(refunded
+            ? { statusLabel: t('activity.refunded'), statusTone: 'neutral' as const }
+            : {}),
+          fallback: display
+            ? {
+                source: { value: display.amount, symbol: formatSymbol(display.symbol) },
+                ...(display.receiveAmount && display.receiveSymbol
+                  ? {
+                      destination: {
+                        value: display.receiveAmount,
+                        symbol: formatSymbol(display.receiveSymbol)
+                      }
                     }
-                  }
-                : {}),
-              ...(display.network ? { sourceNetwork: display.network } : {})
-            }
-          : undefined
-      })
+                  : {}),
+                ...(display.network ? { sourceNetwork: display.network } : {})
+              }
+            : undefined
+        },
+        t
+      )
     : null
   const confirmed =
     scopedActivity?.status === 'final' &&
@@ -279,22 +287,24 @@ export function ConfidentialActivityView({
     scopedActivity.completeness === 'complete'
   const failed = scopedActivity?.status === 'failed' && !refunded
   const failedPresentation =
-    failed && scopedActivity ? getActivityStatusPresentation(scopedActivity) : null
+    failed && scopedActivity ? getActivityStatusPresentation(scopedActivity, t) : null
   const neutralFailure = failedPresentation?.tone === 'neutral'
   const origin = scopedActivity?.segments.find(segment => segment.role === 'origin')
   const destination = scopedActivity?.segments.find(segment => segment.role === 'destination')
   const progressTitle =
     destination && ['broadcast', 'confirming'].includes(destination.status)
-      ? 'Destination processing'
+      ? t('activity.destinationProcessing')
       : origin?.status === 'final'
-        ? 'Source confirmed'
+        ? t('activity.sourceConfirmed')
         : origin?.evidence?.transactionHash
-          ? 'Source transaction pending'
-          : 'Transaction Submitting'
+          ? t('activity.sourcePending')
+          : t('send.submitting')
 
   return (
     <>
-      {inDialog && <DialogTitle className="sr-only">Transaction activity</DialogTitle>}
+      {inDialog && (
+        <DialogTitle className="sr-only">{t('activity.transactionActivity')}</DialogTitle>
+      )}
       <TransactionResult
         status={
           refunded
@@ -309,13 +319,13 @@ export function ConfidentialActivityView({
         }
         title={
           refunded
-            ? 'Transaction Refunded'
+            ? t('send.transactionRefunded')
             : confirmed
-              ? 'Transaction Confirmed'
+              ? t('send.confirmed')
               : neutralFailure
-                ? `Transaction ${failedPresentation.label}`
+                ? failedPresentation.label
                 : failed
-                  ? 'Transaction Failed'
+                  ? t('send.notCompleted')
                   : progressTitle
         }
         onClose={inDialog ? undefined : onDone}
@@ -351,11 +361,14 @@ export function ConfidentialActivityView({
               />
             )}
             {!activityView && (
-              <TransactionNotice message={getShieldFundsNotice(scopedPlan)} tone="warning" />
+              <TransactionNotice
+                message={getShieldFundsNotice(scopedPlan, undefined, t)}
+                tone="warning"
+              />
             )}
             {confirmed || failed || refunded ? (
               <Button onClick={onDone} className="h-[45px] w-full">
-                Done
+                {t('common.done')}
               </Button>
             ) : stillLoading ? (
               <Button
@@ -366,7 +379,7 @@ export function ConfidentialActivityView({
                   onViewActivity()
                 }}
               >
-                View Activity
+                {t('send.viewActivity')}
               </Button>
             ) : null}
           </div>
@@ -382,7 +395,7 @@ export function ConfidentialActivityView({
           <div className="divide-y divide-border/60 border-y border-border/60 text-sm">
             {display && (
               <div className="flex justify-between gap-4 py-4">
-                <span className="text-muted">Amount</span>
+                <span className="text-muted">{t('send.amount')}</span>
                 <AmountDisplay
                   value={display.amount}
                   symbol={formatSymbol(display.symbol)}
@@ -394,7 +407,9 @@ export function ConfidentialActivityView({
             {!refunded && display?.receiveAmount && display.receiveSymbol && (
               <div className="flex justify-between gap-4 py-4">
                 <span className="text-muted">
-                  {display.operation === 'send' ? 'Recipient receives' : 'Expected receive'}
+                  {display.operation === 'send'
+                    ? t('activity.recipientReceives')
+                    : t('activity.expected')}
                 </span>
                 <AmountDisplay
                   value={display.receiveAmount}
@@ -405,19 +420,19 @@ export function ConfidentialActivityView({
             )}
             {display?.from && (
               <div className="flex justify-between gap-4 py-4">
-                <span className="text-muted">From</span>
+                <span className="text-muted">{t('send.from')}</span>
                 <span className="min-w-0 break-all text-right">{display.from}</span>
               </div>
             )}
             {display?.recipient && (
               <div className="flex justify-between gap-4 py-4">
-                <span className="text-muted">Recipient</span>
+                <span className="text-muted">{t('send.recipient')}</span>
                 <span className="min-w-0 break-all text-right">{display.recipient}</span>
               </div>
             )}
             {display?.network && (
               <div className="flex justify-between gap-4 py-4">
-                <span className="text-muted">Network</span>
+                <span className="text-muted">{t('send.network')}</span>
                 <span className="text-right">{display.network}</span>
               </div>
             )}

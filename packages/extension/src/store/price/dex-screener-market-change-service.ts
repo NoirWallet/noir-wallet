@@ -6,7 +6,7 @@ import { ASSET_MARKET_CHANGE_EXPIRES_MS } from '@/core/prices/asset-price'
 import type { AssetMarketChangeSourceMapping } from '@/core/prices/asset-market-source-mappings'
 import type { TrustedDexScreenerPool } from '@/config/asset-market-sources'
 import { DedupPromise } from '@/lib/async-utils'
-import { FetchHttpError } from '@/lib/fetch-utils'
+import { FetchHttpError } from '@/lib/fetch'
 
 import {
   MARKET_CHANGE_CACHE_VERSION,

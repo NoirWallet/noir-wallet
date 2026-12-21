@@ -4,7 +4,6 @@
  * wallets, security, and the closing statue. The Shield & Win campaign entry (Campaign.tsx)
  * loads separately on top.
  */
-import './site.css'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { docsLinkProps, walletLinkProps } from './walletStore'
 import { IMG, SOCIAL } from './content'
@@ -101,6 +100,8 @@ export function SiteFooter({
       </ul>
       {/* The BN254 monitor, and the release notes with the latest version (releases.ts) */}
       <p className="foot-links" data-reveal="up">
+        <a href="/zcash-wallet">Zcash Wallet</a>
+        <a href="/privacy-wallet">Privacy Wallet</a>
         <a href="/BN254Monitor">BN254Monitor</a>
         <a href="/changelog">
           Changelog
@@ -148,9 +149,11 @@ export function Site() {
         <Journey />
       </main>
       <SiteFooter inert={demo} />
-      <Suspense fallback={null}>
-        <Campaign inert={demo} />
-      </Suspense>
+      {typeof window !== 'undefined' && (
+        <Suspense fallback={null}>
+          <Campaign inert={demo} />
+        </Suspense>
+      )}
       {demo && (
         <Suspense
           fallback={

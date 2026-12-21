@@ -5,6 +5,7 @@ import {
   resolvePersistedNetworkMode
 } from '@/lib/wallet-settings-storage'
 import type { Network } from '@/types'
+import { supportsBonsaiDiscovery } from '@/core/zcash/bonsai'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
   fetchRpcRegistry,
@@ -101,6 +102,59 @@ export function getZcashRpcUrlsForNetwork(network: Network, bundledUrl: string):
 
 export const RPC_REGISTRY_CACHE_KEY = 'rpc_registry_cache_v1'
 const RPC_REGISTRY_TIMING_KEY = 'rpc_registry_refresh_v1'
+const REGISTRY_TTL_MS = 30 * 60_000
+const CHROME_STORE_EXTENSION_ID = 'mfoghjbpfanobmnoemoepenjjcmfpmdn'
+let mainnetRollout: { successAt: number; enabled: boolean } | undefined
+let installChannel: 'chromeStore' | 'nonStore' | undefined
+const registryListeners = new Set<() => void>()
+
+export function subscribeRpcRegistry(listener: () => void) {
+  registryListeners.add(listener)
+  return () => {
+    registryListeners.delete(listener)
+  }
+}
+
+function recent(value: unknown, ttl: number): value is number {
+  const now = Date.now()
+  return typeof value === 'number' && now >= value && now - value < ttl
+}
+
+async function getInstallChannel(): Promise<typeof installChannel> {
+  const info = await chrome.management?.getSelf?.().catch(() => undefined)
+  if (!info?.installType) return undefined
+  if (info.installType === 'development' || info.installType === 'sideload') return 'nonStore'
+  if (info.installType === 'normal' && info.id === CHROME_STORE_EXTENSION_ID) return 'chromeStore'
+  return undefined
+}
+
+export function isBonsaiEnabled(network: Network): boolean {
+  return (
+    supportsBonsaiDiscovery(network) && (network === 'testnet' || mainnetRollout?.enabled === true)
+  )
+}
+
+export async function ensureBonsaiEnabled(network: Network): Promise<boolean> {
+  if (network === 'mainnet' && !recent(mainnetRollout?.successAt, REGISTRY_TTL_MS)) {
+    await refreshRpcEndpointRegistry()
+  }
+  return isBonsaiEnabled(network)
+}
+
+function applyBonsaiRollout(
+  registry: ReturnType<typeof parseRpcRegistryDocument>,
+  successAt: unknown
+) {
+  const flags = registry?.chains.find(chain => chain.id === 'zcash-mainnet')?.bonsaiEnabled
+  mainnetRollout =
+    registry &&
+    installChannel &&
+    typeof successAt === 'number' &&
+    successAt > 0 &&
+    successAt <= Date.now()
+      ? { successAt, enabled: flags?.[installChannel] === true }
+      : undefined
+}
 
 function syncChainSettings(raw: unknown): void {
   const network = resolvePersistedNetworkMode(
@@ -115,9 +169,19 @@ async function loadStoredChainSettings(): Promise<void> {
   syncChainSettings(stored[SETTINGS_STORAGE_KEY])
 }
 
-function applyRegistryGroups(registry: ReturnType<typeof parseRpcRegistryDocument>): void {
+function applyRegistryGroups(
+  registry: ReturnType<typeof parseRpcRegistryDocument>,
+  successAt: unknown
+): void {
   ensureRuntimeRpcGroups()
-  if (!registry) return
+  applyBonsaiRollout(registry, successAt)
+  if (registry) applyRegistryEndpoints(registry)
+  for (const listener of registryListeners) listener()
+}
+
+function applyRegistryEndpoints(
+  registry: NonNullable<ReturnType<typeof parseRpcRegistryDocument>>
+) {
   setActiveRpcRegistryDocument(registry)
   const zcash = registry.chains.find(
     chain =>
@@ -137,14 +201,7 @@ function applyRegistryGroups(registry: ReturnType<typeof parseRpcRegistryDocumen
   ])
 }
 
-async function loadCachedRegistryGroups(): Promise<void> {
-  const cached: Record<string, unknown> = await chrome.storage.local
-    .get(RPC_REGISTRY_CACHE_KEY)
-    .catch(() => ({}))
-  applyRegistryGroups(parseRpcRegistryDocument(cached[RPC_REGISTRY_CACHE_KEY]))
-}
-
-async function refreshRegistryGroups(): Promise<void> {
+async function loadRegistryGroups(refresh = false): Promise<void> {
   const stored = await chrome.storage.local
     .get([RPC_REGISTRY_CACHE_KEY, RPC_REGISTRY_TIMING_KEY])
     .catch(() => ({}) as Record<string, unknown>)
@@ -152,35 +209,35 @@ async function refreshRegistryGroups(): Promise<void> {
   const timing = stored[RPC_REGISTRY_TIMING_KEY] as
     | { successAt?: unknown; attemptAt?: unknown }
     | undefined
-  const recent = (value: unknown, ttl: number) =>
-    typeof value === 'number' && Date.now() >= value && Date.now() - value < ttl
-  if (cached && recent(timing?.successAt, 5 * 60_000)) {
-    applyRegistryGroups(cached)
-    return
-  }
-  if (recent(timing?.attemptAt, 60_000)) {
-    applyRegistryGroups(cached)
+  if (
+    !refresh ||
+    (cached && recent(timing?.successAt, REGISTRY_TTL_MS)) ||
+    recent(timing?.attemptAt, 60_000)
+  ) {
+    applyRegistryGroups(cached, timing?.successAt)
     return
   }
   await chrome.storage.local
-    .set({ [RPC_REGISTRY_TIMING_KEY]: { attemptAt: Date.now() } })
+    .set({ [RPC_REGISTRY_TIMING_KEY]: { ...timing, attemptAt: Date.now() } })
     .catch(() => {})
   try {
     const registry = await fetchRpcRegistry()
+    const successAt = Date.now()
     await chrome.storage.local
       .set({
         [RPC_REGISTRY_CACHE_KEY]: registry,
-        [RPC_REGISTRY_TIMING_KEY]: { successAt: Date.now(), attemptAt: Date.now() }
+        [RPC_REGISTRY_TIMING_KEY]: { successAt, attemptAt: successAt }
       })
       .catch(() => {})
-    applyRegistryGroups(registry)
+    applyRegistryGroups(registry, successAt)
   } catch {
-    applyRegistryGroups(cached)
+    applyRegistryGroups(cached, timing?.successAt)
   }
 }
 
 export async function syncActiveRpcEndpointPreferencesFromStorage(): Promise<RpcEndpointPreferences> {
-  await Promise.all([loadStoredChainSettings().catch(() => {}), loadCachedRegistryGroups()])
+  installChannel = await getInstallChannel()
+  await Promise.all([loadStoredChainSettings().catch(() => {}), loadRegistryGroups()])
   return getRpcEndpointPreferences()
 }
 
@@ -209,7 +266,7 @@ export function refreshRpcEndpointRegistry(): Promise<RpcEndpointPreferences> {
   if (!registryRefreshPromise) {
     const refresh = (async () => {
       await ensureRpcEndpointPreferencesLoaded()
-      await refreshRegistryGroups()
+      await loadRegistryGroups(true)
       return getRpcEndpointPreferences()
     })().catch(() => syncActiveRpcEndpointPreferencesFromStorage())
     registryRefreshPromise = refresh
@@ -230,6 +287,9 @@ if (typeof chrome !== 'undefined' && chrome.storage?.local) {
   // Keep every extension context in sync when the preference changes elsewhere
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return
+    if (changes[RPC_REGISTRY_CACHE_KEY] || changes[RPC_REGISTRY_TIMING_KEY]) {
+      void loadRegistryGroups()
+    }
     const change = changes[SETTINGS_STORAGE_KEY]
     if (!change) return
     const settings = decodePersistedWalletSettings(change.newValue)

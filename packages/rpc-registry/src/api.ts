@@ -2,6 +2,7 @@ import { RPC_REGISTRY, ZCASH_RPC_REGISTRY } from './registry'
 import { ZERO_INDEXER_REGISTRY } from './zero-indexer-registry'
 import { DAPP_REGISTRY } from './dapp-registry'
 import { publishRpcRegistry, type MonitorStatus } from './endpoint-availability'
+import { createEmptySnapshot } from './alert-state'
 
 const REGISTRY_PATH = '/v1/rpc-endpoints'
 const ZERO_INDEXER_PATH = '/v1/zero-indexer-endpoints'
@@ -38,12 +39,14 @@ export async function handleRegistryRequest(
   const registry =
     url.searchParams.get('scope') === 'multichain' ? RPC_REGISTRY : ZCASH_RPC_REGISTRY
   const headers = registryHeaders(true)
+  let status: MonitorStatus
   try {
-    return Response.json(publishRpcRegistry(registry, await loadStatus()), { headers })
+    status = await loadStatus()
   } catch {
     console.error(JSON.stringify({ event: 'rpc_registry_quarantine_read_failed' }))
-    return Response.json(registry, { headers })
+    status = { snapshot: createEmptySnapshot(), quarantine: {} }
   }
+  return Response.json(publishRpcRegistry(registry, status), { headers })
 }
 
 function registryHeaders(dynamic = false): HeadersInit {

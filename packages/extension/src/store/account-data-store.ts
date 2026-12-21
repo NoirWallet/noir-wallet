@@ -9,6 +9,7 @@ import { useWalletStore } from './wallet-store'
 import { loadTransactions, deleteTransactions, deleteTransparentTxCache } from '@/lib/indexed-db'
 import { formatTokenQuantity } from '@/lib/number-format'
 import { getTransactionStatusCopy } from '@/lib/transaction-status-copy'
+import { needsReceiveBalanceRefresh } from '@/lib/wallet-settlement'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import {
   parseAccountPortfolioValueSnapshot,
@@ -111,6 +112,8 @@ export interface SyncState {
   progressBaseHeight?: number
   currentHeight: number
   lastPersistedHeight?: number
+  balanceHeight?: number
+  receiveRetry?: { target: number; until: number }
   latestHeight: number
   lastSyncTime: number | null
   /** Estimated remaining time in milliseconds, null if not enough data */
@@ -217,7 +220,8 @@ interface AccountDataStore {
     network: Network,
     walletId: string,
     accountId: string,
-    balance: ZcashBalance
+    balance: ZcashBalance,
+    balanceHeight?: number
   ) => void
   setSyncStateFor: (
     network: Network,
@@ -430,12 +434,23 @@ export const useAccountDataStore = create<AccountDataStore>()(
         return txs.filter(tx => (tx.status === 'success' || tx.status === 'failed') && !tx.notified)
       },
 
-      setBalanceFor: (network, walletId, accountId, balance) => {
+      setBalanceFor: (network, walletId, accountId, balance, balanceHeight) => {
         const key = buildAccountKey(network, walletId, accountId)
         set(state => {
           const newBalances = new Map(state.balances)
           newBalances.set(key, balance)
-          return { balances: newBalances }
+          if (balanceHeight == null) return { balances: newBalances }
+          const syncStates = new Map(state.syncStates)
+          const sync = syncStates.get(key) ?? DEFAULT_SYNC_STATE
+          const { receiveRetry } = sync
+          const updated = { ...sync, balanceHeight }
+          if (
+            receiveRetry &&
+            !needsReceiveBalanceRefresh(balance, balanceHeight, receiveRetry.target)
+          )
+            updated.receiveRetry = undefined
+          syncStates.set(key, updated)
+          return { balances: newBalances, syncStates }
         })
       },
 
@@ -563,6 +578,7 @@ export const useAccountDataStore = create<AccountDataStore>()(
     }),
     {
       name: 'account_data',
+      skipHydration: true,
       version: ACCOUNT_DATA_VERSION,
       storage: accountDataPersistence as any,
       migrate: migrateAccountDataState,
@@ -608,6 +624,14 @@ export const useAccountDataStore = create<AccountDataStore>()(
     }
   )
 )
+
+const initialAccountDataHydration = Promise.resolve(useAccountDataStore.persist.rehydrate())
+
+export async function waitForAccountDataHydration(): Promise<void> {
+  await initialAccountDataHydration
+  if (!useAccountDataStore.persist.hasHydrated()) await rehydrateAccountDataStore()
+  if (!useAccountDataStore.persist.hasHydrated()) throw new Error('Account data is unavailable')
+}
 
 export async function flushAccountDataStore(deletion?: AccountDataDeletion): Promise<void> {
   if (deletion) await accountDataPersistence.deleteEntries(deletion)

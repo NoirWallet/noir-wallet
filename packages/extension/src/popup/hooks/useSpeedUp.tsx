@@ -1,5 +1,5 @@
-import { ANALYTICS_EVENTS, sendAnalyticsEvent } from '@/lib/analytics'
 import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { useTransaction } from './useTransaction'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useNavigate } from '../provider/Router'
@@ -51,8 +51,9 @@ function getActiveAccountScope(): Omit<SpeedUpSelection, 'tx'> | null {
  * from transient surfaces like the transaction-detail modal.
  */
 export function useSpeedUp() {
+  const { t } = useTranslation()
   const { sendTransaction } = useTransaction()
-  const { setResult, updateStep } = useTransactionResultStore()
+  const { setResult } = useTransactionResultStore()
   const { navigate } = useNavigate()
   const [selection, setSelection] = useState<SpeedUpSelection | null>(null)
   const confirmingRef = useRef(false)
@@ -97,7 +98,7 @@ export function useSpeedUp() {
       ])
       try {
         if (getActiveAccountScope()?.accountKey !== opened.accountKey) {
-          toast.error('Account changed. Reopen Speed Up.')
+          toast.error(t('activity.reopenSpeedUp'))
           return
         }
 
@@ -106,7 +107,7 @@ export function useSpeedUp() {
           transactions = await loadTransactions(opened.accountKey)
           await rehydrateWalletStore()
         } catch {
-          toast.error('Unable to verify this transaction')
+          toast.error(t('activity.cannotVerify'))
           return
         }
         const active = getActiveAccountScope()
@@ -119,13 +120,14 @@ export function useSpeedUp() {
         if (confirmationError) {
           toast.error(
             confirmationError === 'account_changed'
-              ? 'Account changed. Reopen Speed Up.'
-              : 'This transaction is no longer eligible for Speed Up'
+              ? t('activity.reopenSpeedUp')
+              : t('activity.cannotSpeedUp')
           )
           return
         }
         const tx = transactions.find(transaction => transaction.id === opened.tx.id)
         if (!tx) return
+        const fundingSource = tx.fromType ?? 'shielded'
 
         try {
           const quote = await zcashWalletRuntimeClient.getFeeQuote()
@@ -147,7 +149,7 @@ export function useSpeedUp() {
             ? await zcashWalletRuntimeClient.estimateMaxTransfer({
                 to: tx.to,
                 memo: tx.memo,
-                fundingSource: tx.fromType ?? 'shielded',
+                fundingSource,
                 marginalFeeZats,
                 feeQuoteId
               })
@@ -155,7 +157,7 @@ export function useSpeedUp() {
                 to: tx.to,
                 amount,
                 memo: tx.memo,
-                fundingSource: tx.fromType ?? 'shielded',
+                fundingSource,
                 marginalFeeZats,
                 feeQuoteId
               })
@@ -182,71 +184,46 @@ export function useSpeedUp() {
           if (revision === openRevision.current) setSheetRevision(value => value + 1)
           return
         }
-        setSelection(null)
-
         zcashWalletRuntimeClient.requestSync()
 
-        const pendingResult = {
-          type: 'zcash' as const,
-          step: 'pending' as const,
-          amount,
-          toAddress: tx.to,
-          showTo: true
-        }
-        setResult(pendingResult, '/')
-        navigate('/transaction-result')
-
-        const eventOptions = {
-          chain: 'zcash' as const,
-          inputSymbol: 'ZEC',
-          extra: { funding_source: tx.fromType ?? 'shielded', kind: 'send' }
-        }
-        sendAnalyticsEvent(ANALYTICS_EVENTS.SEND_SUBMITTED, eventOptions)
         const result = await sendTransaction({
           to: tx.to,
           amount,
           from: tx.from,
-          fromType: tx.fromType ?? 'shielded',
+          fromType: fundingSource,
           memo: tx.memo,
           fee,
           marginalFeeZats,
           feeQuoteId,
           feeTier,
           replacesTransactionId: tx.id,
-          expectedAccountKey: opened.accountKey,
-          analytics: { fundingSource: tx.fromType ?? 'shielded' },
-          onCreated: (transaction, accountKey) => {
-            if (useTransactionResultStore.getState().data !== pendingResult) return
-            updateStep('pending', {
-              accountKey,
-              transactionId: transaction.id,
-              timestamp: transaction.timestamp
-            })
-          }
+          expectedAccountKey: opened.accountKey
         })
-
-        if (result.step === 'success') {
-          updateStep(
-            'submitted',
-            { txHash: result.txHash, timestamp: result.timestamp },
-            result.accountKey,
-            result.transactionId
-          )
-        } else if (result.step === 'pending') {
-          updateStep('pending', { error: result.error }, result.accountKey, result.transactionId)
-        } else {
-          if (result.transactionId) {
-            updateStep('failed', { error: result.error }, result.accountKey, result.transactionId)
-          } else if (useTransactionResultStore.getState().data === pendingResult) {
-            updateStep('failed', { error: result.error })
-          }
+        if (
+          revision !== openRevision.current ||
+          getActiveAccountScope()?.accountKey !== opened.accountKey
+        )
+          return
+        if (result.step === 'sync-required') {
+          setSheetRevision(value => value + 1)
+          return
         }
+        setSelection(null)
+        setResult({
+          type: 'zcash',
+          amount,
+          toAddress: tx.to,
+          showTo: true,
+          ...result,
+          step: result.step === 'success' ? 'submitted' : result.step
+        })
+        navigate('/transaction-result')
       } finally {
         confirmingRef.current = false
         setIsConfirming(false)
       }
     },
-    [selection, sendTransaction, setResult, updateStep, navigate]
+    [selection, sendTransaction, setResult, navigate, t]
   )
 
   const speedUpSheet = (

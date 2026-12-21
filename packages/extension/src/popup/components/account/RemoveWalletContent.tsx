@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect } from 'react'
 import { Button } from '../ui/button'
 import { BackupWordInputs } from '../seed-phrase/BackupWordInputs'
@@ -15,6 +16,7 @@ export function RemoveWalletContent({
   onCancel: () => void
   onViewBackup: () => void
 }) {
+  const { t } = useTranslation()
   const verification = useWalletBackupVerification(walletId)
   const { prepare, isSubmitting } = verification
 
@@ -32,9 +34,9 @@ export function RemoveWalletContent({
       }}
     >
       <p className="text-sm text-muted">
-        Enter two words from your saved secret phrase to remove this wallet.{' '}
+        {t('account.verifyToRemove')}{' '}
         <button type="button" className="text-primary underline" onClick={onViewBackup}>
-          View secret phrase
+          {t('account.viewSecretPhrase')}
         </button>
       </p>
       <BackupWordInputs verification={verification} />
@@ -46,7 +48,7 @@ export function RemoveWalletContent({
           disabled={isSubmitting}
           className="flex-1"
         >
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           type="submit"
@@ -55,7 +57,7 @@ export function RemoveWalletContent({
           isLoading={isSubmitting}
           className="flex-1"
         >
-          Remove
+          {t('common.remove')}
         </Button>
       </div>
     </form>

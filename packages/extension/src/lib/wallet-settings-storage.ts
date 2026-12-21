@@ -1,3 +1,5 @@
+import { WALLET_CONFIG, type TaskPauseAfterMs } from '@/config/wallet'
+
 export const SETTINGS_STORAGE_KEY = 'wallet_settings'
 const SETTINGS_LOCK_NAME = 'noir-wallet-settings'
 
@@ -40,6 +42,15 @@ export function resolvePersistedAutoLockMs(
   const value = decodePersistedWalletSettings(raw)?.autoLockMs
   if (typeof value !== 'number' || !Number.isFinite(value)) return defaultMs
   return value === 0 || allowedMs.includes(value) ? value : defaultMs
+}
+
+/** How late a task step may run before the task pauses: one of the choices, else the default. */
+export function resolvePersistedTaskPauseAfterMs(raw: unknown): TaskPauseAfterMs {
+  const value = decodePersistedWalletSettings(raw)?.taskPauseAfterMs
+  return (
+    WALLET_CONFIG.TASK_PAUSE_AFTER.OPTIONS.find(option => option.value === value)?.value ??
+    WALLET_CONFIG.TASK_PAUSE_AFTER.DEFAULT_MS
+  )
 }
 
 export type PersistedNetworkMode = 'mainnet' | 'testnet'

@@ -18,7 +18,7 @@ import {
   type MarketAssetId
 } from '@/core/prices'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { FetchHttpError } from '@/lib/fetch-utils'
+import { FetchHttpError } from '@/lib/fetch'
 import { CoinGeckoPlatformResolver } from '@/core/prices/coingecko-platform-catalog'
 
 export const MARKET_HISTORY_FRESH_MS = 15 * 60 * 1000

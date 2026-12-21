@@ -19,7 +19,6 @@ import {
   parsePendingEvmTransfer
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { reportBackgroundSendBroadcast } from '../../../../src/background/analytics/send-broadcast.ts'
 import { RheaSwapTransactionMonitor } from '../../../../src/background/rhea-swap-transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id
@@ -564,6 +563,62 @@ test('approves an ERC-20 allowance review without rejecting its approve activity
   })
 })
 
+test('reuses the nonce of an unbroadcast review when that review is replaced', async () => {
+  const externalSigner = {
+    derivationPath: "m/44'/60'/0'/0/0",
+    masterFingerprintHex: 'e9181cf3',
+    address: from
+  }
+  const calldata = `0x095ea7b3${recipient.slice(2).padStart(64, '0')}${'123'.padStart(64, '0')}`
+  const intent = { chainId, contractAddress: customToken, valueRaw: '0', calldata }
+  const prepareReview = orchestrator =>
+    orchestrator.prepare({
+      chainAccount: account,
+      intent,
+      signingMode: 'keystone',
+      externalSigner
+    })
+  const nonceOf = async (pendingStore, transactionId) => {
+    const pending = await pendingStore.get(transactionId)
+    return pending.prepared.transaction.nonce
+  }
+
+  const shifted = harness()
+  const occupied = await prepareReview(shifted.orchestrator)
+  const bumped = await prepareReview(shifted.orchestrator)
+  expect(await nonceOf(shifted.pendingStore, occupied.graph.root.id)).toBe('7')
+  expect(await nonceOf(shifted.pendingStore, bumped.graph.root.id)).toBe('8')
+  await shifted.orchestrator.reject({ scope, transactionId: occupied.graph.root.id })
+  await expect(
+    shifted.orchestrator.approve({
+      scope,
+      transactionId: bumped.graph.root.id,
+      payloadFingerprint: bumped.signing.payloadFingerprint.digestHex
+    })
+  ).rejects.toThrow('The next EVM nonce changed. Review again')
+
+  const reused = harness()
+  const current = await prepareReview(reused.orchestrator)
+  const replacement = await reused.orchestrator.prepare({
+    chainAccount: account,
+    intent,
+    signingMode: 'keystone',
+    externalSigner,
+    ignoredPendingTransactionId: current.graph.root.id
+  })
+  expect(await nonceOf(reused.pendingStore, replacement.graph.root.id)).toBe(
+    await nonceOf(reused.pendingStore, current.graph.root.id)
+  )
+  await reused.orchestrator.reject({ scope, transactionId: current.graph.root.id })
+  await expect(
+    reused.orchestrator.approve({
+      scope,
+      transactionId: replacement.graph.root.id,
+      payloadFingerprint: replacement.signing.payloadFingerprint.digestHex
+    })
+  ).resolves.toMatchObject({ status: 'external-signature-required' })
+})
+
 test('keeps a contract call generic through pending integrity checks', async () => {
   const testHarness = harness()
   const calldata = encodeFunctionData({
@@ -1055,23 +1110,21 @@ test('recovers an approved command after a service worker interruption before si
 test('keeps one signed raw transaction for exact rebroadcast after an ambiguous RPC failure', async () => {
   let known = false
   let pendingSchedules = 0
-  const analytics = []
+  const acceptedIds = []
+  const originalError = new Error('network unavailable')
   const testHarness = harness({
     rpc: rpc({
       broadcastRawTransaction: async () => {
-        throw new Error('network unavailable')
+        throw originalError
       },
       hasTransaction: async () => known
     }),
     onPendingBroadcast: () => {
       pendingSchedules += 1
     },
-    onBroadcastAccepted: (graph, recovered) =>
-      recovered &&
-      reportBackgroundSendBroadcast(graph, (name, options) => {
-        analytics.push({ name, options })
-        return new Promise(() => {})
-      })
+    onBroadcastAccepted: graph => {
+      acceptedIds.push(graph.root.id)
+    }
   })
   const prepared = await prepare(testHarness.orchestrator)
   const pending = await testHarness.orchestrator.approve({
@@ -1080,7 +1133,9 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
     payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
   })
   expect(pending.status).toBe('signed-pending-broadcast')
-  expect(analytics).toHaveLength(0)
+  expect(pending.cause).toBe(originalError)
+  expect(Object.keys(pending)).not.toContain('cause')
+  expect(acceptedIds).toEqual([])
   expect(pending.graph.root.status).toBe('signed')
   expect(pending.graph.segments[0].evidence).toMatchObject({
     transactionHash,
@@ -1099,8 +1154,7 @@ test('keeps one signed raw transaction for exact rebroadcast after an ambiguous 
     transactionId: prepared.graph.root.id
   })
   expect(recovered.status).toBe('broadcast')
-  expect(analytics).toHaveLength(1)
-  expect(analytics[0].options.idempotencyKey).toBe(`send-broadcast:${prepared.graph.root.id}`)
+  expect(acceptedIds).toEqual([prepared.graph.root.id])
   expect(recovered.graph.root.status).toBe('broadcast')
   await expect(testHarness.pendingStore.get(prepared.graph.root.id)).resolves.toBeNull()
 })

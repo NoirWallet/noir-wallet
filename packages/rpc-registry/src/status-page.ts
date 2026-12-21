@@ -1,7 +1,7 @@
 import { isCheckUnavailable, type CheckState } from './alert-state'
 import { publishRpcRegistry, type MonitorStatus } from './endpoint-availability'
 import { getMonitorTargets, RPC_REGISTRY } from './registry'
-import { CHECK_NAMES, resultKey, SUBTREE_POOLS } from './types'
+import { CHECK_NAMES, isBonsaiCheck, isMonitoringOnly, resultKey, SUBTREE_POOLS } from './types'
 
 const TARGETS = getMonitorTargets()
 const NUMBER_FORMAT = new Intl.NumberFormat('en-US')
@@ -47,7 +47,9 @@ function renderStatusPage({ snapshot, quarantine }: MonitorStatus): string {
   ].sort((left, right) => left.chainId.localeCompare(right.chainId))
   const rows = orderedTargets.map(target => {
     const key = `${target.chainId}:${target.id}`
-    const checks = PROBE_CHECKS.map(probe => ({
+    const checks = PROBE_CHECKS.filter(
+      probe => target.network === 'mainnet' || !isBonsaiCheck(probe.check)
+    ).map(probe => ({
       probe,
       state: snapshot.checks[resultKey({ chainId: target.chainId, targetId: target.id, ...probe })]
     }))
@@ -60,8 +62,9 @@ function renderStatusPage({ snapshot, quarantine }: MonitorStatus): string {
     const checked = observed.filter(({ state }) => state?.lastSkippedAt === undefined).length
     const failed = observed.filter(({ state }) => getHealth(state) === 'Failed')
     const degraded = observed.filter(({ state }) => getHealth(state) === 'Degraded')
-    const health = getNodeHealth(observed.length, failed.length, degraded.length)
+    const unavailable = failed.some(({ probe }) => !isMonitoringOnly(probe.check))
     const issues = [...failed, ...degraded]
+    const health = getNodeHealth(observed.length, unavailable, issues.length)
     const firstIssue = issues[0]
     const issue = firstIssue && getIssueText(firstIssue.state)
     const issueText = firstIssue && issue ? `${getProbeLabel(firstIssue.probe)} · ${issue}` : '—'
@@ -128,11 +131,23 @@ function renderCheck(
 ): string {
   const label = getProbeLabel(probe)
   const time = formatTime(getCheckedAt(state))
-  if (state?.lastSkippedAt !== undefined)
-    return `<div><dt>${label}</dt><dd>Skipped · ${time}</dd></div>`
+  if (state?.lastSkippedAt !== undefined) {
+    const reason = probe.check === 'GetMempoolStream' ? 'No sample' : 'Skipped'
+    return `<div><dt>${label}</dt><dd>${reason} · ${time}</dd></div>`
+  }
   if (!state) return `<div><dt>${label}</dt><dd>Unchecked</dd></div>`
-  const metrics = [getHealth(state), formatLatency(state.lastElapsedMs)]
+  const metrics: string[] = [getHealth(state)]
+  if (state.lastFirstMessageMs !== undefined) {
+    const first = probe.check === 'GetMempoolStream' ? 'First transaction' : 'First root'
+    metrics.push(`${first}: ${formatLatency(state.lastFirstMessageMs)}`)
+  }
+  if (state.pool || state.lastFirstMessageMs === undefined) {
+    const elapsed = formatLatency(state.lastElapsedMs)
+    metrics.push(state.pool ? `Total: ${elapsed}` : elapsed)
+  }
   if (state.lastAttempts !== undefined) metrics.push(`Attempts: ${state.lastAttempts}`)
+  if (isBonsaiCheck(probe.check) && state.lastHeight !== undefined)
+    metrics.push(`Height: ${formatNumber(state.lastHeight)}`)
   if (state.lastRootCount !== undefined) metrics.push(`Roots: ${formatNumber(state.lastRootCount)}`)
   metrics.push(time)
   const issue = getIssueText(state)
@@ -144,6 +159,7 @@ function getProbeLabel({
   pool,
   fullHistory
 }: Pick<CheckState, 'check' | 'pool' | 'fullHistory'>): string {
+  if (isBonsaiCheck(check)) return `Bonsai · ${check}`
   if (!pool) return check
   return `${check} · ${pool} ${fullHistory ? 'history' : 'sample'}`
 }
@@ -165,7 +181,7 @@ function getHealth(state: CheckState | undefined): 'Unchecked' | 'Failed' | 'Deg
   return 'Passed'
 }
 
-function getNodeHealth(observed: number, failed: number, degraded: number) {
+function getNodeHealth(observed: number, failed: boolean, degraded: number) {
   if (!observed) return 'Unchecked'
   if (failed) return 'Unavailable'
   if (degraded) return 'Degraded'
@@ -184,7 +200,12 @@ function getIssueText(state: CheckState | undefined): string | undefined {
   if (state.lastIssueReason === 'high_latency') return 'High latency'
   if (state.lastIssueReason === 'retry_succeeded') return 'Succeeded after retry'
   const error = state.lastError ?? ''
-  if (/^Timed out after \d+ms$/.test(error)) return error
+  if (
+    error === 'Bonsai support not advertised' ||
+    error === 'Unexpected data for empty Bonsai receiver'
+  )
+    return error
+  if (/^(?:Timed out|First message timed out) after \d+ms$/.test(error)) return error
   if (/^(HTTP|gRPC status) \d+\b/.test(error)) return error.match(/^(?:HTTP|gRPC status) \d+/)?.[0]
   if (
     state.check === 'GetSubtreeRoots' &&

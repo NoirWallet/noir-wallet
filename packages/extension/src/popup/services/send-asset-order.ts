@@ -62,6 +62,7 @@ export interface SendAssetNetworkOption {
 }
 
 export interface SendAssetOrderCandidate {
+  readonly kind?: SendAssetSelectionRow['kind']
   readonly key: string
   readonly amount: string | null
   readonly priceUsd: string | number | null
@@ -78,7 +79,11 @@ export function sortSendAssetsByBalanceValue<T extends SendAssetOrderCandidate>(
   candidates: readonly T[]
 ): readonly T[] {
   return Object.freeze(
-    sortTokenPickerRows(candidates, candidate => ({ ...candidate, decimals: 0, symbol: '' }), 'all')
+    sortTokenPickerRows(
+      candidates,
+      candidate => ({ ...candidate, pinned: candidate.kind === 'zcash', decimals: 0, symbol: '' }),
+      'all'
+    )
   )
 }
 
@@ -196,7 +201,11 @@ export function buildSendAssetSelectionModel(input: {
             name: 'Zcash',
             searchTerms: [
               'Zcash Testnet',
-              row.source === 'shielded' ? 'Shield ZEC' : 'Transparent ZEC'
+              row.source === 'shielded'
+                ? 'Shield ZEC'
+                : row.source === 'bonsai'
+                  ? 'Quantum-Safe Bonsai ZEC'
+                  : 'Legacy Transparent ZEC'
             ]
           }
         }

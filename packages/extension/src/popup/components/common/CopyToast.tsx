@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 
 interface CopyToastProps {
   show: boolean
   message?: string
   error?: boolean
+  errorMessage?: string
 }
 
-export function CopyToast({ show, message = 'Copied', error = true }: CopyToastProps) {
+export function CopyToast({ show, message, error = true, errorMessage }: CopyToastProps) {
+  const { t } = useTranslation()
   if (!show) return null
 
   return createPortal(
@@ -23,7 +26,9 @@ export function CopyToast({ show, message = 'Copied', error = true }: CopyToastP
           height={16}
           className={error ? 'text-destructive' : 'text-primary'}
         />
-        <span className="text-sm font-medium">{error ? 'Could not copy' : message}</span>
+        <span className="text-sm font-medium">
+          {error ? (errorMessage ?? t('common.copyFailed')) : (message ?? t('common.copied'))}
+        </span>
       </div>
     </div>,
     document.body

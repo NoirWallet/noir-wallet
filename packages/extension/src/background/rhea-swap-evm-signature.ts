@@ -22,8 +22,8 @@ import {
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import type { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/ports'
-import { verifyTypedData, type Hex } from 'viem'
 import type { LedgerEvmSigningRequest, LedgerEvmSigningResponse } from '@/lib/ledger/evm'
+import { evmTypedDataSignatureRecovers } from '@/lib/ledger/evm-signature'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import { IndexedDbCredentialRepository } from '@/infrastructure/persistence/repositories'
@@ -424,11 +424,7 @@ export class RheaSwapEvmSignatureCoordinator {
         )
         if (
           !/^0x[0-9a-fA-F]{130}$/.test(signed.signatureHex) ||
-          !(await verifyTypedData({
-            ...typedData,
-            address: pending.sender as Hex,
-            signature: signed.signatureHex as Hex
-          } as Parameters<typeof verifyTypedData>[0]))
+          !evmTypedDataSignatureRecovers(typedData, pending.sender, signed.signatureHex)
         ) {
           throw new Error('Ledger RHEA Swap signature does not match the approved order')
         }

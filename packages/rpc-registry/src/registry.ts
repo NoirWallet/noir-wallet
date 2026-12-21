@@ -13,6 +13,13 @@ export interface RpcRegistryEndpoint {
   id: string
   label: string
   url: string
+  fallback?: true
+}
+
+interface RegistryExplorer {
+  label: string
+  baseUrl: string
+  transactionPath: string
 }
 
 export interface RpcRegistryChain {
@@ -22,6 +29,9 @@ export interface RpcRegistryChain {
   label: string
   iconChain: string
   probe: RpcProbeKind
+  bonsaiEnabled?: { chromeStore: boolean; nonStore: boolean }
+  explorers?: RegistryExplorer[]
+  bonsaiExplorers?: RegistryExplorer[]
   endpoints: RpcRegistryEndpoint[]
 }
 
@@ -62,7 +72,7 @@ const TESTNET = 'testnet'
 
 export const RPC_REGISTRY: RpcRegistryDocument = {
   version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-02T00:00:00.000Z',
+  updatedAt: '2026-12-17T00:00:00.000Z',
   chains: [
     {
       id: 'zcash-mainnet',
@@ -71,16 +81,30 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       label: 'Zcash',
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
+      bonsaiEnabled: { chromeStore: true, nonStore: true },
+      explorers: [
+        {
+          label: 'ZecBlock Private',
+          baseUrl: 'https://private.zecblock.com',
+          transactionPath: 'tx'
+        },
+        {
+          label: 'Blockchair',
+          baseUrl: 'https://blockchair.com/zcash',
+          transactionPath: 'transaction'
+        },
+        {
+          label: 'Zcash Explorer',
+          baseUrl: 'https://mainnet.zcashexplorer.app',
+          transactionPath: 'transactions'
+        }
+      ],
       endpoints: [
         {
           id: 'deltarpc-web-2',
           label: 'DeltaRPC Singapore Proxy 2',
-          url: 'https://zcashwebrpc2.deltarpc.com'
-        },
-        {
-          id: 'zec-rocks',
-          label: 'zec.rocks',
-          url: 'https://zjs.zec.rocks'
+          url: 'https://zcashwebrpc2.deltarpc.com',
+          fallback: true
         },
         {
           id: 'deltarpc-web',
@@ -116,6 +140,12 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
           id: 'deltarpc-web-eu-3',
           label: 'DeltaRPC Europe 3',
           url: 'https://zcashwebrpceu3.deltarpc.com'
+        },
+        {
+          id: 'zec-rocks',
+          label: 'zec.rocks',
+          url: 'https://zjs.zec.rocks',
+          fallback: true
         }
       ]
     },
@@ -126,11 +156,22 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
       label: 'Zcash Testnet',
       iconChain: 'zec',
       probe: 'zcash-lightwalletd-grpc-web',
+      explorers: [
+        { label: 'Zecblock', baseUrl: 'https://testnet.zecblock.com', transactionPath: 'tx' }
+      ],
+      bonsaiExplorers: [
+        {
+          label: 'Bonsai Testnet',
+          baseUrl: 'https://bonsai-testnet.zecblock.com',
+          transactionPath: 'tx'
+        }
+      ],
       endpoints: [
         {
           id: 'deltarpc',
           label: 'DeltaRPC',
-          url: 'https://zcash-wallet-grpc-testnet.deltarpc.com'
+          url: 'https://zcash-wallet-grpc-testnet.deltarpc.com',
+          fallback: true
         }
       ]
     },
@@ -271,16 +312,19 @@ export const RPC_REGISTRY: RpcRegistryDocument = {
 }
 
 export const ZCASH_RPC_REGISTRY: RpcRegistryDocument = {
-  version: RPC_REGISTRY_SCHEMA_VERSION,
-  updatedAt: '2026-12-02T00:00:00.000Z',
+  ...RPC_REGISTRY,
   chains: RPC_REGISTRY.chains.filter(chain => chain.id === 'zcash-mainnet')
+}
+
+export function publicRpcEndpoint({ id, label, url }: RpcRegistryEndpoint) {
+  return { id, label, url }
 }
 
 export function getMonitorTargets(registry: RpcRegistryDocument = RPC_REGISTRY): RpcTarget[] {
   return registry.chains.flatMap(chain =>
     chain.probe === 'zcash-lightwalletd-grpc-web'
       ? chain.endpoints.map(endpoint => ({
-          ...endpoint,
+          ...publicRpcEndpoint(endpoint),
           chainId: chain.id,
           chain: chain.chain,
           network: chain.network,

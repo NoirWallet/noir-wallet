@@ -424,6 +424,11 @@ for (const vendor of ['keystone', 'ledger']) {
     let epoch = 'unlock-1'
     let completeInspection = async () => {}
     let restored = 0
+    const hardwareAccount = {
+      id: 'hardware-account',
+      derivationIndex: 0,
+      addresses: { transparent: '', shielded: '' }
+    }
     try {
       useWalletStore.setState({
         currentWalletId: 'hardware-wallet',
@@ -433,7 +438,7 @@ for (const vendor of ['keystone', 'ledger']) {
             id: 'hardware-wallet',
             keySource: vendor,
             createdAt: 1,
-            accounts: [{ id: 'hardware-account', derivationIndex: 0 }]
+            accounts: [hardwareAccount]
           }
         ]
       })
@@ -453,6 +458,12 @@ for (const vendor of ['keystone', 'ledger']) {
       assert.equal(runtime.isLocked(), true)
       assert.equal(
         await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
+        false
+      )
+      assert.equal(restored, 0)
+      hardwareAccount.addresses = { transparent: 't1-fixture', shielded: 'u1-fixture' }
+      assert.equal(
+        await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
         true
       )
       assert.equal(runtime.isLocked(), false)
@@ -468,15 +479,18 @@ for (const vendor of ['keystone', 'ledger']) {
       )
       assert.equal(runtime.isLocked(), true)
 
-      completeInspection = async () => {
-        runtime.beginLock()
+      for (const interrupt of [
+        () => runtime.beginLock(),
+        () => useWalletStore.setState({ currentWalletId: null, currentAccountId: null })
+      ]) {
+        completeInspection = interrupt
+        assert.equal(
+          await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
+          false
+        )
+        assert.equal(runtime.getSessionPassword(), null)
+        assert.equal(restored, 1)
       }
-      assert.equal(
-        await runtime.restoreFromCredentialSession('hardware-wallet', 'hardware-account'),
-        false
-      )
-      assert.equal(runtime.getSessionPassword(), null)
-      assert.equal(restored, 1)
 
       runtime.inspectWalletCredential = async () => ({ status: 'missing' })
       await assert.rejects(
@@ -522,7 +536,8 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
     currentAccountId: 'account',
-    getWallet: () => ({ id: 'wallet' })
+    getWallet: () => ({ id: 'wallet' }),
+    getAccount: () => undefined
   }
   let markRestoring
   const restoring = new Promise(resolve => {
@@ -536,26 +551,25 @@ test('a switch cannot report success or schedule sync after reselecting its acco
   const dependencies = {
     withSyncPriority: operation => operation(),
     rehydrateWalletStore: async () => {},
+    waitForAccountDataHydration: async () => {},
     useWalletStore: { getState: () => active },
     syncScheduler: {
-      abortSync() {},
-      waitForWalletSyncIdle: async () => true,
       onAccountSwitched: walletId => effects.push(walletId)
     },
     credentialSession: { hasUnlockSession: async () => true },
     backgroundZcashWalletRuntime: {
       initialize: async () => {},
+      canSwitchDuringSync: () => false,
       getNetwork: () => 'mainnet',
-      getSessionPassword: () => true,
-      ensureWalletCoreAccount: async () => {
-        markRestoring()
-        await restored
-      }
+      isLocked: () => false
     },
     switchActiveAccountPersistently: async () => ({ status: 'selected' }),
     pendingRequestsManager: { cancelExceptContext() {} },
     buildAccountKey: (...parts) => parts.join(':'),
-    handleAccountSwitched: () => effects.push('notification')
+    handleAccountSwitched: async () => {
+      markRestoring()
+      await restored
+    }
   }
   const { switchAccount, select } = new Function(
     'active',
@@ -605,6 +619,7 @@ function lockHarness({
 } = {}) {
   const state = {
     syncPaused: false,
+    mempoolStopped: false,
     syncDrained: false,
     keystoneSigningCancelled: false,
     ledgerSigningCancelled: false,
@@ -616,6 +631,11 @@ function lockHarness({
   }
   const zcashError = new Error('Zcash cleanup failed')
   const dependencies = {
+    mempool: {
+      stop() {
+        state.mempoolStopped = true
+      }
+    },
     cancelAllKeystoneEvmSigning() {
       state.keystoneSigningCancelled = true
     },
@@ -687,6 +707,7 @@ test('wallet lock drains active sync before recreating workers when Zcash cleanu
   })
   const { functions, state, zcashError } = lockHarness({ zcashFails: true, drain })
   const result = functions.performWalletLockState()
+  assert.equal(state.mempoolStopped, true)
   const rejected = assert.rejects(result, error => error === zcashError)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(state.syncPaused, true)

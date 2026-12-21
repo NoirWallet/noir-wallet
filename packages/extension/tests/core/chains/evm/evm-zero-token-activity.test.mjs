@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  filterTrackedEvmTokenActivity,
-  isUntrackedEvmTokenActivity,
   isZeroValueEvmTokenActivity,
   mapEvmIndexedActivity
 } from '../../../../src/infrastructure/chains/evm/evm-indexed-activity.ts'
 import {
   createCachedEvmActivityHistorySource,
-  createCachedEvmAnkrHistoryBatchSource,
+  createCachedEvmHistoryBatchSource,
   createCachedOnlyEvmActivityHistorySource
 } from '../../../../src/infrastructure/chains/evm/evm-cached-history-source.ts'
 
@@ -72,16 +70,13 @@ function map(normalTransactions, tokenTransfers) {
 
 function memoryCache(initial) {
   let record = initial
-  const writes = []
   return {
     repository: {
       read: async () => record,
       write: async value => {
-        writes.push(value)
         record = value
       }
     },
-    writes,
     record: () => record
   }
 }
@@ -98,39 +93,6 @@ function cacheRecord(items) {
     items
   }
 }
-
-test('untracked token-only history cannot impersonate wallet sends in cached activity', () => {
-  const tracked = new Set([tokenAssetId])
-  const unknownAssetId = `${chainId}/erc20:0x${'4'.repeat(40)}`
-  const [unknown] = map([], [tokenTransfer('1', '99', { assetId: unknownAssetId })])
-  assert.equal(isUntrackedEvmTokenActivity(unknown, tracked), true)
-  const [known] = map([], [tokenTransfer('2', '10')])
-  assert.equal(isUntrackedEvmTokenActivity(known, tracked), false)
-  const [groupedUnknown] = map(
-    [],
-    [
-      tokenTransfer('3', '99', { assetId: unknownAssetId }),
-      tokenTransfer('3', '1', { assetId: unknownAssetId, from: recipient, to: address })
-    ]
-  )
-  assert.equal(isUntrackedEvmTokenActivity(groupedUnknown, tracked), true)
-  const [groupedKnown] = map(
-    [],
-    [tokenTransfer('4', '99', { assetId: unknownAssetId }), tokenTransfer('4', '10')]
-  )
-  assert.equal(isUntrackedEvmTokenActivity(groupedKnown, tracked), false)
-  assert.deepEqual(
-    filterTrackedEvmTokenActivity(groupedKnown, tracked).segments[0].evidence.assetEffects.changes,
-    [{ assetId: tokenAssetId, amountRaw: '10', direction: 'outgoing' }]
-  )
-  assert.equal(groupedKnown.segments[0].evidence.assetEffects.changes.length, 2)
-  const [contractCall] = map(
-    [transaction('5')],
-    [tokenTransfer('5', '99', { assetId: unknownAssetId })]
-  )
-  assert.equal(isUntrackedEvmTokenActivity(contractCall, tracked), false)
-  assert.equal(isUntrackedEvmTokenActivity({ ...unknown, source: 'wallet-v2' }, tracked), false)
-})
 
 test('zero ERC-20 events do not become asset transfers or mask the outer transaction', () => {
   assert.deepEqual(map([], [tokenTransfer('1', '0')]), [])
@@ -187,7 +149,6 @@ test('correlates ERC-20 credits without treating signer activity as a receipt', 
       completeness: 'complete',
       changes: [{ assetId: tokenAssetId, amountRaw: '10', direction: 'incoming' }]
     })
-    assert.equal(filterTrackedEvmTokenActivity(item, new Set()), undefined)
   }
   const [walletCall] = map([transaction('1')], [credit])
   assert.equal(walletCall.kind, 'contract-call')
@@ -319,7 +280,7 @@ test('cached zero RPC token transfers are removed without affecting other activi
     ...cacheRecord([oldZero, nonzero, approve]),
     retryAfter: 1_500
   })
-  const batch = createCachedEvmAnkrHistoryBatchSource({
+  const batch = createCachedEvmHistoryBatchSource({
     cache: batchCache.repository,
     now: () => 2_000,
     source: {

@@ -222,6 +222,32 @@ it('rejects a pending signing view with a mismatched request chain or summary', 
   )
 })
 
+it('accepts optional display token metadata and rejects an invalid entry', async () => {
+  const active = await begin()
+  assert.equal(parseLedgerPendingSigning(active.record).displayTokenMetadata, undefined)
+  const entry = {
+    contractAddress: '0xa9251ca90E909CB71783723713B21E4233fbf1B1',
+    symbol: 'AUSDT',
+    decimals: 18
+  }
+  assert.deepEqual(
+    parseLedgerPendingSigning({ ...active.record, displayTokenMetadata: [entry] })
+      .displayTokenMetadata,
+    [entry]
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...active.record,
+        displayTokenMetadata: [{ ...entry, decimals: 256 }]
+      }),
+    /display token metadata|decimals/i
+  )
+  const stored = await begin({ displayTokenMetadata: [entry] })
+  assert.deepEqual(stored.record.displayTokenMetadata, [entry])
+  assert.equal(stored.record.requestDigest, active.record.requestDigest)
+})
+
 it('preserves empty and whitespace-bearing BIP-322 messages in pending signing views', async () => {
   const chainId = getBitcoinChainId('mainnet')
   const address = 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'

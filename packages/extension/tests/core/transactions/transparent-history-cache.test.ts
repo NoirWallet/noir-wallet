@@ -69,11 +69,12 @@ test.describe('Transparent history transaction cache', () => {
     expect(result.txidsToFetch).toEqual([])
   })
 
-  test('uses wallet sync confirmations for a trusted transparent receive', () => {
+  test('uses wallet sync confirmations for a transparent receive', () => {
     const transaction = mapVerboseTransactionToReceive(
       {
         txid: txid('e'),
         confirmations: 1,
+        height: 100,
         vout: [
           {
             valueZat: 100_000,
@@ -85,12 +86,12 @@ test.describe('Transparent history transaction cache', () => {
       new Map(),
       account,
       'mainnet',
-      'trusted',
       3
     )
 
     expect(transaction).toMatchObject({
       status: 'success',
+      blockHeight: 100,
       confirmations: 3,
       requiredConfirmations: 3
     })
@@ -157,6 +158,24 @@ test.describe('Transparent history transaction cache', () => {
     expect(merged.transactions).toHaveLength(2)
   })
 
+  test('recovers the signed expiry without settling a swap or expiring a send from history alone', () => {
+    const swap = walletTransaction({ type: 'swap', submissionUnknown: true })
+    const expired = walletTransaction({
+      id: `wasm_${swap.txHash}`,
+      status: 'failed',
+      expiryHeight: 135
+    })
+    const restored = mergeTransactionsWithWasmHistory([swap], [expired], [])
+    expect(restored.transactions).toEqual([{ ...swap, expiryHeight: 135 }])
+
+    const send = walletTransaction({ expiryHeight: 105 })
+    const refreshed = mergeTransactionsWithWasmHistory([send], [expired], [])
+    expect(refreshed.transactions[0]).toMatchObject({ status: 'pending', expiryHeight: 135 })
+    const mined = { ...expired, status: 'success' as const, confirmations: 3 }
+    const settled = mergeTransactionsWithWasmHistory([swap], [mined], [])
+    expect(settled.transactions[0]).toMatchObject({ status: 'pending', type: 'swap' })
+  })
+
   test('repairs failed local sends from mature WASM history but preserves unrelated terminal records', () => {
     const failedSend = walletTransaction({
       status: 'failed',
@@ -196,9 +215,15 @@ test.describe('Transparent history transaction cache', () => {
       fromType: 'transparent',
       status: 'success',
       confirmations: 10,
+      blockHeight: 100,
       depositAddress: 'deposit.near'
     })
-    const staleReceive = { ...succeeded, status: 'confirming' as const, confirmations: 2 }
+    const staleReceive = {
+      ...succeeded,
+      status: 'confirming' as const,
+      confirmations: 2,
+      blockHeight: 101
+    }
     const protectedSuccess = mergeTransactionsWithTransparentReceives([succeeded], [staleReceive])
     expect(protectedSuccess).toEqual([succeeded])
 
@@ -280,12 +305,13 @@ test.describe('Transparent history transaction cache', () => {
     expect(merged.transactions).toEqual([confirmedSend, externalReceive])
   })
 
-  test('advances a known external receipt without a wallet scan or an address index response', async () => {
+  test('refreshes external receipts and defers settlement past the scanned height', async () => {
     const matureHash = txid('a')
     const immatureHash = txid('b')
     const mismatchedHash = txid('c')
     const linkedHash = txid('d')
     const transparentHash = txid('e')
+    const unscannedHash = txid('f')
     const receipt = (hash: string, idPrefix = 'rpc_treceive_') =>
       walletTransaction({
         id: `${idPrefix}${hash}`,
@@ -293,7 +319,7 @@ test.describe('Transparent history transaction cache', () => {
         type: 'receive',
         fromType: 'transparent',
         status: 'confirming',
-        confirmations: 3,
+        confirmations: 1,
         requiredConfirmations: 10
       })
     const staleWasmReceipt = { ...receipt(matureHash, 'wasm_'), fromType: 'shielded' as const }
@@ -304,7 +330,8 @@ test.describe('Transparent history transaction cache', () => {
       receipt(transparentHash, 'wasm_'),
       receipt(mismatchedHash),
       receipt(linkedHash),
-      linkedSend
+      linkedSend,
+      { ...receipt(unscannedHash, 'wasm_'), blockHeight: 100 }
     ]
     const queried: string[] = []
     const originalFetch = globalThis.fetch
@@ -317,17 +344,51 @@ test.describe('Transparent history transaction cache', () => {
         return Response.json({
           result: {
             txid: hash === mismatchedHash ? matureHash : hash,
-            confirmations: hash === immatureHash ? 9 : 41
+            confirmations: hash === immatureHash ? 2 : hash === unscannedHash ? 3 : 41
           }
         })
       }
-      const observed = await readExternalReceiveConfirmations(transactions, 'https://node.example')
-      expect(queried.sort()).toEqual([matureHash, immatureHash, mismatchedHash, transparentHash])
+      const rpc = { nodeRpcUrl: 'https://node.example', rpcUrl: '' }
+      const { observed, requiredScanHeight } = await readExternalReceiveConfirmations(
+        transactions,
+        rpc,
+        101
+      )
+      expect(queried.sort()).toEqual([
+        matureHash,
+        immatureHash,
+        mismatchedHash,
+        transparentHash,
+        unscannedHash
+      ])
+      expect(requiredScanHeight).toBe(102)
+      const caughtUp = await readExternalReceiveConfirmations(transactions, rpc, 102)
+      expect(caughtUp.requiredScanHeight).toBe(0)
+      expect(caughtUp.observed.get(unscannedHash)).toEqual({ confirmations: 3, blockHeight: 100 })
+      const withdrawal = walletTransaction({
+        type: 'withdraw',
+        status: 'success',
+        confirmations: 3,
+        destinationTxHash: matureHash
+      })
+      const settled = [
+        withdrawal,
+        {
+          ...staleWasmReceipt,
+          status: 'success' as const,
+          txHash: transparentHash,
+          confirmations: 3
+        }
+      ]
+      const progress = await readExternalReceiveConfirmations(settled, rpc, 102)
+      expect(applyExternalReceiveConfirmations(settled, progress.observed)).toEqual(
+        settled.map(tx => ({ ...tx, confirmations: 41 }))
+      )
       const updated = applyExternalReceiveConfirmations(transactions, observed)
       expect(updated).toEqual([
-        { ...staleWasmReceipt, status: 'success', confirmations: 41 },
-        { ...transactions[1], confirmations: 9 },
-        { ...transactions[2], status: 'success', confirmations: 41 },
+        { ...staleWasmReceipt, status: 'success', confirmations: 41, requiredConfirmations: 3 },
+        { ...transactions[1], confirmations: 2, requiredConfirmations: 3 },
+        { ...transactions[2], status: 'success', confirmations: 41, requiredConfirmations: 3 },
         ...transactions.slice(3)
       ])
       const merged = mergeTransactionsWithWasmHistory(
@@ -338,12 +399,12 @@ test.describe('Transparent history transaction cache', () => {
       expect(merged.transactions.find(tx => tx.txHash === matureHash)).toMatchObject({
         status: 'success',
         confirmations: 41,
-        requiredConfirmations: 10
+        requiredConfirmations: 3
       })
       expect(merged.transactions.find(tx => tx.txHash === immatureHash)).toMatchObject({
         status: 'confirming',
-        confirmations: 9,
-        requiredConfirmations: 10
+        confirmations: 2,
+        requiredConfirmations: 3
       })
       expect(
         applyExternalReceiveConfirmations([{ ...staleWasmReceipt, confirmations: 41 }], observed)[0]
@@ -351,6 +412,32 @@ test.describe('Transparent history transaction cache', () => {
     } finally {
       globalThis.fetch = originalFetch
     }
+  })
+
+  test('recovers a missing mined height at 8/10 and retains the scan target through settlement', async context => {
+    const hash = txid('8')
+    const receipt = walletTransaction({
+      id: `rpc_treceive_${hash}`,
+      txHash: hash,
+      type: 'receive',
+      fromType: 'transparent',
+      status: 'success',
+      confirmations: 8
+    })
+    let height = 100
+    context.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ result: { txid: hash, confirmations: 8, height } })
+    )
+    const rpc = { nodeRpcUrl: 'https://node.example', rpcUrl: '' }
+    const result = await readExternalReceiveConfirmations([receipt], rpc, 101)
+    expect(result.requiredScanHeight).toBe(102)
+    const repaired = applyExternalReceiveConfirmations([receipt], result.observed)
+    expect(repaired).toEqual([{ ...receipt, blockHeight: 100 }])
+    height = 0xffffffff
+    expect((await readExternalReceiveConfirmations(repaired, rpc, 101)).requiredScanHeight).toBe(
+      102
+    )
+    expect((await readExternalReceiveConfirmations(repaired, rpc, 102)).requiredScanHeight).toBe(0)
   })
 
   test('repairs a stale shield amount from the shielded output and fee', () => {

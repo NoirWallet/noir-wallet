@@ -6,27 +6,28 @@
 
 import { ZcashWorkerClient, getWorkerClient } from '../worker/client'
 import { getNetworkConfig } from '@/lib/runtime-network'
+import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
 import { safeBig } from '@/lib/big'
 import { logger } from '@/lib/logger'
 import { getShieldableTransparentBalance, getShieldInputAmountFromHistory } from './shielding'
 import { isRetryableWalletRpcError } from './wallet-rpc-errors'
 import { mapWasmAccountAddresses, mapWasmShieldedAddresses } from './account-addresses'
 import type {
-  BallotDecision,
+  BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
+  BonsaiTransferQuote,
   HardwarePcztPair,
   JournalReplayOptions,
+  WalletSnapshotOptions,
+  WalletSummaryOptions,
   LedgerPcztSignatures,
+  MaxTransferEstimate,
   RPCSchema,
-  VotingActionResult,
-  VotingDiscovery,
-  VotingEligibility,
-  VotingProposal,
-  VotingRoundStatus,
+  VotingMethod,
   ZcashTransactionContext
 } from '../worker/types'
-import type { TransferResult } from './transfer-result'
+import type { TransferEstimate, TransferResult } from './transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
-import type { MaxTransferEstimate } from '../worker/types'
 import type {
   Network,
   ZcashBalance,
@@ -307,6 +308,49 @@ export class ZcashWalletCore {
     return this.client.getAccountHdIndex(accountId)
   }
 
+  getBonsaiBalance(address: string) {
+    return this.client.getBonsaiBalance(address)
+  }
+
+  getBonsaiStatus() {
+    return this.client.getBonsaiStatus()
+  }
+
+  getBonsaiReceiveAddresses(globalUnlockEpoch: string) {
+    return this.client.getBonsaiReceiveAddresses(this.network, globalUnlockEpoch)
+  }
+
+  getBonsaiAccountPage(
+    accountId: number,
+    startIndex: number,
+    checkpoint?: BonsaiDiscoveryCheckpoint
+  ): Promise<BonsaiDiscovery> {
+    return this.client.getBonsaiAccountPage(accountId, startIndex, checkpoint)
+  }
+
+  async quoteBonsaiTransfer(
+    receiverIndex: number,
+    to: string,
+    amountZats?: string
+  ): Promise<BonsaiTransferQuote> {
+    const { accountId, accountIndex } = this
+    if (accountId === null) throw new Error('Account not initialized')
+    if (this.watchOnly || !this.isReady()) {
+      throw new Error('Bonsai quotes require an unlocked software wallet')
+    }
+    const quote = await this.client.quoteBonsaiTransfer({
+      accountId,
+      accountIndex,
+      receiverIndex,
+      to,
+      ...(amountZats === undefined ? {} : { amountZats })
+    })
+    if (this.accountId !== accountId || this.accountIndex !== accountIndex || this.watchOnly) {
+      throw new Error('Wallet account changed during Bonsai quote')
+    }
+    return quote
+  }
+
   async createAccount(
     seedPhrase: string,
     accountIndex: number,
@@ -483,57 +527,20 @@ export class ZcashWalletCore {
     return this.client.getBalance(accountId)
   }
 
-  private requireVotingAccountId(): number {
+  voting<Method extends VotingMethod>(
+    method: Method,
+    input: Omit<RPCSchema[NoInfer<Method>]['request'], 'walletId' | 'accountId'>
+  ): Promise<RPCSchema[Method]['response']> {
     if (this.watchOnly) throw new Error('Voting is not supported by hardware wallets')
     if (this.accountId === null) throw new Error('Account not initialized')
-    return this.accountId
-  }
-
-  discoverVotingRounds(): Promise<VotingDiscovery> {
-    return this.client.discoverVotingRounds(this.requireVotingAccountId())
-  }
-
-  checkVotingEligibility(roundId: string): Promise<VotingEligibility> {
-    return this.client.checkVotingEligibility(this.requireVotingAccountId(), roundId)
-  }
-
-  getVotingRoundStatus(roundId: string): Promise<VotingRoundStatus> {
-    return this.client.getVotingRoundStatus(this.requireVotingAccountId(), roundId)
-  }
-
-  prepareVotingRound(roundId: string) {
-    return this.client.prepareVotingRound(this.requireVotingAccountId(), roundId)
-  }
-
-  getVotingRoundProposals(roundId: string): Promise<VotingProposal[]> {
-    return this.client.getVotingRoundProposals(this.requireVotingAccountId(), roundId)
-  }
-
-  submitVotingDelegation(
-    roundId: string,
-    credentialBinding: {
-      readonly credentialGenerationId: string
-      readonly globalUnlockEpoch: string
+    if (method === 'voting.submitDelegation' && !this.isReady()) {
+      throw new Error('Voting requires an unlocked wallet')
     }
-  ): Promise<VotingActionResult> {
-    if (!this.isSessionCredentialReady()) throw new Error('Voting requires an unlocked wallet')
-    return this.client.submitVotingDelegation({
-      accountId: this.requireVotingAccountId(),
-      roundId,
-      ...credentialBinding
+    return this.client.requestVoting(method, {
+      ...input,
+      walletId: this.walletId,
+      accountId: this.accountId
     })
-  }
-
-  submitVotingBallot(roundId: string, decisions: BallotDecision[]): Promise<VotingActionResult> {
-    return this.client.submitVotingBallot(this.requireVotingAccountId(), roundId, decisions)
-  }
-
-  resumeVotingRound(roundId: string): Promise<VotingActionResult> {
-    return this.client.resumeVotingRound(this.requireVotingAccountId(), roundId)
-  }
-
-  clearVotingRound(roundId: string): Promise<void> {
-    return this.client.clearVotingRound(this.requireVotingAccountId(), roundId)
   }
 
   async getTransactions(): Promise<ZcashTransaction[]> {
@@ -543,11 +550,15 @@ export class ZcashWalletCore {
 
   async sendTransaction(
     params: SendTransactionParams,
+    approvedFeeZats: string,
     submissionDeadline?: number,
     approvedAccountIndex?: number,
     transactionContext?: ZcashTransactionContext,
-    transparentSpend?: RPCSchema['transaction.send']['request']['transparentSpend']
+    checkTransparentSpendability?: boolean,
+    nu8?: RPCSchema['transaction.send']['request']['nu8']
   ): Promise<TransferResult> {
+    if (nu8 && !isBonsaiEnabled(this.network))
+      throw new Error('Quantum-Safe payments are unavailable.')
     if (this.watchOnly) {
       throw new Error('Watch-only wallet: use the hardware signing flow (pcztCreate)')
     }
@@ -568,7 +579,9 @@ export class ZcashWalletCore {
         fundingSource: params.fundingSource,
         marginalFeeZats: params.marginalFeeZats,
         feeQuoteId: params.feeQuoteId,
-        ...(transparentSpend === undefined ? {} : { transparentSpend }),
+        approvedFeeZats,
+        ...(nu8 === undefined ? {} : { nu8 }),
+        ...(checkTransparentSpendability === undefined ? {} : { checkTransparentSpendability }),
         ...(submissionDeadline === undefined ? {} : { submissionDeadline })
       },
       transactionContext
@@ -588,8 +601,9 @@ export class ZcashWalletCore {
     marginalFeeZats: number | undefined,
     fundingSource: FundingSource = 'shielded',
     debugRequestId?: string,
-    feeQuoteId?: string
-  ): Promise<QuotedFeeEstimate> {
+    feeQuoteId?: string,
+    nu8?: true
+  ): Promise<QuotedFeeEstimate & Pick<TransferEstimate, 'quoteId'>> {
     if (this.accountId === null) {
       throw new Error('Account not initialized')
     }
@@ -602,12 +616,17 @@ export class ZcashWalletCore {
       fundingSource,
       marginalFeeZats,
       feeQuoteId,
+      ...(nu8 === undefined ? {} : { nu8 }),
       ...(debugRequestId === undefined ? {} : { debugRequestId })
     })
+    if (nu8 && estimate.amountZats !== amountZatoshis) {
+      throw new Error('Native NU8 transfer quote does not match the requested amount.')
+    }
     return {
       feeZats: estimate.feeZats,
       marginalFeeZats: estimate.marginalFeeZats,
-      feeQuote: estimate.feeQuote
+      feeQuote: estimate.feeQuote,
+      ...(nu8 && estimate.quoteId !== undefined ? { quoteId: estimate.quoteId } : {})
     }
   }
 
@@ -618,7 +637,8 @@ export class ZcashWalletCore {
     marginalFeeZats: number | undefined,
     fundingSource: FundingSource = 'shielded',
     debugRequestId?: string,
-    feeQuoteId?: string
+    feeQuoteId?: string,
+    nu8?: true
   ): Promise<MaxTransferEstimate> {
     if (this.accountId === null) {
       throw new Error('Account not initialized')
@@ -630,6 +650,7 @@ export class ZcashWalletCore {
       fundingSource,
       marginalFeeZats,
       feeQuoteId,
+      ...(nu8 === undefined ? {} : { nu8 }),
       ...(debugRequestId === undefined ? {} : { debugRequestId })
     })
   }
@@ -696,16 +717,8 @@ export class ZcashWalletCore {
     return { txid, amount: actualAmount }
   }
 
-  async sync(): Promise<void> {
-    await this.client.sync()
-  }
-
   async syncNextBatch(batchSize?: number): Promise<boolean> {
     return this.client.syncNextBatch(batchSize)
-  }
-
-  async syncNextBatchOptimized(batchSize?: number): Promise<boolean> {
-    return this.client.syncNextBatchOptimized(batchSize)
   }
 
   async prepareSyncBatchWithJournal(
@@ -732,34 +745,23 @@ export class ZcashWalletCore {
     return this.client.replayJournalEntries(network, journalWalletId, options)
   }
 
-  async getLatestHeight(): Promise<number> {
-    return this.client.getLatestHeight()
+  processTransparentHistory(signal: AbortSignal) {
+    return this.client.processTransparentHistory(signal)
   }
 
   async getLatestBlock(): Promise<number> {
     return this.client.getLatestBlock()
   }
 
-  async persistDb(
-    key: string,
-    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
-  ): Promise<void> {
+  async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     return this.client.persistDb(key, options)
-  }
-
-  async getBlockByTime(timestamp: number): Promise<number> {
-    return this.client.getBlockByTime(timestamp)
-  }
-
-  async getBlockTime(height: number): Promise<number> {
-    return this.client.getBlockTime(height)
   }
 
   async getTransactionHistory(accountId: number) {
     return this.client.getTransactionHistory(accountId)
   }
 
-  async getWalletSummary(options?: { allowDuringSync?: boolean }) {
+  async getWalletSummary(options?: WalletSummaryOptions) {
     return this.client.getWalletSummary(options)
   }
 
@@ -780,24 +782,6 @@ export class ZcashWalletCore {
       accountIndex: overrideAccountIndex ?? this.accountIndex,
       ...(this.seedPhrase ? { seedPhrase: this.seedPhrase } : {}),
       message,
-      addressIndex
-    })
-  }
-
-  async getPublicKey(
-    overrideAccountIndex?: number,
-    addressIndex?: number
-  ): Promise<{ pubkey: string; address: string }> {
-    if (this.watchOnly) {
-      throw new Error('Public key derivation is not supported by hardware wallets')
-    }
-    if (!this.seedPhrase && !this.sessionCredentialBound) {
-      throw new Error('Wallet not unlocked')
-    }
-
-    return this.client.getPublicKey({
-      accountIndex: overrideAccountIndex ?? this.accountIndex,
-      ...(this.seedPhrase ? { seedPhrase: this.seedPhrase } : {}),
       addressIndex
     })
   }

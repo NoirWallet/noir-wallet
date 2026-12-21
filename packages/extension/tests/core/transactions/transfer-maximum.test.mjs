@@ -1,12 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { estimateRheaRouteMaximum } from '../../../src/popup/services/transfer-maximum.ts'
 import {
-  estimateRheaRouteMaximum,
+  createMaximumSelection,
   fallbackTransferMaximum,
-  resolveTransferMaximum,
+  resolveMaximumSelection,
+  resolveReserveDisplayAmount,
   resolveTransferSpendableRaw,
   isTransferAmountSpendable
-} from '../../../src/popup/services/transfer-maximum.ts'
+} from '../../../src/core/transactions/transfer-maximum.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
 import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache.ts'
 import { quickShieldSpendableRaw } from '../../../src/popup/services/quick-shield.ts'
@@ -116,79 +118,118 @@ test('uses one fee-adjusted amount for display, Max and validation without deduc
   expect(() => resolveTransferSpendableRaw('1000', '1001', true)).toThrow('Invalid')
 })
 
-test('routed Max retains its chain-specific fallback without a usable USD price', () => {
-  const cases = [
-    { family: 'evm', chainId: 'eip155:1', decimals: 18, reserve: 300_000_000_000_000n },
-    { family: 'evm', chainId: 'eip155:11155111', decimals: 18, reserve: 300_000_000_000_000n },
-    { family: 'evm', chainId: 'eip155:8453', decimals: 18, reserve: 300_000_000_000_000n },
-    { family: 'bitcoin', decimals: 8, reserve: 10_000n },
-    { family: 'zcash', decimals: 8, reserve: 50_000n }
-  ]
-  for (const { reserve, ...source } of cases) {
-    const resolve = available =>
-      resolveTransferMaximum({ mode: 'reserve', ...source, availableRaw: String(available) })
-    expect(resolve(reserve - 1n)).toBe('0')
-    expect(resolve(reserve)).toBe('0')
-    expect(resolve(reserve + 1n)).toBe('1')
-    expect(resolve(reserve * 100n)).toBe(String(reserve * 99n))
-  }
-  expect(
-    resolveTransferMaximum({
-      mode: 'reserve',
-      family: 'zcash',
-      decimals: 8,
-      availableRaw: '60000',
-      priceUsd: '0'
-    })
-  ).toBe('10000')
-})
-
-test('routed Max reserves about one dollar at the native asset price, rounded up in base units', () => {
-  const evm = {
+test('buffered Max requires a usable positive USD price', () => {
+  const input = {
     family: 'evm',
-    chainId: 'eip155:1',
     decimals: 18,
-    availableRaw: '10000000000000000'
+    availableRaw: '1000000000000000000'
   }
-  expect(resolveTransferMaximum({ mode: 'reserve', ...evm, priceUsd: '2500' })).toBe(
-    '9600000000000000'
-  )
-  expect(resolveTransferMaximum({ mode: 'reserve', ...evm, priceUsd: '1250' })).toBe(
-    '9200000000000000'
-  )
-  const zcash = { family: 'zcash', decimals: 8, availableRaw: '250000', priceUsd: '900' }
-  expect(resolveTransferMaximum({ mode: 'reserve', ...zcash })).toBe('138888')
-  expect(resolveTransferMaximum({ mode: 'reserve', ...zcash, availableRaw: '111111' })).toBe('0')
+  for (const priceUsd of [undefined, null, '', '0', '0.000', '-1', 'NaN', 'Infinity', '0x10']) {
+    expect(resolveReserveDisplayAmount(input, priceUsd)).toBeNull()
+  }
 })
 
-test('routed Max returns the full asset balance when fees are paid separately', () => {
-  expect(
-    resolveTransferMaximum({
-      mode: 'reserve',
-      family: 'evm',
-      decimals: 6,
-      availableRaw: '10000',
-      payFeeFromAsset: false
-    })
-  ).toBe('10000')
+test('routed ZEC Max reserves at least one dollar rounded up to a zatoshi', () => {
+  const zcash = { family: 'zcash', decimals: 8, availableRaw: '250000' }
+  expect(resolveReserveDisplayAmount(zcash, '900')).toBe('0.00138888')
+  expect(resolveReserveDisplayAmount({ ...zcash, availableRaw: '111111' }, '900')).toBeNull()
 })
 
-test('fee-estimate failure leaves a positive native proposal with a fee reserve on each family', () => {
-  for (const [family, decimals, availableRaw, symbol] of [
-    ['evm', 18, '4867000000000000', 'ETH'],
-    ['bitcoin', 8, '100000', 'BTC'],
-    ['solana', 9, '2500000000', 'SOL'],
-    ['near', 24, '2500000000000000000000000', 'NEAR']
+test('buffered Max rounds up even just past a base unit and handles prices below 10⁻¹⁸', () => {
+  const input = { family: 'evm', decimals: 0 }
+  const barelyBelowOne = `0.${'9'.repeat(42)}`
+  expect(resolveReserveDisplayAmount({ ...input, availableRaw: '3' }, barelyBelowOne)).toBe('1')
+  for (const priceUsd of ['0.0000000000000000001', '1e-19']) {
+    expect(
+      resolveReserveDisplayAmount({ ...input, availableRaw: '10000000000000000001' }, priceUsd)
+    ).toBe('1')
+    expect(
+      resolveReserveDisplayAmount({ ...input, availableRaw: '10000000000000000000' }, priceUsd)
+    ).toBeNull()
+  }
+})
+
+test('routed Max reserves $1.50 for native BTC and leaves the whole wrapped balance', () => {
+  const bitcoin = { family: 'bitcoin', decimals: 8 }
+  for (const [availableRaw, amount] of [
+    ['2500', null],
+    ['2501', null],
+    ['2502', '0.00000001']
+  ]) {
+    expect(resolveReserveDisplayAmount({ ...bitcoin, availableRaw }, '59999')).toBe(amount)
+  }
+  const wrapped = { availableRaw: '2502', decimals: 8, payFeeFromAsset: false }
+  expect(resolveReserveDisplayAmount(wrapped, null)).toBe('0.00002502')
+  expect(resolveReserveDisplayAmount({ ...bitcoin, availableRaw: '2502' }, null)).toBeNull()
+})
+
+test('selected Max keeps its reserve on price ticks and reconciles drafts to balance and scope', () => {
+  const scope = 'mainnet:wallet-a:account-a:zec'
+  const restored = createMaximumSelection(
+    { scope, priceUsd: '1000' },
+    { amount: '1.999', availableRaw: null }
+  )
+  const ticker = { scope, priceUsd: '500', availableRaw: '200000000' }
+  const balanceLoaded = resolveMaximumSelection(restored, ticker)
+  expect(balanceLoaded.selection?.draft?.amount).toBe('1.999')
+  expect(balanceLoaded.reservePriceUsd).toBe('1000')
+
+  const priceUpdated = resolveMaximumSelection(balanceLoaded.selection, {
+    ...ticker,
+    priceUsd: '250'
+  })
+  expect(priceUpdated.selection?.draft?.amount).toBe('1.999')
+  expect(priceUpdated.reservePriceUsd).toBe('1000')
+
+  const balanceChanged = resolveMaximumSelection(priceUpdated.selection, {
+    ...ticker,
+    availableRaw: '100000000'
+  })
+  expect(balanceChanged.selection?.draft).toBeUndefined()
+  expect(balanceChanged.reservePriceUsd).toBe('1000')
+
+  const anotherScope = resolveMaximumSelection(balanceChanged.selection, {
+    ...ticker,
+    scope: 'mainnet:wallet-a:account-b:zec'
+  })
+  expect(anotherScope.selection).toBeNull()
+  expect(anotherScope.reservePriceUsd).toBe('500')
+})
+
+test('fee-estimate fallback uses the same USD reserve and requires a quote for native assets', () => {
+  for (const [family, decimals, availableRaw, symbol, priceUsd, amountRaw, networkFeeRaw] of [
+    ['evm', 18, '1000000000000000000', 'ETH', '2500', '999600000000000000', '400000000000000'],
+    ['bitcoin', 8, '100000', 'BTC', '59999', '97499', '2501'],
+    ['solana', 9, '2500000000', 'SOL', '125', '2492000000', '8000000'],
+    [
+      'near',
+      24,
+      '2500000000000000000000000',
+      'NEAR',
+      '2',
+      '2000000000000000000000000',
+      '500000000000000000000000'
+    ]
   ]) {
     const source = {
       family,
       asset: { balance: { availableRaw }, metadata: { decimals } },
       networkFeeAsset: { metadata: { symbol, decimals } }
     }
-    const fallback = fallbackTransferMaximum(source)
-    expect(BigInt(fallback.amountRaw)).toBeGreaterThan(0n)
-    expect(BigInt(fallback.amountRaw)).toBeLessThan(BigInt(availableRaw))
-    expect(BigInt(fallback.amountRaw) + BigInt(fallback.networkFeeRaw)).toBe(BigInt(availableRaw))
+    expect(fallbackTransferMaximum(source, priceUsd)).toEqual({
+      amountRaw,
+      networkFeeRaw,
+      networkFeeSymbol: symbol,
+      networkFeeDecimals: decimals
+    })
+    if (family === 'evm') {
+      expect(fallbackTransferMaximum(source).amountRaw).toBe('0')
+      const onlyReserve = {
+        ...source,
+        asset: { ...source.asset, balance: { availableRaw: networkFeeRaw } }
+      }
+      expect(fallbackTransferMaximum(onlyReserve, priceUsd).amountRaw).toBe('0')
+    }
   }
 })
 

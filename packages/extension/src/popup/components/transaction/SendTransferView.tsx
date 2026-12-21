@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { ComponentProps, ReactNode } from 'react'
 import { formatInsufficientBalance } from '@/lib/format'
@@ -26,6 +27,7 @@ export function SendTransferScreen({
   readonly review: ComponentProps<typeof SendReviewDialog>
   readonly destinationPicker?: DestinationPicker
 }) {
+  const { t } = useTranslation()
   return (
     <>
       <SendFormSlot {...form} />
@@ -33,7 +35,7 @@ export function SendTransferScreen({
         <ChainSelector
           {...destinationPicker}
           enabledFirst
-          label={`Networks for ${form.adapter.asset.symbol}`}
+          label={t('send.networksFor', { symbol: form.adapter.asset.symbol })}
         />
       )}
       <SendReviewDialog {...review} />
@@ -105,6 +107,7 @@ export function SendTransferView({
     readonly picker: DestinationPicker
   }
 }) {
+  const { t } = useTranslation()
   const { asset, family, networkName, feeSymbol, review, selectedRecipient, approving } = state
   const titleId = `${family}-send-review-title`
   const balanceKnown = state.balanceKnown ?? true
@@ -117,7 +120,7 @@ export function SendTransferView({
         inline: !shareForm,
         adapter: {
           amount: {
-            ariaLabel: `${asset.symbol} amount`,
+            ariaLabel: t('send.assetAmount', { symbol: asset.symbol }),
             value: state.amount,
             invalid: insufficientBalance,
             onChange: state.setInputAmount,
@@ -182,7 +185,8 @@ export function SendTransferView({
           network: networkName,
           rows: [
             {
-              label: 'Recipient',
+              label: t('send.recipient'),
+              showDuringSubmission: true,
               content: (
                 <TransactionReviewParty
                   address={review.recipient}
@@ -196,7 +200,8 @@ export function SendTransferView({
               )
             },
             {
-              label: 'From',
+              label: t('send.from'),
+              showDuringSubmission: true,
               content: (
                 <TransactionReviewParty
                   domain="public"
@@ -207,7 +212,7 @@ export function SendTransferView({
             },
             ...(review.beforeFeeRows ?? []),
             {
-              label: 'Network fee',
+              label: t('send.networkFee'),
               content: review.feeContent ?? (
                 <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
               )
@@ -222,7 +227,7 @@ export function SendTransferView({
               : []),
             ...(review.afterTotalRows ?? [])
           ],
-          confirmLabel: 'Confirm',
+          confirmLabel: t('common.confirm'),
           preparing: review.preparing
         }
       }}

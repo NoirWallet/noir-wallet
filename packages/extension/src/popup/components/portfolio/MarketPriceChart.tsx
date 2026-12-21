@@ -1,5 +1,6 @@
 import { useCallback, useId, useMemo, useRef, useState } from 'react'
 import type { AssetMarketHistoryPoint, AssetMarketHistoryRange } from '@/core/prices'
+import { useTranslation } from '@/i18n'
 import { formatTimestamp } from '@/lib/format'
 import { formatTokenPrice } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
@@ -12,15 +13,6 @@ import {
   MARKET_PRICE_CHART_WIDTH,
   normalizeMarketPriceTimestamp
 } from '@/popup/services/market-price-chart-model'
-
-const RANGE_LABELS: Readonly<Record<AssetMarketHistoryRange, string>> = Object.freeze({
-  '1d': '1D',
-  '1w': '1W',
-  '1m': '1M',
-  '3m': '3M',
-  '1y': '1Y',
-  all: 'All'
-})
 
 // Ranges that span less than a few days show the time of day in the hover label.
 const INTRADAY_RANGES: ReadonlySet<AssetMarketHistoryRange> = new Set(['1d', '1w'])
@@ -56,6 +48,9 @@ export function MarketPriceChart({
   error,
   onRetry
 }: MarketPriceChartProps) {
+  const { t } = useTranslation()
+  const rangeLabel = (value: AssetMarketHistoryRange) =>
+    value === 'all' ? t('common.all') : value.toUpperCase()
   const gradientId = useId().replace(/:/g, '')
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
@@ -141,9 +136,13 @@ export function MarketPriceChart({
                     {priceAsOfLabel && (
                       <span
                         className="text-muted"
-                        title={priceAsOf ? `Price as of ${formatTimestamp(priceAsOf)}` : undefined}
+                        title={
+                          priceAsOf
+                            ? t('transaction.priceAsOf', { time: formatTimestamp(priceAsOf) })
+                            : undefined
+                        }
                       >
-                        Price as of {priceAsOfLabel}
+                        {t('transaction.priceAsOf', { time: priceAsOfLabel })}
                       </span>
                     )}
                   </>
@@ -158,7 +157,7 @@ export function MarketPriceChart({
           <>
             <svg
               role="img"
-              aria-label={`${RANGE_LABELS[range]} price history`}
+              aria-label={t('transaction.priceHistory', { range: rangeLabel(range) })}
               viewBox={`0 0 ${MARKET_PRICE_CHART_WIDTH} ${MARKET_PRICE_CHART_HEIGHT}`}
               preserveAspectRatio="none"
               className={cn('h-full w-full transition-opacity', loading && 'opacity-55')}
@@ -212,7 +211,7 @@ export function MarketPriceChart({
 
       {error && <InlineError message={error} tone="muted" onRetry={onRetry} className="mt-2" />}
       {showRanges && (availableRanges.length > 0 || loading) && (
-        <div className="mt-2 flex h-7 items-center gap-1" aria-label="Price history range">
+        <div className="mt-2 flex h-7 items-center gap-1" aria-label={t('transaction.priceRange')}>
           {availableRanges.length > 0 ? (
             availableRanges.map(item => (
               <button
@@ -227,7 +226,7 @@ export function MarketPriceChart({
                     : 'text-muted hover:bg-white/5 hover:text-foreground'
                 )}
               >
-                {RANGE_LABELS[item]}
+                {rangeLabel(item)}
               </button>
             ))
           ) : loading ? (

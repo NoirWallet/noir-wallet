@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { encodeAbiParameters } from 'viem'
 
 import {
   createAssetRegistry,
@@ -28,6 +29,7 @@ import {
   parsePreparedEvmTransfer,
   parseEvmTransferIntent
 } from '../../../../src/infrastructure/chains/evm/index.ts'
+import { createEvmRpcClient } from '../../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')
@@ -798,6 +800,66 @@ test.describe('EVM transfer builder', () => {
     expect(error.code).toBe('simulation-failed')
   })
 
+  test('classifies the exact minimum-return RPC revert even if the other preflight fails first', async () => {
+    const reason = 'Min return not reached'
+    const revertMessage = `execution reverted: ${reason}`
+    const revertData = `0x08c379a0${encodeAbiParameters([{ type: 'string' }], [reason]).slice(2)}`
+    const original = {
+      code: 3,
+      message: `${revertMessage}: ${revertData}`,
+      data: revertData
+    }
+    const generic = { code: 3, message: 'execution reverted' }
+    for (const [method, rpcError, expected] of [
+      ['eth_call', original, 'minimum-return-not-met'],
+      [
+        'eth_call',
+        { code: 3, message: `${revertMessage}: 0x08c379a0...` },
+        'minimum-return-not-met'
+      ],
+      [
+        'eth_call',
+        { code: 3, message: ` ${revertMessage}: ${revertData.slice(0, 15)}… ` },
+        'minimum-return-not-met'
+      ],
+      ['eth_call', { code: 3, message: revertMessage }, 'minimum-return-not-met'],
+      ['eth_estimateGas', { ...original, message: reason }, 'minimum-return-not-met'],
+      ['eth_call', { code: 3, message: `${revertMessage}: another reason` }, 'simulation-failed'],
+      ['eth_call', { code: 3, message: `${revertMessage}: 0xdeadbeef` }, 'simulation-failed'],
+      [
+        'eth_call',
+        { ...original, message: `${original.message} while verifying` },
+        'simulation-failed'
+      ],
+      ['eth_call', { ...original, code: -32602 }, 'simulation-failed']
+    ]) {
+      const rpc = createEvmRpcClient(
+        { chainId, rpcUrl: 'https://fixture.example' },
+        async (_url, init) => {
+          const request = JSON.parse(init.body)
+          if (request.method === method) await new Promise(resolve => setImmediate(resolve))
+          return Response.json({
+            jsonrpc: '2.0',
+            id: request.id,
+            error: request.method === method ? rpcError : generic
+          })
+        }
+      )
+      const failure = await captureError(
+        buildEvmContractCall({
+          chainId,
+          chainAccount: account,
+          assets,
+          intent: { chainId, contractAddress: recipient, valueRaw: '0', calldata: '0xdeadbeef' },
+          rpc: transactionRpc({ simulateCall: rpc.simulateCall, estimateGas: rpc.estimateGas })
+        })
+      )
+      expect(failure).toBeInstanceOf(EvmTransactionError)
+      expect(failure.code).toBe(expected)
+      expect(failure.cause).toEqual(expected === 'minimum-return-not-met' ? rpcError : generic)
+    }
+  })
+
   test('encodes ERC-20 transfer calldata and requires a successful return value', async () => {
     let simulatedCall
     const prepared = await buildEvmTransfer({
@@ -1008,6 +1070,7 @@ test.describe('EVM transfer builder', () => {
     expect(revert).toBeInstanceOf(EvmTransactionError)
     expect(revert.code).toBe('simulation-failed')
 
+    const rpcRevert = { code: -32000, message: 'private revert detail', data: '0x1234' }
     const estimateRevert = await captureError(
       buildEvmTransfer({
         chainId,
@@ -1016,40 +1079,27 @@ test.describe('EVM transfer builder', () => {
         intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
         rpc: transactionRpc({
           estimateGas: async () => {
-            throw new EvmRpcError(
-              'rpc-error',
-              'execution reverted',
-              { code: -32000, message: 'private revert detail' },
-              'eth_estimateGas'
-            )
+            throw new EvmRpcError('rpc-error', 'execution reverted', rpcRevert, 'eth_estimateGas')
           }
         })
       })
     )
     expect(estimateRevert).toBeInstanceOf(EvmTransactionError)
     expect(estimateRevert.code).toBe('simulation-failed')
-    expect(estimateRevert.rpcFailure).toEqual({ code: -32000, method: 'eth_estimateGas' })
+    expect(estimateRevert.cause).toBe(rpcRevert)
   })
 
   test('maps provider insufficient-balance failures without exposing provider details', async () => {
-    for (const rpc of [
-      transactionRpc({
-        simulateCall: async () => {
-          throw new EvmRpcError('rpc-error', 'rpc failed', {
-            code: -32000,
-            message: 'insufficient funds for gas * price + value: private provider detail'
-          })
-        }
-      }),
-      transactionRpc({
-        estimateGas: async () => {
-          throw new EvmRpcError('rpc-error', 'rpc failed', {
-            code: -32000,
-            message: 'transaction cost exceeds the account balance'
-          })
+    for (const [rpcOperation, message] of [
+      ['simulateCall', 'insufficient funds for gas * price + value: private provider detail'],
+      ['estimateGas', 'transaction cost exceeds the account balance']
+    ]) {
+      const original = { code: -32000, message }
+      const rpc = transactionRpc({
+        [rpcOperation]: async () => {
+          throw new EvmRpcError('rpc-error', 'rpc failed', original)
         }
       })
-    ]) {
       const error = await captureError(
         buildEvmTransfer({
           chainId,
@@ -1061,7 +1111,8 @@ test.describe('EVM transfer builder', () => {
       )
       expect(error).toBeInstanceOf(EvmTransactionError)
       expect(error.code).toBe('insufficient-funds')
-      expect(error.message).not.toContain('private provider detail')
+      expect(error.message).not.toContain(message)
+      expect(error.cause).toBe(original)
     }
   })
 

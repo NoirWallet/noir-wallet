@@ -26,6 +26,7 @@ export function getNativeZcashDetailFallback(
   )
   if (!definition) return null
   const raw = (value: string | undefined) => parseDisplayUnitAmount(value ?? '0', 8)
+  const bonsai = cachedBalance?.bonsaiAccount
   return {
     asset: { ...parseAssetId(assetId), kind: definition.kind },
     metadata: definition.metadata,
@@ -42,6 +43,10 @@ export function getNativeZcashDetailFallback(
       pendingRaw: raw(cachedBalance?.pending?.total),
       shieldedRaw: raw(cachedBalance?.shielded),
       transparentRaw: raw(cachedBalance?.transparent),
+      ...(bonsai && {
+        bonsaiRaw: (BigInt(bonsai.confirmedZats) + BigInt(bonsai.pendingZats)).toString(),
+        bonsaiPendingRaw: bonsai.pendingZats
+      }),
       shieldedPendingRaw: raw(cachedBalance?.pending?.shielded),
       transparentPendingRaw: raw(cachedBalance?.pending?.transparent)
     }
@@ -65,6 +70,35 @@ export function getAssetDetailBalanceFiat(
   if (amountRaw === '0') return '0'
   if (amountRaw === null || priceUsd === undefined) return null
   return new Big(formatBaseUnitDecimalAmount(amountRaw, decimals)).times(priceUsd).toFixed()
+}
+
+export function getPublicZcashDetailBalances(
+  balance: PortfolioBalanceView | undefined,
+  decimals: number,
+  priceUsd: string | undefined,
+  transparent: string | undefined,
+  bonsai: string | undefined
+) {
+  const formatBalance = (raw: string | undefined, pendingRaw: string | undefined) => ({
+    raw,
+    amount: raw === undefined ? null : formatDisplayTokenAmount(raw, decimals),
+    fiat: getAssetDetailBalanceFiat(raw ?? null, decimals, priceUsd),
+    pending:
+      pendingRaw && BigInt(pendingRaw) > 0n ? formatDisplayTokenAmount(pendingRaw, decimals) : null
+  })
+  const rows = [
+    {
+      source: 'transparent' as const,
+      address: transparent,
+      ...formatBalance(balance?.transparentRaw, balance?.transparentPendingRaw)
+    },
+    {
+      source: 'bonsai' as const,
+      address: bonsai,
+      ...formatBalance(balance?.bonsaiRaw, balance?.bonsaiPendingRaw)
+    }
+  ]
+  return rows.filter(row => row.address || row.raw !== undefined || row.source === 'transparent')
 }
 
 export function getAssetDetailCategories(

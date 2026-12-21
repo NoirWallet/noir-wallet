@@ -6,8 +6,7 @@ import {
   findSwapTokenForDisplaySeed,
   getSwapCatalogDisplaySeeds,
   loadTokenCatalogByChain,
-  mergeTokenCatalogs,
-  pickProvisionalSwapSource
+  mergeTokenCatalogs
 } from '../../../src/popup/services/swap-catalog-loading.ts'
 
 const zcashChain = {
@@ -123,7 +122,7 @@ test('publishes a healthy chain before slow chains finish and stops queued work 
   expect(await loading).toEqual([token])
 })
 
-test('publishes cached chains immediately and requests only missing chains', async () => {
+test('publishes cached chains immediately and retries a failed missing chain', async () => {
   let release
   const pending = new Promise(resolve => {
     release = resolve
@@ -156,6 +155,7 @@ test('publishes cached chains immediately and requests only missing chains', asy
       listTokens: async input => {
         calls.push(input.tokenListChainIds[0])
         await pending
+        if (calls.length === 1) return { tokens: [], failedChainIds: [137] }
         return { tokens: [fresh], failedChainIds: [] }
       }
     }
@@ -164,10 +164,11 @@ test('publishes cached chains immediately and requests only missing chains', asy
   expect(calls).toEqual([137])
   release()
   expect(await loading).toEqual([cached, fresh])
+  expect(calls).toEqual([137, 137])
   expect(updates).toEqual([[cached], [fresh]])
 })
 
-test('uses valid source assets from a partial chain response without accepting a failed strict search', async () => {
+test('keeps partial assets for the form but waits for a complete selector catalog', async () => {
   const eth = {
     assetId: 'nep141:eth.omft.near',
     tokenListChainId: 1,
@@ -191,80 +192,71 @@ test('uses valid source assets from a partial chain response without accepting a
   ).toEqual([eth])
   expect(published).toEqual([eth])
 
-  await expect(
-    loadTokenCatalogByChain(
-      'from',
-      [1],
-      false,
-      () => {},
-      () => false,
-      client,
-      { strict: true }
-    )
-  ).rejects.toThrow(/chain 1/)
+  const selectorUpdates = []
   expect(
     await loadTokenCatalogByChain(
       'from',
       [1],
       false,
-      () => {},
+      tokens => selectorUpdates.push(...tokens),
       () => false,
-      { listTokens: async () => ({ tokens: [], failedChainIds: [1] }) }
+      client,
+      { requireComplete: true }
     )
   ).toEqual([])
+  expect(selectorUpdates).toEqual([])
 })
 
-test('strict single-chain search preserves the provider failure', async () => {
+test('keeps an exhausted selector failure in the console', async t => {
   const failure = new Error('Provider unavailable')
-  const calls = []
+  const consoleError = t.mock.method(console, 'error', () => {})
+  const updates = []
+  let attempts = 0
   await expect(
     loadTokenCatalogByChain(
       'cross-chain-to',
       [137],
       false,
-      tokens => calls.push(tokens),
+      tokens => updates.push(...tokens),
       () => false,
       {
         listTokens: async () => {
+          attempts += 1
           throw failure
         }
       },
-      { strict: true }
+      { requireComplete: true }
     )
-  ).rejects.toBe(failure)
-  expect(calls).toEqual([])
-  await expect(
-    loadTokenCatalogByChain(
+  ).resolves.toEqual([])
+  expect(attempts).toBe(2)
+  expect(updates).toEqual([])
+  expect(consoleError.mock.calls.at(-1)?.arguments[0]).toBe(failure)
+})
+
+test('accepts an empty catalog but retries a response containing only another chain', async () => {
+  for (const [tokens, expectedAttempts] of [
+    [[], 1],
+    [[{ tokenListChainId: 1, assetId: 'wrong-chain' }], 2]
+  ]) {
+    const updates = []
+    let attempts = 0
+    const result = await loadTokenCatalogByChain(
       'cross-chain-to',
       [137],
       false,
-      tokens => calls.push(tokens),
+      next => updates.push(...next),
       () => false,
       {
-        listTokens: async () => ({
-          tokens: [{ tokenListChainId: 1, assetId: 'wrong-chain' }],
-          failedChainIds: []
-        })
-      },
-      { strict: true }
+        listTokens: async () => {
+          attempts += 1
+          return { tokens, failedChainIds: [] }
+        }
+      }
     )
-  ).rejects.toThrow(/chain 137/)
-  expect(calls).toEqual([])
-})
-
-test('strict single-chain search accepts an authoritative empty catalog', async () => {
-  const updates = []
-  const result = await loadTokenCatalogByChain(
-    'cross-chain-to',
-    [137],
-    false,
-    tokens => updates.push(tokens),
-    () => false,
-    { listTokens: async () => ({ tokens: [], failedChainIds: [] }) },
-    { strict: true }
-  )
-  expect(result).toEqual([])
-  expect(updates).toEqual([])
+    expect(result).toEqual([])
+    expect(updates).toEqual([])
+    expect(attempts).toBe(expectedAttempts)
+  }
 })
 
 test('excludes deprecated routes from cached and live Swap catalogs', async () => {
@@ -285,7 +277,6 @@ test('excludes deprecated routes from cached and live Swap catalogs', async () =
   }
   const cached = mergeTokenCatalogs([current, legacy])
   expect(cached).toEqual([current])
-  expect(pickProvisionalSwapSource(cached, legacy.assetId)).toEqual(current)
 
   const published = []
   const loaded = await loadTokenCatalogByChain(

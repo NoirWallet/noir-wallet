@@ -9,9 +9,21 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions
 } from '../../../src/core/chains/registry/index.ts'
+import { filterAssetDefinitionsForChains } from '../../../src/core/chains/registry/asset-registry.ts'
+import { createFeatureGatedChainRegistry } from '../../../src/core/chains/registry/feature-gated-registry.ts'
 import { parseAssetPriceReadModel } from '../../../src/core/prices/index.ts'
+import {
+  ASSET_PRICE_FRESH_MS,
+  isFreshWalletAssetPrice,
+  isBatchPrice
+} from '../../../src/core/prices/asset-price.ts'
 import { getAssetPriceSourceMappings } from '../../../src/core/prices/asset-market-mappings.ts'
+import {
+  MAINNET_FAST_PRICE_ASSET_IDS,
+  readRheaBatchPrices
+} from '../../../src/services/market/rhea-batch-prices.ts'
 import { DexScreenerMarketChangeService } from '../../../src/store/price/dex-screener-market-change-service.ts'
+import { readBatchPrices } from '../../../src/store/price/batch-price-requests.ts'
 import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
 import {
   BackgroundAssetPriceService,
@@ -23,6 +35,223 @@ import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat
 } from '../../../src/core/portfolio/portfolio-fiat.ts'
+
+const BATCH_PRICE_UPDATED = '2026-12-08T11:30:00Z'
+
+function batchPrice(assetId, extra = {}) {
+  return {
+    assetId,
+    status: 'fresh',
+    priceUsd: '123.456789012345678901',
+    source: 'cex',
+    updatedAt: BATCH_PRICE_UPDATED,
+    ...extra
+  }
+}
+
+test('PancakeSwap prices match exact chain and contract, falling back only for uncovered assets', async context => {
+  const address = '0xd4578f7c35c8521e12bf774e030790aed6d97777'
+  const zero = '0x0000000000000000000000000000000000000000'
+  const halo = `eip155:56/erc20:${address}`
+  const bnb = 'eip155:56/slip44:714'
+  const other = `eip155:1/erc20:${address}`
+  const polygon = `eip155:137/erc20:${address}`
+  const queries = []
+  const fallback = []
+  context.mock.method(globalThis, 'fetch', async (input, init) => {
+    const url = new URL(input)
+    if (url.hostname === 'wallet-api.pancakeswap.com') {
+      queries.push(decodeURIComponent(url.pathname))
+      return Response.json({
+        [`56:${address}`]: 0.19293151265842537,
+        [`56:${zero}`]: 428.45,
+        [`1:${address}`]: 0,
+        [`137:${address}`]: 999
+      })
+    }
+    const { assetIds } = JSON.parse(init.body)
+    fallback.push(...assetIds)
+    return Response.json({ prices: assetIds.map(id => batchPrice(id)) })
+  })
+  const quotes = await readBatchPrices([
+    halo,
+    bnb,
+    halo,
+    other,
+    polygon,
+    `eip155:97/erc20:${address}`
+  ])
+  expect(queries).toEqual([`/v1/prices/list/56:${address},56:${zero},1:${address}`])
+  expect(fallback.sort()).toEqual([other, polygon].sort())
+  const model = parseAssetPriceReadModel({
+    source: 'wallet-market-data',
+    status: 'ready',
+    fetchedAt: Date.now(),
+    quotes,
+    missingAssetIds: []
+  })
+  expect(model.quotes).toHaveLength(4)
+  expect(model.quotes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        assetId: halo,
+        source: 'pancakeswap',
+        priceUsd: '0.19293151265842537'
+      }),
+      expect.objectContaining({ assetId: bnb, source: 'pancakeswap', priceUsd: '428.45' })
+    ])
+  )
+  expect(model.quotes.every(isBatchPrice)).toBe(true)
+})
+
+test('RHEA batch prices translate native coin identities and keep wrappers tied to their contracts', async context => {
+  const wbtc = 'eip155:1/erc20:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599'
+  const weth = 'eip155:1/erc20:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+  const wbnb = 'eip155:56/erc20:0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c'
+  const wnear = 'near:mainnet/nep141:wrap.near'
+  const wrappedZec = 'near:mainnet/nep141:zec.omft.near'
+  const nbtc = 'near:mainnet/nep141:nbtc.bridge.near'
+  const neth = 'near:mainnet/nep141:eth.bridge.near'
+  const btcb = 'eip155:56/erc20:0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c'
+  const nativePrices = [
+    ['bip122:000000000019d6689c085ae165831e93/slip44:0', wbtc],
+    ['eip155:1/slip44:60', weth],
+    ['eip155:42161/slip44:60', weth],
+    ['eip155:56/slip44:714', wbnb],
+    ['near:mainnet/slip44:397', wnear],
+    ['bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', wrappedZec]
+  ]
+  const wrappers = [wbtc, weth, wbnb, wnear, wrappedZec, nbtc, neth, btcb]
+  const nativeIds = nativePrices.map(([id]) => id)
+  const sameContractOnWrongChain = wbtc.replace('eip155:1/', 'eip155:56/')
+  const lookalikeIds = [sameContractOnWrongChain, 'near:mainnet/nep141:nbtc.example.near']
+  const unsupportedIds = [
+    wbtc.replace('eip155:1/', 'eip155:11155111/'),
+    wbtc.replace('eip155:1/', 'eip155:99999999/'),
+    'near:testnet/nep141:wrap.near',
+    'eip155:137/slip44:60',
+    'eip155:137/slip44:966',
+    'eip155:1/erc20:0x1234',
+    'near:mainnet/nep141:two..dots.near',
+    'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+    'catalog:rhea/test'
+  ]
+  const fastIds = [...nativeIds, ...wrappers]
+  expect(MAINNET_FAST_PRICE_ASSET_IDS).toEqual(expect.arrayContaining(fastIds))
+  expect(
+    [...lookalikeIds, ...unsupportedIds].filter(id => MAINNET_FAST_PRICE_ASSET_IDS.includes(id))
+  ).toEqual([])
+
+  const fetchedAt = Date.parse('2026-12-08T12:00:00Z')
+  context.mock.method(Date, 'now', () => fetchedAt)
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      prices: [...wrappers]
+        .reverse()
+        .map(id => batchPrice(id, id === neth ? { source: 'rhea', priceUsd: '1200.05' } : {}))
+    })
+  )
+  const checksummedWbtc = wbtc.replace(/0x(.+)/, (_, address) => `0x${address.toUpperCase()}`)
+  await expect(readRheaBatchPrices(unsupportedIds)).resolves.toEqual([])
+  expect(fetchMock.mock.callCount()).toBe(0)
+  const quotes = await readRheaBatchPrices([
+    ...fastIds,
+    ...lookalikeIds,
+    ...unsupportedIds,
+    checksummedWbtc,
+    nativeIds[0]
+  ])
+  expect(fetchMock.mock.callCount()).toBe(1)
+  const [url, init] = fetchMock.mock.calls[0].arguments
+  expect(String(url)).toBe('https://api.rhea.finance/api/prices/batch')
+  expect(init).toMatchObject({
+    method: 'POST',
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer'
+  })
+  expect(init.headers.get('Content-Type')).toBe('application/json')
+  expect(init.headers.get('Authorization')).toBeNull()
+  expect(JSON.parse(init.body)).toEqual({ assetIds: [...wrappers, ...lookalikeIds] })
+  expect(quotes.map(quote => quote.assetId).sort()).toEqual(fastIds.sort())
+  expect(quotes.every(isBatchPrice)).toBe(true)
+  const byId = new Map(quotes.map(quote => [quote.assetId, quote]))
+  for (const [nativeId, wrapperId] of nativePrices) {
+    expect(byId.get(nativeId)).toEqual({ ...byId.get(wrapperId), assetId: nativeId })
+  }
+  expect(byId.get(neth)?.priceUsd).toBe('1200.05')
+  expect(byId.get(wbtc)).toMatchObject({
+    priceUsd: '123.456789012345678901',
+    source: 'rhea-batch',
+    sourceUpdatedAt: Date.parse(BATCH_PRICE_UPDATED),
+    fetchedAt,
+    freshness: 'fresh'
+  })
+})
+
+test('RHEA batch prices keep valid rows when siblings or entire groups fail', async context => {
+  const assetIds = Array.from(
+    { length: 109 },
+    (_, index) => `eip155:1/erc20:0x${(index + 1).toString(16).padStart(40, '0')}`
+  )
+  const requestBodies = []
+  context.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const body = JSON.parse(init.body)
+    requestBodies.push(body)
+    if (body.assetIds[0] === assetIds[0]) {
+      return Response.json({ code: -1, msg: 'Request failed', data: null })
+    }
+    if (body.assetIds[0] === assetIds[50]) throw new TypeError('Network unavailable')
+    const [good, unavailable, missing, badDecimal, numericPrice, wrongTime, otherAsset, duplicate] =
+      body.assetIds
+    return Response.json({
+      prices: [
+        batchPrice(unavailable, { status: 'unavailable', priceUsd: null }),
+        batchPrice(badDecimal, { priceUsd: '0' }),
+        batchPrice(numericPrice, { priceUsd: 1 }),
+        batchPrice(wrongTime, { updatedAt: '2026-02-30T01:00:00Z' }),
+        batchPrice(otherAsset, { source: 'dex' }),
+        batchPrice(duplicate),
+        batchPrice(duplicate, { priceUsd: '1' }),
+        batchPrice(assetIds[0]),
+        batchPrice(good)
+      ]
+    })
+  })
+  const quotes = await readRheaBatchPrices([...assetIds, assetIds[49], assetIds[100]])
+  expect(requestBodies).toEqual([
+    { assetIds: assetIds.slice(0, 50) },
+    { assetIds: assetIds.slice(50, 100) },
+    { assetIds: assetIds.slice(100) }
+  ])
+  expect(quotes.map(quote => quote.assetId).sort()).toEqual([assetIds[100], assetIds[106]])
+  expect(quotes.every(isBatchPrice)).toBe(true)
+})
+
+test('uses fetch time for RHEA batch freshness and source time for existing wallet quotes', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z')
+  const batch = {
+    assetId: 'eip155:1/slip44:60',
+    source: 'rhea-batch',
+    priceUsd: '123.45',
+    sourceUpdatedAt: Date.parse(BATCH_PRICE_UPDATED),
+    fetchedAt: now,
+    freshness: 'fresh'
+  }
+  const legacy = { ...batch, source: 'near-intents-1click' }
+  const model = parseAssetPriceReadModel({
+    source: 'wallet-market-data',
+    status: 'ready',
+    fetchedAt: now,
+    quotes: [batch],
+    missingAssetIds: []
+  })
+  expect(model.quotes).toEqual([batch])
+  expect(isFreshWalletAssetPrice(batch, now + ASSET_PRICE_FRESH_MS)).toBe(true)
+  expect(isFreshWalletAssetPrice(batch, now + ASSET_PRICE_FRESH_MS + 1)).toBe(false)
+  expect(isFreshWalletAssetPrice(legacy, now)).toBe(false)
+})
 
 function token(mapping, now, price, extra = {}) {
   return {
@@ -77,7 +306,7 @@ test('refreshes only cached custom prices while viewing a bundled asset', async 
           missingAssetIds: []
         }
       },
-      refresh: async () => ({
+      refreshExcluding: async () => ({
         source: 'wallet-market-data',
         status: 'error',
         fetchedAt: 1,
@@ -934,4 +1163,18 @@ test('portfolio fiat summary excludes non-zero assets with missing prices', () =
     metadata: { name: 'Custom Token', symbol: 'CUSTOM', decimals: 18 }
   }
   expect(hasRetryablePortfolioPriceGap({ assets: [customAsset] }, prices)).toBe(false)
+})
+
+test('a build without EVM chains maps prices without touching them', () => {
+  // The Zcash-only build gates the chain registry, as the background does at startup.
+  const chains = createFeatureGatedChainRegistry(createInitialProductChainRegistry('mainnet'), [
+    'chain.zcash'
+  ])
+  const assets = createAssetRegistry(
+    chains,
+    filterAssetDefinitionsForChains(getBundledInitialProductAssetDefinitions('mainnet'), chains)
+  )
+  const mappings = getAssetPriceSourceMappings('mainnet', assets)
+  expect(mappings.length).toBeGreaterThan(0)
+  expect(mappings.every(mapping => !mapping.assetId.startsWith('eip155:'))).toBe(true)
 })

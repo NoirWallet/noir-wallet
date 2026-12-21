@@ -8,6 +8,7 @@ export function resolveZcashResultView(
   let step = result.step
   if (record?.status === 'success' || record?.status === 'failed') step = record.status
   else if (record?.status === 'confirming') step = 'confirming'
+  else if (record?.status === 'pending' && record.submissionUnknown) step = 'pending'
   else if (record?.txHash && (step === 'idle' || step === 'pending')) step = 'submitted'
   return {
     step,

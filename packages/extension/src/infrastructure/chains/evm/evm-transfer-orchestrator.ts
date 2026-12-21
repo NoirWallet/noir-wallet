@@ -155,6 +155,8 @@ export interface PrepareEvmTransferInput {
   readonly replacementMayBeUnknown?: boolean
   readonly speedUpOf?: TransactionGraph
   readonly nonceRecoveryNonce?: string
+  /** Unbroadcast review being replaced. It must not consume the next nonce. */
+  readonly ignoredPendingTransactionId?: TransactionId
 }
 
 export interface EvmNonceRecoveryState {
@@ -193,6 +195,7 @@ export interface ApproveEvmTransferInput extends ContinueEvmTransferInput {
 export interface EvmTransferSubmission {
   readonly status: 'broadcast' | 'signed-pending-broadcast'
   readonly graph: TransactionGraph
+  readonly cause?: unknown
 }
 
 export interface EvmExternalSignatureRequired {
@@ -720,7 +723,9 @@ export class EvmTransferOrchestrator {
             normalizeScope(input.chainAccount.scope),
             input.chainAccount.scope.chainId,
             sender,
-            input.signal
+            input.signal,
+            undefined,
+            input.ignoredPendingTransactionId
           )
     const sharedBuildInput = {
       chainId: input.chainAccount.scope.chainId,
@@ -1164,7 +1169,8 @@ export class EvmTransferOrchestrator {
     chainId: ChainId,
     sender: string,
     signal?: AbortSignal,
-    protectedTransactionId?: TransactionId
+    protectedTransactionId?: TransactionId,
+    ignoredTransactionId?: TransactionId
   ): Promise<string> {
     const queue = await this.readNonceQueue(scope, chainId, sender, signal)
     if (queue.uncertainHead) {
@@ -1177,6 +1183,10 @@ export class EvmTransferOrchestrator {
       protectedTransactionId
     )
     for (const pending of pendingRecords) {
+      // The review being replaced has not been broadcast, so its nonce stays available.
+      if (ignoredTransactionId !== undefined && pending.transactionId === ignoredTransactionId) {
+        continue
+      }
       if (pending.phase === 'signed') {
         const graph = await this.pendingStore.getReviewGraph(pending.transactionId)
         const sameScope =
@@ -1395,9 +1405,9 @@ export class EvmTransferOrchestrator {
 
     try {
       await this.pendingStore.put(pending, graph)
-    } catch {
+    } catch (error) {
       await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Approved EVM signing request could not be persisted')
+      throw new Error('Approved EVM signing request could not be persisted', { cause: error })
     }
 
     let signed: SigningResult
@@ -1428,7 +1438,7 @@ export class EvmTransferOrchestrator {
       })
     } catch (error) {
       await this.failConsumedSigning(pending)
-      throw error
+      throw new Error('Signed EVM transaction failed integrity validation', { cause: error })
     }
 
     const signedPending: SignedPendingEvmTransfer = Object.freeze({
@@ -1447,9 +1457,9 @@ export class EvmTransferOrchestrator {
         externalReference: `evm-nonce:${pending.prepared.transaction.nonce}`
       })
       await this.pendingStore.put(signedPending, graph)
-    } catch {
+    } catch (error) {
       await this.failConsumedSigning(pending)
-      throw new Error('Signed EVM transaction could not be persisted')
+      throw new Error('Signed EVM transaction could not be persisted', { cause: error })
     }
     graph = await this.persistSignedGraph(signedPending, graph)
     return this.broadcast(signedPending, input.signal, graph)
@@ -1784,6 +1794,7 @@ export class EvmTransferOrchestrator {
       throw new EvmTransactionError('stale-nonce', 'The signed EVM transaction is already terminal')
     }
     let accepted = false
+    let broadcastError: unknown
     try {
       await broadcastSignedEvmTransaction({
         rawTransaction: pending.rawTransaction,
@@ -1792,12 +1803,14 @@ export class EvmTransferOrchestrator {
         signal
       })
       accepted = true
-    } catch {
+    } catch (error) {
+      broadcastError = error
       accepted = await this.rpc.hasTransaction(pending.transactionHash, signal).catch(() => false)
     }
     if (!accepted) {
       await Promise.resolve(this.onPendingBroadcast?.()).catch(() => {})
-      return Object.freeze({ status: 'signed-pending-broadcast', graph: signedGraph })
+      const result = { status: 'signed-pending-broadcast' as const, graph: signedGraph }
+      return Object.freeze(Object.defineProperty(result, 'cause', { value: broadcastError }))
     }
     const graph = await this.applyStatus(pending, 'broadcast', {
       transactionHash: pending.transactionHash

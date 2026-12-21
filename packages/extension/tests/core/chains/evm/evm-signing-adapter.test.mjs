@@ -29,7 +29,8 @@ const transaction = {
   accessList: []
 }
 
-function rawPrepared(to = checksumContract) {
+// The engine echoes the cached transaction with checksum-cased addresses.
+function rawPrepared(to = checksumContract, echoed = { ...transaction, to: checksumContract }) {
   return {
     requestId: 1,
     account,
@@ -44,7 +45,8 @@ function rawPrepared(to = checksumContract) {
       maximumFeeWei: '325000000000000',
       calldataBytes: 68,
       methodSelector: '0xa9059cbb'
-    }
+    },
+    transaction: echoed
   }
 }
 
@@ -122,6 +124,22 @@ test.describe('EVM signing adapter address binding', () => {
         1_800_000_000_000
       )
     ).rejects.toThrow(/summary does not match/)
+  })
+
+  test('rejects a cached transaction that differs from the request', async () => {
+    for (const echoed of [
+      { ...transaction, value: '1' },
+      { ...transaction, to: '0x0000000000000000000000000000000000000001' }
+    ]) {
+      await expect(
+        adaptPreparedSigning(
+          rawPrepared(checksumContract, echoed),
+          payload,
+          'signing-command:3',
+          1_800_000_000_000
+        )
+      ).rejects.toThrow(/does not match the request/)
+    }
   })
 
   test('binds an imported private-key signer to index zero without inventing an HD path', async () => {

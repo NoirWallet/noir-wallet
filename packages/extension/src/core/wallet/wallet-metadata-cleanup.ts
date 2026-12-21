@@ -1,4 +1,5 @@
 import type { WalletItem } from '@/types'
+import { firstProjectedAccount } from './account-network-selection'
 
 export interface WalletMetadataState {
   readonly wallets: readonly WalletItem[]
@@ -24,20 +25,14 @@ export function removeWalletMetadata(
   for (const account of removed?.accounts ?? []) {
     delete accountDisplayNames[`${walletId}_${account.id}`]
   }
-  const nextWallet =
-    state.currentWalletId === walletId
-      ? wallets.find(wallet => wallet.accounts.length > 0)
-      : undefined
+  const removedActive = state.currentWalletId === walletId
+  const next = removedActive ? firstProjectedAccount(wallets) : null
 
   return {
     wallets,
     accountDisplayNames,
-    currentWalletId:
-      state.currentWalletId === walletId ? (nextWallet?.id ?? null) : state.currentWalletId,
-    currentAccountId:
-      state.currentWalletId === walletId
-        ? (nextWallet?.accounts[0]?.id ?? null)
-        : state.currentAccountId
+    currentWalletId: removedActive ? (next?.walletId ?? null) : state.currentWalletId,
+    currentAccountId: removedActive ? (next?.accountId ?? null) : state.currentAccountId
   }
 }
 
@@ -57,19 +52,17 @@ export function removeAccountMetadata(
       : wallet
   )
   const remainingWallet = wallets.find(wallet => wallet.id === walletId)
-  const nextWallet =
-    remainingWallet?.accounts.length === 0
-      ? wallets.find(wallet => wallet.id !== walletId && wallet.accounts.length > 0)
-      : remainingWallet
   const currentAccountRemoved =
     state.currentWalletId === walletId && state.currentAccountId === accountId
+  const next = currentAccountRemoved
+    ? (firstProjectedAccount(remainingWallet ? [remainingWallet] : []) ??
+      firstProjectedAccount(wallets))
+    : null
 
   return {
     wallets,
     accountDisplayNames,
-    currentWalletId: currentAccountRemoved ? (nextWallet?.id ?? null) : state.currentWalletId,
-    currentAccountId: currentAccountRemoved
-      ? (nextWallet?.accounts[0]?.id ?? null)
-      : state.currentAccountId
+    currentWalletId: currentAccountRemoved ? (next?.walletId ?? null) : state.currentWalletId,
+    currentAccountId: currentAccountRemoved ? (next?.accountId ?? null) : state.currentAccountId
   }
 }

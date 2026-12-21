@@ -130,6 +130,62 @@ test('uses the attested credential binding for Background-only EVM prepare and c
   await client.destroy()
 })
 
+test('derives task PEAs only for the requested task scopes', async () => {
+  // Public `public-abandon-12` task PEA vectors from the pinned multichain WASM package.
+  const vectors = {
+    'noir:task:v1:0:0': {
+      address: '0x60d4E919c5e28c66C42B730F19D198ECC7b071d6',
+      publicKey: '0x0306440ca2de2514e0c3b65d012a09f972ee9b0cd56c9f59f2a539c8540d5bda0d'
+    },
+    'noir:task:v1:0:1': {
+      address: '0xe597F8581051088f79b915914Ed4D8BbAfbf7AFb',
+      publicKey: '0x02394854e14e7d6fe49ff12e5c75890e67dc1546785f9d75a913b0a0581e7734d5'
+    }
+  }
+  const taskPea = appId => ({
+    ...vectors[appId],
+    curve: 'secp256k1',
+    derivationScheme: 'pea_v1',
+    parent: { addressIndex: 0 },
+    appId
+  })
+  const appIds = ['noir:task:v1:0:0', 'noir:task:v1:0:1']
+  const forwarded = []
+  let respond = requested => requested.map(taskPea)
+  const client = new EvmMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    now: () => 1_000,
+    createCommandId: (() => {
+      let index = 0
+      return () => `keyring-command:task-pea:${++index}`
+    })(),
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      forwarded.push([command.operation, command.payload])
+      return createKeyringCommandSuccess(command.commandId, respond(command.payload.appIds))
+    }
+  })
+
+  await expect(client.deriveTaskPeas(keyDomainId, 0, appIds)).resolves.toEqual(appIds.map(taskPea))
+  expect(forwarded).toEqual([
+    ['account.derive-public', { family: 'task-pea', addressIndex: 0, appIds }]
+  ])
+
+  respond = requested => requested.slice(1).map(taskPea)
+  await expect(client.deriveTaskPeas(keyDomainId, 0, appIds)).rejects.toMatchObject({
+    code: 'INVALID_RESPONSE'
+  })
+  respond = requested => [...requested].reverse().map(taskPea)
+  await expect(client.deriveTaskPeas(keyDomainId, 0, appIds)).rejects.toMatchObject({
+    code: 'INVALID_RESPONSE'
+  })
+  await expect(client.deriveTaskPeas(keyDomainId, 0, ['dapp.example.com'])).rejects.toThrow(
+    'task PEA appId is invalid'
+  )
+  expect(forwarded).toHaveLength(3)
+  await client.destroy()
+})
+
 test('rejects a worker response whose prepared summary is bound to another chain', async () => {
   const client = new EvmMultichainSigningClient({
     credentials: { getCredentialBinding: async () => binding },

@@ -3,13 +3,23 @@
  */
 
 import type { FundingSource, Network, ZcashBalance } from '@/types'
-import type { TransferEstimate, TransferResult } from '@/core/zcash/transfer-result'
+import type {
+  TransferEstimate,
+  TransferResult,
+  WasmTransferQuoteId
+} from '@/core/zcash/transfer-result'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
 import type { WorkerRpcErrorResponse } from './rpc-errors'
 import type {
   BallotDecision,
+  BonsaiBalance,
+  BonsaiDiscovery,
+  BonsaiStatus,
+  BonsaiTransferQuote,
   PreparedVotingRound,
+  TransparentHistorySliceResult,
+  UnifiedAddressComponents,
   VotingActionResult,
   VotingDiscovery,
   VotingEligibility,
@@ -21,8 +31,8 @@ import type {
 
 export type {
   BallotDecision,
-  PreparedVotingRound,
-  VotingActionResult,
+  BonsaiDiscovery,
+  BonsaiTransferQuote,
   VotingDiscovery,
   VotingEligibility,
   VotingErrorCode,
@@ -30,6 +40,9 @@ export type {
   VotingRoundPhase,
   VotingRoundStatus
 }
+
+export type BonsaiDiscoveryCheckpoint = Pick<BonsaiDiscovery, 'height' | 'blockHash'>
+
 /**
  * All wallet.* RPCs require walletId to route to the correct WebWallet instance.
  */
@@ -42,9 +55,21 @@ interface WalletRouted {
   walletId: string
 }
 
+export interface WalletSummaryOptions {
+  allowDuringSync?: boolean
+  requireFresh?: boolean
+}
+
 export interface JournalReplayOptions {
   /** Finish applying completed batches before persisting an interrupted sync. */
   allowAfterAbort?: boolean
+  debugRequestId?: string
+}
+
+export interface WalletSnapshotOptions {
+  allowDuringSyncSession?: boolean
+  requireWrite?: boolean
+  debugRequestId?: string
 }
 
 export interface SyncOwner {
@@ -92,6 +117,7 @@ export interface MaxTransferEstimate {
   feeZats: string
   marginalFeeZats: string
   feeQuote: FeeQuote
+  quoteId?: WasmTransferQuoteId
 }
 
 export interface ZcashCredentialCapsule {
@@ -102,16 +128,23 @@ export interface ZcashCredentialCapsule {
   readonly ciphertext: Uint8Array
 }
 
-export type WasmUnifiedAddresses = {
-  sapling_zs?: string
-  orchard?: string
-  transparent?: string | null
+export type WasmUnifiedAddresses = Omit<
+  UnifiedAddressComponents,
+  'transparent' | 'address_index'
+> & {
   unified: string
-  full_unified?: string
+  transparent?: string | null
   address_index?: number | null
 }
 
 export interface RPCSchema {
+  'credential.preparePublicKeys': {
+    request: RPCSchema['credential.bind']['request'] & {
+      network: Network
+      accountIndexes: readonly number[]
+    }
+    response: true
+  }
   'credential.bind': {
     request: {
       walletId: string
@@ -131,6 +164,28 @@ export interface RPCSchema {
       globalUnlockEpoch: string
     }
     response: 'locked' | 'unlocked'
+  }
+  'credential.getBonsaiReceiveAddresses': {
+    request: WalletRouted & { network: Network; globalUnlockEpoch: string }
+    response: { walletId: string; accountIndex: number; bonsai: string }[]
+  }
+  'credential.getBonsaiAccountPage': {
+    request: WalletRouted & {
+      accountId: number
+      startIndex: number
+      checkpoint?: BonsaiDiscoveryCheckpoint
+    }
+    response: BonsaiDiscovery
+  }
+  'credential.quoteBonsaiTransfer': {
+    request: WalletRouted & {
+      accountId: number
+      accountIndex: number
+      receiverIndex: number
+      to: string
+      amountZats?: string
+    }
+    response: BonsaiTransferQuote
   }
   'credential.lockAll': {
     request: { globalUnlockEpoch: string }
@@ -212,6 +267,14 @@ export interface RPCSchema {
     request: WalletRouted
     response: number[]
   }
+  'wallet.getBonsaiBalance': {
+    request: { walletId: string; address: string }
+    response: BonsaiBalance
+  }
+  'wallet.getBonsaiStatus': {
+    request: WalletRouted
+    response: BonsaiStatus
+  }
   'wallet.getAccountHdIndex': {
     request: WalletRouted & { accountId: number }
     response: number | null
@@ -232,20 +295,12 @@ export interface RPCSchema {
     request: WalletRouted & { accountId: number }
     response: WasmUnifiedAddresses
   }
-  'wallet.getBlockByTime': {
-    request: WalletRouted & { timestamp: number }
-    response: number
-  }
-  'wallet.getBlockTime': {
-    request: WalletRouted & { height: number }
-    response: number
-  }
   'wallet.getTransactionHistory': {
     request: WalletRouted & { accountId: number }
     response: WasmTransactionEntry[]
   }
   'wallet.getWalletSummary': {
-    request: WalletRouted & { allowDuringSync?: boolean }
+    request: WalletRouted & WalletSummaryOptions
     response: {
       account_balances: Record<string, any>
       chain_tip_height: number
@@ -254,21 +309,9 @@ export interface RPCSchema {
       next_sapling_subtree_index: number
     } | null
   }
-  'wallet.sync': {
-    request: WalletRouted
-    response: void
-  }
   'wallet.syncNextBatch': {
     request: WalletRouted & { batchSize?: number }
     response: boolean
-  }
-  'wallet.syncNextBatchOptimized': {
-    request: WalletRouted & { batchSize?: number }
-    response: boolean
-  }
-  'wallet.getLatestHeight': {
-    request: WalletRouted
-    response: number
   }
   'wallet.getLatestBlock': {
     request: WalletRouted
@@ -284,8 +327,12 @@ export interface RPCSchema {
     response: Uint8Array[]
   }
   'wallet.persistDb': {
-    request: WalletRouted & { key: string; allowDuringSyncSession?: boolean }
+    request: WalletRouted & WalletSnapshotOptions & { key: string }
     response: boolean
+  }
+  'wallet.commitSyncCheckpoint': {
+    request: WalletRouted & SyncOwner & { network: Network }
+    response: number
   }
   'wallet.prepareSyncBatch': {
     request: WalletRouted & { batchId: string; batchSize?: number; refresh?: boolean }
@@ -314,9 +361,17 @@ export interface RPCSchema {
     request: WalletRouted &
       (
         | (JournalReplayOptions & { network: string; journalWalletId: string })
-        | { entries: Uint8Array[] }
+        | { entries: Uint8Array[]; debugRequestId?: string }
       )
     response: number
+  }
+  'wallet.processTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: TransparentHistorySliceResult
+  }
+  'wallet.cancelTransparentHistory': {
+    request: WalletRouted & { sliceId: string }
+    response: boolean
   }
   'wallet.beginSyncSession': {
     request: WalletRouted & SyncOwner
@@ -376,7 +431,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       signer?: 'keystone' | 'ledger'
-      fundingSource?: 'shielded' | 'transparent'
+      fundingSource?: FundingSource
     }
     response: HardwarePcztPair
   }
@@ -414,8 +469,18 @@ export interface RPCSchema {
       amount: string
       memo?: string
       fundingSource?: FundingSource
+      approvedFeeZats: string
       submissionDeadline?: number
-      transparentSpend?: { approvedFeeZats?: string }
+      checkTransparentSpendability?: boolean
+      nu8?:
+        | {
+            kind: 'bonsai'
+            receiverIndex: number
+            sourceAddress: string
+            quoteId: string
+            max: boolean
+          }
+        | { kind: 'native'; max: boolean; approvedQuoteId: WasmTransferQuoteId }
       /** ZIP-317 marginal fee per action (zatoshis); defaults to standard. */
       marginalFeeZats?: number
       feeQuoteId?: string
@@ -450,6 +515,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       debugRequestId?: string
+      nu8?: true
     }
     response: TransferEstimate & { feeQuote: FeeQuote }
   }
@@ -463,6 +529,7 @@ export interface RPCSchema {
       marginalFeeZats?: number
       feeQuoteId?: string
       debugRequestId?: string
+      nu8?: true
     }
     response: MaxTransferEstimate
   }
@@ -504,6 +571,7 @@ export interface RPCSchema {
       roundId: string
       credentialGenerationId: string
       globalUnlockEpoch: string
+      progressId?: string
     }
     response: VotingActionResult
   }
@@ -512,16 +580,13 @@ export interface RPCSchema {
       accountId: number
       roundId: string
       decisions: BallotDecision[]
+      progressId?: string
     }
     response: VotingActionResult
   }
   'voting.resumeRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
+    request: WalletRouted & { accountId: number; roundId: string; progressId?: string }
     response: VotingActionResult
-  }
-  'voting.clearRound': {
-    request: WalletRouted & { accountId: number; roundId: string }
-    response: void
   }
 
   // Message Signing
@@ -541,10 +606,11 @@ export interface RPCSchema {
   }
 
   // Public Key
-  'wallet.getPublicKey': {
+  'credential.getPublicKey': {
     request: WalletRouted & {
+      network: Network
+      globalUnlockEpoch: string
       accountIndex: number
-      seedPhrase?: string
       addressIndex?: number
     }
     response: {
@@ -558,15 +624,18 @@ export interface WasmTransactionEntry {
   txid: number[]
   kind: string
   amount_zatoshis: number
+  funding_source?: 'transparent' | 'shielded'
   transparent_received_zatoshis?: number
   fee_zatoshis: number | null
   mined_height: number | null
+  expiry_height?: number | null
   status: string
   timestamp: number | null
   memo: string | null
 }
 
 export type RPCMethod = keyof RPCSchema
+export type VotingMethod = Extract<RPCMethod, `voting.${string}`>
 
 export interface RPCRequest<M extends RPCMethod> {
   id: string

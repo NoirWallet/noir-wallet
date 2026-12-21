@@ -8,6 +8,9 @@ import {
   type TransactionPresentationTone
 } from '@/lib/transaction-status-presentation'
 import { formatBaseUnitAmount } from '@/lib/number-format'
+import { english, type Translator } from '@/i18n/translator'
+
+export const RETRY_TRANSFER_NOTICE = 'Check your connection and try again.'
 
 export function getOnchainResultAction(
   status: TransactionLifecycleStatus,
@@ -47,7 +50,8 @@ export function getOnchainTransactionStatusPresentation(
   failure?: {
     readonly code?: TransactionFailureCode
     readonly evidence?: TransactionSegmentEvidence
-  }
+  },
+  t: Translator = english
 ): Readonly<{
   title: string
   label: string
@@ -55,103 +59,110 @@ export function getOnchainTransactionStatusPresentation(
   resultStatus: 'success' | 'submitted' | 'neutral' | 'failed' | 'loading' | 'warning'
   tone: TransactionPresentationTone
 }> {
-  const presentation = getLifecycleStatusPresentation({
-    status,
-    failureCode: failure?.code,
-    evidence: failure?.evidence,
-    ...(reconfirming ? { reconfirming: true as const } : {})
-  })
+  const presentation = getLifecycleStatusPresentation(
+    {
+      status,
+      failureCode: failure?.code,
+      evidence: failure?.evidence,
+      ...(reconfirming ? { reconfirming: true as const } : {})
+    },
+    t
+  )
   if (reconfirming && (status === 'broadcast' || status === 'confirming')) {
     return {
-      title: 'Reconfirming Transaction',
+      title: t('send.reconfirming'),
       label: presentation.label,
-      description: 'The chain changed before finality. Confirmations are being checked again.',
+      description: t('send.checkingConfirmations'),
       resultStatus: 'loading',
       tone: presentation.tone
     }
   }
   if (status === 'final') {
     return {
-      title: 'Transaction Confirmed',
+      title: t('send.confirmed'),
       label: presentation.label,
-      description: 'Your transfer is finalized on-chain.',
+      description: '',
       resultStatus: 'success',
       tone: presentation.tone
     }
   }
   if (status === 'failed') {
     if (presentation.tone === 'neutral' || presentation.tone === 'success') {
+      const [title, description] =
+        failure?.code === 'dropped'
+          ? [t('send.transactionReplaced'), t('send.transactionReplacedDetail')]
+          : failure?.code === 'refunded'
+            ? [t('send.transactionRefunded'), t('send.refundedDetail')]
+            : [t('send.transactionCancelled'), t('send.cancelledDetail')]
       return {
-        title: `Transaction ${presentation.label}`,
+        title,
         label: presentation.label,
-        description:
-          presentation.label === 'Replaced'
-            ? 'Another transaction used the same network input.'
-            : presentation.label === 'Refunded'
-              ? 'The transfer was refunded.'
-              : 'This transfer was cancelled.',
+        description,
         resultStatus: presentation.tone === 'success' ? 'success' : 'neutral',
         tone: presentation.tone
       }
     }
     return {
-      title: 'Transaction Failed',
+      title: t('send.notCompleted'),
       label: presentation.label,
-      description: 'The network could not complete this transfer.',
+      description: t('send.failedDetail'),
       resultStatus: 'failed',
       tone: presentation.tone
     }
   }
   if (status === 'created' || status === 'prepared' || status === 'approved') {
     return {
-      title: 'Transaction Pending',
+      title: t('send.pending'),
       label: presentation.label,
-      description: 'The wallet is preparing this transaction.',
+      description: t('send.pendingDetail'),
       resultStatus: 'loading',
       tone: presentation.tone
     }
   }
   if (status === 'signed') {
     return {
-      title: 'Broadcast Interrupted',
-      label: 'Needs broadcast',
-      description: 'The signed transaction is stored locally and can be broadcast again.',
+      title: t('send.pending'),
+      label: t('send.readyToSend'),
+      description: t('send.signedSaved'),
       resultStatus: 'warning',
       tone: 'warning'
     }
   }
   if (status === 'confirming') {
     return {
-      title: 'Confirming Transaction',
+      title: t('send.confirming'),
       label: presentation.label,
-      description: 'Your transfer is on-chain and waiting for finality.',
+      description: '',
       resultStatus: 'loading',
       tone: presentation.tone
     }
   }
   return {
-    title: 'Transaction Submitted',
+    title: t('send.submitted'),
     label: presentation.label,
-    description: 'Submitted. Waiting for block inclusion.',
+    description: t('send.awaitingConfirmation'),
     resultStatus: 'submitted',
     tone: presentation.tone
   }
 }
 
-export function getOnchainTransactionFailureLabel(failureCode?: string): string {
+export function getOnchainTransactionFailureLabel(
+  failureCode: string | undefined,
+  t: Translator
+): string {
   switch (failureCode) {
     case 'expired':
-      return 'Expired before confirmation'
+      return t('send.expired')
     case 'dropped':
-      return 'Dropped by the network'
+      return t('send.dropped')
     case 'reverted':
-      return 'Reverted on-chain'
+      return t('send.reverted')
     case 'integrity-failure':
-      return 'Security verification failed'
+      return t('send.verificationFailed')
     case 'cancelled':
     case 'user-rejected':
-      return 'Cancelled'
+      return t('send.cancelled')
     default:
-      return 'Could not be confirmed'
+      return t('send.confirmationFailed')
   }
 }

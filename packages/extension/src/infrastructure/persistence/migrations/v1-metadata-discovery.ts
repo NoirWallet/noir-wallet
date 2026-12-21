@@ -95,6 +95,7 @@ function parseTimestamp(value: unknown): number | null {
 function parseWallets(
   walletsValue: unknown,
   accountDisplayNamesValue: unknown,
+  currentNetwork: unknown,
   local: Readonly<Record<string, unknown>>
 ): { wallets: readonly V1DiscoveredWallet[]; issues: readonly string[] } {
   const issues: string[] = []
@@ -160,8 +161,23 @@ function parseWallets(
           ? accountValue.derivationIndex
           : null
       const accountName = parseNonEmptyString(accountValue.name, 128)
-      const birthdayHeight = parseTimestamp(accountValue.birthdayHeight)
-      const addresses = isRecord(accountValue.addresses) ? accountValue.addresses : null
+      let birthdayHeight = parseTimestamp(accountValue.birthdayHeight)
+      let addresses = isRecord(accountValue.addresses) ? accountValue.addresses : null
+      if (
+        keySource !== 'software' &&
+        addresses?.transparent === '' &&
+        addresses.shielded === '' &&
+        (currentNetwork === 'mainnet' || currentNetwork === 'testnet') &&
+        isRecord(accountValue.networkAddresses) &&
+        accountValue.networkAddresses[currentNetwork] === undefined
+      ) {
+        const originalNetwork = currentNetwork === 'mainnet' ? 'testnet' : 'mainnet'
+        const original = accountValue.networkAddresses[originalNetwork]
+        if (isRecord(original)) addresses = original
+        if (isRecord(accountValue.networkBirthdayHeights)) {
+          birthdayHeight = parseTimestamp(accountValue.networkBirthdayHeights[originalNetwork] ?? 0)
+        }
+      }
       const transparent = parseNonEmptyString(addresses?.transparent, 4_096)
       const shielded = parseNonEmptyString(addresses?.shielded, 4_096)
       const fullUnified =
@@ -247,6 +263,7 @@ export function discoverV1Metadata(local: Readonly<Record<string, unknown>>): V1
   const { wallets, issues } = parseWallets(
     sourceValue.wallets,
     sourceValue.accountDisplayNames,
+    sourceValue.currentNetwork,
     local
   )
   const currentWalletId = parseNonEmptyString(sourceValue.currentWalletId)

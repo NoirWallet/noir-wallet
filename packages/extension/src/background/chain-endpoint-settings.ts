@@ -28,7 +28,7 @@ import { attestBitcoinEsploraEndpoint } from '@/infrastructure/chains/bitcoin'
 import { attestEvmRpcEndpoint } from '@/infrastructure/chains/evm'
 import { attestNearRpcEndpoint } from '@/infrastructure/chains/near'
 import { attestSolanaRpcEndpoint } from '@/infrastructure/chains/solana'
-import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/zcash-network-attestation'
+import { attestZcashLightwalletdEndpoint } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import {
   SETTINGS_STORAGE_KEY,
   decodePersistedWalletSettings,

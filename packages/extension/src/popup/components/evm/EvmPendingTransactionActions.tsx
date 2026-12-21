@@ -4,6 +4,8 @@ import { parseTransactionId } from '@/core/transactions/domain'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
 import { cn } from '@/lib/utils'
+import { classifyError } from '@/lib/errors'
+import { useTranslation } from '@/i18n'
 import { openModal } from '@/popup/provider/ModalManager'
 import {
   EvmWalletClientError,
@@ -76,6 +78,7 @@ function ReplacementReviewContent({
   readonly onFeeChange: (selection: EvmFeeSelection) => Promise<EvmTransferReview>
   readonly resolve: (confirmed: boolean) => void
 }) {
+  const { t } = useTranslation()
   const [displayReview, setDisplayReview] = useState(initialReview)
   const [selection, setSelection] = useState<EvmFeeSelection>({ kind: 'tier', tier: 'fast' })
   const [updating, setUpdating] = useState(false)
@@ -123,13 +126,11 @@ function ReplacementReviewContent({
 
   return (
     <TransactionActionReview
-      notice={
-        action === 'cancel'
-          ? 'This replaces the pending transaction. The network fee is spent if it confirms.'
-          : undefined
-      }
+      notice={action === 'cancel' ? t('transaction.replacePending') : undefined}
       onBack={() => resolve(false)}
-      confirmLabel={action === 'cancel' ? 'Confirm cancel' : 'Confirm speed up'}
+      confirmLabel={t(
+        action === 'cancel' ? 'transaction.confirmCancel' : 'transaction.confirmSpeedUp'
+      )}
       onConfirm={() => resolve(true)}
       disabled={!ready || updating}
       loading={updating}
@@ -138,12 +139,14 @@ function ReplacementReviewContent({
       <TransactionActionRows>
         {originalAmount && (
           <TransactionActionRow
-            label={action === 'cancel' ? 'Original value' : 'Transaction value'}
+            label={t(
+              action === 'cancel' ? 'transaction.originalValue' : 'transaction.transactionValue'
+            )}
           >
             {originalAmount}
           </TransactionActionRow>
         )}
-        <TransactionActionRow label="Network fee">
+        <TransactionActionRow label={t('send.networkFee')}>
           <NetworkFeeTierPicker
             chainFamily="evm"
             tier={selection.kind === 'tier' ? selection.tier : 'standard'}
@@ -165,7 +168,7 @@ function ReplacementReviewContent({
           />
         </TransactionActionRow>
         {action === 'speed-up' && recipient && (
-          <TransactionActionRow label="To">
+          <TransactionActionRow label={t('send.to')}>
             <TransactionReviewParty address={recipient} />
           </TransactionActionRow>
         )}
@@ -173,7 +176,7 @@ function ReplacementReviewContent({
       <EvmGasReviewDetails {...fields} />
       {!ready && !updating && (
         <p role="status" className="text-xs text-muted">
-          Select a network fee to continue.
+          {t('transaction.selectNetworkFee')}
         </p>
       )}
     </TransactionActionReview>
@@ -199,6 +202,7 @@ export function EvmPendingTransactionActions({
   readonly shieldQuoteExpiresAt?: number
   readonly className?: string
 }) {
+  const { t } = useTranslation()
   const [busy, setBusy] = useState<PendingAction | null>(null)
   const [submittedFor, setSubmittedFor] = useState<{
     id: string
@@ -249,7 +253,8 @@ export function EvmPendingTransactionActions({
         }
       } catch (error) {
         if (mounted.current && latest.current.item.id === item.id) {
-          toast.error(error instanceof Error ? error.message : 'Broadcast retry failed')
+          console.error('[Activity] Resume replacement failed', error)
+          toast.error(t('send.checkConnection'))
         }
       } finally {
         if (mounted.current) setBusy(null)
@@ -261,11 +266,15 @@ export function EvmPendingTransactionActions({
         isLoading={busy !== null}
         onClick={() => void retry()}
       >
-        Retry broadcast
+        {t('send.tryAgain')}
       </Button>
     ) : (
       <p role="status" className={cn('text-center text-xs text-muted', className)}>
-        {replacement.action === 'cancel' ? 'Cancellation pending' : 'Speed up pending'}
+        {t(
+          replacement.action === 'cancel'
+            ? 'transaction.cancellationPending'
+            : 'transaction.speedUpPending'
+        )}
       </p>
     )
   }
@@ -282,7 +291,7 @@ export function EvmPendingTransactionActions({
   if (cancellationPending) {
     return (
       <p role="status" className={cn('text-center text-xs text-muted', className)}>
-        Cancellation pending
+        {t('transaction.cancellationPending')}
       </p>
     )
   }
@@ -290,7 +299,7 @@ export function EvmPendingTransactionActions({
   if (originKey !== null && unavailableFor === originKey)
     return (
       <p role="status" className={cn('text-center text-xs text-muted', className)}>
-        Transaction status is updating
+        {t('transaction.statusUpdating')}
       </p>
     )
 
@@ -352,7 +361,9 @@ export function EvmPendingTransactionActions({
       }
       const feeUpdate = { current: null as Promise<EvmTransferReview> | null }
       const confirmed = await openModal<boolean>({
-        title: action === 'cancel' ? 'Cancel transaction' : 'Speed up transaction',
+        title: t(
+          action === 'cancel' ? 'transaction.cancelTransaction' : 'transaction.speedUpTransaction'
+        ),
         showCloseButton: false,
         body: resolve => (
           <ReplacementReviewContent
@@ -363,7 +374,9 @@ export function EvmPendingTransactionActions({
             executionMode={executionMode}
             amountMetadata={amountMetadata}
             feeDecimals={feeDecimals}
-            feeSymbol={feeSymbol ?? item.snapshot?.feeLimit?.metadata?.symbol ?? 'native token'}
+            feeSymbol={
+              feeSymbol ?? item.snapshot?.feeLimit?.metadata?.symbol ?? t('transaction.nativeToken')
+            }
             onFeeChange={selection => {
               feeUpdate.current = (async () => {
                 if (review) {
@@ -437,9 +450,8 @@ export function EvmPendingTransactionActions({
         if (error instanceof EvmWalletClientError && error.code === 'replacement-unavailable') {
           markUnavailable()
         } else {
-          toast.error(
-            error instanceof Error ? error.message : 'The transaction could not be updated'
-          )
+          console.error('[Activity] Update transaction failed', error)
+          toast.error(classifyError(error).userMessage)
         }
       }
     } finally {
@@ -456,7 +468,7 @@ export function EvmPendingTransactionActions({
           isLoading={busy === 'speed-up'}
           onClick={() => void handleAction('speed-up')}
         >
-          Speed Up
+          {t('activity.speedUp')}
         </Button>
       )}
       {canCancel && (
@@ -467,7 +479,7 @@ export function EvmPendingTransactionActions({
           isLoading={busy === 'cancel'}
           onClick={() => void handleAction('cancel')}
         >
-          Cancel transaction
+          {t('transaction.cancelTransaction')}
         </Button>
       )}
     </div>

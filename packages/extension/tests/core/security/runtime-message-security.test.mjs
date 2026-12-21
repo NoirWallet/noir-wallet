@@ -20,6 +20,47 @@ import {
 const extensionId = 'abcdefghijklmnopabcdefghijklmnop'
 
 test.describe('Runtime message security', () => {
+  test('admits fixed reviewed NU8 deposits with the matching source fee contract', () => {
+    const message = {
+      type: 'BACKGROUND_ZCASH_TX',
+      action: 'send',
+      txType: 'swap',
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      accountKey: 'testnet_wallet-1_account-1',
+      transactionId: 'transaction-1',
+      sendParams: { to: 'deposit', amount: '1', fundingSource: 'bonsai' },
+      nu8: {
+        intent: 'payment',
+        sourceAddress: 'receiver',
+        feeZats: '10000',
+        quoteId: 'abc',
+        max: false
+      }
+    }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    const native = {
+      ...message,
+      sendParams: { ...message.sendParams, fundingSource: 'shielded' },
+      feeQuoteId: 'quote-1',
+      marginalFeeZats: 5000
+    }
+    expect(parseTrustedExtensionRuntimeMessage(native)).toEqual(native)
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({ ...native, feeQuoteId: undefined })
+    ).toThrow()
+    for (const changes of [
+      { nu8: undefined },
+      { action: 'shield' },
+      { feeQuoteId: 'legacy' },
+      { nu8: { ...message.nu8, max: true } },
+      { nu8: { ...message.nu8, intent: 'migration' } },
+      { sendParams: { ...message.sendParams, fundingSource: 'shielded' } }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...message, ...changes })).toThrow()
+    }
+  })
+
   test('limits account network changes to extension pages and valid family selections', () => {
     const message = {
       type: 'SET_ACCOUNT_NETWORK_SELECTION',
@@ -119,6 +160,27 @@ test.describe('Runtime message security', () => {
     expect(() => parseTrustedExtensionRuntimeMessage({ ...message, request: null })).toThrow()
   })
 
+  test('lets only the wallet’s own pages continue a paused task', () => {
+    const message = { type: 'TASK_FUNDING_CONTINUE', loopId: 'task-loop:1' }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    expect(() => parseTrustedExtensionRuntimeMessage({ type: message.type })).toThrow()
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, legIndex: 0 })).toThrow()
+    expect(
+      isTrustedRuntimeMessageSender(
+        message.type,
+        { id: extensionId, url: `chrome-extension://${extensionId}/index.html` },
+        extensionId
+      )
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender(
+        message.type,
+        { id: extensionId, url: 'https://app.zknoir.com/' },
+        extensionId
+      )
+    ).toBe(false)
+  })
+
   test('restricts native ZEC Intents quote lifecycle to bounded extension-page requests', () => {
     const prepare = {
       type: 'PREPARE_NATIVE_ZEC_INTENTS_SWAP',
@@ -149,9 +211,18 @@ test.describe('Runtime message security', () => {
       }
     }
     const { userAction, ...confidentialMove } = confidential.request
+    const receiver =
+      'tu1kjkuag4ft2928khupdxpmscdsvvq8jdjghrk7kt0du23sqs07qczda959annknsjuts075wrxhj60wvt7y2mr7sx'
+    const bonsai = {
+      ...confidential.request,
+      fundingSource: 'bonsai',
+      sourceAddress: receiver,
+      refundAddress: receiver
+    }
     const messages = [
       prepare,
       confidential,
+      { ...confidential, request: bonsai },
       { ...confidential, request: { ...confidentialMove, fundingSource: 'transparent' } },
       { type: 'GET_NATIVE_ZEC_INTENTS_SWAP', quoteId: 'quote-one' },
       { type: 'GET_NATIVE_ZEC_INTENTS_SWAP_STATUS', quoteId: 'quote-one' },
@@ -194,10 +265,51 @@ test.describe('Runtime message security', () => {
     ).toThrow()
     for (const request of [
       { ...prepare.request, userAction },
+      { ...bonsai, refundAddress: 'another' },
+      { ...bonsai, userAction: undefined },
+      { ...bonsai, fundingSource: 'shielded' },
+      { ...bonsai, sourceAddress: 'invalid', refundAddress: 'invalid' },
       { ...confidential.request, userAction: 'send' },
       { ...confidential.request, destination: { ...confidentialDestination, recipient } }
     ]) {
       expect(() => parseTrustedExtensionRuntimeMessage({ ...prepare, request })).toThrow()
+    }
+    const transaction = {
+      type: 'swap',
+      status: 'pending',
+      txHash: '',
+      from: receiver,
+      fromType: 'bonsai',
+      nu8: {
+        intent: 'payment',
+        sourceAddress: receiver,
+        max: false,
+        quoteId: 'test',
+        feeZats: '10000'
+      },
+      quoteBinding: {
+        provider: 'near-intents',
+        isCrossChain: true,
+        fundingSource: 'bonsai',
+        userAction,
+        recipientType: 'CONFIDENTIAL_INTENTS',
+        sourceAddress: receiver,
+        refundTo: receiver
+      }
+    }
+    const add = {
+      type: 'ADD_TRANSACTION',
+      accountKey: 'mainnet_wallet-one_account-one',
+      transaction
+    }
+    expect(parseTrustedExtensionRuntimeMessage(add)).toEqual(add)
+    for (const patch of [{ sourceAddress: 'another' }, { recipientType: 'DESTINATION_CHAIN' }]) {
+      expect(() =>
+        parseTrustedExtensionRuntimeMessage({
+          ...add,
+          transaction: { ...transaction, quoteBinding: { ...transaction.quoteBinding, ...patch } }
+        })
+      ).toThrow()
     }
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
@@ -287,6 +399,22 @@ test.describe('Runtime message security', () => {
         debugRequestId: 'swap-prepare-1'
       })
     ).toMatchObject({ debugRequestId: 'swap-prepare-1' })
+  })
+
+  test('accepts workbench task methods only on the multichain provider', () => {
+    const request = {
+      type: 'DAPP_REQUEST',
+      requestId: 'workbench-1',
+      chainId: 'multichain',
+      request: {
+        method: 'noir_signTaskTransactions',
+        params: { taskSequence: 0, transactions: [{ legIndex: 0, transaction: 'AQ==' }] }
+      }
+    }
+    expect(parseDAppRuntimeRequestMessage(request).request.method).toBe('noir_signTaskTransactions')
+    for (const chainId of ['solana', 'evm', 'shield']) {
+      expect(() => parseDAppRuntimeRequestMessage({ ...request, chainId })).toThrow()
+    }
   })
 
   test('accepts bounded CAIP-25 requests and multichain session events', () => {
@@ -862,9 +990,17 @@ test.describe('Runtime message security', () => {
         type: 'UPDATE_TRANSACTION',
         accountKey: 'mainnet_wallet-1_account-1',
         transactionId: 'transaction-1',
-        updates: { status: 'pending' }
+        updates: { status: 'pending', txHash: 'tx-hash', notified: false }
       })
     ).toMatchObject({ type: 'UPDATE_TRANSACTION', transactionId: 'transaction-1' })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'UPDATE_TRANSACTION',
+        accountKey: 'mainnet_wallet-1_account-1',
+        transactionId: 'transaction-1',
+        updates: { status: 'pending', fee: '0.0002' }
+      })
+    ).toThrow(/schema/i)
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'UPDATE_TRANSACTION',
@@ -1802,6 +1938,17 @@ test.describe('Runtime message security', () => {
         walletId: 'forged-wallet'
       })
     ).toThrow(/schema/i)
+    const lock = { type: 'WALLET_LOCKED' }
+    expect(parseTrustedExtensionRuntimeMessage(lock)).toEqual(lock)
+    for (const extra of [
+      { reason: 'manual' },
+      { reason: 'auto' },
+      { reason: 'other' },
+      { reason: null },
+      { reason: 'manual', walletId: 'another-wallet' }
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage({ ...lock, ...extra })).toThrow(/schema/i)
+    }
     expect(
       parseTrustedExtensionRuntimeMessage({
         type: 'WALLET_UNLOCK',

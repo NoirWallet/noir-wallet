@@ -1,6 +1,6 @@
 /**
  * /changelog: every release of the Noir Wallet extension, newest first, in the home page's look.
- * The notes are the ones the wallet shows after it updates, dated from CHANGELOG.md; the build reads
+ * The notes come from public/changelog.json, dated from CHANGELOG.md; the build reads
  * both (releases.ts, vite.config.ts), so a release reaches this page with the site's next deploy.
  * Older major versions show their newest releases and fold the rest behind a button. A version
  * index (a column beside the timeline on wide screens, a row under the header on narrow ones) jumps
@@ -79,8 +79,7 @@ function Hero() {
             What’s New in <span className="cl-nb">Noir Wallet</span>
           </h1>
           <p className="cl-lede" data-reveal="up">
-            Every release of the Noir Wallet browser extension, newest first. These are the same
-            notes the wallet shows you after it updates.
+            Every release of the Noir Wallet browser extension, newest first.
           </p>
           <div className="cta-row" data-reveal="up">
             <a className="btn" {...walletLinkProps}>

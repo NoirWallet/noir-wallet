@@ -2,6 +2,7 @@ import { isAddress } from 'viem'
 import type { AssetRegistry } from '@/core/chains/registry'
 import { getZcashChainId, parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { hasTransparentIncludingUnifiedEncoding } from '@/core/zcash/address'
 import { parseNearAccountId } from '@/core/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SWAP_REFERRAL, ZEC_ZCASH_ASSET } from '@/config/intents'
@@ -25,6 +26,7 @@ import {
   type OneClickViewer
 } from '@/core/services/near-intents/one-click-order'
 import {
+  isBonsaiNativeZecIntentsSwap,
   sameNativeZecQuoteBinding,
   zatsToZec,
   zecToZats,
@@ -53,6 +55,8 @@ export interface NativeZecActiveAccountSnapshot {
   readonly accountId: string | null
   readonly refundAddresses: readonly string[]
   readonly shieldedRefundAddressHistory?: readonly string[]
+  readonly bonsaiReceiveAddress?: string
+  readonly ownsBonsaiReceiver?: (address: string) => boolean
 }
 
 interface NativeZecAccountScope {
@@ -70,13 +74,32 @@ function assertNativeZecOrder(
   depositAddress: string,
   refundAddress: string,
   network: Network,
-  confidentialRecipient?: string
+  {
+    bonsai = false,
+    confidentialRecipient
+  }: { bonsai?: boolean; confidentialRecipient?: string } = {}
 ): void {
-  const refund = parseZcashAddress(refundAddress, network)
-  if (!order || typeof order !== 'object' || Array.isArray(order)) {
+  if (
+    !order ||
+    typeof order !== 'object' ||
+    Array.isArray(order) ||
+    order.depositAddress !== depositAddress
+  ) {
     throw new Error('Native ZEC 1Click order binding is invalid')
   }
   const viewer = order.viewer
+  if (bonsai) {
+    if (
+      order.depositMemo !== undefined ||
+      viewer?.chainFamily !== 'zcash' ||
+      viewer.signingMode !== 'derived' ||
+      parseZcashAddress(viewer.walletAddress, network).scheme !== 'zcash-transparent-p2pkh'
+    ) {
+      throw new Error('Native ZEC 1Click order binding is invalid')
+    }
+    return
+  }
+  const refund = parseZcashAddress(refundAddress, network)
   if (order.depositMemo !== undefined) parseOneClickDepositMemo(order.depositMemo)
   const recipientOwnsOrder =
     refund.scheme === 'zcash-transparent-p2pkh' &&
@@ -86,15 +109,14 @@ function assertNativeZecOrder(
     isAddress(confidentialRecipient) &&
     viewer.walletAddress === confidentialRecipient
   if (
-    order.depositAddress !== depositAddress ||
-    (viewer !== undefined &&
-      !recipientOwnsOrder &&
-      (!viewer ||
-        viewer.chainFamily !== 'zcash' ||
-        parseZcashAddress(viewer.walletAddress, network).scheme !== 'zcash-transparent-p2pkh' ||
-        (isShieldedRefund(refund.scheme)
-          ? viewer.signingMode !== 'derived'
-          : viewer.walletAddress !== refund.address || viewer.signingMode !== 'transparent')))
+    viewer !== undefined &&
+    !recipientOwnsOrder &&
+    (!viewer ||
+      viewer.chainFamily !== 'zcash' ||
+      parseZcashAddress(viewer.walletAddress, network).scheme !== 'zcash-transparent-p2pkh' ||
+      (isShieldedRefund(refund.scheme)
+        ? viewer.signingMode !== 'derived'
+        : viewer.walletAddress !== refund.address || viewer.signingMode !== 'transparent'))
   ) {
     throw new Error('Native ZEC 1Click order binding is invalid')
   }
@@ -166,6 +188,7 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     record.quoteBinding.destinationAsset !== record.destination.protocolAssetId ||
     record.quoteBinding.destinationChain !== record.destination.chainId ||
     record.quoteBinding.recipient !== record.destination.recipient ||
+    record.quoteBinding.sourceAddress !== record.sourceAddress ||
     record.quoteBinding.refundTo !== record.refundAddress ||
     record.quoteBinding.expectedAmountOut !== record.expectedOutputRaw ||
     record.quoteBinding.minAmountOut !== record.minimumOutputRaw ||
@@ -174,14 +197,26 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     throw new Error('Stored native ZEC Intents quote bindings are invalid')
   }
   parseZcashAddress(record.depositAddress, record.network)
-  const refund = parseZcashAddress(record.refundAddress, record.network)
+  const bonsai = record.fundingSource === 'bonsai'
+  const refund = bonsai ? undefined : parseZcashAddress(record.refundAddress, record.network)
+  if (
+    bonsai
+      ? record.schemaVersion !== 2 ||
+        !isBonsaiNativeZecIntentsSwap(record.quoteBinding) ||
+        !hasTransparentIncludingUnifiedEncoding(record.refundAddress, record.network) ||
+        record.sourceAddress === record.depositAddress ||
+        !record.quoteBinding.oneClickOrder
+      : record.sourceAddress !== undefined
+  ) {
+    throw new Error('Stored native ZEC Intents source binding is invalid')
+  }
   if (record.quoteBinding.oneClickOrder !== undefined) {
     assertNativeZecOrder(
       record.quoteBinding.oneClickOrder,
       record.depositAddress,
       record.refundAddress,
       record.network,
-      getConfidentialOrderRecipient(record.quoteBinding)
+      { bonsai, confidentialRecipient: getConfidentialOrderRecipient(record.quoteBinding) }
     )
   }
   parseAssetId(record.destination.assetId)
@@ -200,11 +235,11 @@ function parseRecord(value: unknown): NativeZecIntentsSwapRecord {
     }
   } else if (
     record.recipientType !== 'CONFIDENTIAL_INTENTS' ||
-    (record.fundingSource !== 'transparent' && record.fundingSource !== 'shielded') ||
+    (!bonsai && record.fundingSource !== 'transparent' && record.fundingSource !== 'shielded') ||
     record.quoteBinding.recipientType !== record.recipientType ||
     record.quoteBinding.fundingSource !== record.fundingSource ||
     (record.quoteBinding.userAction !== undefined && record.quoteBinding.userAction !== 'swap') ||
-    (record.fundingSource === 'transparent' && isShieldedRefund(refund.scheme)) ||
+    (record.fundingSource === 'transparent' && refund && isShieldedRefund(refund.scheme)) ||
     !record.destination.recipient ||
     !isAddress(record.destination.recipient)
   ) {
@@ -258,14 +293,20 @@ export function readNativeZecIntentsStatusViewer(
   network: Network
 ): OneClickViewer | undefined {
   if (binding.provider !== 'near-intents' || !binding.depositAddress || !binding.refundTo) return
+  const bonsai = binding.fundingSource === 'bonsai'
+  if (
+    bonsai &&
+    (!isBonsaiNativeZecIntentsSwap(binding) ||
+      !hasTransparentIncludingUnifiedEncoding(binding.refundTo, network) ||
+      !binding.oneClickOrder)
+  ) {
+    throw new Error('Native ZEC 1Click order binding is invalid')
+  }
   if (binding.oneClickOrder !== undefined) {
-    assertNativeZecOrder(
-      binding.oneClickOrder,
-      binding.depositAddress,
-      binding.refundTo,
-      network,
-      getConfidentialOrderRecipient(binding)
-    )
+    assertNativeZecOrder(binding.oneClickOrder, binding.depositAddress, binding.refundTo, network, {
+      bonsai,
+      confidentialRecipient: getConfidentialOrderRecipient(binding)
+    })
     return binding.oneClickOrder.viewer
   }
   const refund = parseZcashAddress(binding.refundTo, network)
@@ -421,7 +462,12 @@ export class NativeZecIntentsSwapCoordinator {
     })
   }
 
-  private assertActiveAccount(walletId: string, accountId: string, refundAddress: string): void {
+  private assertActiveAccount(
+    walletId: string,
+    accountId: string,
+    refundAddress: string | undefined,
+    sourceAddress?: string
+  ): void {
     const state = this.options.getActiveAccount?.()
     if (
       !state ||
@@ -431,7 +477,12 @@ export class NativeZecIntentsSwapCoordinator {
     ) {
       throw new Error('Native ZEC Intents Swap account changed')
     }
-    if (
+    if (sourceAddress !== undefined) {
+      if (!state.ownsBonsaiReceiver?.(sourceAddress)) {
+        throw new Error('Native ZEC Intents Bonsai source is unavailable for this account')
+      }
+    } else if (
+      refundAddress !== undefined &&
       !state.refundAddresses.includes(refundAddress) &&
       !(
         isShieldedRefund(parseZcashAddress(refundAddress, state.network).scheme) &&
@@ -457,9 +508,10 @@ export class NativeZecIntentsSwapCoordinator {
       ) {
         throw new Error('Native ZEC Intents Swap request is invalid')
       }
-      const refund = parseZcashAddress(input.refundAddress, input.network)
-      const shieldedRefund = isShieldedRefund(refund.scheme)
       const confidential = input.recipientType === 'CONFIDENTIAL_INTENTS'
+      const bonsai = input.fundingSource === 'bonsai'
+      const refund = bonsai ? undefined : parseZcashAddress(input.refundAddress, input.network)
+      const shieldedRefund = refund !== undefined && isShieldedRefund(refund.scheme)
       if (
         (input.userAction !== undefined && (!confidential || input.userAction !== 'swap')) ||
         (input.recipientType !== undefined &&
@@ -467,13 +519,30 @@ export class NativeZecIntentsSwapCoordinator {
           !confidential) ||
         (confidential &&
           (input.destination.recipient !== undefined ||
-            (input.fundingSource !== 'transparent' && input.fundingSource !== 'shielded') ||
+            (!bonsai &&
+              input.fundingSource !== 'transparent' &&
+              input.fundingSource !== 'shielded') ||
             (input.fundingSource === 'transparent' && shieldedRefund))) ||
-        (!confidential && input.fundingSource !== undefined && input.fundingSource !== 'shielded')
+        (!confidential &&
+          input.fundingSource !== undefined &&
+          input.fundingSource !== 'shielded') ||
+        (bonsai
+          ? input.userAction !== 'swap' ||
+            input.sourceAddress !== input.refundAddress ||
+            !hasTransparentIncludingUnifiedEncoding(input.refundAddress, input.network)
+          : input.sourceAddress !== undefined)
       )
         throw new Error('Native ZEC Intents Swap route is invalid')
       await this.assertUnlocked()
-      this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+      const { sourceAddress } = input
+      const assertActiveAccount = () =>
+        this.assertActiveAccount(
+          input.walletId,
+          input.accountId,
+          input.refundAddress,
+          sourceAddress
+        )
+      assertActiveAccount()
       const storedQuoteCount = await this.pruneExpiredQuotes()
       const sourceAssetId = `${getZcashChainId(input.network)}/slip44:133`
       if (!this.options.assets.get(sourceAssetId))
@@ -530,6 +599,7 @@ export class NativeZecIntentsSwapCoordinator {
           throw new Error('Native ZEC Intents request ID was reused with different details')
         }
         if (previous.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
+        assertActiveAccount()
         return previous
       }
       if (storedQuoteCount >= MAX_STORED_QUOTES) {
@@ -590,23 +660,33 @@ export class NativeZecIntentsSwapCoordinator {
       ) {
         throw new Error('Native ZEC Intents asset catalog changed')
       }
-      const refundSource: FundingSource = shieldedRefund ? 'shielded' : 'transparent'
+      const refundSource: FundingSource = bonsai
+        ? 'bonsai'
+        : shieldedRefund
+          ? 'shielded'
+          : 'transparent'
       const resolveViewer = this.options.resolveOneClickViewer ?? resolveZcashOneClickViewer
       const scope = { network: input.network, walletId: input.walletId, accountId: input.accountId }
       const hardwareViewer = confidential
         ? await this.options.resolveHardwareConfidentialViewer?.({ ...scope, recipient })
         : undefined
+      if (bonsai && hardwareViewer) {
+        throw new Error('Native ZEC Intents Bonsai swaps require a software wallet')
+      }
       if (
         hardwareViewer &&
         (input.userAction !== 'swap' ||
           !confidentialZecDestination ||
-          refund.scheme !== 'zcash-transparent-p2pkh')
+          refund?.scheme !== 'zcash-transparent-p2pkh')
       ) {
         throw new Error('Ledger Confidential swap requires a transparent ZEC refund address')
       }
       const viewer =
         hardwareViewer ?? (await resolveViewer(scope, input.refundAddress, refundSource))
-      this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+      if (bonsai && (viewer?.chainFamily !== 'zcash' || viewer.signingMode !== 'derived')) {
+        throw new Error('Native ZEC Intents Bonsai refund owner is unavailable')
+      }
+      assertActiveAccount()
       const confidentialQuote = confidential
         ? await this.options.quoteConfidential?.({
             referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
@@ -652,7 +732,7 @@ export class NativeZecIntentsSwapCoordinator {
       }
       const appFeeBps = confidentialQuote
         ? readConfidentialQuoteAppFees(confidentialQuote).reduce((total, fee) => total + fee.fee, 0)
-        : undefined
+        : result?.quoteSuccessResult?.appFeeBps
       const expiresAt = Date.parse(quote.deadline)
       if (
         quote.amountIn !== input.amountZats ||
@@ -664,6 +744,9 @@ export class NativeZecIntentsSwapCoordinator {
         throw new Error('Native ZEC Intents quote changed its amount or deadline')
       }
       const deposit = parseZcashAddress(quote.depositAddress, input.network)
+      if (bonsai && (quote.depositMemo !== undefined || quote.depositAddress === sourceAddress)) {
+        throw new Error('Native ZEC Intents Bonsai deposit is unsupported')
+      }
       if (
         confidential &&
         input.fundingSource === 'transparent' &&
@@ -687,14 +770,14 @@ export class NativeZecIntentsSwapCoordinator {
           recipient
         })
       }
-      this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+      assertActiveAccount()
       const confirmedRecipient = confidential
         ? await this.options.resolveConfidentialIdentity?.({
             walletId: input.walletId,
             accountId: input.accountId
           })
         : undefined
-      this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+      assertActiveAccount()
       if (confidential && confirmedRecipient !== recipient) {
         throw new Error('Native ZEC Confidential account changed after quoting')
       }
@@ -705,7 +788,7 @@ export class NativeZecIntentsSwapCoordinator {
         quote.depositAddress,
         input.refundAddress,
         input.network,
-        hardwareViewer ? recipient : undefined
+        { bonsai, confidentialRecipient: hardwareViewer ? recipient : undefined }
       )
       const quoteBinding: QuoteBinding = Object.freeze({
         provider: 'near-intents',
@@ -723,6 +806,7 @@ export class NativeZecIntentsSwapCoordinator {
         ...(confidential
           ? { recipientType: 'CONFIDENTIAL_INTENTS' as const, fundingSource: input.fundingSource }
           : {}),
+        ...(sourceAddress === undefined ? {} : { sourceAddress }),
         refundTo: input.refundAddress,
         deadline: expiresAt
       })
@@ -743,6 +827,7 @@ export class NativeZecIntentsSwapCoordinator {
         ...(confidential
           ? { recipientType: 'CONFIDENTIAL_INTENTS' as const, fundingSource: input.fundingSource }
           : {}),
+        ...(sourceAddress === undefined ? {} : { sourceAddress }),
         expectedOutputRaw: quote.amountOut,
         minimumOutputRaw: quote.minAmountOut,
         ...(appFeeBps === undefined ? {} : { appFeeBps }),
@@ -758,7 +843,7 @@ export class NativeZecIntentsSwapCoordinator {
         input.network,
         async () => {
           const ids = await this.readIndex()
-          this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+          assertActiveAccount()
           if (ids.length >= MAX_STORED_QUOTES) {
             throw new Error('Too many recent Intents Swap quotes')
           }
@@ -768,7 +853,7 @@ export class NativeZecIntentsSwapCoordinator {
           })
         }
       )
-      this.assertActiveAccount(input.walletId, input.accountId, input.refundAddress)
+      assertActiveAccount()
       return record
     })
   }
@@ -777,7 +862,11 @@ export class NativeZecIntentsSwapCoordinator {
     await this.assertUnlocked()
     const record = await this.read(quoteId)
     if (!record) throw new Error('Native ZEC Intents quote is unavailable')
-    this.assertActiveAccount(record.walletId, record.accountId, record.refundAddress)
+    this.assertActiveAccount(
+      record.walletId,
+      record.accountId,
+      record.fundingSource === 'bonsai' ? undefined : record.refundAddress
+    )
     return record
   }
 
@@ -794,7 +883,11 @@ export class NativeZecIntentsSwapCoordinator {
       async () => {
         const record = await this.read(quoteId)
         if (!record || record.claimedTransactionId) return false
-        this.assertActiveAccount(record.walletId, record.accountId, record.refundAddress)
+        this.assertActiveAccount(
+          record.walletId,
+          record.accountId,
+          record.fundingSource === 'bonsai' ? undefined : record.refundAddress
+        )
         await chrome.storage.local.remove(recordKey(quoteId))
         const ids = await this.readIndex()
         await chrome.storage.local.set({ [INDEX_KEY]: ids.filter(id => id !== quoteId) })
@@ -812,6 +905,7 @@ export class NativeZecIntentsSwapCoordinator {
       to: string
       amount: string
       fundingSource: string
+      sourceAddress?: string
     }>
   ): Promise<number> {
     await this.assertUnlocked()
@@ -835,13 +929,21 @@ export class NativeZecIntentsSwapCoordinator {
           record.expiresAt <= Date.now() ||
           input.fundingSource !==
             (record.schemaVersion === 2 ? record.fundingSource : 'shielded') ||
+          (record.fundingSource === 'bonsai' && input.sourceAddress !== record.sourceAddress) ||
           input.to !== record.depositAddress ||
           zecToZats(input.amount) !== record.amountZats ||
           !sameNativeZecQuoteBinding(input.binding, record.quoteBinding)
         ) {
           throw new Error('Native ZEC Intents quote changed or was already submitted')
         }
-        this.assertActiveAccount(input.walletId, input.accountId, record.refundAddress)
+        const assertActiveAccount = () =>
+          this.assertActiveAccount(
+            input.walletId,
+            input.accountId,
+            record.refundAddress,
+            record.sourceAddress
+          )
+        assertActiveAccount()
         if (
           record.schemaVersion === 2 &&
           (await this.options.resolveConfidentialIdentity?.({
@@ -850,6 +952,11 @@ export class NativeZecIntentsSwapCoordinator {
           })) !== record.destination.recipient
         ) {
           throw new Error('Native ZEC Confidential account changed before submission')
+        }
+        if (record.sourceAddress !== undefined) {
+          await this.assertUnlocked()
+          assertActiveAccount()
+          if (record.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
         }
         if (record.claimedTransactionId === input.transactionId) return record.expiresAt
         await chrome.storage.local.set({

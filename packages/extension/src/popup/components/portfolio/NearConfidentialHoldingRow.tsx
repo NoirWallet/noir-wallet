@@ -1,5 +1,6 @@
 import { formatFiatAmount, formatTokenPrice, formatTokenQuantity } from '@/lib/number-format'
 import { formatSymbol } from '@/lib/format'
+import { useTranslation } from '@/i18n'
 import {
   getNearConfidentialIconChain,
   type NearConfidentialHolding
@@ -29,8 +30,9 @@ export function NearConfidentialHoldingRow({
   readonly pricesLoading?: boolean
   readonly onClick?: () => void
 }) {
+  const { t } = useTranslation()
   const { asset } = entry
-  const symbol = formatSymbol(asset.symbol) || 'Unknown token'
+  const symbol = formatSymbol(asset.symbol) || t('dapp.unknownToken')
   const price = entry.priceUsd ? formatTokenPrice(entry.priceUsd, { showSign: true }) : '—'
   const content = (
     <>
@@ -95,7 +97,7 @@ export function NearConfidentialHoldingRow({
     <button
       type="button"
       onClick={onClick}
-      className={`${className} wallet-interactive hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
+      className={`${className} home-list-row wallet-interactive hover:bg-white/[0.05] active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary`}
     >
       {content}
     </button>

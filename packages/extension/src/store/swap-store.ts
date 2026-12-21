@@ -15,7 +15,6 @@ export interface SavedSwapTokenSelection {
   readonly tokenOutSymbol?: string
 }
 
-type SwapTokenChoice = Readonly<{ assetId: string; symbol: string }>
 type PersistedSwapPreferences = Pick<
   SwapPreferences,
   | 'slippage'
@@ -41,8 +40,9 @@ interface SwapPreferences {
   getRecentRefundAddresses: (chain: string) => string[]
   getRecentRecipientAddresses: (chain: string) => string[]
   setSavedTokenSelection: (scope: string, selection: SavedSwapTokenSelection) => void
-  setSavedSwapToken: (scope: string, side: 'in' | 'out', token: SwapTokenChoice) => void
 }
+
+let tokenSelectionsAtHydrationStart: SwapPreferences['tokenSelections'] | undefined
 
 function addToRecent(
   record: Record<string, string[]>,
@@ -75,23 +75,6 @@ export const useSwapPreferences = create<SwapPreferences>()(
           tokenSelections: { ...state.tokenSelections, [scope]: selection }
         }))
       },
-      setSavedSwapToken: (scope, side, token) => {
-        if (!scope) return
-        set(state => {
-          const previous = state.tokenSelections[scope] ?? { tokenInId: null, tokenOutId: null }
-          const selection =
-            side === 'in'
-              ? { ...previous, tokenInId: token.assetId, tokenInSymbol: token.symbol }
-              : { ...previous, tokenOutId: token.assetId, tokenOutSymbol: token.symbol }
-          return {
-            tokenSelections: {
-              ...state.tokenSelections,
-              [scope]: selection
-            }
-          }
-        })
-      },
-
       addRecentRefundAddress: (chain, address) => {
         if (!address.trim()) return
         set({ recentRefundAddresses: addToRecent(get().recentRefundAddresses, chain, address) })
@@ -111,6 +94,21 @@ export const useSwapPreferences = create<SwapPreferences>()(
       name: SWAP_PREFERENCES_STORAGE_KEY,
       storage: createChromeStorageAdapter('local') as any,
       version: 1,
+      onRehydrateStorage: state => {
+        tokenSelectionsAtHydrationStart = state.tokenSelections
+      },
+      merge: (persisted, current) => {
+        if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)) return current
+        const restored = { ...current, ...persisted }
+        const beforeRead = tokenSelectionsAtHydrationStart
+        if (!beforeRead || beforeRead === current.tokenSelections) return restored
+
+        const tokenSelections = { ...restored.tokenSelections }
+        for (const [scope, selection] of Object.entries(current.tokenSelections)) {
+          if (beforeRead[scope] !== selection) tokenSelections[scope] = selection
+        }
+        return { ...restored, tokenSelections }
+      },
       migrate: persisted => {
         const previous = persisted as PersistedSwapPreferences
         const selections = previous.tokenSelections ?? {}

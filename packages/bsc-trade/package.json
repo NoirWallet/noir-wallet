@@ -1,0 +1,25 @@
+{
+  "name": "@noir-wallet/bsc-trade",
+  "version": "0.1.0",
+  "description": "BSC task address trading shared by Noir Wallet and the trader SDK: four.meme, Flap and PancakeSwap plans, signing checks and node reads",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --import ../../scripts/register-test-loader.mjs --test tests/*.test.mjs",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/ciphers": "1.3.0",
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
+    "viem": "2.45.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "typescript": "5.9.3"
+  }
+}

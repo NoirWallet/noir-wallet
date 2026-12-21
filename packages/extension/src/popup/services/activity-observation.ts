@@ -8,6 +8,7 @@ export function selectActivityObservation(current: ActivityItem, next: ActivityI
     current.scope.accountId !== next.scope.accountId
   )
     return next
+  if (current.provisional !== next.provisional) return current.provisional ? next : current
   if (next.updatedAt < current.updatedAt) return current
   if ((current.status === 'final' || current.status === 'failed') && next.status !== current.status)
     return current

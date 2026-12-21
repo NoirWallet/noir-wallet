@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useMemo } from 'react'
 import { Icon } from '@iconify/react'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -46,6 +47,7 @@ export function HomeShieldProviders({
   readonly loadingShieldBalances: boolean
   readonly actions: Pick<ReturnType<typeof selectShieldActions>, 'near' | 'hasZcash'>
 }) {
+  const { t } = useTranslation()
   const zcash = model
     ? buildShieldProviderGroups(model, prices).find(group => group.id === 'zcash-shield')
     : undefined
@@ -95,7 +97,7 @@ export function HomeShieldProviders({
           className="mb-2 ml-auto block text-xs text-primary"
           onClick={() => void refresh(true)}
         >
-          Retry
+          {t('common.retry')}
         </button>
       )}
       <div className="grid grid-cols-2 gap-3">
@@ -115,7 +117,7 @@ export function HomeShieldProviders({
               onClick={() =>
                 navigate(enablePath ?? `/shield-provider?provider=${provider}&mode=public`)
               }
-              className="wallet-interactive flex h-[154px] min-w-0 flex-col overflow-hidden rounded-lg bg-wallet-surface text-left hover:brightness-110 active:brightness-95 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+              className="home-list-row wallet-interactive flex h-[154px] min-w-0 flex-col overflow-hidden rounded-lg bg-wallet-surface text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             >
               <span
                 className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-2 text-center"
@@ -129,7 +131,7 @@ export function HomeShieldProviders({
               <span className="flex h-9 items-center justify-between gap-1 bg-white/5 px-2.5 text-xs">
                 {enablePath ? (
                   <span className="flex w-full items-center justify-between gap-1 text-primary">
-                    <span>Enable Zcash</span>
+                    <span>{t('portfolio.enableZcash')}</span>
                     <Icon icon="lucide:chevron-right" width={14} height={14} aria-hidden="true" />
                   </span>
                 ) : (

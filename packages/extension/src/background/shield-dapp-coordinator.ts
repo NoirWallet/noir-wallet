@@ -85,7 +85,6 @@ export interface ShieldDappCoordinatorOptions extends Pick<
     scope: ShieldAccountScope,
     authorize: boolean
   ) => Promise<readonly Readonly<{ tokenId: string; available: string; source: string }>[]>
-  readonly requireConfidentialSession: (scope: ShieldAccountScope) => Promise<unknown>
   readonly refreshExternalDeposit: (depositId: string) => Promise<ExternalShieldDeposit>
   readonly continuePlan: (planId: string) => Promise<ConfidentialFundingPlan>
   readonly updatePlan: (
@@ -143,37 +142,6 @@ export function selectOwnedTransparentZcashRefundAddress(input: {
 
 export class ShieldDappCoordinator {
   constructor(private readonly options: ShieldDappCoordinatorOptions) {}
-
-  async shieldDappAuthorized(origin: string, scope: ShieldAccountScope): Promise<boolean> {
-    if (scope.network !== this.options.network) return false
-    return this.options.store.hasShieldSiteGrant(
-      origin,
-      scope.network,
-      scope.keyDomainId,
-      scope.accountId
-    )
-  }
-
-  async grantShieldDapp(origin: string, scope: ShieldAccountScope): Promise<void> {
-    if (scope.network !== this.options.network) throw new Error('Confidential network changed')
-    await this.options.requireConfidentialSession(scope)
-    await this.options.store.putShieldSiteGrant({
-      origin,
-      network: scope.network,
-      keyDomainId: scope.keyDomainId,
-      accountId: scope.accountId
-    })
-  }
-
-  async revokeShieldDapp(origin: string, scope: ShieldAccountScope): Promise<void> {
-    if (scope.network !== this.options.network) throw new Error('Confidential network changed')
-    await this.options.store.deleteShieldSiteGrant(
-      origin,
-      scope.network,
-      scope.keyDomainId,
-      scope.accountId
-    )
-  }
 
   private shieldProductChains() {
     return createInitialProductChainRegistry(
@@ -317,6 +285,7 @@ export class ShieldDappCoordinator {
     readonly scope: ShieldAccountScope
     readonly action: 'receive' | 'transfer'
     readonly amount: string
+    readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT'
     readonly source: Readonly<{ chainId: string; assetId: string }>
     readonly destination?:
       | Readonly<{ kind: 'public'; chainId: string; address: string }>
@@ -327,14 +296,8 @@ export class ShieldDappCoordinator {
     if (input.action === 'transfer' && !input.destination) {
       throw new Error('Shield destination chain is invalid.')
     }
+    const swapType = input.swapType ?? 'EXACT_INPUT'
     const source = this.resolveShieldCatalogToken(input.source.chainId, input.source.assetId)
-    let amountRaw: string
-    try {
-      amountRaw = parseDisplayUnitAmount(input.amount, source.decimals)
-    } catch {
-      throw new Error('Shield amount is invalid.')
-    }
-    if (!/^[1-9][0-9]*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
     const signingChain = source.chainId.startsWith('eip155:')
       ? source.chainId
       : this.options.evmNetworks.find(network => network.chainId.startsWith('eip155:'))?.chainId
@@ -354,6 +317,16 @@ export class ShieldDappCoordinator {
       : confidentialDestination
         ? this.resolveTransferDestinationToken(source, confidentialDestination.chainId)
         : source
+    let amountRaw: string
+    try {
+      amountRaw = parseDisplayUnitAmount(
+        input.amount,
+        swapType === 'EXACT_OUTPUT' ? destination.decimals : source.decimals
+      )
+    } catch {
+      throw new Error('Shield amount is invalid.')
+    }
+    if (!/^[1-9][0-9]*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
     // A different destination chain may credit the connected account. The same chain cannot.
     if (
       confidentialDestination &&
@@ -375,56 +348,71 @@ export class ShieldDappCoordinator {
             account: this.options.getNativeZecActiveAccount?.()
           })
         : undefined
-    const binding = Object.freeze(
+    const binding = Object.freeze({
+      originAsset: source.protocolAssetId,
+      destinationAsset: destination.protocolAssetId,
+      amountRaw,
+      signerId: identity.address,
+      swapType,
+      slippageBps: 50
+    })
+    const quote =
       input.action === 'receive'
-        ? {
-            originAsset: source.protocolAssetId,
-            destinationAsset: source.protocolAssetId,
-            amountRaw,
-            signerId: identity.address,
+        ? await this.options.api.quote({
+            ...binding,
             ...(zcashReceiveRefundTo ? { refundTo: zcashReceiveRefundTo } : {}),
             recipient: identity.address,
-            depositType: 'ORIGIN_CHAIN' as const,
-            refundType: 'ORIGIN_CHAIN' as const,
-            recipientType: 'CONFIDENTIAL_INTENTS' as const,
-            slippageBps: 50
+            depositType: 'ORIGIN_CHAIN',
+            refundType: 'ORIGIN_CHAIN',
+            recipientType: 'CONFIDENTIAL_INTENTS',
+            referral: NOIR_RECEIVE_REFERRAL,
+            dry: false,
+            viewer: {
+              chainFamily: 'evm',
+              walletAddress: identity.address,
+              signingMode: 'public'
+            }
+          })
+        : await this.options.api.quote({
+            ...binding,
+            recipient,
+            depositType: 'CONFIDENTIAL_INTENTS',
+            refundType: 'CONFIDENTIAL_INTENTS',
+            recipientType: confidentialDestination ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN',
+            referral: NOIR_SEND_REFERRAL,
+            dry: false
+          })
+    assertConfidentialQuoteBinding(
+      quote,
+      input.action === 'receive'
+        ? {
+            ...binding,
+            ...(zcashReceiveRefundTo ? { refundTo: zcashReceiveRefundTo } : {}),
+            recipient: identity.address,
+            depositType: 'ORIGIN_CHAIN',
+            refundType: 'ORIGIN_CHAIN',
+            recipientType: 'CONFIDENTIAL_INTENTS'
           }
-        : confidentialDestination
-          ? {
-              originAsset: source.protocolAssetId,
-              destinationAsset: destination.protocolAssetId,
-              amountRaw,
-              signerId: identity.address,
-              recipient,
-              depositType: 'CONFIDENTIAL_INTENTS' as const,
-              refundType: 'CONFIDENTIAL_INTENTS' as const,
-              recipientType: 'CONFIDENTIAL_INTENTS' as const,
-              slippageBps: 50
-            }
-          : {
-              originAsset: source.protocolAssetId,
-              destinationAsset: destination.protocolAssetId,
-              amountRaw,
-              signerId: identity.address,
-              recipient,
-              depositType: 'CONFIDENTIAL_INTENTS' as const,
-              refundType: 'CONFIDENTIAL_INTENTS' as const,
-              recipientType: 'DESTINATION_CHAIN' as const,
-              slippageBps: 50
-            }
+        : {
+            ...binding,
+            recipient,
+            depositType: 'CONFIDENTIAL_INTENTS',
+            refundType: 'CONFIDENTIAL_INTENTS',
+            recipientType: confidentialDestination ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN'
+          },
+      this.options.now()
     )
-    const quote = await this.options.api.quote({
-      ...binding,
-      referral: input.action === 'receive' ? NOIR_RECEIVE_REFERRAL : NOIR_SEND_REFERRAL,
-      dry: true
-    })
-    assertConfidentialQuoteBinding(quote, binding, this.options.now())
     let projected
     try {
       projected = projectShieldDappQuote({
         action: input.action,
+        swapType,
         amountRaw,
+        amountInRaw: quote.quote.amountIn,
         amountOutRaw: quote.quote.amountOut,
+        ...(quote.quote.minAmountIn ? { minAmountInRaw: quote.quote.minAmountIn } : {}),
+        minAmountOutRaw: quote.quote.minAmountOut,
+        depositAddress: quote.quote.depositAddress,
         sourceDecimals: source.decimals,
         destinationDecimals: destination.decimals,
         sameAsset: source.protocolAssetId === destination.protocolAssetId,
@@ -705,10 +693,9 @@ export class ShieldDappCoordinator {
   }
 
   async refreshShieldDappBalances(
-    scope: ShieldAccountScope,
-    authorize: boolean
+    scope: ShieldAccountScope
   ): Promise<readonly ShieldDappBalance[]> {
-    const balances = await this.options.refreshBalances(scope, authorize)
+    const balances = await this.options.refreshBalances(scope, true)
     const { tokens, managedAssets, chains } = this.shieldCatalogInputs()
     const view = buildConfidentialPortfolioView(
       balances,

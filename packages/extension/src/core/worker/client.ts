@@ -20,15 +20,31 @@ import type {
   RPCRequest,
   RPCResponse,
   RPCMethod,
+  BonsaiDiscovery,
+  BonsaiDiscoveryCheckpoint,
   JournalReplayOptions,
   JournalSyncBatchResult,
   SyncOwner,
+  WalletSnapshotOptions,
+  WalletSummaryOptions,
+  VotingMethod,
   ZcashTransactionContext
 } from './types'
 import type { Network } from '@/types'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
 import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
+import { PRIVATE_TRANSPORT } from '@/config/private-transport'
+import {
+  TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE,
+  TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE
+} from '@/core/transport/protocol'
+import {
+  TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
+  sendTransportRelayMessage,
+  type TransportRelayRequest,
+  type TransportRelayResponse
+} from '@/core/transport/private-fetch-relay'
 import { isRetryableWalletRpcError, isWalletDirtyError } from '@/core/zcash/wallet-rpc-errors'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from './rpc-errors'
@@ -43,6 +59,9 @@ const syncOwner: SyncOwner = {
 
 // Worker instance singleton
 let worker: Worker | null = null
+type WorkerCreatedListener = (worker: Worker) => () => void
+let workerCreatedListener: WorkerCreatedListener | null = null
+let workerCleanup: (() => void) | undefined
 let messageId = 0
 const pendingRequests = new Map<
   string,
@@ -122,19 +141,18 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.prepareSyncBatchWithJournal': WASM_HEAVY,
   'wallet.prepareSyncBatch': WASM_HEAVY,
   'wallet.interruptSyncBatch': LIGHT,
+  'wallet.processTransparentHistory': WASM_HEAVY,
+  'wallet.cancelTransparentHistory': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
-  'wallet.sync': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
-  'wallet.syncNextBatchOptimized': WASM_HEAVY,
   'wallet.dbToBytes': WASM_HEAVY,
   'wallet.persistDb': WASM_HEAVY,
-  'wallet.getLatestHeight': LIGHT,
+  'wallet.commitSyncCheckpoint': WASM_HEAVY,
   'wallet.getWalletSummary': LIGHT,
   'wallet.getAccountIds': LIGHT,
   'wallet.getLatestBlock': LIGHT,
-  'wallet.getBlockByTime': LIGHT,
-  'wallet.getBlockTime': LIGHT,
   'wallet.getAccountHdIndex': LIGHT,
+  'credential.quoteBonsaiTransfer': LIGHT,
   'wallet.beginSyncSession': LIGHT,
   'wallet.endSyncSession': LIGHT,
   'wallet.markDirty': LIGHT,
@@ -151,7 +169,6 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'voting.submitDelegation': WASM_HEAVY,
   'voting.submitBallot': WASM_HEAVY,
   'voting.resumeRound': WASM_HEAVY,
-  'voting.clearRound': MEDIUM,
   'transaction.send': TRANSACTION,
   'transaction.oneclick_shield': TRANSACTION,
   'pczt.proveSend': TRANSACTION,
@@ -163,10 +180,11 @@ const RPC_TIMEOUTS: Record<string, number> = {
 }
 
 const LIGHTWALLETD_NETWORK_METHODS = new Set([
-  'wallet.getLatestHeight',
   'wallet.getLatestBlock',
-  'wallet.getBlockByTime',
-  'wallet.getBlockTime',
+  'wallet.getBonsaiStatus',
+  'wallet.getBonsaiBalance',
+  'credential.getBonsaiReceiveAddresses',
+  'credential.quoteBonsaiTransfer',
   'transaction.estimateFee',
   'transaction.getFeeQuote',
   'transaction.estimateMaxTransfer',
@@ -187,9 +205,7 @@ const WORKER_RECOVERY_ON_TIMEOUT_METHODS = new Set([
   'wallet.prepareSyncBatch',
   'wallet.syncSessionSetup',
   'wallet.replayJournalEntries',
-  'wallet.sync',
-  'wallet.syncNextBatch',
-  'wallet.syncNextBatchOptimized'
+  'wallet.syncNextBatch'
 ])
 
 const WALLET_UNHEALTHY_ON_TIMEOUT_METHODS = new Set([
@@ -330,14 +346,11 @@ async function maybeReloadWalletBeforeRetry(payload: {
   })
 }
 
-// Forward RPC to Offscreen Document (Extension only)
-async function forwardToOffscreen<T = any>(
-  method: string,
-  payload: any,
-  transactionContext?: ZcashTransactionContext,
-  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>,
-  fallbackCount = 0
-): Promise<T> {
+export function onZcashWorkerCreated(listener: WorkerCreatedListener | null): void {
+  workerCreatedListener = listener
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
   // Check Offscreen API availability
   if (!chrome.offscreen || !chrome.offscreen.hasDocument || !chrome.offscreen.createDocument) {
     throw new Error(
@@ -386,13 +399,46 @@ async function forwardToOffscreen<T = any>(
     await creatingOffscreen
     await ready
   }
+}
+
+export async function forwardTransportPrivateFetchToOffscreen(
+  request: TransportRelayRequest,
+  signal: AbortSignal
+): Promise<TransportRelayResponse> {
+  await ensureOffscreenDocument()
+  return sendTransportRelayMessage(
+    TRANSPORT_PRIVATE_FETCH_OFFSCREEN_MESSAGE,
+    request,
+    AbortSignal.any([signal, AbortSignal.timeout(PRIVATE_TRANSPORT.relayTimeoutMs)])
+  )
+}
+
+export async function prewarmTransportTunnelInOffscreen(origins: readonly string[]): Promise<void> {
+  await ensureOffscreenDocument()
+  await chrome.runtime.sendMessage({ type: TRANSPORT_TUNNEL_PREWARM_OFFSCREEN_MESSAGE, origins })
+}
+
+export async function closeTransportTunnelInOffscreen(): Promise<void> {
+  if (!(await chrome.offscreen.hasDocument())) return
+  await chrome.runtime.sendMessage({ type: TRANSPORT_TUNNEL_CLOSE_OFFSCREEN_MESSAGE })
+}
+
+// Forward RPC to Offscreen Document (Extension only)
+async function forwardToOffscreen<T = any>(
+  method: string,
+  payload: any,
+  transactionContext?: ZcashTransactionContext,
+  dispatch?: (timeout: number) => Promise<OffscreenRpcResponse>,
+  fallbackCount = 0
+): Promise<T> {
+  await ensureOffscreenDocument()
 
   // Send RPC to Offscreen with method-specific timeout
   const timeout = getRpcTimeout(method, fallbackCount)
-  const maxAttempts = OFFSCREEN_RPC_RETRY_METHODS.has(method)
-    ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_MAX
-    : 1
-  const retryDelays = WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_DELAYS_MS
+  const retryDelays = OFFSCREEN_RPC_RETRY_METHODS.has(method)
+    ? WALLET_CONFIG.SYNC.OFFSCREEN_RPC_RETRY_DELAYS_MS
+    : []
+  const maxAttempts = retryDelays.length + 1
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const response = await (dispatch
@@ -409,7 +455,7 @@ async function forwardToOffscreen<T = any>(
         if (isWalletDirtyError(response.error) && attempt === maxAttempts - 2) {
           await maybeReloadWalletBeforeRetry(payload)
         }
-        await sleep(retryDelays[attempt] ?? retryDelays[retryDelays.length - 1] ?? 1_000)
+        await sleep(retryDelays[attempt])
         continue
       }
 
@@ -444,6 +490,8 @@ export async function applyZeroIndexerOptionsToActiveWorker(
   if (!(await chrome.offscreen.hasDocument())) return
   await forwardToOffscreen('zeroIndexer.setOptions', { network, options })
 }
+
+export class WorkerInitializationCancelledError extends Error {}
 
 export class ZcashWorkerClient {
   onLateTransactionResult?: (event: LateTransactionResult) => void | Promise<void>
@@ -515,19 +563,20 @@ export class ZcashWorkerClient {
       const { id, result, error } = event.data
       const pending = pendingRequests.get(id)
 
-      if (pending) {
-        pendingRequests.delete(id)
-        if (pending.timedOut) {
-          pending.onLateResult?.(event.data)
-          return
-        }
-        if (error) {
-          pending.reject(
-            decodeWorkerRpcError(event.data as OffscreenRpcResponse & { error: string })
-          )
-        } else {
-          pending.resolve(result)
-        }
+      if (!pending) {
+        this.onWorkerEvent?.(event.data)
+        return
+      }
+
+      pendingRequests.delete(id)
+      if (pending.timedOut) {
+        pending.onLateResult?.(event.data)
+        return
+      }
+      if (error) {
+        pending.reject(decodeWorkerRpcError(event.data as OffscreenRpcResponse & { error: string }))
+      } else {
+        pending.resolve(result)
       }
     }
 
@@ -536,6 +585,7 @@ export class ZcashWorkerClient {
       console.warn('[ZcashWorker] Worker error:', error.message)
       this.handleWorkerCrash(error.message || 'Worker error')
     }
+    workerCleanup = workerCreatedListener?.(worker)
   }
 
   recoverWorkerAfterRpcTimeout(method: string, payload?: { walletId?: string }): void {
@@ -560,13 +610,16 @@ export class ZcashWorkerClient {
   }
 
   abortPendingInit(): void {
-    this.initDedup.abort()
+    if (this.initDedup.isPending) {
+      this.initDedup.abort(
+        new WorkerInitializationCancelledError('Wallet initialization cancelled')
+      )
+    }
   }
 
   invalidateInitialization(): void {
     this.isInitialized = false
-    this.initDedup.abort()
-    this.initDedup.reset()
+    this.abortPendingInit()
     this.accountReady.reset()
   }
 
@@ -601,6 +654,10 @@ export class ZcashWorkerClient {
       pendingRequests.delete(id)
     }
     if (worker) {
+      worker.onmessage = null
+      worker.onerror = null
+      workerCleanup?.()
+      workerCleanup = undefined
       try {
         worker.terminate()
       } catch {
@@ -610,10 +667,14 @@ export class ZcashWorkerClient {
     }
     this.isInitialized = false
     this.initDedup.reset()
-    this.onWorkerRecreated?.()
   }
 
-  onWorkerRecreated?: () => void
+  onWorkerEvent?: (message: unknown) => void
+
+  configureMempool(subscription: import('./mempool-observer').MempoolSubscription | null): void {
+    if (this.environment !== 'offscreen') return
+    worker?.postMessage({ type: 'CONFIGURE_MEMPOOL', subscription })
+  }
 
   async init(
     network: Network,
@@ -897,77 +958,59 @@ export class ZcashWorkerClient {
     return this.request('wallet.getAccountHdIndex', { walletId: this.wid(), accountId })
   }
 
+  async getBonsaiBalance(address: string) {
+    await this.ensureInitialized()
+    return this.request('wallet.getBonsaiBalance', { walletId: this.wid(), address })
+  }
+
+  async getBonsaiStatus() {
+    await this.ensureInitialized()
+    return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
+  }
+
+  async getBonsaiReceiveAddresses(network: Network, globalUnlockEpoch: string) {
+    await this.ensureInitialized()
+    return this.request('credential.getBonsaiReceiveAddresses', {
+      walletId: this.wid(),
+      network,
+      globalUnlockEpoch
+    })
+  }
+
+  async getBonsaiAccountPage(
+    accountId: number,
+    startIndex: number,
+    checkpoint?: BonsaiDiscoveryCheckpoint
+  ): Promise<BonsaiDiscovery> {
+    await this.ensureInitialized()
+    return this.request('credential.getBonsaiAccountPage', {
+      walletId: this.wid(),
+      accountId,
+      startIndex,
+      ...(checkpoint === undefined ? {} : { checkpoint })
+    })
+  }
+
+  async quoteBonsaiTransfer(
+    params: Omit<RPCSchema['credential.quoteBonsaiTransfer']['request'], 'walletId'>
+  ): Promise<RPCSchema['credential.quoteBonsaiTransfer']['response']> {
+    await this.ensureInitialized()
+    await this.ensureAccountReady()
+    return this.request('credential.quoteBonsaiTransfer', { ...params, walletId: this.wid() })
+  }
+
   async getBalance(accountId: number): Promise<RPCSchema['wallet.getBalance']['response']> {
     await this.ensureInitialized()
     return this.request('wallet.getBalance', { walletId: this.wid(), accountId })
   }
 
-  async discoverVotingRounds(accountId: number) {
+  async requestVoting<Method extends VotingMethod>(
+    method: Method,
+    payload: RPCSchema[NoInfer<Method>]['request']
+  ): Promise<RPCSchema[Method]['response']> {
     await this.ensureInitialized()
     await this.ensureAccountReady()
-    return this.request('voting.discoverRounds', { walletId: this.wid(), accountId })
-  }
-
-  async checkVotingEligibility(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.checkEligibility', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async getVotingRoundStatus(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.roundStatus', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async prepareVotingRound(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.prepareRound', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async getVotingRoundProposals(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.roundProposals', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async submitVotingDelegation(params: {
-    readonly accountId: number
-    readonly roundId: string
-    readonly credentialGenerationId: string
-    readonly globalUnlockEpoch: string
-  }) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.submitDelegation', { ...params, walletId: this.wid() })
-  }
-
-  async submitVotingBallot(
-    accountId: number,
-    roundId: string,
-    decisions: RPCSchema['voting.submitBallot']['request']['decisions']
-  ) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.submitBallot', {
-      walletId: this.wid(),
-      accountId,
-      roundId,
-      decisions
-    })
-  }
-
-  async resumeVotingRound(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.resumeRound', { walletId: this.wid(), accountId, roundId })
-  }
-
-  async clearVotingRound(accountId: number, roundId: string) {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('voting.clearRound', { walletId: this.wid(), accountId, roundId })
+    return this.request(method, payload)
   }
 
   async getUnifiedAddresses(accountId: number) {
@@ -980,16 +1023,6 @@ export class ZcashWorkerClient {
     return this.request('wallet.getNextShieldedAddress', { walletId: this.wid(), accountId })
   }
 
-  async getBlockByTime(timestamp: number): Promise<number> {
-    await this.ensureInitialized()
-    return this.request('wallet.getBlockByTime', { walletId: this.wid(), timestamp })
-  }
-
-  async getBlockTime(height: number): Promise<number> {
-    await this.ensureInitialized()
-    return this.request('wallet.getBlockTime', { walletId: this.wid(), height })
-  }
-
   async getTransactionHistory(
     accountId: number
   ): Promise<RPCSchema['wallet.getTransactionHistory']['response']> {
@@ -997,13 +1030,14 @@ export class ZcashWorkerClient {
     return this.request('wallet.getTransactionHistory', { walletId: this.wid(), accountId })
   }
 
-  async getWalletSummary(options?: {
-    allowDuringSync?: boolean
-  }): Promise<RPCSchema['wallet.getWalletSummary']['response']> {
+  async getWalletSummary(
+    options?: WalletSummaryOptions
+  ): Promise<RPCSchema['wallet.getWalletSummary']['response']> {
     await this.ensureInitialized()
     return this.request('wallet.getWalletSummary', {
       walletId: this.wid(),
-      allowDuringSync: options?.allowDuringSync
+      allowDuringSync: options?.allowDuringSync,
+      requireFresh: options?.requireFresh
     })
   }
 
@@ -1050,19 +1084,9 @@ export class ZcashWorkerClient {
     return this.request('wallet.reconcile', { walletId: this.wid(), ...syncOwner, force })
   }
 
-  async sync(): Promise<void> {
-    await this.ensureInitialized()
-    return this.request('wallet.sync', { walletId: this.wid() })
-  }
-
   async syncNextBatch(batchSize?: number): Promise<boolean> {
     await this.ensureInitialized()
     return this.request('wallet.syncNextBatch', { walletId: this.wid(), batchSize })
-  }
-
-  async syncNextBatchOptimized(batchSize?: number): Promise<boolean> {
-    await this.ensureInitialized()
-    return this.request('wallet.syncNextBatchOptimized', { walletId: this.wid(), batchSize })
   }
 
   /**
@@ -1114,13 +1138,26 @@ export class ZcashWorkerClient {
       walletId: this.wid(),
       network,
       journalWalletId,
-      allowAfterAbort: options?.allowAfterAbort
+      allowAfterAbort: options?.allowAfterAbort,
+      debugRequestId: options?.debugRequestId
     })
   }
 
-  async getLatestHeight(): Promise<number> {
+  async processTransparentHistory(
+    signal: AbortSignal
+  ): Promise<RPCSchema['wallet.processTransparentHistory']['response'] | null> {
     await this.ensureInitialized()
-    return this.request('wallet.getLatestHeight', { walletId: this.wid() })
+    if (signal.aborted) return null
+    const payload = { walletId: this.wid(), sliceId: crypto.randomUUID() }
+    const cancel = () => {
+      void this.request('wallet.cancelTransparentHistory', payload).catch(() => {})
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      return await this.request('wallet.processTransparentHistory', payload)
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
   }
 
   async getLatestBlock(): Promise<number> {
@@ -1133,16 +1170,14 @@ export class ZcashWorkerClient {
     return this.request('wallet.getAccountBirthday', { walletId: this.wid(), accountId })
   }
 
-  async persistDb(
-    key: string,
-    options?: { allowDuringSyncSession?: boolean; requireWrite?: boolean }
-  ): Promise<void> {
+  async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     await this.ensureInitialized()
     if (this.environment === 'extension') {
       const saved = await this.request('wallet.persistDb', {
         walletId: this.wid(),
         key,
-        allowDuringSyncSession: options?.allowDuringSyncSession
+        allowDuringSyncSession: options?.allowDuringSyncSession,
+        debugRequestId: options?.debugRequestId
       })
       if (options?.requireWrite && saved !== true) throw new Error('Wallet snapshot was not saved')
     } else {
@@ -1153,6 +1188,14 @@ export class ZcashWorkerClient {
       )
       await saveWalletDb(key, chunks)
     }
+  }
+
+  async commitSyncCheckpoint(network: Network): Promise<number> {
+    return this.request('wallet.commitSyncCheckpoint', {
+      walletId: this.wid(),
+      network,
+      ...syncOwner
+    })
   }
 
   async sendTransaction(
@@ -1290,14 +1333,6 @@ export class ZcashWorkerClient {
     return this.request('message.sign', params)
   }
 
-  async getPublicKey(
-    params: Omit<RPCSchema['wallet.getPublicKey']['request'], 'walletId'>
-  ): Promise<RPCSchema['wallet.getPublicKey']['response']> {
-    await this.ensureInitialized()
-    await this.ensureAccountReady()
-    return this.request('wallet.getPublicKey', { ...params, walletId: this.wid() })
-  }
-
   async beginSyncSession(): Promise<void> {
     await this.request('wallet.beginSyncSession', { walletId: this.wid(), ...syncOwner })
   }
@@ -1329,10 +1364,6 @@ export class ZcashWorkerClient {
     }
     return this.isInitialized
   }
-
-  getWorker(): Worker | null {
-    return worker
-  }
 }
 
 /**
@@ -1352,13 +1383,6 @@ export function getWorkerClient(walletId: string): ZcashWorkerClient {
 
 export function removeWorkerClient(walletId: string): void {
   clientInstances.delete(walletId)
-}
-
-export function isAnyWorkerInitPending(): boolean {
-  for (const client of clientInstances.values()) {
-    if (client.getInitStatus().isLoading) return true
-  }
-  return false
 }
 
 /**

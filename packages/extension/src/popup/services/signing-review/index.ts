@@ -1,4 +1,5 @@
 import type { SigningSummary } from '@/core/keyring/domain'
+import { english, type Translator } from '@/i18n/translator'
 import {
   bitcoinMessageReview,
   bitcoinPsbtReview,
@@ -26,35 +27,36 @@ function assertNever(value: never): never {
 
 function presentSigningSummary(
   summary: SigningSummary,
-  evmOptions: EvmReviewPresentationOptions
+  evmOptions: EvmReviewPresentationOptions,
+  t: Translator
 ): SigningSummaryReviewPresentation {
   switch (summary.schema) {
     case 'zcash.transaction.v1':
-      return zcashTransactionReview(summary)
+      return zcashTransactionReview(summary, t)
     case 'zcash.message.v1':
-      return zcashMessageReview(summary)
+      return zcashMessageReview(summary, t)
     case 'evm.transaction.v1':
-      return evmTransactionReview(summary, evmOptions)
+      return evmTransactionReview(summary, evmOptions, t)
     case 'evm.personal-message.v1':
-      return evmPersonalMessageReview(summary)
+      return evmPersonalMessageReview(summary, t)
     case 'evm.typed-data.v1':
-      return evmTypedDataReview(summary, evmOptions)
+      return evmTypedDataReview(summary, evmOptions, t)
     case 'bitcoin.psbt.v1':
-      return bitcoinPsbtReview(summary)
+      return bitcoinPsbtReview(summary, t)
     case 'bitcoin.bip322-message.v1':
-      return bitcoinMessageReview(summary)
+      return bitcoinMessageReview(summary, t)
     case 'solana.transaction.v1':
-      return solanaTransactionReview(summary)
+      return solanaTransactionReview(summary, t)
     case 'solana.message.v1':
-      return solanaMessageReview(summary)
+      return solanaMessageReview(summary, t)
     case 'tron.transaction.v1':
-      return tronTransactionReview(summary)
+      return tronTransactionReview(summary, t)
     case 'tron.sign-message-v2.v1':
-      return tronMessageReview(summary)
+      return tronMessageReview(summary, t)
     case 'near.transaction.v1':
-      return nearTransactionReview(summary)
+      return nearTransactionReview(summary, t)
     case 'near.nep413-message.v1':
-      return nearMessageReview(summary)
+      return nearMessageReview(summary, t)
     default:
       return assertNever(summary)
   }
@@ -62,9 +64,10 @@ function presentSigningSummary(
 
 export function buildSigningSummaryReviewModel(
   summary: SigningSummary,
-  evmOptions: EvmReviewPresentationOptions = {}
+  evmOptions: EvmReviewPresentationOptions = {},
+  t: Translator = english
 ): SigningSummaryReviewModel {
-  return completeReviewModel(summary, presentSigningSummary(summary, evmOptions))
+  return completeReviewModel(summary, presentSigningSummary(summary, evmOptions, t), t)
 }
 
 export type { EvmReviewPresentationOptions } from './protocol-review'

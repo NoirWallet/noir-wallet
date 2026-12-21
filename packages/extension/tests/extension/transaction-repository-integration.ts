@@ -741,17 +741,23 @@ const productionActivityAccountKey = buildAccountKey(
   portfolioChainAccount.scope.accountId
 )
 
-function expireProductionActivityHistory() {
-  const { keyDomainId, accountId } = portfolioChainAccount.scope
-  return deleteHistoryCacheByAccountScope({ keyDomainId, accountId })
+async function expireProductionActivityHistory() {
+  const active = (await readActiveStorageV2Snapshot(new IndexedDbStorageV2Repository()))?.manifest
+    .activeAccount
+  if (!active) throw new Error('Active account missing')
+  return deleteHistoryCacheByAccountScope(active)
 }
 
 async function openProductionActivityNotification(id: string) {
+  let target = ''
   const read = async () => {
     const response = await chrome.runtime.sendMessage({ type: 'GET_ACTIVITY', action: 'read' })
     return (response?.result ?? null) as ActivityReadModel | null
   }
   await new ActivityNotifications({
+    openActivity: async route => {
+      target = route
+    },
     activeScope: async () => {
       const active = (await readActiveStorageV2Snapshot(new IndexedDbStorageV2Repository()))
         ?.manifest.activeAccount
@@ -761,6 +767,7 @@ async function openProductionActivityNotification(id: string) {
     assetMetadata: () => undefined,
     hasUnlockSession: async () => false
   }).open(id)
+  return target
 }
 
 async function initializeProductionActivity() {

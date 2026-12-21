@@ -41,6 +41,7 @@ export interface ActivitySegment {
 
 export interface ActivityItem {
   readonly id: string
+  readonly provisional?: true
   readonly source: ActivitySource
   readonly accountMode?: 'private'
   readonly assetDomains?: readonly ('public' | 'shield')[]

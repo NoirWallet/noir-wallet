@@ -12,11 +12,13 @@ import { parseEvmAccountBinding } from './evm-account'
 import {
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
+  padEvmGasEstimate,
   type EvmFeeSelection,
   type EvmFeeTierQuote
 } from './evm-fee-tier'
 import {
   EvmRpcError,
+  isEvmMinimumReturnRevert,
   type EvmBroadcastRpc,
   type EvmDAppReadRpc,
   type EvmRpcCall,
@@ -25,8 +27,6 @@ import {
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
-const EVM_DYNAMIC_GAS_MARGIN_BPS = 2_000n
-const BASIS_POINTS = 10_000n
 
 function minimumPriorityFeePerGas(
   chainId: ChainId,
@@ -43,6 +43,7 @@ export const EVM_TRANSACTION_ERROR_CODES = Object.freeze([
   'invalid-intent',
   'insufficient-funds',
   'simulation-failed',
+  'minimum-return-not-met',
   'stale-nonce',
   'nonce-recovery-required',
   'nonce-queue-unavailable',
@@ -63,19 +64,17 @@ export interface EvmInsufficientFundsDetails {
 export class EvmTransactionError extends Error {
   readonly code: EvmTransactionErrorCode
   readonly insufficientFunds?: EvmInsufficientFundsDetails
-  readonly rpcFailure?: Readonly<{ code?: number; method?: string }>
 
   constructor(
     code: EvmTransactionErrorCode,
     message: string,
     insufficientFunds?: EvmInsufficientFundsDetails,
-    rpcFailure?: Readonly<{ code?: number; method?: string }>
+    cause?: unknown
   ) {
-    super(message)
+    super(message, cause === undefined ? undefined : { cause })
     this.name = 'EvmTransactionError'
     this.code = code
     this.insufficientFunds = insufficientFunds
-    this.rpcFailure = rpcFailure
   }
 }
 
@@ -267,11 +266,12 @@ function isInsufficientFundsRpcError(error: unknown): boolean {
   )
 }
 
-function insufficientFunds(details?: EvmInsufficientFundsDetails): never {
+function insufficientFunds(details?: EvmInsufficientFundsDetails, cause?: unknown): never {
   throw new EvmTransactionError(
     'insufficient-funds',
     'The EVM balance does not cover the transfer and network fee',
-    details
+    details,
+    cause
   )
 }
 
@@ -381,8 +381,7 @@ function parseRpcUint64(value: string, label: string): bigint {
 
 function gasLimitWithMargin(estimate: bigint, kind: PreparedEvmTransfer['kind']): bigint {
   if (kind === 'native-transfer' && estimate === EVM_SIMPLE_TRANSFER_GAS) return estimate
-  const limit =
-    (estimate * (BASIS_POINTS + EVM_DYNAMIC_GAS_MARGIN_BPS) + BASIS_POINTS - 1n) / BASIS_POINTS
+  const limit = padEvmGasEstimate(estimate)
   if (limit > MAXIMUM_UINT64) {
     throw new EvmTransactionError('fee-overflow', 'EVM gas limit exceeds signer limits')
   }
@@ -910,32 +909,64 @@ async function estimatePreparedCallFee(
     insufficientFunds(minimumFundingDetails(nativeBalance, transactionValue))
   }
   const simulation = input.rpc.simulateCall(transactionCall.call, input.signal).catch(error => {
-    if (isInsufficientFundsRpcError(error)) insufficientFunds()
+    const cause = error instanceof EvmRpcError ? (error.cause ?? error) : undefined
+    if (isInsufficientFundsRpcError(error)) insufficientFunds(undefined, cause)
     if (error instanceof EvmRpcError && error.code !== 'rpc-error') throw error
-    throw new EvmTransactionError(
-      'simulation-failed',
-      'EVM transaction simulation failed',
-      undefined,
-      error instanceof EvmRpcError ? { code: error.rpcCode, method: error.rpcMethod } : undefined
-    )
+    throw preflightError(error, 'EVM transaction simulation failed', cause)
   })
   const gas = input.rpc.estimateGas(transactionCall.call, input.signal).catch(error => {
-    if (isInsufficientFundsRpcError(error)) insufficientFunds()
     if (error instanceof EvmRpcError && error.code === 'rpc-error') {
-      throw new EvmTransactionError(
-        'simulation-failed',
-        'EVM gas estimation rejected the call',
-        undefined,
-        { code: error.rpcCode, method: error.rpcMethod }
-      )
+      const cause = error.cause ?? error
+      if (isInsufficientFundsRpcError(error)) insufficientFunds(undefined, cause)
+      throw preflightError(error, 'EVM gas estimation rejected the call', cause)
     }
     throw error
   })
-  const [simulationResult, gasEstimate] = await Promise.all([simulation, gas])
+  function preflightError(error: unknown, message: string, cause: unknown): EvmTransactionError {
+    if (
+      transactionCall.kind === 'contract-call' &&
+      error instanceof EvmRpcError &&
+      isEvmMinimumReturnRevert(error.rpcCode, error.rpcMessage)
+    ) {
+      return new EvmTransactionError(
+        'minimum-return-not-met',
+        'EVM minimum return not met',
+        undefined,
+        cause
+      )
+    }
+    return new EvmTransactionError('simulation-failed', message, undefined, cause)
+  }
+  const [simulationResult, gasEstimate] = await Promise.all([simulation, gas]).catch(
+    async error => {
+      if (
+        transactionCall.kind === 'contract-call' &&
+        error instanceof EvmTransactionError &&
+        error.code === 'simulation-failed'
+      ) {
+        const outcomes = await Promise.allSettled([simulation, gas])
+        for (const outcome of outcomes) {
+          if (
+            outcome.status === 'rejected' &&
+            outcome.reason instanceof EvmTransactionError &&
+            outcome.reason.code === 'minimum-return-not-met'
+          ) {
+            throw outcome.reason
+          }
+        }
+      }
+      throw error
+    }
+  )
   assertSimulationResult(transactionCall.kind, simulationResult)
   const estimatedGas = parseRpcUint64(gasEstimate, 'EVM gas estimate')
   if (estimatedGas === 0n) {
-    throw new EvmRpcError('invalid-response', 'EVM gas estimate must be positive')
+    throw new EvmRpcError(
+      'invalid-response',
+      'EVM gas estimate must be positive',
+      undefined,
+      'eth_estimateGas'
+    )
   }
   const selectedGasLimit =
     input.feeSelection?.kind === 'custom' || input.feeSelection?.kind === 'legacy'

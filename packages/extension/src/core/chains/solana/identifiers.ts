@@ -32,3 +32,6 @@ export function parseSolanaPublicKey(value: unknown): string {
   }
   return value
 }
+
+// Circle's USDC mint on Solana mainnet.
+export const SOLANA_USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'

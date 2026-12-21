@@ -22,7 +22,7 @@ export function docsUrlFor(hostname: string): string {
 }
 
 export const docsLinkProps = {
-  href: docsUrlFor(typeof window === 'undefined' ? '' : window.location.hostname),
+  href: docsUrlFor(typeof window === 'undefined' ? 'www.zknoir.com' : window.location.hostname),
   target: '_blank',
   rel: 'noopener noreferrer'
 } as const

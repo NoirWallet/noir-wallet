@@ -3,7 +3,11 @@ import { getZcashChainId } from '@/core/chains/registry'
 import type { ShieldProvider } from './asset-domains'
 import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
-import { buildExternalShieldWithdrawRequest, buildShieldTransferRequest } from './shield-transfer'
+import {
+  buildExternalShieldWithdrawRequest,
+  buildOwnSolanaShieldWithdrawRequest,
+  buildShieldTransferRequest
+} from './shield-transfer'
 
 export type ShieldFundsDirection = 'shield' | 'unshield'
 
@@ -70,10 +74,31 @@ export function buildFixedShieldFundsRequest(
   > & {
     readonly direction: ShieldFundsDirection
     readonly ownTransparentAddress?: string
+    readonly ownSolanaAddress?: string
     readonly accountDomain?: 'public' | 'private'
   }
 ) {
-  const { direction, ownTransparentAddress, accountDomain = 'public', ...transfer } = input
+  const {
+    direction,
+    ownTransparentAddress,
+    ownSolanaAddress,
+    accountDomain = 'public',
+    ...transfer
+  } = input
+  if (direction === 'unshield' && transfer.chain.chain.family === 'solana') {
+    if (accountDomain !== 'public' || !ownSolanaAddress)
+      throw new Error('Unshield requires a Solana address from this account')
+    return buildOwnSolanaShieldWithdrawRequest({
+      network: transfer.network,
+      keyDomainId: transfer.keyDomainId,
+      accountId: transfer.accountId,
+      amountRaw: transfer.amountRaw,
+      ownSolanaAddress,
+      holding: { asset: transfer.asset, chain: transfer.chain, managed: transfer.managed },
+      slippageBps: transfer.slippageBps,
+      ...(transfer.dedupKey ? { dedupKey: transfer.dedupKey } : {})
+    })
+  }
   if (direction === 'unshield' && transfer.chain.chain.id === getZcashChainId(transfer.network)) {
     if (
       accountDomain !== 'public' ||
@@ -111,9 +136,11 @@ export function matchesFixedShieldFundsRecipient(
   ownAccountAddress: string
 ) {
   if (!ownAccountAddress) return false
-  if (request.purpose === 'move') {
+  // Zcash and Solana withdrawals name the account's own address, whose encoding is case-sensitive.
+  if (request.externalRecipient !== undefined) {
     return (
-      review.purpose === 'move' &&
+      request.externalRecipient === ownAccountAddress &&
+      review.purpose === request.purpose &&
       review.externalRecipient === ownAccountAddress &&
       review.destinationAddress === ownAccountAddress
     )

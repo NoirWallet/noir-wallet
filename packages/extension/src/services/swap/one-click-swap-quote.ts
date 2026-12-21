@@ -1,14 +1,10 @@
+import { NOIR_SWAP_REFERRAL } from '@/config/intents'
+import { FetchError, request } from '@/lib/fetch'
+import { logger } from '@/lib/logger'
 import {
-  NOIR_SWAP_APP_FEES,
-  NOIR_SWAP_REFERRAL,
-  getConfidentialFundingNetworkConfig
-} from '@/config/intents'
-import {
-  FetchHttpError,
-  FetchTimeoutError,
-  FetchResponseTooLargeError,
-  fetchWithTimeout
-} from '@/lib/fetch-utils'
+  getRheaSwapMinimumAmountMessage,
+  NO_SWAP_ROUTE_NOTICE
+} from '@/core/services/rhea-swap/rhea-swap-error'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { QuoteParams, QuoteResult } from '@/core/services/intents-api'
 import {
@@ -24,27 +20,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null
 }
 
-function getSwapQuoteErrorMessage(error: unknown): string {
-  if (error instanceof FetchTimeoutError) return 'Swap quote request timed out. Please try again.'
-  if (error instanceof FetchResponseTooLargeError)
-    return 'Swap quotes are temporarily unavailable. Please try again.'
-  if (error instanceof FetchHttpError) {
-    if (error.status === 429) return 'Swap service is busy. Please try again shortly.'
-    if (error.status >= 500) return 'Swap quotes are temporarily unavailable. Please try again.'
-    return error.detail || 'Unable to get a swap quote. Please try again.'
-  }
-  if (error instanceof TypeError) return 'Unable to connect to the swap service. Please try again.'
-  return error instanceof Error ? error.message : 'Unable to get a swap quote. Please try again.'
-}
-
 /**
  * Fetches cross-chain swap quote from the API
  */
 export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
   assertMainnetProtocolFeature('Swap')
   try {
-    const oneClickApiUrl = getConfidentialFundingNetworkConfig('mainnet')?.oneClickApiUrl
-    if (!oneClickApiUrl) throw new Error('Near Intents quote is unavailable')
     const requestBody = createOneClickQuoteRequest({
       originAsset: params.originAsset,
       destinationAsset: params.destinationAsset,
@@ -57,20 +38,17 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       recipientType: 'DESTINATION_CHAIN',
       depositType: 'ORIGIN_CHAIN',
       referral: NOIR_SWAP_REFERRAL,
-      slippageTolerance: params.slippageTolerance ?? 50,
-      appFees: NOIR_SWAP_APP_FEES
+      slippageTolerance: params.slippageTolerance ?? 50
     })
 
-    const response = await requestOneClickQuote(
-      oneClickApiUrl,
+    const data = await requestOneClickQuote(
       requestBody,
-      (url, init) => fetchWithTimeout(url, { ...init, timeoutMs: 20000, maxBytes: 1024 * 1024 }),
-      { viewer: params.viewer, signal: params.signal }
+      (url, init) => request(url, { ...init, timeoutMs: 20_000, maxBytes: 1024 * 1024 }),
+      { viewer: params.viewer, signal: params.signal },
+      __RHEA_SWAP_ACCESS_TOKEN__
     )
 
-    const data = await response.json()
-
-    if (data?.quote) {
+    if (isRecord(data) && data.quote) {
       if (params.validateQuoteRequest) {
         const echoed = data.quoteRequest
         const sameAddress = (left: unknown, right: string) =>
@@ -98,16 +76,19 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
         }
       }
       return parseQuoteSuccessResponse(data)
-    } else {
-      return {
-        quoteStatus: 'error',
-        message: data?.message || 'Failed to get quote'
-      }
     }
+    throw new Error(
+      isRecord(data) && typeof data.message === 'string' ? data.message : 'Missing 1Click quote'
+    )
   } catch (error) {
+    if (!params.signal?.aborted)
+      logger.error('[1Click] Quote request failed', undefined, undefined, error)
     return {
       quoteStatus: 'error',
-      message: getSwapQuoteErrorMessage(error)
+      message:
+        (error instanceof FetchError ? error.userMessage : undefined) ??
+        getRheaSwapMinimumAmountMessage(error instanceof Error ? error.message : '') ??
+        NO_SWAP_ROUTE_NOTICE
     }
   }
 }

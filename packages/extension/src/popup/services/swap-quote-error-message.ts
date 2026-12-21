@@ -1,17 +1,34 @@
-import { getRheaSwapMinimumAmountMessage } from '@/core/services/rhea-swap/rhea-swap-error'
+import { CONFIDENTIAL_SESSION_REQUIRED_ERROR } from '@/core/services/confidential-funding/confidential-funding-model'
+import {
+  getRheaSwapMinimumAmount,
+  NO_SWAP_ROUTE_NOTICE
+} from '@/core/services/rhea-swap/rhea-swap-error'
+import { english, type Translator } from '@/i18n/translator'
+import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/lib/errors'
 
-export const SWAP_QUOTE_DISPLAY_ERROR = 'no route'
-const UNSUPPORTED_SWAP_DESTINATION =
-  'This destination is unavailable for this swap. Choose another asset.'
+export { NO_SWAP_ROUTE_NOTICE }
 
-export function getSwapQuoteNotice(message: string | null | undefined): string | null {
+const PRICE_CHANGED = 'The price changed. Get a new quote.'
+
+export function getSwapQuoteNotice(
+  message: string | null | undefined,
+  t: Translator = english
+): string | null {
   if (!message) return null
-  if (message === SWAP_QUOTE_DISPLAY_ERROR) return 'No route'
-  if (message === 'Quote expired. Try again.' || message === 'Shield quote expired. Try again.') {
-    return 'Quote expired.'
+  if (message === NO_SWAP_ROUTE_NOTICE) return t('swap.noRoute')
+  if (message === PRICE_CHANGED) return t('swap.priceChanged')
+  if (
+    message === 'Quote expired.' ||
+    message === 'Quote expired. Try again.' ||
+    message === 'Shield quote expired. Try again.'
+  ) {
+    return t('swap.quoteExpired')
   }
-  if (message === UNSUPPORTED_SWAP_DESTINATION) return message
-  return getRheaSwapMinimumAmountMessage(message)
+  const minimum = getRheaSwapMinimumAmount(message)
+  if (!minimum) return null
+  return minimum.amount
+    ? t('swap.minimumAmount', { amount: minimum.amount })
+    : t('swap.belowRouteMinimum')
 }
 
 export function isSwapQuoteTimeout(error: unknown): boolean {
@@ -77,28 +94,26 @@ function hasSwapTimeoutReason(value: unknown, depth = 0): boolean {
   )
 }
 
-export function getSwapQuoteFailureMessage(error: unknown): string | null {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : null
-  if (message === null) return null
-  const minimum = getRheaSwapMinimumAmountMessage(message)
-  if (minimum) return minimum
-  const reason = readSwapErrorReason(message)
-  if (isSwapQuotePriceMoved(error)) {
-    return reason
-  }
-  if (/unsupported destination token|destinationtoken.*not supported/i.test(reason)) {
-    return UNSUPPORTED_SWAP_DESTINATION
-  }
-  if (/\b(?:crossChainTimeoutMs|sameChainTimeoutMs|quoteWaitingTimeMs)\b/i.test(reason)) {
-    return 'Quote unavailable. Please try again.'
-  }
-  if (hasSwapTimeoutReason(message)) return 'Request timed out.'
-  if (
-    /\b(?:confidential_route_unavailable|route_unavailable|route_not_found|no_route|no (?:confidential |supported |swap )?route|route not found|no liquidity|quote response does not contain a valid best route)\b/i.test(
-      reason
-    )
-  ) {
-    return SWAP_QUOTE_DISPLAY_ERROR
-  }
-  return null
+export function isSwapRouteUnavailable(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return (
+    /\b(?:confidential_route_unavailable|route_unavailable|route_not_found|no_route|no (?:confidential |supported |swap )?route|route not found|no liquidity|quote response does not contain a valid best route|quoting for this pair is not available|unsupported destination token|destinationToken.*not supported)\b/i.test(
+      readSwapErrorReason(message)
+    ) && !hasSwapTimeoutReason(message)
+  )
+}
+
+export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const notice = getSwapQuoteNotice(message)
+  if (notice) return notice
+  if (message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) return message
+  if (isSwapQuotePriceMoved(error)) return PRICE_CHANGED
+  if (/\bquote (?:has )?expired\b/i.test(message)) return 'Quote expired.'
+  if (message === 'Gas limit is below the estimated gas required')
+    return 'Increase the gas limit in network fee settings.'
+  const classified = classifyError(error, symbols)
+  return classified.requestFailure || classified.balanceAsset || isWalletLockedError(error)
+    ? classified.userMessage
+    : NO_SWAP_ROUTE_NOTICE
 }

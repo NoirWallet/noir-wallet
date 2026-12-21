@@ -70,8 +70,8 @@ export function useShieldBalances({
         try {
           await openShieldHardwareTab(connectPath)
           setHardwareTab(current => (current === attempt ? null : current))
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'Shield balance unavailable'
+        } catch {
+          const message = 'Unable to open the hardware wallet tab.'
           setHardwareTab(current =>
             current === attempt ? { ...attempt, error: message } : current
           )

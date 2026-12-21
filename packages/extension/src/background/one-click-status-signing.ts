@@ -12,6 +12,7 @@ import type { KeyDomainId } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-rpc-errors'
+import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import { detectBitcoinAddressType } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { BitcoinMultichainSigningClient } from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
@@ -25,8 +26,10 @@ import {
   withUndeletedWalletAccountMetadata
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
+import { ChromeTaskPeaStore } from './task-pea'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
 import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
+import type { FundingSource } from '@/types/wallet'
 
 const storage = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -69,10 +72,32 @@ function zcashP2pkh(address: string, scope: OneClickAccount): boolean {
   }
 }
 
+async function runZcashOneClickIdentity<T>(
+  scope: OneClickAccount,
+  operation: (core: ZcashWalletCore) => Promise<T>,
+  timeoutMs?: number
+): Promise<T> {
+  const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
+  const { walletId, accountId } = scope
+  await credentialSession.getCredentialBinding(walletId)
+  const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+  if (core) return operation(core)
+
+  const { withTxSyncPause } = await import('./sync-scheduler')
+  return withTxSyncPause(
+    walletId,
+    async () => {
+      await credentialSession.getCredentialBinding(walletId)
+      return operation(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+    },
+    timeoutMs
+  )
+}
+
 export async function resolveZcashOneClickViewer(
   scope: OneClickAccount,
   refundTo: string,
-  fundingSource: 'transparent' | 'shielded'
+  fundingSource: FundingSource
 ): Promise<OneClickViewer | undefined> {
   const owner = await loadOneClickWallet(scope)
   if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone') {
@@ -84,19 +109,17 @@ export async function resolveZcashOneClickViewer(
       ? { chainFamily: 'zcash', walletAddress: refundTo, signingMode: 'transparent' }
       : undefined
   }
-  const { withTxSyncPause } = await import('./sync-scheduler')
-  const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
-  const identity = await withTxSyncPause(scope.walletId, async () => {
-    await credentialSession.getCredentialBinding(scope.walletId)
-    const core = await backgroundZcashWalletRuntime.getWalletCore(scope.walletId, scope.accountId)
-    return core.getPublicKey(SIGNING_ACCOUNT_INDEX)
-  })
+  const identity = await credentialSession.getZcashPublicKey(
+    scope.walletId,
+    scope.network,
+    SIGNING_ACCOUNT_INDEX
+  )
   if (!zcashP2pkh(identity.address, scope))
     throw new Error('Zcash 1Click signing address is invalid')
   return { chainFamily: 'zcash', walletAddress: identity.address, signingMode: 'derived' }
 }
 
-async function resolveZcashSigner(scope: OneClickTokenScope) {
+async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
   const owner = await loadOneClickWallet(scope)
   if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone')
     return null
@@ -108,22 +131,28 @@ async function resolveZcashSigner(scope: OneClickTokenScope) {
   ) {
     return null
   }
-  const accountIndex = derived ? SIGNING_ACCOUNT_INDEX : owner.account.derivationIndex
-  const addressIndex = derived ? undefined : addresses.transparentAddressIndex
+  return {
+    accountIndex: derived ? SIGNING_ACCOUNT_INDEX : owner.account.derivationIndex,
+    addressIndex: derived ? undefined : addresses.transparentAddressIndex
+  }
+}
+
+async function resolveZcashSigner(scope: OneClickTokenScope) {
+  if (!(await resolveZcashSigningTarget(scope))) return null
   return async (challenge: OneClickChallenge) => {
-    const { WalletSyncNotIdleError, withTxSyncPause } = await import('./sync-scheduler')
-    const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
-    return withTxSyncPause(
-      scope.walletId,
-      async () => {
-        if (!(await loadOneClickWallet(scope)))
-          throw new Error('1Click order wallet is unavailable')
-        await credentialSession.getCredentialBinding(scope.walletId)
-        const core = await backgroundZcashWalletRuntime.getWalletCore(
+    const { WalletSyncNotIdleError } = await import('./sync-scheduler')
+    return runZcashOneClickIdentity(
+      scope,
+      async core => {
+        const target = await resolveZcashSigningTarget(scope)
+        if (!target) throw new Error('1Click order wallet is unavailable')
+        const { accountIndex, addressIndex } = target
+        const identity = await credentialSession.getZcashPublicKey(
           scope.walletId,
-          scope.accountId
+          scope.network,
+          accountIndex,
+          addressIndex
         )
-        const identity = await core.getPublicKey(accountIndex, addressIndex)
         if (identity.address !== scope.viewer.walletAddress)
           throw new Error('Wrong 1Click Zcash signer')
         if (Date.now() >= challenge.expiresAt) throw new Error('1Click signing challenge expired')
@@ -161,6 +190,44 @@ async function resolveEvmSigner(scope: OneClickTokenScope) {
       networkChains.has(candidate.scope.chainId)
   )
   const privateMode = scope.viewer.signingMode === 'private'
+  if (privateMode) {
+    // A task leg owns the deposits it sweeps into Shield, so it answers their status challenge.
+    const account = snapshot.accounts.find(
+      candidate => candidate.id === scope.accountId && candidate.keyDomainId === scope.walletId
+    )
+    const legChain = candidates[0]
+    const leg =
+      account && legChain
+        ? (
+            await new ChromeTaskPeaStore().listTasks({
+              network: scope.network,
+              keyDomainId: scope.walletId,
+              accountId: scope.accountId,
+              accountIndex: account.accountIndex
+            })
+          )
+            .flatMap(task => task.legs)
+            .find(
+              candidate =>
+                candidate.family === 'evm' && candidate.address.toLowerCase() === expected
+            )
+        : undefined
+    if (account && legChain && leg) {
+      return async (challenge: OneClickChallenge) => {
+        if (!(await hasOneClickWalletAccount(scope)))
+          throw new Error('1Click order wallet is unavailable')
+        // EVM task legs derive under the PEA v1 parent at the account index.
+        const prepared = await evmSigner.prepare(keyDomain.id, {
+          kind: 'pea-evm-personal-message',
+          chainId: legChain.scope.chainId,
+          addressIndex: account.accountIndex,
+          appId: leg.appId,
+          message: new TextEncoder().encode(challenge.message)
+        })
+        return confirmEvmViewerSignature(keyDomain.id, prepared, challenge, expected)
+      }
+    }
+  }
   for (const candidate of candidates) {
     const chainId = candidate.scope.chainId
     const binding = parseEvmAccountBinding(candidate, chainId)
@@ -177,33 +244,42 @@ async function resolveEvmSigner(scope: OneClickTokenScope) {
         addressIndex: binding.addressIndex,
         message: new TextEncoder().encode(challenge.message)
       })
-      let consumed = false
-      try {
-        if (
-          prepared.execution.kind !== 'internal' ||
-          prepared.summary.schema !== 'evm.personal-message.v1' ||
-          prepared.summary.fields.signer.toLowerCase() !== expected ||
-          Date.now() >= Math.min(challenge.expiresAt, prepared.expiresAt) ||
-          prepared.summary.review.level === 'blocked'
-        ) {
-          throw new Error('1Click signing challenge cannot be signed')
-        }
-        const signed = await evmSigner.confirm(keyDomain.id, prepared.commandId)
-        consumed = true
-        if (
-          signed.kind !== 'signature' ||
-          signed.signature.encoding !== 'hex' ||
-          signed.address?.toLowerCase() !== expected
-        ) {
-          throw new Error('Wrong 1Click EVM signer')
-        }
-        return { signature: signed.signature.value }
-      } finally {
-        if (!consumed) await evmSigner.cancel(keyDomain.id, prepared.commandId).catch(() => {})
-      }
+      return confirmEvmViewerSignature(keyDomain.id, prepared, challenge, expected)
     }
   }
   return null
+}
+
+async function confirmEvmViewerSignature(
+  keyDomainId: KeyDomainId,
+  prepared: PreparedSigningCommand,
+  challenge: OneClickChallenge,
+  expected: string
+): Promise<{ signature: string }> {
+  let consumed = false
+  try {
+    if (
+      prepared.execution.kind !== 'internal' ||
+      prepared.summary.schema !== 'evm.personal-message.v1' ||
+      prepared.summary.fields.signer.toLowerCase() !== expected ||
+      Date.now() >= Math.min(challenge.expiresAt, prepared.expiresAt) ||
+      prepared.summary.review.level === 'blocked'
+    ) {
+      throw new Error('1Click signing challenge cannot be signed')
+    }
+    const signed = await evmSigner.confirm(keyDomainId, prepared.commandId)
+    consumed = true
+    if (
+      signed.kind !== 'signature' ||
+      signed.signature.encoding !== 'hex' ||
+      signed.address?.toLowerCase() !== expected
+    ) {
+      throw new Error('Wrong 1Click EVM signer')
+    }
+    return { signature: signed.signature.value }
+  } finally {
+    if (!consumed) await evmSigner.cancel(keyDomainId, prepared.commandId).catch(() => {})
+  }
 }
 
 export async function resolveOneClickSigner(scope: OneClickTokenScope) {
@@ -233,16 +309,48 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       candidate.scope.chainId === chain
   )
   if (!account || !chainAccount || !keyDomain || keyDomain.source.kind === 'hardware') return null
-  if (
-    chainFamily !== 'btc' &&
-    (chainAccount.identity.kind !== 'account-identifier' ||
-      chainAccount.identity.value !== walletAddress)
-  )
-    return null
-
   const chainId = chainAccount.scope.chainId
   const accountIndex = account.accountIndex
   const key = keyDomain.id
+  const ownAddress =
+    chainAccount.identity.kind === 'account-identifier' &&
+    chainAccount.identity.value === walletAddress
+  if (chainFamily === 'solana' && !ownAddress) {
+    // A task leg owns the deposits it sweeps into Shield, so it answers their status challenge.
+    const leg = (
+      await new ChromeTaskPeaStore().listTasks({
+        network: scope.network,
+        keyDomainId: scope.walletId,
+        accountId: scope.accountId,
+        accountIndex
+      })
+    )
+      .flatMap(task => task.legs)
+      .find(candidate => candidate.family === 'solana' && candidate.address === walletAddress)
+    if (!leg) return null
+    return async (challenge: OneClickChallenge): Promise<Record<string, string>> => {
+      if (!(await hasOneClickWalletAccount(scope)))
+        throw new Error('1Click order wallet is unavailable')
+      const prepared = await solanaSigner.preparePeaMessage(key, {
+        kind: 'pea-solana-message',
+        chainId,
+        accountIndex,
+        appId: leg.appId,
+        message: new TextEncoder().encode(challenge.message)
+      })
+      const signature = await confirmNativeOneClickSignature(
+        solanaSigner,
+        key,
+        prepared,
+        challenge,
+        walletAddress,
+        'utf8'
+      )
+      return { signature: signature.value }
+    }
+  }
+  if (chainFamily !== 'btc' && !ownAddress) return null
+
   const btcAddressType =
     chainFamily === 'btc' ? detectBitcoinAddressType(walletAddress, chainId) : undefined
   if (btcAddressType === 'p2pkh' || btcAddressType === 'p2sh-p2wpkh') return null

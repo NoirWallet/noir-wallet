@@ -5,22 +5,16 @@ import {
 } from '@/core/services/intents-api'
 import { ChromeSwapTokenCatalogCacheRepository } from '@/infrastructure/persistence/chrome-swap-token-catalog-cache'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
-import { FetchResponseTooLargeError } from '@/lib/fetch-utils'
+import { createSharedPublicJsonRequest } from '@/lib/fetch'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import { cleanRetiredStoreCaches } from '@/store/cache-storage'
-import {
-  fetchOneClickTokenCatalog,
-  ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS,
-  type OneClickCatalogRequestOptions,
-  type OneClickCatalogResponse
-} from '@/services/swap/one-click-token-catalog'
+import { ONE_CLICK_TOKEN_CATALOG_URL, ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS } from '@/config/intents'
 import {
   fetchCoinGeckoTokenIcons,
   fetchRheaTokenIcons,
   MAX_COINGECKO_ICON_COUNT
 } from '@/services/swap/swap-token-icons'
 
-export const SWAP_CATALOG_REFRESH_ALARM = 'swap-token-catalog-refresh'
 const CATALOG_TTL_MS = 60 * 60 * 1000
 const ICON_CACHE_TTL_MS = 24 * 60 * 60 * 1000
 const ICON_RETRY_DELAY_MS = 5 * 60 * 1000
@@ -34,7 +28,10 @@ export class BackgroundSwapTokenCatalog {
   private readonly rheaIcons = new Map<string, ReadonlyMap<string, string>>()
   private readonly coinGeckoIcons = new Map<string, string>()
   private readonly iconAttempts = new Map<string, SwapIconRefreshState[string]>()
-  private sourceRequest?: { response: Promise<OneClickCatalogResponse>; nextRequestAt: number }
+  readonly readOneClickCatalog = createSharedPublicJsonRequest(
+    ONE_CLICK_TOKEN_CATALOG_URL,
+    ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
+  )
   private baseTokens = EMPTY_CATALOG
   private tokens = EMPTY_CATALOG
   private cacheStartup: ReturnType<typeof cleanRetiredStoreCaches> | undefined
@@ -53,32 +50,6 @@ export class BackgroundSwapTokenCatalog {
 
   prepareCacheStorage(): ReturnType<typeof cleanRetiredStoreCaches> {
     return (this.cacheStartup ??= cleanRetiredStoreCaches(this.cache))
-  }
-
-  async readOneClickCatalog(options: OneClickCatalogRequestOptions = {}): Promise<unknown> {
-    const response =
-      options.fetcher || options.timeoutMs !== undefined
-        ? await fetchOneClickTokenCatalog(options)
-        : await this.readSharedOneClickResponse()
-    if (options.maxBytes !== undefined && response.byteLength > options.maxBytes) {
-      throw new FetchResponseTooLargeError(options.maxBytes)
-    }
-    return response.value
-  }
-
-  private readSharedOneClickResponse(): Promise<OneClickCatalogResponse> {
-    const now = Date.now()
-    const cached = this.sourceRequest
-    if (cached && now < cached.nextRequestAt) return cached.response
-
-    const response = fetchOneClickTokenCatalog()
-    const pending = { response, nextRequestAt: Infinity }
-    this.sourceRequest = pending
-    const complete = () => {
-      pending.nextRequestAt = now + ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS
-    }
-    void response.then(complete, complete)
-    return response
   }
 
   private hydrate(): Promise<void> {
@@ -109,14 +80,16 @@ export class BackgroundSwapTokenCatalog {
   async read(): Promise<readonly SwapToken[]> {
     assertMainnetProtocolFeature('Swap')
     await this.hydrate()
-    if (this.tokens.length > 0) return this.tokens
+    if (this.tokens.length > 0) {
+      if (Date.now() - this.fetchedAt >= CATALOG_TTL_MS) void this.refresh().catch(() => {})
+      return this.tokens
+    }
     return this.refresh()
   }
 
   async refresh(force = false): Promise<readonly SwapToken[]> {
     assertMainnetProtocolFeature('Swap')
     await this.hydrate()
-    void chrome.alarms?.create(SWAP_CATALOG_REFRESH_ALARM, { periodInMinutes: 5 }).catch(() => {})
     if (!force && this.tokens.length > 0 && Date.now() - this.fetchedAt < CATALOG_TTL_MS) {
       void this.refreshIcons().catch(() => {})
       return this.tokens

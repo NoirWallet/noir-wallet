@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import { PageHeader } from '../common/PageHeader'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 
 export function TokenSelectorContent({
-  title = 'Select Token',
+  title: customTitle,
   onBack,
   children
 }: {
@@ -11,6 +12,8 @@ export function TokenSelectorContent({
   readonly onBack: () => void
   readonly children: ReactNode
 }) {
+  const { t } = useTranslation()
+  const title = customTitle ?? t('common.selectToken')
   return (
     <>
       <DialogTitle className="sr-only">{title}</DialogTitle>
@@ -23,7 +26,7 @@ export function TokenSelectorContent({
 export function TokenSelectorDialog({
   open,
   onOpenChange,
-  title = 'Select Token',
+  title,
   children
 }: {
   readonly open: boolean
@@ -31,6 +34,7 @@ export function TokenSelectorDialog({
   readonly title?: string
   readonly children: ReactNode
 }) {
+  const { t } = useTranslation()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -39,7 +43,7 @@ export function TokenSelectorDialog({
         showCloseButton={false}
         className="gap-0 p-0"
       >
-        <DialogDescription className="sr-only">Choose an asset</DialogDescription>
+        <DialogDescription className="sr-only">{t('common.chooseAsset')}</DialogDescription>
         <TokenSelectorContent title={title} onBack={() => onOpenChange(false)}>
           {children}
         </TokenSelectorContent>

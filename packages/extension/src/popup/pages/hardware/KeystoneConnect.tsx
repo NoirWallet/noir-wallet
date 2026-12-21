@@ -1,4 +1,5 @@
 import { InlineError } from '@/popup/components/common/InlineError'
+import { useTranslation } from '@/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { Button } from '../../components/ui/button'
@@ -28,9 +29,8 @@ import {
 import { useWalletStore } from '@/store/wallet-store'
 import { nextHardwareWalletName } from '@/lib/hardware-connect-options'
 import { PASSWORD_POLICY } from '@/config/wallet'
-import { getNewPasswordValidationError, isNewPasswordValid } from '@/core/wallet/password-policy'
+import { getNewPasswordIssue, isNewPasswordValid } from '@/core/wallet/password-policy'
 import { formatSortAddress } from '@/lib/format'
-import { ANALYTICS_EVENTS, PAGE_IDS, sendAnalyticsEvent } from '@/lib/analytics'
 import keystoneLogo from '@/images/keystone-logo.webp'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
 import { logger } from '@/lib/logger'
@@ -71,6 +71,7 @@ const networkBundles = buildKeystoneNetworkBundles(__ENABLED_CHAIN_FEATURE_FLAGS
 
 /** Full-tab Keystone firmware selection and account connection flow. */
 export function KeystoneConnect() {
+  const { t } = useTranslation()
   const { replace } = useNavigate()
   const [step, setStep] = useState<Step>('networks')
   const [selectedBundleId, setSelectedBundleId] = useState<KeystoneNetworkBundle['id'] | null>(null)
@@ -108,26 +109,24 @@ export function KeystoneConnect() {
     setupPlan.status === 'compatible' ? setupPlan.firmwareProfile : null
   const guideDescription =
     selectedFirmwareProfile === 'multi-coin'
-      ? "Use Multi-Coin firmware, then scan your Keystone's account connection QR."
+      ? t('hardware.multiCoinGuide')
       : selectedFirmwareProfile === 'bitcoin-only'
-        ? "Use Bitcoin-Only firmware, then scan your Keystone's Bitcoin account QR."
-        : `Use Cypherpunk firmware ${MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION} or newer, then scan your Keystone's Zcash connection QR.`
-  const firstGuideStep =
+        ? t('hardware.bitcoinGuide')
+        : t('hardware.zcashGuide', { version: MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION })
+  const firmwareName =
     selectedFirmwareProfile === 'multi-coin'
-      ? 'Unlock your Keystone with Multi-Coin firmware'
+      ? 'Multi-Coin'
       : selectedFirmwareProfile === 'bitcoin-only'
-        ? 'Unlock your Keystone with Bitcoin-Only firmware'
-        : 'Unlock your Keystone with Cypherpunk firmware'
+        ? 'Bitcoin-Only'
+        : 'Cypherpunk'
   const finalGuideStep =
     selectedFirmwareProfile === 'multi-coin'
-      ? 'Show the software wallet connection QR and scan it'
+      ? t('hardware.showConnectionQr')
       : selectedFirmwareProfile === 'bitcoin-only'
-        ? 'Select Bitcoin and scan its account QR code'
-        : 'Select Zcash and scan its QR code'
+        ? t('hardware.selectBitcoin')
+        : t('hardware.selectZcash')
   const scanDescription =
-    selectedFirmwareProfile === 'cypherpunk'
-      ? 'Point the camera at the Zcash connection QR on your Keystone screen.'
-      : 'Point the camera at the account connection QR on your Keystone screen.'
+    selectedFirmwareProfile === 'cypherpunk' ? t('hardware.scanZcash') : t('hardware.scanAccount')
 
   const loadWalletInventory = useCallback(async () => {
     const request = ++walletInventoryRequest.current
@@ -191,16 +190,14 @@ export function KeystoneConnect() {
     } catch {
       setConnection(null)
       setProjectedAccounts([])
-      setScanError(
-        'Unable to use this QR for the selected networks. Check the Keystone firmware and scan its account connection QR again.'
-      )
+      setScanError(t('hardware.incompatibleQr'))
       setScannerKey(k => k + 1)
     }
   }
 
   const handlePickBirthday = async () => {
     const result = await openModal<SyncStart | undefined>({
-      title: 'Sync Optimization',
+      title: t('hardware.syncOptions'),
       body: (resolve, close) => (
         <SyncOptionsModal
           initialSelection={syncStart}
@@ -217,7 +214,8 @@ export function KeystoneConnect() {
     }
   }
 
-  const passwordError = password ? getNewPasswordValidationError(password) : null
+  const passwordIssue = password ? getNewPasswordIssue(password) : null
+  const passwordLength = { min: PASSWORD_POLICY.MIN_LENGTH, max: PASSWORD_POLICY.MAX_LENGTH }
   const passwordValid =
     !isFirstWallet || (isNewPasswordValid(password) && password === confirmPassword)
   const canCreate =
@@ -263,15 +261,6 @@ export function KeystoneConnect() {
           ...(isFirstWallet ? { password } : {})
         })
       }
-      sendAnalyticsEvent(ANALYTICS_EVENTS.HW_CONNECTED, {
-        pageId: PAGE_IDS.HARDWARE_CONNECT,
-        extra: { is_existing_wallet: isExistingWallet, hardware: 'keystone' }
-      })
-      sendAnalyticsEvent(ANALYTICS_EVENTS.WALLET_CREATED, {
-        pageId: PAGE_IDS.HARDWARE_CONNECT,
-        params: { method: 'hardware' },
-        extra: { hardware: 'keystone' }
-      })
       setStep('success')
     } catch (e) {
       const message = formatHardwareSigningError(e)
@@ -287,10 +276,10 @@ export function KeystoneConnect() {
       <PageHeader
         title={
           step === 'networks'
-            ? 'Choose your networks'
+            ? t('hardware.chooseNetworks')
             : step === 'guide'
-              ? 'Connect Hardware Wallet'
-              : 'Connect Keystone'
+              ? t('onboarding.connectHardwareWallet')
+              : t('hardware.connectKeystone')
         }
         showBack={step !== 'success'}
         onBack={handleBack}
@@ -301,7 +290,11 @@ export function KeystoneConnect() {
           <div className="page-content">
             <img src={keystoneLogo} alt="Keystone" className="h-7 w-auto mt-1 mb-5" />
 
-            <div className="space-y-2" role="radiogroup" aria-label="Keystone networks">
+            <div
+              className="space-y-2"
+              role="radiogroup"
+              aria-label={t('hardware.keystoneNetworks')}
+            >
               {networkBundles.map(bundle => (
                 <KeystoneNetworkBundleCard
                   key={bundle.id}
@@ -319,7 +312,7 @@ export function KeystoneConnect() {
               disabled={setupPlan.status !== 'compatible'}
               className="w-full h-[45px]"
             >
-              Continue
+              {t('common.continue')}
             </Button>
           </div>
         </>
@@ -332,18 +325,21 @@ export function KeystoneConnect() {
 
             <p className="text-sm text-muted mb-8">{guideDescription}</p>
 
-            <p className="text-sm font-semibold mb-4">Instructions</p>
+            <p className="text-sm font-semibold mb-4">{t('hardware.instructions')}</p>
             <div className="space-y-3">
-              <GuideStep icon="lucide:lock" text={firstGuideStep} />
-              <GuideStep icon="lucide:menu" text="Tap the menu icon" />
-              <GuideStep icon="lucide:link-2" text="Tap on Connect Software Wallet" />
+              <GuideStep
+                icon="lucide:lock"
+                text={t('hardware.unlockKeystone', { name: firmwareName })}
+              />
+              <GuideStep icon="lucide:menu" text={t('hardware.tapMenu')} />
+              <GuideStep icon="lucide:link-2" text={t('hardware.tapConnect')} />
               <GuideStep icon="lucide:scan-line" text={finalGuideStep} />
             </div>
           </div>
           <div className="page-footer">
             <Button onClick={() => setStep('scan')} className="w-full h-[45px]">
               <Icon icon="lucide:camera" width={16} height={16} className="mr-2" />
-              Ready to Scan
+              {t('hardware.readyToScan')}
             </Button>
           </div>
         </>
@@ -365,14 +361,15 @@ export function KeystoneConnect() {
                 <Icon icon="lucide:check-circle" width={20} height={20} className="text-primary" />
               </div>
               <div className="min-w-0">
-                <p className="font-medium text-sm">Keystone Detected</p>
+                <p className="font-medium text-sm">{t('hardware.keystoneDetected')}</p>
                 <p className="text-xs text-muted truncate">
-                  Device fingerprint:{' '}
-                  {formatSortAddress(
-                    connection.firmwareProfile === 'cypherpunk'
-                      ? connection.accountExport.seedFingerprintHex
-                      : connection.accountExport.masterFingerprintHex
-                  )}
+                  {t('hardware.fingerprint', {
+                    fingerprint: formatSortAddress(
+                      connection.firmwareProfile === 'cypherpunk'
+                        ? connection.accountExport.seedFingerprintHex
+                        : connection.accountExport.masterFingerprintHex
+                    )
+                  })}
                 </p>
               </div>
             </div>
@@ -380,7 +377,7 @@ export function KeystoneConnect() {
             {connection.firmwareProfile === 'cypherpunk' &&
               connection.accountExport.accounts.length > 1 && (
                 <div className="mb-5">
-                  <label className="block text-sm text-muted mb-2">Account</label>
+                  <label className="block text-sm text-muted mb-2">{t('portfolio.account')}</label>
                   <div className="space-y-2">
                     {connection.accountExport.accounts.map((account, i) => (
                       <button
@@ -393,7 +390,7 @@ export function KeystoneConnect() {
                         }`}
                       >
                         <span className="text-sm">
-                          {account.name || `Account ${account.index}`}
+                          {account.name || t('hardware.accountNumber', { index: account.index })}
                         </span>
                         <span className="text-xs text-muted font-mono">
                           {formatSortAddress(account.ufvk)}
@@ -407,8 +404,9 @@ export function KeystoneConnect() {
             {connection.firmwareProfile !== 'cypherpunk' && (
               <div className="mb-5 rounded-xl border border-border bg-card/40 p-3">
                 <p className="text-sm font-medium">
-                  {projectedAccountIndexes.length} account
-                  {projectedAccountIndexes.length === 1 ? '' : 's'} detected
+                  {projectedAccountIndexes.length === 1
+                    ? t('hardware.accountDetected')
+                    : t('hardware.accountsDetected', { count: projectedAccountIndexes.length })}
                 </p>
                 <p className="mt-1 text-xs text-muted">
                   {Array.from(
@@ -419,26 +417,28 @@ export function KeystoneConnect() {
             )}
 
             <div className="mb-5">
-              <label className="block text-sm text-muted mb-2">Wallet Name</label>
+              <label className="block text-sm text-muted mb-2">{t('account.walletName')}</label>
               <Input
                 value={walletName}
                 onChange={e => {
                   walletNameEdited.current = true
                   setWalletName(e.target.value)
                 }}
-                placeholder="Keystone Wallet 1"
+                placeholder={t('account.enterWalletName')}
                 className="h-[45px]"
               />
             </div>
 
             {connection.firmwareProfile === 'cypherpunk' && (
               <div className="mb-5">
-                <label className="block text-sm text-muted mb-2">Wallet History</label>
+                <label className="block text-sm text-muted mb-2">
+                  {t('hardware.walletHistory')}
+                </label>
                 <div className="space-y-2">
                   <OptionCard
                     selected={!isExistingWallet}
-                    title="Brand new wallet"
-                    description="No previous transactions — sync from the current block"
+                    title={t('hardware.newWallet')}
+                    description={t('hardware.noTransactions')}
                     onClick={() => {
                       setIsExistingWallet(false)
                       setSyncStart(undefined)
@@ -446,11 +446,11 @@ export function KeystoneConnect() {
                   />
                   <OptionCard
                     selected={isExistingWallet}
-                    title="Existing wallet with funds"
+                    title={t('hardware.existingWallet')}
                     description={
                       isExistingWallet && birthdayHeight
-                        ? `Sync from block ${birthdayHeight.toLocaleString()}`
-                        : 'Pick the wallet creation date to scan past transactions'
+                        ? t('hardware.syncFromBlock', { height: birthdayHeight.toLocaleString() })
+                        : t('hardware.pickCreationDate')
                     }
                     onClick={handlePickBirthday}
                   />
@@ -460,23 +460,23 @@ export function KeystoneConnect() {
 
             {isFirstWallet && (
               <div className="space-y-4 mb-5">
-                <p className="text-sm text-muted">
-                  Set a password to secure your wallet on this device.
-                </p>
+                <p className="text-sm text-muted">{t('onboarding.importPasswordDescription')}</p>
                 <PasswordInput
                   value={password}
                   onChange={setPassword}
-                  placeholder={`${PASSWORD_POLICY.MIN_LENGTH}–${PASSWORD_POLICY.MAX_LENGTH} characters`}
-                  error={passwordError ?? undefined}
+                  placeholder={t('onboarding.passwordLength', passwordLength)}
+                  error={
+                    passwordIssue ? t(`onboarding.${passwordIssue}`, passwordLength) : undefined
+                  }
                 />
                 <PasswordStrength password={password} />
                 <PasswordInput
                   value={confirmPassword}
                   onChange={setConfirmPassword}
-                  placeholder="Confirm password"
+                  placeholder={t('onboarding.confirmPasswordPlaceholder')}
                   error={
                     confirmPassword && password !== confirmPassword
-                      ? 'Passwords do not match'
+                      ? t('onboarding.passwordsMismatch')
                       : undefined
                   }
                 />
@@ -486,7 +486,7 @@ export function KeystoneConnect() {
             {walletInventoryError && (
               <InlineError
                 className="mb-5"
-                message="Unable to verify existing wallets"
+                message={t('hardware.verifyWalletsFailed')}
                 onRetry={() => void loadWalletInventory()}
               />
             )}
@@ -503,7 +503,7 @@ export function KeystoneConnect() {
               isLoading={isCreating}
               className="w-full h-[45px]"
             >
-              {isCreating ? 'Creating Wallet...' : 'Connect Wallet'}
+              {isCreating ? t('onboarding.creatingWallet') : t('hardware.connectWallet')}
             </Button>
           </div>
         </>
@@ -515,15 +515,12 @@ export function KeystoneConnect() {
             <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mb-6">
               <Icon icon="lucide:check" width={40} height={40} className="text-primary" />
             </div>
-            <h2 className="text-base font-semibold mb-2">Keystone Connected</h2>
-            <p className="text-sm text-muted text-center">
-              Your hardware wallet is ready. Close this page and open Noir Wallet from the browser
-              toolbar.
-            </p>
+            <h2 className="text-base font-semibold mb-2">{t('hardware.keystoneConnected')}</h2>
+            <p className="text-sm text-muted text-center">{t('hardware.walletReady')}</p>
           </div>
           <div className="page-footer">
             <Button className="h-[45px] w-full" onClick={() => window.close()}>
-              Done
+              {t('common.done')}
             </Button>
           </div>
         </>
@@ -541,23 +538,38 @@ function KeystoneNetworkBundleCard({
   selected: boolean
   onSelect: () => void
 }) {
+  const { t } = useTranslation()
+  const name =
+    bundle.id === 'multi-chain'
+      ? bundle.requestedNetworks.length === 1 && bundle.requestedNetworks[0] === 'evm'
+        ? t('hardware.evmNetworks')
+        : t('hardware.multiChain')
+      : bundle.id === 'bitcoin-only'
+        ? t('hardware.bitcoinOnly')
+        : bundle.name
+  const firmware =
+    bundle.id === 'zcash'
+      ? `${t('hardware.firmware', { name: 'Cypherpunk' })} ${MIN_KEYSTONE_ZCASH_FIRMWARE_VERSION}+`
+      : t('hardware.firmware', {
+          name: bundle.id === 'multi-chain' ? 'Multi-Coin' : 'Bitcoin-Only'
+        })
   return (
     <button
       type="button"
       role="radio"
       onClick={onSelect}
       disabled={bundle.disabled}
-      aria-label={bundle.disabled ? `${bundle.name}, Coming soon` : bundle.name}
+      aria-label={bundle.disabled ? `${name}, ${t('common.comingSoon')}` : name}
       aria-checked={selected}
       className={`flex min-h-[86px] w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors disabled:cursor-default disabled:opacity-100 disabled:text-muted disabled:hover:border-border ${
         selected ? 'border-primary bg-primary/5' : 'border-border bg-card hover:border-white/20'
       }`}
     >
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold">{bundle.name}</p>
-        <p className="mt-0.5 text-xs text-muted">{bundle.firmwareDescription}</p>
+        <p className="text-sm font-semibold">{name}</p>
+        <p className="mt-0.5 text-xs text-muted">{firmware}</p>
         {bundle.disabled ? (
-          <p className="mt-1 text-xs text-muted">Coming soon</p>
+          <p className="mt-1 text-xs text-muted">{t('common.comingSoon')}</p>
         ) : (
           <>
             <p className="mt-0.5 text-[11px] text-muted/80">
@@ -568,8 +580,8 @@ function KeystoneNetworkBundleCard({
             </div>
             {bundle.comingSoonNetworks.length > 0 && (
               <p className="mt-2 text-[11px] text-muted/70">
-                {bundle.comingSoonNetworks.map(chain => chainLabels[chain]).join(', ')} · Coming
-                soon
+                {bundle.comingSoonNetworks.map(chain => chainLabels[chain]).join(', ')} ·{' '}
+                {t('common.comingSoon')}
               </p>
             )}
           </>
@@ -588,13 +600,14 @@ function KeystoneNetworkBundleCard({
 }
 
 function ChainIconStack({ chains }: { chains: readonly KeystoneChainSelection[] }) {
+  const { t } = useTranslation()
   const visibleChains = chains.slice(0, 4)
   const remaining = Math.max(0, chains.length - visibleChains.length)
 
   return (
     <div
       className="flex items-center -space-x-2"
-      aria-label={`${chains.length} supported networks`}
+      aria-label={t('hardware.supportedNetworks', { count: chains.length })}
     >
       {visibleChains.map(chain => (
         <ChainIcon
@@ -607,7 +620,11 @@ function ChainIconStack({ chains }: { chains: readonly KeystoneChainSelection[] 
       {remaining > 0 && (
         <span
           className="flex h-7 min-w-7 items-center justify-center rounded-full border-2 border-card bg-accent px-1.5 text-[9px] font-medium text-foreground"
-          aria-label={`${remaining} additional supported network${remaining === 1 ? '' : 's'}`}
+          aria-label={
+            remaining === 1
+              ? t('hardware.oneMoreNetwork')
+              : t('hardware.moreNetworks', { count: remaining })
+          }
         >
           +{remaining}
         </span>

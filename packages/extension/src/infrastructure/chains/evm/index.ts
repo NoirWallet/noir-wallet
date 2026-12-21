@@ -1,6 +1,5 @@
 import {
   getEvmNetworkConfig,
-  getEvmAnkrHistoryBlockchain,
   findBuiltinEvmNetworkConfig,
   type EvmNetworkConfig
 } from '@/config/networks'
@@ -17,6 +16,7 @@ import {
   type EvmContractRpc,
   type EvmDAppReadRpc,
   type EvmNonceQueueEndpointSelector,
+  type EvmSequentialSimulationRpc,
   type EvmTransactionRpc
 } from './evm-rpc-client'
 import { createEvmRpcFailoverClient } from './evm-rpc-failover-client'
@@ -24,18 +24,24 @@ import { createEvmBlockscoutHistoryClient } from './evm-blockscout-history-clien
 import type {
   EvmActivityHistorySource,
   ReadEvmAddressActivityInput,
-  FindEvmConfirmedReplacementInput,
-  TrackedErc20Asset
+  FindEvmConfirmedReplacementInput
 } from './evm-indexed-activity'
-import { createEvmAnkrHistoryClient, type EvmAnkrHistoryChain } from './evm-ankr-history-client'
 import {
-  createCachedEvmAnkrHistoryBatchSource,
+  createEvmHistoryCapabilities,
+  createEvmHistoryClient,
+  type EvmHistoryClient
+} from './evm-history-client'
+import {
+  createCachedEvmHistoryBatchSource,
   createCachedEvmActivityHistorySource,
   createCachedOnlyEvmActivityHistorySource
 } from './evm-cached-history-source'
 
 const evmHistoryApiOrigin =
   typeof __EVM_HISTORY_API_ORIGIN__ === 'string' ? __EVM_HISTORY_API_ORIGIN__ : ''
+const historyCapabilities = evmHistoryApiOrigin
+  ? createEvmHistoryCapabilities(evmHistoryApiOrigin)
+  : undefined
 
 export function createConfiguredEvmRpcClient(
   network: Network,
@@ -45,6 +51,7 @@ export function createConfiguredEvmRpcClient(
   EvmTransactionRpc &
   EvmBroadcastRpc &
   EvmDAppReadRpc &
+  EvmSequentialSimulationRpc &
   EvmNonceQueueEndpointSelector {
   const builtin = findBuiltinEvmNetworkConfig(network, configuredNetwork.chainId)
   const bundled = builtin ? getEvmRpcEndpointOptions(network, configuredNetwork.chainId) : []
@@ -67,121 +74,79 @@ export function createConfiguredEvmRpcClient(
 
 export { attestEvmRpcEndpoint, type AttestEvmRpcEndpointInput } from './evm-network-attestation'
 
-export function buildTrackedErc20Assets(config: EvmNetworkConfig) {
-  return Object.freeze([
-    ...(config.usdcContract
-      ? [
-          Object.freeze({
-            assetId: `${config.chainId}/erc20:${config.usdcContract.toLowerCase()}`,
-            contract: config.usdcContract.toLowerCase(),
-            decimals: 6
-          })
-        ]
-      : []),
-    ...(config.bundledErc20Assets ?? []).map(asset =>
-      Object.freeze({
-        assetId: `${config.chainId}/erc20:${asset.contract.toLowerCase()}`,
-        contract: asset.contract.toLowerCase(),
-        decimals: asset.decimals
-      })
+const EVM_HISTORY_ASSET_KEY = 'all-erc20-v1'
+
+function createProxySource(chainId: string, history: EvmHistoryClient): EvmActivityHistorySource {
+  const readAddressActivityWithMetadata = async (input: ReadEvmAddressActivityInput) => {
+    const result = (await history.readAddressActivities([{ ...input, chainId }], input.signal)).get(
+      chainId
     )
-  ])
-}
-
-function resolveHistoryApiUrl(config: EvmNetworkConfig): string | undefined {
-  return getEvmAnkrHistoryBlockchain(config.chainId) ? undefined : config.historyApiUrl
-}
-
-function trackedErc20AssetKey(assets: readonly TrackedErc20Asset[]): string {
-  return assets
-    .map(asset => `${asset.contract}:${asset.decimals}`)
-    .sort()
-    .join(',')
-}
-
-export function createConfiguredEvmActivityHistorySource(
-  network: Network,
-  configuredNetwork: EvmNetworkConfig = getEvmNetworkConfig(network)
-): EvmActivityHistorySource | undefined {
-  const config = configuredNetwork
-  const trackedErc20Assets = buildTrackedErc20Assets(config)
-  const nativeAssetId = `${config.chainId}/slip44:${config.nativeCurrency.slip44Reference}`
-  if (evmHistoryApiOrigin && getEvmAnkrHistoryBlockchain(config.chainId)) {
-    const ankr = createEvmAnkrHistoryClient(evmHistoryApiOrigin, [
-      { chainId: config.chainId, nativeAssetId, trackedErc20Assets }
-    ])
-    const readAddressActivityWithMetadata = async (input: ReadEvmAddressActivityInput) => {
-      const result = (
-        await ankr.readAddressActivities([{ chainId: config.chainId, ...input }], input.signal)
-      ).get(config.chainId)
-      if (!result || 'error' in result || 'incomplete' in result) {
-        throw result && 'error' in result ? result.error : new Error('Missing Ankr history result')
-      }
-      return { items: result.items, hasMore: result.hasMore ?? false }
+    if (!result || 'error' in result || 'incomplete' in result) {
+      throw result && 'error' in result ? result.error : new Error('Missing EVM history result')
     }
-    return createCachedEvmActivityHistorySource({
-      chainId: config.chainId,
-      trackedAssetKey: trackedErc20AssetKey(trackedErc20Assets),
-      source: Object.freeze({
-        readAddressActivity: async (input: ReadEvmAddressActivityInput) =>
-          (await readAddressActivityWithMetadata(input)).items,
-        readAddressActivityWithMetadata,
-        findConfirmedReplacement: (input: FindEvmConfirmedReplacementInput) =>
-          ankr.findConfirmedReplacement(config.chainId, input)
-      })
-    })
+    return { items: result.items, hasMore: result.hasMore ?? false }
   }
-  const rpc = createConfiguredEvmRpcClient(network, config)
-  const readFinalizedBlockNumber = (signal?: AbortSignal) => rpc.getFinalizedBlockNumber(signal)
-  const historyApiUrl = resolveHistoryApiUrl(config)
-
-  if (historyApiUrl) {
-    const source = createEvmBlockscoutHistoryClient({
-      chainId: config.chainId,
-      apiUrl: historyApiUrl,
-      nativeAssetId,
-      readFinalizedBlockNumber,
-      trackedErc20Assets
-    })
-    return createCachedEvmActivityHistorySource({
-      chainId: config.chainId,
-      trackedAssetKey: trackedErc20AssetKey(trackedErc20Assets),
-      source
-    })
-  }
-
-  return undefined
-}
-
-export function createEvmActivityHistoryBatchReader(configs: readonly EvmNetworkConfig[]) {
-  if (!evmHistoryApiOrigin) return undefined
-  const chains: EvmAnkrHistoryChain[] = configs
-    .filter(config => getEvmAnkrHistoryBlockchain(config.chainId))
-    .map(config => ({
-      chainId: config.chainId,
-      nativeAssetId: `${config.chainId}/slip44:${config.nativeCurrency.slip44Reference}`,
-      trackedErc20Assets: buildTrackedErc20Assets(config)
-    }))
-  if (chains.length === 0) return undefined
-  return Object.freeze({
-    chainIds: new Set(chains.map(chain => chain.chainId)),
-    ...createCachedEvmAnkrHistoryBatchSource({
-      source: createEvmAnkrHistoryClient(evmHistoryApiOrigin, chains),
-      trackedAssetKeys: new Map(
-        chains.map(chain => [chain.chainId, trackedErc20AssetKey(chain.trackedErc20Assets)])
-      )
+  return createCachedEvmActivityHistorySource({
+    chainId,
+    trackedAssetKey: EVM_HISTORY_ASSET_KEY,
+    source: Object.freeze({
+      readAddressActivity: async (input: ReadEvmAddressActivityInput) =>
+        (await readAddressActivityWithMetadata(input)).items,
+      readAddressActivityWithMetadata,
+      findConfirmedReplacement: (input: FindEvmConfirmedReplacementInput) =>
+        history.findConfirmedReplacement(chainId, input)
     })
   })
 }
 
-export function createEvmActivityHistoryReader(
-  network: Network,
-  configuredNetwork: EvmNetworkConfig = getEvmNetworkConfig(network)
-): EvmActivityHistorySource {
-  return (
-    createConfiguredEvmActivityHistorySource(network, configuredNetwork) ??
-    createCachedOnlyEvmActivityHistorySource({ chainId: configuredNetwork.chainId })
-  )
+export function createEvmHistoryRoutes(configs: readonly EvmNetworkConfig[]) {
+  const chains = configs.map(({ chainId, nativeCurrency, historyApiUrl }) => ({
+    chainId,
+    historyApiUrl,
+    nativeAssetId: `${chainId}/slip44:${nativeCurrency.slip44Reference}`
+  }))
+  const history =
+    evmHistoryApiOrigin && chains.length
+      ? createEvmHistoryClient(evmHistoryApiOrigin, chains)
+      : undefined
+  const batch =
+    history &&
+    createCachedEvmHistoryBatchSource({
+      source: history,
+      trackedAssetKey: EVM_HISTORY_ASSET_KEY
+    })
+  const entries = chains.map(({ chainId, nativeAssetId, historyApiUrl: apiUrl }) => {
+    const direct = apiUrl
+      ? createCachedEvmActivityHistorySource({
+          chainId,
+          trackedAssetKey: EVM_HISTORY_ASSET_KEY,
+          source: createEvmBlockscoutHistoryClient({ chainId, apiUrl, nativeAssetId })
+        })
+      : undefined
+    const fallback = direct
+      ? { chainId, kind: 'direct' as const, source: direct }
+      : {
+          chainId,
+          kind: 'cache' as const,
+          source: createCachedOnlyEvmActivityHistorySource({ chainId })
+        }
+    const proxy = history && {
+      chainId,
+      kind: 'proxy' as const,
+      source: createProxySource(chainId, history)
+    }
+    return { fallback, proxy }
+  })
+  return {
+    chainIds: new Set<string>(chains.map(chain => chain.chainId)),
+    async resolve() {
+      const supported = batch && (await historyCapabilities?.())
+      const sources = entries.map(({ proxy, fallback }) =>
+        proxy && supported?.has(proxy.chainId) ? proxy : fallback
+      )
+      return { sources, batch }
+    }
+  }
 }
 
 export type {
@@ -216,10 +181,6 @@ export {
   getDetectedEvmAssetCatalogStorageKey,
   parseDetectedEvmAssetCatalogSnapshot
 } from './chrome-detected-evm-asset-catalog'
-export {
-  DetectedEvmAssetCoordinator,
-  type EvmTokenDiscoveryTarget
-} from './detected-evm-asset-coordinator'
 export {
   EvmTokenDiscoveryClient,
   type EvmTokenDiscoverySource,

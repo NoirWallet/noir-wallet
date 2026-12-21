@@ -5,13 +5,16 @@ declare const __BUILD_TIME__: string
 declare const __BUILD_CHANNEL__: string
 declare const __NETWORK_MODE__: string
 declare const __DEBUG_LOGS__: boolean
+declare const __TRANSPORT_PROVIDERS__:
+  | readonly import('../scripts/lib/transport-providers').TransportProvider[]
+  | undefined
 declare const __EXTENSION_UPDATES_ENABLED__: boolean
 declare const __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: boolean
 declare const __EVM_HISTORY_API_ORIGIN__: string
-declare const __GA_API_SECRET__: string
-declare const __CUSTOM_ANALYTICS_PASSWORD__: string
 declare const __RHEA_SWAP_ACCESS_TOKEN__: string
-declare const __CONFIDENTIAL_ONE_CLICK_API_URL__: string
+// BSC nodes for task trades, first preferred.
+declare const __BSC_TASK_RPC_URLS__: readonly string[]
+declare const __RHEA_SEND_ACCESS_TOKEN__: string
 declare const __ENABLED_CHAIN_FEATURE_FLAGS__: readonly `chain.${string}`[]
 
 interface ImportMetaEnv {

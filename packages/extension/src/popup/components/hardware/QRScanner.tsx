@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import jsQR from 'jsqr'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { URDecoder, type UR } from '@/lib/keystone'
 
 const SCAN_INTERVAL_MS = 100
@@ -21,6 +22,7 @@ type CameraState = 'starting' | 'active' | 'denied' | 'error'
  * in popup windows).
  */
 export function QRScanner({ onScan, className }: QRScannerProps) {
+  const { t } = useTranslation()
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const decoderRef = useRef(new URDecoder())
@@ -30,7 +32,7 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
 
   const [cameraState, setCameraState] = useState<CameraState>('starting')
   const [progress, setProgress] = useState(0)
-  const [frameError, setFrameError] = useState<string | null>(null)
+  const [frameError, setFrameError] = useState<MessageKey | { detail: string } | null>(null)
 
   const processFrame = useCallback(() => {
     const video = videoRef.current
@@ -59,7 +61,7 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
 
     const text = code.data.trim()
     if (!text.toLowerCase().startsWith('ur:')) {
-      setFrameError('Not a Keystone QR code')
+      setFrameError('hardware.notKeystoneQr')
       return
     }
 
@@ -80,7 +82,8 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
         completedRef.current = true
         onScanRef.current(decoder.resultUR())
       } else {
-        setFrameError(decoder.resultError() || 'Failed to decode QR sequence')
+        const detail = decoder.resultError()
+        setFrameError(detail ? { detail } : 'hardware.decodeFailed')
         decoderRef.current = new URDecoder()
         setProgress(0)
       }
@@ -129,12 +132,12 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
         <div className="flex flex-col items-center justify-center py-10 px-4 bg-card rounded-xl">
           <Icon icon="lucide:camera-off" width={32} height={32} className="text-danger mb-3" />
           <p className="text-sm font-medium mb-1">
-            {cameraState === 'denied' ? 'Camera access denied' : 'Camera unavailable'}
+            {cameraState === 'denied'
+              ? t('hardware.cameraDenied')
+              : t('hardware.cameraUnavailable')}
           </p>
           <p className="text-xs text-muted text-center">
-            {cameraState === 'denied'
-              ? 'Allow camera access for this extension in your browser settings, then reload this page.'
-              : 'Could not start the camera. Make sure another app is not using it.'}
+            {cameraState === 'denied' ? t('hardware.allowCamera') : t('hardware.checkCamera')}
           </p>
         </div>
       </div>
@@ -166,11 +169,17 @@ export function QRScanner({ onScan, className }: QRScannerProps) {
               style={{ width: `${progress}%` }}
             />
           </div>
-          <p className="text-xs text-muted text-center mt-1.5">Scanning… {progress}%</p>
+          <p className="text-xs text-muted text-center mt-1.5">
+            {t('hardware.scanning', { progress })}
+          </p>
         </div>
       )}
 
-      {frameError && <p className="text-xs text-danger text-center mt-2">{frameError}</p>}
+      {frameError && (
+        <p className="text-xs text-danger text-center mt-2">
+          {typeof frameError === 'string' ? t(frameError) : frameError.detail}
+        </p>
+      )}
     </div>
   )
 }

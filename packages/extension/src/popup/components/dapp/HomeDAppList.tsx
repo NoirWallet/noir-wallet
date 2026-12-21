@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import {
   getCachedHomeDApps,
@@ -20,6 +21,7 @@ export function HomeDAppList({
   readonly account: AccountRef | null
   readonly connections: readonly ConnectedDApp[]
 }) {
+  const { t } = useTranslation()
   const [dapps, setDapps] = useState<readonly HomeDApp[] | null>(getCachedHomeDApps)
   const [loading, setLoading] = useState(dapps === null)
   const [failed, setFailed] = useState(false)
@@ -61,9 +63,9 @@ export function HomeDAppList({
   }, [])
 
   return (
-    <div className="flex flex-col gap-3 px-4 py-5" aria-label="DApps">
+    <div className="flex flex-col gap-3 px-4 py-5" aria-label={t('dapp.list')}>
       {dapps === null && loading && (
-        <div className="flex flex-col gap-3" aria-label="Loading DApps">
+        <div className="flex flex-col gap-3" aria-label={t('dapp.loadingList')}>
           {Array.from({ length: 3 }, (_, index) => (
             <div key={index} className="flex items-center gap-2" aria-hidden="true">
               <span className="size-11 shrink-0 animate-pulse rounded-lg bg-wallet-surface" />
@@ -73,7 +75,7 @@ export function HomeDAppList({
         </div>
       )}
       {dapps === null && failed && !loading && (
-        <InlineError message="DApps unavailable" tone="muted" onRetry={retry} />
+        <InlineError message={t('dapp.listUnavailable')} tone="muted" onRetry={retry} />
       )}
       {dapps?.map(dapp => {
         const connected =
@@ -89,8 +91,8 @@ export function HomeDAppList({
             href={dapp.url}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label={`Open ${dapp.name} ${dapp.category}`}
-            className="wallet-interactive -mx-2 flex min-w-0 items-center gap-2 rounded-lg p-2 text-left hover:bg-accent active:bg-wallet-selected focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+            aria-label={t('dapp.open', { name: dapp.name, category: dapp.category })}
+            className="home-list-row wallet-interactive -mx-4 flex min-w-0 items-center gap-2 px-4 py-2 text-left focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
           >
             <span className="relative flex size-11 shrink-0 items-center justify-center rounded-[13px] border-2 border-wallet-selected bg-wallet-surface">
               <Icon icon="lucide:globe" width={24} height={24} className="text-muted" />
@@ -107,8 +109,8 @@ export function HomeDAppList({
               {connected && (
                 <span
                   role="img"
-                  aria-label="Connected"
-                  title="Connected"
+                  aria-label={t('dapp.connected')}
+                  title={t('dapp.connected')}
                   className="absolute -right-1 -top-1 size-3.5 rounded-full border-2 border-background bg-primary"
                 />
               )}

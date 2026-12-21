@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
-  getRequiredConfirmations,
   isRecoverableZcashFailure,
   mergeTransactionUpdate
 } from '../../../src/lib/transaction-status'
@@ -39,7 +38,6 @@ test.describe('Zcash transaction recovery', () => {
       )
     ).toBe(false)
     expect(shouldRestoreZcashOriginMonitor(failedTransaction({ type: 'swap' }))).toBe(false)
-    expect(getRequiredConfirmations('unshield')).toBe(getRequiredConfirmations('send'))
     expect(isRecoverableZcashFailure(failedTransaction({ type: 'unshield' }))).toBe(true)
     expect(isRecoverableZcashFailure(failedTransaction({ type: 'supply' }))).toBe(false)
   })
@@ -57,7 +55,9 @@ test.describe('Zcash transaction recovery', () => {
             status: 200,
             headers: { 'Content-Type': 'application/json' }
           })
-        await expect(lookupTransaction('https://node.example', txHash)).resolves.toEqual({
+        await expect(
+          lookupTransaction({ nodeRpcUrl: 'https://node.example', rpcUrl: '' }, txHash)
+        ).resolves.toEqual({
           status: 'error'
         })
       }
@@ -68,7 +68,7 @@ test.describe('Zcash transaction recovery', () => {
 
   test('recovers failed standalone activity only with matching mature Zcash confirmation proof', () => {
     const failed = failedTransaction()
-    const requiredConfirmations = getRequiredConfirmations('send')
+    const requiredConfirmations = 3
     const recover = (confirmation: { txHash: string; confirmations: number }) =>
       mergeTransactionUpdate(failed, { status: 'success', txHash }, confirmation)
 
@@ -90,17 +90,16 @@ test.describe('Zcash transaction recovery', () => {
       ).status
     ).toBe('failed')
     const failedUnshield = failedTransaction({ type: 'unshield' })
-    const unshieldConfirmations = getRequiredConfirmations('unshield')
     expect(
       mergeTransactionUpdate(
         failedUnshield,
         { status: 'success', txHash },
-        { txHash, confirmations: unshieldConfirmations }
+        { txHash, confirmations: requiredConfirmations }
       )
     ).toMatchObject({
       status: 'success',
-      confirmations: unshieldConfirmations,
-      requiredConfirmations: unshieldConfirmations,
+      confirmations: requiredConfirmations,
+      requiredConfirmations,
       notified: false
     })
     expect(mergeTransactionUpdate(failed, { status: 'success', txHash }).status).toBe('failed')

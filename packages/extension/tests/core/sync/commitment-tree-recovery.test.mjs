@@ -1,11 +1,7 @@
 import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 
-import {
-  isIncompleteCommitmentTreeError,
-  runWithCommitmentTreeRecovery
-} from '../../../src/core/worker/commitment-tree-recovery.ts'
+import { runWithCommitmentTreeRecovery } from '../../../src/core/worker/commitment-tree-recovery.ts'
 import { decodeWorkerRpcError, encodeWorkerRpcError } from '../../../src/core/worker/rpc-errors.ts'
 import {
   TRANSFER_SYNC_REQUIRED_MESSAGE,
@@ -56,7 +52,7 @@ describe('commitment tree recovery', () => {
         operations += 1
         if (operations === 1) {
           throw new Error(
-            'Failed to create PCZT for transfer: CommitmentTree(Query(TreeIncomplete([])))'
+            'Failed to create PCZT for transfer: CommitmentTree(Query(TreeIncomplete([(Address { level: Level(0), index: 1 })])))'
           )
         }
         return 'txid'
@@ -93,30 +89,61 @@ describe('commitment tree recovery', () => {
     assert.equal(operations, 1)
   })
 
-  it('preserves the transparent history spend guard after one recovery attempt', async () => {
+  it('recovers the anchor and transparent history separately, never retrying an uncertain broadcast', async () => {
     const incomplete = new Error('Transparent inputs need more history')
     incomplete.name = 'TransparentHistoryIncomplete'
-    let recoveries = 0
-    let attempts = 0
+    const unknown = new Error('Broadcast response lost')
+    unknown.name = 'TransactionSubmissionUnknown'
+    let pending = 1
+    let reads = 0
+    let submissions = 0
 
     await assert.rejects(
       runWithCommitmentTreeRecovery({
         refresh: async () => {},
         recover: async () => {
-          recoveries += 1
+          pending = 0
         },
-        pendingScanBlocks: async () => assert.fail('History recovery must not require a lag check'),
+        recoverTransparentHistory: async () => {
+          reads += 1
+        },
+        pendingScanBlocks: async () => pending,
         operation: async () => {
-          attempts += 1
-          throw incomplete
+          if (pending)
+            throw new Error('Wallet must be synced to an ordinary anchor for custom expiry')
+          if (!reads) throw incomplete
+          submissions += 1
+          throw unknown
         }
       }),
-      error => error === incomplete
+      error => error === unknown
     )
 
-    assert.equal(recoveries, 1)
-    assert.equal(attempts, 2)
+    assert.equal(reads, 1)
+    assert.equal(submissions, 1)
   })
+
+  for (const prepared of [false, true])
+    it(`returns sync required if history stays incomplete (prepared: ${prepared})`, async () => {
+      const incomplete = new Error('Transparent inputs need more history')
+      incomplete.name = 'TransparentHistoryIncomplete'
+      let attempts = 0
+
+      await assert.rejects(
+        runWithCommitmentTreeRecovery({
+          refresh: async () => {},
+          recover: async () => assert.fail('Block scans cannot complete the history window'),
+          pendingScanBlocks: async () => assert.fail('History rejection is not a scan lag error'),
+          operation: async () => {
+            attempts += 1
+            throw incomplete
+          },
+          recoverTransparentHistory: prepared ? undefined : async () => {}
+        }),
+        { code: ZCASH_SYNC_REQUIRED }
+      )
+      assert.equal(attempts, prepared ? 1 : 2)
+    })
 
   for (const [pending, remaining, success] of [
     [292, 0, true],
@@ -166,28 +193,27 @@ describe('commitment tree recovery', () => {
     })
   }
 
-  it('matches the WASM error and wraps all PCZT build paths', () => {
-    assert.equal(
-      isIncompleteCommitmentTreeError(
-        'CommitmentTree(Query(TreeIncomplete([(Address { level: Level(0), index: 1 })])))'
-      ),
-      true
-    )
-
-    const worker = readFileSync(
-      new URL('../../../src/core/worker/zcash.worker.ts', import.meta.url),
-      'utf-8'
-    )
-    for (const method of [
-      'w.pczt_create(',
-      'w.pczt_shield_create(',
-      'w.oneclick_transfer(',
-      'w.oneclick_pczt_shield_dynamic_fee('
-    ]) {
-      const methodIndex = worker.indexOf(method)
-      assert.notEqual(methodIndex, -1)
-      const wrapperIndex = worker.lastIndexOf('runWithFreshCommitmentTrees(', methodIndex)
-      assert.ok(wrapperIndex !== -1 && methodIndex - wrapperIndex < 1_500)
-    }
+  it('rescans an unscanned Bonsai tip once and preserves a failed activation check after catch-up', async () => {
+    const activation = new Error('Unable to confirm NU8 activation on the synced chain.')
+    activation.name = 'BonsaiActivationUnknown'
+    let pending = 1
+    let attempts = 0
+    const check = () =>
+      runWithCommitmentTreeRecovery({
+        refresh: async () => {},
+        pendingScanBlocks: async () => pending,
+        recover: async blocks => {
+          assert.equal(blocks, 1)
+          pending = 0
+        },
+        operation: async () => {
+          attempts += 1
+          throw activation
+        }
+      })
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 2)
+    await assert.rejects(check(), error => error === activation)
+    assert.equal(attempts, 3)
   })
 })

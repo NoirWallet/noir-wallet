@@ -1,5 +1,21 @@
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { InlineError } from '../common/InlineError'
+import { useTranslation } from '@/i18n'
+
+export function WalletStartupRetry() {
+  const { t } = useTranslation()
+  return (
+    <main className="page-container justify-center px-5">
+      <InlineError
+        message={t('common.walletLoadFailed')}
+        retryLabel={t('common.retry')}
+        tone="muted"
+        onRetry={() => window.location.reload()}
+      />
+    </main>
+  )
+}
 
 interface WalletInitializingProps {
   className?: string

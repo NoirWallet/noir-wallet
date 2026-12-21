@@ -3,6 +3,7 @@ import type {
   TransactionLifecycleStatus,
   TransactionSegmentEvidence
 } from '@/core/transactions/domain'
+import { english, type Translator } from '@/i18n/translator'
 
 export type TransactionPresentationTone = 'success' | 'neutral' | 'warning' | 'error'
 
@@ -18,33 +19,38 @@ export function getTransactionStatusToneClassName(tone: TransactionPresentationT
     case 'neutral':
       return 'text-muted'
     case 'warning':
-      return 'text-warning'
     case 'error':
-      return 'text-danger'
+      return 'text-warning'
   }
 }
 
-export function getLifecycleStatusPresentation(input: {
-  readonly status: TransactionLifecycleStatus
-  readonly evidence?: TransactionSegmentEvidence
-  readonly failureCode?: TransactionFailureCode
-  readonly reconfirming?: true
-}): LifecycleStatusPresentation {
+export function getLifecycleStatusPresentation(
+  input: {
+    readonly status: TransactionLifecycleStatus
+    readonly evidence?: TransactionSegmentEvidence
+    readonly failureCode?: TransactionFailureCode
+    readonly reconfirming?: true
+  },
+  t: Translator = english
+): LifecycleStatusPresentation {
   const { status, evidence, failureCode, reconfirming } = input
   switch (status) {
     case 'final':
-      return { label: 'Confirmed', tone: 'success' }
+      return { label: t('send.confirmedStatus'), tone: 'success' }
     case 'failed':
-      if (failureCode === 'refunded') return { label: 'Refunded', tone: 'success' }
+      if (failureCode === 'refunded') return { label: t('activity.refunded'), tone: 'success' }
       if (failureCode === 'user-rejected' || failureCode === 'cancelled') {
-        return { label: 'Cancelled', tone: 'neutral' }
+        return { label: t('send.cancelled'), tone: 'neutral' }
       }
       if (failureCode === 'dropped' && evidence?.replacementTransactionHash) {
-        return { label: 'Replaced', tone: 'neutral' }
+        return { label: t('activity.replaced'), tone: 'neutral' }
       }
-      return { label: 'Failed', tone: 'error' }
+      return { label: t('activity.failed'), tone: 'error' }
+    case 'broadcast':
     case 'confirming': {
-      const label = reconfirming ? 'Reconfirming' : 'Confirming'
+      if (status === 'broadcast' && !reconfirming)
+        return { label: t('send.submittedStatus'), tone: 'neutral' }
+      const label = t(reconfirming ? 'activity.reconfirming' : 'send.confirmingStatus')
       return {
         label:
           evidence?.confirmations !== undefined && evidence.requiredConfirmations !== undefined
@@ -53,20 +59,10 @@ export function getLifecycleStatusPresentation(input: {
         tone: reconfirming ? 'warning' : 'neutral'
       }
     }
-    case 'broadcast':
-      return reconfirming
-        ? {
-            label:
-              evidence?.confirmations !== undefined && evidence.requiredConfirmations !== undefined
-                ? `Reconfirming · ${evidence.confirmations}/${evidence.requiredConfirmations}`
-                : 'Reconfirming',
-            tone: 'warning'
-          }
-        : { label: 'Submitted', tone: 'neutral' }
     case 'created':
     case 'prepared':
     case 'approved':
     case 'signed':
-      return { label: 'Pending', tone: 'neutral' }
+      return { label: t('activity.pending'), tone: 'neutral' }
   }
 }

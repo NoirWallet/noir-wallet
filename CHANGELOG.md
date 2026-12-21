@@ -1,8 +1,47 @@
 # Changelog
 
-All notable user-facing changes to Noir Wallet are documented in this file.
+Notable changes in each Noir Wallet release.
 
-## [2.1.4]
+## [2.3.0]
+
+### Zcash
+
+- Detect pending shielded and Quantum-Safe receipts in the mempool. Keep tracking incoming ZEC until the scanned balance catches up, including after a restart.
+- Raise the Standard marginal fee by 20%, rounded up to the next zatoshi. Apply both Standard and Fast multipliers to fallback estimates.
+- Show expired transactions and confirmation timeouts as Cancelled, including expiry rejections at broadcast. Keep uncertain broadcasts Pending and recover dApp sends using the original transaction.
+- Block Quantum-Safe sends to TEX recipients, recover Ironwood sends from stale anchors, and retry Quantum-Safe reads on another RPC endpoint.
+- Refresh managed ZeroIndexer nodes and explorer presets from the RPC registry. Default mainnet explorer links to ZecBlock Private.
+
+### Tokens and swaps
+
+- Pin native ZEC in asset lists and token pickers, sorting ZEC sources by available balance. Remember the Shield Send source per wallet, account and network.
+- Search supported EVM networks by contract address in Swap and Manage Tokens. Use PancakeSwap for metadata and prices on Ethereum, BNB Chain, Base and Arbitrum, with RPC discovery for missing tokens and on-chain verification before adding them.
+- Discover incoming ERC-20 tokens from transaction receipts and retain verified results when a network returns only partial data.
+- Keep Shield swaps open when reversing the pair. Hide duplicate same-chain swap receipts in Activity without dropping the underlying credit or cross-chain receipts.
+
+### Wallet and dApps
+
+- Add Shield-funded trading tasks for approved Dashboard origins. Support BNB Chain task funding, top-ups and withdrawals to Shield, with trading permissions that expire after at most seven days.
+- Show dApp approval requests in the open wallet side panel. Add Korean and Traditional Chinese translations across the wallet.
+- Remove Google and RHEA analytics from the extension. Add optional Nym transport for selected requests without falling back to direct connections on failure.
+
+## [2.2.1] - 2026-12-15
+
+- Use mainnet block 3,685,000 for NU8 activation instead of RPC operator votes.
+- Derive default Quantum-Safe addresses offline and show them across wallets after network verification, without waiting for sync.
+
+## [2.2.0] - 2026-12-13
+
+- Add NU8 Quantum-Safe ZEC transfers and migration from Legacy or Shield. Mainnet requires NU8 activation and the RPC registry flag for the install channel.
+- Preserve both sides of Public-to-Shield self-transfers in Activity and wait for wallet scans before marking incoming ZEC confirmed.
+- Fetch historical Zcash blocks from CDN v3, save scan checkpoints and run transparent history queries in parallel.
+- Submit votes directly from Zcash polls and resume saved ballots after interruptions.
+- Unify EVM swap approvals, improve gas and Max estimates, and link refunds to the source chain.
+- Show cached balances during account switches and keep authorized dApp accounts and networks in sync.
+- Update Ledger account discovery, derivation paths and EVM signing previews.
+- Enable Noir Analytics by default in production mainnet builds, with an opt-out in Settings > Security & Privacy.
+
+## [2.1.4] - 2026-12-03
 
 - Zcash sync gives priority to account switching and sending, then resumes from saved progress.
 - In Auto mode, Zcash sync switches to another server if the current one fails.

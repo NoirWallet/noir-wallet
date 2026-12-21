@@ -8,7 +8,7 @@ import {
 } from '@/lib/cross-chain-transaction'
 import type { IntentsProgressEntry } from '@/lib/intents-progress'
 import type { Transaction } from '@/types/wallet'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { isInternalSwapProvider } from './rhea-swap-client'
 
 export { getZcashIntentsOriginStatus } from '@/lib/cross-chain-transaction'
@@ -268,8 +268,7 @@ export function getLegacyIntentsProgressPresentation(
     destinationConfirmations: waitsForDestinationConfirmations
       ? transaction.confirmations
       : undefined,
-    requiredConfirmations:
-      transaction.requiredConfirmations ?? WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS
+    requiredConfirmations: transaction.requiredConfirmations ?? ZCASH_CONFIRMATIONS
   })
 }
 

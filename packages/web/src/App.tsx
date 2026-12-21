@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
-import { Site } from './home/Site'
+import { WalletPage } from './home/WalletPage'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
@@ -54,7 +54,7 @@ export default function App() {
     return null
   }
 
-  let page = <Site />
+  let page = <WalletPage path={path} />
   if (path === '/frost') {
     page = (
       <Suspense fallback={<div className="min-h-screen bg-bg" />}>

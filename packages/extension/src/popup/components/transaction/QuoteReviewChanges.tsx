@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import {
   formatBaseUnitDecimalAmount,
   formatFeeAmount,
@@ -14,12 +15,12 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/popup/components/ui/p
 import type { QuoteTermsChange } from '@/popup/services/quote-review'
 
 const labels = {
-  sourceAmount: 'Amount sent',
-  expected: 'Expected receive',
-  minimum: 'Minimum receive',
-  route: 'Route',
-  appFeeBps: 'Fee rate',
-  withdrawFee: 'Withdrawal fee'
+  sourceAmount: 'swap.amountSent',
+  expected: 'activity.expected',
+  minimum: 'swap.minimumTransfer',
+  route: 'activity.route',
+  appFeeBps: 'swap.feeRate',
+  withdrawFee: 'swap.withdrawalFee'
 } as const
 
 function QuoteReviewAmount({
@@ -35,6 +36,7 @@ function QuoteReviewAmount({
   readonly label: string
   readonly previous: boolean
 }) {
+  const { t } = useTranslation()
   const amount = formatBaseUnitDecimalAmount(String(value), asset.decimals)
   const review = formatReviewAmount(amount)
   const display = profile === 'fee' ? formatFeeAmount(amount) : review.display
@@ -56,7 +58,7 @@ function QuoteReviewAmount({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`${label}, ${display} ${symbol}. Show exact amount`}
+          aria-label={`${label}, ${display} ${symbol}. ${t('swap.showExactAmount')}`}
           className="max-w-full cursor-pointer rounded-sm text-right decoration-dotted underline-offset-2 wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-ring"
         >
           {content}
@@ -71,7 +73,7 @@ function QuoteReviewAmount({
         </span>
         <button
           type="button"
-          aria-label={isCopied() ? 'Copied' : 'Copy exact amount'}
+          aria-label={isCopied() ? t('common.copied') : t('swap.copyExactAmount')}
           className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => void copyToClipboard(amount)}
         >
@@ -94,13 +96,15 @@ export function QuoteReviewChanges({
   readonly source?: { readonly decimals: number; readonly symbol: string }
   readonly withdrawal?: { readonly decimals: number; readonly symbol: string }
 }) {
+  const { t } = useTranslation()
   if (!changes.length) return null
   return (
     <dl
       className="mb-3 max-h-[25dvh] space-y-2 overflow-y-auto overscroll-contain rounded-lg bg-warning/8 px-3 py-2.5 text-xs"
-      aria-label="Quote changes"
+      aria-label={t('swap.quoteChanges')}
     >
       {changes.map(({ field, previous, current }) => {
+        const label = t(labels[field])
         const asset =
           field === 'withdrawFee' ? withdrawal : field === 'sourceAmount' ? source : output
         const renderValue = (value: string | number, version: 'Previous' | 'New') => {
@@ -116,17 +120,17 @@ export function QuoteReviewChanges({
               value={value}
               asset={asset}
               profile={field === 'withdrawFee' ? 'fee' : 'review'}
-              label={`${version} ${labels[field].toLowerCase()}`}
+              label={t(version === 'Previous' ? 'swap.previousValue' : 'swap.newValue', { label })}
               previous={version === 'Previous'}
             />
           )
         }
         return (
           <div key={field} className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-            <dt className="text-muted">{labels[field]}</dt>
+            <dt className="text-muted">{label}</dt>
             <dd className="min-w-0 text-right tabular-nums wrap-anywhere">
-              {renderValue(previous, 'Previous')} <span aria-label="to">&rarr;</span>{' '}
-              {renderValue(current, 'New')}
+              {renderValue(previous, 'Previous')}{' '}
+              <span aria-label={t('swap.changedTo')}>&rarr;</span> {renderValue(current, 'New')}
             </dd>
           </div>
         )

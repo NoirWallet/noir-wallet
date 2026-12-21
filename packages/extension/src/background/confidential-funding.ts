@@ -1,9 +1,4 @@
-import {
-  getConfidentialFundingNetworkConfig,
-  type ConfidentialFundingNetworkConfig,
-  type IntentsAppFee
-} from '@/config/intents'
-import { DedupPromise } from '@/lib/async-utils'
+import { getConfidentialFundingNetworkConfig, getRheaAccessTokens } from '@/config/intents'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import type { EvmNetworkConfig } from '@/config/networks'
@@ -20,6 +15,9 @@ import {
 import type { SwapToken } from '@/core/services/intents-api'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
 import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
+import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
+import { getSolanaNetworkConfig } from '@/config/networks'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
@@ -38,23 +36,13 @@ import {
 } from './confidential-funding-coordinator'
 import { ConfidentialFundingSigner } from './confidential-funding-signer'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
+import { isTaskPeaLegAddress } from './task-pea'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
 import {
   requestKeystoneEvmPersonalSignature,
   requestKeystoneEvmTransactionSignature
 } from './keystone-evm-message-signing'
-import { queryOneClickOrderStatus } from './one-click-status'
-
-export function createBackgroundConfidentialFundingApi(
-  config: ConfidentialFundingNetworkConfig,
-  nearRpcUrl: string,
-  rheaAccessToken: string
-) {
-  const clusterAppFeeLookup = new DedupPromise<readonly IntentsAppFee[]>()
-  return new ConfidentialFundingApi(config, nearRpcUrl, rheaAccessToken, undefined, read =>
-    clusterAppFeeLookup.run(read)
-  )
-}
+import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
 
 export function createBackgroundConfidentialFundingCoordinator(
   evmNetworks: readonly EvmNetworkConfig[],
@@ -68,9 +56,10 @@ export function createBackgroundConfidentialFundingCoordinator(
   nativeZecFunding?: Required<
     Pick<
       ConfidentialFundingCoordinatorOptions,
-      'getNativeZecActiveAccount' | 'broadcastZcashShieldDeposit'
+      'getNativeZecActiveAccount' | 'quoteZcashShieldDeposit' | 'broadcastZcashShieldDeposit'
     >
-  >
+  >,
+  options: Readonly<{ solanaShield?: boolean }> = {}
 ): ConfidentialFundingCoordinator | null {
   const config = getConfidentialFundingNetworkConfig(DEFAULT_NETWORK)
   if (!config) return null
@@ -131,18 +120,30 @@ export function createBackgroundConfidentialFundingCoordinator(
     network: DEFAULT_NETWORK
   })
   const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
+  // SOL and Solana USDC reach Shield from the account's own Solana addresses and leave it for that
+  // address or task legs; builds without Solana keep no Solana route at all.
+  const solanaShieldAssets = options.solanaShield
+    ? protocolTokens.flatMap(token => {
+        const descriptor = resolveShieldSolanaAsset(token, DEFAULT_NETWORK)
+        return descriptor && assets.get(descriptor.assetId)?.metadata.decimals === token.decimals
+          ? [{ assetId: descriptor.assetId, protocolAssetId: token.assetId }]
+          : []
+      })
+    : []
   const mappings = new Map(
     [
       ...getAssetProtocolSourceMappings(DEFAULT_NETWORK, assets),
       ...confidentialEvmAssets.map(asset => ({
         assetId: asset.assetId,
         protocolAssetId: asset.protocolAssetId
-      }))
+      })),
+      ...solanaShieldAssets
     ].map(mapping => [mapping.assetId, Object.freeze(mapping)])
   )
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, __RHEA_SWAP_ACCESS_TOKEN__),
+    api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,
@@ -180,6 +181,27 @@ export function createBackgroundConfidentialFundingCoordinator(
     },
     ...nativeZecFunding,
     assetMappings: Object.freeze([...mappings.values()]),
+    isOwnEvmTaskLeg: (scope, address) => isTaskPeaLegAddress(scope, 'evm', address),
+    ...(options.solanaShield
+      ? {
+          // Refunds and payouts stay with this account: its own Solana address, or a task leg.
+          isOwnSolanaAddress: async (scope, address) => {
+            if (await isTaskPeaLegAddress(scope, 'solana', address)) return true
+            const chainId = getSolanaNetworkConfig(scope.network).chainId
+            const snapshot = await readActiveStorageV2Snapshot(storage)
+            return Boolean(
+              snapshot?.chainAccounts.some(
+                candidate =>
+                  candidate.scope.keyDomainId === scope.keyDomainId &&
+                  candidate.scope.accountId === scope.accountId &&
+                  candidate.scope.chainId === chainId &&
+                  candidate.identity.kind === 'account-identifier' &&
+                  candidate.identity.value === address
+              )
+            )
+          }
+        }
+      : {}),
     scheduleMonitoring: async (delayInMinutes = 0.1) => {
       const alarm = await chrome.alarms.get(CONFIDENTIAL_FUNDING_MONITOR_ALARM)
       if (

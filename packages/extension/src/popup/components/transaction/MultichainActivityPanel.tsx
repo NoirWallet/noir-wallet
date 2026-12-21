@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
+import { useTranslation } from '@/i18n'
 import type { ActivityItem, ActivityReadModel } from '@/core/activity'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
@@ -8,13 +9,18 @@ import { Button } from '../ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger
 } from '../ui/dropdown-menu'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
-import type { AccountNetworkView } from '@/popup/services/account-networks-client'
+import {
+  accountNetworksClient,
+  type AccountNetworksCatalogView,
+  type AccountNetworkView
+} from '@/popup/services/account-networks-client'
 import {
   formatChainAddressExplorerUrl,
   resolveChainExplorerTarget
@@ -41,8 +47,6 @@ import {
   type ActivityStatusFilter
 } from '@/popup/services/activity-list-model'
 import { buildActivityExecutionAddressModes } from '@/popup/services/multichain-activity-presentation'
-import type { ActivityPerspective } from '@/popup/services/activity-action-label'
-import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { useAddressBookStore } from '@/store/address-book-store'
 import { shouldWarnSmallTransfer } from '@/popup/services/activity-small-transfer-warning'
@@ -55,6 +59,7 @@ import {
 import { getClusterSettledDestination } from '@/popup/services/multichain-activity-presentation'
 import type { SyncStateSnapshot } from '@/background/sync-scheduler'
 import { useWalletStore } from '@/store/wallet-store'
+import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 
 interface MultichainActivityPanelProps {
   readonly walletId: string | null
@@ -62,20 +67,17 @@ interface MultichainActivityPanelProps {
   readonly network: Network
   readonly portfolio?: PortfolioReadModel | null
   readonly accountNetworks?: readonly AccountNetworkView[]
+  readonly accountCatalog?: AccountNetworksCatalogView | null
   readonly onItemClick?: (item: ActivityItem) => void
   readonly filterAssetId?: string
   readonly filterDomain?: 'public' | 'private' | 'shield'
-  readonly perspective?: ActivityPerspective
   readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
   readonly showToolbar?: boolean
   readonly showStatusFilter?: boolean
-  readonly maxItems?: number
   readonly pageSize?: number
   readonly localPagination?: boolean
   readonly historyFooter?: ReactNode
   readonly compact?: boolean
-  readonly heading?: string
-  readonly hideWhenEmpty?: boolean
   readonly accountMode?: DAppExecutionMode
   /** Total view: list every execution mode instead of only the current one. */
   readonly allExecutionModes?: boolean
@@ -91,11 +93,9 @@ const MAX_HISTORY_PAGE_COUNT = 10
 const EMPTY_ACCOUNT_NETWORKS: readonly AccountNetworkView[] = []
 
 function EmptyState({
-  icon,
   title,
   compact = false
 }: {
-  readonly icon: string
   readonly title: string
   readonly compact?: boolean
 }) {
@@ -113,7 +113,7 @@ function EmptyState({
         )}
       >
         <Icon
-          icon={icon}
+          icon="lucide:inbox"
           width={compact ? 19 : 24}
           height={compact ? 19 : 24}
           className="text-muted"
@@ -130,20 +130,17 @@ export function MultichainActivityPanel({
   network,
   portfolio = null,
   accountNetworks = EMPTY_ACCOUNT_NETWORKS,
+  accountCatalog,
   onItemClick,
   filterAssetId,
   filterDomain,
-  perspective,
   shieldProvider,
   showToolbar = true,
   showStatusFilter = false,
-  maxItems,
   pageSize = ACTIVITY_DISPLAY_PAGE_SIZE,
   localPagination = false,
   historyFooter,
   compact = false,
-  heading,
-  hideWhenEmpty = false,
   accountMode,
   allExecutionModes = false,
   focusTransactionId
@@ -151,6 +148,7 @@ export function MultichainActivityPanel({
   const requestSequence = useRef(0)
   const historyStatusRequestSequence = useRef(0)
   const olderRequestSequence = useRef(0)
+  const { t, locale } = useTranslation()
   const focusedTransactionId = useRef<string | null>(null)
   const [loaded, setLoaded] = useState<{ key: string; model: ActivityReadModel } | null>(null)
   const [failedKey, setFailedKey] = useState<string | null>(null)
@@ -165,40 +163,38 @@ export function MultichainActivityPanel({
     scope: string
     amounts: ReadonlyMap<string, TransactionAssetAmount>
   } | null>(null)
-  const [ownedAddresses, setOwnedAddresses] = useState<
-    readonly { chainId: string; address: string }[] | null
-  >(null)
+  const [fallbackCatalog, setFallbackCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const contacts = useAddressBookStore(state => state.contacts)
   const historyPageCount = useRef(1)
   const scopeKey = JSON.stringify([walletId ?? '', accountId ?? ''])
+  const hasParentCatalog = accountCatalog !== undefined
   useEffect(() => {
+    setFallbackCatalog(null)
+    if (hasParentCatalog || !walletId) return
     let active = true
-    setOwnedAddresses(null)
-    if (walletId) {
-      void accountNetworksClient
-        .getCatalog()
-        .then(catalog => {
-          if (!active || !catalog) return
-          setOwnedAddresses(
-            catalog.accounts.flatMap(account =>
-              account.networks.flatMap(entry => [
-                ...entry.addresses.map(address => ({
-                  chainId: entry.chain.id,
-                  address: address.value
-                })),
-                ...(entry.privateExecutionAddress
-                  ? [{ chainId: entry.chain.id, address: entry.privateExecutionAddress }]
-                  : [])
-              ])
-            )
-          )
-        })
-        .catch(() => {})
-    }
+    void accountNetworksClient
+      .getCatalog()
+      .then(catalog => {
+        if (active) setFallbackCatalog(catalog)
+      })
+      .catch(() => {})
     return () => {
       active = false
     }
-  }, [walletId, network])
+  }, [hasParentCatalog, walletId, network])
+  const ownedAddressCatalog = accountCatalog === undefined ? fallbackCatalog : accountCatalog
+  const ownedAddresses = useMemo(
+    () =>
+      ownedAddressCatalog?.accounts.flatMap(account =>
+        account.networks.flatMap(entry => [
+          ...entry.addresses.map(address => ({ chainId: entry.chain.id, address: address.value })),
+          ...(entry.privateExecutionAddress
+            ? [{ chainId: entry.chain.id, address: entry.privateExecutionAddress }]
+            : [])
+        ])
+      ) ?? null,
+    [ownedAddressCatalog]
+  )
   const persistedChainSelection = useSettingsStore(
     state => state.portfolioChainSelectionByAccount[scopeKey]
   )
@@ -276,11 +272,6 @@ export function MultichainActivityPanel({
   const visibleModel =
     loaded?.key === activityKey ? loaded.model : readActivitySnapshot(activityKey)
   const olderStatus = olderLoad?.key === activityKey ? olderLoad.status : 'ready'
-  const status = visibleModel
-    ? 'ready'
-    : walletId && accountId && failedKey === activityKey
-      ? 'error'
-      : 'loading'
   const setModel = useCallback(
     (model: ActivityReadModel) => {
       rememberActivitySnapshot(activityKey, model)
@@ -340,6 +331,7 @@ export function MultichainActivityPanel({
     const local = await readLocal()
     if (request !== requestSequence.current) return
     if (isActivityModelForScope(local, walletId, accountId)) setModel(local)
+    if (!isWalletPageActive()) return
 
     const refreshed = await withTimeout(
       evmWalletClient.getActivity('refresh', 'all', {
@@ -382,7 +374,11 @@ export function MultichainActivityPanel({
   useEffect(() => {
     if (!walletId || !accountId) return
     void load()
+    const stop = watchWalletActivity(() => {
+      if (isWalletPageActive()) void load()
+    })
     return () => {
+      stop()
       requestSequence.current += 1
       olderRequestSequence.current += 1
     }
@@ -427,10 +423,6 @@ export function MultichainActivityPanel({
     }
   }, [accountId, activityOptions, load, readHistoryRefreshStatus, setModel, walletId])
 
-  const selectedNetwork =
-    selectedChainIds.length === 1
-      ? selectableAccountNetworks.find(entry => entry.chain.id === selectedChainIds[0])
-      : undefined
   useEffect(() => {
     historyPageCount.current = 1
     setVisibleLimit(pageSize)
@@ -447,18 +439,34 @@ export function MultichainActivityPanel({
     accountMode,
     pageSize
   ])
-  const selectedAddress = selectedNetwork?.addresses.find(address => address.preferredForReceive)
-  const selectedHistoryAddress =
-    (filterDomain === 'private' || (!filterDomain && accountMode === 'private')) &&
-    selectedNetwork?.privateExecutionAddress
-      ? selectedNetwork.privateExecutionAddress
-      : selectedAddress?.value
-  const isZcashShieldHistory = shieldProvider === 'zcash-shield'
-  const fullHistoryUrl = isZcashShieldHistory
-    ? resolveChainExplorerTarget(getZcashChainId(network), network)?.baseUrl
-    : selectedNetwork && selectedHistoryAddress
-      ? formatChainAddressExplorerUrl(selectedNetwork.chain.id, selectedHistoryAddress, network)
-      : undefined
+  const historyLinks = useMemo(() => {
+    if (historyFooter !== undefined) return []
+    if (shieldProvider === 'zcash-shield') {
+      const url = resolveChainExplorerTarget(getZcashChainId(network), network)?.baseUrl
+      return url ? [{ id: getZcashChainId(network), name: 'Zcash', url }] : []
+    }
+    if (shieldProvider || filterDomain === 'shield') return []
+    const privateMode = filterDomain === 'private' || (!filterDomain && accountMode === 'private')
+    return selectableAccountNetworks.flatMap(entry => {
+      if (!selectedChainIds.includes(entry.chain.id)) return []
+      const address = privateMode
+        ? entry.privateExecutionAddress
+        : entry.addresses.find(
+            candidate => candidate.preferredForReceive && candidate.privacy === 'transparent'
+          )?.value
+      const url = address && formatChainAddressExplorerUrl(entry.chain.id, address, network)
+      return url ? [{ id: entry.chain.id, name: entry.chain.displayName, url }] : []
+    })
+  }, [
+    accountMode,
+    endpointSettings,
+    filterDomain,
+    historyFooter,
+    network,
+    selectableAccountNetworks,
+    selectedChainIds,
+    shieldProvider
+  ])
   const visibleItems = useMemo(
     () =>
       filterActivityItems({
@@ -518,6 +526,7 @@ export function MultichainActivityPanel({
     let lastSupplementalRefreshAt = 0
     const refreshPending = async () => {
       try {
+        if (!isWalletPageActive()) return
         await chrome.runtime
           .sendMessage({ type: 'RECHECK_FAST_PENDING_TRANSACTIONS', family: 'evm' })
           .catch(() => {})
@@ -548,8 +557,8 @@ export function MultichainActivityPanel({
     }
   }, [accountId, activityOptions, pendingEvmChainKey, setModel, walletId])
   const displayedItems = useMemo(
-    () => visibleItems.slice(0, maxItems ?? visibleLimit),
-    [maxItems, visibleItems, visibleLimit]
+    () => visibleItems.slice(0, visibleLimit),
+    [visibleItems, visibleLimit]
   )
   const clusterSettlementScope = JSON.stringify([network, walletId, accountId])
   useEffect(() => {
@@ -589,12 +598,11 @@ export function MultichainActivityPanel({
     }
   }, [clusterSettlementScope, displayedItems, network])
   const canLoadOlder =
-    maxItems === undefined &&
-    (visibleItems.length > visibleLimit ||
-      (!localPagination &&
-        visibleItems.length > 1 &&
-        visibleModel?.hasMore === true &&
-        historyPageCount.current < MAX_HISTORY_PAGE_COUNT))
+    visibleItems.length > visibleLimit ||
+    (!localPagination &&
+      visibleItems.length > 1 &&
+      visibleModel?.hasMore === true &&
+      historyPageCount.current < MAX_HISTORY_PAGE_COUNT)
   const loadOlder = async () => {
     if (!canLoadOlder || olderStatus === 'loading') return
     if (visibleItems.length > visibleLimit) {
@@ -628,7 +636,10 @@ export function MultichainActivityPanel({
       }
     }
   }
-  const groups = useMemo(() => groupActivityItemsByDate(displayedItems), [displayedItems])
+  const groups = useMemo(
+    () => groupActivityItemsByDate(displayedItems, Date.now(), { t, locale }),
+    [displayedItems, t, locale]
+  )
   const zcashDiscoveryTxids = useMemo(() => {
     if (
       !showsTransparentHistory ||
@@ -655,13 +666,10 @@ export function MultichainActivityPanel({
     visibleModel
   ])
   const historyIssueBanner =
-    historyRefreshFailedKey === historyScopeKey &&
-    showsTransparentHistory &&
-    status === 'ready' &&
-    visibleItems.length === 0 ? (
+    historyRefreshFailedKey === historyScopeKey && showsTransparentHistory ? (
       <div className="px-5 py-2">
         <InlineError
-          message="Zcash history is out of date"
+          message={t('activity.stale')}
           tone="muted"
           onRetry={() => {
             const active = useWalletStore.getState()
@@ -682,10 +690,10 @@ export function MultichainActivityPanel({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Filter activity by status: ${activityStatusLabels[statusFilter]}`}
+          aria-label={t('activity.filterStatus', { status: t(activityStatusLabels[statusFilter]) })}
           className="wallet-interactive flex h-8 items-center justify-between gap-3 rounded-full bg-accent px-3.5 text-[13px] text-muted hover:bg-wallet-selected focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
         >
-          {activityStatusLabels[statusFilter]}
+          {t(activityStatusLabels[statusFilter])}
           <Icon icon="lucide:chevron-down" width={13} height={13} aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
@@ -699,7 +707,7 @@ export function MultichainActivityPanel({
         >
           {Object.entries(activityStatusLabels).map(([value, label]) => (
             <DropdownMenuRadioItem key={value} value={value}>
-              {label}
+              {t(label)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -710,7 +718,7 @@ export function MultichainActivityPanel({
   const toolbar = showToolbar ? (
     <NetworkFilterToolbar>
       <NetworkFilter
-        ariaLabelPrefix="Filter activity by network"
+        ariaLabelPrefix={t('activity.filterNetwork')}
         options={selectableAccountNetworks.map(entry => entry.chain)}
         selectedIds={selectedChainIds}
         onSelectionChange={chainIds =>
@@ -726,108 +734,109 @@ export function MultichainActivityPanel({
     <div className="shrink-0 px-4 py-3">{statusControl}</div>
   ) : null
 
+  const showLoadMore =
+    canLoadOlder && (olderStatus !== 'error' || (!historyFooter && !historyLinks.length))
   const fullHistoryLink =
     historyFooter !== undefined ? (
-      !canLoadOlder && status !== 'loading' ? (
+      !showLoadMore ? (
         historyFooter
       ) : null
-    ) : fullHistoryUrl ? (
+    ) : historyLinks.length > 0 && (!showLoadMore || selectedChainIds.length === 1) ? (
       <div className="border-t border-border/60 px-5 py-3 text-center">
-        <a
-          href={fullHistoryUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          referrerPolicy="no-referrer"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-        >
-          {isZcashShieldHistory ? 'View Zcash explorer' : 'Full history'}
-          <Icon icon="lucide:external-link" width={13} height={13} />
-        </a>
+        {historyLinks.length === 1 ? (
+          <a
+            href={historyLinks[0].url}
+            target="_blank"
+            rel="noopener noreferrer"
+            referrerPolicy="no-referrer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+          >
+            {t(shieldProvider === 'zcash-shield' ? 'activity.zcashExplorer' : 'activity.explorer')}
+            <Icon icon="lucide:external-link" width={13} height={13} />
+          </a>
+        ) : (
+          <DropdownMenu>
+            <DropdownMenuTrigger className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+              {t('activity.explorer')}
+              <Icon icon="lucide:chevron-down" width={13} height={13} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              {historyLinks.map(({ id, name, url }) => (
+                <DropdownMenuItem key={id} asChild>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    referrerPolicy="no-referrer"
+                  >
+                    {name}
+                    <Icon icon="lucide:external-link" className="ml-auto" />
+                  </a>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
     ) : null
 
-  const olderControl = canLoadOlder ? (
+  const olderControl = showLoadMore ? (
     <div className="px-5 pb-4 text-center">
-      {olderStatus === 'error' ? (
-        <InlineError message="Could not load older activity." onRetry={() => void loadOlder()} />
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={olderStatus === 'loading'}
-          onClick={() => void loadOlder()}
-        >
-          {olderStatus === 'loading' ? 'Loading…' : 'Load more'}
-        </Button>
-      )}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={olderStatus === 'loading'}
+        onClick={() => void loadOlder()}
+      >
+        {t(olderStatus === 'loading' ? 'common.loading' : 'activity.loadMore')}
+      </Button>
     </div>
   ) : null
 
-  const sectionClassName = cn('min-h-0', heading && 'border-t border-border pt-4')
-  const sectionHeading = heading ? <h2 className="px-4 text-sm font-semibold">{heading}</h2> : null
-
-  if (status === 'loading') {
+  if (!visibleModel) {
+    const failed = walletId && accountId && failedKey === activityKey
     return (
-      <section aria-label="Multichain activity" className={sectionClassName}>
-        {sectionHeading}
+      <section aria-label={t('activity.title')} className="min-h-0">
         {toolbar}
-        <ListSkeleton rows={3} label="Loading activity" className="px-5 py-3" />
-      </section>
-    )
-  }
-
-  if (status === 'error' && !visibleModel) {
-    return (
-      <section aria-label="Multichain activity" className={sectionClassName}>
-        {sectionHeading}
-        {toolbar}
-        <div className={cn('flex items-center px-6', compact ? 'min-h-28 py-4' : 'min-h-48 py-8')}>
-          <InlineError
-            message="Unable to load activity"
-            onRetry={() => void load()}
-            className="w-full"
-          />
-        </div>
-        {fullHistoryLink}
-      </section>
-    )
-  }
-
-  if (!visibleModel || (visibleItems.length === 0 && zcashDiscoveryTxids.length === 0)) {
-    if (
-      hideWhenEmpty &&
-      !showStatusFilter &&
-      status === 'ready' &&
-      !olderControl &&
-      !historyIssueBanner
-    )
-      return fullHistoryLink
-    return (
-      <section aria-label="Multichain activity" className={sectionClassName}>
-        {sectionHeading}
-        {toolbar}
-        {historyIssueBanner ?? (
-          <EmptyState
-            icon="lucide:inbox"
-            title={
-              showStatusFilter && statusFilter !== 'all'
-                ? 'No matching activity'
-                : filterAssetId
-                  ? 'No activity for this asset'
-                  : 'No activity yet'
-            }
-            compact={compact}
-          />
+        {!failed ? (
+          <ListSkeleton rows={3} label={t('portfolio.loadingActivity')} className="px-5 py-3" />
+        ) : (
+          (fullHistoryLink ?? (
+            <div className="px-5 py-3 text-center">
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ))
         )}
-        {olderControl}
+      </section>
+    )
+  }
+
+  if (visibleItems.length === 0 && zcashDiscoveryTxids.length === 0) {
+    return (
+      <section aria-label={t('activity.title')} className="min-h-0">
+        {toolbar}
+        {historyIssueBanner ??
+          (fullHistoryLink && !showStatusFilter ? null : (
+            <EmptyState
+              title={
+                showStatusFilter && statusFilter !== 'all'
+                  ? t('activity.noMatch')
+                  : filterAssetId
+                    ? t('activity.noAssetActivity')
+                    : t('activity.empty')
+              }
+              compact={compact}
+            />
+          ))}
         {fullHistoryLink}
       </section>
     )
   }
 
   return (
-    <section aria-label="Multichain activity" className={sectionClassName}>
-      {sectionHeading}
+    <section aria-label={t('activity.title')} className="min-h-0">
       {toolbar}
       <div className="space-y-4 pb-4">
         {zcashDiscoveryTxids.length > 0 && (
@@ -839,7 +848,7 @@ export function MultichainActivityPanel({
                 className="flex min-h-14 items-center gap-3 px-5 py-2.5"
               >
                 <Skeleton className="size-9 shrink-0 rounded-full bg-foreground/10" />
-                <span className="min-w-0 flex-1 text-sm">Transaction detected</span>
+                <span className="min-w-0 flex-1 text-sm">{t('activity.detected')}</span>
                 <Skeleton className="h-3 w-16 shrink-0 bg-foreground/10" />
               </div>
             ))}
@@ -857,7 +866,7 @@ export function MultichainActivityPanel({
 
                 return (
                   <MultichainActivityRow
-                    perspective={perspective ?? { viewedDomain: filterDomain, shieldProvider }}
+                    perspective={{ viewedDomain: filterDomain, shieldProvider }}
                     key={`${item.source}:${item.id}`}
                     item={item}
                     assetMetadata={assetMetadata}
@@ -873,8 +882,8 @@ export function MultichainActivityPanel({
                     }
                     smallTransferWarning={shouldWarnSmallTransfer({
                       item,
-                      history: visibleModel?.items ?? [],
-                      historyComplete: visibleModel?.hasMore !== true,
+                      history: visibleModel.items,
+                      historyComplete: visibleModel.hasMore !== true,
                       ownedAddresses,
                       contactAddresses: contacts
                         .filter(contact => contact.network === network)

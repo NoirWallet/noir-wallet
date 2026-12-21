@@ -66,8 +66,10 @@ test('loads the isolated testnet transaction extension', async ({ popup }) => {
   expect(e2eBuildProfile).toBe('testnet-transactions')
   expect(path.basename(extensionDir)).toBe('testnet-transactions')
 
-  const manifest = await popup.evaluate(() => chrome.runtime.getManifest())
-  expect(manifest.name).toBe('[Testnet] Noir Wallet')
+  const network = await popup.evaluate(() =>
+    chrome.runtime.sendMessage({ type: 'GET_NETWORK_MODE' })
+  )
+  expect(network).toMatchObject({ result: { networkMode: 'testnet', restartRequired: false } })
 })
 
 test('binds the fixed Zcash endpoint to a gRPC-Web test chain', async () => {

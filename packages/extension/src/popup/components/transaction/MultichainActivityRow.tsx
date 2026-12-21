@@ -4,13 +4,17 @@ import { getActivityAssetEffects, type ActivityItem } from '@/core/activity'
 import { cn } from '@/lib/utils'
 import { formatSortAddress } from '@/lib/format'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
+import { useTranslation } from '@/i18n'
 import { TokenIcon } from '../tokens/TokenIcon'
 import { ChainIcon } from '../common/ChainIcon'
+import { useZcashFundingLabels } from '../zcash/ZcashFundingBadge'
 import {
+  activityFundingLabel,
   getActivityRowTextPresentation,
   getActivitySendSubtitle,
   getActivityAccountRouteLabel,
   getActivityRouteTitle,
+  activityActionLabel,
   getActivityStatusPresentation,
   getActivitySwapPresentation,
   getActivityDisplayChanges,
@@ -37,6 +41,9 @@ import { SMALL_TRANSFER_WARNING } from '@/popup/services/activity-small-transfer
 import { Tooltip } from '../ui/tooltip'
 import type { TransactionAssetAmount } from '@/core/transactions/domain'
 import { getActivityAction, type ActivityPerspective } from '@/popup/services/activity-action-label'
+
+const activityRowClassName =
+  'home-list-row wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none'
 
 interface MultichainActivityRowProps {
   readonly item: ActivityItem
@@ -139,7 +146,9 @@ function RouteActivityRow({
   readonly onClick?: (item: ActivityItem) => void
   readonly smallTransferWarning?: boolean
 }) {
-  const status = getActivityStatusPresentation(item)
+  const { t } = useTranslation()
+  const labels = useZcashFundingLabels()
+  const status = getActivityStatusPresentation(item, t)
   const action = getActivityRouteTitle(item, presentation, perspective)
   const focus = getActivityAction(item, perspective, presentation).side
   const isSwap = action === 'Swap'
@@ -150,8 +159,8 @@ function RouteActivityRow({
     sourceSymbol &&
     destinationSymbol &&
     sourceSymbol.toUpperCase() !== destinationSymbol.toUpperCase()
-      ? `Swap ${sourceSymbol} → ${destinationSymbol}`
-      : action
+      ? `${t('portfolio.swap')} ${sourceSymbol} → ${destinationSymbol}`
+      : activityActionLabel(action, t)
   const networkRoute =
     presentation.sourceNetwork === presentation.destinationNetwork
       ? presentation.sourceNetwork
@@ -161,17 +170,15 @@ function RouteActivityRow({
     presentation.sourceFundingSource ||
     presentation.destinationFundingSource ||
     isOwnedAccountTransfer(presentation)
-      ? getActivityAccountRouteLabel(presentation)
+      ? getActivityAccountRouteLabel(presentation, labels)
       : networkRoute
   const destinationMode = presentation.destinationFundingSource
-    ? presentation.destinationFundingSource === 'shielded'
-      ? 'Zcash Shield'
-      : 'Transparent'
+    ? activityFundingLabel(presentation.destinationFundingSource, labels)
     : presentation.destinationAccountMode
   const subtitle = isSwap
     ? swapRoute
     : ((action === 'Send'
-        ? getActivitySendSubtitle(item, presentation, undefined, perspective)
+        ? getActivitySendSubtitle(item, presentation, undefined, perspective, t)
         : undefined) ??
       destinationMode ??
       presentation.destinationNetwork)
@@ -215,7 +222,7 @@ function RouteActivityRow({
         data-activity-account-mode={item.accountMode}
         data-activity-kind={item.kind}
         aria-label={[
-          `View ${title} details`,
+          t('activity.details', { title }),
           subtitle,
           amountDescription,
           showStatus ? status.label : creditDescription
@@ -223,10 +230,7 @@ function RouteActivityRow({
           .filter(Boolean)
           .join(', ')}
         onClick={() => onClick?.(item)}
-        className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
-          smallTransferWarning && 'pr-9'
-        )}
+        className={cn(activityRowClassName, smallTransferWarning && 'pr-9')}
         disabled={!onClick}
       >
         {isSwap ? (
@@ -302,6 +306,8 @@ export function MultichainActivityRow({
   smallTransferWarning,
   settledDestination
 }: MultichainActivityRowProps) {
+  const { t } = useTranslation()
+  const labels = useZcashFundingLabels()
   const changes = getActivityDisplayChanges(item, assetMetadata)
   const observed =
     getActivityAssetEffects(item) !== undefined &&
@@ -353,7 +359,7 @@ export function MultichainActivityRow({
         smallTransferWarning={smallTransferWarning}
       />
     )
-  const status = getActivityStatusPresentation(item)
+  const status = getActivityStatusPresentation(item, t)
   const interaction = getActivityInteractionPresentation(item, chainId)
   const resolvedNetworkName =
     interaction && networkName === 'Wallet' ? interaction.fallbackNetworkName : networkName
@@ -371,12 +377,16 @@ export function MultichainActivityRow({
           destinationNetwork: resolvedNetworkName
         }
       : undefined,
-    chainMetadata
+    chainMetadata,
+    labels,
+    t
   )
   const showStatus = item.status !== 'final'
   const isCancelled = item.status === 'failed' && item.failureCode === 'user-rejected'
   const accessibleTitle =
-    item.kind === 'contract-call' && interaction?.family === 'evm' ? 'Contract call' : text.title
+    item.kind === 'contract-call' && interaction?.family === 'evm'
+      ? t('activity.contractCall')
+      : text.title
   const showChanges = observed && summaryChange !== undefined
   const subtitle =
     interaction?.family === 'evm' && interaction.targetAddress
@@ -390,10 +400,13 @@ export function MultichainActivityRow({
         data-activity-id={item.id}
         data-activity-status={item.status}
         data-activity-account-mode={item.accountMode}
-        aria-label={`View ${accessibleTitle} details on ${resolvedNetworkName}`}
+        aria-label={t('activity.networkDetails', {
+          title: accessibleTitle,
+          network: resolvedNetworkName
+        })}
         onClick={() => onClick?.(item)}
         className={cn(
-          'wallet-interactive grid min-h-[72px] w-full min-w-0 grid-cols-[36px_minmax(0,1fr)_minmax(0,45%)] items-center gap-3 px-4 py-3 text-left enabled:hover:bg-foreground/6 enabled:active:bg-foreground/10 focus-visible:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none',
+          activityRowClassName,
           isCancelled && 'opacity-60',
           smallTransferWarning && 'pr-9'
         )}
@@ -407,14 +420,7 @@ export function MultichainActivityRow({
 
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5">
-            <p
-              className={cn(
-                'min-w-0 truncate text-sm font-medium',
-                status.tone === 'error' && !isCancelled && 'text-danger'
-              )}
-            >
-              {accessibleTitle}
-            </p>
+            <p className="min-w-0 truncate text-sm font-medium">{accessibleTitle}</p>
             {item.accountMode === 'private' && <ExecutionAccountBadge mode="private" iconOnly />}
           </div>
           <p className="truncate text-xs text-muted" title={subtitle}>
@@ -459,11 +465,7 @@ export function MultichainActivityRow({
             <p
               className={cn(
                 'mt-1 truncate text-xs font-medium',
-                status.tone === 'error'
-                  ? isCancelled
-                    ? 'text-muted'
-                    : 'text-danger'
-                  : getTransactionStatusToneClassName(status.tone)
+                isCancelled ? 'text-muted' : getTransactionStatusToneClassName(status.tone)
               )}
             >
               {status.label}

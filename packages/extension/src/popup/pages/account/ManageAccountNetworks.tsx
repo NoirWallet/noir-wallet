@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -6,9 +7,8 @@ import { Input } from '../../components/ui/input'
 import { DatePicker } from '../../components/ui/date-picker'
 import { AccountNetworkFamilyChoices } from '../../components/account/AccountNetworkFamilyChoices'
 import { useNavigate } from '../../provider/Router'
-import { useDialog } from '../../hooks/useDialog'
-import { switchWalletAccount } from '../../services/account-switch'
 import { useWalletStore, rehydrateWalletStore } from '@/store/wallet-store'
+import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
 import {
   availableSoftwareAccountFamilies,
   setAccountNetworkSelection
@@ -21,6 +21,7 @@ import { useSettingsStore } from '@/store/settings-store'
 import { LatestAttempt } from '@/lib/async-utils'
 import { toast } from '@/store/toast-store'
 import { accountNetworksClient } from '../../services/account-networks-client'
+import { receivingAddresses } from '../../services/account-network-presentation'
 import {
   parseZcashHistoryRecoveryHeight,
   resolveZcashHistoryRecoveryDate
@@ -38,8 +39,8 @@ import {
 type ZcashHistory = 'new' | 'date' | 'height'
 
 export function ManageAccountNetworks() {
+  const { t } = useTranslation()
   const { goBack, navigate } = useNavigate()
-  const { confirm } = useDialog()
   const [params] = useSearchParams()
   const walletId = params.get('walletId')
   const accountId = params.get('accountId')
@@ -50,6 +51,7 @@ export function ManageAccountNetworks() {
   const chainEndpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const loadSettings = useSettingsStore(state => state.loadSettings)
   const account = wallet?.accounts.find(item => item.id === accountId)
+  const bonsai = useBonsaiAddress(walletId, accountId)
   const addEvm = params.get('add') === 'evm'
   const guideMode =
     params.get('guide') === 'v1' && isRetainedV1UpgradeAccount(wallet, account, currentNetwork)
@@ -119,9 +121,7 @@ export function ManageAccountNetworks() {
         )?.networks
         const zcash = networks?.find(network => network.chain.family === 'zcash')
         const evm = networks?.find(network => network.chain.family === 'evm')
-        const zcashAddress =
-          zcash?.addresses.find(address => address.privacy === 'transparent')?.value ??
-          zcash?.addresses.find(address => address.preferredForReceive)?.value
+        const zcashAddress = receivingAddresses(zcash, bonsai).addresses[0]?.value
         const evmAddress = evm?.addresses.find(address => address.preferredForReceive)?.value
         setAddressPreviews({
           ...(zcashAddress ? { zcash: zcashAddress } : {}),
@@ -141,7 +141,7 @@ export function ManageAccountNetworks() {
     return () => {
       cancelled = true
     }
-  }, [walletId, accountId, currentNetwork, addressRefresh, previewScope])
+  }, [walletId, accountId, currentNetwork, addressRefresh, previewScope, bonsai])
 
   useEffect(() => {
     const pending = attempts.current
@@ -174,9 +174,9 @@ export function ManageAccountNetworks() {
   ) {
     return (
       <div className="page-container">
-        <PageHeader title="Networks" showBack />
+        <PageHeader title={t('settings.networks')} showBack />
         <div className="page-content flex items-center justify-center text-sm text-muted">
-          Account unavailable
+          {t('account.unavailable')}
         </div>
       </div>
     )
@@ -206,11 +206,11 @@ export function ManageAccountNetworks() {
       if (choosingZcashHistory && history === 'height') {
         const parsed = parseZcashHistoryRecoveryHeight(height, recoveryFloor)
         if (parsed.error) {
-          throw new Error(`Enter a block height of ${recoveryFloor.toLocaleString()} or later.`)
+          throw new Error(t('account.enterHeight', { height: recoveryFloor.toLocaleString() }))
         }
         birthdayHeight = parsed.height
       } else if (choosingZcashHistory && history === 'date') {
-        if (!date) throw new Error('Select the approximate date of the first ZEC transaction.')
+        if (!date) throw new Error(t('account.selectFirstDate'))
         birthdayHeight = await resolveZcashHistoryRecoveryDate(date, recoveryFloor, timestamp =>
           zcashWalletRuntimeClient.getBlockByTime(timestamp)
         )
@@ -221,17 +221,11 @@ export function ManageAccountNetworks() {
         current.currentWalletId !== startingWalletId ||
         current.currentAccountId !== startingAccountId
       ) {
-        throw new Error('Active account changed. Review networks and try again.')
+        throw new Error(t('account.accountChanged'))
       }
       if (current.currentWalletId !== walletId || current.currentAccountId !== accountId) {
-        const switched = await switchWalletAccount({
-          walletId,
-          accountId,
-          currentWalletId: current.currentWalletId,
-          currentAccountId: current.currentAccountId,
-          confirm
-        })
-        if (!switched || !attempts.current.isCurrent(attempt)) return
+        await zcashWalletRuntimeClient.switchAccount(walletId, accountId)
+        if (!attempts.current.isCurrent(attempt)) return
       }
       await setAccountNetworkSelection({
         walletId,
@@ -243,11 +237,11 @@ export function ManageAccountNetworks() {
       await rehydrateWalletStore()
       if (!attempts.current.isCurrent(attempt)) return
       if (guideMode) setAddressRefresh(value => value + 1)
-      toast.success('Networks updated')
+      toast.success(t('account.networksUpdated'))
       if (!guideMode) goBack()
     } catch (cause) {
       if (attempts.current.isCurrent(attempt))
-        setError(cause instanceof Error ? cause.message : 'Could not update account networks')
+        setError(cause instanceof Error ? cause.message : t('account.networksFailed'))
     } finally {
       if (attempts.current.isCurrent(attempt)) {
         savingRef.current = false
@@ -260,7 +254,12 @@ export function ManageAccountNetworks() {
 
   return (
     <div className="page-container">
-      <PageHeader title="Add Networks" showBack onBack={leave} backDisabled={saving} />
+      <PageHeader
+        title={t('account.addNetworksTitle')}
+        showBack
+        onBack={leave}
+        backDisabled={saving}
+      />
       <div className="page-content min-w-0 px-4 pb-4 pt-0">
         <AccountNetworkFamilyChoices
           availableFamilies={available}
@@ -279,17 +278,17 @@ export function ManageAccountNetworks() {
         />
         {choosingZcashHistory && (
           <div className="mt-5 border-t border-border pt-4">
-            <h2 className="text-sm font-medium">Zcash history</h2>
+            <h2 className="text-sm font-medium">{t('account.zcashHistory')}</h2>
             <div
               role="radiogroup"
-              aria-label="Zcash history"
+              aria-label={t('account.zcashHistory')}
               className="mt-3 grid grid-cols-3 gap-2"
             >
               {(
                 [
-                  ['new', 'New'],
-                  ['date', 'Date'],
-                  ['height', 'Block height']
+                  ['new', t('account.newHistory')],
+                  ['date', t('onboarding.date')],
+                  ['height', t('onboarding.blockHeight')]
                 ] as const
               ).map(([value, label]) => (
                 <button
@@ -307,25 +306,29 @@ export function ManageAccountNetworks() {
             </div>
             {history === 'date' && (
               <div className="mt-4">
-                <label className="mb-2 block text-sm text-muted">First ZEC transaction</label>
+                <label className="mb-2 block text-sm text-muted">
+                  {t('account.firstTransaction')}
+                </label>
                 <DatePicker
                   value={date}
                   onChange={setDate}
                   minDate={dayjs(DEFAULT_NETWORK === 'mainnet' ? '2018-10-01' : '2018-01-01')}
-                  ariaLabel="First ZEC transaction date"
+                  ariaLabel={t('account.firstTransactionDate')}
                 />
               </div>
             )}
             {history === 'height' && (
               <div className="mt-4">
-                <label className="mb-2 block text-sm text-muted">Zcash block height</label>
+                <label className="mb-2 block text-sm text-muted">{t('account.zcashHeight')}</label>
                 <Input
                   type="text"
                   inputMode="numeric"
                   value={height}
                   onChange={event => setHeight(event.target.value)}
-                  placeholder={`At least ${recoveryFloor.toLocaleString()}`}
-                  aria-label="Zcash birthday height"
+                  placeholder={t('onboarding.minimumHeight', {
+                    height: recoveryFloor.toLocaleString()
+                  })}
+                  aria-label={t('account.zcashBirthday')}
                 />
               </div>
             )}
@@ -349,9 +352,9 @@ export function ManageAccountNetworks() {
         >
           {changed || !guideMode
             ? currentWalletId !== walletId || currentAccountId !== accountId
-              ? 'Switch account and save'
-              : 'Save'
-            : 'Done'}
+              ? t('account.switchAndSave')
+              : t('common.save')
+            : t('common.done')}
         </Button>
       </div>
     </div>

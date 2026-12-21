@@ -1,3 +1,4 @@
+import { useTranslation, type Translator } from '@/i18n'
 import { Icon } from '@iconify/react'
 import type { BalanceDomain } from '@/popup/components/account/BalanceDomainTabs'
 import {
@@ -8,33 +9,40 @@ import {
   DropdownMenuTrigger
 } from '@/popup/components/ui/dropdown-menu'
 
-const modeLabels = {
+export const sendModeLabels = {
   public: 'Public',
   private: 'Incognito',
   shield: 'Shield'
 } satisfies Record<BalanceDomain, string>
 
-export const swapModeLabels = {
-  public: 'Swap(Public)',
-  private: 'Swap(Incognito)',
-  shield: 'Private swap'
-} satisfies Record<BalanceDomain, string>
+export function swapModeLabels(t: Translator): Record<BalanceDomain, string> {
+  return {
+    public: t('swap.publicMode'),
+    private: t('swap.incognitoMode'),
+    shield: t('swap.privateMode')
+  }
+}
 
-export function TransactionModeDropdown({
+export function TransactionModeDropdown<Mode extends string>({
   action,
+  labels,
   value,
   options,
   onChange,
   disabled
 }: {
   readonly action: 'Send' | 'Swap'
-  readonly value: BalanceDomain
-  readonly options: readonly BalanceDomain[]
-  readonly onChange: (mode: BalanceDomain) => void
+  readonly labels: Readonly<Record<Mode, string>>
+  readonly value: Mode
+  readonly options: readonly Mode[]
+  readonly onChange: (mode: Mode) => void
   readonly disabled?: boolean
 }) {
-  const getLabel = (mode: BalanceDomain) =>
-    action === 'Swap' ? swapModeLabels[mode] : `${modeLabels[mode]} ${action}`
+  const { t } = useTranslation()
+  const getLabel = (mode: Mode) => {
+    if (action !== 'Send') return labels[mode]
+    return mode === 'public' ? t('send.publicSend') : t('send.modeSend', { mode: labels[mode] })
+  }
   const title = getLabel(value)
 
   if (options.length < 2) return <span className="block truncate">{title}</span>
@@ -56,7 +64,11 @@ export function TransactionModeDropdown({
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="min-w-44" aria-label={`${action} mode`}>
+      <DropdownMenuContent
+        align="center"
+        className="min-w-44"
+        aria-label={action === 'Send' ? t('send.sendMode') : t('swap.mode')}
+      >
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={next => {

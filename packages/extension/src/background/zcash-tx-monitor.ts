@@ -1,8 +1,13 @@
 import { logger } from '@/lib/logger'
 import { transactionRecorder } from './transaction-recorder'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { WALLET_CONFIG, ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
-import { lookupTransaction, getBlockCount, type TxLookup } from '@/lib/zcash-node-rpc'
+import {
+  lookupTransaction,
+  getBlockCount,
+  type TxLookup,
+  type ZcashConfirmationRpc
+} from '@/lib/zcash-node-rpc'
 import {
   decideMonitorSignal,
   isExpiredAtTip,
@@ -12,18 +17,26 @@ import {
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '@/config/fee'
 import { finalizeTxCatchUp, parseAccountKey } from './tx-sync'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import { isWalletSettlementComplete } from '@/lib/wallet-settlement'
+import { isWalletSettlementComplete, needsReceiveBalanceRefresh } from '@/lib/wallet-settlement'
 import { loadTransactions } from '@/lib/indexed-db'
 import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import {
-  getRequiredConfirmations,
+  isMinedZcashHeight,
   isRecoverableZcashFailure,
   type ZcashConfirmation
 } from '@/lib/transaction-status'
-import type { TransactionType } from '@/types'
+import type { Network, TransactionDetail, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import type { AccountScope } from '@/core/wallet/account-scope'
-import { isAccountScopeForNetwork, resolveAccountScope } from '@/core/wallet/account-scope'
+import {
+  buildAccountKey,
+  isAccountScopeForNetwork,
+  resolveAccountScope
+} from '@/core/wallet/account-scope'
+import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
+import { hasRecentMempoolReceive } from './zcash-mempool-activity'
+import type { ActivityScope } from '@/core/activity'
+import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore, waitForHydration } from '@/store/wallet-store'
 import { getZcashDestinationCatchUpThreshold } from '@/lib/intents-progress'
 import { deliverTerminalNotificationAndRemoveTask } from './tx-monitor-finalization'
@@ -41,16 +54,14 @@ export interface PendingZcashTx extends AccountScope {
   destinationCatchUpConfirmations?: number
 }
 
-/**
- * Best-effort expiry height for a freshly-sent tx: chain tip + ZIP-317 expiry
- * delta. Returns undefined when the tip is unavailable, so the monitor falls
- * back to the wall-clock timeout instead of mis-declaring expiry.
- */
 export async function computeExpiryHeight(
   getTip: () => Promise<number>
 ): Promise<number | undefined> {
   try {
-    return (await getTip()) + DEFAULT_EXPIRY_DELTA_BLOCKS
+    const tip = await getTip()
+    if (!Number.isSafeInteger(tip) || tip <= 0) return undefined
+    const targetHeight = tip + 1
+    return targetHeight + DEFAULT_EXPIRY_DELTA_BLOCKS
   } catch {
     return undefined
   }
@@ -66,6 +77,7 @@ const POLL_DELAY_MIN = TX_MONITOR_POLL_MS / 60000
 
 export class ZcashTxMonitor {
   private pendingTxs: Map<string, PendingZcashTx> = new Map()
+  private receiveTargets = new Map<string, { walletId: string; height: number; until: number }>()
   private finalizing = new Set<string>()
   private destinationCatchUpInFlight = new Set<string>()
   private storageWrite: Promise<void> = Promise.resolve()
@@ -73,6 +85,145 @@ export class ZcashTxMonitor {
   async init() {
     await this.loadFromStorage()
     this.scheduleNextCheck()
+  }
+
+  async loadLocalReceiptContext({ keyDomainId: walletId, accountId }: ActivityScope) {
+    const { getAccount } = useWalletStore.getState()
+    const account = getAccount(walletId, accountId)
+    if (!account || !isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')) return
+    const keys = new Set<string>()
+    for (const tx of this.pendingTxs.values()) {
+      if (
+        tx.walletId === walletId &&
+        tx.accountId !== accountId &&
+        tx.type === 'send' &&
+        this.isCurrentNetworkTransaction(tx) &&
+        getAccount(walletId, tx.accountId)
+      )
+        keys.add(tx.accountKey)
+    }
+    const histories = await Promise.all([...keys].map(key => loadTransactions(key).catch(() => [])))
+    return {
+      account,
+      bonsai: useAccountDataStore.getState().getBalance(DEFAULT_NETWORK, walletId, accountId)
+        ?.bonsaiAccount,
+      siblingSends: histories
+        .flat()
+        .filter(tx => tx.type === 'send' && this.pendingTxs.get(tx.txHash)?.transactionId === tx.id)
+    }
+  }
+
+  observeReceives(
+    { accountKey, walletId }: AccountScope,
+    transactions: readonly TransactionDetail[]
+  ) {
+    let height = 0
+    let until = 0
+    for (const tx of transactions) {
+      if (tx.type !== 'receive' || tx.network !== DEFAULT_NETWORK || tx.status === 'failed')
+        continue
+      if (isMinedZcashHeight(tx.blockHeight)) {
+        height = Math.max(height, tx.blockHeight + ZCASH_CONFIRMATIONS - 1)
+      } else if (
+        (tx.status === 'pending' || tx.status === 'confirming') &&
+        tx.timestamp <= Date.now()
+      ) {
+        until = Math.max(until, tx.timestamp + WALLET_CONFIG.SYNC.UNMINED_RECEIVE_SYNC_MS)
+      }
+    }
+    this.receiveTargets.set(accountKey, { walletId, height, until })
+  }
+
+  async hasActiveTransactions(
+    network: Network,
+    walletId: string,
+    scannedHeight: number,
+    now: number,
+    hasUnlockSession: boolean
+  ) {
+    const { getCurrentWallet, currentAccountId } = useWalletStore.getState()
+    const wallet = getCurrentWallet()
+    if (!wallet || wallet.id !== walletId || network !== DEFAULT_NETWORK) return false
+    const accountIds = new Set(
+      wallet.accounts
+        .filter(account => isAccountNetworkEnabled(account, network, 'zcash'))
+        .map(account => account.id)
+    )
+    if (hasUnlockSession && currentAccountId && accountIds.has(currentAccountId)) {
+      const balance = useAccountDataStore.getState().getBalance(network, walletId, currentAccountId)
+      if (Number(balance?.bonsaiAccount?.pendingZats) > 0) return true
+    }
+    for (const tx of this.pendingTxs.values()) {
+      if (
+        tx.walletId === walletId &&
+        accountIds.has(tx.accountId) &&
+        this.isCurrentNetworkTransaction(tx) &&
+        !tx.notificationPending
+      )
+        return true
+    }
+    for (const accountId of accountIds) {
+      const accountKey = buildAccountKey(network, walletId, accountId)
+      if (!this.receiveTargets.has(accountKey)) {
+        const history = await loadTransactions(accountKey)
+        if (!this.receiveTargets.has(accountKey))
+          this.observeReceives({ accountKey, walletId, accountId }, history)
+      }
+      const target = this.receiveTargets.get(accountKey)
+      if (!target) continue
+      if (scannedHeight < target.height) return true
+      if (
+        hasUnlockSession &&
+        accountId === currentAccountId &&
+        this.needsReceiveBalanceSync(network, walletId, accountId, target, now)
+      )
+        return true
+      if (now < target.until) return true
+    }
+    return hasUnlockSession && hasRecentMempoolReceive(network, walletId, accountIds, now)
+  }
+
+  private needsReceiveBalanceSync(
+    network: Network,
+    walletId: string,
+    accountId: string,
+    target: { height: number; until: number },
+    now: number
+  ): boolean {
+    const data = useAccountDataStore.getState()
+    const balance = data.getBalance(network, walletId, accountId)
+    const { balanceHeight, receiveRetry } = data.getSyncState(network, walletId, accountId)
+    if (!needsReceiveBalanceRefresh(balance, balanceHeight, target.height)) {
+      if (receiveRetry)
+        data.setSyncStateFor(network, walletId, accountId, { receiveRetry: undefined })
+      return false
+    }
+    const deadline = now + WALLET_CONFIG.SYNC.UNMINED_RECEIVE_SYNC_MS
+    if (receiveRetry?.target === target.height && receiveRetry.until <= deadline) {
+      return now < receiveRetry.until
+    }
+    const until = target.until > now ? Math.min(target.until, deadline) : deadline
+    data.setSyncStateFor(network, walletId, accountId, {
+      receiveRetry: { target: target.height, until }
+    })
+    return true
+  }
+
+  async recoverUncertainSend(
+    scope: AccountScope,
+    transactionId: string,
+    result: { txId: string; txIds?: string[] }
+  ): Promise<void> {
+    const { walletId, accountId } = scope
+    await transactionRecorder
+      .recordUncertainSend(scope, transactionId, result)
+      .catch(() => logger.error('Uncertain broadcast could not be recorded', walletId, accountId))
+    void this.restoreStuckWithdrawals([scope]).catch(() =>
+      logger.warn('Transaction monitoring deferred', walletId, accountId)
+    )
+    void backgroundZcashWalletRuntime
+      .refreshTransactionHistoryFromWasm(walletId, accountId, { localOnly: true })
+      .catch(() => logger.warn('Transaction history refresh deferred', walletId, accountId))
   }
 
   /**
@@ -88,6 +239,7 @@ export class ZcashTxMonitor {
       try {
         const { accountKey } = accountScope
         const txs = await loadTransactions(accountKey)
+        this.observeReceives(accountScope, txs)
         for (const tx of txs) {
           if (shouldRestoreZcashOriginMonitor(tx) && !alreadyMonitored.has(tx.txHash)) {
             this.pendingTxs.set(tx.txHash, {
@@ -162,6 +314,13 @@ export class ZcashTxMonitor {
   }
 
   async removeAccount(walletId: string, accountId?: string): Promise<void> {
+    for (const [key, target] of this.receiveTargets) {
+      if (
+        target.walletId === walletId &&
+        (!accountId || key === buildAccountKey(DEFAULT_NETWORK, walletId, accountId))
+      )
+        this.receiveTargets.delete(key)
+    }
     await this.loadFromStorage()
     for (const [txHash, transaction] of this.pendingTxs) {
       if (
@@ -177,6 +336,7 @@ export class ZcashTxMonitor {
 
   async clear(): Promise<void> {
     this.pendingTxs.clear()
+    this.receiveTargets.clear()
     await this.saveToStorage()
     this.scheduleNextCheck()
   }
@@ -291,6 +451,7 @@ export class ZcashTxMonitor {
       const records = await loadTransactions(tx.accountKey)
       const record = records.find(candidate => candidate.id === tx.transactionId)
       if (!record) return
+      const rpc = getNetworkConfig(DEFAULT_NETWORK)
       if (record.status === 'failed') {
         const recordHash = record.txHash?.trim().toLowerCase()
         const recoverable =
@@ -298,12 +459,9 @@ export class ZcashTxMonitor {
           (tx.type == null || record.type === tx.type) &&
           (!recordHash || recordHash === tx.txHash.trim().toLowerCase())
         if (recoverable) {
-          const rpcUrl = this.rpcUrlForCurrentNetwork()
-          const lookup = rpcUrl
-            ? await lookupTransaction(rpcUrl, tx.txHash)
-            : ({ status: 'error' } as const)
+          const lookup = await lookupTransaction(rpc, tx.txHash)
           if (lookup.status === 'confirmed') {
-            if (lookup.confirmations >= getRequiredConfirmations(record.type)) {
+            if (lookup.confirmations >= ZCASH_CONFIRMATIONS) {
               await this.finalizeTx(
                 tx,
                 'success',
@@ -335,42 +493,35 @@ export class ZcashTxMonitor {
         record.status === 'success' &&
         (tx.notificationPending || !isIntentsSettledTransaction(tx.type))
       ) {
-        await this.finalizeTx(
-          tx,
-          record.status,
-          record.status === 'success' ? 'confirmed' : (record.failureReason ?? 'timeout'),
-          record.confirmations,
-          undefined,
-          true
-        )
+        await this.finalizeTx(tx, record.status, 'confirmed', record.confirmations, undefined, true)
         return
       }
-      const rpcUrl = this.rpcUrlForCurrentNetwork()
-      const lookup: TxLookup = rpcUrl
-        ? await lookupTransaction(rpcUrl, tx.txHash)
-        : { status: 'error' }
-
+      let lookup = await lookupTransaction(rpc, tx.txHash)
       let expired = false
-      if (rpcUrl && lookup.status === 'notfound' && tx.expiryHeight != null) {
-        const tip = await getBlockCount(rpcUrl)
-        expired = isExpiredAtTip(tip, tx.expiryHeight, EXPIRY_BUFFER_BLOCKS)
+      const origin = record.txHash?.trim().toLowerCase() === tx.txHash.trim().toLowerCase()
+      const expiryHeight = origin ? (record.expiryHeight ?? tx.expiryHeight) : undefined
+      if (
+        lookup.status === 'notfound' &&
+        expiryHeight != null &&
+        !record.confirmations &&
+        record.status === 'pending'
+      ) {
+        const tip = await getBlockCount(rpc)
+        expired = isExpiredAtTip(tip, expiryHeight, EXPIRY_BUFFER_BLOCKS)
+        if (expired) lookup = await lookupTransaction(rpc, tx.txHash)
       }
 
       const elapsedMs = Date.now() - tx.startTime
       const confirmedInDb = elapsedMs > TIMEOUT_MS ? await this.isAlreadyConfirmedInDB(tx) : false
 
-      const requiredConfirmations = getRequiredConfirmations(tx.type ?? 'send')
       const action = decideMonitorSignal({
         lookup,
-        minConfirmations: requiredConfirmations,
+        minConfirmations: ZCASH_CONFIRMATIONS,
         expired,
-        elapsedMs,
-        timeoutMs: TIMEOUT_MS,
-        hasNode: !!rpcUrl,
         confirmedInDb
       })
 
-      await this.applyMonitorAction(tx, action, lookup, rpcUrl)
+      await this.applyMonitorAction(tx, action, lookup, rpc)
     } catch (error) {
       logger.error(`${TAG} Transaction status check failed`, undefined, undefined, error)
     }
@@ -380,14 +531,16 @@ export class ZcashTxMonitor {
     tx: PendingZcashTx,
     action: MonitorAction,
     lookup: TxLookup,
-    rpcUrl?: string
+    rpc: ZcashConfirmationRpc
   ) {
     switch (action) {
       case 'confirm':
         console.info(TAG, 'Tx confirmed on-chain:', tx.txHash)
         const requiredScanHeight =
           tx.requiredScanHeight ??
-          (rpcUrl ? ((await getBlockCount(rpcUrl)) ?? undefined) : undefined)
+          (lookup.status === 'confirmed' ? lookup.tip : undefined) ??
+          (await getBlockCount(rpc)) ??
+          undefined
         if (isIntentsSettledTransaction(tx.type)) {
           await this.finalizeIntentsOriginTx(
             tx,
@@ -408,19 +561,6 @@ export class ZcashTxMonitor {
         console.warn(TAG, 'Tx expired past expiry height, marking failed:', tx.txHash)
         await this.finalizeTx(tx, 'failed', 'expired')
         return
-      case 'timeout':
-        if (lookup.status === 'confirmed' && lookup.confirmations > 0) {
-          console.log(
-            TAG,
-            'Tx mined but immature, extending timeout:',
-            tx.txHash,
-            lookup.confirmations
-          )
-          return
-        }
-        console.warn(TAG, 'Tx timed out:', tx.txHash)
-        await this.finalizeTx(tx, 'failed', 'timeout')
-        return
       case 'clear':
         console.log(TAG, 'Tx already confirmed in DB, removing from monitor:', tx.txHash)
         await this.removePersistedTask(tx)
@@ -431,15 +571,11 @@ export class ZcashTxMonitor {
           lookup.confirmations > 0 &&
           !isIntentsSettledTransaction(tx.type)
         ) {
-          await this.updateConfirmingStatus(tx, lookup.confirmations)
-          await this.catchUpZcashDestination(tx, lookup.confirmations)
+          await this.updateConfirmingStatus(tx, lookup.confirmations, lookup.tip)
+          await this.catchUpWallet(tx, lookup.confirmations)
         }
         return
     }
-  }
-
-  private rpcUrlForCurrentNetwork(): string | undefined {
-    return getNetworkConfig(DEFAULT_NETWORK).nodeRpcUrl || undefined
   }
 
   private async isAlreadyConfirmedInDB(tx: PendingZcashTx): Promise<boolean> {
@@ -469,11 +605,12 @@ export class ZcashTxMonitor {
       const record = records.find(candidate => candidate.id === tx.transactionId)
       if (!record) return
       if (!tx.settlementPending && record.status !== 'success' && record.status !== 'failed') {
-        const requiredConfirmations = getRequiredConfirmations(tx.type ?? 'send')
         await transactionRecorder.updateTransaction(tx.accountKey, tx.transactionId, {
           status: 'pending',
           notified: false,
-          ...(confirmations != null ? { confirmations, requiredConfirmations } : {})
+          ...(confirmations != null
+            ? { confirmations, requiredConfirmations: ZCASH_CONFIRMATIONS }
+            : {})
         })
       }
       if (await this.settleWallet(tx, requiredScanHeight)) await this.removePersistedTask(tx)
@@ -482,34 +619,42 @@ export class ZcashTxMonitor {
     }
   }
 
-  private async updateConfirmingStatus(tx: PendingZcashTx, confirmations: number) {
+  private async updateConfirmingStatus(tx: PendingZcashTx, confirmations: number, tip?: number) {
     const txs = await loadTransactions(tx.accountKey)
-    const record = txs.find(t => t.id === tx.transactionId)
+    const record: TransactionDetail | undefined = txs.find(t => t.id === tx.transactionId)
     if (!record || record.status === 'success' || record.status === 'failed') return
     if (
       record.status === 'confirming' ||
       record.status === 'relay_confirmed' ||
       record.status === 'pending'
     ) {
-      const required = getRequiredConfirmations(tx.type ?? 'send')
+      const blockHeight =
+        record.type === 'send' && tip && tip >= confirmations ? tip - confirmations + 1 : undefined
       if (
         record.status === 'confirming' &&
+        (!blockHeight || blockHeight === record.blockHeight) &&
         record.confirmations === confirmations &&
-        record.requiredConfirmations === required
+        record.requiredConfirmations === ZCASH_CONFIRMATIONS
       ) {
         return
       }
       await transactionRecorder.updateTransaction(tx.accountKey, tx.transactionId, {
         status: 'confirming',
+        ...(blockHeight && { blockHeight }),
         confirmations,
-        requiredConfirmations: required
+        requiredConfirmations: ZCASH_CONFIRMATIONS
       })
-      console.log(TAG, `Tx ${tx.txHash} confirming (${confirmations}/${required})`)
     }
   }
 
-  private async catchUpZcashDestination(tx: PendingZcashTx, confirmations: number): Promise<void> {
-    if (tx.type !== 'receive' && tx.type !== 'withdraw' && tx.type !== 'claim') return
+  private async catchUpWallet(tx: PendingZcashTx, confirmations: number): Promise<void> {
+    if (
+      tx.type !== 'send' &&
+      tx.type !== 'receive' &&
+      tx.type !== 'withdraw' &&
+      tx.type !== 'claim'
+    )
+      return
     const threshold = getZcashDestinationCatchUpThreshold(confirmations)
     if (
       threshold <= (tx.destinationCatchUpConfirmations ?? 0) ||
@@ -592,6 +737,9 @@ export class ZcashTxMonitor {
         await this.removePersistedTask(tx)
         return
       }
+      if (status === 'failed' && tx.type === 'send' && !alreadyTerminal) {
+        void finalizeTxCatchUp(tx.accountKey).catch(() => {})
+      }
       if (shouldNotify && !tx.notificationPending) {
         tx.notificationPending = true
         this.pendingTxs.set(tx.txHash, tx)
@@ -634,7 +782,6 @@ export class ZcashTxMonitor {
     confirmations?: number,
     confirmation?: ZcashConfirmation
   ): Promise<{ found: boolean; shouldNotify: boolean; statusMatches: boolean }> {
-    const requiredConfirmations = getRequiredConfirmations(tx.type ?? 'send')
     return transactionRecorder.updateTerminalTransaction(
       tx.accountKey,
       tx.transactionId,
@@ -642,7 +789,7 @@ export class ZcashTxMonitor {
         status,
         txHash: tx.txHash,
         ...(status === 'success' && confirmations != null
-          ? { confirmations, requiredConfirmations }
+          ? { confirmations, requiredConfirmations: ZCASH_CONFIRMATIONS }
           : {}),
         ...(status === 'failed' && reason !== 'confirmed' ? { failureReason: reason } : {})
       },

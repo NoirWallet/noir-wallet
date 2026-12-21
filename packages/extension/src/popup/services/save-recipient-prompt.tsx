@@ -1,5 +1,9 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
+import { resolveBrowserLocale } from '@/i18n/locale'
+import { createTranslator } from '@/i18n/translator'
 import { formatSortAddress } from '@/lib/format'
+import { contactSaveErrorMessage } from '@/popup/components/address-book/contact-messages'
 import { Button } from '@/popup/components/ui/button'
 import { Input } from '@/popup/components/ui/input'
 import { openModal } from '@/popup/provider/ModalManager'
@@ -18,6 +22,10 @@ export interface SaveRecipientPromptContext extends CreateAddressBookContactInpu
   readonly selfTransfer?: boolean
 }
 
+function promptTranslator() {
+  return createTranslator(resolveBrowserLocale(document.documentElement.lang))
+}
+
 function SaveRecipientForm({
   context,
   onResolve
@@ -25,6 +33,7 @@ function SaveRecipientForm({
   readonly context: SaveRecipientPromptContext
   readonly onResolve: (contact?: AddressBookContact) => void
 }) {
+  const { t } = useTranslation()
   const [name, setName] = useState(context.znsName ?? '')
   const [error, setError] = useState<string | null>(null)
 
@@ -33,7 +42,7 @@ function SaveRecipientForm({
       const contact = useAddressBookStore.getState().addContact({ ...context, name })
       onResolve(contact)
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Contact could not be saved')
+      setError(contactSaveErrorMessage(saveError, t, 'settings.contactSaveFailed'))
     }
   }
 
@@ -47,7 +56,7 @@ function SaveRecipientForm({
       </div>
       <div>
         <label htmlFor="address-book-contact-name" className="mb-2 block text-sm text-muted">
-          Contact name
+          {t('settings.contactName')}
         </label>
         <Input
           id="address-book-contact-name"
@@ -56,7 +65,7 @@ function SaveRecipientForm({
             setName(event.target.value)
             setError(null)
           }}
-          placeholder="Enter a name"
+          placeholder={t('settings.enterName')}
           maxLength={64}
           autoFocus
           className="h-[45px] rounded-xl bg-card"
@@ -72,10 +81,10 @@ function SaveRecipientForm({
       </div>
       <div className="flex gap-3">
         <Button variant="outline" className="h-[45px] flex-1" onClick={() => onResolve()}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button className="h-[45px] flex-1" disabled={!name.trim()} onClick={save}>
-          Save
+          {t('common.save')}
         </Button>
       </div>
     </div>
@@ -108,13 +117,14 @@ async function dismissForSession(contactId: string): Promise<void> {
 }
 
 async function openSaveRecipient(context: SaveRecipientPromptContext): Promise<void> {
+  const t = promptTranslator()
   const result = await openModal<AddressBookContact | undefined>({
-    title: 'Save to Address Book',
+    title: t('settings.saveToAddressBook'),
     position: 'bottom',
     showCloseButton: true,
     body: resolve => <SaveRecipientForm context={context} onResolve={resolve} />
   })
-  if (result) toast.success('Contact saved', `${result.name} · ${result.networkName}`)
+  if (result) toast.success(t('settings.contactSaved'), `${result.name} · ${result.networkName}`)
 }
 
 export async function offerSaveRecipient(context: SaveRecipientPromptContext): Promise<boolean> {
@@ -130,16 +140,17 @@ export async function offerSaveRecipient(context: SaveRecipientPromptContext): P
   const dismissals = await getSessionDismissals()
   if (dismissals[candidate.id]) return false
 
+  const t = promptTranslator()
   toast.action(
-    'Save recipient?',
+    t('settings.saveRecipient'),
     `${formatSortAddress(context.address)} · ${context.networkName}`,
     {
       action: {
-        label: 'Save',
+        label: t('common.save'),
         onClick: () => void openSaveRecipient(context)
       },
       secondaryAction: {
-        label: 'Not now',
+        label: t('common.notNow'),
         onClick: () => void dismissForSession(candidate.id)
       }
     }

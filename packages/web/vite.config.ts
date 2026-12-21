@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, runnerImport } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { readFileSync } from 'fs'
@@ -43,6 +43,14 @@ const releaseNotes = releasesFrom(
   readFileSync(resolve(__dirname, '../../CHANGELOG.md'), 'utf8')
 )
 const latestRelease = { version: releaseNotes[0].version, date: releaseNotes[0].date }
+const define = {
+  __WALLET_REPOSITORY_URL__: JSON.stringify(repositoryUrl),
+  __WALLET_RELEASES_URL__: JSON.stringify(releasesUrl),
+  __RELEASE_NOTES__: JSON.stringify(releaseNotes),
+  __LATEST_RELEASE__: JSON.stringify(latestRelease)
+}
+
+type Renderer = typeof import('./src/prerender')
 
 export default defineConfig({
   cacheDir: resolve(__dirname, '../../output/node_modules/.vite/web'),
@@ -90,8 +98,10 @@ export default defineConfig({
     {
       name: 'seo-pages:serve',
       apply: 'serve',
-      transformIndexHtml(html, context) {
-        return pageHtml(html, seoPageFor(context.originalUrl ?? '/'), seoBuild)
+      async transformIndexHtml(html, context) {
+        const page = seoPageFor(context.originalUrl ?? '/')
+        const { renderPage } = await context.server!.ssrLoadModule('/src/prerender.tsx')
+        return pageHtml(html, page, seoBuild, renderPage(page))
       }
     },
     // The build writes one HTML file per page from the finished index.html, which Cloudflare Pages
@@ -100,14 +110,15 @@ export default defineConfig({
       name: 'seo-pages:build',
       apply: 'build',
       enforce: 'post',
-      generateBundle(_, bundle) {
+      async generateBundle(_, bundle) {
         const index = bundle['index.html']
         if (index?.type !== 'asset' || typeof index.source !== 'string') {
           this.error('seo-pages: index.html is missing from the bundle')
         }
         const template = index.source
+        const { module } = await runnerImport<Renderer>('/src/prerender.tsx', { define })
         for (const page of SEO_PAGES) {
-          const html = pageHtml(template, page, seoBuild)
+          const html = pageHtml(template, page, seoBuild, module.renderPage(page))
           if (htmlFile(page) === 'index.html') {
             index.source = html
           } else {
@@ -119,13 +130,7 @@ export default defineConfig({
       }
     }
   ],
-  define: {
-    __WALLET_REPOSITORY_URL__: JSON.stringify(repositoryUrl),
-    __WALLET_RELEASES_URL__: JSON.stringify(releasesUrl),
-    // Only /changelog reads the whole list; everything else needs the latest release alone
-    __RELEASE_NOTES__: JSON.stringify(releaseNotes),
-    __LATEST_RELEASE__: JSON.stringify(latestRelease)
-  },
+  define,
   resolve: {
     alias: {
       '@': resolve(__dirname, './src')

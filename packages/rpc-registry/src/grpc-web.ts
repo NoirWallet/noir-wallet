@@ -3,6 +3,8 @@ import type { SubtreePool } from './types'
 const DATA_FRAME = 0x00
 const TRAILER_FRAME = 0x80
 const COMPRESSED_FLAG = 0x01
+const MAINNET_BONSAI_ZERO_RECEIVER =
+  'tu1jkjhp9mzx0r5t78qpljzgr3s20uyhzdhnthx9mq9xh872zk30fds4tne43ftp89ac3z5cw2yxllvq27pnv7q9kax'
 
 export interface ParsedGrpcWebResponse {
   dataFrames: Uint8Array[]
@@ -36,19 +38,38 @@ export function encodeTransactionRequest(txid: Uint8Array): Uint8Array {
 }
 
 export function encodeTransparentRequest(
-  method: 'GetTaddressTxids' | 'GetAddressUtxosStream',
+  method:
+    | 'GetTaddressTxids'
+    | 'GetAddressUtxosStream'
+    | 'GetTaddressTransactions'
+    | 'GetAddressUtxos',
   network: string,
   height: number
 ): Uint8Array {
+  const bonsai = method === 'GetTaddressTransactions' || method === 'GetAddressUtxos'
+  if (bonsai && network !== 'mainnet') throw new Error('Expected mainnet for Bonsai probe')
   const address = new TextEncoder().encode(
-    network === 'testnet'
-      ? 'tm9iMLAuYMzJ6jtFLcA7rzUmfreGuKvr7Ma'
-      : 't1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs'
+    bonsai
+      ? MAINNET_BONSAI_ZERO_RECEIVER
+      : network === 'testnet'
+        ? 'tm9iMLAuYMzJ6jtFLcA7rzUmfreGuKvr7Ma'
+        : 't1Hsc1LR8yKnbbe3twRp88p6vFfC5t7DLbs'
   )
   const addressField = byteField(1, address)
-  return method === 'GetTaddressTxids'
+  return method === 'GetTaddressTxids' || method === 'GetTaddressTransactions'
     ? Uint8Array.from([...addressField, ...byteField(2, encodeBlockRangeRequest(height))])
     : Uint8Array.from([...addressField, 0x10, ...encodeVarint(height), 0x18, 1])
+}
+
+export function decodeBonsaiHeight(message: Uint8Array): number {
+  const fields = decodeFields(message)
+  if (textField(fields, 4) !== 'main') throw new Error('Expected mainnet LightdInfo')
+  if (fields.get(19)?.[0] !== 1n) throw new Error('Bonsai support not advertised')
+  const height = fields.get(7)?.[0]
+  if (typeof height !== 'bigint' || height <= 0n || height > 0xffffffffn) {
+    throw new Error('Invalid LightdInfo block height')
+  }
+  return Number(height)
 }
 
 function byteField(field: number, value: Uint8Array): number[] {
@@ -92,6 +113,34 @@ export function validateRawTransaction(message: Uint8Array, height: number): voi
   if (!(data instanceof Uint8Array) || data.length === 0 || fields.get(2)?.[0] !== BigInt(height)) {
     throw new Error(`Missing transaction data or incorrect mined height ${height}`)
   }
+}
+
+export function validateMempoolSample(body: Uint8Array, headers: Headers): boolean {
+  const size = body.length >= GRPC_FRAME_HEADER_BYTES ? firstDataFrameSize(body) : undefined
+  if (size === undefined || body.length < size) {
+    parseGrpcWebResponse(body, headers)
+    return false
+  }
+  if (
+    body[size] === TRAILER_FRAME &&
+    body.length >= size + GRPC_FRAME_HEADER_BYTES + frameLength(body, size)
+  ) {
+    parseGrpcWebResponse(body, headers)
+  }
+  const fields = decodeFields(body.subarray(GRPC_FRAME_HEADER_BYTES, size))
+  const data = fields.get(1)?.[0]
+  const height = fields.get(2)?.[0] ?? 0n
+  if (
+    !(data instanceof Uint8Array) ||
+    !data.length ||
+    fields.get(1)?.length !== 1 ||
+    typeof height !== 'bigint' ||
+    height > 0xffffffffn ||
+    (fields.get(2)?.length ?? 0) > 1
+  ) {
+    throw new Error('Invalid mempool transaction')
+  }
+  return true
 }
 
 export function validateAddressUtxo(message: Uint8Array): void {
@@ -144,7 +193,10 @@ function decodeFields(message: Uint8Array): ProtobufFields {
 const SHIELDED_PROTOCOL: Record<SubtreePool, number> = { sapling: 0, orchard: 1, ironwood: 2 }
 
 export function encodeSubtreeRootsRequest(pool: SubtreePool, maxEntries: number): Uint8Array {
-  return Uint8Array.from([0x10, SHIELDED_PROTOCOL[pool], 0x18, ...encodeVarint(maxEntries)])
+  const protocol = SHIELDED_PROTOCOL[pool]
+  const fields = protocol === 0 ? [] : [0x10, protocol]
+  if (maxEntries !== 0) fields.push(0x18, ...encodeVarint(maxEntries))
+  return Uint8Array.from(fields)
 }
 
 export function validateSubtreeRoot(message: Uint8Array): void {
@@ -178,6 +230,17 @@ export function validateSubtreeRoot(message: Uint8Array): void {
   }
 }
 
+export const GRPC_FRAME_HEADER_BYTES = 5
+
+function frameLength(body: Uint8Array, offset: number): number {
+  return new DataView(body.buffer, body.byteOffset + offset + 1, 4).getUint32(0)
+}
+
+export function firstDataFrameSize(header: Uint8Array): number | undefined {
+  if (header[0] !== DATA_FRAME) return undefined
+  return GRPC_FRAME_HEADER_BYTES + frameLength(header, 0)
+}
+
 export function parseGrpcWebResponse(body: Uint8Array, headers?: Headers): ParsedGrpcWebResponse {
   const dataFrames: Uint8Array[] = []
   const trailers: Record<string, string> = {}
@@ -195,13 +258,13 @@ export function parseGrpcWebResponse(body: Uint8Array, headers?: Headers): Parse
   }
 
   while (offset < body.length) {
-    if (body.length - offset < 5) {
+    if (body.length - offset < GRPC_FRAME_HEADER_BYTES) {
       throw new Error('Truncated gRPC-Web frame header')
     }
 
     const flags = body[offset]
-    const length = new DataView(body.buffer, body.byteOffset + offset + 1, 4).getUint32(0)
-    offset += 5
+    const length = frameLength(body, offset)
+    offset += GRPC_FRAME_HEADER_BYTES
 
     if (offset + length > body.length) {
       throw new Error('Truncated gRPC-Web frame payload')

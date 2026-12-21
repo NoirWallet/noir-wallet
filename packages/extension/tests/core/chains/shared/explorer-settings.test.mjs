@@ -129,26 +129,65 @@ test('preset choices stay bound to their own mainnet or testnet chain ID', () =>
 
 test('legacy Zcash defaults keep the named presets and transaction paths', () => {
   const presets = BLOCK_EXPLORER_GROUPS[0].options
+  const legacy = presets.find(preset => preset.id === 'zcashexplorer')
   const zcash = {
     chainId: getZcashChainId('mainnet'),
     label: 'Zcash',
-    defaultUrl: presets[1].baseUrl,
-    defaultTransactionPath: presets[1].transactionPath,
+    defaultUrl: legacy.baseUrl,
+    defaultTransactionPath: legacy.transactionPath,
     presets
   }
   const choices = getExplorerPresets(zcash)
-  assert.equal(choices.length, 2)
+  const select = id =>
+    buildExplorerSelectionSettings(
+      DEFAULT_CHAIN_ENDPOINT_SETTINGS,
+      zcash,
+      choices.find(preset => preset.id === id)
+    )
   setActiveChainEndpointSettings(
-    buildExplorerSelectionSettings(DEFAULT_CHAIN_ENDPOINT_SETTINGS, zcash, choices[0])
+    parseChainEndpointSettings(JSON.parse(JSON.stringify(select('zecblock'))))
   )
+  const txid = 'ab'.repeat(32)
+  assert.equal(
+    formatChainTransactionExplorerUrl(zcash.chainId, txid, 'mainnet'),
+    `https://private.zecblock.com/#tx=${txid}`
+  )
+  setActiveChainEndpointSettings(select('blockchair'))
   assert.equal(
     formatChainTransactionExplorerUrl(zcash.chainId, 'hash', 'mainnet'),
     'https://blockchair.com/zcash/transaction/hash'
   )
-  assert.deepEqual(
-    buildExplorerSelectionSettings(DEFAULT_CHAIN_ENDPOINT_SETTINGS, zcash, choices[1]),
-    DEFAULT_CHAIN_ENDPOINT_SETTINGS
+  assert.deepEqual(select('zcashexplorer'), DEFAULT_CHAIN_ENDPOINT_SETTINGS)
+})
+
+test('Zcash testnet never sends Bonsai references to the standard explorer', () => {
+  const chainId = getZcashChainId('testnet')
+  const transactionUrl = () => formatChainTransactionExplorerUrl(chainId, 'hash', 'testnet')
+  const useRpc = url =>
+    withChainRpcEndpoint(DEFAULT_CHAIN_ENDPOINT_SETTINGS, chainId, {
+      protocol: 'zcash-lightwalletd',
+      label: 'Testnet',
+      url
+    })
+  assert.equal(transactionUrl(), 'https://bonsai-testnet.zecblock.com/tx/hash')
+  assert.equal(
+    formatChainAddressExplorerUrl(chainId, 'address', 'testnet'),
+    'https://bonsai-testnet.zecblock.com/address/address'
   )
+  const bonsai = useRpc('https://nu8.valargroup.dev:443/')
+  setActiveChainEndpointSettings(bonsai)
+  assert.equal(transactionUrl(), 'https://bonsai-testnet.zecblock.com/tx/hash')
+  const explorer = buildCustomExplorer({ label: 'Zcash' }, 'Custom', 'https://pq.example', 'tx')
+  setActiveChainEndpointSettings(
+    buildExplorerSelectionSettings(
+      bonsai,
+      { chainId, defaultUrl: 'https://bonsai-testnet.zecblock.com' },
+      explorer
+    )
+  )
+  assert.equal(transactionUrl(), 'https://pq.example/tx/hash')
+  setActiveChainEndpointSettings(useRpc('https://standard.example'))
+  assert.equal(transactionUrl(), 'https://testnet.zecblock.com/tx/hash')
 })
 
 test('custom explorers retain custom paths, normalize URLs and reject unsafe inputs', () => {

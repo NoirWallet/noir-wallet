@@ -4,16 +4,12 @@ import {
   getSolanaNetworkConfig
 } from '@/config/networks'
 import { CHAIN_BLOCK_EXPLORER_ALTERNATIVES } from '@/config/block-explorers'
-import {
-  getBlockExplorerBaseUrl,
-  getBlockExplorerTransactionPath
-} from '@/lib/block-explorer-preferences'
+import { formatBlockExplorerLink, resolveZcashExplorer } from '@/lib/block-explorer-preferences'
 import {
   findChainEndpointOverride,
   getActiveChainEndpointSettings
 } from '@/core/chains/chain-endpoint-settings'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
-import { getNetworkConfig } from '@/lib/runtime-network'
 import { getBitcoinChainId, getZcashChainId } from '@/core/chains/registry'
 import type { Network } from '@/types'
 import { isSameExplorer } from './explorer-settings-model'
@@ -29,6 +25,7 @@ export function resolveChainExplorerTarget(
   chainId: string,
   network: Network
 ): ChainExplorerTarget | null {
+  if (chainId === getZcashChainId(network)) return resolveZcashExplorer(network)
   const settings = getActiveChainEndpointSettings()
   const custom = findChainEndpointOverride(settings, chainId)?.explorer
   const solana = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
@@ -45,14 +42,6 @@ export function resolveChainExplorerTarget(
       ...(preset?.addressPath ? { addressPath: preset.addressPath } : {}),
       ...(preset && chainId.startsWith('eip155:') ? { tokenPath: 'token' } : {})
     })
-  }
-  if (chainId === getZcashChainId(network)) {
-    return network === 'mainnet'
-      ? Object.freeze({
-          baseUrl: getBlockExplorerBaseUrl('zcash'),
-          transactionPath: getBlockExplorerTransactionPath('zcash')
-        })
-      : Object.freeze({ baseUrl: getNetworkConfig(network).explorerUrl, transactionPath: 'tx' })
   }
   if (chainId === getBitcoinChainId(network)) {
     return Object.freeze({
@@ -77,19 +66,15 @@ export function resolveChainExplorerTarget(
     : null
 }
 
-function explorerLink(target: ChainExplorerTarget, path: string, identifier: string): string {
-  const url = new URL(target.baseUrl)
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/${path}/${encodeURIComponent(identifier)}`
-  return url.toString()
-}
-
 export function formatChainTransactionExplorerUrl(
   chainId: string,
   transactionHash: string,
   network: Network
 ): string {
   const target = resolveChainExplorerTarget(chainId, network)
-  return target ? explorerLink(target, target.transactionPath, transactionHash) : ''
+  return target
+    ? formatBlockExplorerLink(target.baseUrl, target.transactionPath, transactionHash)
+    : ''
 }
 
 export function formatChainAddressExplorerUrl(
@@ -98,7 +83,9 @@ export function formatChainAddressExplorerUrl(
   network: Network
 ): string {
   const target = resolveChainExplorerTarget(chainId, network)
-  return target ? explorerLink(target, target.addressPath ?? 'address', address) : ''
+  return target
+    ? formatBlockExplorerLink(target.baseUrl, target.addressPath ?? 'address', address)
+    : ''
 }
 
 export function formatChainAssetExplorerUrl(
@@ -109,6 +96,6 @@ export function formatChainAssetExplorerUrl(
   const target = resolveChainExplorerTarget(chainId, network)
   if (!target) return ''
   return target.tokenPath && asset.kind === 'token' && asset.namespace === 'erc20'
-    ? explorerLink(target, target.tokenPath, asset.reference)
+    ? formatBlockExplorerLink(target.baseUrl, target.tokenPath, asset.reference)
     : target.baseUrl
 }

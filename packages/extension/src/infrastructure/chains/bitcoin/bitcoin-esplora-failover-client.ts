@@ -1,3 +1,4 @@
+import { FetchError } from '@/lib/fetch'
 import {
   createBitcoinEsploraClient,
   type BitcoinActivityHistoryRpc,
@@ -188,6 +189,7 @@ function isRateLimited(error: unknown): error is BitcoinRpcError {
 function isRetryableEndpointFailure(error: unknown): error is BitcoinRpcError {
   return (
     error instanceof BitcoinRpcError &&
+    FetchError.canRetry(error) &&
     (error.code === 'rate-limited' ||
       error.code === 'network-unavailable' ||
       error.code === 'timeout' ||

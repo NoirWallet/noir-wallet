@@ -10,8 +10,10 @@ import {
   getConfirmationFailureResultCopy,
   getConfirmedTransactionResultCopy,
   getStandardTransactionResultCopy,
-  getSubmittedTransactionResultCopy
+  getSubmittedTransactionResultCopy,
+  TRANSACTION_PENDING_MESSAGE
 } from '@/lib/transaction-status-copy'
+import { getZcashTransactionFailureMessage } from '@/popup/services/zcash-transaction-completion'
 import {
   getTransactionRecoveryAction,
   resolveWalletSnapshotRecoveryTarget
@@ -24,15 +26,15 @@ import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
 import { resyncZcashWallet } from '@/popup/services/zcash-settings-client'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
-import { isZcashDestination } from '@/lib/cross-chain-transaction'
+import { waitsForSwapZcashDestination } from '@/popup/services/swap-status-model'
 import { pollingTransactionConfirmations } from '@/lib/zcash-node-rpc'
 import { getNetworkConfig } from '@/lib/runtime-network'
-import { WALLET_CONFIG } from '@/config/wallet'
+import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { resolveSwapStatusPollingProvider } from '@/popup/services/swap-page-model'
-import { homeActivityPath } from '@/popup/services/home-navigation'
+import { homeActivityPath } from '@/lib/wallet-entry'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import {
   confidentialFundingClient,
@@ -48,11 +50,11 @@ import {
   getZcashIntentsOriginStatus
 } from '@/popup/services/transaction-progress'
 import { resolveZcashResultView } from '@/lib/transaction-result-model'
-import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/lib/swap-progress'
+import { getRheaSwapProgressStatus, getZcashRheaSwapProgress } from '@/core/services/swap-progress'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import { mapZcashV1TransactionToActivityItem } from '@/infrastructure/activity/zcash-v1-activity-source'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
-import { buildActivityTransactionView } from '../../components/transaction/ActivityTransactionBody'
+import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
 import { useSettingsStore } from '@/store/settings-store'
 import { buildAccountKey } from '@/store/account-data-store'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -102,32 +104,33 @@ export function TransactionOutcome() {
   })
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const wallets = useWalletStore(state => state.wallets)
-  const resultAccountKey = data?.type === 'zcash' ? data.accountKey : undefined
-  const resultTransactionId = data?.type === 'zcash' ? data.transactionId : undefined
+  const resultAccountKey = data?.type === 'swap' ? data.zcashAccountKey : data?.accountKey
+  const resultTransactionId = data?.type === 'swap' ? data.zcashTransactionId : data?.transactionId
   const resultTransaction = useAccountDataStore(state => {
     if (
       !resultAccountKey ||
       !resultTransactionId ||
-      !currentWalletId ||
-      !currentAccountId ||
-      resultAccountKey !== buildAccountKey(currentNetwork, currentWalletId, currentAccountId)
+      !effectiveWalletId ||
+      !effectiveAccountId ||
+      resultAccountKey !== buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
     )
       return undefined
-    return state.getTransactions(resultAccountKey).find(tx => tx.id === resultTransactionId)
+    return state
+      .getTransactions(resultAccountKey)
+      .find(tx => tx.id === resultTransactionId && tx.network === currentNetwork)
   })
   const resultActivityView = (() => {
-    if (
-      !resultTransaction ||
-      !currentWalletId ||
-      !currentAccountId ||
-      resultTransaction.network !== currentNetwork
-    )
-      return null
+    if (!resultTransaction || !effectiveWalletId || !effectiveAccountId) return null
     try {
-      const item = mapZcashV1TransactionToActivityItem(resultTransaction, {
-        keyDomainId: parseKeyDomainId(currentWalletId),
-        accountId: parseAccountId(currentAccountId)
-      })
+      const item = mapZcashV1TransactionToActivityItem(
+        resultTransaction,
+        {
+          keyDomainId: parseKeyDomainId(effectiveWalletId),
+          accountId: parseAccountId(effectiveAccountId)
+        },
+        undefined,
+        true
+      )
       const catalog = buildActivityPresentationCatalog({
         network: currentNetwork,
         endpointSettings,
@@ -150,21 +153,7 @@ export function TransactionOutcome() {
   const resultView =
     data?.type === 'zcash' ? resolveZcashResultView(data, resultTransaction) : undefined
   const resultStep = resultView?.step ?? 'idle'
-  const swapZcashAccountKey = data?.type === 'swap' ? data.zcashAccountKey : undefined
-  const swapZcashTransactionId = data?.type === 'swap' ? data.zcashTransactionId : undefined
-  const swapZcashTransaction = useAccountDataStore(state => {
-    if (
-      !swapZcashAccountKey ||
-      !swapZcashTransactionId ||
-      !effectiveWalletId ||
-      !effectiveAccountId ||
-      swapZcashAccountKey !== buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
-    )
-      return undefined
-    return state
-      .getTransactions(swapZcashAccountKey)
-      .find(transaction => transaction.id === swapZcashTransactionId)
-  })
+  const swapZcashTransaction = data?.type === 'swap' ? resultTransaction : undefined
   const activityTransactionId = data?.type === 'swap' ? data.activityTransactionId : undefined
   const confidentialFundingPlanId =
     data?.type === 'swap' ? data.confidentialFunding?.planId : undefined
@@ -220,13 +209,12 @@ export function TransactionOutcome() {
   const nativeIntentsQuoteHandle = data?.type === 'swap' ? data.nativeIntentsQuoteHandle : undefined
   const waitsForZcashDestination =
     data?.type === 'swap' &&
-    !providerSettlesDestination &&
-    !nativeIntentsInternalDestination &&
-    swapStatus?.status === 'SUCCESS' &&
-    isZcashDestination({
-      destinationAsset: swapStatus.destinationAsset,
-      destinationChain: data.destinationChain
-    })
+    waitsForSwapZcashDestination(
+      swapStatus,
+      data.destinationChain,
+      nativeIntentsInternalDestination,
+      providerSettlesDestination
+    )
   const destinationZcashTxHash =
     waitsForZcashDestination && swapStatus?.swapDetails?.destinationChainTxHashes?.length
       ? swapStatus.swapDetails.destinationChainTxHashes[0].hash
@@ -445,14 +433,11 @@ export function TransactionOutcome() {
     setDestinationConfirmations(null)
     if (!waitsForZcashDestination || !destinationZcashTxHash) return
 
-    const rpcUrl = getNetworkConfig(currentNetwork).nodeRpcUrl
-    if (!rpcUrl) return
-
     const controller = new AbortController()
     void pollingTransactionConfirmations(
-      rpcUrl,
+      getNetworkConfig(currentNetwork),
       destinationZcashTxHash,
-      WALLET_CONFIG.SPENDABILITY_CONFIRMATIONS,
+      ZCASH_CONFIRMATIONS,
       setDestinationConfirmations,
       { interval: 5_000, signal: controller.signal }
     ).catch(error => {
@@ -476,14 +461,18 @@ export function TransactionOutcome() {
       ) {
         if (message.error) {
           const outcomeStep = message.completionPending === true ? 'pending' : 'failed'
+          const error =
+            outcomeStep === 'pending'
+              ? TRANSACTION_PENDING_MESSAGE
+              : getZcashTransactionFailureMessage(message.error, message.errorCode)
           const copy = getStandardTransactionResultCopy(outcomeStep, {
             shield: currentData.customTitle?.includes('Shield'),
-            error: message.error
+            error
           })
           updateStep(
             outcomeStep,
             {
-              error: message.error,
+              error,
               customTitle: copy.title,
               customDescription: copy.description
             },
@@ -629,7 +618,7 @@ export function TransactionOutcome() {
     if (retrySend)
       navigate(retrySend.path, { replace: true, state: { retryDraft: retrySend.draft } })
     else if (data?.type === 'zcash' && retry)
-      navigate(retry.draft.fundingSource === 'shielded' ? '/?domain=shield' : '/', {
+      navigate(retry.draft.fundingSource === 'shielded' ? '/?domain=shield' : '/?domain=public', {
         replace: true
       })
     else goBack()
@@ -748,10 +737,8 @@ export function TransactionOutcome() {
         message: progress.message,
         status: result.status
       })
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : 'Confidential funding could not continue'
-      )
+    } catch {
+      toast.error('Could not resume the transfer. Check its status before trying again.')
     } finally {
       setResumingConfidentialFunding(false)
     }
@@ -759,7 +746,7 @@ export function TransactionOutcome() {
 
   if (data.type === 'zcash') {
     const recordCopy =
-      resultStep === data.step
+      resultStep === data.step && !resultTransaction?.failureReason
         ? undefined
         : resultStep === 'failed'
           ? getConfirmationFailureResultCopy(resultTransaction?.failureReason)
@@ -809,8 +796,9 @@ export function TransactionOutcome() {
           txHash={resultView?.txHash}
           timestamp={resultView?.timestamp}
           error={data.error}
-          customTitle={recordCopy?.title ?? data.customTitle}
-          customDescription={recordCopy?.description ?? pendingDescription}
+          resultCopy={recordCopy}
+          customTitle={data.customTitle}
+          customDescription={pendingDescription}
           showFrom={data.showFrom}
           showTo={data.showTo}
           showTxHash={data.showTxHash}
@@ -826,6 +814,13 @@ export function TransactionOutcome() {
   }
 
   if (data.type === 'swap') {
+    const reviewDetails =
+      effectiveWalletId &&
+      effectiveAccountId &&
+      data.reviewDetails?.accountKey ===
+        buildAccountKey(currentNetwork, effectiveWalletId, effectiveAccountId)
+        ? data.reviewDetails
+        : undefined
     return (
       <div className="page-container">
         <PageHeader title={data.actionName || 'Swap'} />
@@ -858,9 +853,11 @@ export function TransactionOutcome() {
           }
           originConfirmations={swapZcashTransaction?.confirmations}
           signedOrder={data.signedOrder}
-          fee={data.fee}
+          fee={swapZcashTransaction?.fee || data.fee}
           confidentialFunding={data.confidentialFunding}
           activityItem={scopedOriginActivity}
+          fallbackParties={resultActivityView}
+          reviewDetails={reviewDetails}
           approvalProgress={data.approvalProgress}
           activeAccount={activeAccount}
           onResumeConfidentialFunding={handleResumeConfidentialFunding}

@@ -1,5 +1,4 @@
-import { trackEvent } from '@/background/analytics/reporter'
-import { EXTENSION_ACTIVITY_ROUTE, EXTENSION_POPUP_PATH } from '@/config/extension'
+import { SEND_QUEUE_NOTIFICATION_ID } from './activity-notifications'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
@@ -37,18 +36,6 @@ import type { RheaSwapEvmSignatureCoordinator } from './rhea-swap-evm-signature'
 import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
-
-const SEND_QUEUE_NOTIFICATION_ID = 'evm-dapp-send-queue'
-
-export function registerEvmDAppSendQueueNotification(): void {
-  chrome.notifications.onClicked.addListener(notificationId => {
-    if (notificationId !== SEND_QUEUE_NOTIFICATION_ID) return
-    void chrome.tabs
-      .create({ url: chrome.runtime.getURL(`${EXTENSION_POPUP_PATH}#${EXTENSION_ACTIVITY_ROUTE}`) })
-      .catch(() => {})
-    chrome.notifications.clear(notificationId, () => void chrome.runtime.lastError)
-  })
-}
 
 async function notifySendQueueBlocked(reason: EvmDAppSendQueueBlock): Promise<void> {
   await chrome.notifications.create(SEND_QUEUE_NOTIFICATION_ID, {
@@ -106,7 +93,6 @@ export function createBackgroundEvmDAppHandler(
   const privateTransfer =
     transferController && rhea && network.networkMode === 'mainnet'
       ? new EvmDAppPrivateTransferCoordinator({
-          analytics: trackEvent,
           network,
           service: rhea.service,
           signatureCoordinator: rhea.signatureCoordinator,
@@ -117,7 +103,6 @@ export function createBackgroundEvmDAppHandler(
         })
       : undefined
   return new BackgroundEvmDAppHandler({
-    analytics: trackEvent,
     network,
     manager: dappManager,
     approval: dappHandler,

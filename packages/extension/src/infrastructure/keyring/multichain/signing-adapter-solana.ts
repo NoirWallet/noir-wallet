@@ -1,4 +1,5 @@
 import type { ChainId } from '@/core/chains/domain'
+import { encodeSolanaBase58 } from '@/infrastructure/chains/solana/solana-rpc-codecs'
 import { parseSolanaTransactionEnvelope } from '@/infrastructure/chains/solana/solana-transaction-codec'
 import { parseSigningSummary } from '@/core/keyring/domain/signing-summary-validation'
 import type {
@@ -14,17 +15,20 @@ import type {
 import {
   assertExactKeys,
   assertRawEd25519AccountMatches,
+  assertRawSolanaPeaSigningAccountMatches,
   parseRawEd25519Account,
   parseRawPreparedValue,
   parseRawSignedSolanaMessage,
   parseRawSignedSolanaTransaction,
+  parseTaskPeaAppId,
   readArray,
   readLiteral,
   readRecord,
   readSafeInteger,
   readString,
   readUnsignedDecimal,
-  type RawDerivedEd25519Account
+  type RawDerivedEd25519Account,
+  type RawDerivedSolanaTaskPeaAccount
 } from './raw-wallet-engine'
 import {
   canonicalContent,
@@ -73,7 +77,30 @@ export type SolanaSigningPreparePayload =
       message: Uint8Array
     }>
 
-export type SolanaPendingSigningKind = SolanaSigningPreparePayload['kind']
+// Task PEA legs sign through PEA v2. These kinds stay out of SolanaSigningPreparePayload so the
+// ordinary Solana client, including its Ledger path, never receives a PEA request.
+export type SolanaPeaSigningPreparePayload =
+  | Readonly<{
+      kind: 'pea-solana-transaction'
+      chainId: ChainId
+      accountIndex: number
+      appId: string
+      transaction: string
+      reviewContext?: SolanaTransactionReviewContext
+    }>
+  | Readonly<{
+      kind: 'pea-solana-message'
+      chainId: ChainId
+      accountIndex: number
+      appId: string
+      message: Uint8Array
+    }>
+
+export type SolanaKeyringSigningPreparePayload =
+  | SolanaSigningPreparePayload
+  | SolanaPeaSigningPreparePayload
+
+export type SolanaPendingSigningKind = SolanaKeyringSigningPreparePayload['kind']
 
 export interface AdaptedSolanaPreparedSigning {
   readonly rawRequestId: number
@@ -168,6 +195,62 @@ function parseSolanaTransactionReviewContext(value: unknown): SolanaTransactionR
   })
 }
 
+export function parseSolanaPeaSigningPreparePayload(
+  value: unknown
+): SolanaPeaSigningPreparePayload {
+  const record = readRecord(value, 'signing.prepare payload')
+  const kind = readLiteral(
+    record.kind,
+    ['pea-solana-transaction', 'pea-solana-message'],
+    'signing.prepare kind'
+  )
+  const scope = {
+    chainId: readChainId(record.chainId),
+    accountIndex: readSafeInteger(record.accountIndex, 'accountIndex', MAX_SIGNING_ACCOUNT_INDEX),
+    appId: parseTaskPeaAppId(record.appId, 'appId')
+  }
+  if (kind === 'pea-solana-transaction') {
+    assertExactKeys(
+      record,
+      ['kind', 'chainId', 'accountIndex', 'appId', 'transaction'],
+      ['reviewContext'],
+      'payload'
+    )
+    return Object.freeze({
+      kind,
+      ...scope,
+      transaction: readCanonicalBase64(record.transaction, 'transaction', 2_464),
+      ...(record.reviewContext === undefined
+        ? {}
+        : { reviewContext: parseSolanaTransactionReviewContext(record.reviewContext) })
+    })
+  }
+  assertExactKeys(record, ['kind', 'chainId', 'accountIndex', 'appId', 'message'], [], 'payload')
+  return Object.freeze({ kind, ...scope, message: readMessage(record.message, 256 * 1024) })
+}
+
+type SolanaSigner =
+  | Readonly<{ kind: 'account'; imported: boolean }>
+  | Readonly<{ kind: 'pea'; pea: RawDerivedSolanaTaskPeaAccount }>
+
+function assertSolanaSigner(
+  account: RawDerivedEd25519Account,
+  payload: Readonly<{ chainId: ChainId; accountIndex: number }>,
+  signer: SolanaSigner
+): void {
+  if (signer.kind === 'pea') {
+    assertRawSolanaPeaSigningAccountMatches(account, payload.chainId, signer.pea)
+    return
+  }
+  assertRawEd25519AccountMatches(
+    account,
+    'solana',
+    payload.chainId,
+    payload.accountIndex,
+    signer.imported
+  )
+}
+
 export function parseSolanaSigningPreparePayload(value: unknown): SolanaSigningPreparePayload {
   const record = readRecord(value, 'signing.prepare payload')
   const kind = readLiteral(
@@ -243,6 +326,98 @@ function parseSolanaInstruction(
   })
   const dataBase64 = readCanonicalBase64(record.data, 'instruction.data', 4_096)
   return { programId, accounts, dataBase64 }
+}
+
+// SPL Token approvals, authority changes and closures, without multisig signers. Token-2022
+// shares these instruction layouts; any other shape stays unrecognized.
+function interpretSplTokenControlInstruction(
+  accounts: readonly SolanaInstructionAccountSummary[],
+  data: Uint8Array
+): SolanaInstructionInterpretation | null {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  if (data[0] === 4 && data.byteLength === 9 && accounts.length === 3) {
+    if (!accounts[0].writable || !accounts[2].signer) return null
+    return Object.freeze({
+      kind: 'spl-token-approve',
+      source: accounts[0].address,
+      delegate: accounts[1].address,
+      owner: accounts[2].address,
+      amountRaw: view.getBigUint64(1, true).toString(),
+      mint: null,
+      decimals: null
+    })
+  }
+  if (data[0] === 13 && data.byteLength === 10 && accounts.length === 4) {
+    if (!accounts[0].writable || !accounts[3].signer) return null
+    return Object.freeze({
+      kind: 'spl-token-approve',
+      source: accounts[0].address,
+      delegate: accounts[2].address,
+      owner: accounts[3].address,
+      amountRaw: view.getBigUint64(1, true).toString(),
+      mint: accounts[1].address,
+      decimals: view.getUint8(9)
+    })
+  }
+  if (data[0] === 6 && accounts.length === 2 && accounts[0].writable && accounts[1].signer) {
+    const authorityType = data[1]
+    if (data.byteLength === 3 && data[2] === 0 && authorityType !== undefined) {
+      return Object.freeze({
+        kind: 'spl-token-set-authority',
+        target: accounts[0].address,
+        currentAuthority: accounts[1].address,
+        authorityType,
+        newAuthority: null
+      })
+    }
+    if (data.byteLength === 35 && data[2] === 1 && authorityType !== undefined) {
+      return Object.freeze({
+        kind: 'spl-token-set-authority',
+        target: accounts[0].address,
+        currentAuthority: accounts[1].address,
+        authorityType,
+        newAuthority: encodeSolanaBase58(data.subarray(3))
+      })
+    }
+    return null
+  }
+  if (
+    data[0] === 9 &&
+    data.byteLength === 1 &&
+    accounts.length === 3 &&
+    accounts[0].writable &&
+    accounts[1].writable &&
+    accounts[2].signer
+  ) {
+    return Object.freeze({
+      kind: 'spl-token-close-account',
+      account: accounts[0].address,
+      destination: accounts[1].address,
+      owner: accounts[2].address
+    })
+  }
+  return null
+}
+
+// Approvals and authority changes hand token control to another key, so like unknown
+// instructions they always carry a warning that names the instruction.
+export function solanaInstructionReviewIssues(
+  instructions: readonly Readonly<{
+    index: number
+    interpretation: SolanaInstructionInterpretation
+  }>[]
+): readonly SigningReviewIssue[] {
+  return instructions.flatMap(({ index, interpretation }) => {
+    const code =
+      interpretation.kind === 'unrecognized'
+        ? ('unrecognized-instruction' as const)
+        : interpretation.kind === 'spl-token-approve'
+          ? ('token-approval' as const)
+          : interpretation.kind === 'spl-token-set-authority'
+            ? ('authority-change' as const)
+            : undefined
+    return code === undefined ? [] : [Object.freeze({ code, subjectIndex: index })]
+  })
 }
 
 export function interpretSolanaInstruction(
@@ -346,15 +521,22 @@ export function interpretSolanaInstruction(
       tokenProgram: accounts[5].address
     })
   }
+  if (SOLANA_TOKEN_PROGRAMS.has(programId)) {
+    const control = interpretSplTokenControlInstruction(accounts, data)
+    if (control) return control
+  }
   return Object.freeze({ kind: 'unrecognized' })
 }
 
 async function adaptSolanaTransaction(
   raw: unknown,
-  payload: Extract<SolanaSigningPreparePayload, { kind: 'solana-transaction' }>,
+  payload: Extract<
+    SolanaKeyringSigningPreparePayload,
+    { kind: 'solana-transaction' | 'pea-solana-transaction' }
+  >,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  signer: SolanaSigner
 ): Promise<AdaptedSolanaPreparedSigning> {
   const prepared = parseRawPreparedValue(raw, 'PreparedSolanaTransaction')
   assertExactKeys(
@@ -364,7 +546,7 @@ async function adaptSolanaTransaction(
     'prepared'
   )
   const account = parseRawEd25519Account(prepared.value.account, 'solana')
-  assertRawEd25519AccountMatches(account, 'solana', payload.chainId, payload.accountIndex, imported)
+  assertSolanaSigner(account, payload, signer)
   const rawSummary = readRecord(prepared.value.summary, 'PreparedSolanaTransaction.summary')
   assertExactKeys(
     rawSummary,
@@ -517,16 +699,7 @@ async function adaptSolanaTransaction(
     throw new Error('Solana simulation context is inconsistent')
   }
   const issues: readonly SigningReviewIssue[] = Object.freeze([
-    ...parsedInstructions.flatMap(instruction =>
-      instruction.interpretation.kind === 'unrecognized'
-        ? [
-            Object.freeze({
-              code: 'unrecognized-instruction' as const,
-              subjectIndex: instruction.index
-            })
-          ]
-        : []
-    ),
+    ...solanaInstructionReviewIssues(parsedInstructions),
     ...(context?.simulationStatus === 'failed'
       ? [Object.freeze({ code: 'simulation-failed' as const })]
       : [])
@@ -597,15 +770,18 @@ async function adaptSolanaTransaction(
 
 async function adaptSolanaMessage(
   raw: unknown,
-  payload: Extract<SolanaSigningPreparePayload, { kind: 'solana-message' }>,
+  payload: Extract<
+    SolanaKeyringSigningPreparePayload,
+    { kind: 'solana-message' | 'pea-solana-message' }
+  >,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  signer: SolanaSigner
 ): Promise<AdaptedSolanaPreparedSigning> {
   const prepared = parseRawPreparedValue(raw, 'PreparedSolanaMessage')
   assertExactKeys(prepared.value, ['requestId', 'account', 'summary'], [], 'prepared')
   const account = parseRawEd25519Account(prepared.value.account, 'solana')
-  assertRawEd25519AccountMatches(account, 'solana', payload.chainId, payload.accountIndex, imported)
+  assertSolanaSigner(account, payload, signer)
   const rawSummary = readRecord(prepared.value.summary, 'PreparedSolanaMessage.summary')
   assertExactKeys(
     rawSummary,
@@ -649,16 +825,25 @@ async function adaptSolanaMessage(
 
 export async function adaptSolanaPreparedSigning(
   raw: unknown,
-  payload: SolanaSigningPreparePayload,
+  payload: SolanaKeyringSigningPreparePayload,
   commandId: SigningCommandId,
   expiresAt: number,
-  imported: boolean
+  imported: boolean,
+  pea?: RawDerivedSolanaTaskPeaAccount
 ): Promise<AdaptedSolanaPreparedSigning> {
+  const peaKind = payload.kind === 'pea-solana-transaction' || payload.kind === 'pea-solana-message'
+  if (peaKind !== (pea !== undefined)) {
+    throw new Error('Solana PEA signer must accompany exactly the PEA signing kinds')
+  }
+  const signer: SolanaSigner =
+    pea === undefined ? { kind: 'account', imported } : { kind: 'pea', pea }
   switch (payload.kind) {
     case 'solana-transaction':
-      return adaptSolanaTransaction(raw, payload, commandId, expiresAt, imported)
+    case 'pea-solana-transaction':
+      return adaptSolanaTransaction(raw, payload, commandId, expiresAt, signer)
     case 'solana-message':
-      return adaptSolanaMessage(raw, payload, commandId, expiresAt, imported)
+    case 'pea-solana-message':
+      return adaptSolanaMessage(raw, payload, commandId, expiresAt, signer)
   }
 }
 
@@ -668,7 +853,8 @@ export function adaptSolanaSignedResult(
   account: RawDerivedEd25519Account
 ): SigningResult {
   switch (kind) {
-    case 'solana-transaction': {
+    case 'solana-transaction':
+    case 'pea-solana-transaction': {
       const signed = parseRawSignedSolanaTransaction(raw)
       return Object.freeze({
         kind: 'signed-payload',
@@ -676,7 +862,8 @@ export function adaptSolanaSignedResult(
         transactionId: signed.signature
       })
     }
-    case 'solana-message': {
+    case 'solana-message':
+    case 'pea-solana-message': {
       const signed = parseRawSignedSolanaMessage(raw)
       if (signed.publicKey !== account.publicKey)
         throw new Error('Solana signed message public key mismatch')

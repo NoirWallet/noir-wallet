@@ -1,4 +1,6 @@
 import { getActivityAssetEffects, type ActivityItem, type ActivitySegment } from '@/core/activity'
+import { english, type Translator, type MessageKey } from '@/i18n/translator'
+import type { ActivityAction } from './activity-action-label'
 import type {
   TransactionAssetAmount,
   TransactionFailureCode,
@@ -10,6 +12,8 @@ import type {
 import { hasDestinationSettlementEvidence, isRheaIntentsRoute } from '@/core/transactions/domain'
 import { formatSortAddress, formatSymbol } from '@/lib/format'
 import { detectZcashAddressType } from '@/lib/zcash-memo'
+import { zcashFundingLabels } from './account-network-presentation'
+import type { FundingSource, TxFailureReason } from '@/types/wallet'
 import { parseAssetId } from '@/core/chains/registry'
 import { ZCASH_CHAIN_IDS } from '@/core/chains/registry/chain-ids'
 import { resolveEvmChainIconAlias } from '@/config/icons'
@@ -44,33 +48,58 @@ import {
   type TransactionPresentationTone
 } from '@/lib/transaction-status-presentation'
 
-const KIND_LABELS = Object.freeze({
-  transfer: 'Sent',
-  receive: 'Received',
-  shield: 'Shielded',
-  swap: 'Swapped',
-  supply: 'Supplied',
-  withdraw: 'Withdrawn',
-  claim: 'Claimed',
-  borrow: 'Borrowed',
-  repay: 'Repaid',
-  approve: 'Approve',
-  cancel: 'Cancel transaction',
-  'contract-call': 'Contract interaction'
-} as const)
+const KIND_LABELS = {
+  transfer: 'activity.sent',
+  receive: 'activity.received',
+  shield: 'activity.shielded',
+  swap: 'activity.swapped',
+  supply: 'activity.supplied',
+  withdraw: 'activity.withdrawn',
+  claim: 'activity.claimed',
+  borrow: 'activity.borrowed',
+  repay: 'activity.repaid',
+  approve: 'activity.approve',
+  cancel: 'activity.cancelTransaction',
+  'contract-call': 'activity.contract'
+} as const satisfies Record<ActivityItem['kind'], MessageKey>
 
-const FAILURE_LABELS: Readonly<Record<TransactionFailureCode, string>> = Object.freeze({
-  'user-rejected': 'Cancelled by you',
-  cancelled: 'Cancelled',
-  invalid: 'Invalid transaction',
-  expired: 'Approval expired',
-  dropped: 'Dropped before confirmation',
-  reverted: 'Reverted on network',
-  'relay-failed': 'Relay failed',
-  refunded: 'Refunded',
-  'integrity-failure': 'Integrity check failed',
-  unknown: 'Unable to determine the result'
-})
+const FAILURE_LABELS = {
+  'user-rejected': 'activity.userRejected',
+  cancelled: 'send.cancelled',
+  invalid: 'activity.invalid',
+  expired: 'activity.expired',
+  dropped: 'activity.dropped',
+  reverted: 'activity.reverted',
+  'relay-failed': 'activity.relayFailed',
+  refunded: 'activity.refunded',
+  'integrity-failure': 'activity.integrityFailed',
+  unknown: 'activity.unknown'
+} as const satisfies Record<TransactionFailureCode, MessageKey>
+
+export function activityActionLabel(
+  action: ActivityAction['label'] | 'Send to shield',
+  t: Translator
+): string {
+  switch (action) {
+    case 'Send':
+      return t('common.send')
+    case 'Receive':
+      return t('portfolio.receive')
+    case 'Deposit':
+      return t('portfolio.deposit')
+    case 'Withdraw':
+      return t('portfolio.withdraw')
+    case 'Transfer':
+      return t('activity.transfer')
+    case 'Swap':
+      return t('portfolio.swap')
+    case 'Send to shield':
+      return t('activity.sendToShield')
+    case 'Shield':
+    case 'Unshield':
+      return action
+  }
+}
 
 const BITCOIN_OUTPOINT_REFERENCE_PATTERN = /^[0-9a-f]{64}:(0|[1-9]\d*)$/
 
@@ -102,8 +131,8 @@ export interface ActivitySwapPresentation {
   readonly sourceChainIconAlias?: string
   readonly destinationChainIconAlias?: string
   readonly sourceAccountMode?: 'Public' | 'Confidential' | 'Shield' | 'External'
-  readonly sourceFundingSource?: 'transparent' | 'shielded'
-  readonly destinationFundingSource?: 'transparent' | 'shielded'
+  readonly sourceFundingSource?: FundingSource
+  readonly destinationFundingSource?: FundingSource
   readonly destinationAccountMode?: 'Public' | 'Confidential' | 'Shield'
   readonly settledDestinationDomain?: 'public' | 'private'
 }
@@ -159,18 +188,22 @@ export function isDirectAccountMove(item: ActivityItem, route: ActivitySwapPrese
   )
 }
 
-export function getActivityAccountRouteLabel(route: ActivitySwapPresentation): string {
+export function activityFundingLabel(source: FundingSource, labels: typeof zcashFundingLabels) {
+  return source === 'shielded' ? 'Zcash Shield' : labels[source]
+}
+
+export function getActivityAccountRouteLabel(
+  route: ActivitySwapPresentation,
+  labels = zcashFundingLabels
+): string {
   if (route.destinationFundingSource) {
-    return `NEAR Confidential → ${route.destinationFundingSource === 'shielded' ? 'Zcash Shield' : 'Transparent'}`
+    return `NEAR Confidential → ${activityFundingLabel(route.destinationFundingSource, labels)}`
   }
   const label = (mode: ActivitySwapPresentation['sourceAccountMode']) =>
     mode === 'Confidential' ? 'Incognito' : (mode ?? '')
-  const source =
-    route.sourceFundingSource === 'transparent'
-      ? 'Transparent'
-      : route.sourceFundingSource === 'shielded'
-        ? 'Zcash Shield'
-        : label(route.sourceAccountMode)
+  const source = route.sourceFundingSource
+    ? activityFundingLabel(route.sourceFundingSource, labels)
+    : label(route.sourceAccountMode)
   return `${source} → ${route.sourceFundingSource ? 'NEAR Confidential' : label(route.destinationAccountMode)}`
 }
 
@@ -179,7 +212,7 @@ export function getActivityRouteTitle(
   route: ActivitySwapPresentation,
   perspective: ActivityPerspective = {},
   detail = false
-): string {
+): ActivityAction['label'] | 'Send to shield' {
   if (detail && isPublicSendToShield(item, perspective, route)) return 'Send to shield'
   if (
     item.snapshot?.shield ||
@@ -471,11 +504,11 @@ export function getActivitySwapPresentation(
         ? { destinationChainIconAlias: destinationChain.iconAlias }
         : {}),
     ...(sourceAccountMode ? { sourceAccountMode } : {}),
-    ...(confidentialDestination && item.assetDomains
+    ...(confidentialDestination && (senderAddress || item.assetDomains?.includes('shield'))
       ? {
-          sourceFundingSource: item.assetDomains.includes('shield')
-            ? ('shielded' as const)
-            : ('transparent' as const)
+          sourceFundingSource: senderAddress
+            ? detectZcashAddressType(senderAddress)
+            : ('shielded' as const)
         }
       : {}),
     ...(destinationAccountMode ? { destinationAccountMode } : {}),
@@ -506,9 +539,10 @@ export function getActivitySendSubtitle(
   item: ActivityItem,
   route?: ActivitySwapPresentation | null,
   chainMetadata?: ReadonlyMap<string, ActivityChainMetadata>,
-  perspective: ActivityPerspective = {}
+  perspective: ActivityPerspective = {},
+  t: Translator = english
 ): string | undefined {
-  if (isPublicSendToShield(item, perspective, route)) return 'To shield'
+  if (isPublicSendToShield(item, perspective, route)) return t('activity.toShield')
   const snapshot = item.snapshot
   const protocol = snapshot?.protocol
   const recipient = getActivityTransferRecipient(item)
@@ -526,7 +560,7 @@ export function getActivitySendSubtitle(
   ) {
     return 'Shield'
   }
-  if (route?.destinationAccountMode === 'Confidential') return 'Incognito Deposit'
+  if (route?.destinationAccountMode === 'Confidential') return t('activity.incognitoDeposit')
   if (
     route?.sourceAccountMode === 'Confidential' ||
     (sourceChainId &&
@@ -534,7 +568,7 @@ export function getActivitySendSubtitle(
       ((protocol?.provider === 'rhea-cross-chain-dex' && protocol.isCrossChain) ||
         (item.source === 'zcash-v1' && item.segments.some(segment => segment.role === 'relay'))))
   ) {
-    return 'Privately'
+    return t('activity.privately')
   }
 
   const sourceNetwork =
@@ -552,10 +586,13 @@ export function getActivitySendSubtitle(
     sourceNetwork !== destinationNetwork
   ) {
     const label = (name: string) => (name === 'Ethereum' ? 'Eth' : name)
-    return `From ${label(sourceNetwork)} to ${label(destinationNetwork)}`
+    return t('activity.networks', { from: label(sourceNetwork), to: label(destinationNetwork) })
   }
   return recipient
-    ? `To ${getActivityAddressAlias(destinationChainId, recipient) ?? formatSortAddress(recipient)}`
+    ? t('activity.toAddress', {
+        address:
+          getActivityAddressAlias(destinationChainId, recipient) ?? formatSortAddress(recipient)
+      })
     : undefined
 }
 
@@ -714,39 +751,43 @@ export function getActivityDetailTitle(
   item: ActivityItem,
   interactionTitle?: string,
   perspective: ActivityPerspective = {},
-  route?: ActivitySwapPresentation | null
+  route?: ActivitySwapPresentation | null,
+  t: Translator = english
 ): string {
-  if (isPublicSendToShield(item, perspective, route)) return 'Send to shield'
-  if (item.snapshot?.shield) {
-    return getActivityAction(item, perspective, route).label
+  if (isPublicSendToShield(item, perspective, route)) return t('activity.sendToShield')
+  if (item.snapshot?.shield || route?.sourceFundingSource) {
+    return activityActionLabel(getActivityAction(item, perspective, route).label, t)
   }
-  if (route?.sourceFundingSource) return getActivityAction(item, perspective, route).label
-  if (isConfidentialFundingActivity(item)) return item.kind === 'swap' ? 'Swap' : 'Deposit'
-  if (item.failureCode === 'refunded') return 'Refund'
-  if (item.kind === 'transfer') return getActivityAction(item, perspective, route).label
+  if (isConfidentialFundingActivity(item))
+    return t(item.kind === 'swap' ? 'portfolio.swap' : 'portfolio.deposit')
+  if (item.failureCode === 'refunded') return t('activity.refund')
+  if (item.kind === 'transfer')
+    return activityActionLabel(getActivityAction(item, perspective, route).label, t)
   switch (item.kind) {
     case 'receive':
-      return 'Receive'
+      return t('portfolio.receive')
     case 'shield':
-      return perspective.viewedDomain ? getActivityAction(item, perspective, route).label : 'Shield'
+      return perspective.viewedDomain
+        ? activityActionLabel(getActivityAction(item, perspective, route).label, t)
+        : 'Shield'
     case 'swap':
-      return 'Swap'
+      return t('portfolio.swap')
     case 'supply':
-      return 'Supply'
+      return t('activity.supply')
     case 'withdraw':
-      return 'Withdraw'
+      return t('portfolio.withdraw')
     case 'claim':
-      return 'Claim'
+      return t('activity.claim')
     case 'borrow':
-      return 'Borrow'
+      return t('activity.borrow')
     case 'repay':
-      return 'Repay'
+      return t('activity.repay')
     case 'approve':
-      return 'Approve'
+      return t('activity.approve')
     case 'cancel':
-      return 'Cancel transaction'
+      return t('activity.cancelTransaction')
     case 'contract-call':
-      return interactionTitle ?? 'On-chain interaction'
+      return interactionTitle ?? t('activity.onchain')
   }
 }
 
@@ -980,12 +1021,56 @@ export function getActivityCancellationPresentation(
   return { label: 'Pending', tone: 'neutral' }
 }
 
-export function getActivityStatusPresentation(item: ActivityItem): ActivityStatusPresentation {
-  if (isPartiallyCompleted(item)) return { label: 'Partially completed', tone: 'warning' }
-  if (item.kind === 'approve' && (item.status === 'broadcast' || item.status === 'confirming')) {
-    return { label: 'Confirming', tone: 'neutral' }
+export function getDirectSwapOrigin(item: ActivityItem): ActivitySegment | undefined {
+  const binding = item.snapshot?.protocol
+  if (
+    item.kind !== 'swap' ||
+    binding?.provider !== 'rhea-cross-chain-dex' ||
+    !binding.origin?.chainId ||
+    binding.origin.chainId !== binding.destination?.chainId
+  ) {
+    return undefined
   }
-  const evidence = findLatestOnchainEvidence(item)
+  const origins = item.segments.filter(segment => segment.role === 'origin')
+  const origin = origins.length === 1 ? origins[0] : undefined
+  if (origin?.target.kind !== 'onchain') return undefined
+
+  const sourceHash = origin.evidence?.transactionHash?.toLowerCase()
+  const expectsSeparateSettlement = binding.isCrossChain || isRheaIntentsRoute(binding.router)
+  const hasSourceSettlement =
+    sourceHash !== undefined &&
+    item.segments.some(
+      segment =>
+        segment.role === 'destination' &&
+        segment.status === 'final' &&
+        segment.evidence?.transactionHash?.toLowerCase() === sourceHash
+    )
+  if (expectsSeparateSettlement && !hasSourceSettlement) return undefined
+
+  const hasIndependentSettlement = item.segments.some(segment => {
+    if (segment.role === 'refund') {
+      return segment.status !== 'created' || segment.evidence?.transactionHash !== undefined
+    }
+    if (segment.role !== 'destination') return false
+    const hash = segment.evidence?.transactionHash?.toLowerCase()
+    return hash !== undefined && hash !== sourceHash
+  })
+  return hasIndependentSettlement ? undefined : origin
+}
+
+export function getActivityStatusPresentation(
+  item: ActivityItem,
+  t: Translator = english
+): ActivityStatusPresentation {
+  if (item.provisional && item.status === 'broadcast') {
+    return { label: t('activity.pending'), tone: 'neutral' }
+  }
+  if (isPartiallyCompleted(item)) return { label: t('activity.partial'), tone: 'warning' }
+  if (item.kind === 'approve' && (item.status === 'broadcast' || item.status === 'confirming')) {
+    return { label: t('send.confirmingStatus'), tone: 'neutral' }
+  }
+  const directSwapOrigin = getDirectSwapOrigin(item)
+  const evidence = directSwapOrigin ? directSwapOrigin.evidence : findLatestOnchainEvidence(item)
   if (
     item.source === 'zcash-v1' &&
     item.status === 'confirming' &&
@@ -995,70 +1080,103 @@ export function getActivityStatusPresentation(item: ActivityItem): ActivityStatu
     evidence.requiredConfirmations > 0 &&
     evidence.confirmations >= evidence.requiredConfirmations
   ) {
-    return { label: `Finalizing · ${evidence.confirmations} confirmations`, tone: 'neutral' }
+    return {
+      label: t('activity.confirmations', { count: evidence.confirmations }),
+      tone: 'neutral'
+    }
   }
-  const relay = item.segments.find(
-    segment =>
-      segment.role === 'relay' &&
-      (segment.target.kind === 'relay' || segment.target.kind === 'protocol')
-  )
+  const relay = directSwapOrigin
+    ? undefined
+    : item.segments.find(
+        segment =>
+          segment.role === 'relay' &&
+          (segment.target.kind === 'relay' || segment.target.kind === 'protocol')
+      )
   if (relay && item.status !== 'final' && item.status !== 'failed' && !item.reconfirming) {
     const intentsRelay = isIntentsRelaySegment(relay, item)
-    const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
+    const waitingLabel = intentsRelay ? t('activity.waitingIntents') : t('activity.waitingRelay')
     const origin = item.segments.find(segment => segment.role === 'origin')
     const destination = item.segments.find(segment => segment.role === 'destination')
     if (item.source === 'zcash-v1' && intentsRelay) {
       if (destination?.status === 'confirming' && destination.evidence?.transactionHash) {
-        return { label: 'Destination confirming', tone: 'neutral' }
+        if (
+          (item.kind === 'withdraw' || item.kind === 'claim') &&
+          destination.evidence.confirmations != null
+        ) {
+          return getActivitySegmentStatusPresentation(destination, undefined, t)
+        }
+        return { label: t('activity.destinationConfirming'), tone: 'neutral' }
       }
       if (relay.status === 'confirming') return { label: waitingLabel, tone: 'neutral' }
       if (origin?.status === 'final') return { label: waitingLabel, tone: 'neutral' }
-      if (origin?.status === 'broadcast') return { label: 'Source submitted', tone: 'neutral' }
-      return getLifecycleStatusPresentation({ status: item.status })
+      if (origin?.status === 'broadcast')
+        return { label: t('activity.sourceSubmitted'), tone: 'neutral' }
+      return getLifecycleStatusPresentation({ status: item.status }, t)
     }
     if (destination?.status === 'confirming') {
-      return { label: 'Destination confirming', tone: 'neutral' }
+      return { label: t('activity.destinationConfirming'), tone: 'neutral' }
     }
     if (destination?.status === 'broadcast') {
-      return { label: 'Destination sent', tone: 'neutral' }
+      return { label: t('activity.destinationSent'), tone: 'neutral' }
     }
-    if (relay.status === 'final') return { label: 'Finalizing', tone: 'neutral' }
+    if (relay.status === 'final') return { label: t('activity.finalizing'), tone: 'neutral' }
     if (relay.status === 'confirming' || relay.status === 'broadcast') {
       return {
-        label: intentsRelay ? 'Intents processing' : 'Cross-chain processing',
+        label: intentsRelay ? t('activity.processingIntents') : t('activity.processingCrossChain'),
         tone: 'neutral'
       }
     }
     if (origin?.status === 'confirming') {
-      return { label: 'Deposit confirming', tone: 'neutral' }
+      return { label: t('activity.depositConfirming'), tone: 'neutral' }
     }
     if (origin?.status === 'final') return { label: waitingLabel, tone: 'neutral' }
     if (origin && isSignedOrderOrigin(origin) && origin.status === 'broadcast') {
-      return { label: 'Order submitted', tone: 'neutral' }
+      return { label: t('activity.orderSubmitted'), tone: 'neutral' }
     }
-    if (origin?.status === 'broadcast') return { label: 'Source submitted', tone: 'neutral' }
+    if (origin?.status === 'broadcast')
+      return { label: t('activity.sourceSubmitted'), tone: 'neutral' }
   }
-  return getLifecycleStatusPresentation({
-    status: item.status,
-    evidence,
-    failureCode: item.failureCode,
-    reconfirming: item.reconfirming
-  })
+  return getLifecycleStatusPresentation(
+    {
+      status: item.status,
+      evidence,
+      failureCode: item.failureCode,
+      reconfirming: item.reconfirming
+    },
+    t
+  )
 }
 
 export function getActivitySegmentStatusPresentation(
   segment: ActivitySegment,
-  parent?: Pick<ActivityItem, 'status' | 'failureCode'>
+  parent?: Pick<ActivityItem, 'status' | 'failureCode'>,
+  t: Translator = english
 ): ActivityStatusPresentation {
   if (parent?.status === 'failed' && segment.status === 'created') {
-    return { label: 'Not started', tone: 'neutral' }
+    return { label: t('activity.notStarted'), tone: 'neutral' }
   }
-  return getLifecycleStatusPresentation({
-    status: segment.status,
-    evidence: segment.evidence,
-    failureCode: segment.failureCode,
-    reconfirming: segment.reconfirming
-  })
+  return getLifecycleStatusPresentation(
+    {
+      status: segment.status,
+      evidence: segment.evidence,
+      failureCode: segment.failureCode,
+      reconfirming: segment.reconfirming
+    },
+    t
+  )
+}
+
+function isSettledRheaOrigin(segment: ActivitySegment, parent: ActivityItem): boolean {
+  return (
+    parent.snapshot?.protocol?.provider === 'rhea-cross-chain-dex' &&
+    (parent.status === 'final' || parent.failureCode === 'refunded') &&
+    !parent.reconfirming &&
+    !segment.reconfirming &&
+    segment.role === 'origin' &&
+    segment.target.kind === 'onchain' &&
+    (segment.status === 'broadcast' || segment.status === 'confirming') &&
+    !!segment.evidence?.transactionHash
+  )
 }
 
 function resolveShieldAuthorizationOrigin(
@@ -1079,8 +1197,10 @@ export function getActivityProgressSteps(
   chainName: (chainId: string) => string
 ): readonly TransactionProgressStep[] {
   const origin = item.segments.find(segment => segment.role === 'origin')
+  const directSwapOrigin = getDirectSwapOrigin(item)
+  const segments = directSwapOrigin ? [directSwapOrigin] : item.segments
   const shieldSendAuthorization = resolveShieldAuthorizationOrigin(item, origin)
-  return item.segments
+  return segments
     .filter(
       segment =>
         segment !== shieldSendAuthorization &&
@@ -1116,7 +1236,11 @@ export function getActivityProgressSteps(
                 : 'Authorizing'
         } as const
       }
-      const presentation = getActivitySegmentStatusPresentation(segment, item)
+      const settledOrigin = isSettledRheaOrigin(segment, item)
+      const presentation = getActivitySegmentStatusPresentation(
+        settledOrigin ? { ...segment, status: 'final' } : segment,
+        item
+      )
       const signedOrderSubmitted =
         isSignedOrderOrigin(segment) &&
         (segment.status === 'broadcast' ||
@@ -1135,7 +1259,7 @@ export function getActivityProgressSteps(
         item.source === 'zcash-v1' && intentsRelay && segment.status === 'confirming'
       const waitingLabel = intentsRelay ? 'Waiting for Intents' : 'Waiting for relay'
       const state =
-        segment.status === 'final' || signedOrderSubmitted
+        segment.status === 'final' || signedOrderSubmitted || settledOrigin
           ? 'complete'
           : segment.status === 'failed'
             ? 'failed'
@@ -1173,19 +1297,22 @@ function getActivityTitle(
   item: ActivityItem,
   chainId?: string,
   perspective: ActivityPerspective = {},
-  route?: ActivitySwapPresentation | null
+  route?: ActivitySwapPresentation | null,
+  t: Translator = english
 ): string {
-  if (item.snapshot?.shield) return getActivityAction(item, perspective, route).label
-  if (isConfidentialFundingActivity(item)) return item.kind === 'swap' ? 'Swap' : 'Deposit'
-  if (item.failureCode === 'refunded') return 'Refunded'
+  if (item.snapshot?.shield)
+    return activityActionLabel(getActivityAction(item, perspective, route).label, t)
+  if (isConfidentialFundingActivity(item))
+    return t(item.kind === 'swap' ? 'portfolio.swap' : 'portfolio.deposit')
+  if (item.failureCode === 'refunded') return t('activity.refunded')
   const protocol = item.snapshot?.protocol
   if (protocol?.provider === 'rhea-cross-chain-dex' && protocol.balanceTransfer === 'withdraw')
-    return getActivityAction(item, perspective, route).label
+    return activityActionLabel(getActivityAction(item, perspective, route).label, t)
   const interaction = getActivityInteractionPresentation(item, chainId)
   if (interaction) return interaction.title
   return item.snapshot?.direction === 'incoming' && item.kind === 'transfer'
-    ? 'Received'
-    : KIND_LABELS[item.kind]
+    ? t('activity.received')
+    : t(KIND_LABELS[item.kind])
 }
 
 export function getActivityRowTextPresentation(
@@ -1196,29 +1323,32 @@ export function getActivityRowTextPresentation(
   chainId?: string,
   perspective: ActivityPerspective = {},
   route?: ActivitySwapPresentation | null,
-  chainMetadata?: ReadonlyMap<string, ActivityChainMetadata>
+  chainMetadata?: ReadonlyMap<string, ActivityChainMetadata>,
+  labels = zcashFundingLabels,
+  t: Translator = english
 ): ActivityRowTextPresentation {
   const interaction = getActivityInteractionPresentation(item, chainId)
-  const title = interaction?.title ?? getActivityTitle(item, chainId, perspective, route)
+  const title = interaction?.title ?? getActivityTitle(item, chainId, perspective, route, t)
   const symbol = formatSymbol(primarySymbol)
   const counterSymbol = formatSymbol(rawCounterSymbol)
   const sender = item.snapshot?.sender?.address
   const direction = item.snapshot?.direction
   const isIncoming = item.kind === 'receive' || direction === 'incoming'
   const action = getActivityAction(item, perspective, route)
+  const actionLabel = activityActionLabel(action.label, t)
   if (isPublicSendToShield(item, perspective, route))
-    return { title: 'Send', subtitle: 'To shield' }
+    return { title: t('common.send'), subtitle: t('activity.toShield') }
 
   if (item.kind === 'shield') {
     return {
       title: perspective.viewedDomain
         ? symbol
-          ? `${action.label} ${symbol}`
-          : action.label
+          ? `${actionLabel} ${symbol}`
+          : actionLabel
         : symbol
           ? `Shielded ${symbol}`
           : 'Shielded',
-      subtitle: 'Transparent → Shielded'
+      subtitle: `${labels[sender ? detectZcashAddressType(sender) : 'transparent']} → Shielded`
     }
   }
 
@@ -1226,7 +1356,7 @@ export function getActivityRowTextPresentation(
     if (item.failureCode === 'refunded') {
       return {
         title,
-        subtitle: symbol ? `Returned ${symbol}` : networkName
+        subtitle: symbol ? t('activity.returned', { symbol }) : networkName
       }
     }
     return {
@@ -1255,20 +1385,20 @@ export function getActivityRowTextPresentation(
   const counterpartyChainId = incomingPerspective
     ? item.snapshot?.sender?.chainId
     : item.snapshot?.recipient?.chainId
-  const counterpartyLabel = incomingPerspective ? 'From' : 'To'
+  const counterpartyLabel = t(incomingPerspective ? 'send.from' : 'send.to')
   const defaultSubtitle = counterparty
     ? `${counterpartyLabel}: ${getActivityAddressAlias(counterpartyChainId, counterparty) ?? formatSortAddress(counterparty)}`
     : networkName
   if (perspective.viewedDomain === 'shield' && action.label === 'Receive') {
-    return { title: action.label, subtitle: defaultSubtitle }
+    return { title: actionLabel, subtitle: defaultSubtitle }
   }
   return {
     title: symbol
-      ? `${item.kind === 'transfer' && perspective.viewedDomain ? action.label : title} ${symbol}`
+      ? `${item.kind === 'transfer' && perspective.viewedDomain ? actionLabel : title} ${symbol}`
       : title,
     subtitle:
       item.kind === 'transfer' && action.label === 'Send' && !incomingPerspective
-        ? (getActivitySendSubtitle(item, route, chainMetadata) ?? defaultSubtitle)
+        ? (getActivitySendSubtitle(item, route, chainMetadata, perspective, t) ?? defaultSubtitle)
         : defaultSubtitle
   }
 }
@@ -1276,15 +1406,17 @@ export function getActivityRowTextPresentation(
 export function getActivityFailureLabel(
   failureCode: TransactionFailureCode,
   evidence?: TransactionSegmentEvidence,
-  source?: ActivityItem['source']
+  source?: ActivityItem['source'],
+  zcashFailureReason?: TxFailureReason,
+  t: Translator = english
 ): string {
-  if (failureCode === 'expired' && source === 'zcash-v1') {
-    return 'Expired before it was mined'
+  if (source === 'zcash-v1' && (failureCode === 'expired' || failureCode === 'cancelled')) {
+    return zcashFailureReason === 'timeout' ? t('activity.timeout') : t('activity.miningExpired')
   }
   if (failureCode === 'dropped' && evidence?.replacementTransactionHash) {
-    return 'Replaced by a confirmed transaction'
+    return t('activity.replacedByConfirmed')
   }
-  return FAILURE_LABELS[failureCode]
+  return t(FAILURE_LABELS[failureCode])
 }
 
 export function getActivityExternalReferenceLabel(segment: ActivitySegment): string {

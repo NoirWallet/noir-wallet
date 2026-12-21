@@ -49,6 +49,73 @@ const GLOBAL_PEA = Object.freeze({
   derivationScheme: 'pea_v1' as const,
   parent: Object.freeze({ addressIndex: 0 })
 })
+// Public `public-abandon-12` task PEA vectors from the pinned multichain WASM package.
+const TASK_PEAS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.freeze({
+  'noir:task:v1:0:0': Object.freeze({
+    address: '0x60d4E919c5e28c66C42B730F19D198ECC7b071d6',
+    publicKey: '0x0306440ca2de2514e0c3b65d012a09f972ee9b0cd56c9f59f2a539c8540d5bda0d',
+    curve: 'secp256k1',
+    derivationScheme: 'pea_v1',
+    parent: Object.freeze({ addressIndex: 0 }),
+    appId: 'noir:task:v1:0:0'
+  }),
+  'noir:task:v1:0:1': Object.freeze({
+    address: '0xe597F8581051088f79b915914Ed4D8BbAfbf7AFb',
+    publicKey: '0x02394854e14e7d6fe49ff12e5c75890e67dc1546785f9d75a913b0a0581e7734d5',
+    curve: 'secp256k1',
+    derivationScheme: 'pea_v1',
+    parent: Object.freeze({ addressIndex: 0 }),
+    appId: 'noir:task:v1:0:1'
+  })
+})
+
+const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+const SOLANA_PEA_CAPABILITIES = Object.freeze([
+  'account.pea-v2-solana.derive',
+  'solana.pea-v2.message.sign',
+  'solana.pea-v2.transaction.sign'
+])
+
+function solanaTaskPea(address: string, appId: string): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    address,
+    publicKey: address,
+    curve: 'ed25519',
+    derivationScheme: 'pea_v2',
+    parent: Object.freeze({ accountIndex: 0 }),
+    appId,
+    family: 'solana',
+    addressScheme: 'solana'
+  })
+}
+
+// Public `public-abandon-12` Solana task PEA vectors from the upstream PEA v2 branch
+// (multichain-wallet-wasm feature/pea-multichain at 7a6dfb7).
+const SOLANA_TASK_PEAS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.freeze(
+  {
+    'noir:task:v1:0:0': solanaTaskPea(
+      'GCY34d4fjJcL9bMi8pLow1mfN2VBXsx6dE4cM2dKLfJu',
+      'noir:task:v1:0:0'
+    ),
+    'noir:task:v1:0:1': solanaTaskPea(
+      '61vsZeMvWughy4e93mcFUtEBghJbC9jvr4tBwxTCTZdJ',
+      'noir:task:v1:0:1'
+    )
+  }
+)
+
+function peaAccountForRequest(requestJson: string): Readonly<Record<string, unknown>> {
+  const request = JSON.parse(requestJson) as { appId?: string; family?: string }
+  if (request.family === 'solana') {
+    const account = request.appId === undefined ? undefined : SOLANA_TASK_PEAS[request.appId]
+    if (!account) throw new Error(`Unexpected Solana task PEA appId ${request.appId}`)
+    return account
+  }
+  if (request.appId === undefined) return GLOBAL_PEA
+  const account = TASK_PEAS[request.appId]
+  if (!account) throw new Error(`Unexpected task PEA appId ${request.appId}`)
+  return account
+}
 const SOLANA_ACCOUNT = Object.freeze({
   accountId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:8z7rGBxY1EbsJwk5B4B8Ru4LhVwV9mqgZxYGKf5kSq4D',
   address: '8z7rGBxY1EbsJwk5B4B8Ru4LhVwV9mqgZxYGKf5kSq4D',
@@ -83,6 +150,9 @@ class FakeWalletEngine implements RawWalletEngine {
   readonly rejectedRequests: number[] = []
   readonly lockedSessions: number[] = []
   readonly peaRequests: string[] = []
+  peaAccountOverride: unknown = undefined
+  solanaPeaSigner: string | undefined = undefined
+  lastSolanaSigner = ''
   lockAllCalls = 0
   freeCalls = 0
   nextSessionId = 1
@@ -151,7 +221,7 @@ class FakeWalletEngine implements RawWalletEngine {
 
   derivePeaAccount(_sessionId: number, requestJson: string): unknown {
     this.peaRequests.push(requestJson)
-    return GLOBAL_PEA
+    return this.peaAccountOverride ?? peaAccountForRequest(requestJson)
   }
 
   deriveSolanaAccount(): unknown {
@@ -195,15 +265,58 @@ class FakeWalletEngine implements RawWalletEngine {
     message: Uint8Array
   ): unknown {
     this.peaRequests.push(requestJson)
+    const account = (this.peaAccountOverride ?? peaAccountForRequest(requestJson)) as {
+      address: string
+    }
     return {
       requestId: this.nextRequestId++,
-      account: GLOBAL_PEA,
+      account,
       summary: {
-        from: GLOBAL_PEA.address,
+        from: account.address,
         byteLength: message.byteLength,
         utf8Preview: new TextDecoder().decode(message),
         previewTruncated: false
       }
+    }
+  }
+
+  preparePeaSolanaMessage(
+    _sessionId: number,
+    requestJson: string,
+    executionChainId: string,
+    message: Uint8Array
+  ): unknown {
+    this.peaRequests.push(requestJson)
+    const pea = peaAccountForRequest(requestJson) as { address: string }
+    const signer = this.solanaPeaSigner ?? pea.address
+    this.lastSolanaSigner = signer
+    return {
+      requestId: this.nextRequestId++,
+      account: {
+        accountId: `${executionChainId}:${signer}`,
+        address: signer,
+        derivationPath: 'm',
+        publicKey: signer,
+        curve: 'ed25519',
+        addressScheme: 'solana',
+        derivationScheme: 'imported'
+      },
+      summary: {
+        chainId: executionChainId,
+        signer,
+        messageHash: `0x${'11'.repeat(32)}`,
+        byteLength: message.byteLength,
+        utf8Preview: new TextDecoder().decode(message),
+        previewTruncated: false
+      }
+    }
+  }
+
+  confirmSolanaMessage(): unknown {
+    return {
+      signature: '5'.repeat(87),
+      publicKey: this.lastSolanaSigner,
+      messageHash: `0x${'22'.repeat(32)}`
     }
   }
 
@@ -300,13 +413,17 @@ function expectFailure(
   expect(result).toMatchObject({ ok: false, error: { code } })
 }
 
-function createRuntime(engine: FakeWalletEngine, options = {}) {
+function createRuntime(
+  engine: FakeWalletEngine,
+  options = {},
+  capabilities: readonly string[] = []
+) {
   return new MultichainWorkerRuntime(
     engine,
     {
       abiVersion: 'test-abi',
       sourceCommit: 'test-commit',
-      capabilities: []
+      capabilities
     },
     options
   )
@@ -322,14 +439,24 @@ function expectedVaultPassword(password: string): string {
 test.describe('Multichain Worker runtime boundaries', () => {
   test('accepts only the WASM hex vault representation', () => {
     expect(parseRawEncryptedVault(VAULT)).toEqual(VAULT)
+    // The pinned engine writes 64 MiB / 3 passes; earlier vaults keep 19 MiB / 2 passes.
+    const strongerVault = {
+      ...VAULT,
+      kdfParams: { memoryKib: 64 * 1024, iterations: 3, parallelism: 1 }
+    }
+    expect(parseRawEncryptedVault(strongerVault)).toEqual(strongerVault)
     expect(() => parseRawEncryptedVault({ ...VAULT, salt: 'EREREREREREREREREREREQ==' })).toThrow()
     expect(() => parseRawEncryptedVault({ ...VAULT, nonce: 'AA'.repeat(24) })).toThrow()
-    expect(() =>
-      parseRawEncryptedVault({
-        ...VAULT,
-        kdfParams: { ...VAULT.kdfParams, iterations: 3 }
-      })
-    ).toThrow()
+    for (const kdfParams of [
+      { memoryKib: 19 * 1024, iterations: 3, parallelism: 1 },
+      { memoryKib: 64 * 1024, iterations: 2, parallelism: 1 },
+      { memoryKib: 64 * 1024, iterations: 3, parallelism: 2 },
+      { memoryKib: 19 * 1024, iterations: 2, parallelism: 2 }
+    ]) {
+      expect(() => parseRawEncryptedVault({ ...VAULT, kdfParams })).toThrow(
+        /KDF parameters do not match/
+      )
+    }
   })
 
   test('round-trips binary payloads through the Chrome JSON message codec', () => {
@@ -449,6 +576,257 @@ test.describe('Multichain Worker runtime boundaries', () => {
       '{"version":1,"parent":{"addressIndex":0}}',
       '{"version":1,"parent":{"addressIndex":0}}'
     ])
+  })
+
+  test('derives task PEAs in one batch and signs with the requested task PEA', async () => {
+    const engine = new FakeWalletEngine()
+    const runtime = createRuntime(engine, {
+      createSigningCommandId: () => 'signing-command:task-pea'
+    })
+    expectSuccess(
+      await runtime.execute(command('credential.unlock', { vault: VAULT, password: 'password' }))
+    )
+
+    const accounts = expectSuccess(
+      await runtime.execute(
+        command('account.derive-public', {
+          family: 'task-pea',
+          addressIndex: 0,
+          appIds: ['noir:task:v1:0:0', 'noir:task:v1:0:1']
+        })
+      )
+    )
+    expect(accounts).toEqual([TASK_PEAS['noir:task:v1:0:0'], TASK_PEAS['noir:task:v1:0:1']])
+
+    const prepared = expectSuccess(
+      await runtime.execute(
+        command('signing.prepare', {
+          kind: 'pea-evm-personal-message',
+          chainId: 'eip155:1',
+          addressIndex: 0,
+          appId: 'noir:task:v1:0:1',
+          message: new TextEncoder().encode('Task PEA proof')
+        })
+      )
+    ) as { commandId: string }
+    const signed = expectSuccess(
+      await runtime.execute(command('signing.confirm', { signingCommandId: prepared.commandId }))
+    )
+    expect(signed).toMatchObject({
+      kind: 'signature',
+      address: TASK_PEAS['noir:task:v1:0:1'].address
+    })
+    expect(engine.peaRequests).toEqual([
+      '{"version":1,"parent":{"addressIndex":0},"appId":"noir:task:v1:0:0"}',
+      '{"version":1,"parent":{"addressIndex":0},"appId":"noir:task:v1:0:1"}',
+      '{"version":1,"parent":{"addressIndex":0},"appId":"noir:task:v1:0:1"}'
+    ])
+  })
+
+  test('derives Solana task PEAs through PEA v2 only when the WASM build supports it', async () => {
+    const request = {
+      family: 'solana-task-pea',
+      accountIndex: 0,
+      appIds: ['noir:task:v1:0:0', 'noir:task:v1:0:1']
+    }
+    const pinned = new FakeWalletEngine()
+    const pinnedRuntime = createRuntime(pinned)
+    expectSuccess(
+      await pinnedRuntime.execute(
+        command('credential.unlock', { vault: VAULT, password: 'password' })
+      )
+    )
+    expectFailure(
+      await pinnedRuntime.execute(command('account.derive-public', request)),
+      'UNSUPPORTED_OPERATION'
+    )
+    expect(pinned.peaRequests).toEqual([])
+
+    const engine = new FakeWalletEngine()
+    const runtime = createRuntime(engine, {}, SOLANA_PEA_CAPABILITIES)
+    expectSuccess(
+      await runtime.execute(command('credential.unlock', { vault: VAULT, password: 'password' }))
+    )
+    expect(expectSuccess(await runtime.execute(command('account.derive-public', request)))).toEqual(
+      [SOLANA_TASK_PEAS['noir:task:v1:0:0'], SOLANA_TASK_PEAS['noir:task:v1:0:1']]
+    )
+    expect(engine.peaRequests).toEqual([
+      '{"version":2,"family":"solana","parent":{"accountIndex":0},"appId":"noir:task:v1:0:0"}',
+      '{"version":2,"family":"solana","parent":{"accountIndex":0},"appId":"noir:task:v1:0:1"}'
+    ])
+
+    for (const payload of [
+      { ...request, appIds: ['noir:task:v1:0:0', 'noir:task:v1:0:0'] },
+      { family: 'solana-task-pea', addressIndex: 0, appIds: ['noir:task:v1:0:0'] },
+      { ...request, appIds: ['noir:task:v1:00:0'] }
+    ]) {
+      expectFailure(
+        await runtime.execute(command('account.derive-public', payload)),
+        'INVALID_COMMAND'
+      )
+    }
+    engine.peaAccountOverride = SOLANA_TASK_PEAS['noir:task:v1:0:1']
+    expectFailure(
+      await runtime.execute(
+        command('account.derive-public', { ...request, appIds: ['noir:task:v1:0:0'] })
+      ),
+      'INVALID_RESPONSE'
+    )
+  })
+
+  test('signs Solana messages only as the requested task PEA', async () => {
+    const payload = {
+      kind: 'pea-solana-message',
+      chainId: SOLANA_CHAIN_ID,
+      accountIndex: 0,
+      appId: 'noir:task:v1:0:1',
+      message: new TextEncoder().encode('Solana task PEA proof')
+    }
+    const pinned = new FakeWalletEngine()
+    const pinnedRuntime = createRuntime(pinned)
+    expectSuccess(
+      await pinnedRuntime.execute(
+        command('credential.unlock', { vault: VAULT, password: 'password' })
+      )
+    )
+    expectFailure(
+      await pinnedRuntime.execute(command('signing.prepare', payload)),
+      'UNSUPPORTED_OPERATION'
+    )
+    expect(pinned.peaRequests).toEqual([])
+
+    const engine = new FakeWalletEngine()
+    let signingSequence = 0
+    const runtime = createRuntime(
+      engine,
+      { createSigningCommandId: () => `signing-command:solana-pea:${++signingSequence}` },
+      SOLANA_PEA_CAPABILITIES
+    )
+    expectSuccess(
+      await runtime.execute(command('credential.unlock', { vault: VAULT, password: 'password' }))
+    )
+    const prepared = expectSuccess(await runtime.execute(command('signing.prepare', payload))) as {
+      commandId: string
+    }
+    const signed = expectSuccess(
+      await runtime.execute(command('signing.confirm', { signingCommandId: prepared.commandId }))
+    )
+    const taskPeaAddress = SOLANA_TASK_PEAS['noir:task:v1:0:1'].address
+    expect(signed).toMatchObject({
+      kind: 'signature',
+      address: taskPeaAddress,
+      publicKey: taskPeaAddress
+    })
+    const requestJson =
+      '{"version":2,"family":"solana","parent":{"accountIndex":0},"appId":"noir:task:v1:0:1"}'
+    expect(engine.peaRequests).toEqual([requestJson, requestJson])
+
+    engine.solanaPeaSigner = SOLANA_TASK_PEAS['noir:task:v1:0:0'].address as string
+    expectFailure(await runtime.execute(command('signing.prepare', payload)), 'INVALID_RESPONSE')
+    expect(engine.rejectedRequests).toEqual([2])
+
+    const { appId: _appId, ...withoutAppId } = payload
+    expectFailure(
+      await runtime.execute(command('signing.prepare', withoutAppId)),
+      'UNSUPPORTED_PAYLOAD'
+    )
+  })
+
+  test('rejects task PEA scopes outside the task appId format before reaching WASM', async () => {
+    const engine = new FakeWalletEngine()
+    const runtime = createRuntime(engine)
+    expectSuccess(
+      await runtime.execute(command('credential.unlock', { vault: VAULT, password: 'password' }))
+    )
+
+    for (const appIds of [
+      [],
+      ['noir:task:v1:0:0', 'noir:task:v1:0:0'],
+      Array.from({ length: 21 }, (_, sequence) => `noir:task:v1:${sequence}:0`),
+      ['noir:task:v1:01:0'],
+      ['noir:task:v1:0:20'],
+      ['noir:task:v1:2147483648:0'],
+      ['dapp.example.com']
+    ]) {
+      expectFailure(
+        await runtime.execute(
+          command('account.derive-public', { family: 'task-pea', addressIndex: 0, appIds })
+        ),
+        'INVALID_COMMAND'
+      )
+    }
+    expectFailure(
+      await runtime.execute(
+        command('account.derive-public', {
+          family: 'pea',
+          addressIndex: 0,
+          appId: 'noir:task:v1:0:0'
+        })
+      ),
+      'INVALID_COMMAND'
+    )
+    for (const scope of [
+      { kind: 'evm-personal-message', appId: 'noir:task:v1:0:0' },
+      { kind: 'pea-evm-personal-message', appId: 'dapp.example.com' }
+    ]) {
+      expectFailure(
+        await runtime.execute(
+          command('signing.prepare', {
+            ...scope,
+            chainId: 'eip155:1',
+            addressIndex: 0,
+            message: new TextEncoder().encode('Task PEA proof')
+          })
+        ),
+        'UNSUPPORTED_PAYLOAD'
+      )
+    }
+    expect(engine.peaRequests).toEqual([])
+  })
+
+  test('rejects WASM PEA responses scoped to a different PEA', async () => {
+    const engine = new FakeWalletEngine()
+    const runtime = createRuntime(engine)
+    expectSuccess(
+      await runtime.execute(command('credential.unlock', { vault: VAULT, password: 'password' }))
+    )
+    const deriveTaskZero = command('account.derive-public', {
+      family: 'task-pea',
+      addressIndex: 0,
+      appIds: ['noir:task:v1:0:0']
+    })
+
+    engine.peaAccountOverride = GLOBAL_PEA
+    expectFailure(await runtime.execute(deriveTaskZero), 'INVALID_RESPONSE')
+    expectFailure(
+      await runtime.execute(
+        command('signing.prepare', {
+          kind: 'pea-evm-personal-message',
+          chainId: 'eip155:1',
+          addressIndex: 0,
+          appId: 'noir:task:v1:0:0',
+          message: new TextEncoder().encode('Task PEA proof')
+        })
+      ),
+      'INVALID_RESPONSE'
+    )
+    expect(engine.rejectedRequests).toEqual([1])
+
+    engine.peaAccountOverride = TASK_PEAS['noir:task:v1:0:1']
+    expectFailure(
+      await runtime.execute(
+        command('account.derive-public', {
+          family: 'task-pea',
+          addressIndex: 0,
+          appIds: ['noir:task:v1:0:0']
+        })
+      ),
+      'INVALID_RESPONSE'
+    )
+    expectFailure(
+      await runtime.execute(command('account.derive-public', { family: 'pea', addressIndex: 0 })),
+      'INVALID_RESPONSE'
+    )
   })
 
   test('binds exact legacy passwords before the WASM 1024-byte boundary', async () => {

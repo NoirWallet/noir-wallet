@@ -1,25 +1,37 @@
-import { ZEC_DECIMALS } from '../../config/wallet.ts'
+import {
+  ZCASH_CONFIRMATIONS,
+  ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS,
+  ZEC_DECIMALS
+} from '../../config/wallet.ts'
 import { safeBig } from '../../lib/big.ts'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format.ts'
 import { isTransparentZcashAddress } from '../../lib/zcash-memo.ts'
+import { isIntentsSettledTransaction } from '../../lib/cross-chain-transaction.ts'
 import {
   getAddressTxids,
   getVerboseTransaction,
   lookupTransaction,
   mapWithConcurrency,
+  type ZcashConfirmationRpc,
   type VerboseTransaction,
   type VerboseTxOutput
 } from '../../lib/zcash-node-rpc.ts'
 import { loadTransparentTxCache, saveTransparentTxCache } from '../../lib/indexed-db.ts'
-import type { AccountAddresses, AccountData, Network, Transaction } from '../../types/wallet.ts'
+import type {
+  AccountAddresses,
+  AccountData,
+  Network,
+  Transaction,
+  TransactionDetail
+} from '../../types/wallet.ts'
 import { partitionVerboseTransactions } from './transparent-history-cache.ts'
 import { MAX_ZCASH_ACTIVITY_DISCOVERIES } from '../activity/activity-types.ts'
 import {
-  getRequiredConfirmations,
+  incomingActivityHash,
+  isMinedZcashHeight,
   mergeTransactionUpdate,
   mergeZcashReceiveObservation,
   synchronizeInternalTransferConfirmations,
-  type ConfirmationTrust,
   type ZcashConfirmation
 } from '../../lib/transaction-status.ts'
 import {
@@ -35,58 +47,96 @@ const HISTORY_CACHE_TTL_MS = 30_000
 const DETAIL_RETRY_DELAY_MS = 800
 const ZATOSHIS_PER_ZEC = 10n ** BigInt(ZEC_DECIMALS)
 
-function externalReceivesAwaitingConfirmation(transactions: Transaction[]): Transaction[] {
-  const localHashes = localTxHashSet(transactions.filter(tx => tx.type !== 'receive'))
-  const required = getRequiredConfirmations('receive')
-  return transactions.filter(tx => {
-    const hash = normalizeTxHash(tx.txHash)
-    return (
+function externalReceivesAwaitingConfirmation(transactions: TransactionDetail[]) {
+  const localHashes = localTxHashSet(transactions)
+  const pending = new Map<TransactionDetail, string>()
+  for (const tx of transactions) {
+    const trackingActivity =
+      tx.status === 'success' &&
+      tx.confirmations != null &&
+      tx.confirmations < ZCASH_INCOMING_ACTIVITY_CONFIRMATIONS
+    const awaitingSettlement =
       tx.type === 'receive' &&
-      (tx.id.startsWith('wasm_') ||
-        (tx.id.startsWith('rpc_treceive_') && isTransparentReceive(tx))) &&
       (tx.status === 'confirming' || tx.status === 'pending') &&
-      (tx.requiredConfirmations == null || tx.requiredConfirmations === required) &&
-      /^[0-9a-f]{64}$/.test(hash) &&
-      !localHashes.has(hash)
-    )
-  })
+      (tx.id.startsWith('wasm_') || (tx.id.startsWith('rpc_treceive_') && isTransparentReceive(tx)))
+    if (!trackingActivity && !awaitingSettlement) continue
+    const hash = incomingActivityHash(tx, localHashes)
+    if (/^[0-9a-f]{64}$/.test(hash)) pending.set(tx, hash)
+  }
+  return pending
+}
+
+export interface ReceiveObservation {
+  confirmations: number
+  blockHeight?: number
+  deferSettlement?: boolean
 }
 
 export async function readExternalReceiveConfirmations(
-  transactions: Transaction[],
-  baseUrl: string,
+  transactions: TransactionDetail[],
+  rpc: ZcashConfirmationRpc,
+  scannedHeight: number,
   signal?: AbortSignal
-): Promise<ReadonlyMap<string, number>> {
-  const hashes = Array.from(
-    new Set(
-      externalReceivesAwaitingConfirmation(transactions).map(tx => normalizeTxHash(tx.txHash))
-    )
-  ).slice(0, MAX_RECENT_TXS)
-  const observed = new Map<string, number>()
-  await mapWithConcurrency(hashes, FETCH_CONCURRENCY, async hash => {
-    if (signal?.aborted) return
-    const lookup = await lookupTransaction(baseUrl, hash, signal)
-    if (lookup.status === 'confirmed') observed.set(hash, lookup.confirmations)
-  })
-  return observed
+) {
+  const pending = externalReceivesAwaitingConfirmation(transactions)
+  const receipts = new Map<string, TransactionDetail>()
+  for (const [tx, hash] of pending) {
+    if (!receipts.has(hash) || tx.type === 'receive') receipts.set(hash, tx)
+  }
+  const observed = new Map<string, ReceiveObservation>()
+  let requiredScanHeight = 0
+  await mapWithConcurrency(
+    [...receipts].slice(0, MAX_RECENT_TXS),
+    FETCH_CONCURRENCY,
+    async ([hash, tx]) => {
+      if (signal?.aborted) return
+      const lookup = await lookupTransaction(rpc, hash, signal, 'history')
+      if (lookup.status !== 'confirmed') return
+      const observation: ReceiveObservation = { confirmations: lookup.confirmations }
+      const height = lookup.blockHeight ?? tx.blockHeight
+      if (tx.type === 'receive' && isMinedZcashHeight(height)) {
+        if (lookup.confirmations < (tx.confirmations ?? 0)) return
+        observation.blockHeight = height
+        const target = height + ZCASH_CONFIRMATIONS - 1
+        if (lookup.confirmations >= ZCASH_CONFIRMATIONS && scannedHeight < target) {
+          requiredScanHeight = Math.max(requiredScanHeight, target)
+          observation.deferSettlement = true
+        }
+      }
+      observed.set(hash, observation)
+    }
+  )
+  return { observed, requiredScanHeight }
 }
 
 export function applyExternalReceiveConfirmations(
   transactions: Transaction[],
-  observed: ReadonlyMap<string, number>
+  observed: ReadonlyMap<string, ReceiveObservation>
 ): Transaction[] {
-  const eligible = new Set(externalReceivesAwaitingConfirmation(transactions))
-  const requiredConfirmations = getRequiredConfirmations('receive')
+  const eligible = externalReceivesAwaitingConfirmation(transactions)
   let changed = false
   const updated = transactions.map(transaction => {
-    if (!eligible.has(transaction)) return transaction
-    const confirmations = observed.get(normalizeTxHash(transaction.txHash))
-    const status =
-      confirmations != null && confirmations >= requiredConfirmations ? 'success' : 'confirming'
+    const hash = eligible.get(transaction)
+    if (!hash) return transaction
+    const observation = observed.get(hash)
+    if (!observation || observation.confirmations < (transaction.confirmations ?? 0))
+      return transaction
+    const { confirmations, blockHeight, deferSettlement } = observation
+    if (transaction.type === 'receive' && blockHeight && transaction.blockHeight !== blockHeight) {
+      transaction = { ...transaction, blockHeight }
+      changed = true
+    }
+    if (transaction.status === 'success') {
+      if (confirmations === transaction.confirmations) return transaction
+      changed = true
+      return { ...transaction, confirmations }
+    }
+    if (deferSettlement) return transaction
+    const status = confirmations >= ZCASH_CONFIRMATIONS ? 'success' : 'confirming'
     if (
-      confirmations == null ||
-      confirmations < (transaction.confirmations ?? 0) ||
-      (confirmations === transaction.confirmations && status === transaction.status)
+      confirmations === transaction.confirmations &&
+      status === transaction.status &&
+      transaction.requiredConfirmations === ZCASH_CONFIRMATIONS
     ) {
       return transaction
     }
@@ -95,7 +145,7 @@ export function applyExternalReceiveConfirmations(
       ...transaction,
       status,
       confirmations,
-      requiredConfirmations
+      requiredConfirmations: ZCASH_CONFIRMATIONS
     })
   })
   return changed ? updated : transactions
@@ -121,7 +171,7 @@ const transparentHistoryCache = new Map<
 async function readVerboseTransaction(baseUrl: string, txid: string, signal?: AbortSignal) {
   try {
     signal?.throwIfAborted()
-    const transaction = await getVerboseTransaction(baseUrl, txid, signal)
+    const transaction = await getVerboseTransaction(baseUrl, txid, signal, 'history')
     if (normalizeTxHash(transaction?.txid) === normalizeTxHash(txid)) return transaction
   } catch {
     return undefined
@@ -156,12 +206,24 @@ export function computeNetReceivedZatoshis(
   return received - spent
 }
 
+function receiptProgress(confirmations: number) {
+  return {
+    status:
+      confirmations === 0
+        ? 'pending'
+        : confirmations >= ZCASH_CONFIRMATIONS
+          ? 'success'
+          : 'confirming',
+    confirmations,
+    requiredConfirmations: ZCASH_CONFIRMATIONS
+  } as const
+}
+
 export function mapVerboseTransactionToReceive(
   tx: VerboseTransaction,
   prevoutTxs: ReadonlyMap<string, VerboseTransaction>,
   account: AccountData,
   network: Network,
-  trust: ConfirmationTrust = 'untrusted',
   confirmationHint = 0
 ): Transaction | null {
   const address = account.addresses.transparent
@@ -171,20 +233,12 @@ export function mapVerboseTransactionToReceive(
   if (amount <= 0n) return null
 
   const blockTimeSec = tx.blocktime ?? tx.time
-  const confirmations = Math.max(0, tx.confirmations ?? 0, confirmationHint)
-  const requiredConfirmations = getRequiredConfirmations('receive', trust)
 
   return {
     id: `rpc_treceive_${tx.txid}`,
     txHash: tx.txid,
-    status:
-      confirmations === 0
-        ? 'pending'
-        : confirmations >= requiredConfirmations
-          ? 'success'
-          : 'confirming',
-    confirmations,
-    requiredConfirmations,
+    ...(isMinedZcashHeight(tx.height) ? { blockHeight: tx.height } : {}),
+    ...receiptProgress(Math.max(0, tx.confirmations ?? 0, confirmationHint)),
     type: 'receive',
     amount: formatBaseUnitDecimalAmount(amount, ZEC_DECIMALS),
     to: address,
@@ -201,7 +255,6 @@ async function fetchTransparentReceiveTransactionsUncached(
   network: Network,
   baseUrl: string,
   cacheKey?: string,
-  walletCreatedTxids: ReadonlySet<string> = new Set(),
   confirmationHints: ReadonlyMap<string, number> = new Map(),
   onProgress?: ProgressListener
 ): Promise<{ transactions: Transaction[]; complete: boolean }> {
@@ -222,21 +275,11 @@ async function fetchTransparentReceiveTransactionsUncached(
   await onProgress?.({ kind: 'discovered', txids: [...progressTxids] })
 
   const persistedCache = cacheKey ? await loadTransparentTxCache(cacheKey) : {}
-  const trustedTxids = candidateTxids.filter(txid => walletCreatedTxids.has(normalizeTxHash(txid)))
-  const untrustedTxids = candidateTxids.filter(
-    txid => !walletCreatedTxids.has(normalizeTxHash(txid))
-  )
-  const trusted = partitionVerboseTransactions(
-    trustedTxids,
+  const { reusable: txByTxid } = partitionVerboseTransactions(
+    candidateTxids,
     persistedCache,
-    getRequiredConfirmations('receive', 'trusted')
+    ZCASH_CONFIRMATIONS
   )
-  const untrusted = partitionVerboseTransactions(
-    untrustedTxids,
-    persistedCache,
-    getRequiredConfirmations('receive', 'untrusted')
-  )
-  const txByTxid = new Map([...trusted.reusable, ...untrusted.reusable])
   const requests = new Map<string, Promise<VerboseTransaction | undefined>>()
   const receipts = new Map<string, Transaction>()
   let complete = true
@@ -272,7 +315,6 @@ async function fetchTransparentReceiveTransactionsUncached(
       prevouts,
       account,
       network,
-      walletCreatedTxids.has(normalizeTxHash(txid)) ? 'trusted' : 'untrusted',
       confirmationHints.get(normalizeTxHash(txid))
     )
   }
@@ -304,32 +346,14 @@ async function fetchTransparentReceiveTransactionsUncached(
   }
 }
 
-function applyCurrentConfirmationPolicy(
+function applyConfirmationHints(
   transactions: readonly Transaction[],
-  walletCreatedTxids: ReadonlySet<string>,
   confirmationHints: ReadonlyMap<string, number>
 ): Transaction[] {
   return transactions.map(transaction => {
-    const txHash = normalizeTxHash(transaction.txHash)
-    const trust = walletCreatedTxids.has(txHash) ? 'trusted' : 'untrusted'
-    const requiredConfirmations = getRequiredConfirmations('receive', trust)
-    const confirmations = Math.max(
-      0,
-      transaction.confirmations ?? 0,
-      confirmationHints.get(txHash) ?? 0
-    )
-
-    return {
-      ...transaction,
-      status:
-        confirmations === 0
-          ? 'pending'
-          : confirmations >= requiredConfirmations
-            ? 'success'
-            : 'confirming',
-      confirmations,
-      requiredConfirmations
-    }
+    const hint = confirmationHints.get(normalizeTxHash(transaction.txHash)) ?? 0
+    if (hint <= (transaction.confirmations ?? 0)) return transaction
+    return { ...transaction, ...receiptProgress(hint) }
   })
 }
 
@@ -339,7 +363,6 @@ export async function fetchTransparentReceiveTransactions(
   options?: {
     baseUrl?: string
     cacheKey?: string
-    walletCreatedTxids?: ReadonlySet<string>
     confirmationHints?: ReadonlyMap<string, number>
     onProgress?: ProgressListener
   }
@@ -356,21 +379,16 @@ export async function fetchTransparentReceiveTransactions(
     baseUrl.replace(/\/+$/, '')
   ])
   const cached = transparentHistoryCache.get(requestCacheKey)
-  const walletCreatedTxids = options?.walletCreatedTxids ?? new Set<string>()
   const confirmationHints = options?.confirmationHints ?? new Map<string, number>()
 
   if (cached && Date.now() - cached.timestamp < HISTORY_CACHE_TTL_MS) {
-    return applyCurrentConfirmationPolicy(
-      cached.transactions,
-      walletCreatedTxids,
-      confirmationHints
-    )
+    return applyConfirmationHints(cached.transactions, confirmationHints)
   }
 
   const pending = transparentHistoryInFlight.get(requestCacheKey)
   if (pending) {
     return observeTransparentHistory(pending, options?.onProgress).then(transactions =>
-      applyCurrentConfirmationPolicy(transactions, walletCreatedTxids, confirmationHints)
+      applyConfirmationHints(transactions, confirmationHints)
     )
   }
 
@@ -381,7 +399,6 @@ export async function fetchTransparentReceiveTransactions(
     network,
     baseUrl,
     options?.cacheKey,
-    walletCreatedTxids,
     confirmationHints,
     async event => {
       progress.push(event)
@@ -495,18 +512,21 @@ export async function fetchMissingTransparentSendRecipients(
 }
 
 export function mergeTransactionsWithWasmHistory(
-  currentTransactions: Transaction[],
-  wasmTransactions: Transaction[],
+  currentTransactions: TransactionDetail[],
+  wasmTransactions: TransactionDetail[],
   transparentReceives: Transaction[],
-  accountAddresses?: AccountAddresses
+  accountAddresses?: AccountAddresses,
+  scannedHeight?: number
 ): { transactions: Transaction[]; newWasmTransactionCount: number } {
-  const walletHistoryByHash = new Map<string, Transaction>()
+  const walletHistoryByHash = new Map<string, TransactionDetail>()
   for (const transaction of wasmTransactions) {
     const hash = normalizeTxHash(transaction.txHash)
     if (hash) walletHistoryByHash.set(hash, transaction)
   }
   const refreshedCurrentTransactions = currentTransactions.map(transaction => {
+    const intentsOrigin = isIntentsSettledTransaction(transaction.type)
     if (
+      !intentsOrigin &&
       transaction.type !== 'send' &&
       transaction.type !== 'shield' &&
       transaction.type !== 'unshield'
@@ -515,7 +535,16 @@ export function mergeTransactionsWithWasmHistory(
     }
 
     const walletHistory = walletHistoryByHash.get(normalizeTxHash(transaction.txHash))
-    if (!walletHistory) return transaction
+    if (!walletHistory || walletHistory.network !== transaction.network) return transaction
+
+    const localOrigin = !transaction.id.startsWith('wasm_')
+    const withExpiry =
+      localOrigin &&
+      walletHistory.expiryHeight &&
+      walletHistory.expiryHeight !== transaction.expiryHeight
+        ? { ...transaction, expiryHeight: walletHistory.expiryHeight }
+        : transaction
+    if (intentsOrigin || (localOrigin && walletHistory.status === 'failed')) return withExpiry
 
     const confirmation: ZcashConfirmation | undefined =
       walletHistory.status === 'success' && walletHistory.confirmations != null
@@ -525,11 +554,29 @@ export function mergeTransactionsWithWasmHistory(
     const transparentOutput = transaction.type === 'unshield' && isTransparentReceive(walletHistory)
     const observedShieldOutput =
       shieldedOutput && walletHistory.status !== 'failed' && safeBig(walletHistory.amount).gt(0)
+    const localSend = localOrigin && transaction.type === 'send'
+    if (
+      localSend &&
+      walletHistory.status === 'pending' &&
+      (transaction.status === 'success' ||
+        (transaction.blockHeight &&
+          scannedHeight != null &&
+          scannedHeight < transaction.blockHeight))
+    ) {
+      return withExpiry
+    }
+    const sameBlock =
+      localSend && transaction.blockHeight && transaction.blockHeight === walletHistory.blockHeight
     return mergeTransactionUpdate(
-      transaction,
+      withExpiry,
       {
         status: walletHistory.status,
-        confirmations: walletHistory.confirmations,
+        ...(localSend && (walletHistory.blockHeight || transaction.blockHeight)
+          ? { blockHeight: walletHistory.blockHeight }
+          : {}),
+        confirmations: sameBlock
+          ? Math.max(transaction.confirmations ?? 0, walletHistory.confirmations ?? 0)
+          : walletHistory.confirmations,
         requiredConfirmations: walletHistory.requiredConfirmations,
         amount: shieldedOutput
           ? safeBig(walletHistory.amount)
@@ -548,7 +595,7 @@ export function mergeTransactionsWithWasmHistory(
   for (const transaction of refreshedCurrentTransactions) {
     if (
       transaction.type === 'send' &&
-      transaction.fromType === 'transparent' &&
+      transaction.fromType !== 'shielded' &&
       !transaction.id.startsWith('wasm_') &&
       transaction.txHash &&
       transaction.to &&
@@ -603,17 +650,18 @@ export function mergeTransactionsWithWasmHistory(
     tx => !isDuplicateWasmRow(tx, localHashes)
   )
   const newWasmIds = new Set(newWasmTransactions.map(tx => tx.id))
+  for (const row of newWasmTransactions) currentById.set(row.id, row)
   const preservedTransactions = refreshedCurrentTransactions.filter(tx => {
     if (isDuplicateWasmRow(tx, localHashes)) return false
     if (!tx.id.startsWith('wasm_')) return true
+    if (tx.type === 'send') {
+      const indexed = currentById.get(`wasm_${normalizeTxHash(tx.txHash)}`)
+      if (indexed?.type === 'send' && indexed.id !== tx.id) return false
+    }
     return !newWasmIds.has(tx.id)
   })
-  const mergedWasmTransactions = [...preservedTransactions, ...newWasmTransactions].sort(
-    (a, b) => b.timestamp - a.timestamp
-  )
-
   const transactions = mergeTransactionsWithTransparentReceives(
-    mergedWasmTransactions,
+    [...preservedTransactions, ...newWasmTransactions],
     transparentReceives
   )
 
@@ -630,7 +678,7 @@ export function mergeTransactionsWithTransparentReceives(
   const receiptsById = new Map<string, Transaction>()
   const preservedTransactions: Transaction[] = []
   for (const transaction of [...existingTransactions, ...transparentReceives]) {
-    if (!normalizeTxHash(transaction.txHash) || !isTransparentReceive(transaction)) {
+    if (!normalizeTxHash(transaction.txHash) || transaction.type !== 'receive') {
       preservedTransactions.push(transaction)
       continue
     }
@@ -644,7 +692,10 @@ export function mergeTransactionsWithTransparentReceives(
   for (const transaction of receiptsById.values()) {
     const hash = normalizeTxHash(transaction.txHash)
     const id = transaction.id.toLowerCase()
-    if (id !== `wasm_${hash}` && id !== `rpc_treceive_${hash}`) {
+    if (
+      !isTransparentReceive(transaction) ||
+      (id !== `wasm_${hash}` && id !== `rpc_treceive_${hash}`)
+    ) {
       preservedTransactions.push(transaction)
       continue
     }

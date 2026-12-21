@@ -3,6 +3,7 @@ import { ChainSelector } from './ChainSelector'
 import { Icon } from '@iconify/react'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from './ChainIcon'
+import { useTranslation } from '@/i18n'
 import {
   deferredChainChoices,
   selectableChainOptions
@@ -35,13 +36,14 @@ export function NetworkFilter({
   selectedIds,
   onSelectionChange
 }: NetworkFilterProps) {
+  const { t } = useTranslation()
   const selectableOptions = selectableChainOptions(options, __ENABLED_CHAIN_FEATURE_FLAGS__)
   const availableIds = selectableOptions.map(option => option.id)
   const selectedIdSet = new Set(selectedIds)
   const normalizedSelectedIds = availableIds.filter(id => selectedIdSet.has(id))
   const selectedId = normalizedSelectedIds.length === 1 ? normalizedSelectedIds[0] : 'all'
   const selectedOption = selectableOptions.find(option => option.id === selectedId)
-  const label = selectedOption?.displayName ?? 'All networks'
+  const label = selectedOption?.displayName ?? t('common.allNetworks')
   const [open, setOpen] = useState(false)
 
   return (
@@ -79,7 +81,7 @@ export function NetworkFilter({
         selectedId={selectedId}
         onSelect={value => onSelectionChange(value === 'all' ? availableIds : [value])}
         options={[
-          { id: 'all', name: 'All networks' },
+          { id: 'all', name: t('common.allNetworks') },
           ...selectableOptions.map(option => ({
             id: option.id,
             name: option.displayName,
@@ -90,7 +92,7 @@ export function NetworkFilter({
             name: option.label,
             icon: option.iconAlias,
             disabled: true,
-            note: 'Coming soon'
+            note: t('common.comingSoon')
           }))
         ]}
       />

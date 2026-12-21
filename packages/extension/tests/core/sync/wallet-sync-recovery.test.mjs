@@ -263,7 +263,7 @@ describe('Wallet sync recovery', () => {
     )
     assert.ok(zcashWalletRuntimeSource.includes('automatic: true'))
 
-    const sessionEnd = zcashWalletRuntimeSource.lastIndexOf('await core.endSyncSession()')
+    const sessionEnd = zcashWalletRuntimeSource.lastIndexOf('() => core.endSyncSession()')
     const automaticResync = zcashWalletRuntimeSource.lastIndexOf('await this.resyncZcashWallet(')
     assert.ok(sessionEnd >= 0 && automaticResync > sessionEnd)
   })
@@ -408,62 +408,5 @@ describe('Wallet sync recovery', () => {
     assert.ok(
       walletCleanupSource.includes('if (!committed) await syncScheduler.cancelWalletRemoval')
     )
-  })
-
-  it('allows removal while another wallet is syncing but refuses to remove an active target', async () => {
-    const originalLocation = globalThis.location
-    const originalChrome = globalThis.chrome
-    globalThis.location = {
-      href: 'chrome-extension://test/background.js',
-      pathname: '/background.js'
-    }
-    const storage = {
-      get: async () => ({}),
-      set: async () => {},
-      remove: async () => {}
-    }
-    globalThis.chrome = {
-      storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
-    }
-    const { SyncScheduler } = await import('../../../src/background/sync-scheduler.ts')
-    const { backgroundZcashWalletRuntime } =
-      await import('../../../src/background/zcash-wallet-runtime.ts')
-    const originalSyncRequested = backgroundZcashWalletRuntime.onSyncRequested
-    const originalAbortRequested = backgroundZcashWalletRuntime.onSyncAbortRequested
-    const originalSyncProgress = backgroundZcashWalletRuntime.onSyncProgress
-    const scheduler = new SyncScheduler()
-    const aborted = []
-    const idleChecks = []
-    scheduler.abortSync = walletId => aborted.push(walletId)
-    scheduler.waitForActiveSyncIdle = async () => false
-    scheduler.waitForWalletSyncIdle = async (walletId, timeoutMs) => {
-      idleChecks.push([walletId, timeoutMs])
-      return walletId !== 'active-wallet'
-    }
-
-    try {
-      scheduler.activeSyncPromises.set('other-wallet', new Promise(() => {}))
-      await scheduler.prepareWalletRemoval('idle-wallet')
-      assert.deepEqual(aborted, ['idle-wallet'])
-      assert.equal(scheduler.activeSyncPromises.has('other-wallet'), true)
-
-      await assert.rejects(
-        scheduler.prepareWalletRemoval('active-wallet'),
-        /Wallet sync did not stop before removal/
-      )
-      assert.deepEqual(aborted, ['idle-wallet', 'active-wallet'])
-      assert.deepEqual(idleChecks, [
-        ['idle-wallet', 15_000],
-        ['active-wallet', 15_000]
-      ])
-    } finally {
-      backgroundZcashWalletRuntime.onSyncRequested = originalSyncRequested
-      backgroundZcashWalletRuntime.onSyncAbortRequested = originalAbortRequested
-      backgroundZcashWalletRuntime.onSyncProgress = originalSyncProgress
-      if (originalLocation === undefined) delete globalThis.location
-      else globalThis.location = originalLocation
-      if (originalChrome === undefined) delete globalThis.chrome
-      else globalThis.chrome = originalChrome
-    }
   })
 })

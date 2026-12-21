@@ -58,14 +58,13 @@ import {
   type NoirEthereumProvider
 } from '../shield-and-win/wallet'
 import { poolOf, shortDate } from '../home/campaignCopy'
+import { walletLinkProps } from '../home/walletStore'
 import { Tooltip } from '../components/Tooltip'
 import { CAMPAIGN } from '../seo'
 import '../tailwind.css'
 
 const FONT_HREF =
   'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,900&family=Doto:wght@400;700&display=swap'
-const CHROME_STORE_URL =
-  'https://chromewebstore.google.com/detail/mfoghjbpfanobmnoemoepenjjcmfpmdn?utm_source=shield_and_win'
 const SUPPORT_URL = 'https://t.me/noirprivacy'
 const DRAW_PENDING_MESSAGE =
   'Your draw is still processing. Check this page again in a little while.'
@@ -383,7 +382,7 @@ function EntryRow({
               href={transactionUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="View payout transaction on Blockchair"
+              aria-label="View payout transaction on ZecBlock Private"
             >
               Tx <span aria-hidden="true">↗</span>
             </a>
@@ -1942,9 +1941,7 @@ export default function ShieldAndWinPage() {
               {showInstall ? (
                 <a
                   className="inline-flex cursor-pointer items-center justify-center gap-2.5 border font-['DM_Sans',system-ui,sans-serif] leading-none font-medium no-underline transition-[background-color,border-color] duration-150 disabled:cursor-default disabled:opacity-[0.55] [&_svg]:block [&_svg]:size-[18px] [&_svg]:shrink-0 h-14 rounded px-7 text-[17px] max-[760px]:w-full border-transparent bg-[#00d18a] text-black hover:bg-[#1ee3a0] hover:text-black"
-                  href={CHROME_STORE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  {...walletLinkProps}
                 >
                   <DownloadIcon />
                   Install Noir Wallet

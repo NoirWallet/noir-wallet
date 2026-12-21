@@ -14,14 +14,14 @@ export function useSwapTokenCatalog(enabled = true): readonly SwapToken[] | null
       .then(cached => {
         if (active && !refreshed && cached.length > 0) setTokens(cached)
       })
-      .catch(() => {})
+      .catch(console.error)
     void swapTokenCatalogClient
       .refresh()
       .then(current => {
         refreshed = true
         if (active) setTokens(current)
       })
-      .catch(() => {})
+      .catch(console.error)
     return () => {
       active = false
     }

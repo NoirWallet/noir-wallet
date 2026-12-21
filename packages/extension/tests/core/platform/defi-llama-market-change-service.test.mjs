@@ -3,8 +3,13 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mergeDefiLlamaMarketChanges } from '../../../src/store/price/sources.ts'
+import {
+  BackgroundAssetPriceService,
+  mergeDefiLlamaMarketChanges
+} from '../../../src/store/price/sources.ts'
 import { DefiLlamaMarketChangeService } from '../../../src/store/price/defi-llama-market-change-service.ts'
+import { OneClickAssetPriceService } from '../../../src/store/price/one-click-asset-price-service.ts'
+import { parseAssetPriceReadModel } from '../../../src/core/prices/asset-price.ts'
 import {
   DEFI_LLAMA_PERCENTAGE_URL,
   DEFI_LLAMA_CURRENT_PRICE_URL
@@ -14,6 +19,132 @@ const NOW = Date.parse('2026-09-01T00:00:00.000Z')
 const SOL_ASSET_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501'
 const USDC_ASSET_ID =
   'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+
+test('serves batch hits from the slow cache and requests legacy current prices only for misses', async ({
+  mock
+}) => {
+  let now = NOW
+  mock.method(Date, 'now', () => now)
+  const createCache = () => {
+    let stored = null
+    return {
+      get: async () => (stored ? JSON.parse(stored) : null),
+      put: async snapshot => {
+        stored = JSON.stringify(snapshot)
+      }
+    }
+  }
+  const mappings = [
+    { assetId: SOL_ASSET_ID, marketAssetId: 'solana', sourceAssetId: 'sol' },
+    { assetId: USDC_ASSET_ID, marketAssetId: 'usd-coin', sourceAssetId: 'usdc' }
+  ]
+  const calls = []
+  const oneClick = new OneClickAssetPriceService({
+    mappings,
+    cache: createCache(),
+    readCatalog: async () => {
+      calls.push('1click')
+      return [
+        { assetId: 'sol', price: 'invalid' },
+        { assetId: 'usdc', price: 1, priceUpdatedAt: new Date(now).toISOString() }
+      ]
+    }
+  })
+  const defi = new DefiLlamaMarketChangeService({
+    mappings,
+    cache: createCache(),
+    fetch: async input => {
+      const url = new URL(String(input))
+      calls.push(url.origin + url.pathname)
+      const coins = url.pathname.startsWith('/percentage/')
+        ? { 'coingecko:solana': 2, 'coingecko:usd-coin': 0.01 }
+        : { 'coingecko:usd-coin': { price: 1, timestamp: now / 1_000 } }
+      return Response.json({ coins })
+    }
+  })
+  const cache = createCache()
+  const dex = { readCached: async () => ({ fetchedAt: now, quotes: [], missingAssetIds: [] }) }
+  const createService = read =>
+    new BackgroundAssetPriceService(
+      oneClick,
+      { ...dex, refresh: dex.readCached },
+      defi,
+      undefined,
+      {
+        bundledAssetIds: new Set(mappings.map(({ assetId }) => assetId)),
+        userAssetIds: new Set(),
+        read,
+        cache: {
+          get: async () => {
+            const stored = await cache.get()
+            return stored && parseAssetPriceReadModel(stored)
+          },
+          put: cache.put
+        }
+      }
+    )
+  const service = createService(async ids => {
+    expect(ids).toEqual([SOL_ASSET_ID, USDC_ASSET_ID])
+    calls.push('batch')
+    return [
+      {
+        assetId: SOL_ASSET_ID,
+        source: 'rhea-batch',
+        priceUsd: now === NOW ? '100' : '101',
+        sourceUpdatedAt: NOW - (now === NOW ? 3_600_000 : 7_200_000),
+        fetchedAt: now,
+        freshness: 'fresh'
+      }
+    ]
+  })
+
+  const first = await service.refresh()
+  expect(calls).toEqual(
+    expect.arrayContaining([
+      'batch',
+      '1click',
+      `${DEFI_LLAMA_PERCENTAGE_URL}/coingecko:solana,coingecko:usd-coin`,
+      `${DEFI_LLAMA_CURRENT_PRICE_URL}/coingecko:usd-coin`
+    ])
+  )
+  expect(calls[0]).toBe('batch')
+  expect(calls).toHaveLength(4)
+  expect(first.quotes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        assetId: SOL_ASSET_ID,
+        source: 'rhea-batch',
+        priceUsd: '100',
+        marketChange: expect.objectContaining({ percent24h: '2' })
+      }),
+      expect.objectContaining({
+        assetId: USDC_ASSET_ID,
+        source: 'near-intents-1click',
+        priceUsd: '1'
+      })
+    ])
+  )
+
+  calls.length = 0
+  now += 1_000
+  const updated = await service.refresh()
+  expect(calls).toEqual(['batch'])
+  expect(updated.quotes.find(quote => quote.assetId === SOL_ASSET_ID)).toMatchObject({
+    priceUsd: '101',
+    freshness: 'fresh'
+  })
+
+  calls.length = 0
+  const restarted = createService(async () => {
+    calls.push('unexpected batch request')
+    return []
+  })
+  expect((await restarted.readCached()).quotes).toEqual(updated.quotes)
+  expect(calls).toEqual([])
+
+  now += 31 * 60_000
+  expect((await restarted.readCached()).quotes).toEqual([])
+})
 
 test('loads and caches DefiLlama 24h changes with matching current prices', async () => {
   let stored = {

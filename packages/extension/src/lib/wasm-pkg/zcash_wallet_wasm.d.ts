@@ -10,7 +10,8 @@ export type ReadableStreamType = 'bytes'
 
 /**
  * Configure confirmation counts for balance and status queries.
- * Input selection uses the smaller count for both trusted and untrusted funds.
+ * Bonsai uses trusted for local change and untrusted for other receipts, including for input selection.
+ * Other input selection uses the smaller count for both trusted and untrusted funds.
  * Shielding retains the default zero-confirmation setting.
  */
 export interface ConfirmationsPolicy {
@@ -21,13 +22,13 @@ export interface ConfirmationsPolicy {
 }
 
 export interface CompactBlockCdnOptions {
-  /** Root containing {network}/shielded-default/manifest.json. */
+  /** Dataset root. WASM appends /{network}/shielded-default/manifest.json. */
   baseUrl: string
   /** Per-request timeout. Defaults to 30000. */
   requestTimeoutMs?: number
   /** Maximum decompressed chunk size. Defaults to 128 MiB. */
   maxChunkBytes?: number
-  /** Maximum concurrent CDN chunk requests. Defaults to 4; valid range is 1 through 8. */
+  /** Maximum concurrent CDN chunk requests. Defaults to 25 and accepts 1 through 25. */
   maxConcurrentChunkRequests?: number
 }
 
@@ -47,12 +48,84 @@ export interface ZeroIndexerOptions {
 export interface LightwalletdOptions {
   /** Ordered fallback gRPC-Web endpoints for the wallet's network. */
   fallbackUrls?: string[]
+  /** Concurrent transparent address history requests. Defaults to 6 and accepts 1 through 6. */
+  transparentHistoryConcurrency?: number
+  /** Defaults to inline. Background callers must schedule process_transparent_history_slice. */
+  transparentHistoryMode?: 'inline' | 'background'
   /** Timeout for unary requests and for the first message of a stream, in milliseconds. Defaults to 10000. */
   requestTimeoutMs?: number
   /** Timeout between messages in a block or transparent history stream, in milliseconds. Defaults to 30000. */
   streamIdleTimeoutMs?: number
   /** Total timeout per streaming RPC, in milliseconds. Defaults to 600000. */
   streamTotalTimeoutMs?: number
+}
+
+export interface TransparentHistorySliceResult {
+  /** Drained means no work is eligible now. Busy means this instance already has a slice running. */
+  state: 'drained' | 'more' | 'retry' | 'cancelled' | 'busy'
+  pending: boolean
+  /** Includes progress made before a retry or cancellation. Persist it with the wallet snapshot. */
+  walletChanged: boolean
+  /** Earliest known height at which work deferred by block height can start. */
+  nextEligibleHeight?: number
+  /** Earliest known retry time, expressed as a delay in milliseconds. */
+  retryAfterMs?: number
+}
+
+export interface BonsaiUtxo {
+  txid: string
+  outputIndex: number
+  valueZats: string
+  minedHeight: number
+  /** First valid spend block for coinbase outputs identified during discovery. */
+  maturityHeight?: number
+}
+
+export interface BonsaiHistoryEntry {
+  txid: string
+  minedHeight: number
+  feeZats?: string
+  received: BonsaiUtxo[]
+  spent: BonsaiUtxo[]
+}
+
+/** Zatoshi amounts at the indexed height, excluding inputs reserved by wallet transactions. */
+export interface BonsaiBalance {
+  totalBalance: string
+  spendableBalance: string
+  pendingBalance: string
+}
+
+export interface BonsaiDiscoveredReceiver {
+  index: number
+  address: string
+  balance: BonsaiBalance
+  utxos: BonsaiUtxo[]
+  history: BonsaiHistoryEntry[]
+}
+
+export interface BonsaiDiscovery {
+  receivers: BonsaiDiscoveredReceiver[]
+  nextReceiverIndex: number | undefined
+  height: number
+  blockHash: string
+}
+
+export type BonsaiStatus = 'inactive' | 'unknown' | 'pq_unavailable' | 'ready'
+
+export interface BonsaiTransferQuote {
+  amountZats: string
+  feeZats: string
+  quoteId: string
+}
+
+export interface MempoolReceive {
+  txid: string
+  accountId: number
+  amountZatoshis: string
+  expiryHeight?: number
+  bonsaiAddress?: string
+  outputIndex?: number
 }
 
 export type TransferOverallStatus = 'success' | 'partial' | 'unknown' | 'failed'
@@ -78,6 +151,24 @@ export interface TransferEstimate {
   marginalFeeZats: string
   transactionCount: number
   stepFeesZats: string[]
+  quoteId: string
+}
+
+export interface MessageSignature {
+  signature: string
+  pubkey: string
+  address: string
+}
+
+export interface UnifiedAddressComponents {
+  full_unified: string
+  unified?: string
+  orchard?: string
+  sapling?: string
+  sapling_zs?: string
+  transparent?: string
+  bonsai?: string
+  address_index?: number
 }
 
 export type VotingErrorCode =
@@ -257,9 +348,10 @@ export class Pczt {
    * Strips prover-only data so the PCZT is small enough to transport to an
    * external signer (e.g. Keystone) as an animated QR.
    *
-   * Mirrors the "redact for signer" role used by Zashi: removes spend
+   * Uses the `zcash_client_backend` full signer view: removes spend
    * witnesses (the per-note Merkle authentication paths that dominate the
-   * serialized size) and the `zcash_client_backend` proprietary metadata.
+   * serialized size) from the Sapling, Orchard and Ironwood bundles, dummy
+   * signing keys, and the `zcash_client_backend` proprietary metadata.
    * The signer only needs the spend randomizers, values and derivation
    * paths, so the redacted PCZT still produces valid signatures. The
    * original (full) PCZT must be retained and merged back with [`combine`]
@@ -389,6 +481,12 @@ export class WebVotingSession {
   resumeRound(round_id: string): Promise<VotingActionResult>
   roundProposals(round_id: string): Promise<VotingProposal[]>
   roundStatus(round_id: string): Promise<VotingRoundStatus>
+  /**
+   * Receives submission progress as `(stage, elapsedMs, completed, total)`.
+   * A negative `elapsedMs` indicates work is in progress. Proof counters are
+   * zero for stage-level events. Pass `null` to clear the listener.
+   */
+  setProgressListener(listener?: Function | null): void
   submitBallot(round_id: string, decisions: BallotDecision[]): Promise<VotingActionResult>
   submitDelegation(
     round_id: string,
@@ -416,6 +514,81 @@ export class WebWallet {
     batch_size: number | null | undefined,
     refresh: boolean
   ): Promise<string | undefined>
+  /**
+   * Recover Bonsai history and unspent outputs as of a single indexed block.
+   * Resume with the previous page's next receiver index, height and block hash.
+   * On `BonsaiDiscoveryReorg`, discard the earlier pages and restart from index zero.
+   */
+  bonsai_discover_account(
+    account_id: number,
+    phrase: string,
+    passphrase: string,
+    start_index: number,
+    limit: number,
+    checkpoint_height?: number | null,
+    checkpoint_hash?: string | null
+  ): Promise<BonsaiDiscovery>
+  /**
+   * Quote a fixed payment or Max from a receiver already derived or discovered for this account.
+   * `account_id` and `receiver_index` select the source. Pass the destination as `recipient` for both fixed payments and Max.
+   * Omit the amount for Max. Insufficient funds raise `InsufficientTransferFunds`.
+   */
+  bonsai_estimate_transfer(
+    account_id: number,
+    receiver_index: number,
+    recipient: string,
+    value_zats?: bigint | null,
+    expiry_delta_blocks?: number | null
+  ): Promise<BonsaiTransferQuote>
+  /**
+   * Read the balance of one receiver using this wallet's confirmation policy.
+   */
+  bonsai_get_balance(address: string): Promise<BonsaiBalance>
+  /**
+   * Read raw mined UTXOs. Use bonsai_get_balance for spendable and pending totals.
+   */
+  bonsai_get_utxos(address: string): Promise<BonsaiUtxo[]>
+  /**
+   * Derive and record a Bonsai receiver for a software account on an activated NU8 network.
+   * Index zero can be verified against RPC checkpoints while historical scanning is in progress.
+   */
+  bonsai_receive_address(
+    account_id: number,
+    phrase: string,
+    passphrase: string,
+    receiver_index: number
+  ): Promise<string>
+  bonsai_receive_ready(): Promise<boolean>
+  /**
+   * Spend the confirmed funds of one Bonsai receiver using an approved Max quote.
+   */
+  bonsai_send_all(
+    account_id: number,
+    phrase: string,
+    passphrase: string,
+    receiver_index: number,
+    recipient: string,
+    approved_quote_id: string,
+    expiry_delta_blocks?: number | null
+  ): Promise<TransferResult>
+  /**
+   * Read the current chain and PQ service readiness without account credentials.
+   */
+  bonsai_status(): Promise<BonsaiStatus>
+  /**
+   * Pay from one Bonsai receiver after verifying the approved quote. Omit the amount for Max.
+   * Throws `BonsaiQuoteChanged` before submission when the quote can no longer be honored.
+   */
+  bonsai_transfer(
+    account_id: number,
+    phrase: string,
+    passphrase: string,
+    receiver_index: number,
+    recipient: string,
+    approved_quote_id: string,
+    value_zats?: bigint | null,
+    expiry_delta_blocks?: number | null
+  ): Promise<TransferResult>
   create_account(
     account_name: string,
     seed_phrase: string,
@@ -428,7 +601,7 @@ export class WebWallet {
    *
    * # Arguments
    * * `account_name` - Display name for the account
-   * * `ufvk` - The encoded Unified Full Viewing Key exported by the device
+   * * `ufvk` - The encoded Unified Full Viewing Key exported by the device, with an Orchard or Sapling component
    * * `seed_fingerprint` - 32-byte ZIP-32 seed fingerprint exported by the device
    * * `account_hd_index` - ZIP-32 account index on the device
    * * `birthday_height` - Block height to start scanning from
@@ -463,12 +636,6 @@ export class WebWallet {
    * * `txid` - The transaction id in canonical (byte-reversed) hexadecimal.
    */
   enhance_transaction(txid: string): Promise<void>
-  estimate_orchard_migration_fee(
-    account_id: number,
-    to_address: string,
-    memo: Uint8Array | null | undefined,
-    marginal_fee_zats: bigint
-  ): Promise<bigint>
   estimate_pczt_max_transfer(
     account_id: number,
     to_address: string,
@@ -689,11 +856,14 @@ export class WebWallet {
    * # Returns
    *
    * Returns a UnifiedAddresses object containing:
-   * - unified: The shielded unified address (u1 format with Orchard/Sapling receivers only)
+   * - unified: The shielded unified address containing only Orchard/Sapling receivers
    * - orchard: Orchard-only unified address (if available)
-   * - sapling: Sapling-only unified address (u1 format, if available)
+   * - sapling: Sapling-only unified address (if available)
    * - sapling_zs: Sapling traditional address (zs format, if available)
    * - transparent: Transparent P2PKH address (if available)
+   *
+   * Derived unified addresses retain address expiry metadata. Addresses in the
+   * standalone Sapling and transparent formats are omitted when expiry metadata is present.
    *
    * # Example
    *
@@ -703,6 +873,10 @@ export class WebWallet {
    * ```
    */
   get_unified_addresses(account_id: number): Promise<any>
+  /**
+   * Return balances tracked by wallet sync. Bonsai outputs are queried separately
+   * and are excluded from the unshielded balance and account total.
+   */
   get_wallet_summary(): Promise<WalletSummary | undefined>
   /**
    * List the user-facing shielded receiving addresses generated for an account.
@@ -725,16 +899,6 @@ export class WebWallet {
     zero_indexer_options?: ZeroIndexerOptions | null,
     lightwalletd_options?: LightwalletdOptions | null
   )
-  oneclick_pczt_orchard_migration(
-    account_id: number,
-    to_address: string,
-    usk: UnifiedSpendingKey,
-    seed_fp: SeedFingerprint,
-    sapling_proof_gen_key: ProofGenerationKey | null | undefined,
-    memo: Uint8Array | null | undefined,
-    marginal_fee_zats: bigint,
-    expiry_delta_blocks?: number | null
-  ): Promise<string>
   oneclick_pczt_shield(
     account_id: number,
     usk: UnifiedSpendingKey,
@@ -789,15 +953,21 @@ export class WebWallet {
     marginal_fee_zats: bigint,
     expiry_delta_blocks?: number | null
   ): Promise<string>
+  /**
+   * Use the marginal fee from the estimate and the total fee approved by the user, in zatoshis.
+   * Throws `TransferFeeChanged` if the new proposal requires a different total fee.
+   */
   oneclick_transfer(
     account_id: number,
     to_address: string,
     value: bigint,
     usk: UnifiedSpendingKey,
     funding_source: 'shielded' | 'transparent',
-    memo?: Uint8Array | null,
-    marginal_fee_zats?: bigint | null,
-    expiry_delta_blocks?: number | null
+    memo: Uint8Array | null | undefined,
+    marginal_fee_zats: bigint,
+    approved_fee_zats: bigint,
+    expiry_delta_blocks?: number | null,
+    approved_quote_id?: string | null
   ): Promise<TransferResult>
   /**
    * Create an unsigned, unproven PCZT for a transfer (hardware wallet flow).
@@ -824,16 +994,6 @@ export class WebWallet {
     value: bigint,
     memo: Uint8Array | null | undefined,
     marginal_fee_zats: bigint
-  ): Promise<Pczt>
-  /**
-   * Create a V6 PCZT that sweeps spendable Orchard funds to this account's Ironwood pool.
-   */
-  pczt_orchard_migration_create(
-    account_id: number,
-    to_address: string,
-    memo: Uint8Array | null | undefined,
-    marginal_fee_zats: bigint,
-    expiry_delta_blocks?: number | null
   ): Promise<Pczt>
   /**
    * Prove and broadcast an externally signed PCZT (hardware wallet flow).
@@ -879,6 +1039,17 @@ export class WebWallet {
    */
   prepare_sync_batch_optimized(batch_size?: number | null): Promise<Uint8Array | undefined>
   /**
+   * Processes due transparent address history when background mode is enabled.
+   *
+   * A positive budget limits when new address queries may start. Active streams can finish
+   * after the budget expires. Aborting drops active work and preserves cursors for unfinished
+   * ranges. Callers persist completed work by saving the wallet snapshot.
+   */
+  process_transparent_history_slice(
+    budget_ms: number,
+    signal: AbortSignal
+  ): Promise<TransparentHistorySliceResult>
+  /**
    * Replay multiple journal entries in sequence (for recovery).
    */
   replay_journal_entries(entries: Uint8Array[]): Promise<void>
@@ -895,6 +1066,10 @@ export class WebWallet {
    * Returns true if more scan ranges remain.
    */
   scan_journal_entry(journal_data: Uint8Array): Promise<boolean>
+  scan_mempool_transactions(
+    transactions: Uint8Array[],
+    bonsai_defaults?: Map<any, any> | null
+  ): Promise<MempoolReceive[]>
   send_authorized_transactions(txids: Uint8Array): Promise<TransferResult>
   set_zero_indexer_options(options: ZeroIndexerOptions | null): void
   sync(): Promise<void>
@@ -970,6 +1145,13 @@ export function mnemonic_to_addresses(
   passphrase: string,
   account_index: number
 ): any
+
+export function mnemonic_to_bonsai_address(
+  network: string,
+  phrase: string,
+  passphrase: string,
+  account_index: number
+): string
 
 /**
  * Convert a mnemonic phrase to a seed with an optional passphrase.
@@ -1078,7 +1260,9 @@ export function mnemonic_to_transparent_address(
  *
  * # Returns
  *
- * A JSON object containing individual address types extracted from the unified address
+ * A JSON object containing individual address types extracted from the unified address.
+ * Derived unified addresses retain MUST-understand metadata. Standalone Sapling and
+ * transparent addresses are omitted when they cannot carry that metadata.
  *
  * # Example
  *
@@ -1090,7 +1274,30 @@ export function mnemonic_to_transparent_address(
  * // Select the receiver needed by the payment flow; avoid logging addresses.
  * ```
  */
-export function parse_unified_address(network: string, unified_address: string): any
+export function parse_unified_address(
+  network: string,
+  unified_address: string
+): UnifiedAddressComponents
+
+/**
+ * Controls sync timing logs for all wallets using this WASM instance. Disabled by default.
+ */
+export function set_sync_timing_enabled(enabled: boolean): void
+
+/**
+ * Sign the same UTF-8 message digest as sign_message_with_transparent using
+ * Bonsai and the wallet-specific ZcashMsg context. The account is a ZIP 32
+ * index and the external receiver index defaults to zero.
+ * Returns a Bonsai-only address, hex public key (40 bytes) and standard Base64 signature (7812 bytes).
+ */
+export function sign_message_with_bonsai(
+  network: string,
+  phrase: string,
+  passphrase: string,
+  account_index: number,
+  message: string,
+  receiver_index?: number | null
+): MessageSignature
 
 /**
  * Sign a message with the transparent address private key
@@ -1124,7 +1331,7 @@ export function sign_message_with_transparent(
   usk: UnifiedSpendingKey,
   message: string,
   address_index?: number | null
-): any
+): MessageSignature
 
 export function start(): void
 
@@ -1156,6 +1363,23 @@ export function task_worker_entry_point(ptr: number): void
  * ```
  */
 export function validate_mnemonic(phrase: string): void
+
+/**
+ * Verify a standard Base64 ZcashMsg signature and hex public key against the expected
+ * network and single-key Bonsai address. Malformed inputs and mismatches return false.
+ */
+export function verify_message_with_bonsai(
+  network: string,
+  address: string,
+  message: string,
+  pubkey: string,
+  signature: string
+): boolean
+
+/**
+ * Warms the shared ZKP2 proving cache. Call after `initThreadPool` resolves.
+ */
+export function warmVoteProvingCache(): Promise<void>
 
 export class wbg_rayon_PoolBuilder {
   private constructor()
@@ -1199,6 +1423,16 @@ export interface InitOutput {
   readonly __wbg_webwallet_free: (a: number, b: number) => void
   readonly generate_mnemonic: (a: number, b: number) => void
   readonly mnemonic_to_addresses: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number
+  ) => void
+  readonly mnemonic_to_bonsai_address: (
     a: number,
     b: number,
     c: number,
@@ -1269,6 +1503,20 @@ export interface InitOutput {
   readonly seedfingerprint_from_bytes: (a: number, b: number, c: number) => void
   readonly seedfingerprint_new: (a: number, b: number, c: number) => void
   readonly seedfingerprint_to_bytes: (a: number, b: number) => void
+  readonly set_sync_timing_enabled: (a: number) => void
+  readonly sign_message_with_bonsai: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number
+  ) => void
   readonly sign_message_with_transparent: (
     a: number,
     b: number,
@@ -1301,10 +1549,23 @@ export interface InitOutput {
     e: number,
     f: number
   ) => void
-  readonly unifiedspendingkey_to_sapling_proof_generation_key: (a: number) => number
+  readonly unifiedspendingkey_to_sapling_proof_generation_key: (a: number, b: number) => void
   readonly unifiedspendingkey_to_unified_full_viewing_key: (a: number) => number
   readonly validate_mnemonic: (a: number, b: number, c: number) => void
+  readonly verify_message_with_bonsai: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number
+  ) => number
   readonly walletsummary_account_balances: (a: number, b: number) => void
+  readonly warmVoteProvingCache: () => number
   readonly webvotingsession_checkEligibility: (a: number, b: number, c: number) => number
   readonly webvotingsession_clearRound: (a: number, b: number, c: number) => number
   readonly webvotingsession_discoverRounds: (a: number) => number
@@ -1321,6 +1582,7 @@ export interface InitOutput {
   readonly webvotingsession_resumeRound: (a: number, b: number, c: number) => number
   readonly webvotingsession_roundProposals: (a: number, b: number, c: number) => number
   readonly webvotingsession_roundStatus: (a: number, b: number, c: number) => number
+  readonly webvotingsession_setProgressListener: (a: number, b: number) => void
   readonly webvotingsession_storageKey: (a: number, b: number) => void
   readonly webvotingsession_submitBallot: (a: number, b: number, c: number, d: number) => number
   readonly webvotingsession_submitDelegation: (
@@ -1332,6 +1594,72 @@ export interface InitOutput {
   ) => number
   readonly webwallet_bench_download_range: (a: number, b: number, c: number) => number
   readonly webwallet_bench_prepare_sync_batch_timed: (a: number, b: number, c: number) => number
+  readonly webwallet_bonsai_discover_account: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number
+  ) => number
+  readonly webwallet_bonsai_estimate_transfer: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: bigint,
+    h: number
+  ) => number
+  readonly webwallet_bonsai_get_balance: (a: number, b: number, c: number) => number
+  readonly webwallet_bonsai_get_utxos: (a: number, b: number, c: number) => number
+  readonly webwallet_bonsai_receive_address: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number
+  ) => number
+  readonly webwallet_bonsai_receive_ready: (a: number) => number
+  readonly webwallet_bonsai_send_all: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number
+  ) => number
+  readonly webwallet_bonsai_status: (a: number) => number
+  readonly webwallet_bonsai_transfer: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: bigint,
+    n: number
+  ) => number
   readonly webwallet_create_account: (
     a: number,
     b: number,
@@ -1359,15 +1687,6 @@ export interface InitOutput {
   readonly webwallet_db_to_bytes: (a: number) => number
   readonly webwallet_db_to_bytes_chunked: (a: number, b: number) => number
   readonly webwallet_enhance_transaction: (a: number, b: number, c: number) => number
-  readonly webwallet_estimate_orchard_migration_fee: (
-    a: number,
-    b: number,
-    c: number,
-    d: number,
-    e: number,
-    f: number,
-    g: bigint
-  ) => number
   readonly webwallet_estimate_pczt_max_transfer: (
     a: number,
     b: number,
@@ -1448,19 +1767,6 @@ export interface InitOutput {
     j: number,
     k: number
   ) => void
-  readonly webwallet_oneclick_pczt_orchard_migration: (
-    a: number,
-    b: number,
-    c: number,
-    d: number,
-    e: number,
-    f: number,
-    g: number,
-    h: number,
-    i: number,
-    j: bigint,
-    k: number
-  ) => number
   readonly webwallet_oneclick_pczt_shield: (
     a: number,
     b: number,
@@ -1540,9 +1846,11 @@ export interface InitOutput {
     h: number,
     i: number,
     j: number,
-    k: number,
+    k: bigint,
     l: bigint,
-    m: number
+    m: number,
+    n: number,
+    o: number
   ) => number
   readonly webwallet_pczt_create: (
     a: number,
@@ -1564,16 +1872,6 @@ export interface InitOutput {
     g: number,
     h: bigint
   ) => number
-  readonly webwallet_pczt_orchard_migration_create: (
-    a: number,
-    b: number,
-    c: number,
-    d: number,
-    e: number,
-    f: number,
-    g: bigint,
-    h: number
-  ) => number
   readonly webwallet_pczt_prove_and_send: (a: number, b: number) => number
   readonly webwallet_pczt_shield_create: (a: number, b: number, c: bigint) => number
   readonly webwallet_prepare_sync_batch: (a: number, b: number, c: number) => number
@@ -1584,9 +1882,11 @@ export interface InitOutput {
     d: number
   ) => number
   readonly webwallet_prepare_sync_batch_optimized: (a: number, b: number) => number
+  readonly webwallet_process_transparent_history_slice: (a: number, b: number, c: number) => number
   readonly webwallet_replay_journal_entries: (a: number, b: number, c: number) => number
   readonly webwallet_rescan_range: (a: number, b: number, c: number) => number
   readonly webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
+  readonly webwallet_scan_mempool_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_send_authorized_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_set_zero_indexer_options: (a: number, b: number, c: number) => void
   readonly webwallet_sync: (a: number) => number
@@ -1627,11 +1927,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_16781: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_16798: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_12683: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_16783: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_12605: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22090: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22107: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14125: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22092: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14049: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

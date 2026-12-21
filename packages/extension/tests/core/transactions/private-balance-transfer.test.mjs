@@ -1,6 +1,14 @@
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import {
+  buildPublicPrivateSendPath,
+  buildZcashPublicPrivateSendPreviewRequest,
+  parsePublicPrivateSendDraft,
+  parsePublicPrivateSwapRoute
+} from '../../../src/popup/services/public-private-send-preview.ts'
 
+import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   buildCrossChainPrivateWithdrawReviewPath,
   buildPrivateDepositReviewPath,
@@ -20,6 +28,7 @@ import {
   listShieldFundingAssets,
   listShieldMoveDestinations,
   listShieldSendDestinations,
+  listShieldSolanaWithdrawAssets,
   selectDefaultShieldWithdrawSource,
   selectShieldWithdrawDestinationForNetwork,
   shieldFundingSources,
@@ -1146,4 +1155,275 @@ test('lists official cross-network USDC destinations from the managed catalog', 
     source: { protocolAssetId: sourceProtocolId, amountRaw: '10000' },
     destination: { chainId: 'eip155:8453', protocolAssetId: destinationProtocolId }
   })
+})
+
+test('Unshield pays SOL and Solana USDC only to the account Solana address', () => {
+  const solanaChainId = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+  const usdcMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const solProtocolId = 'nep141:sol.omft.near'
+  const usdcProtocolId = 'nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near'
+  const solAssetId = `${solanaChainId}/slip44:501`
+  const usdcAssetId = `${solanaChainId}/token:${usdcMint}`
+  const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
+  const own = solanaKey('own')
+  const chain = {
+    chain: {
+      id: solanaChainId,
+      family: 'solana',
+      displayName: 'Solana',
+      capabilities: { transaction: { status: 'available' } }
+    },
+    status: 'ready',
+    assets: [],
+    errorCodes: []
+  }
+  const tokens = [
+    { assetId: 'nep141:eth.omft.near', blockchain: 'eth', symbol: 'ETH', decimals: 18 },
+    { assetId: solProtocolId, blockchain: 'sol', symbol: 'SOL', decimals: 9 },
+    {
+      assetId: usdcProtocolId,
+      blockchain: 'sol',
+      symbol: 'USDC',
+      decimals: 6,
+      contractAddress: usdcMint
+    },
+    // Shield has no route for other Solana tokens.
+    {
+      assetId: 'nep141:sol-0000000000000000000000000000000000000000.omft.near',
+      blockchain: 'sol',
+      symbol: 'BONK',
+      decimals: 5,
+      contractAddress: solanaKey('bonk')
+    }
+  ]
+  const model = {
+    scope: { keyDomainId: 'wallet', accountId: 'account' },
+    status: 'ready',
+    chains: [chain],
+    assets: [],
+    ignoredAssetCount: 0,
+    confidential: {
+      status: 'ready',
+      assets: [
+        {
+          tokenId: solProtocolId,
+          protocolAssetId: solProtocolId,
+          availableRaw: '250000000',
+          assetId: solAssetId,
+          chainId: solanaChainId,
+          decimals: 9
+        }
+      ]
+    }
+  }
+  const options = listShieldSolanaWithdrawAssets(model, tokens, 'mainnet')
+  expect(options.map(item => [item.asset.asset.id, item.managed.protocolAssetId])).toEqual([
+    [solAssetId, solProtocolId],
+    [usdcAssetId, usdcProtocolId]
+  ])
+  expect(options[0].asset.balance.confidentialRaw).toBe('250000000')
+  expect(listShieldSolanaWithdrawAssets({ ...model, chains: [] }, tokens, 'mainnet')).toEqual([])
+  expect(
+    listShieldFundingAssets(model, [], tokens, 'mainnet').map(item => item.asset.asset.id)
+  ).toEqual([])
+
+  const unshield = {
+    ...options[0],
+    direction: 'unshield',
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    amountRaw: '100000000',
+    slippageBps: 50,
+    ownSolanaAddress: own,
+    dedupKey: 'unshield-sol'
+  }
+  const request = buildFixedShieldFundsRequest(unshield)
+  expect(request).toEqual({
+    network: 'mainnet',
+    keyDomainId: 'wallet',
+    accountId: 'account',
+    operation: 'withdraw',
+    sourceDomain: 'shield',
+    destinationDomain: 'public',
+    source: {
+      chainId: solanaChainId,
+      chainName: 'sol',
+      assetId: solAssetId,
+      protocolAssetId: solProtocolId,
+      amountRaw: '100000000'
+    },
+    destination: {
+      chainId: solanaChainId,
+      chainName: 'sol',
+      assetId: solAssetId,
+      protocolAssetId: solProtocolId
+    },
+    externalRecipient: own,
+    slippageBps: 50,
+    dedupKey: 'unshield-sol'
+  })
+  for (const invalid of [
+    { ownSolanaAddress: undefined },
+    { ownSolanaAddress: '0x3333333333333333333333333333333333333333' },
+    { ownSolanaAddress: `${own} ` },
+    { accountDomain: 'private' },
+    { amountRaw: '0' }
+  ]) {
+    expect(() => buildFixedShieldFundsRequest({ ...unshield, ...invalid })).toThrow()
+  }
+
+  const reviewed = { destinationAddress: own, externalRecipient: own }
+  expect(matchesFixedShieldFundsRecipient(reviewed, request, own)).toBe(true)
+  for (const changed of [
+    { destinationAddress: solanaKey('other') },
+    { externalRecipient: solanaKey('other') },
+    { purpose: 'move' }
+  ]) {
+    expect(matchesFixedShieldFundsRecipient({ ...reviewed, ...changed }, request, own)).toBe(false)
+  }
+  expect(matchesFixedShieldFundsRecipient(reviewed, request, solanaKey('other'))).toBe(false)
+})
+
+const zcashSendScope = {
+  walletId: 'wallet-1',
+  accountId: 'account-1',
+  network: 'mainnet',
+  assetId: 'nep141:zec.omft.near'
+}
+const zcashSendRecipient = `t1${'B'.repeat(33)}`
+const selectedReceiver = 'selected-quantum-safe-receiver'
+
+function confidentialSendReturnDraft(route, assetId) {
+  const draft = new URLSearchParams(route)
+  draft.delete('source')
+  draft.set('assetId', assetId)
+  draft.delete('publicPrivacySend')
+  draft.set('sendPrivately', '1')
+  return draft
+}
+
+test('binds Zcash Confidential Send to transparent funding and the original account', () => {
+  const scope = zcashSendScope
+  const recipient = zcashSendRecipient
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient, amount: '0.00199', maximum: true }),
+    'https://wallet.invalid'
+  )
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toMatchObject({
+    recipient,
+    amount: '0.00199',
+    maximum: false,
+    fundingSource: 'transparent'
+  })
+  expect(
+    parsePublicPrivateSwapRoute(route.searchParams, { ...scope, accountId: 'other' })
+  ).toBeNull()
+  route.searchParams.set('fundingSource', 'shielded')
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toBeNull()
+  route.searchParams.set('fundingSource', 'transparent')
+  route.searchParams.set('recipient', `tm${'B'.repeat(33)}`)
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toBeNull()
+  const tex = 'tex16dn6q2he97g552dq5e8ll8p6cnecatcnh8jxqp'
+  const texRoute = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient: tex.toUpperCase(), amount: '0.1' }),
+    'https://wallet.invalid'
+  )
+  expect(parsePublicPrivateSwapRoute(texRoute.searchParams, scope)?.recipient).toBe(tex)
+  expect(() =>
+    buildPublicPrivateSendPath({ ...scope, recipient: `u1${'q'.repeat(80)}`, amount: '0.1' })
+  ).toThrow()
+})
+
+test('preserves EVM Confidential Send Max and rejects an invalid return mode', () => {
+  const scope = { ...zcashSendScope, assetId: 'eip155:1/slip44:60' }
+  const recipient = '0x2222222222222222222222222222222222222222'
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, recipient, amount: '1.25', maximum: true }),
+    'https://wallet.invalid'
+  )
+  expect(route.pathname).toBe('/swap')
+  expect(parsePublicPrivateSwapRoute(route.searchParams, scope)).toMatchObject({
+    recipient,
+    amount: '1.25',
+    maximum: true
+  })
+  const draft = confidentialSendReturnDraft(route.searchParams, scope.assetId)
+  expect(parsePublicPrivateSendDraft(draft, scope)?.recipient).toBe(recipient)
+  draft.set('sourceMode', 'private')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  expect(() => buildPublicPrivateSendPath({ ...scope, recipient, amount: '0' })).toThrow(/Invalid/)
+})
+
+test('keeps the selected Quantum-Safe receiver across Confidential Send and return', () => {
+  const scope = zcashSendScope
+  const intent = {
+    recipient: zcashSendRecipient,
+    amount: '0.00199',
+    fundingSource: 'bonsai',
+    sourceAddress: selectedReceiver
+  }
+  const route = new URL(
+    buildPublicPrivateSendPath({ ...scope, ...intent, maximum: true }),
+    'https://wallet.invalid'
+  ).searchParams
+  expect(parsePublicPrivateSwapRoute(route, scope)).toMatchObject({ ...intent, maximum: false })
+
+  const draft = confidentialSendReturnDraft(route, scope.assetId)
+  draft.set('from', 'bonsai')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toMatchObject(intent)
+  expect(parsePublicPrivateSendDraft(draft, { ...scope, accountId: 'other' })).toBeNull()
+  draft.set('from', 'transparent')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  draft.set('from', 'bonsai')
+  draft.delete('fundingSource')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  draft.set('fundingSource', 'bonsai')
+  draft.delete('sourceAddress')
+  expect(parsePublicPrivateSendDraft(draft, scope)).toBeNull()
+  route.append('sourceAddress', 'other-quantum-safe-receiver')
+  expect(parsePublicPrivateSwapRoute(route, scope)).toBeNull()
+  expect(() => buildPublicPrivateSendPath({ ...scope, ...intent, network: 'testnet' })).toThrow(
+    'Invalid'
+  )
+})
+
+test('rejects a Quantum-Safe destination before requesting a Public Send privately quote', () => {
+  const recipient = 'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
+  expect(() =>
+    buildPublicPrivateSendPath({ ...zcashSendScope, recipient, amount: '0.002' })
+  ).toThrow(/Invalid/)
+})
+
+test('binds a Quantum-Safe preview to the selected receiver as its refund source', () => {
+  const token = {
+    assetId: zcashSendScope.assetId,
+    blockchain: 'zec',
+    rheaChainId: 'zcash',
+    rheaAddress: zcashSendScope.assetId,
+    decimals: 8,
+    symbol: 'ZEC',
+    isNative: true
+  }
+  const input = {
+    sourceTokens: [token],
+    destinationTokens: [token],
+    fundingSource: 'bonsai',
+    sender: selectedReceiver,
+    recipient: zcashSendRecipient,
+    amount: '0.00199',
+    slippage: 1,
+    quoteMode: 'best-price'
+  }
+  const preview = buildZcashPublicPrivateSendPreviewRequest(input)
+  const otherReceiver = buildZcashPublicPrivateSendPreviewRequest({
+    ...input,
+    sender: 'other-quantum-safe-receiver'
+  })
+  expect(preview.request).toMatchObject({
+    sender: input.sender,
+    recipient: input.recipient,
+    confidentiality: 'basic'
+  })
+  expect(otherReceiver.scopeKey).not.toBe(preview.scopeKey)
 })

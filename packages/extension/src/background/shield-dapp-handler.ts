@@ -1,7 +1,14 @@
 import type { Network } from '@/types'
+import { ZEC_DECIMALS } from '@/config/wallet'
+import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
+import { ZcashFeeQuoteExpiredError } from '@/core/zcash/transfer-result'
+import type {
+  ExternalShieldDepositScope as ShieldScope,
+  ReviewedShieldZcashDeposit
+} from '@/core/services/confidential-funding/confidential-external-deposit'
 import { isAddress } from 'viem'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
-import { ShieldProviderError, isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
+import { ShieldProviderError } from '@/core/dapp/shield-provider'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'
@@ -12,12 +19,6 @@ const CATALOG_KEYS = new Set([
   'sourceChainId',
   'destinationChainId'
 ])
-
-type ShieldScope = Readonly<{
-  network: Network
-  keyDomainId: string
-  accountId: string
-}>
 
 /**
  * Imported private-key accounts live in Storage V2 and clear the retained
@@ -51,11 +52,14 @@ function readParams(params: unknown): Record<string, unknown> {
   return params as Record<string, unknown>
 }
 
-function requireLayerOnly(params: unknown, label: string): void {
+function requireBalanceRefreshParams(params: unknown): void {
   const record = readParams(params)
   const keys = Object.keys(record)
   if (keys.length !== 1 || record.layer !== NEAR_CONFIDENTIAL_LAYER) {
-    throw new ShieldProviderError(-32602, `${label} requires layer "near-confidential".`)
+    throw new ShieldProviderError(
+      -32602,
+      'Shield balance refresh requires layer "near-confidential".'
+    )
   }
 }
 
@@ -175,6 +179,17 @@ function readQuoteAmount(value: unknown): string {
   return value
 }
 
+function readOptionalSwapType(
+  record: Record<string, unknown>
+): 'EXACT_INPUT' | 'EXACT_OUTPUT' | 'FLEX_INPUT' | undefined {
+  if (!Object.prototype.hasOwnProperty.call(record, 'swapType')) return undefined
+  const value = record.swapType
+  if (value !== 'EXACT_INPUT' && value !== 'EXACT_OUTPUT' && value !== 'FLEX_INPUT') {
+    throw new ShieldProviderError(-32602, 'Shield swap type is invalid.')
+  }
+  return value
+}
+
 type ShieldTransferDestination =
   | Readonly<{ kind: 'public'; chainId: string; address: string }>
   | Readonly<{ kind: 'confidential'; accountId: string; chainId?: string }>
@@ -251,7 +266,22 @@ function requireCatalogQuery(params: unknown): void {
   }
 }
 
-type ShieldApprovalAction = 'shieldConnect' | 'shieldReceive' | 'shieldTransfer'
+type ShieldApprovalAction = 'shieldReceive' | 'shieldTransfer'
+
+function shieldDepositFee(payment: ReviewedShieldZcashDeposit) {
+  return {
+    networkFee: formatBaseUnitDecimalAmount(payment.feeZats, ZEC_DECIMALS),
+    networkFeeExpiresAt: String(payment.submissionDeadline)
+  }
+}
+
+export interface ShieldDepositApproval {
+  refresh(): Promise<ReturnType<typeof shieldDepositFee>>
+  confirm(
+    displayedFee: string,
+    assertActive: () => void
+  ): Promise<ReturnType<typeof shieldDepositFee> | undefined>
+}
 
 function requireShieldOrigin(origin: string | undefined): string {
   if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) {
@@ -290,13 +320,12 @@ async function readAuthorizedShieldScope(input: {
   return scope
 }
 
-type ShieldSite = Readonly<{ origin: string; scope: ShieldScope }>
-
-async function readCurrentShieldSite(input: {
+async function requireConnectedShieldSite(input: {
   readonly origin?: string
   readonly scope: ShieldScope
   readonly readScope?: () => Promise<ShieldScope | null>
-}): Promise<ShieldSite> {
+  readonly walletConnected?: (origin: string, scope: ShieldScope) => Promise<boolean>
+}): Promise<Readonly<{ origin: string; scope: ShieldScope }>> {
   const origin = requireShieldOrigin(input.origin)
   const scope = await readAuthorizedShieldScope(input)
   if (!sameShieldScope(scope, input.scope)) {
@@ -305,20 +334,13 @@ async function readCurrentShieldSite(input: {
       'This site authorization changed. Review the request again.'
     )
   }
-  return Object.freeze({ origin, scope })
-}
-
-async function requireGrantedShieldSite(input: {
-  readonly origin?: string
-  readonly scope: ShieldScope
-  readonly readScope?: () => Promise<ShieldScope | null>
-  readonly coordinator: ConfidentialFundingCoordinator
-}): Promise<ShieldSite> {
-  const site = await readCurrentShieldSite(input)
-  if (!(await input.coordinator.shieldDappAuthorized(site.origin, site.scope))) {
-    throw new ShieldProviderError(4100, 'This site is not authorized for Shield.')
+  if (!input.walletConnected) {
+    throw new ShieldProviderError(4900, 'Shield authorization is unavailable.')
   }
-  return site
+  if (!(await input.walletConnected(origin, scope))) {
+    throw new ShieldProviderError(4100, 'This site is not authorized for the active account.')
+  }
+  return Object.freeze({ origin, scope })
 }
 
 export async function handleShieldDAppRequest(input: {
@@ -328,15 +350,10 @@ export async function handleShieldDAppRequest(input: {
   readonly origin?: string
   readonly scope: ShieldScope | null
   readonly readScope?: () => Promise<ShieldScope | null>
-  readonly requestApproval?: (
-    action: ShieldApprovalAction,
-    summary: Readonly<Record<string, string>>
-  ) => Promise<boolean>
-  readonly unlock?: () => Promise<void>
+  readonly walletConnected?: (origin: string, scope: ShieldScope) => Promise<boolean>
+  readonly requestApproval?: ShieldOperationRequest['requestApproval']
 }): Promise<
   Readonly<
-    | { layer: typeof NEAR_CONFIDENTIAL_LAYER; connected: true }
-    | { layer: typeof NEAR_CONFIDENTIAL_LAYER; connected: false }
     | { layer: typeof NEAR_CONFIDENTIAL_LAYER; balances: readonly unknown[] }
     | { layer: typeof NEAR_CONFIDENTIAL_LAYER; chains: readonly unknown[] }
     | { layer: typeof NEAR_CONFIDENTIAL_LAYER; tokens: readonly unknown[] }
@@ -363,82 +380,54 @@ export async function handleShieldDAppRequest(input: {
     origin: input.origin,
     scope: input.scope,
     readScope: input.readScope,
-    coordinator: input.coordinator
-  }
-  if (input.method === 'shield_connect') {
-    requireLayerOnly(input.params, 'Shield connect')
-    const { origin, scope } = await readCurrentShieldSite(site)
-    if (!input.requestApproval) {
-      throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-    }
-    let approved = false
-    try {
-      approved = await input.requestApproval('shieldConnect', { layer: NEAR_CONFIDENTIAL_LAYER })
-    } catch {
-      throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-    }
-    if (!approved) {
-      throw new ShieldProviderError(4001, 'The Shield connection was rejected.')
-    }
-    const grant = async () => {
-      const current = await readCurrentShieldSite(site)
-      if (current.origin !== origin || !sameShieldScope(current.scope, scope)) {
-        throw new ShieldProviderError(
-          4100,
-          'This site authorization changed. Review the request again.'
-        )
-      }
-      await site.coordinator.grantShieldDapp(origin, current.scope)
-    }
-    try {
-      await grant()
-    } catch (error) {
-      // Retrying the whole request after unlock would ask for a second approval.
-      if (!input.unlock || !isShieldUnlockRetryError(error)) throw error
-      await input.unlock()
-      await grant()
-    }
-    return Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, connected: true })
-  }
-  if (input.method === 'shield_disconnect') {
-    requireLayerOnly(input.params, 'Shield disconnect')
-    const { origin, scope } = await readCurrentShieldSite(site)
-    await input.coordinator.revokeShieldDapp(origin, scope)
-    return Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, connected: false })
+    walletConnected: input.walletConnected
   }
   if (input.method === 'shield_getQuote') {
-    const { scope } = await requireGrantedShieldSite(site)
+    const { scope } = await requireConnectedShieldSite(site)
     const record = readParams(input.params)
     const keys = Object.keys(record)
     if (record.layer !== NEAR_CONFIDENTIAL_LAYER) {
       throw new ShieldProviderError(-32602, 'Shield quote requires layer "near-confidential".')
     }
     const amount = readQuoteAmount(record.amount)
+    const quoteKeys = ['layer', 'action', 'amount', 'swapType']
     if (record.action === 'receive') {
       if (
-        keys.length !== 4 ||
-        keys.some(key => !['layer', 'action', 'amount', 'source'].includes(key))
+        keys.length < 4 ||
+        keys.length > 5 ||
+        keys.some(key => !['source', ...quoteKeys].includes(key))
       ) {
+        throw new ShieldProviderError(-32602, 'Shield receive quote is invalid.')
+      }
+      const swapType = readOptionalSwapType(record)
+      if (keys.length !== (swapType ? 5 : 4)) {
         throw new ShieldProviderError(-32602, 'Shield receive quote is invalid.')
       }
       return input.coordinator.quoteShieldDapp({
         scope,
         action: 'receive',
         amount,
+        ...(swapType ? { swapType } : {}),
         source: readTokenRef(record.source, 'Shield source')
       })
     }
     if (record.action === 'transfer') {
       if (
-        keys.length !== 5 ||
-        keys.some(key => !['layer', 'action', 'amount', 'token', 'destination'].includes(key))
+        keys.length < 5 ||
+        keys.length > 6 ||
+        keys.some(key => !['token', 'destination', ...quoteKeys].includes(key))
       ) {
+        throw new ShieldProviderError(-32602, 'Shield transfer quote is invalid.')
+      }
+      const swapType = readOptionalSwapType(record)
+      if (keys.length !== (swapType ? 6 : 5)) {
         throw new ShieldProviderError(-32602, 'Shield transfer quote is invalid.')
       }
       return input.coordinator.quoteShieldDapp({
         scope,
         action: 'transfer',
         amount,
+        ...(swapType ? { swapType } : {}),
         source: readTokenRef(record.token, 'Shield token'),
         destination: readTransferDestination(record.destination)
       })
@@ -446,9 +435,10 @@ export async function handleShieldDAppRequest(input: {
     throw new ShieldProviderError(-32602, 'Shield quote requires action "receive" or "transfer".')
   }
   if (input.method === 'shield_refreshBalances') {
-    requireLayerOnly(input.params, 'Shield balance refresh')
-    const { scope } = await requireGrantedShieldSite(site)
-    const balances = await input.coordinator.refreshShieldDappBalances(scope, false)
+    requireBalanceRefreshParams(input.params)
+    const { scope } = await requireConnectedShieldSite(site)
+    // Connect no longer creates the confidential session, so the first balance read does.
+    const balances = await input.coordinator.refreshShieldDappBalances(scope)
     return Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, balances })
   }
   if (
@@ -462,21 +452,23 @@ export async function handleShieldDAppRequest(input: {
       : Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, tokens: catalog.tokens })
   }
   if (input.method === 'shield_getTransactionStatus') {
-    const { scope } = await requireGrantedShieldSite(site)
+    const { scope } = await requireConnectedShieldSite(site)
     return input.coordinator.readShieldDappStatus({
       scope,
       operationId: readShieldOperationId(input.params)
     })
   }
   if (input.method === 'shield_receive' || input.method === 'shield_transfer') {
-    const { origin, scope } = await requireGrantedShieldSite(site)
+    const { origin, scope } = await requireConnectedShieldSite(site)
     const request = {
       params: input.params,
       coordinator: input.coordinator,
       origin,
       scope,
       requestApproval: input.requestApproval,
-      verifySite: () => requireGrantedShieldSite(site)
+      verifySite: async () => {
+        await requireConnectedShieldSite(site)
+      }
     }
     return input.method === 'shield_receive' ? receiveShield(request) : transferShield(request)
   }
@@ -497,6 +489,7 @@ const SHIELD_APPROVAL_FIELDS = [
   'feeBps',
   'networkFee',
   'networkFeeSymbol',
+  'networkFeeExpiresAt',
   'destinationAddress',
   'destinationChainName',
   'destinationSymbol',
@@ -526,9 +519,10 @@ interface ShieldOperationRequest {
   readonly scope: ShieldScope
   readonly requestApproval?: (
     action: ShieldApprovalAction,
-    summary: Readonly<Record<string, string>>
+    summary: Readonly<Record<string, string>>,
+    options?: { readonly shieldDeposit?: ShieldDepositApproval }
   ) => Promise<boolean>
-  readonly verifySite: () => Promise<ShieldSite>
+  readonly verifySite: () => Promise<void>
 }
 
 async function confirmApprovedShieldPlan(
@@ -536,19 +530,11 @@ async function confirmApprovedShieldPlan(
   prepared: Readonly<{ planId: string; payloadFingerprint: string }>,
   rejectPrepared: () => Promise<void>
 ): Promise<ShieldDappOperationReport> {
-  let current: ShieldSite
   try {
-    current = await input.verifySite()
+    await input.verifySite()
   } catch (error) {
     await rejectPrepared()
     throw error
-  }
-  if (!sameShieldScope(current.scope, input.scope)) {
-    await rejectPrepared()
-    throw new ShieldProviderError(
-      4100,
-      'This site authorization changed. Review the request again.'
-    )
   }
   const plan = await input.coordinator.confirm(prepared.planId, prepared.payloadFingerprint)
   return input.coordinator.reportStoredShieldDappPlan(plan)
@@ -556,31 +542,65 @@ async function confirmApprovedShieldPlan(
 
 async function approveExternalShieldReceive(
   input: ShieldOperationRequest,
-  prepared: Readonly<{ planId: string }>
+  prepared: Readonly<{ planId: string; payloadFingerprint: string }>
 ): Promise<ShieldDappOperationReport> {
   if (!input.requestApproval) {
     throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
   }
-  let approved = false
+  const order = {
+    scope: input.scope,
+    operationId: prepared.planId,
+    payloadFingerprint: prepared.payloadFingerprint
+  }
+  const initial = await input.coordinator.quoteShieldDappZcashReceive(order)
+  let open = true
+  let submission: Promise<ShieldDappOperationReport> | undefined
+  const verify = async (assertActive?: () => void) => {
+    await input.verifySite()
+    if (!open) throw new ShieldProviderError(4001, 'The Shield receive was rejected.')
+    assertActive?.()
+  }
+  const renew = async (assertActive?: () => void) => {
+    await verify(assertActive)
+    const payment = await input.coordinator.quoteShieldDappZcashReceive(order, initial)
+    await verify(assertActive)
+    return payment
+  }
+  const shieldDeposit: ShieldDepositApproval = {
+    refresh: async () => shieldDepositFee(await renew()),
+    confirm: async (displayedFee, assertActive) => {
+      const verifySite = () => verify(assertActive)
+      await verifySite()
+      if (!submission) {
+        const payment = await renew(assertActive)
+        const fee = shieldDepositFee(payment)
+        if (fee.networkFee !== displayedFee) return fee
+        submission ??= input.coordinator.submitShieldDappZcashReceive({ payment, verifySite })
+      }
+      const attempt = submission
+      try {
+        await attempt
+        return undefined
+      } catch (error) {
+        if (!(error instanceof ZcashFeeQuoteExpiredError)) throw error
+        if (submission === attempt) submission = undefined
+        return shieldDepositFee(await renew(assertActive))
+      }
+    }
+  }
+  await verify()
   try {
-    approved = await input.requestApproval('shieldReceive', shieldApprovalSummary(prepared))
-  } catch {
-    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-  }
-  if (!approved) {
-    throw new ShieldProviderError(4001, 'The Shield receive was rejected.')
-  }
-  const current = await input.verifySite()
-  if (!sameShieldScope(current.scope, input.scope)) {
-    throw new ShieldProviderError(
-      4100,
-      'This site authorization changed. Review the request again.'
+    const approved = await input.requestApproval(
+      'shieldReceive',
+      shieldApprovalSummary({ ...prepared, ...shieldDepositFee(initial), networkFeeSymbol: 'ZEC' }),
+      { shieldDeposit }
     )
+    if (!approved) throw new ShieldProviderError(4001, 'The Shield receive was rejected.')
+    if (!submission) throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
+    return await submission
+  } finally {
+    open = false
   }
-  return input.coordinator.submitShieldDappZcashReceive({
-    scope: current.scope,
-    operationId: prepared.planId
-  })
 }
 
 async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappOperationReport> {

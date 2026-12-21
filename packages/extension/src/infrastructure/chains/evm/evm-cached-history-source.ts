@@ -21,13 +21,10 @@ import type {
   FindEvmConfirmedReplacementInput,
   ReadEvmAddressActivityInput
 } from './evm-indexed-activity'
-import type {
-  EvmAnkrHistoryClient,
-  EvmAnkrHistoryResult,
-  EvmAnkrHistoryTarget
-} from './evm-ankr-history-client'
+import type { EvmHistoryClient, EvmHistoryResult, EvmHistoryTarget } from './evm-history-client'
 
 const DEFAULT_SUCCESS_TTL_MS = 5 * 60_000
+const LOCKED_SUCCESS_TTL_MS = 30 * 60_000
 const DEFAULT_PENDING_TTL_MS = 30_000
 const DEFAULT_FAILURE_BACKOFF_MS = 60_000
 const MAX_ITEMS = 2_000
@@ -187,16 +184,18 @@ function hasPendingItems(items: readonly ActivityItem[]): boolean {
 function cacheRetryAfter(
   record: EvmHistoryCacheRecord,
   pendingTtlMs: number,
-  trackedAssetKey?: string
+  trackedAssetKey?: string,
+  locked = false
 ): number {
-  if (
-    record.successfulSyncAt === record.lastAttemptAt &&
-    trackedAssetsChanged(record, trackedAssetKey)
-  )
-    return record.lastAttemptAt
-  return record.successfulSyncAt === record.lastAttemptAt && hasPendingItems(record.items)
-    ? Math.min(record.retryAfter, record.lastAttemptAt + pendingTtlMs)
-    : record.retryAfter
+  if (record.successfulSyncAt !== record.lastAttemptAt) return record.retryAfter
+  if (trackedAssetsChanged(record, trackedAssetKey)) return record.lastAttemptAt
+  if (hasPendingItems(record.items)) {
+    return Math.min(record.retryAfter, record.lastAttemptAt + pendingTtlMs)
+  }
+  if (locked && record.retryAfter >= record.lastAttemptAt + DEFAULT_SUCCESS_TTL_MS) {
+    return Math.max(record.retryAfter, record.lastAttemptAt + LOCKED_SUCCESS_TTL_MS)
+  }
+  return record.retryAfter
 }
 
 function successfulRecord(input: {
@@ -479,9 +478,9 @@ export function createCachedOnlyEvmActivityHistorySource(
   })
 }
 
-export function createCachedEvmAnkrHistoryBatchSource(options: {
-  readonly source: EvmAnkrHistoryClient
-  readonly trackedAssetKeys?: ReadonlyMap<string, string>
+export function createCachedEvmHistoryBatchSource(options: {
+  readonly source: EvmHistoryClient
+  readonly trackedAssetKey?: string
   readonly cache?: EvmHistoryCacheRepository
   readonly now?: () => number
 }) {
@@ -501,8 +500,8 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
 
   return Object.freeze({
     readAddressActivities: async (
-      targets: readonly Omit<EvmAnkrHistoryTarget, 'fromBlock'>[],
-      signal?: AbortSignal
+      targets: readonly Omit<EvmHistoryTarget, 'fromBlock'>[],
+      { signal, locked = false }: { signal?: AbortSignal; locked?: boolean } = {}
     ): Promise<ReadonlyMap<string, readonly ActivityItem[]>> => {
       if (targets.length === 0) return new Map()
       const address = normalizeAddress(targets[0].address)
@@ -522,6 +521,7 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
         scope.keyDomainId,
         scope.accountId,
         address,
+        locked,
         targets.map(target => target.chainId).sort()
       ])
       const existing = signal ? undefined : pending.get(key)
@@ -543,27 +543,27 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
         const attemptedAt = now()
         const due = targets.flatMap((target, index) => {
           const record = cached[index]
-          const trackedAssetKey = options.trackedAssetKeys?.get(target.chainId)
           if (
             record &&
             !record.items.some(isLegacyInferredEvmActivity) &&
-            attemptedAt < cacheRetryAfter(record, DEFAULT_PENDING_TTL_MS, trackedAssetKey)
+            attemptedAt <
+              cacheRetryAfter(record, DEFAULT_PENDING_TTL_MS, options.trackedAssetKey, locked)
           ) {
-            output.set(target.chainId, normalizeItems(record?.items ?? [], scope))
+            output.set(target.chainId, normalizeItems(record.items, scope))
             return []
           }
           return [
             {
               ...target,
               address,
-              fromBlock: incrementalStartBlock(record, trackedAssetKey),
+              fromBlock: incrementalStartBlock(record, options.trackedAssetKey),
               previous: record
             }
           ]
         })
         if (due.length === 0) return output
 
-        let fresh: ReadonlyMap<string, EvmAnkrHistoryResult>
+        let fresh: ReadonlyMap<string, EvmHistoryResult>
         try {
           fresh = await options.source.readAddressActivities(due, signal)
         } catch (error) {
@@ -574,14 +574,11 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
           due.length > 1
             ? due.filter(target => {
                 const result = resolved.get(target.chainId)
+                if (!result) return false
+                if (!('error' in result)) return result.retrySingleChain
                 return (
-                  result !== undefined &&
-                  (('incomplete' in result && result.retrySingleChain) ||
-                    ('items' in result && result.retrySingleChain) ||
-                    ('error' in result &&
-                      result.error instanceof EvmRpcError &&
-                      (result.error.code === 'network-unavailable' ||
-                        result.error.code === 'timeout')))
+                  result.error instanceof EvmRpcError &&
+                  (result.error.code === 'network-unavailable' || result.error.code === 'timeout')
                 )
               })
             : []
@@ -616,7 +613,7 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
           due.map(async target => {
             const result = resolved.get(target.chainId)
             const previous = target.previous
-            if (result && 'incomplete' in result) {
+            if (!result || !('items' in result)) {
               const failure = failedRecord({
                 chainId: target.chainId,
                 address,
@@ -626,20 +623,8 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
                 failureBackoffMs: DEFAULT_FAILURE_BACKOFF_MS
               })
               output.set(target.chainId, failure.items)
-              await persist(failure)
-              return
-            }
-            if (!result || 'error' in result) {
-              const failure = failedRecord({
-                chainId: target.chainId,
-                address,
-                scope,
-                attemptedAt,
-                previous,
-                failureBackoffMs: DEFAULT_FAILURE_BACKOFF_MS
-              })
-              output.set(target.chainId, failure.items)
-              if (!(result?.error instanceof EvmRpcError && result.error.code === 'cancelled')) {
+              const error = result && 'error' in result ? result.error : undefined
+              if (!(error instanceof EvmRpcError && error.code === 'cancelled')) {
                 await persist(failure)
               }
               return
@@ -657,7 +642,7 @@ export function createCachedEvmAnkrHistoryBatchSource(options: {
               historyPageCount: 1,
               successTtlMs: DEFAULT_SUCCESS_TTL_MS,
               pendingTtlMs: DEFAULT_PENDING_TTL_MS,
-              trackedAssetKey: options.trackedAssetKeys?.get(target.chainId)
+              trackedAssetKey: options.trackedAssetKey
             })
             output.set(target.chainId, record.items)
             await persist(record)

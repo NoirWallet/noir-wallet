@@ -1,10 +1,31 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createJsonRpcFailoverFetch } from '../../../src/infrastructure/chains/json-rpc-failover-fetch.ts'
+import { FetchError } from '../../../src/lib/fetch/errors.ts'
 
 const endpoints = [{ url: 'https://primary.example' }, { url: 'https://backup.example' }]
 const request = method => ({ jsonrpc: '2.0', id: 1, method, params: [] })
 const requestOptions = { timeoutMs: 1000, maxBytes: 1024 }
+
+test('stops failover on transport failures during attestation and reads', async () => {
+  const failure = new Error('RPC request failed', { cause: FetchError.transport('unknown') })
+  const calls = []
+  const rpcFetch = createJsonRpcFailoverFetch(
+    endpoints,
+    async url => {
+      calls.push(url)
+      if (calls.length === 1) throw failure
+    },
+    async url => {
+      calls.push(url)
+      throw failure
+    }
+  )
+  const read = () => rpcFetch(endpoints[0].url, request('getSignatureStatuses'), requestOptions)
+  await expect(read()).rejects.toBe(failure)
+  await expect(read()).rejects.toBe(failure)
+  expect(calls).toEqual([endpoints[0].url, endpoints[0].url, endpoints[0].url])
+})
 
 test('uses an attested backup after an endpoint failure and keeps it active', async () => {
   const calls = []

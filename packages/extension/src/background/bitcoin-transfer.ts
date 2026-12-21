@@ -31,8 +31,7 @@ import {
   IndexedDbCredentialRepository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { formatLogError } from '@/lib/log-format'
-import { logger } from '@/lib/logger'
+import { formatLogError, logger } from '@/lib/logger'
 import { BITCOIN_TRANSACTION_MONITOR_ALARM } from './bitcoin-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
 import { BackgroundBitcoinTransferController } from './bitcoin-transfer-controller'
@@ -40,7 +39,6 @@ import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { credentialSession } from './credential-session'
 import { recordRheaSwapGraphBroadcast } from './rhea-swap'
-import { reportBackgroundSendBroadcast } from './analytics/send-broadcast'
 import { requireSelectedTransferNetwork } from './transfer-account-network-selection'
 
 export { BackgroundBitcoinTransferController } from './bitcoin-transfer-controller'
@@ -143,9 +141,7 @@ function createBackgroundBitcoinRuntime(customRpcUrl?: string): BackgroundBitcoi
     changeReservations,
     inputReservations,
     onPendingBroadcast: scheduleMonitor,
-    onBroadcastAccepted: async (input, recovered) => {
-      if (recovered || input.graph.root.intent?.protocol?.provider === 'rhea-cross-chain-dex')
-        reportBackgroundSendBroadcast(input.graph)
+    onBroadcastAccepted: async input => {
       const result = await balanceUpdater.applyBroadcast(input)
       if (result.errors > 0) {
         logger.warn(
