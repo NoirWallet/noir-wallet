@@ -1,5 +1,5 @@
 /**
- * Community Feedback Rewards (/feedback-rewards, FeedbackRewards.tsx): people write to the team
+ * Community Feedback Rewards (/feedback, FeedbackRewards.tsx): people write to the team
  * ("Dear Noir,"), and after each round the team picks the three most useful letters, which share
  * 0.5 ZEC. It runs for six two-week rounds, from Dec 21, 2026 to Mar 15, 2027. Each round's public
  * review opens in a dialog on the page (FeedbackReview.tsx). Security issues go to the HackenProof

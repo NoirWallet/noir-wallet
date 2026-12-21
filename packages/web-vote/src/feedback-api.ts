@@ -1,5 +1,5 @@
 /**
- * The letters of the feedback program (the site's /feedback-rewards page):
+ * The letters of the feedback program (the site's /feedback page):
  * - POST /api/feedback takes a letter while a round is open.
  * - GET /api/feedback/config tells the form whether to show Cloudflare Turnstile.
  * - GET /api/feedback/export hands the team every letter as CSV (or JSON), behind a bearer token.

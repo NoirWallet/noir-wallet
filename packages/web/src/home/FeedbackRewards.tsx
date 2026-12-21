@@ -1,5 +1,5 @@
 /**
- * /feedback-rewards: the Community Feedback Rewards page, in the home page's look (site.css for
+ * /feedback: the Community Feedback Rewards page, in the home page's look (site.css for
  * the header, footer, type and buttons; feedback-rewards.css for the rest). It is kept short: a
  * title, then the letter ("Dear Noir,") on a sheet of cream writing paper, with the rules in a
  * narrow column beside it, so writing and reading take little time. Each round's public review opens in a dialog (FeedbackReview.tsx).
@@ -525,7 +525,7 @@ function LetterForm({
           ref={contact}
           type="text"
           autoComplete="off"
-          placeholder="X, Telegram or email (optional)"
+          placeholder="X-name, TG-name or email (optional)"
           value={draft.contact}
           aria-invalid={problems.contact ? true : undefined}
           aria-describedby={describedBy('contact')}

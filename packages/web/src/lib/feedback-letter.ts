@@ -1,5 +1,5 @@
 /**
- * The letter on /feedback-rewards: checked here first, so most mistakes show up next to their
+ * The letter on /feedback: checked here first, so most mistakes show up next to their
  * field, then sent to the feedback Worker (packages/web-vote, feedback-api.ts). The Worker answers
  * with the round the letter counts toward, never with how many letters there are.
  */
@@ -65,7 +65,9 @@ const ADDRESS_PROBLEMS = {
 } as const
 
 const LINK_PROBLEM = 'Use a full web link, such as a Google Doc or a GitHub pull request.'
-const CONTACT_PROBLEM = `Keep it under ${LETTER_LIMITS.contact} characters.`
+const CONTACT_PROBLEM =
+  'Write it as X-name or TG-name, or use an email address, so we know where to find you.'
+const CONTACT_LENGTH_PROBLEM = `Keep it under ${LETTER_LIMITS.contact} characters.`
 // Control characters other than tabs and line breaks, which the Worker refuses
 const LETTER_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
 const LINE_CONTROL = /[\u0000-\u001f\u007f]+/g
@@ -91,6 +93,30 @@ function isWebLink(text: string): boolean {
   }
 }
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// Where the name is ("X", "tg", "t.me"), something between the two, then the name
+const PROFILE =
+  /^(?:https?:\/\/)?(?:www\.)?(x|x\.com|twitter|twitter\.com|tg|telegram|t\.me)(?:\s*[-:：/]\s*@?|\s+@?|@)(\w+)\/?$/i
+
+/**
+ * A contact the way the team reads it: "X-name", "TG-name" or an email address, or several of them
+ * with commas between. Profile links and small slips ("x: @name") are put into that form. Null when
+ * it doesn't say where the name belongs, such as "@name" alone.
+ */
+export function contactOf(typed: string): string | null {
+  const contacts = typed
+    .split(/[,，;]/)
+    .map(part => part.trim())
+    .filter(part => part !== '')
+    .map(part => {
+      if (EMAIL.test(part)) return part
+      const profile = PROFILE.exec(part)
+      if (!profile) return null
+      return `${/^(x|twitter)/i.test(profile[1]) ? 'X' : 'TG'}-${profile[2]}`
+    })
+  return contacts.includes(null) ? null : contacts.join(', ')
+}
+
 /** What to fix before the letter can go, by field; empty when it's ready */
 export function letterProblems(draft: LetterDraft): Partial<Record<LetterField, string>> {
   const problems: Partial<Record<LetterField, string>> = {}
@@ -106,19 +132,25 @@ export function letterProblems(draft: LetterDraft): Partial<Record<LetterField, 
   if (link !== '' && !isWebLink(link)) problems.link = LINK_PROBLEM
   const address = checkShieldedAddress(draft.address)
   if (!address.ok) problems.address = ADDRESS_PROBLEMS[address.problem]
-  if (characters(draft.contact.trim()) > LETTER_LIMITS.contact) problems.contact = CONTACT_PROBLEM
+  const contact = contactOf(draft.contact.replace(LINE_CONTROL, ' '))
+  if (contact === null) {
+    problems.contact = CONTACT_PROBLEM
+  } else if (characters(contact) > LETTER_LIMITS.contact) {
+    problems.contact = CONTACT_LENGTH_PROBLEM
+  }
   return problems
 }
 
 /** The letter as the Worker takes it */
 export function letterPayload(draft: LetterDraft, turnstileToken: string | null) {
+  const contact = draft.contact.replace(LINE_CONTROL, ' ').trim()
   return {
     persona: draft.persona,
     prompts: draft.prompts,
     letter: draft.letter.replace(/\r\n?/g, '\n').replace(LETTER_CONTROL, '').trim(),
     link: withScheme(draft.link.replace(LINE_CONTROL, '')),
     address: draft.address,
-    contact: draft.contact.replace(LINE_CONTROL, ' ').trim(),
+    contact: contactOf(contact) ?? contact,
     subject: draft.subject,
     ...(turnstileToken ? { turnstileToken } : {})
   }
@@ -144,9 +176,9 @@ const ERRORS: Record<string, LetterError> = {
   ),
   INVALID_ADDRESS: new LetterError(ADDRESS_PROBLEMS.invalid, 'address'),
   INVALID_LINK: new LetterError(LINK_PROBLEM, 'link'),
-  INVALID_CONTACT: new LetterError(CONTACT_PROBLEM, 'contact'),
+  INVALID_CONTACT: new LetterError(CONTACT_LENGTH_PROBLEM, 'contact'),
   NOT_OPEN: new LetterError('Letters aren’t open yet. Please come back when the round starts.'),
-  CLOSED: new LetterError('Letters are closed: the trial has ended.'),
+  CLOSED: new LetterError('Letters are closed: the last round is over.'),
   RATE_LIMITED: new LetterError(
     'You’ve sent several letters in a short time. Please send this one in an hour.'
   ),

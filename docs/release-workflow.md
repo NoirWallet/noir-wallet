@@ -221,7 +221,7 @@ Failure logs contain only bounded diagnostic fields and the outcome, never recip
 
 ### Feedback Letters
 
-The feedback page at `https://www.zknoir.com/feedback-rewards` sends its letters to the same Worker, under `/api/feedback`:
+The feedback page at `https://www.zknoir.com/feedback` sends its letters to the same Worker, under `/api/feedback`:
 
 - `POST /api/feedback` stores a letter while a round is open, in the `FeedbackLetters` Durable Object (object name `feedback-letters-v1`, created by migration `v2`). It answers with the round only, never with how many letters there are.
 - `GET /api/feedback/config` tells the page whether Cloudflare Turnstile is on.
@@ -259,7 +259,7 @@ ORDER BY created_at DESC
 LIMIT 50;
 ```
 
-`sender` is a salted hash of the sender's IP address, so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
+`contact` is `X-name`, `TG-name` or an email address: the form asks for that format, and puts profile links and small slips such as `x: @name` into it. `sender` is a salted hash of the sender's IP address, so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
 
 Merge the website change first, then deploy the Worker from `main` as described below. Nothing links to the page until it is announced, so the page can wait for the Worker. Announce it only after the feedback check below passes.
 

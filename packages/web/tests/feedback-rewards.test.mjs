@@ -25,6 +25,7 @@ import {
   LetterError,
   PREVIEW_SUFFIX,
   TEST_ROUND,
+  contactOf,
   feedbackApi,
   isPreviewHost,
   letterPayload,
@@ -183,6 +184,34 @@ test('a letter is checked before it goes, with a message for each field', () => 
   assert.match(letterProblems({ ...DRAFT, address: '' }).address, /Add the shielded ZEC address/)
   assert.match(letterProblems({ ...DRAFT, address: `${SAPLING.slice(0, -1)}q` }).address, /typos/)
   assert.deepEqual(letterProblems({ ...DRAFT, link: 'docs.google.com/document/d/1' }), {})
+})
+
+test('a contact says whether it is on X or Telegram, or is an email address', () => {
+  for (const [typed, sent] of [
+    ['X-noir_fan', 'X-noir_fan'],
+    ['x: @noir_fan', 'X-noir_fan'],
+    ['Twitter noir_fan', 'X-noir_fan'],
+    ['https://x.com/noir_fan', 'X-noir_fan'],
+    ['TG-noir_fan', 'TG-noir_fan'],
+    ['tg@noir_fan', 'TG-noir_fan'],
+    ['Telegram：@noir_fan', 'TG-noir_fan'],
+    ['t.me/noir_fan', 'TG-noir_fan'],
+    ['fan@example.com', 'fan@example.com'],
+    ['X-noir_fan, TG-fan_noir', 'X-noir_fan, TG-fan_noir'],
+    // Leaving it out is fine
+    ['  ', '']
+  ]) {
+    assert.equal(contactOf(typed), sent, typed)
+    assert.equal(letterProblems({ ...DRAFT, contact: typed }).contact, undefined, typed)
+    assert.equal(letterPayload({ ...DRAFT, contact: typed }, null).contact, sent, typed)
+  }
+  // Nobody could tell where these belong
+  for (const typed of ['@noir_fan', 'noir_fan', 'xavier', 'X-', 'X-noir_fan, @fan_noir']) {
+    assert.equal(contactOf(typed), null, typed)
+    assert.match(letterProblems({ ...DRAFT, contact: typed }).contact, /X-name or TG-name/, typed)
+  }
+  const long = Array.from({ length: 30 }, (_, index) => `X-noir_fan_${index}`).join(', ')
+  assert.match(letterProblems({ ...DRAFT, contact: long }).contact, /under 200 characters/)
 })
 
 test('links get https:// when typed without it, and stray control characters are dropped', () => {

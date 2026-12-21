@@ -114,7 +114,7 @@ test('a chat button opens the chat, or asks for it while the widget is loading',
   const urls = []
   const page = zE => ({
     zE,
-    location: { href: 'https://www.zknoir.com/feedback-rewards#submit' },
+    location: { href: 'https://www.zknoir.com/feedback#submit' },
     history: { state: null, replaceState: (state, unused, url) => urls.push(url) }
   })
   openZendeskChat(page((...args) => calls.push(args)))
@@ -122,7 +122,7 @@ test('a chat button opens the chat, or asks for it while the widget is loading',
   assert.deepEqual(urls, [])
 
   openZendeskChat(page(undefined))
-  assert.deepEqual(urls, ['https://www.zknoir.com/feedback-rewards?zendesk=1#submit'])
+  assert.deepEqual(urls, ['https://www.zknoir.com/feedback?zendesk=1#submit'])
   // The widget opens the chat for that URL when it connects
   const loading = harness(urls[0], false)
   loading.load()

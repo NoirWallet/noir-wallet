@@ -22,6 +22,7 @@ function normalizePath(path: string): string {
  */
 const MOVED_PATHS: Readonly<Record<string, string>> = {
   '/shield-and-win': '/campaign',
+  '/feedback-rewards': '/feedback',
   // The BN254 monitor's preview address, and its path typed in lower case
   '/privacy': '/BN254Monitor',
   '/bn254monitor': '/BN254Monitor'
@@ -73,7 +74,7 @@ export default function App() {
         <ShieldAndWinPage />
       </Suspense>
     )
-  } else if (path === '/feedback-rewards') {
+  } else if (path === '/feedback') {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <FeedbackRewards />

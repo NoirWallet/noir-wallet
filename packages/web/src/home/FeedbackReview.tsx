@@ -1,5 +1,5 @@
 /**
- * The Public Review dialog on /feedback-rewards: where each round's public review stands. While a
+ * The Public Review dialog on /feedback: where each round's public review stands. While a
  * round is open its review is to be held; once the team posts it (REVIEWS in feedbackProgram.ts),
  * the round shows the review, the top three and their payouts. It never says how many letters
  * came in.
