@@ -261,7 +261,7 @@ LIMIT 50;
 
 `contact` is `X-name`, `TG-name` or an email address: the form asks for that format, and puts profile links and small slips such as `x: @name` into it. `sender` is a salted hash of the sender's IP address, so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
 
-Merge the website change first, then deploy the Worker from `main` as described below. Nothing links to the page until it is announced, so the page can wait for the Worker. Announce it only after the feedback check below passes.
+Merge the website change first, then deploy the Worker from `main` as described below. The site's footer links to the page, so do both on the same day when a change needs both, then run the feedback check below.
 
 ### Deployment and Recovery
 

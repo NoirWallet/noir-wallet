@@ -167,6 +167,7 @@ test('the sitemap lists the open pages, and robots.txt points to it', () => {
       'https://www.zknoir.com/zcash-wallet',
       'https://www.zknoir.com/privacy-wallet',
       'https://www.zknoir.com/campaign',
+      'https://www.zknoir.com/feedback',
       'https://www.zknoir.com/changelog',
       'https://www.zknoir.com/BN254Monitor'
     ]
