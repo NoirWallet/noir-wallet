@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, startTransition, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
 import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
 import { currentAddress } from './moved'
+import { pageUrl, seoPageFor } from './seo'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
@@ -13,7 +14,31 @@ const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
 const PqReadiness = lazy(() => import('./home/PqReadiness'))
 
 export default function App() {
-  const { path, search, hash } = currentAddress(window.location)
+  const [{ path, search, hash, opened }, setAddress] = useState(() => ({
+    ...currentAddress(window.location),
+    /** By a link on another page (openPage), rather than loaded, or gone back to */
+    opened: false
+  }))
+  // The page showing stays until the next one has loaded
+  useEffect(() => {
+    const follow = (event: PopStateEvent) =>
+      startTransition(() =>
+        setAddress(current => {
+          const next = currentAddress(window.location)
+          return next.path === current.path ? current : { ...next, opened: !event.isTrusted }
+        })
+      )
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [])
+  useLayoutEffect(() => {
+    if (!opened) return
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    // The link that was clicked went away with its page: the new page's tab takes its place
+    document
+      .querySelector<HTMLElement>('main [aria-current="page"]')
+      ?.focus({ preventScroll: true })
+  }, [opened, path])
   const redirectUrl =
     path === '/github'
       ? __WALLET_REPOSITORY_URL__
@@ -34,6 +59,11 @@ export default function App() {
       window.history.replaceState(window.history.state, '', `${path}${search}${hash}`)
     }
   }, [path, search, hash])
+
+  // Phones share a page by its canonical address, which the HTML gives for the page that was loaded
+  useEffect(() => {
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', pageUrl(seoPageFor(path)))
+  }, [path])
 
   if (redirectUrl) {
     return null

@@ -9,8 +9,9 @@
  */
 import './privacy-dashboard.css'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { PRIVACY } from '../seo'
+import { BN254 } from '../seo'
 import { prefersReducedMotion, useReveals } from './motion'
+import { MonitorTabs } from './MonitorTabs'
 import { MARKET_URL } from './privacy/address'
 import {
   buildDataset,
@@ -917,7 +918,7 @@ export default function PrivacyDashboard() {
 
   useEffect(() => {
     const previous = document.title
-    document.title = PRIVACY.title
+    document.title = BN254.title
     return () => {
       document.title = previous
     }
@@ -944,6 +945,7 @@ export default function PrivacyDashboard() {
     <>
       <SiteHeader base="/" />
       <main className="pd">
+        <MonitorTabs current={BN254} />
         <PageTitle dataset={dataset} now={now} />
         <Exposure dataset={dataset} risk={filters.risk} onPick={toggle} />
         <FixProgressSection progress={progress} onOpen={openRow} onShowAll={() => show('bn254')} />

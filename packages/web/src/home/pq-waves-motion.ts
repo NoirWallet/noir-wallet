@@ -247,7 +247,12 @@ export function createMotion(canvas: HTMLCanvasElement): WavesMotion | null {
   const strands = program(STRAND_VS, STRAND_FS)
   const dots = program(DOT_VS, BOX_FS)
   const stars = program(STAR_VS, BOX_FS)
-  const stop = () => programs.forEach(made => gl.deleteProgram(made))
+  const stop = () => {
+    programs.forEach(made => gl.deleteProgram(made))
+    // Browsers keep about 16 of these at a time, and drop the oldest for the next. One that is still
+    // in the page may start again (React's strict mode), and a lost one would not
+    if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
   if (!programs.every(made => gl.getProgramParameter(made, gl.LINK_STATUS))) {
     stop()
     return null

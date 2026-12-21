@@ -11,13 +11,15 @@
  */
 import './pq-readiness.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { QUANTUM } from '../seo'
+import { openPage } from '../navigate'
+import { BN254, QUANTUM } from '../seo'
+import { MonitorTabs } from './MonitorTabs'
+import { useReveals } from './motion'
 import { PqChainPanel, type PanelChain } from './PqChainPanel'
 import { PqIcon, type PqIconName } from './PqIcons'
 import { PqList, type ListFilter } from './PqList'
 import { Coin } from './PqLogos'
 import { Identity, Meter } from './PqMarks'
-import { PqFooter, PqHeader } from './PqShell'
 import { PqWaves } from './PqWaves'
 import { MARKET_URL } from './privacy/address'
 import { formatDayFirst } from './privacy/format'
@@ -43,6 +45,7 @@ import {
   chainHash,
   type PqStatus
 } from './privacy/pq-status'
+import { SiteFooter, SiteHeader } from './Site'
 import { docsUrlFor, walletLinkProps } from './walletStore'
 
 const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' } as const
@@ -505,7 +508,7 @@ function Upcoming({ now, onOpen }: { now: number; onOpen: OpenChain }) {
 }
 
 const BN254_LINK = (
-  <a className="pq-link" href="/BN254Monitor">
+  <a className="pq-link" href={BN254.path} onClick={openPage}>
     Read the BN254 alert
   </a>
 )
@@ -721,6 +724,7 @@ function useQuantumSafeZec(): QuantumSafeZec {
 }
 
 export default function PqReadiness() {
+  useReveals()
   const zec = useQuantumSafeZec()
   // Dates that pass while the page is open leave it on the next visit
   const [now] = useState(() => Date.now())
@@ -731,12 +735,13 @@ export default function PqReadiness() {
   }, [])
 
   return (
-    <div className="pq-page">
-      <PqHeader />
-      <main>
+    <>
+      <SiteHeader base="/" />
+      <main className="pq-page">
+        <MonitorTabs current={QUANTUM} />
         <section className="pq-hero" aria-labelledby="pq-title">
           <PqWaves place="hero" />
-          <div className="pq-wrap pq-hero-grid">
+          <div className="wrap-n pq-hero-grid">
             <div className="pq-intro">
               <p className="pq-label">
                 <span className="pq-pulse" />
@@ -781,7 +786,7 @@ export default function PqReadiness() {
             />
           </div>
         </section>
-        <div className="pq-wrap">
+        <div className="wrap-n">
           <Legend />
           <Networks zec={zec} now={now} scope={scope} onScope={setScope} onOpen={show} />
           <Market now={now} onOpen={show} />
@@ -796,9 +801,9 @@ export default function PqReadiness() {
             wallet or enter a recovery phrase.
           </p>
         </div>
+        <PqChainPanel shown={shown} zec={zec} now={now} onOpen={show} onClose={close} />
       </main>
-      <PqFooter />
-      <PqChainPanel shown={shown} zec={zec} now={now} onOpen={show} onClose={close} />
-    </div>
+      <SiteFooter statue={false} />
+    </>
   )
 }

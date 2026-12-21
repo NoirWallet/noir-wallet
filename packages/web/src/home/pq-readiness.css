@@ -1,10 +1,9 @@
-/* /PQAI, the quantum tracker (PqReadiness.tsx, PqList.tsx, PqChainPanel.tsx) with its own header and
-   footer (PqShell.tsx). It has its own palette and sets text in Inter, with DM Sans for headings
-   and names. Colour marks the four steps a chain
-   takes, and mint marks what can be clicked.
+/* /PQAI, the quantum tracker (PqReadiness.tsx, PqList.tsx, PqChainPanel.tsx). It has its own
+   palette: colour marks the four steps a chain takes, and mint what can be clicked. The typeface
+   and every size are the site's (--fs-title and on, in site.css), shared with /BN254Monitor.
 
    Set fonts with the longhands, never the `font` shorthand: the shorthand drops the optical size
-   that site.css gives DM Sans, and headings come out narrower than the design. */
+   that site.css gives DM Sans. */
 .pq-page {
   --bg: #050808;
   --mint: #4af4c4;
@@ -13,22 +12,12 @@
   --muted: #96a4a2;
   --line: #242a2a;
   --panel: #0e1212;
-  --head: 'DM Sans', Arial, sans-serif;
-  --read: 'Inter', Arial, sans-serif;
-  min-height: 100vh;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--read);
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.58;
 }
 :root:has(.pq-page),
 :root:has(.pq-page) body {
   background: #050808;
-}
-.pq-page [id] {
-  scroll-margin-top: 20px;
 }
 .pq-page .is-none {
   --c: #99a4a5;
@@ -80,25 +69,23 @@
   list-style: none;
 }
 .pq-page :where(h1, h2, h3, h4, strong) {
-  font-family: var(--head);
-  font-weight: 700;
+  font-weight: 600;
 }
 .pq-page :where(h1) {
-  margin: 24px 0;
-  font-size: clamp(3.55rem, 5.45vw, 4.85rem);
-  line-height: 1.02;
-  letter-spacing: -0.062em;
+  margin: 20px 0;
+  font-size: var(--fs-title);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 .pq-page :where(h2) {
-  font-size: clamp(2rem, 3vw, 2.75rem);
-  line-height: 1.13;
-  letter-spacing: -0.047em;
+  font-size: var(--fs-section);
+  line-height: 1.2;
   text-wrap: balance;
 }
 .pq-page :where(h3) {
-  font-size: 1.24rem;
+  font-size: var(--fs-card);
   line-height: 1.28;
-  letter-spacing: -0.025em;
 }
 .pq-page :where(p) {
   color: var(--soft);
@@ -108,14 +95,10 @@
 }
 .pq-page :where(time) {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--fs-small);
 }
 
 /* ---------- Shared parts ---------- */
-.pq-wrap {
-  width: min(89.5%, 1250px);
-  margin-inline: auto;
-}
 .pq-icon,
 .pq-coin {
   display: inline-block;
@@ -133,9 +116,8 @@
   display: inline-grid;
   place-items: center;
   color: #fff;
-  font-family: var(--head);
   font-size: calc(var(--d) * 0.58);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .pq-id {
@@ -146,8 +128,7 @@
   line-height: 1.35;
 }
 .pq-id strong {
-  font-size: 1rem;
-  letter-spacing: -0.022em;
+  font-size: var(--fs-body);
   transition: color 0.18s;
 }
 .pq-id .pq-coin {
@@ -155,14 +136,12 @@
 }
 .pq-id em {
   color: #96a6a2;
-  font-size: 0.775rem;
-  letter-spacing: 0.012em;
+  font-size: var(--fs-fine);
 }
 .pq-stage {
   color: var(--c);
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   line-height: 1.35;
-  letter-spacing: -0.015em;
 }
 .pq-meter {
   display: inline-grid;
@@ -189,10 +168,8 @@
   padding: 0 23px;
   border: 1px solid transparent;
   border-radius: 10px;
-  font-family: var(--head);
-  font-size: 0.985rem;
-  font-weight: 700;
-  letter-spacing: -0.012em;
+  font-size: var(--fs-body);
+  font-weight: 600;
   white-space: nowrap;
 }
 .pq-cta {
@@ -219,11 +196,9 @@
 .pq-link {
   margin-top: auto;
   color: var(--mint);
-  font-family: var(--head);
-  font-size: 0.965rem;
-  font-weight: 700;
+  font-size: var(--fs-body);
+  font-weight: 600;
   line-height: 1.45;
-  letter-spacing: -0.01em;
 }
 .pq-link:hover {
   color: #fff;
@@ -236,11 +211,10 @@
   align-items: center;
   gap: 11px;
   color: var(--mint);
-  font-family: var(--head);
-  font-size: 0.76rem;
-  font-weight: 700;
+  font-size: var(--fs-fine);
+  font-weight: 600;
   line-height: 1.5;
-  letter-spacing: 0.091em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 .pq-filters {
@@ -253,7 +227,7 @@
   border: 1px solid #283130;
   border-radius: 8px;
   color: var(--soft);
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   line-height: 1.4;
   white-space: nowrap;
 }
@@ -271,7 +245,7 @@
 .pq-caption,
 .pq-disclaimer {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--fs-small);
   line-height: 1.65;
 }
 .pq-page details {
@@ -283,11 +257,9 @@
   justify-content: space-between;
   gap: 18px;
   padding: 20px 0;
-  font-family: var(--head);
-  font-size: 1.105rem;
-  font-weight: 700;
+  font-size: var(--fs-lead);
+  font-weight: 600;
   line-height: 1.45;
-  letter-spacing: -0.018em;
   list-style: none;
   cursor: pointer;
 }
@@ -304,57 +276,6 @@
 }
 
 /* ---------- Header ---------- */
-.pq-head {
-  position: relative;
-  z-index: 5;
-  border-bottom: 1px solid #1d2222;
-  background: #050807;
-}
-.pq-navline,
-.pq-endline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.pq-navline {
-  gap: 16px;
-  min-height: 76px;
-}
-.pq-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--head);
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: -0.044em;
-  white-space: nowrap;
-}
-.pq-brand img {
-  border-radius: 50%;
-}
-.pq-nav {
-  display: flex;
-  align-items: center;
-  gap: clamp(22px, 3vw, 44px);
-  color: var(--soft);
-  font-family: var(--head);
-  font-size: 0.958rem;
-  line-height: normal;
-}
-.pq-nav a:hover {
-  color: var(--mint);
-}
-.pq-cta.is-mini {
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: 8px;
-  font-size: 0.9rem;
-}
-.pq-menu {
-  display: none;
-}
 /* ---------- First screen ---------- */
 .pq-hero,
 .pq-closing,
@@ -386,9 +307,7 @@
 }
 .pq-intro time {
   color: #9baaa7;
-  font-size: inherit;
   font-weight: 400;
-  letter-spacing: 0.063em;
 }
 .pq-intro b {
   color: #6a7a77;
@@ -415,9 +334,8 @@
 .pq-lede {
   max-width: 535px;
   color: #c9d2d1;
-  font-size: clamp(1.045rem, 1.34vw, 1.16rem);
+  font-size: var(--fs-body);
   line-height: 1.63;
-  letter-spacing: -0.012em;
   text-wrap: pretty;
 }
 .pq-calls {
@@ -433,9 +351,8 @@
   align-items: flex-start;
   gap: 9px;
   color: #a4b3b0;
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   line-height: 1.57;
-  letter-spacing: -0.011em;
 }
 .pq-notice {
   max-width: 485px;
@@ -472,19 +389,16 @@
   gap: 12px;
 }
 .pq-board-head h2 {
-  font-size: 1.35rem;
-  letter-spacing: -0.036em;
+  font-size: var(--fs-card);
 }
 .pq-board-head span {
   color: #97a6a4;
-  font-size: 0.87rem;
+  font-size: var(--fs-small);
 }
 .pq-micro {
   padding: 20px 0 8px;
   border-bottom: 1px solid #28302e;
   color: #96a6a3;
-  font-size: 0.74rem;
-  letter-spacing: 0.105em;
 }
 .pq-row {
   position: relative;
@@ -519,7 +433,7 @@
   align-items: center;
   gap: 5px;
   color: var(--mint);
-  font-size: 0.855rem;
+  font-size: var(--fs-small);
 }
 .pq-more:hover > span {
   color: #fff;
@@ -534,7 +448,6 @@
 .pq-hint {
   gap: 7px;
   margin-top: 15px;
-  font-size: 0.81rem;
 }
 
 /* ---------- What each status means ---------- */
@@ -546,8 +459,7 @@
 }
 .pq-legend h2 {
   margin-bottom: 21px;
-  font-size: 1.2rem;
-  letter-spacing: -0.025em;
+  font-size: var(--fs-card);
 }
 .pq-legend ol {
   display: grid;
@@ -574,7 +486,7 @@
 .pq-legend p {
   margin-top: 6px;
   color: #a6b4b1;
-  font-size: 0.855rem;
+  font-size: var(--fs-small);
   line-height: 1.45;
 }
 
@@ -583,9 +495,9 @@
   padding: 70px 0;
   border-bottom: 1px solid var(--line);
 }
-/* A link to a section stops above its heading, with the section's own space */
+/* A link to a section stops above its heading, clear of the header that stays on top */
 .pq-block h2[id] {
-  scroll-margin-top: 90px;
+  scroll-margin-top: 128px;
 }
 .pq-block-head {
   align-items: flex-end;
@@ -597,7 +509,7 @@
 .pq-block-head p {
   max-width: 780px;
   margin-top: 12px;
-  font-size: 1.02rem;
+  font-size: var(--fs-body);
   line-height: 1.65;
 }
 .pq-features,
@@ -634,9 +546,8 @@
 .pq-feature p,
 .pq-action p {
   margin-bottom: 18px;
-  font-size: 1rem;
+  font-size: var(--fs-body);
   line-height: 1.63;
-  letter-spacing: -0.012em;
 }
 
 /* Noir's chains, two to a line */
@@ -665,7 +576,7 @@
   grid-column: 1;
   padding-left: 41px;
   color: var(--muted);
-  font-size: 0.76rem;
+  font-size: var(--fs-fine);
   line-height: 1.2;
 }
 .pq-chains .pq-stage {
@@ -695,9 +606,8 @@
   flex-basis: 0;
   background: var(--c);
   color: #081314;
-  font-family: var(--head);
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: var(--fs-small);
+  font-weight: 600;
   line-height: 30px;
   text-align: center;
 }
@@ -716,11 +626,10 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
   color: var(--c);
-  font-family: var(--head);
-  font-weight: 700;
+  font-weight: 600;
 }
 .pq-group-head b {
-  font-size: 0.86rem;
+  font-size: var(--fs-small);
 }
 .pq-chips {
   display: flex;
@@ -742,9 +651,8 @@
   border: 1px solid #2a3031;
   border-radius: 9px;
   background: #0d1111;
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   line-height: 1.25;
-  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .pq-chip.is-noir {
@@ -756,17 +664,15 @@
 .pq-expand {
   padding-inline: 6px;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
   line-height: 36px;
 }
 .pq-toggle {
   display: flex;
   min-height: 46px;
   margin: 30px auto 0;
-  font-family: var(--read);
-  font-size: 0.94rem;
   font-weight: 400;
-  scroll-margin-top: 35px;
+  scroll-margin-top: 100px;
 }
 
 /* The list of every chain */
@@ -794,12 +700,13 @@
   background: none;
   color: #fff;
   font: inherit;
+  text-overflow: ellipsis;
 }
 .pq-search input:focus-visible {
   outline: none;
 }
 .pq-search [role='status'] {
-  font-size: 0.875rem;
+  font-size: var(--fs-small);
 }
 .pq-list-filters {
   margin: 16px 0;
@@ -814,12 +721,12 @@
   width: 100%;
   padding: 13px;
   border-bottom: 1px solid var(--line);
-  font-size: 0.95rem;
+  font-size: var(--fs-small);
 }
 .pq-tablehead {
   background: #101616;
   color: var(--muted);
-  font-size: 0.84rem;
+  font-size: var(--fs-fine);
 }
 .pq-data .pq-id {
   flex-wrap: wrap;
@@ -828,7 +735,7 @@
   display: block;
   margin-top: 4px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--fs-fine);
   line-height: 1.4;
 }
 .pq-data-name small {
@@ -937,7 +844,6 @@
 }
 .pq-why p {
   margin: 18px 0;
-  font-size: 1.115rem;
   line-height: 1.7;
 }
 
@@ -967,23 +873,6 @@
   max-width: 920px;
   margin: 0 auto 40px;
   text-align: center;
-}
-.pq-foot {
-  padding: 35px 0 30px;
-  border-top: 1px solid var(--line);
-}
-.pq-endline {
-  flex-wrap: wrap;
-  gap: 24px;
-}
-.pq-endline .pq-nav {
-  flex-wrap: wrap;
-  gap: 21px;
-  font-size: 0.89rem;
-}
-.pq-endline:last-child {
-  margin-top: 30px;
-  color: var(--muted);
 }
 
 /* ---------- One chain's panel ---------- */
@@ -1035,12 +924,10 @@
   margin-right: auto;
 }
 .pq-panel-head .pq-id strong {
-  font-size: 1.45rem;
+  font-size: var(--fs-card);
   line-height: 1.1;
 }
 .pq-panel-head .pq-id em {
-  font-family: var(--read);
-  font-size: 0.91rem;
   font-weight: 400;
   line-height: normal;
 }
@@ -1062,7 +949,7 @@
   padding: 7px 12px;
   border-radius: 7px;
   background: #1a3a31;
-  font-size: 0.9rem;
+  font-size: var(--fs-small);
 }
 .pq-panel-body {
   flex: 1;
@@ -1102,7 +989,7 @@
   flex-direction: column;
   gap: 12px;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: var(--fs-small);
 }
 .pq-progress .pq-meter {
   gap: 6px;
@@ -1118,13 +1005,13 @@
   color: var(--muted);
 }
 .pq-track li {
-  font-size: 0.84rem;
+  font-size: var(--fs-fine);
   line-height: 1.5;
 }
 .pq-split {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 0.94rem;
+  font-size: var(--fs-small);
 }
 .pq-split .pq-stage {
   white-space: nowrap;
@@ -1139,7 +1026,7 @@
 .pq-panel-body .pq-noirbox h3 {
   margin: 0 0 8px;
   color: var(--mint);
-  font-size: 1.11rem;
+  font-size: var(--fs-lead);
 }
 .pq-noirbox .pq-link {
   display: inline-block;
@@ -1167,7 +1054,7 @@
   border-radius: 50%;
   background: #142f27;
   color: var(--mint);
-  font-size: 0.83rem;
+  font-size: var(--fs-fine);
   counter-increment: steps;
 }
 .pq-links {
@@ -1176,7 +1063,7 @@
   align-items: start;
   gap: 10px 18px;
   color: var(--mint);
-  font-size: 0.92rem;
+  font-size: var(--fs-small);
 }
 .pq-links a {
   text-decoration: underline;
@@ -1186,7 +1073,7 @@
 .pq-facts {
   margin: 24px 0;
   border-top: 1px solid var(--line);
-  font-size: 0.94rem;
+  font-size: var(--fs-small);
 }
 .pq-facts > div {
   display: grid;
@@ -1227,8 +1114,7 @@
   align-items: center;
   gap: 7px;
   max-width: 48%;
-  font-family: var(--head);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.45;
 }
 .pq-pager button:last-child {
@@ -1240,8 +1126,7 @@
 .pq-pager small {
   display: block;
   color: var(--muted);
-  font-family: var(--read);
-  font-size: 0.825rem;
+  font-size: var(--fs-fine);
   font-weight: 400;
   line-height: 1.6;
 }
@@ -1249,22 +1134,6 @@
 /* The page ends with room for what floats in its corners: the support chat, and the feedback
    program's envelope (FeedbackEntry.tsx) while a round is open. Wider screens have it at the sides,
    and site.css already adds 64px on phones */
-@media (max-width: 1580px) {
-  .pq-foot {
-    padding-bottom: 76px;
-  }
-  :root:has(.fe) .pq-foot {
-    padding-bottom: 148px;
-  }
-}
-@media (max-width: 759px) {
-  .pq-foot {
-    padding-bottom: 30px;
-  }
-  :root:has(.fe) .pq-foot {
-    padding-bottom: 76px;
-  }
-}
 
 /* ---------- Other widths ---------- */
 @media (min-width: 1500px) {
@@ -1279,9 +1148,6 @@
   }
 }
 @media (max-width: 1180px) {
-  .pq-wrap {
-    width: 92%;
-  }
   .pq-hero-grid {
     grid-template-columns: minmax(0, 1fr) max(46%, 466px);
     gap: 3%;
@@ -1298,15 +1164,11 @@
   .pq-board .pq-id {
     gap: 5px;
   }
-  .pq-page :where(h1) {
-    font-size: 5.23vw;
-  }
   .pq-calls {
     gap: 9px;
   }
   .pq-calls > * {
     padding-inline: 15px;
-    font-size: 0.93rem;
   }
   .pq-block-head {
     flex-direction: column;
@@ -1357,7 +1219,6 @@
 @media (min-width: 996px) and (max-width: 1055px) {
   .pq-calls > * {
     padding-inline: 11px;
-    font-size: 0.89rem;
   }
   .pq-calls {
     gap: 8px;
@@ -1365,14 +1226,8 @@
   .pq-intro {
     padding-top: 22px;
   }
-  .pq-intro .pq-label {
-    font-size: 0.69rem;
-  }
 }
 @media (max-width: 995px) {
-  .pq-wrap {
-    width: 93%;
-  }
   .pq-hero-grid {
     grid-template-columns: minmax(0, 1fr) 47%;
     gap: 3.6%;
@@ -1395,25 +1250,24 @@
     grid-row: 2;
     grid-column: 1;
     margin-left: 34px;
-    font-size: 0.83rem;
     text-align: left;
   }
   .pq-board .pq-meter {
     grid-row: 1 / 3;
     grid-column: 2;
   }
-  .pq-board-head span {
-    font-size: 0.78rem;
-  }
-  .pq-board-head h2 {
-    font-size: 1.2rem;
-  }
   .pq-board .pq-micro {
     padding-top: 13px;
   }
+  /* On one line down to 360px; below that the date goes on the next */
   .pq-intro .pq-label {
-    gap: 8px;
-    font-size: 0.69rem;
+    flex-wrap: wrap;
+    gap: 0 7px;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+  }
+  .pq-intro time {
+    font-size: inherit;
   }
   .pq-intro {
     padding-top: 44px;
@@ -1422,9 +1276,6 @@
     flex-direction: column;
     align-items: stretch;
     max-width: 310px;
-  }
-  .pq-page :where(h1) {
-    font-size: 5.6vw;
   }
   .pq-legend ol {
     gap: 12px;
@@ -1435,9 +1286,6 @@
   .pq-legend li > div {
     flex-direction: column;
     align-items: flex-start;
-  }
-  .pq-legend p {
-    font-size: 0.82rem;
   }
   .pq-groups {
     grid-template-columns: repeat(3, 1fr);
@@ -1458,9 +1306,6 @@
   .pq-why {
     padding: 26px 26px 100px;
   }
-  .pq-chains small {
-    font-size: 0.72rem;
-  }
   .pq-chains .pq-row {
     grid-template-columns: 1fr 16px;
   }
@@ -1476,44 +1321,8 @@
     padding-inline: 0;
   }
 }
-/* The first screen stacks (PqWaves.tsx has the same width) and the header's links fold away */
+/* The first screen stacks (pq-waves.ts has the same width) */
 @media (max-width: 800px) {
-  .pq-navline .pq-nav {
-    display: none;
-  }
-  .pq-navline .pq-nav.is-open {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: start;
-    gap: 0;
-    padding: 10px 5% 16px;
-    background: #0e1514;
-    box-shadow: 0 20px 30px #0007;
-  }
-  .pq-nav.is-open a {
-    width: 100%;
-    padding: 14px 0;
-  }
-  .pq-menu {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 40px;
-  }
-  .pq-cta.is-mini {
-    margin-left: auto;
-  }
-  .pq-navline {
-    gap: 9px;
-    min-height: 65px;
-  }
-  .pq-wrap {
-    width: 89%;
-  }
   .pq-hero-grid {
     grid-template-columns: 100%;
     gap: 0;
@@ -1526,10 +1335,6 @@
   .pq-hero .pq-waves {
     top: 0;
     height: 590px;
-  }
-  .pq-page :where(h1) {
-    margin: 20px 0;
-    font-size: clamp(3.4rem, 9vw, 4.35rem);
   }
   .pq-lede {
     max-width: 610px;
@@ -1549,7 +1354,6 @@
   }
   .pq-board .pq-stage {
     margin-left: auto;
-    font-size: 0.87rem;
     text-align: right;
   }
   .pq-board .pq-meter {
@@ -1557,9 +1361,6 @@
   }
   .pq-board .pq-micro {
     padding-top: 21px;
-  }
-  .pq-intro .pq-label {
-    font-size: 0.745rem;
   }
   .pq-legend ol {
     grid-template-columns: 1fr;
@@ -1597,7 +1398,7 @@
     padding: 48px 0;
   }
   .pq-block h2[id] {
-    scroll-margin-top: 68px;
+    scroll-margin-top: 112px;
   }
   .pq-event {
     grid-template-columns: 1fr 1fr 16px;
@@ -1646,13 +1447,11 @@
   }
   .pq-data-addr {
     color: var(--muted);
-    font-size: 0.84rem;
     text-align: right;
   }
   .pq-data-step {
     grid-column: 1 / -1;
     color: var(--soft);
-    font-size: 0.9rem;
   }
   .pq-data-step small {
     display: inline;
@@ -1660,49 +1459,8 @@
   }
 }
 @media (max-width: 600px) {
-  .pq-wrap {
-    width: 90%;
-  }
-  .pq-brand {
-    gap: 7px;
-    font-size: 1.08rem;
-  }
-  .pq-brand img {
-    width: 28px;
-    height: 28px;
-  }
-  .pq-cta.is-mini {
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 12px;
-    font-size: 0.8rem;
-  }
-  .pq-cta.is-mini .pq-icon {
-    width: 15px;
-  }
-  .pq-menu {
-    width: 30px;
-  }
   .pq-hero-grid {
     padding-top: 38px;
-  }
-  .pq-intro .pq-label {
-    gap: 7px;
-    font-size: 0.65rem;
-    letter-spacing: 0.07em;
-  }
-  .pq-intro time {
-    letter-spacing: 0.035em;
-  }
-  .pq-page :where(h1) {
-    margin: 20px 0 19px;
-    font-size: 10.65vw;
-    line-height: 1.035;
-    letter-spacing: -0.054em;
-  }
-  .pq-lede {
-    font-size: 1rem;
-    line-height: 1.6;
   }
   .pq-calls {
     display: grid;
@@ -1712,10 +1470,6 @@
   }
   .pq-calls > * {
     min-height: 48px;
-    font-size: 0.965rem;
-  }
-  .pq-notice {
-    font-size: 0.82rem;
   }
   .pq-intro {
     padding-bottom: 105px;
@@ -1731,23 +1485,10 @@
   }
   .pq-board .pq-stage {
     margin-left: 34px;
-    font-size: 0.84rem;
     text-align: left;
-  }
-  .pq-board .pq-micro {
-    font-size: 0.69rem;
-  }
-  .pq-board-head span {
-    font-size: 0.79rem;
-  }
-  .pq-board-head h2 {
-    font-size: 1.21rem;
   }
   .pq-more {
     min-height: 44px;
-  }
-  .pq-more > span {
-    font-size: 0.8rem;
   }
   .pq-pile .pq-coin {
     width: 21px;
@@ -1756,15 +1497,9 @@
   .pq-legend {
     padding: 20px 17px;
   }
-  .pq-legend h2 {
-    font-size: 1.09rem;
-  }
   .pq-legend li {
     grid-template-columns: 45% 1fr;
     gap: 8px;
-  }
-  .pq-legend p {
-    font-size: 0.785rem;
   }
   .pq-legend .pq-meter {
     gap: 2px;
@@ -1772,14 +1507,13 @@
   }
   .pq-legend li > div {
     gap: 6px;
-    font-size: 0.86rem;
   }
-  .pq-page :where(h2) {
-    font-size: 1.87rem;
+  .pq-search {
+    gap: 8px;
+    padding-inline: 13px;
   }
   .pq-filter {
     padding: 8px 10px;
-    font-size: 0.81rem;
   }
   .pq-features,
   .pq-actions {
@@ -1803,7 +1537,6 @@
   .pq-chip {
     min-height: 35px;
     padding: 6px 8px;
-    font-size: 0.82rem;
   }
   .pq-chains .pq-row {
     grid-template-columns: 1fr 15px;
@@ -1814,40 +1547,17 @@
   .pq-chains .pq-icon {
     grid-column: 2;
   }
-  .pq-chains .pq-stage {
-    font-size: 0.84rem;
-  }
-  .pq-event time {
-    font-size: 0.78rem;
-  }
   .pq-milestones li {
     grid-template-columns: 56px 1fr;
     gap: 7px;
     padding-left: 20px;
   }
-  .pq-milestones time {
-    font-size: 0.795rem;
-  }
   .pq-why {
     padding: 21px 19px 95px;
-  }
-  .pq-page summary {
-    font-size: 1.05rem;
   }
   .pq-closing {
     margin-top: 38px;
     padding: 44px 15px 92px;
-  }
-  .pq-closing h2 {
-    font-size: 1.73rem;
-  }
-  .pq-endline .pq-nav {
-    gap: 14px 20px;
-  }
-  .pq-endline:last-child {
-    flex-direction: column-reverse;
-    align-items: flex-start;
-    gap: 18px;
   }
   .pq-panel-head {
     gap: 8px;
@@ -1856,29 +1566,16 @@
   .pq-panel-head .pq-id em {
     display: none;
   }
-  .pq-panel-head .pq-id strong {
-    font-size: 1.21rem;
-  }
   .pq-panel-body {
     padding: 20px 18px;
   }
   .pq-pager {
     padding: 14px;
   }
-  .pq-pager button {
-    font-size: 0.91rem;
-  }
-  .pq-track li {
-    font-size: 0.79rem;
-  }
 }
 @media (max-width: 390px) {
-  .pq-cta.is-mini .pq-icon,
   .pq-pile .pq-coin:nth-child(n + 7) {
     display: none;
-  }
-  .pq-intro .pq-label {
-    font-size: 0.6rem;
   }
   .pq-legend li {
     grid-template-columns: 1fr;
@@ -1886,67 +1583,25 @@
   .pq-legend p {
     margin-left: 38px;
   }
-  .pq-brand {
-    letter-spacing: -0.055em;
-  }
   .pq-filter {
     padding-inline: 7px;
   }
-  .pq-board-head span {
-    font-size: 0.71rem;
-  }
-  .pq-navline {
-    gap: 5px;
-  }
   .pq-board .pq-meter {
     width: 41px;
-  }
-  .pq-chains small {
-    font-size: 0.66rem;
-  }
-  .pq-board .pq-stage {
-    font-size: 0.795rem;
   }
 }
 @media (max-width: 350px) {
   .pq-board .pq-meter {
     width: 30px;
   }
-  .pq-board .pq-stage {
-    font-size: 0.78rem;
-  }
   .pq-intro {
     padding-bottom: 75px;
-  }
-  .pq-panel-head .pq-id strong {
-    font-size: 1.04rem;
-  }
-  .pq-brand {
-    font-size: 1rem;
-  }
-  .pq-navline {
-    gap: 2px;
-  }
-  .pq-cta.is-mini {
-    padding-inline: 9px;
   }
   .pq-board-head {
     flex-wrap: wrap;
   }
   .pq-panel-body {
     padding: 16px;
-  }
-  .pq-pager small {
-    font-size: 0.75rem;
-  }
-  .pq-track li {
-    font-size: 0.73rem;
-  }
-  .pq-split {
-    font-size: 0.85rem;
-  }
-  .pq-split .pq-stage {
-    font-size: 0.78rem;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -92,7 +92,7 @@ export const CHANGELOG: SeoPage = {
   listed: true
 }
 
-export const PRIVACY: SeoPage = {
+export const BN254: SeoPage = {
   path: '/BN254Monitor',
   title: 'BN254 Security Monitor for Privacy Assets · Noir Wallet',
   description:
@@ -122,7 +122,7 @@ export const SEO_PAGES: readonly SeoPage[] = [
   CAMPAIGN,
   FEEDBACK_REWARDS,
   CHANGELOG,
-  PRIVACY,
+  BN254,
   QUANTUM
 ]
 

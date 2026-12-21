@@ -151,24 +151,6 @@ test('dates pass at the end of their day', () => {
   assert.equal(formatDayFirst('2026-12-07'), '7 Dec 2026')
 })
 
-test('the tracker uses the two typefaces its page loads, at the optical size of the design', () => {
-  const css = readFileSync(new URL('../src/home/pq-readiness.css', import.meta.url), 'utf8')
-  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-  const families = [...css.matchAll(/--(?:head|read): '([^']+)'/g)].map(match => match[1])
-  assert.deepEqual(families, ['DM Sans', 'Inter'])
-  for (const family of families) {
-    assert.ok(page.includes(`family=${family.replaceAll(' ', '+')}:`), family)
-  }
-  for (const [, family] of css.matchAll(/font-family\s*:\s*([^;]+);/g)) {
-    assert.match(family, /^var\(--(head|read)\)$/)
-  }
-  // The shorthand would drop the optical size that site.css sets for DM Sans
-  for (const [, font] of css.matchAll(/[\s{]font\s*:\s*([^;]+);/g)) assert.equal(font, 'inherit')
-  for (const [, weight] of css.matchAll(/font-weight\s*:\s*([^;]+);/g)) {
-    assert.ok(['400', '700'].includes(weight), `font-weight: ${weight}`)
-  }
-})
-
 test('the other chains are not in Noir, and each has a status and https sources', () => {
   const ids = OTHER_PQ.map(chain => chain.id)
   assert.equal(new Set(ids).size, ids.length)
