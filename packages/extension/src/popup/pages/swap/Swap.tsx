@@ -4468,6 +4468,9 @@ function SwapWorkflow({
         const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
         await discardPreparedQuoteTransfer()
         discardQuoteHandles(abandonedQuoteHandles)
+        setQuoteResult(null)
+        setRheaReview(null)
+        setLiveQuoteKey(null)
         return
       }
       return submitSigningReview(rheaSigningReview)
@@ -5929,6 +5932,9 @@ function SwapWorkflow({
     const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
     discardQuoteHandles(abandonedQuoteHandles)
+    setQuoteResult(null)
+    setRheaReview(null)
+    setLiveQuoteKey(null)
     if (privateBalanceTransferRequested) {
       goBack()
       return

@@ -1256,6 +1256,7 @@ it('does not treat a missing quote session as a missing swap route', () => {
     getSwapPrepareRequoteMessage('rhea-prepare', error),
     'Swap quote expired. Refresh it and try again.'
   )
+  assert.equal(getRheaSwapQuoteFailure(error).retryable, true)
 })
 
 it('keeps a NEAR balance shortage instead of a missing route', () => {

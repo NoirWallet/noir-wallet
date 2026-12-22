@@ -675,6 +675,23 @@ test('cancels every unsigned NEAR command', async () => {
   expect(harness.store.values.size).toBe(0)
 })
 
+test('invalidating an unsigned review discards the quote', async () => {
+  const liveQuotes = new Set([binding().quoteHandle])
+  const harness = createHarness({
+    service: {
+      async discard(handle) {
+        liveQuotes.delete(handle)
+        harness.calls.push('discard')
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await harness.coordinator.invalidate(() => true)
+
+  expect(harness.store.values.size).toBe(0)
+  expect(liveQuotes.has(binding().quoteHandle)).toBe(false)
+})
+
 test('keeps the quote after cancelling an unsigned review so signing can be prepared again', async () => {
   const liveQuotes = new Set([binding().quoteHandle])
   const harness = createHarness({

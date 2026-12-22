@@ -168,6 +168,7 @@ export function getRheaSwapQuoteFailure(error: unknown): {
     message,
     retryable:
       message === 'Quote expired.' ||
+      message === 'Swap quote expired. Refresh it and try again.' ||
       message === 'Request timed out.' ||
       (message === NO_SWAP_ROUTE_NOTICE &&
         !isSwapRouteUnavailable(error) &&

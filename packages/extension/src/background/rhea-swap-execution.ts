@@ -377,7 +377,11 @@ export function createSwapExecution<Pending extends StoredReview, Review, Result
       await Promise.all(
         pending
           .filter(item => matches(item.scope) && !signed(item))
-          .map(item => cancel(item.quoteHandle))
+          .map(async item => {
+            await cancel(item.quoteHandle)
+            if (!(await store.get(item.quoteHandle)))
+              await options.service?.discard(item.quoteHandle).catch(() => {})
+          })
       )
     },
     async hasSignedPending(handle: string) {
