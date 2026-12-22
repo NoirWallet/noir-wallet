@@ -179,6 +179,12 @@ test.describe('WASM package integrity', () => {
       'wallet_wasm'
     )
     const zcashManifest = JSON.parse(await readFile(integrityPath, 'utf8'))
+    const { sourceCommit } = JSON.parse(
+      await readFile(
+        path.join(path.dirname(zcashSyncScript), 'zcash-wasm-source.lock.json'),
+        'utf8'
+      )
+    )
     const multichainManifest = JSON.parse(
       await readFile(path.join(multichainPackageDir, 'wasm-integrity.json'), 'utf8')
     )
@@ -210,8 +216,8 @@ test.describe('WASM package integrity', () => {
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: 'zcash-wallet-c01da7a-v1',
-        sourceCommit: 'c01da7a0ea1ca01996931273a1912318c044cfb0',
+        abiVersion: `zcash-wallet-${sourceCommit.slice(0, 7)}-v1`,
+        sourceCommit,
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
@@ -220,6 +226,7 @@ test.describe('WASM package integrity', () => {
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.mainnet')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
     expect(zcashManifest.capabilities).toContain('zcash.sync.interruptible-batch')
+    expect(zcashManifest.capabilities).toContain('zcash.sync.account-history-extension')
     expect(zcashManifest.capabilities).toContain('zcash.lightwalletd.failover')
     expect(zcashManifest.capabilities).toContain('zcash.mempool.scan')
     await expect(
@@ -250,7 +257,13 @@ test.describe('WASM package integrity', () => {
     const source = await readFile(zcashSyncScript, 'utf8')
     const ignoredPaths = await readFile(prettierIgnore, 'utf8')
 
-    expect(source).toContain("const SOURCE_COMMIT = 'c01da7a0ea1ca01996931273a1912318c044cfb0'")
+    const { sourceCommit } = JSON.parse(
+      await readFile(
+        path.join(path.dirname(zcashSyncScript), 'zcash-wasm-source.lock.json'),
+        'utf8'
+      )
+    )
+    expect(source).toContain(`const SOURCE_COMMIT = '${sourceCommit}'`)
     expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
     expect(source).toContain("const WASM_OPT_VERSION = '117'")
     expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')

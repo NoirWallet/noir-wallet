@@ -8,7 +8,6 @@
 
 import type { Transaction } from '@/types'
 import type { VerboseTransaction } from './zcash-node-rpc.ts'
-import { isWalletSnapshotIntegrityError } from './wallet-snapshot-errors'
 import type { JournalReplayEntry } from './sync-journal'
 import {
   WALLET_PERSISTENCE_QUARANTINE_STORE_NAME,
@@ -353,6 +352,7 @@ export async function saveWalletDb(
   options?: {
     replaceSyncJournal?:
       | true
+      | 'resync'
       | { expected: Pick<JournalManifest, 'baseSnapshotSeq' | 'nextSeq'> | null }
   }
 ): Promise<void> {
@@ -362,10 +362,10 @@ export async function saveWalletDb(
     throw new Error('Failed to serialize wallet database snapshot: empty snapshot')
   }
   const existing = await inspectWalletDb(key)
-  if (existing.status === 'quarantined') {
+  if (existing.status === 'quarantined' && replacement !== 'resync') {
     throw new Error(`Cannot overwrite quarantined wallet snapshot: ${key}`)
   }
-  if (existing.status === 'incompatible') {
+  if (existing.status === 'incompatible' && replacement !== 'resync') {
     reportIncompatibleWalletDb(key, existing)
     throw new IncompatibleWalletDbError(key, existing)
   }
@@ -406,6 +406,16 @@ export async function saveWalletDb(
     )
     const store = transaction.objectStore(STORE_NAME)
     const guard = queueWalletWrite(transaction, key, () => {
+      const writeSnapshot = () => {
+        store.delete(walletDbChunkRange(key))
+        chunks.forEach((chunk, index) => store.put(chunk, walletDbChunkKey(key, index)))
+        store.put(manifest, key)
+      }
+      if (replacement === 'resync') {
+        writeSnapshot()
+        clearWalletRecoveryData(transaction, key)
+        return
+      }
       const quarantineRequest = transaction
         .objectStore(WALLET_PERSISTENCE_QUARANTINE_STORE_NAME)
         .get(key)
@@ -426,9 +436,7 @@ export async function saveWalletDb(
               if (current.status === 'incompatible') {
                 throw new IncompatibleWalletDbError(key, current)
               }
-              store.delete(walletDbChunkRange(key))
-              chunks.forEach((chunk, i) => store.put(chunk, walletDbChunkKey(key, i)))
-              store.put(manifest, key)
+              writeSnapshot()
               if (replacement) {
                 const journalManifests = transaction.objectStore(JOURNAL_MANIFEST_STORE_NAME)
                 const request = journalManifests.get(key)
@@ -515,9 +523,10 @@ export async function saveWalletDb(
   })
 }
 
-/**
- * Reassemble chunked wallet DB bytes into a single contiguous buffer.
- */
+class InvalidWalletChunkError extends Error {}
+
+type WalletRestoreScope = Pick<WalletPersistenceQuarantineRecord, 'network' | 'walletId'>
+
 function loadChunkedWalletDb(
   store: IDBObjectStore,
   key: string,
@@ -535,14 +544,16 @@ function loadChunkedWalletDb(
       try {
         const value: unknown = request.result
         if (value === undefined) {
-          throw new Error(`Missing chunk ${i}/${chunkCount} for key: ${key}`)
+          throw new InvalidWalletChunkError(`Missing chunk ${i}/${chunkCount} for key: ${key}`)
         }
         if (!(value instanceof Uint8Array) && !(value instanceof ArrayBuffer)) {
-          throw new Error(`Invalid wallet database snapshot: invalid chunk ${i}/${chunkCount}`)
+          throw new InvalidWalletChunkError(
+            `Invalid wallet database snapshot: invalid chunk ${i}/${chunkCount}`
+          )
         }
         const chunk = value instanceof Uint8Array ? value : new Uint8Array(value)
         if (chunk.byteLength !== chunkSizes[i]) {
-          throw new Error(
+          throw new InvalidWalletChunkError(
             `Invalid wallet database snapshot: chunk ${i}/${chunkCount} size mismatch`
           )
         }
@@ -660,28 +671,59 @@ export async function inspectWalletDb(key: string): Promise<WalletDbInspection> 
  * Incompatible snapshots are isolated from WASM but retained in place.
  * @param key - Storage key (e.g., "testnet_walletId123")
  */
-export async function loadWalletDb(key: string): Promise<Uint8Array | null> {
+export async function loadWalletDb(
+  key: string,
+  restoreScope?: WalletRestoreScope
+): Promise<Uint8Array | null> {
   try {
     return await readWalletDb(key)
   } catch (error) {
-    if (!isWalletSnapshotIntegrityError(error)) throw error
+    if (error instanceof IncompatibleWalletDbError) return readWalletDb(key)
+    if (!(error instanceof InvalidWalletChunkError)) throw error
     // Confirm corruption against a fresh snapshot before requiring a rescan.
-    return readWalletDb(key)
+    const confirmScope =
+      restoreScope && key === `${restoreScope.network}_${restoreScope.walletId}`
+        ? restoreScope
+        : undefined
+    return readWalletDb(key, confirmScope)
   }
 }
 
-async function readWalletDb(key: string): Promise<Uint8Array | null> {
+async function readWalletDb(
+  key: string,
+  confirmScope?: WalletRestoreScope
+): Promise<Uint8Array | null> {
   const db = await getConnection()
   return new Promise((resolve, reject) => {
     // The manifest, bytes and quarantine decision must describe one committed snapshot.
-    const transaction = db.transaction(
-      [STORE_NAME, WALLET_PERSISTENCE_QUARANTINE_STORE_NAME],
-      'readonly'
-    )
+    const stores = [STORE_NAME, WALLET_PERSISTENCE_QUARANTINE_STORE_NAME]
+    if (confirmScope) stores.push(WRITE_BLOCK_STORE_NAME)
+    const transaction = db.transaction(stores, confirmScope ? 'readwrite' : 'readonly')
     const store = transaction.objectStore(STORE_NAME)
+    const quarantineStore = transaction.objectStore(WALLET_PERSISTENCE_QUARANTINE_STORE_NAME)
     let loaded: Uint8Array | null = null
-    let quarantined = false
+    let quarantine: WalletPersistenceQuarantineRecord | undefined
+    let chunkError: InvalidWalletChunkError | undefined
+    let guard: ReturnType<typeof queueWalletWrite> | undefined
     const fail = (error: unknown) => {
+      if (confirmScope && error instanceof InvalidWalletChunkError) {
+        if (chunkError) return
+        chunkError = error
+        guard = queueWalletWrite(transaction, key, () => {
+          const record = createWalletPersistenceQuarantineRecord({
+            key,
+            network: confirmScope.network,
+            walletId: confirmScope.walletId,
+            reason: 'snapshot-chunk-invalid',
+            snapshotQuarantined: true,
+            journalQuarantined: true,
+            detectedAt: Date.now(),
+            existing: quarantine
+          })
+          quarantineStore.put(record, key)
+        })
+        return
+      }
       try {
         transaction.abort()
       } catch {
@@ -689,20 +731,17 @@ async function readWalletDb(key: string): Promise<Uint8Array | null> {
       }
       reject(error)
     }
-    transaction.oncomplete = () => resolve(loaded)
+    transaction.oncomplete = () => (chunkError ? reject(chunkError) : resolve(loaded))
     transaction.onerror = () => reject(transaction.error || new Error('IndexedDB load failed'))
     transaction.onabort = () =>
-      reject(transaction.error || new Error('IndexedDB load transaction aborted'))
+      reject(guard?.error || transaction.error || new Error('IndexedDB load transaction aborted'))
 
-    const quarantineRequest = transaction
-      .objectStore(WALLET_PERSISTENCE_QUARANTINE_STORE_NAME)
-      .get(key)
+    const quarantineRequest = quarantineStore.get(key)
     quarantineRequest.onsuccess = () => {
       try {
-        quarantined =
-          quarantineRequest.result === undefined
-            ? false
-            : parseWalletPersistenceQuarantineRecord(quarantineRequest.result).snapshotQuarantined
+        if (quarantineRequest.result !== undefined) {
+          quarantine = parseWalletPersistenceQuarantineRecord(quarantineRequest.result)
+        }
       } catch (error) {
         fail(error)
       }
@@ -711,7 +750,7 @@ async function readWalletDb(key: string): Promise<Uint8Array | null> {
 
     const request = store.get(key)
     request.onsuccess = () => {
-      if (quarantined) return
+      if (quarantine?.snapshotQuarantined) return
       try {
         const entry: unknown = request.result
         const inspection = inspectWalletDbEntry(entry)
@@ -1562,15 +1601,13 @@ export async function exportWalletPersistenceQuarantine(
   })
 }
 
-/**
- * Explicit recovery cleanup. Snapshot, dependent journal and quarantine marker
- * are removed in one IndexedDB transaction.
- */
-export async function deleteWalletPersistenceAndQuarantine(
-  key: string,
-  network: string,
-  walletId: string
-): Promise<void> {
+function clearWalletRecoveryData(transaction: IDBTransaction, key: string): void {
+  deleteJournal(transaction, key)
+  deleteJournal(transaction, retainedJournalKey(key))
+  transaction.objectStore(WALLET_PERSISTENCE_QUARANTINE_STORE_NAME).delete(key)
+}
+
+export async function deleteWalletPersistenceAndQuarantine(key: string): Promise<void> {
   const db = await getConnection()
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(
@@ -1586,10 +1623,7 @@ export async function deleteWalletPersistenceAndQuarantine(
     snapshotStore.delete(key)
     snapshotStore.delete(walletDbChunkRange(key))
 
-    const walletKey = journalWalletKey(network, walletId)
-    deleteJournal(transaction, walletKey)
-    deleteJournal(transaction, retainedJournalKey(walletKey))
-    transaction.objectStore(WALLET_PERSISTENCE_QUARANTINE_STORE_NAME).delete(key)
+    clearWalletRecoveryData(transaction, key)
 
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(transaction.error)

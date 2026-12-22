@@ -517,21 +517,53 @@ const backgroundSource = ts.createSourceFile(
   true
 )
 
-test('a switch cannot report success or schedule sync after reselecting its account', async () => {
-  const switchFunctions = [
-    'createZcashRecoveryScope',
-    'captureAccountSwitchCompletion',
-    'handleSwitchWalletAccount'
-  ].map(name => {
+function compileBackgroundFunctions(...names) {
+  const functions = names.map(name => {
     const declaration = backgroundSource.statements.find(
       statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name
     )
     assert.ok(declaration)
     return declaration.getText(backgroundSource)
   })
-  const compiled = ts.transpileModule(switchFunctions.join('\n'), {
+  return ts.transpileModule(functions.join('\n'), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
   }).outputText
+}
+
+test('manual resync cannot rebuild after authorization expires during provisioning', async () => {
+  let authorized = true
+  let rebuilt = false
+  const resync = new Function(
+    'ensureZcashAccountProvisioningSession',
+    'backgroundZcashWalletRuntime',
+    `${compileBackgroundFunctions('handleResyncZcashWallet')} return handleResyncZcashWallet`
+  )(
+    async () => {
+      authorized = false
+    },
+    { resyncZcashWallet: () => (rebuilt = true) }
+  )
+  const scope = {
+    walletId: 'wallet',
+    accountId: 'account',
+    assertCurrent: async () => {
+      if (!authorized) throw new Error('Session expired')
+    }
+  }
+  await assert.rejects(
+    resync(scope, 3_000_000, async () => true),
+    /Session expired/
+  )
+  assert.equal(rebuilt, false)
+})
+
+test('a switch cannot report success or schedule sync after reselecting its account', async () => {
+  const compiled = compileBackgroundFunctions(
+    'invalidateZcashRecoveryScope',
+    'createZcashRecoveryScope',
+    'captureAccountSwitchCompletion',
+    'handleSwitchWalletAccount'
+  )
   const active = {
     currentNetwork: 'mainnet',
     currentWalletId: 'wallet',
@@ -575,14 +607,14 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     'active',
     ...Object.keys(dependencies),
     `
-    let zcashRecoveryScopeVersion = 0;
+    let zcashRecoveryScopeController = new AbortController();
     const networkRestartRequired = false, walletLockCleanupPending = false;
     ${compiled}
     return {
       switchAccount: handleSwitchWalletAccount,
       select(accountId) {
         active.currentAccountId = accountId;
-        zcashRecoveryScopeVersion++;
+        invalidateZcashRecoveryScope();
       }
     };
     `
@@ -597,19 +629,7 @@ test('a switch cannot report success or schedule sync after reselecting its acco
   assert.deepEqual(effects, [])
 })
 
-const lockDeclarations = backgroundSource.statements.filter(
-  statement =>
-    ts.isFunctionDeclaration(statement) && lockFunctionNames.includes(statement.name?.text)
-)
-assert.equal(lockDeclarations.length, lockFunctionNames.length)
-const compiledLockFunctions = lockDeclarations
-  .map(
-    declaration =>
-      ts.transpileModule(declaration.getText(backgroundSource), {
-        compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
-      }).outputText
-  )
-  .join('\n')
+const compiledLockFunctions = compileBackgroundFunctions(...lockFunctionNames)
 
 function lockHarness({
   zcashFails = false,

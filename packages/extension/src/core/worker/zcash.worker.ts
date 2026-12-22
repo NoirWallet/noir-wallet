@@ -89,6 +89,12 @@ import {
   isVotingWorkerRequest,
   type VotingWorkerStage
 } from './zcash-voting-runtime'
+import {
+  extendAccountHistoryBatch,
+  parseAccountHistoryBatch,
+  readAccountHistoryCoverage
+} from './account-history'
+import { createAccountHistoryEvidenceLoader } from './account-history-evidence'
 
 /**
  * Prepare a freshly-created PCZT for hardware signing.
@@ -189,6 +195,16 @@ async function resolveRequestedAccountId(
     throw new Error('Requested account is not initialized')
   }
   return resolved
+}
+
+async function resolveHistoryAccountId(walletId: string, entry: WalletEntry, accountIndex: number) {
+  if (!isZcashAccountIndex(accountIndex) || entry.blank) {
+    throw new Error('Zcash history requires a wallet account')
+  }
+  return (
+    entry.accountIdsByHdIndex.get(accountIndex) ??
+    resolveRequestedAccountId(walletId, entry.instance, undefined, accountIndex)
+  )
 }
 
 function signMessageWithTransparent(
@@ -779,7 +795,14 @@ const originalConsoleWarn = debugLogsEnabled ? console.warn : undefined
 const originalConsoleError = console.error
 
 let activeWalletId: string | undefined
+let activeRecoveryCalls = 0
 installWorkerLogForwarding(() => activeWalletId)
+for (const level of ['log', 'warn', 'error', 'info', 'debug'] as const) {
+  const original = console[level]
+  console[level] = (...args: unknown[]) => {
+    if (activeRecoveryCalls === 0) original.apply(console, args)
+  }
+}
 
 //
 // Initialize WASM
@@ -1422,9 +1445,13 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         break
       }
       case 'wallet.getAccountIds': {
-        const { walletId } = payload as RPCSchema['wallet.getAccountIds']['request']
+        const { walletId, requireReadable } =
+          payload as RPCSchema['wallet.getAccountIds']['request']
         result = await runForWallet(walletId, async () => {
-          const summary = await getSummaryOrCached(walletId)
+          const summary = await getSummaryOrCached(walletId, requireReadable)
+          if (requireReadable && !Array.isArray(summary?.account_balances)) {
+            throw new Error('Saved Zcash checkpoint accounts are unavailable')
+          }
           const ids: number[] = []
           if (summary && Array.isArray(summary.account_balances)) {
             for (const entry of summary.account_balances) {
@@ -1597,6 +1624,52 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         result = await runForWallet(walletId, () =>
           getWallet(walletId).get_account_birthday(accountId)
         )
+        break
+      }
+      case 'wallet.getAccountHistoryCoverage': {
+        const { walletId, accountIndex } =
+          payload as RPCSchema['wallet.getAccountHistoryCoverage']['request']
+        result = await runForWallet(walletId, async () => {
+          const entry = getWalletEntry(walletId)
+          activeRecoveryCalls++
+          try {
+            const accountId = await resolveHistoryAccountId(walletId, entry, accountIndex)
+            return await readAccountHistoryCoverage(entry.instance, accountId)
+          } catch {
+            throw new Error('Zcash account history coverage is unavailable')
+          } finally {
+            activeRecoveryCalls--
+          }
+        })
+        break
+      }
+      case 'wallet.extendAccountHistoryBatch': {
+        const { walletId, accountIndex, range, targetHeight } =
+          payload as RPCSchema['wallet.extendAccountHistoryBatch']['request']
+        result = await runForWallet(walletId, async () => {
+          const entry = wallets.get(walletId)
+          if (!entry || (entry.network !== 'mainnet' && entry.network !== 'testnet')) {
+            throw new Error('Invalid Zcash network')
+          }
+          const { instance: wallet, network } = entry
+          const batch = parseAccountHistoryBatch(network, range, targetHeight)
+          const evidence = new AbortController()
+          activeRecoveryCalls++
+          try {
+            const accountId = await resolveHistoryAccountId(walletId, entry, accountIndex)
+            return await extendAccountHistoryBatch(
+              wallet,
+              accountId,
+              batch.range,
+              createAccountHistoryEvidenceLoader(network, batch.range, evidence.signal)
+            )
+          } catch {
+            throw new Error('Zcash account history extension failed')
+          } finally {
+            evidence.abort()
+            activeRecoveryCalls--
+          }
+        })
         break
       }
       case 'wallet.getUnifiedAddresses': {

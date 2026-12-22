@@ -1,4 +1,5 @@
 import type { Network, WalletItem } from '@/types'
+import { isHistoryJob, type ZcashHistoryJob } from './zcash-history-extension'
 import {
   firstProjectedAccount,
   isAccountChainEnabled,
@@ -239,9 +240,14 @@ function preserveAccountNetworkMetadata(
           accounts: wallet.accounts.map(account => {
             const prior = priorAccounts.get(account.id)
             const requiresExplicitIncognitoSetup = prior?.requiresExplicitIncognitoSetup === true
-            const merged = requiresExplicitIncognitoSetup
-              ? { ...account, requiresExplicitIncognitoSetup: true as const }
-              : account
+            const merged = {
+              ...account,
+              ...(requiresExplicitIncognitoSetup
+                ? { requiresExplicitIncognitoSetup: true as const }
+                : {})
+            }
+            delete merged.networkHistoryJobs
+            if (prior?.networkHistoryJobs) merged.networkHistoryJobs = prior.networkHistoryJobs
             if (!prior?.networkSelections && !prior?.networkChainSelections) return merged
             const activeNetwork = incoming.state.currentNetwork
             const networkBirthdayHeights = { ...account.networkBirthdayHeights }
@@ -437,6 +443,56 @@ export function writeWalletMetadata(value: unknown): Promise<void> {
         parseDeletedIds(saved[DELETED_ACCOUNTS_KEY])
       )
     })
+  })
+}
+
+export function saveZcashHistoryJob(
+  walletId: string,
+  accountId: string,
+  network: Network,
+  job: ZcashHistoryJob,
+  isCurrent: () => boolean,
+  previous: ZcashHistoryJob | null
+): Promise<void> {
+  return withUndeletedWalletAccountMetadata(walletId, accountId, network, async () => {
+    const saved = await chrome.storage.local.get(WALLET_STATE_KEY)
+    const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
+    const account = snapshot?.state.wallets
+      .find(wallet => wallet.id === walletId)
+      ?.accounts.find(item => item.id === accountId)
+    if (!snapshot || !account || !isCurrent()) throw new Error('Wallet account changed.')
+    const jobs = { ...account.networkHistoryJobs }
+    const savedJob = jobs[network]
+    const unchanged =
+      previous === null
+        ? savedJob == null
+        : isHistoryJob(savedJob) &&
+          savedJob.state === previous.state &&
+          savedJob.targetDay === previous.targetDay &&
+          savedJob.endDay === previous.endDay &&
+          savedJob.startHeight === previous.startHeight &&
+          savedJob.endExclusive === previous.endExclusive &&
+          savedJob.nextHeight === previous.nextHeight
+    if (!unchanged) {
+      throw new Error('The saved history scan changed.')
+    }
+    jobs[network] = job
+    account.networkHistoryJobs = jobs
+    await chrome.storage.local.set({ [WALLET_STATE_KEY]: snapshot })
+  })
+}
+
+export function clearWalletHistoryJobs(walletId: string, network: Network): Promise<void> {
+  return withMetadataLock(async () => {
+    const saved = await chrome.storage.local.get(WALLET_STATE_KEY)
+    const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
+    const wallet = snapshot?.state.wallets.find(item => item.id === walletId)
+    if (!snapshot || !wallet?.accounts.some(account => account.networkHistoryJobs?.[network]))
+      return
+    for (const account of wallet.accounts) {
+      if (account.networkHistoryJobs) delete account.networkHistoryJobs[network]
+    }
+    await chrome.storage.local.set({ [WALLET_STATE_KEY]: snapshot })
   })
 }
 

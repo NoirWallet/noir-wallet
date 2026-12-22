@@ -195,11 +195,110 @@ export const accountMessages = {
     '此帳戶曾收過 ZEC 嗎？'
   ],
   resyncZcash: ['Resync Zcash', 'Zcash 다시 동기화', '重新同步 Zcash'],
+  syncPaused: [
+    'Zcash sync is paused.',
+    'Zcash 동기화가 일시 중지되었습니다.',
+    'Zcash 同步已暫停。'
+  ],
+  syncSettings: ['Sync Settings', '동기화 설정', '同步設定'],
+  earlierHistory: ['Earlier history', '이전 거래 내역', '較早的交易紀錄'],
+  fullResync: ['Full resync', '전체 재동기화', '完整重新同步'],
+  reviewFullResync: ['Review full resync', '전체 재동기화 검토', '檢視完整重新同步設定'],
+  scanHistory: ['Scan earlier history', '이전 거래 내역 스캔', '掃描較早的交易紀錄'],
+  resumeScan: ['Resume scan', '스캔 재개', '繼續掃描'],
+  scanning: ['Scanning…', '스캔 중…', '掃描中…'],
+  scanningHistory: ['Scanning earlier history', '이전 거래 내역 스캔 중', '正在掃描較早的交易紀錄'],
+  historyScanPaused: [
+    'Earlier history scan paused',
+    '이전 거래 내역 스캔 일시 중지',
+    '已暫停掃描較早的交易紀錄'
+  ],
+  historyScanComplete: [
+    'Earlier history scan complete',
+    '이전 거래 내역 스캔 완료',
+    '已完成掃描較早的交易紀錄'
+  ],
+  scannedBlocks: [
+    '{checked} / {total} blocks',
+    '블록 {checked} / {total}개',
+    '{checked} / {total} 個區塊'
+  ],
+  scanned: ['Scanned', '스캔 완료', '已掃描'],
+  scannedDay: ['{date}, scanned', '{date}, 스캔 완료', '{date}，已掃描'],
+  alreadyScanned: [
+    'This day has already been scanned.',
+    '이미 스캔한 날짜입니다.',
+    '已掃描過此日期。'
+  ],
+  startFrom: ['Start from {date}', '{date}부터 시작', '從 {date} 開始'],
+  scanRange: ['Scan range', '스캔 범위', '掃描範圍'],
+  currentSyncStart: ['Current sync start', '현재 동기화 시작일', '目前的同步起始日期'],
+  loadingDates: ['Loading dates…', '날짜 불러오는 중…', '正在載入日期…'],
+  loadingHistory: [
+    'Loading Zcash history',
+    'Zcash 거래 내역 불러오는 중',
+    '正在載入 Zcash 交易紀錄'
+  ],
+  historyUnavailable: [
+    'Earlier history is unavailable for this account.',
+    '이 계정의 이전 거래 내역을 불러올 수 없습니다.',
+    '無法取得此帳戶較早的交易紀錄。'
+  ],
+  finishSync: [
+    'Finish the current Zcash sync, then retry.',
+    '현재 Zcash 동기화가 끝나면 다시 시도하세요.',
+    '請等本次 Zcash 同步完成後再試。'
+  ],
+  loadSyncFailed: [
+    'Unable to load Zcash sync status.',
+    'Zcash 동기화 상태를 불러올 수 없습니다.',
+    '無法載入 Zcash 同步狀態。'
+  ],
+  loadCoverageFailed: [
+    'Unable to load scanned dates for this month.',
+    '이 달에 스캔한 날짜를 불러올 수 없습니다.',
+    '無法載入本月已掃描的日期。'
+  ],
+  checkDateFailed: [
+    'Unable to check the selected date.',
+    '선택한 날짜를 확인할 수 없습니다.',
+    '無法確認所選日期。'
+  ],
+  startScanFailed: [
+    'Unable to start the earlier history scan.',
+    '이전 거래 내역 스캔을 시작할 수 없습니다.',
+    '無法開始掃描較早的交易紀錄。'
+  ],
+  resumeScanFailed: [
+    'Unable to resume the earlier history scan.',
+    '이전 거래 내역 스캔을 재개할 수 없습니다.',
+    '無法繼續掃描較早的交易紀錄。'
+  ],
+  recoveryDataChanged: [
+    'Wallet data has changed. Close this page and try sending again.',
+    '지갑 데이터가 변경되었습니다. 이 페이지를 닫고 다시 전송하세요.',
+    '錢包資料已變更。請關閉此頁面後再試一次發送。'
+  ],
+  recoveryAccountChanged: [
+    'Transaction account could not be verified. Resync it from Account details.',
+    '거래 계정을 확인할 수 없습니다. 계정 세부 정보에서 다시 동기화하세요.',
+    '無法驗證交易帳戶。請從帳戶詳細資料重新同步。'
+  ],
   resync: ['Resync', '다시 동기화', '重新同步'],
   resyncWarning: [
-    'This rebuilds local Zcash data for every account in this wallet. EVM and Bitcoin data are not changed. Use the earliest block/date any Zcash account may have funds; a too-recent start point can miss older balances.',
-    '이 지갑의 모든 계정에 대해 기기에 저장된 Zcash 데이터를 다시 구성합니다. EVM과 Bitcoin 데이터는 변경되지 않습니다. 모든 Zcash 계정 중 자금을 받았을 수 있는 가장 이른 블록이나 날짜를 선택하세요. 너무 늦게 시작하면 이전 잔액이 누락될 수 있습니다.',
-    '這會重建此錢包中所有帳戶在本機的 Zcash 資料，不會變更 EVM 和 Bitcoin 資料。請選擇所有 Zcash 帳戶中最早可能收到資金的區塊或日期。起點太晚可能會漏掉先前的餘額。'
+    'Full resync rebuilds every Zcash account in this wallet. Choose a start before the earliest Zcash transaction in any account.',
+    '이 지갑의 모든 Zcash 계정 데이터를 다시 구성합니다. 모든 계정 중 가장 이른 Zcash 거래보다 앞선 시점을 선택하세요.',
+    '完整重新同步會重建此錢包中所有 Zcash 帳戶的資料。請選擇早於所有帳戶首筆 Zcash 交易的起點。'
+  ],
+  resyncTip: [
+    'Current chain tip: #{height}. Use a lower height to recover earlier transactions.',
+    '현재 최신 블록: #{height}. 이전 거래를 복구하려면 더 낮은 높이를 입력하세요.',
+    '目前最新區塊：#{height}。請輸入較低的高度以復原較早的交易。'
+  ],
+  resyncStartRequired: [
+    'Enter the earliest wallet birthday height or select a date.',
+    '지갑의 가장 이른 시작 블록 높이를 입력하거나 날짜를 선택하세요.',
+    '請輸入錢包最早的起始區塊高度，或選擇日期。'
   ],
   birthdayHeight: ['Birthday Height', '시작 블록 높이', '起始區塊高度'],
   byDate: ['By Date', '날짜로 지정', '依日期'],
@@ -216,11 +315,6 @@ export const accountMessages = {
   ],
   creationDate: ['Wallet creation date', '지갑 생성일', '錢包建立日期'],
   selectCreationDate: ['Select wallet creation date', '지갑 생성일 선택', '選擇錢包建立日期'],
-  creationDateHint: [
-    'Approximate date when this wallet was first created. The block height will be calculated automatically.',
-    '이 지갑을 처음 만든 대략적인 날짜입니다. 블록 높이는 자동으로 계산됩니다.',
-    '此錢包最初建立的大致日期。系統會自動計算區塊高度。'
-  ],
   privateKeyMenu: ['Private Key', '개인 키', '私鑰'],
   privateKey: ['Private key', '개인 키', '私鑰'],
   importPrivateKeyMenu: ['Import Private Key', '개인 키 가져오기', '匯入私鑰'],

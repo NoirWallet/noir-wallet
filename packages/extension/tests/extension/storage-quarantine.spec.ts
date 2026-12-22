@@ -1,12 +1,21 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '../helpers/extension-fixtures'
 
-test('quarantines a rejected snapshot without deleting snapshot or journal', async ({ popup }) => {
+const reasons = ['wasm-restore-rejected', 'snapshot-chunk-invalid'] as const
+
+for (const reason of reasons) {
+  test(`preserves snapshot and journal on ${reason}`, async ({ popup }) => {
+    await verifyQuarantine(popup, reason)
+  })
+}
+
+async function verifyQuarantine(popup: Page, reason: (typeof reasons)[number]) {
   const walletId = `quarantine-${crypto.randomUUID()}`
   const network = 'mainnet'
   const dbKey = `${network}_${walletId}`
 
   const result = await popup.evaluate(
-    async ({ walletId, network, dbKey }) => {
+    async ({ walletId, network, dbKey, reason }) => {
       const init = () =>
         chrome.runtime.sendMessage({
           type: 'WORKER_RPC',
@@ -81,18 +90,17 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
           ['walletData', 'syncJournal', 'syncJournalManifest'],
           'readwrite'
         )
-        transaction.objectStore('walletData').put(
-          {
-            metadata: {
-              version: 1,
-              timestamp: Date.now(),
-              network,
-              walletId
-            },
-            data: new Uint8Array([1, 2, 3, 4])
-          },
-          dbKey
-        )
+        const snapshots = transaction.objectStore('walletData')
+        const metadata = { version: 1, timestamp: Date.now(), network, walletId }
+        if (reason === 'snapshot-chunk-invalid') {
+          snapshots.put(
+            { metadata, chunked: true, chunkCount: 1, chunkSizes: [4], totalBytes: 4 },
+            dbKey
+          )
+          snapshots.put(new Uint8Array([1, 2, 3]), `${dbKey}::c::0`)
+        } else {
+          snapshots.put({ metadata, data: new Uint8Array([1, 2, 3, 4]) }, dbKey)
+        }
         transaction.objectStore('syncJournal').put({
           walletKey: dbKey,
           seq: 0,
@@ -133,7 +141,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
 
       const verifyDb = await openDb()
       const retained = await new Promise<{
-        snapshot: boolean
+        snapshot: number[]
         journalCount: number
         manifest: boolean
         quarantine: unknown
@@ -143,6 +151,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
           'readonly'
         )
         const snapshotRequest = transaction.objectStore('walletData').get(dbKey)
+        const chunkRequest = transaction.objectStore('walletData').get(`${dbKey}::c::0`)
         const journalRequest = transaction
           .objectStore('syncJournal')
           .index('byWallet')
@@ -151,7 +160,11 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
         const quarantineRequest = transaction.objectStore('walletPersistenceQuarantine').get(dbKey)
         transaction.oncomplete = () =>
           resolve({
-            snapshot: snapshotRequest.result !== undefined,
+            snapshot: Array.from(
+              (snapshotRequest.result?.chunked
+                ? chunkRequest.result
+                : snapshotRequest.result?.data) ?? []
+            ),
             journalCount: journalRequest.result,
             manifest: manifestRequest.result !== undefined,
             quarantine: quarantineRequest.result
@@ -162,11 +175,11 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
       verifyDb.close()
       return retained
     },
-    { walletId, network, dbKey }
+    { walletId, network, dbKey, reason }
   )
 
   expect(result).toMatchObject({
-    snapshot: true,
+    snapshot: reason === 'snapshot-chunk-invalid' ? [1, 2, 3] : [1, 2, 3, 4],
     journalCount: 1,
     manifest: true,
     quarantine: {
@@ -176,7 +189,7 @@ test('quarantines a rejected snapshot without deleting snapshot or journal', asy
       walletId,
       snapshotQuarantined: true,
       journalQuarantined: true,
-      reasons: ['wasm-restore-rejected']
+      reasons: [reason]
     }
   })
-})
+}

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { closeConnection, inspectWalletDbEntry, saveWalletDb } from '../../../src/lib/indexed-db.ts'
+import {
+  closeConnection,
+  inspectWalletDbEntry,
+  loadWalletDb,
+  saveWalletDb
+} from '../../../src/lib/indexed-db.ts'
 
 test('wallet snapshots require real, nonempty bytes and consistent positive chunks', async () => {
   const metadata = { version: 1 }
@@ -26,11 +31,15 @@ test('wallet snapshots require real, nonempty bytes and consistent positive chun
   }
 })
 
-for (const quarantineField of ['snapshotQuarantined', 'journalQuarantined']) {
-  test(`${quarantineField} committed after preflight prevents snapshot replacement`, async t => {
+for (const condition of ['snapshotQuarantined', 'journalQuarantined', 'version-mismatch']) {
+  test(`preserves the original wallet snapshot on ${condition}`, async t => {
     const originalIndexedDb = globalThis.indexedDB
     const key = 'mainnet_fixture'
-    const original = { metadata: { version: 1 }, data: new Uint8Array([1, 2, 3]) }
+    const incompatible = condition === 'version-mismatch'
+    const original = {
+      metadata: { version: incompatible ? 99 : 1 },
+      data: new Uint8Array([1, 2, 3])
+    }
     const snapshots = new Map([[key, original]])
     const quarantine = new Map()
     let writes = 0
@@ -41,14 +50,14 @@ for (const quarantineField of ['snapshotQuarantined', 'journalQuarantined']) {
           request.result = {
             close() {},
             transaction(_stores, mode) {
-              if (mode === 'readwrite') {
+              if (!incompatible && mode === 'readwrite') {
                 quarantine.set(key, {
                   schemaVersion: 1,
                   key,
                   network: 'mainnet',
                   walletId: 'fixture',
-                  snapshotQuarantined: quarantineField === 'snapshotQuarantined',
-                  journalQuarantined: quarantineField === 'journalQuarantined',
+                  snapshotQuarantined: condition === 'snapshotQuarantined',
+                  journalQuarantined: condition === 'journalQuarantined',
                   detectedAt: Date.now(),
                   reasons: ['wasm-restore-rejected']
                 })
@@ -92,7 +101,15 @@ for (const quarantineField of ['snapshotQuarantined', 'journalQuarantined']) {
       globalThis.indexedDB = originalIndexedDb
     })
 
-    await assert.rejects(saveWalletDb(key, new Uint8Array([4, 5])), /quarantined/)
+    if (incompatible) {
+      await assert.rejects(loadWalletDb(key, { network: 'mainnet', walletId: 'fixture' }), {
+        code: 'INCOMPATIBLE_WALLET_DB'
+      })
+    }
+    await assert.rejects(
+      saveWalletDb(key, new Uint8Array([4, 5])),
+      incompatible ? { code: 'INCOMPATIBLE_WALLET_DB' } : /quarantined/
+    )
     assert.equal(writes, 0)
     assert.equal(snapshots.get(key), original)
   })

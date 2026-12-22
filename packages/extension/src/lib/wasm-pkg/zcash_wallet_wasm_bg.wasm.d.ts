@@ -345,8 +345,16 @@ export const webwallet_estimate_transfer: (
   k: bigint,
   l: number
 ) => number
+export const webwallet_extend_account_history_batch: (
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  e: number
+) => number
 export const webwallet_get_account_birthday: (a: number, b: number) => number
 export const webwallet_get_account_hd_index: (a: number, b: number) => number
+export const webwallet_get_account_history_coverage: (a: number, b: number) => number
 export const webwallet_get_account_id_by_name: (a: number, b: number, c: number) => number
 export const webwallet_get_block_by_time: (a: number, b: number) => number
 export const webwallet_get_block_time: (a: number, b: number) => number
@@ -536,11 +544,11 @@ export const rustsecp256k1_v0_14_default_error_callback_fn: (a: number, b: numbe
 export const rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
 export const rustsecp256k1_v0_14_context_create: (a: number) => number
 export const rustsecp256k1_v0_14_context_destroy: (a: number) => void
-export const __wasm_bindgen_func_elem_22090: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_22107: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_14125: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_22092: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_14049: (a: number, b: number) => void
+export const __wasm_bindgen_func_elem_22297: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_22314: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_14319: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_22299: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_14243: (a: number, b: number) => void
 export const memory: WebAssembly.Memory
 export const __wbindgen_export: (a: number, b: number) => number
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
   commitWalletMetadataDeletion,
+  clearWalletHistoryJobs,
   completeWalletMetadataDeletion,
   getWalletDeletionRecord,
   markWalletBackupVerified,
@@ -10,6 +11,7 @@ import {
   reconcileReimportedNativeWallets,
   renameRetainedAccountMetadata,
   renameRetainedWalletMetadata,
+  saveZcashHistoryJob,
   setAccountNetworkSelection,
   withUndeletedWalletAccountMetadata,
   writeWalletMetadata
@@ -329,6 +331,37 @@ test.describe('Wallet metadata persistence', () => {
       })
       expect(state.accountDisplayNames).toEqual({
         'wallet:retained_account:0': 'Renamed account'
+      })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('stale popup writes cannot erase progress or revive a job after a wallet-wide resync', async () => {
+    const snapshot = { state: { wallets: [wallet] } }
+    const storage = mockStorage({ wallet_state: snapshot })
+    const job = {
+      state: 'paused',
+      targetDay: '2024-01-01',
+      endDay: '2025-01-01',
+      startHeight: 100,
+      endExclusive: 400,
+      nextHeight: 200
+    }
+    try {
+      for (const network of ['mainnet', 'testnet']) {
+        await saveZcashHistoryJob(wallet.id, 'account:0', network, job, () => true, null)
+      }
+      await writeWalletMetadata(snapshot)
+      const stale = await readWalletMetadata()
+      expect(stale.state.wallets[0].accounts[0].networkHistoryJobs.mainnet).toEqual(job)
+      await clearWalletHistoryJobs(wallet.id, 'mainnet')
+      await expect(
+        saveZcashHistoryJob(wallet.id, 'account:0', 'mainnet', job, () => true, job)
+      ).rejects.toThrow('The saved history scan changed.')
+      await writeWalletMetadata(stale)
+      expect((await readWalletMetadata()).state.wallets[0].accounts[0].networkHistoryJobs).toEqual({
+        testnet: job
       })
     } finally {
       storage.restore()

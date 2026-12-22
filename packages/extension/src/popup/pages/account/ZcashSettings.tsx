@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
@@ -18,7 +18,7 @@ import {
   accountNetworksClient,
   type AccountNetworkView
 } from '../../services/account-networks-client'
-import { useResyncZcash } from '../../hooks/useResyncZcash'
+import { useZcashSyncSettings } from '../../hooks/useResyncZcash'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { classifyError } from '@/lib/errors'
 import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
@@ -63,7 +63,8 @@ async function getCachedBlockTime(height: number): Promise<number> {
 
 export function ZcashSettings() {
   const { locale, t } = useTranslation()
-  const openResyncZcash = useResyncZcash()
+  const openSyncSettings = useZcashSyncSettings()
+  const historyDateDraft = useRef<{ walletId: string; accountId: string; day: string } | null>(null)
   const [searchParams] = useSearchParams()
   const walletId = searchParams.get('walletId')
   const accountId = searchParams.get('accountId')
@@ -399,13 +400,28 @@ export function ZcashSettings() {
             <Button
               type="button"
               variant="outline"
+              aria-haspopup="dialog"
               className="mt-2 h-8 w-full gap-1.5 border-border bg-white/[0.03] text-xs text-muted"
-              onClick={() =>
-                void openResyncZcash(wallet.id, account.id, account.birthdayHeight || 0)
-              }
+              onClick={() => {
+                const draft = historyDateDraft.current
+                void openSyncSettings({
+                  walletId: wallet.id,
+                  accountId: account.id,
+                  birthdayHeight: birthdayHeight ?? 0,
+                  initialHistoryDay:
+                    draft?.walletId === wallet.id && draft.accountId === account.id
+                      ? draft.day
+                      : null,
+                  onHistoryDayChange: day => {
+                    historyDateDraft.current = day
+                      ? { walletId: wallet.id, accountId: account.id, day }
+                      : null
+                  }
+                })
+              }}
             >
-              <Icon icon="lucide:refresh-cw" width={14} height={14} />
-              {t('account.resyncZcash')}
+              <Icon icon="lucide:settings-2" width={14} height={14} />
+              {t('account.syncSettings')}
             </Button>
           )}
         </section>

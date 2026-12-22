@@ -21,9 +21,8 @@ import {
 import { isWalletSnapshotRecoveryError } from '@/lib/errors'
 import { isWalletSnapshotIntegrityError } from '@/lib/wallet-snapshot-errors'
 import { inspectWalletDb, loadTransactions, loadWalletDb } from '@/lib/indexed-db'
-import { openModal } from '@/popup/provider/ModalManager'
-import { ResyncZcashContent } from '@/popup/components/account/AccountModals'
-import { resyncZcashWallet } from '@/popup/services/zcash-settings-client'
+import { openZcashResync } from '@/popup/hooks/useResyncZcash'
+import { useTranslation } from '@/i18n'
 import { useSpeedUp } from '@/popup/hooks/useSpeedUp'
 import { isTransactionStatusUpdatedMessage } from '@/types/transaction-messages'
 import { waitsForSwapZcashDestination } from '@/popup/services/swap-status-model'
@@ -67,6 +66,7 @@ import { getNativeZecIntentsSwapStatus } from '@/popup/services/native-zec-inten
 const RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000
 
 export function TransactionOutcome() {
+  const { t } = useTranslation()
   const { navigate, goBack, goBackIfPrevious, goBackSteps } = useNavigate()
   const location = useLocation()
   const { requestSpeedUp, speedUpSheet } = useSpeedUp()
@@ -630,74 +630,59 @@ export function TransactionOutcome() {
     }
   }
 
-  const handleSnapshotRecovery = () => {
+  const handleSnapshotRecovery = async () => {
     const target = snapshotRecoveryTarget
-    if (!target || target.walletId !== currentWalletId) return
-    void openModal<void>({
-      title: 'Resync Zcash',
-      body: resolve => (
-        <ResyncZcashContent
-          walletId={target.walletId}
-          accountId={target.accountId}
-          birthdayHeight={target.birthdayHeight}
-          onConfirm={async height => {
-            const key = `${target.network}_${target.walletId}`
-            const inspection = await inspectWalletDb(key)
-            let stillNeedsRecovery =
-              inspection.status === 'incompatible' || inspection.status === 'quarantined'
-            if (!stillNeedsRecovery) {
-              try {
-                await loadWalletDb(key)
-              } catch (error) {
-                if (!isWalletSnapshotIntegrityError(error)) throw error
-                stillNeedsRecovery = true
-              }
-            }
-            if (!stillNeedsRecovery) {
-              throw new Error('Wallet data has changed. Close this page and try sending again.')
-            }
-            const currentResult = useTransactionResultStore.getState().data
-            const active = useWalletStore.getState()
-            const transactions = resultAccountKey ? await loadTransactions(resultAccountKey) : []
-            const transaction = transactions.find(record => record.id === resultTransactionId)
-            const verifiedTarget = resolveWalletSnapshotRecoveryTarget(
-              currentResult?.type === 'zcash' &&
-                currentResult.accountKey === resultAccountKey &&
-                currentResult.transactionId === resultTransactionId &&
-                currentResult.step === 'failed' &&
-                isWalletSnapshotRecoveryError(currentResult.error)
-                ? resultAccountKey
-                : undefined,
-              resultTransactionId,
-              transaction,
-              active.wallets,
-              active.currentNetwork
-            )
-            if (
-              !verifiedTarget ||
-              verifiedTarget.walletId !== target.walletId ||
-              verifiedTarget.accountId !== target.accountId ||
-              verifiedTarget.network !== target.network ||
-              active.currentWalletId !== target.walletId
-            ) {
-              throw new Error(
-                'Transaction account could not be verified. Resync it from Account details.'
-              )
-            }
-            await resyncZcashWallet({
-              walletId: target.walletId,
-              accountId: target.accountId,
-              birthdayHeight: height
-            })
-            resolve()
-            leavingResultRef.current = true
-            clear()
-            navigate('/', { replace: true })
-          }}
-          close={() => resolve()}
-        />
-      )
+    if (!target) return
+    const confirmed = await openZcashResync(t, {
+      ...target,
+      beforeResync: async () => {
+        const key = `${target.network}_${target.walletId}`
+        const inspection = await inspectWalletDb(key)
+        let stillNeedsRecovery =
+          inspection.status === 'incompatible' || inspection.status === 'quarantined'
+        if (!stillNeedsRecovery) {
+          try {
+            await loadWalletDb(key)
+          } catch (error) {
+            if (!isWalletSnapshotIntegrityError(error)) throw error
+            stillNeedsRecovery = true
+          }
+        }
+        if (!stillNeedsRecovery) {
+          return 'account.recoveryDataChanged'
+        }
+        const transactions = resultAccountKey ? await loadTransactions(resultAccountKey) : []
+        const currentResult = useTransactionResultStore.getState().data
+        const active = useWalletStore.getState()
+        const transaction = transactions.find(record => record.id === resultTransactionId)
+        const verifiedTarget = resolveWalletSnapshotRecoveryTarget(
+          currentResult?.type === 'zcash' &&
+            currentResult.accountKey === resultAccountKey &&
+            currentResult.transactionId === resultTransactionId &&
+            currentResult.step === 'failed' &&
+            isWalletSnapshotRecoveryError(currentResult.error)
+            ? resultAccountKey
+            : undefined,
+          resultTransactionId,
+          transaction,
+          active.wallets,
+          active.currentNetwork
+        )
+        if (
+          !verifiedTarget ||
+          verifiedTarget.walletId !== target.walletId ||
+          verifiedTarget.accountId !== target.accountId ||
+          verifiedTarget.network !== target.network ||
+          active.currentWalletId !== target.walletId
+        ) {
+          return 'account.recoveryAccountChanged'
+        }
+      }
     })
+    if (!confirmed) return
+    leavingResultRef.current = true
+    clear()
+    navigate('/', { replace: true })
   }
 
   const handleCancel = () => {
@@ -763,11 +748,13 @@ export function TransactionOutcome() {
     const failureAction =
       resultStep !== 'failed' || isLoadingRecoveryRecord
         ? undefined
-        : snapshotRecoveryTarget
-          ? { label: 'Resync Zcash', onClick: handleSnapshotRecovery }
+        : snapshotRecoveryTarget &&
+            snapshotRecoveryTarget.walletId === currentWalletId &&
+            snapshotRecoveryTarget.accountId === currentAccountId
+          ? { label: t('account.resyncZcash'), onClick: handleSnapshotRecovery }
           : recoveryAction === 'speed_up'
-            ? { label: 'Speed Up', onClick: handleSpeedUp }
-            : { label: 'Retry', onClick: handleRetry, retry: true }
+            ? { label: t('activity.speedUp'), onClick: handleSpeedUp }
+            : { label: t('common.retry'), onClick: handleRetry, retry: true }
     const pendingDescription =
       resultStep === 'pending'
         ? data.error ||

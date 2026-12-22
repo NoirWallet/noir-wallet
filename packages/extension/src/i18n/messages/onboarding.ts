@@ -130,6 +130,12 @@ export const onboardingMessages = {
   selectDate: ['Select date', '날짜 선택', '選擇日期'],
   previousMonth: ['Previous month', '이전 달', '上個月'],
   nextMonth: ['Next month', '다음 달', '下個月'],
+  previousYear: ['Previous year', '이전 연도', '上一年'],
+  nextYear: ['Next year', '다음 연도', '下一年'],
+  previousYearRange: ['Previous year range', '이전 연도 범위', '上一組年份'],
+  nextYearRange: ['Next year range', '다음 연도 범위', '下一組年份'],
+  chooseMonth: ['Choose month, {month}', '월 선택, {month}', '選擇月份，{month}'],
+  chooseYear: ['Choose year, {year}', '연도 선택, {year}년', '選擇年份，{year} 年'],
   invalidHeight: [
     'Enter a valid Zcash block height.',
     '유효한 Zcash 블록 높이를 입력하세요.',

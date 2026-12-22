@@ -11,7 +11,7 @@ import {
 
 export interface OpenModalOptions<T = any> {
   title?: string
-  body: (resolve: (value: T) => void, close: () => void) => React.ReactNode
+  body: (resolve: (value: T) => void, close: () => void, signal: AbortSignal) => React.ReactNode
   position?: React.ComponentProps<typeof DialogContent>['position']
   showCloseButton?: boolean
   closeLabel?: string
@@ -36,18 +36,24 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
   const openModalFn = useCallback(<T,>(options: OpenModalOptions<T>): Promise<T> => {
     return new Promise(resolve => {
       const id = `modal-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
+      const dismissal = new AbortController()
 
       const close = () => {
+        if (dismissal.signal.aborted) return
+        dismissal.abort()
         pending.current.delete(id)
         setModals(prev => prev.filter(m => m.id !== id))
         resolve(undefined as T)
       }
 
       const handleResolve = (value: T) => {
+        if (dismissal.signal.aborted) return
         resolve(value)
         close()
       }
 
+      const body = options.body(handleResolve, close, dismissal.signal)
+      if (dismissal.signal.aborted) return
       pending.current.set(id, close)
 
       setModals(prev => [
@@ -61,7 +67,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
           className: options.className,
           scroll: options.scroll,
           fixedHeight: options.fixedHeight,
-          body: options.body(handleResolve, close),
+          body,
           resolve: handleResolve
         }
       ])

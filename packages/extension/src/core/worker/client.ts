@@ -155,6 +155,9 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'credential.quoteBonsaiTransfer': LIGHT,
   'wallet.beginSyncSession': LIGHT,
   'wallet.endSyncSession': LIGHT,
+  'wallet.recoveryCheckpoint': WALLET_CONFIG.SYNC.RELOAD_TIMEOUT_MS,
+  'wallet.getAccountHistoryCoverage': LIGHT,
+  'wallet.extendAccountHistoryBatch': WASM_HEAVY,
   'wallet.markDirty': LIGHT,
   'wallet.reload': WALLET_CONFIG.SYNC.RELOAD_TIMEOUT_MS,
   'wallet.reconcile': WASM_HEAVY,
@@ -948,9 +951,9 @@ export class ZcashWorkerClient {
     })
   }
 
-  async getAccountIds(): Promise<number[]> {
+  async getAccountIds(options?: { requireReadable?: boolean }): Promise<number[]> {
     await this.ensureInitialized()
-    return this.request('wallet.getAccountIds', { walletId: this.wid() })
+    return this.request('wallet.getAccountIds', { walletId: this.wid(), ...options })
   }
 
   async getAccountHdIndex(accountId: number): Promise<number | null> {
@@ -1172,22 +1175,15 @@ export class ZcashWorkerClient {
 
   async persistDb(key: string, options?: WalletSnapshotOptions): Promise<void> {
     await this.ensureInitialized()
-    if (this.environment === 'extension') {
-      const saved = await this.request('wallet.persistDb', {
-        walletId: this.wid(),
-        key,
-        allowDuringSyncSession: options?.allowDuringSyncSession,
-        debugRequestId: options?.debugRequestId
-      })
-      if (options?.requireWrite && saved !== true) throw new Error('Wallet snapshot was not saved')
-    } else {
-      const { saveWalletDb } = await import('@/lib/indexed-db')
-      const result = await this.requestToWorker('wallet.dbToBytes', { walletId: this.wid() })
-      const chunks = (Array.isArray(result) ? result : [result]).map(c =>
-        c instanceof Uint8Array ? c : new Uint8Array(c as ArrayBuffer)
-      )
-      await saveWalletDb(key, chunks)
-    }
+    const saved = await this.request('wallet.persistDb', {
+      walletId: this.wid(),
+      key,
+      commitResync: options?.commitResync,
+      allowDuringSyncSession: options?.allowDuringSyncSession,
+      debugRequestId: options?.debugRequestId
+    })
+    if ((options?.requireWrite || options?.commitResync) && saved !== true)
+      throw new Error('Wallet snapshot was not saved')
   }
 
   async commitSyncCheckpoint(network: Network): Promise<number> {
@@ -1339,6 +1335,28 @@ export class ZcashWorkerClient {
 
   async endSyncSession(): Promise<void> {
     await this.request('wallet.endSyncSession', { walletId: this.wid(), ...syncOwner })
+  }
+
+  async recoveryCheckpoint(stage: RPCSchema['wallet.recoveryCheckpoint']['request']['stage']) {
+    return this.request('wallet.recoveryCheckpoint', { ...syncOwner, walletId: this.wid(), stage })
+  }
+
+  async getAccountHistoryCoverage(accountIndex: number) {
+    return this.request('wallet.getAccountHistoryCoverage', { walletId: this.wid(), accountIndex })
+  }
+
+  async extendAccountHistoryBatch(
+    accountIndex: number,
+    range: RPCSchema['wallet.extendAccountHistoryBatch']['request']['range'],
+    targetHeight: number
+  ) {
+    return this.request('wallet.extendAccountHistoryBatch', {
+      ...syncOwner,
+      walletId: this.wid(),
+      accountIndex,
+      range,
+      targetHeight
+    })
   }
 
   async markDirty(): Promise<void> {

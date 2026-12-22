@@ -26,6 +26,7 @@ import { transportProvider } from '@/config/private-transport'
 import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
 import { isDiagnosticContextId } from './logger'
+import { isHistoryDay, isHistoryMonth } from './zcash-history-extension'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { isBonsaiNativeZecIntentsSwap } from '@/core/services/native-zec-intents-swap'
 import { parseSelectedNetworkFamilies } from '@/core/wallet/account-network-selection'
@@ -522,6 +523,10 @@ function backgroundZcashTxSchema(message: Record<string, unknown>): RuntimeMessa
   }
 }
 
+const isHistoryScopeId: RuntimeFieldValidator = value =>
+  typeof value === 'string' && value.length <= 256 && value.trim().length > 0
+const historyScope = { walletId: isHistoryScopeId, accountId: isHistoryScopeId }
+
 const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   Record<
     string,
@@ -686,12 +691,17 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
       password: isLegacyPasswordString
     }
   },
+  ZCASH_HISTORY_STATUS: { required: historyScope },
+  ZCASH_HISTORY_MONTH: { required: { ...historyScope, month: isHistoryMonth } },
+  ZCASH_HISTORY_START: { required: { ...historyScope, day: isHistoryDay } },
+  ZCASH_HISTORY_RESUME: { required: historyScope },
   RESYNC_ZCASH_WALLET: {
     required: {
       walletId: isShortString,
       accountId: isShortString,
       birthdayHeight: isPositiveBirthdayHeight
-    }
+    },
+    optional: { requiredOnNetwork: isNetworkMode }
   },
   GET_ZCASH_SEED_PHRASE: {
     required: { password: isLegacyPasswordString },
@@ -1280,6 +1290,10 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     IMPORT_PRIVATE_KEY_WALLET: ['extension-page'],
     EXPORT_PRIVATE_KEY: ['extension-page'],
     EXPORT_ZCASH_VIEWING_KEY: ['extension-page'],
+    ZCASH_HISTORY_STATUS: ['extension-page'],
+    ZCASH_HISTORY_MONTH: ['extension-page'],
+    ZCASH_HISTORY_START: ['extension-page'],
+    ZCASH_HISTORY_RESUME: ['extension-page'],
     RESYNC_ZCASH_WALLET: ['extension-page'],
     GET_ZCASH_SEED_PHRASE: ['extension-page'],
     GET_ZCASH_BLOCK_BY_TIME: ['extension-page'],
@@ -1815,7 +1829,15 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
 
 export function parseWorkerRpcRuntimeMessage(value: unknown): WorkerRpcRuntimeMessage {
   const parsed = parseWorkerRpcMessage(value, 'WORKER_RPC')
+  if ('commitResync' in parsed.payload) throw new Error('Wallet resync commit is Background-only')
   if ('nu8' in parsed.payload) throw new Error('NU8 payment RPC is Background-only')
+  if (
+    parsed.method === 'wallet.recoveryCheckpoint' ||
+    parsed.method === 'wallet.getAccountHistoryCoverage' ||
+    parsed.method === 'wallet.extendAccountHistoryBatch'
+  ) {
+    throw new Error('Wallet history recovery RPC is Background-only')
+  }
   return { ...parsed, type: 'WORKER_RPC' }
 }
 

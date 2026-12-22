@@ -148,7 +148,7 @@ function getLatestBlockHeight(network: Network, base: string, options: ReadOptio
     })
 }
 
-async function getBlockTime(base: string, height: number, options: RequestOptions) {
+function encodeBlockId(height: number) {
   if (!Number.isSafeInteger(height) || height <= 0 || height > 0xffffffff)
     throw new Error('Invalid block height')
   const blockId = [0x08]
@@ -158,11 +158,54 @@ async function getBlockTime(base: string, height: number, options: RequestOption
     remaining >>>= 7
     blockId.push(remaining ? byte | 128 : byte)
   } while (remaining)
-  const message = await unary(base, 'GetBlock', options, Uint8Array.from(blockId))
+  return Uint8Array.from(blockId)
+}
+
+function readBlockTime(message: Uint8Array, height: number) {
   const [actualHeight, time] = readFields(message, 2, 5)
   if (actualHeight !== height) throw new Error('RPC endpoint returned the wrong block height')
   if (!time) throw new Error('RPC endpoint returned an invalid block time')
   return uint32(time)
+}
+
+async function getBlockTime(base: string, height: number, options: RequestOptions) {
+  return readBlockTime(await unary(base, 'GetBlock', options, encodeBlockId(height)), height)
+}
+
+async function getBlockTimes(
+  base: string,
+  start: number,
+  endExclusive: number,
+  options: ReadOptions
+) {
+  const count = endExclusive - start
+  if (!Number.isSafeInteger(endExclusive) || endExclusive > 0xffffffff || count <= 0 || count > 12)
+    throw new Error('Invalid block time range')
+  if (count === 1) return [await getBlockTime(base, start, options)]
+  const first = encodeBlockId(start)
+  const last = encodeBlockId(endExclusive - 1)
+  const range = Uint8Array.from([0x0a, first.length, ...first, 0x12, last.length, ...last])
+  try {
+    const frames = grpcStream(endpoint(base, 'GetBlockRange'), range, {
+      ...options,
+      signal: options.signal ?? AbortSignal.timeout(RPC_PROBE_TIMEOUT_MS),
+      timeoutMs: RPC_PROBE_TIMEOUT_MS,
+      idleMs: RPC_PROBE_TIMEOUT_MS,
+      maxBytes: MAX_GRPC_WEB_RESPONSE_BYTES
+    })
+    const times: number[] = []
+    for await (const message of frames) {
+      if (times.length >= count) throw new Error('Unexpected block time range')
+      times.push(readBlockTime(message, start + times.length))
+    }
+    if (times.length !== count) throw new Error('Incomplete block time range')
+    return times
+  } catch {
+    options.signal?.throwIfAborted()
+    return Promise.all(
+      Array.from({ length: count }, (_, offset) => getBlockTime(base, start + offset, options))
+    )
+  }
 }
 
 interface AttestZcashLightwalletdEndpointInput extends Readonly<ReadOptions> {
@@ -275,6 +318,8 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
     getLatestBlockHeight: (maxAgeMs = 0) =>
       read((url, request) => getLatestBlockHeight(pool.id, url, request, maxAgeMs)),
     getBlockTime: (height: number) => read((url, request) => getBlockTime(url, height, request)),
+    getBlockTimes: (start: number, endExclusive: number) =>
+      read((url, request) => getBlockTimes(url, start, endExclusive, request)),
     getStandardMarginalFee: () =>
       read(async (url, request) => {
         const [fee] = readFields(await unary(url, 'GetStandardFee', request), 1)

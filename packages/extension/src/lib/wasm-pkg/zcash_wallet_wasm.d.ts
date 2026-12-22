@@ -72,6 +72,34 @@ export interface TransparentHistorySliceResult {
   retryAfterMs?: number
 }
 
+export interface AccountHistoryRange {
+  startHeight: number
+  endHeightExclusive: number
+}
+
+export type AccountHistoryEvidenceRequest =
+  | { kind: 'block'; height: number }
+  | { kind: 'transaction'; txId: string }
+
+/** Resolve null when evidence is definitively unavailable. Reject transient failures to allow retry. */
+export type AccountHistoryEvidenceLoader = (
+  request: AccountHistoryEvidenceRequest
+) => Promise<Uint8Array | null>
+
+export interface AccountHistoryCoverage {
+  birthdayHeight: number
+  /** Beginning of contiguous verified shielded coverage, when present. */
+  startHeight: number | null
+  endHeightExclusive: number | null
+  compatibility:
+    | 'compatible'
+    | 'needsSync'
+    | 'unverifiedSpendIndex'
+    | 'unverifiedTransparentHistory'
+  /** Verified shielded ranges. Check compatibility before attempting history extension. */
+  ranges: AccountHistoryRange[]
+}
+
 export interface BonsaiUtxo {
   txid: string
   outputIndex: number
@@ -673,6 +701,19 @@ export class WebWallet {
     expiry_delta_blocks?: number | null
   ): Promise<TransferEstimate>
   /**
+   * Prepends a half-open batch of at most 500 blocks, ending at the account's current birthday.
+   * Transparent accounts need raw blocks and parent transactions from a public chain-data source.
+   * If the transparent prefix cannot be proven empty, returns `unverifiedTransparentHistory`
+   * with the original coverage. The loader must not call wallet methods during the batch.
+   * Persist the resulting wallet snapshot before requesting the next adjacent batch.
+   */
+  extend_account_history_batch(
+    account_id: number,
+    start_height: number,
+    end_exclusive: number,
+    load_evidence?: AccountHistoryEvidenceLoader
+  ): Promise<AccountHistoryCoverage>
+  /**
    * Get the birthday height for a specific account
    *
    * # Arguments
@@ -707,6 +748,10 @@ export class WebWallet {
    * The HD account index (u32), or None if not available
    */
   get_account_hd_index(account_id: number): Promise<number | undefined>
+  /**
+   * Returns half-open, account-specific shielded coverage and eligibility to extend it.
+   */
+  get_account_history_coverage(account_id: number): Promise<AccountHistoryCoverage>
   /**
    * Get account ID by account name
    *
@@ -1740,8 +1785,16 @@ export interface InitOutput {
     k: bigint,
     l: number
   ) => number
+  readonly webwallet_extend_account_history_batch: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number
+  ) => number
   readonly webwallet_get_account_birthday: (a: number, b: number) => number
   readonly webwallet_get_account_hd_index: (a: number, b: number) => number
+  readonly webwallet_get_account_history_coverage: (a: number, b: number) => number
   readonly webwallet_get_account_id_by_name: (a: number, b: number, c: number) => number
   readonly webwallet_get_block_by_time: (a: number, b: number) => number
   readonly webwallet_get_block_time: (a: number, b: number) => number
@@ -1927,11 +1980,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22090: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22107: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14125: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22092: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14049: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22297: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22314: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14319: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22299: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14243: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
