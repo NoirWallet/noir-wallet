@@ -4957,7 +4957,7 @@ function SwapWorkflow({
             throw handoffError
           }
           if (
-            signer.supportsSwapApprovalContinuation &&
+            signer.canResumeInteraction &&
             submission.family === 'evm' &&
             pendingRheaEvmAfterApproval &&
             fromSidePanel

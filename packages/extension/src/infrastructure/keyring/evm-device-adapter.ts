@@ -1,5 +1,5 @@
 import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
-import type { EvmDeviceVendor } from '@/core/keyring/domain/hardware-capabilities'
+import { deviceOperations, type EvmDeviceVendor } from '@/core/keyring/domain/hardware-capabilities'
 import { assertExactKeys } from '@/core/keyring/domain/signing-summary-validation'
 import type { LedgerEvmSigningRequest } from '@/core/keyring/protocol/ledger-signing'
 import type { DeviceSigningBinding } from './multichain/signing-adapter-common'
@@ -76,7 +76,7 @@ export interface EvmDeviceApproval extends DeviceSigningBinding {
 
 export type EvmDeviceSignature = Readonly<{ signatureHex: string }>
 
-type DeviceSign = (
+export type DeviceSign = (
   signer: EvmDeviceBinding,
   payload: DevicePayload,
   approval: EvmDeviceApproval
@@ -92,13 +92,19 @@ export function assertDeviceApprovalLive(
 }
 
 export function createEvmDeviceSigner(
-  adapters: Readonly<Record<EvmDeviceVendor, DeviceSign>>,
+  resolve: (vendor: string) => DeviceSign | undefined,
   now = Date.now
 ): DeviceSign {
-  const devices = new Map(Object.entries(adapters))
   return async (signer, payload, approval) => {
-    const sign = devices.get(signer.vendor)
-    if (!sign) throw new Error('Unsupported EVM signing device')
+    const sign = resolve(signer.vendor)
+    const operation =
+      payload.kind === 'typed-data'
+        ? 'typedData'
+        : payload.kind === 'personal-sign'
+          ? 'message'
+          : 'transaction'
+    if (!sign || !deviceOperations(signer.vendor, 'evm')?.[operation])
+      throw new Error('Unsupported EVM signing device')
     const { summary, scope } = approval
     const address =
       payload.kind === 'transaction' && summary.schema === 'evm.transaction.v1'
@@ -128,7 +134,7 @@ export interface EvmDeviceTransaction {
   readonly ledgerRequest?: Extract<LedgerEvmSigningRequest, { kind: 'transaction' }>
 }
 
-interface EvmTransactionCodec {
+export interface EvmTransactionCodec {
   encodeTransaction(unsignedTransactionHex: string, chainId: number, requestId: string): string
   transactionView(unsignedTransactionHex: string): EvmDeviceTransaction
   decodeTransaction(response: string, requestId: string, legacyChainId?: number): string
@@ -186,7 +192,16 @@ export function keystoneIdentity(signer: EvmDeviceBinding) {
   return { derivationPath, address, masterFingerprintHex }
 }
 
-const codecs: Record<EvmDeviceVendor, (signer: EvmDeviceBinding) => EvmTransactionCodec> = {
+type EvmCodec = (signer: EvmDeviceBinding) => EvmTransactionCodec
+const codecs = new Map<string, EvmCodec>()
+
+export function registerEvmTransactionCodec(vendor: string, codec: EvmCodec) {
+  if (codecs.has(vendor) || !deviceOperations(vendor, 'evm')?.transaction)
+    throw new Error('Invalid or duplicate EVM transaction codec')
+  codecs.set(vendor, codec)
+}
+
+const builtinCodecs: Record<EvmDeviceVendor, EvmCodec> = {
   ledger(signer) {
     const identity = ledgerIdentity(signer)
     return {
@@ -211,10 +226,13 @@ const codecs: Record<EvmDeviceVendor, (signer: EvmDeviceBinding) => EvmTransacti
   }
 }
 
+for (const [vendor, codec] of Object.entries(builtinCodecs))
+  registerEvmTransactionCodec(vendor, codec)
+
 export function selectEvmDevice(signer: EvmDeviceBinding): EvmTransactionCodec {
-  if (!Object.prototype.hasOwnProperty.call(codecs, signer.vendor))
-    throw new Error('Unsupported EVM signing device')
-  return codecs[signer.vendor](signer)
+  const codec = codecs.get(signer.vendor)
+  if (!codec) throw new Error('Unsupported EVM signing device')
+  return codec(signer)
 }
 
 export function parsePendingDeviceBinding(record: Record<string, unknown>): EvmDeviceBinding {
@@ -223,7 +241,7 @@ export function parsePendingDeviceBinding(record: Record<string, unknown>): EvmD
   const { address, derivationPath, masterFingerprintHex } = record
   if (
     typeof vendor !== 'string' ||
-    !Object.prototype.hasOwnProperty.call(codecs, vendor) ||
+    !codecs.has(vendor) ||
     typeof derivationPath !== 'string' ||
     !/^m(?:\/(?:0|[1-9][0-9]{0,9})'?){2,16}$/.test(derivationPath) ||
     typeof address !== 'string' ||

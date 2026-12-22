@@ -19,10 +19,12 @@ import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
 import { buildNearMessagePayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import {
-  registerLedgerWalletHost,
-  senderIsRegisteredLedgerWalletHost,
-  unregisterLedgerWalletHost
-} from '../../../src/background/ledger-wallet-host.ts'
+  registerSigningHost,
+  currentSigningHost,
+  runWithSigningHost,
+  senderIsRegisteredSigningHost,
+  unregisterSigningHost
+} from '../../../src/background/signing-host.ts'
 
 const records = new Map()
 const removedListeners = []
@@ -162,9 +164,9 @@ afterEach(async () => {
   notifications.length = 0
   scopeAllowed = true
   payloadAllowed = true
-  unregisterLedgerWalletHost(walletHostSender)
-  unregisterLedgerWalletHost(mismatchedHostSender)
-  unregisterLedgerWalletHost(liveSidePanelHostSender)
+  unregisterSigningHost(walletHostSender)
+  unregisterSigningHost(mismatchedHostSender)
+  unregisterSigningHost(liveSidePanelHostSender)
 })
 
 it('invalidates durable native signing tabs even when no device request is waiting', async () => {
@@ -745,9 +747,9 @@ it('removes the new sign tab when the request disappears during retarget', async
 })
 
 it('registers a side panel host when Chrome omits documentId', async () => {
-  const binding = registerLedgerWalletHost(liveSidePanelHostSender)
+  const binding = registerSigningHost(liveSidePanelHostSender)
   assert.equal(typeof binding.hostDocumentId, 'string')
-  assert.equal(senderIsRegisteredLedgerWalletHost(liveSidePanelHostSender), true)
+  assert.equal(senderIsRegisteredSigningHost(liveSidePanelHostSender), true)
   const started = tabs.length
   const summary = await personalSummary()
   const promise = requestLedgerSignature(
@@ -786,21 +788,35 @@ it('registers a side panel host when Chrome omits documentId', async () => {
     liveSidePanelHostSender
   )
   assert.deepEqual(await promise, { signatureHex: 'hosted' })
-  unregisterLedgerWalletHost(liveSidePanelHostSender)
-  assert.equal(senderIsRegisteredLedgerWalletHost(liveSidePanelHostSender), false)
+  unregisterSigningHost(liveSidePanelHostSender)
+  assert.equal(senderIsRegisteredSigningHost(liveSidePanelHostSender), false)
   assert.throws(
     () =>
-      registerLedgerWalletHost({
+      registerSigningHost({
         id: 'wallet',
         url: 'chrome-extension://wallet/index.html',
         origin: 'chrome-extension://wallet'
       }),
-    /cannot host Ledger signing/
+    /cannot host device signing/
   )
 })
 
+it('does not redirect a pending approval to an overlapping or closed host', async () => {
+  const original = registerSigningHost(walletHostSender)
+  registerSigningHost(mismatchedHostSender)
+  await runWithSigningHost(walletHostSender, async () => {
+    await runWithSigningHost(mismatchedHostSender, async () => {
+      assert.throws(currentSigningHost, /Ambiguous/)
+    })
+    assert.deepEqual(currentSigningHost(), original)
+    unregisterSigningHost(walletHostSender)
+    assert.throws(currentSigningHost, /no longer registered/)
+  })
+  assert.deepEqual(currentSigningHost(), {})
+})
+
 it('binds a wallet host document and does not open a signing tab', async () => {
-  registerLedgerWalletHost(walletHostSender)
+  registerSigningHost(walletHostSender)
   const started = tabs.length
   const summary = await personalSummary()
   const promise = requestLedgerSignature(

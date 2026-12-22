@@ -13,7 +13,7 @@ import {
   type SigningCommandId,
   type SigningResult
 } from '@/core/keyring/ports'
-import type { LedgerBitcoinSigningRequest } from '@/lib/ledger/bitcoin'
+import { bitcoinDeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { hardwareOperations } from '@/core/keyring/domain/hardware-capabilities'
 import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
@@ -103,13 +103,7 @@ export async function bindBitcoinDeviceRequest(
   context: ActiveBitcoinDiscoveryContext,
   request: BitcoinExternalSigningRequest | null,
   readIdentity?: BitcoinDeviceIdentityReader
-): Promise<
-  | (Omit<BitcoinExternalSigningRequest, 'commandId'> & {
-      readonly vendor?: 'ledger'
-      readonly ledgerRequest?: LedgerBitcoinSigningRequest
-    })
-  | null
-> {
+) {
   if (!request) return null
   const { commandId, ...review } = request
   const source = context.keyDomainSource
@@ -118,24 +112,19 @@ export async function bindBitcoinDeviceRequest(
     !commandId.startsWith(`signing-command:${source.vendor}-bitcoin:`)
   )
     throw new Error('Bitcoin signing account changed')
-  if (source.vendor === 'keystone') return review
-  if (source.vendor !== 'ledger') throw new Error('Unsupported Bitcoin signing device')
+  const operations = hardwareOperations(source, 'bitcoin')
   if (
-    !readIdentity ||
+    !operations?.transaction ||
+    !operations.transfer ||
     request.request.encoding !== 'base64' ||
     typeof request.request.value !== 'string'
   )
     throw new Error('Bitcoin signing request is unavailable')
-  const identity = await readIdentity(context)
-  return Object.freeze({
-    ...review,
-    vendor: 'ledger' as const,
-    ledgerRequest: Object.freeze({
-      kind: 'psbt' as const,
-      psbtBase64: request.request.value,
-      ...identity
-    })
+  const device = await bitcoinDeviceTransfer(source.vendor, request.request.value, async () => {
+    if (!readIdentity) throw new Error('Bitcoin device identity is unavailable')
+    return readIdentity(context)
   })
+  return Object.freeze({ ...review, ...device })
 }
 
 export interface BitcoinSigningCredentialBindingProvider {

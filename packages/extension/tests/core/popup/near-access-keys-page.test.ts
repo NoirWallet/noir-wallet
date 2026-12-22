@@ -45,7 +45,7 @@ function list(overrides: Partial<ParsedNearAccessKeyList> = {}): ParsedNearAcces
       }
     ],
     securityStatus: 'classical',
-    addOptions: { available: false, reason: 'ledger' },
+    addOptions: { available: false, reason: 'hardware' },
     balanceCoversAdd: true,
     accountOnChain: true,
     otherWalletPrimaryPublicKeys: [],
@@ -76,7 +76,7 @@ test('a Ledger access-key page can add a key but cannot reveal secrets', () => {
       onAdd: () => undefined
     })
   )
-  assert.equal(html.includes('Ledger cannot add a quantum-resistant key yet'), false)
+  assert.equal(html.includes('This hardware wallet cannot add a quantum-resistant key yet'), false)
   assert.match(html, /Add New Access Key/)
   assert.match(html, /NEAR now supports ML-DSA-65/)
   assert.match(html, /Key #1/)

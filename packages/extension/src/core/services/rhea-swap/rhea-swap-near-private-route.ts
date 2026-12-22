@@ -9,8 +9,7 @@ import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chain
 import {
   assertNearIncognitoDirectQuote,
   NEAR_MOVE_CANNOT_SIGN,
-  NEAR_MOVE_UNAVAILABLE,
-  nearIncognitoWalletSource
+  NEAR_MOVE_UNAVAILABLE
 } from '@/core/chains/near/near-incognito-move'
 import type { AssetRef, ChainRef, QuoteRequest } from './rhea-swap-protocol'
 import type { PrivateQuotePurpose, PrivateSwapAccountRoute } from './rhea-swap-model'
@@ -171,24 +170,6 @@ function nearAccountNetwork(account: PrivateSwapAccountRoute | null) {
   return account?.networks.find(network => network.chainId === 'near:mainnet')
 }
 
-function nearCrossChainSigner(account: PrivateSwapAccountRoute): string | null {
-  const extra = account as PrivateSwapAccountRoute & {
-    readonly accountIndex?: number
-    readonly walletSource?: {
-      readonly kind: 'software' | 'hardware' | 'private-key'
-      readonly chainFamily?: 'eip155' | 'bip122' | 'solana' | 'near'
-    }
-  }
-  if (!extra.walletSource) return NEAR_MOVE_CANNOT_SIGN
-  const source = nearIncognitoWalletSource({
-    kind: extra.walletSource.kind,
-    chainFamily:
-      extra.walletSource.kind === 'private-key' ? extra.walletSource.chainFamily : undefined,
-    accountIndex: extra.accountIndex ?? -1
-  })
-  return supportsNearPrivateExecution(source) ? null : NEAR_MOVE_CANNOT_SIGN
-}
-
 function sameNearCrossChainGroup(
   request: Pick<QuoteRequest, 'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut'>,
   getAsset: PrivateWithdrawAssetLookup | undefined
@@ -309,8 +290,8 @@ function assertNearCrossChainWithdraw(
   ) {
     throw new Error(changed)
   }
-  const signerError = nearCrossChainSigner(account)
-  if (signerError) throw new Error(signerError)
+  if (!supportsNearPrivateExecution(account.walletSource, account.accountIndex ?? -1))
+    throw new Error(NEAR_MOVE_CANNOT_SIGN)
   if (!sameNearCrossChainGroup(request, getAsset)) throw new Error(NEAR_MOVE_UNAVAILABLE)
 }
 

@@ -1,4 +1,24 @@
-import { bytesToHex, isAddress } from 'viem'
+import { bytesToHex, isAddress, hexToBytes } from 'viem'
+import { ed25519 } from '@noble/curves/ed25519'
+import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
+import { buildNearDeviceCheckPayloads } from '@/infrastructure/keyring/multichain/near-signing-payload'
+import {
+  readActiveHardwareCredential,
+  recoverActiveIncognitoCommit
+} from '@/infrastructure/keyring/active-hardware-credential-inventory'
+import { commitHardwareAccountBinding } from '@/infrastructure/keyring/hardware-credential-provisioning'
+import { isDevelopmentBuild } from '@/config/build-channel'
+import { getNearNetworkConfig } from '@/config/networks'
+import { parseChainId } from '@/core/chains/registry'
+import {
+  nearPublicKeyFromImplicitAccountId,
+  supportsNearPrivateExecution
+} from '@/core/chains/near'
+import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import { findNearIncognitoBinding } from '@/core/wallet/hardware-incognito-binding'
+import { ledgerNearIncognitoPath } from '@/core/wallet/ledger-derivation-path'
+import { signingAdapter } from './hardware-adapters'
 import type { ChainAccount } from '@/core/accounts/domain'
 import {
   canSetupEvmPrivateAccount,
@@ -6,7 +26,10 @@ import {
 } from '@/core/chains/evm/execution-capability'
 import { createEvmPersonalMessageSummary } from '@/core/keyring/domain/evm-personal-message-summary'
 import { hardwareIncognitoPath } from '@/core/wallet/hardware-incognito-path'
-import { parseMultiAccountsExport } from '@/core/wallet/hardware-wallet-data'
+import {
+  parseMultiAccountsExport,
+  parseStoredHardwareCredential
+} from '@/core/wallet/hardware-wallet-data'
 import {
   privateIdentityKind,
   type EvmIdentityContext
@@ -25,7 +48,6 @@ import {
   INCOGNITO_DEVICE_PORT,
   INCOGNITO_DEVICE_ROUTE,
   type IncognitoDeviceRequest,
-  type IncognitoDeviceView,
   type LedgerConfirmedAccount
 } from '@/lib/hardware-incognito-device'
 import { validateLedgerEvmAccount } from '@/lib/ledger/evm-account-export'
@@ -36,11 +58,11 @@ import type { AccountNetworksCatalog } from './account-networks'
 import { credentialSession } from './credential-session'
 import { requestKeystoneEvmSignature } from './keystone-evm-message-signing'
 import {
-  currentInternalLedgerHost,
-  registeredLedgerWalletHost,
+  currentSigningHost,
+  registeredSigningHost,
   walletHostDocumentMatches,
-  type InternalLedgerHostBinding
-} from './ledger-wallet-host'
+  type SigningHostBinding
+} from './signing-host'
 
 const keyring = {
   storageRepository: new IndexedDbStorageV2Repository(),
@@ -62,7 +84,13 @@ const requests = new Map<string, PendingSetup>()
 const interrupted = 'Incognito setup was interrupted. Review this action again.'
 const expired = 'Incognito setup expired. Review this action again.'
 
-type LedgerIncognitoView = Extract<IncognitoDeviceView, { kind: 'ledger' }>
+type LedgerIncognitoView = Readonly<{
+  kind: 'ledger'
+  publicPath: string
+  publicAddress: string
+  incognitoPath: string
+  expiresAt: number
+}>
 
 interface PendingLedgerIncognito {
   readonly requestId: string
@@ -137,7 +165,7 @@ function cancelLedgerIncognitoRequestById(requestId: string, reason: string): vo
 }
 
 export function cancelLedgerIncognitoRequestsForHost(
-  binding: InternalLedgerHostBinding,
+  binding: SigningHostBinding,
   reason: string
 ): void {
   for (const item of [...ledgerIncognitoRequests.values()]) {
@@ -154,7 +182,7 @@ function ledgerIncognitoHostMatches(
   item: PendingLedgerIncognito,
   sender: chrome.runtime.MessageSender
 ): boolean {
-  if (!registeredLedgerWalletHost(sender)) return false
+  if (!registeredSigningHost(sender)) return false
   if (item.hostTabId !== undefined) {
     return sender.tab?.id === item.hostTabId
   }
@@ -191,7 +219,7 @@ function requestLedgerIncognitoConfirmation(
   view: Omit<LedgerIncognitoView, 'expiresAt'>,
   validate: () => Promise<void>
 ): Promise<LedgerConfirmedAccount & { derivationPath: string }> {
-  const host = currentInternalLedgerHost()
+  const host = currentSigningHost()
   const hostTabId = host.hostTabId
   const hostDocumentId = host.hostDocumentId
   if (hostTabId === undefined && hostDocumentId === undefined) {
@@ -303,7 +331,7 @@ export async function cancelLedgerIncognitoRequest(
 function requestDevice<Result>(
   request: IncognitoDeviceRequest,
   validate: () => Promise<void>,
-  parse: (response: Record<string, unknown>) => Result
+  parse: (response: Record<string, unknown>, live: () => boolean) => Result | Promise<Result>
 ): Promise<Result> {
   const requestId = crypto.randomUUID()
   const expiresAt = Date.now() + 5 * 60_000
@@ -333,8 +361,9 @@ function requestDevice<Result>(
           response.kind !== request.kind
         )
           throw new Error('Invalid device response')
-        const result = parse(response)
         await validate()
+        if (!live()) return
+        const result = await parse(response, live)
         if (!live()) return
         item.port?.postMessage('accepted')
         finish()
@@ -419,6 +448,211 @@ export function requestKeystoneIncognitoExport(validate: () => Promise<void>) {
   })
 }
 
+export async function prepareNearIncognito(
+  scope: DAppExecutionModeScope,
+  catalog: AccountNetworksCatalog | null,
+  available: () => boolean
+) {
+  const { chainId } = getNearNetworkConfig(DEFAULT_NETWORK)
+  const account = catalog?.accounts.find(item => item.active)
+  if (
+    !isDevelopmentBuild() ||
+    scope.network !== DEFAULT_NETWORK ||
+    !available() ||
+    !account ||
+    account.walletId !== scope.keyDomainId ||
+    account.accountId !== scope.accountId ||
+    !account.networks.some(entry => entry.chainId === chainId)
+  )
+    throw new Error(interrupted)
+  const epoch = await credentialSession.getUnlockEpoch()
+  const snapshot = await readActiveStorageV2Snapshot(keyring.storageRepository)
+  const domain = snapshot?.keyDomains.find(item => item.id === scope.keyDomainId)
+  if (
+    !epoch ||
+    !snapshot ||
+    !domain ||
+    domain.source.kind !== 'hardware' ||
+    !supportsNearPrivateExecution(domain.source)
+  )
+    throw new Error(interrupted)
+  const adapter = signingAdapter(domain.source.vendor)?.near
+  if (!adapter) throw new Error(interrupted)
+  const primary = await adapter.resolveAccount(
+    domain.id,
+    parseChainId(chainId).id,
+    account.accountIndex,
+    snapshot
+  )
+  const target = ledgerNearIncognitoPath(primary.path)
+  const pointer = await keyring.storageRepository.getActivePointer()
+  if (!pointer || pointer.generationId !== snapshot.manifest.generationId)
+    throw new Error(interrupted)
+  const nonce = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
+  const registered = snapshot.chainAccounts.filter(item => item.scope.chainId === chainId)
+  if (
+    registered.some(item => item.scope.keyDomainId === domain.id && item.derivation.path === target)
+  ) {
+    throw new Error('NEAR path already registered')
+  }
+  const validate = async () => {
+    const current = await readActiveStorageV2Snapshot(keyring.storageRepository)
+    if (
+      !current ||
+      current.manifest.generationId !== snapshot.manifest.generationId ||
+      current.manifest.activeAccount?.keyDomainId !== domain.id ||
+      current.manifest.activeAccount.accountId !== scope.accountId ||
+      (await credentialSession.getUnlockEpoch()) !== epoch ||
+      !available()
+    )
+      throw new Error(interrupted)
+  }
+  const key = JSON.stringify([
+    'near',
+    epoch,
+    snapshot.manifest.generationId,
+    domain.id,
+    scope.accountId
+  ])
+  return () =>
+    setups.get(key) ??
+    setups.start([key], () =>
+      requestDevice(
+        {
+          kind: 'ledger',
+          chain: 'near',
+          nonce,
+          chainId,
+          publicAddress: primary.address,
+          publicKey: primary.publicKey,
+          publicPath: primary.path,
+          accountIndex: account.accountIndex
+        },
+        validate,
+        async ({ verified }, live) => {
+          if (
+            !verified ||
+            typeof verified !== 'object' ||
+            !('address' in verified) ||
+            typeof verified.address !== 'string' ||
+            !('publicKey' in verified) ||
+            !('signatures' in verified) ||
+            !Array.isArray(verified.signatures) ||
+            verified.signatures.length !== 2 ||
+            nearPublicKeyFromImplicitAccountId(verified.address) !== verified.publicKey ||
+            verified.publicKey === primary.publicKey ||
+            registered.some(
+              item =>
+                item.identity.kind === 'account-identifier' &&
+                item.identity.value === verified.address
+            )
+          ) {
+            throw new Error('Invalid NEAR verification result')
+          }
+          const { address, publicKey, signatures } = verified
+          const payloads = await buildNearDeviceCheckPayloads(
+            parseChainId(chainId).id,
+            account.accountIndex,
+            publicKey,
+            address,
+            nonce
+          )
+          for (const [index, payload] of payloads.entries()) {
+            const digest = await crypto.subtle.digest(
+              'SHA-256',
+              new Uint8Array(base64ToBytes(payload.payloadBase64))
+            )
+            const signature = signatures[index]
+            if (
+              typeof signature !== 'string' ||
+              signature.length !== 88 ||
+              !ed25519.verify(
+                base64ToBytes(signature),
+                new Uint8Array(digest),
+                hexToBytes(`0x${address}`),
+                { zip215: false }
+              )
+            )
+              throw new Error('Invalid NEAR proof')
+          }
+          const current = async () => {
+            await validate()
+            if (!live()) throw new Error(interrupted)
+          }
+          await withUndeletedWalletAccountMetadata(
+            domain.id,
+            account.accountId,
+            DEFAULT_NETWORK,
+            async () => {
+              await current()
+              const password = await credentialSession.getProvisioningPassword()
+              const repository = keyring.credentialRepository
+              await recoverActiveIncognitoCommit(repository, snapshot, password)
+              const credential = await readActiveHardwareCredential(
+                repository,
+                snapshot,
+                domain.id,
+                password
+              )
+              const prior =
+                'incognitoBindings' in credential ? (credential.incognitoBindings ?? []) : []
+              for (const other of snapshot.keyDomains) {
+                if (other.source.kind !== 'hardware' || !other.source.capabilities.includes('near'))
+                  continue
+                const stored =
+                  other.id === domain.id
+                    ? credential
+                    : await readActiveHardwareCredential(repository, snapshot, other.id, password)
+                if (
+                  'incognitoBindings' in stored &&
+                  stored.incognitoBindings?.some(item => item.address === address)
+                )
+                  throw new Error('NEAR address already registered')
+                if (
+                  stored.accountExport.protocol === 'ledger-accounts-v1' &&
+                  stored.accountExport.accounts.some(
+                    item => item.family === 'near' && item.address === address
+                  )
+                )
+                  throw new Error('NEAR address is Public')
+              }
+              const updated = parseStoredHardwareCredential({
+                ...credential,
+                incognitoBindings: [
+                  ...prior,
+                  {
+                    scheme: 'hardware-incognito-near-v1',
+                    publicPath: primary.path,
+                    publicAddress: primary.address,
+                    derivationPath: target,
+                    address,
+                    publicKey
+                  }
+                ]
+              })
+              const saved = await commitHardwareAccountBinding(
+                keyring,
+                { snapshot, pointer, domain, password },
+                updated,
+                current
+              )
+              const reread = await readActiveHardwareCredential(
+                repository,
+                saved,
+                domain.id,
+                password
+              )
+              if (JSON.stringify(updated) !== JSON.stringify(reread))
+                throw new Error('NEAR binding was not saved')
+            }
+          )
+          await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
+          return true
+        }
+      )
+    )
+}
+
 export function isBoundPrivateMove(
   catalog: AccountNetworksCatalog,
   chainId: string,
@@ -435,7 +669,44 @@ export function isBoundPrivateMove(
   )
 }
 
-export const readHardwarePrivateAddress = identities.readPrivateAddress.bind(identities)
+export async function readHardwarePrivateAddress(account: ChainAccount, requireActive = false) {
+  const { chainId, keyDomainId, accountId } = account.scope
+  if (chainId !== getNearNetworkConfig(DEFAULT_NETWORK).chainId)
+    return identities.readPrivateAddress(account, requireActive)
+  const epoch = await credentialSession.getUnlockEpoch()
+  const snapshot = await readActiveStorageV2Snapshot(keyring.storageRepository)
+  if (!epoch || !snapshot || account.identity.kind !== 'account-identifier') return undefined
+  if (
+    requireActive &&
+    (snapshot.manifest.activeAccount?.keyDomainId !== keyDomainId ||
+      snapshot.manifest.activeAccount.accountId !== accountId)
+  )
+    return undefined
+  const publicAddress = account.identity.value
+  if (
+    !snapshot.chainAccounts.some(
+      item =>
+        item.scope.chainId === chainId &&
+        item.scope.keyDomainId === keyDomainId &&
+        item.scope.accountId === accountId &&
+        item.derivation.path === account.derivation.path &&
+        item.identity.kind === 'account-identifier' &&
+        item.identity.value === publicAddress
+    )
+  )
+    return undefined
+  const password = await credentialSession.getProvisioningPassword()
+  const repository = keyring.credentialRepository
+  await recoverActiveIncognitoCommit(repository, snapshot, password)
+  const credential = await readActiveHardwareCredential(repository, snapshot, keyDomainId, password)
+  if (!('incognitoBindings' in credential) || (await credentialSession.getUnlockEpoch()) !== epoch)
+    return undefined
+  return findNearIncognitoBinding(
+    credential.incognitoBindings,
+    account.derivation.path,
+    publicAddress
+  )?.address
+}
 
 async function confirmKeystone(
   account: ChainAccount,

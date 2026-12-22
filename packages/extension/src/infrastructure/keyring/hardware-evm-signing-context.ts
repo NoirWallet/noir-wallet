@@ -1,5 +1,7 @@
 import { chainAccountsEqual, type ChainAccount } from '@/core/accounts/domain'
 import type { KeyDomainSource } from '@/core/keyring/domain'
+import { registeredCredentials } from '@/core/keyring/domain/hardware-capabilities'
+import { publicKeyToAddress } from 'viem/accounts'
 import { evmPathFields } from '@/core/chains/evm/derivation-path'
 import type { HardwareIncognitoBinding } from '@/core/wallet/hardware-incognito-binding'
 import { HARDWARE_INCOGNITO_SCHEME } from '@/core/wallet/hardware-incognito-path'
@@ -141,6 +143,16 @@ async function authenticateHardwareEvmAccount(
       main: { address, derivationPath }
     }
   }
+  const readKey = registeredCredentials(credential.vendor)?.evmPublicKey
+  if (readKey) {
+    const publicKey = readKey(credential, derivationPath, address)
+    if (
+      !/^0x04[\da-fA-F]{128}$/.test(publicKey) ||
+      publicKeyToAddress(publicKey as `0x${string}`).toLowerCase() !== address
+    )
+      throw new Error('EVM account does not match the authenticated device export')
+    return { ...context, vendor: credential.vendor, main: { address, derivationPath, publicKey } }
+  }
   if (credential.vendor !== 'ledger' || credential.firmwareProfile !== 'multi-app') {
     throw new Error('Hardware credential has no EVM capability')
   }
@@ -171,7 +183,7 @@ export class HardwareEvmSigningContextResolver {
     if (mode !== 'main' && mode !== 'private') throw new Error('Invalid EVM execution mode')
     const context = await authenticateHardwareEvmAccount(this.options, chainAccount, true)
     if (!context[mode]) throw new Error('Hardware Incognito is not configured')
-    if (context.vendor === 'keystone') {
+    if ('accountExport' in context) {
       const { address, derivationPath } = context[mode]
       return Object.freeze({
         vendor: context.vendor,
@@ -256,7 +268,7 @@ export async function provisionHardwarePrivateAccount(
   if (!setup.enabled || options.network !== 'mainnet')
     throw new Error('Hardware Incognito setup is unavailable')
   let confirmed: ConfirmedAccount
-  if (context.vendor === 'keystone') {
+  if ('accountExport' in context) {
     const derive = (source: KeystoneMultiAccountsExport) =>
       deriveKeystoneIncognito(source, main.derivationPath, main.address)
     let candidate = derive(context.accountExport)
@@ -272,8 +284,10 @@ export async function provisionHardwarePrivateAccount(
     expiresAt = Date.now() + 5 * 60_000
     await setup.confirmKeystone(candidate, validate, expiresAt)
     confirmed = candidate
-  } else {
+  } else if (context.vendor === 'ledger') {
     confirmed = await setup.confirmLedger(main.derivationPath, main.address, validate)
+  } else {
+    throw new Error('Hardware Incognito setup is unavailable')
   }
   await validate()
   const prior = 'incognitoBindings' in credential ? (credential.incognitoBindings ?? []) : []

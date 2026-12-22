@@ -125,10 +125,10 @@ export const nearAccessKeyMessages = {
     'NEAR 잔액이 부족하여 이 키를 기본 키로 설정할 수 없습니다.',
     'NEAR 餘額不足，無法將此金鑰設為主要金鑰。'
   ],
-  ledgerReadOnly: [
-    'Ledger cannot add a quantum-resistant key yet',
-    'Ledger에서는 아직 양자 내성 키를 추가할 수 없습니다',
-    'Ledger 暫時無法新增抗量子金鑰'
+  hardwareReadOnly: [
+    'This hardware wallet cannot add a quantum-resistant key yet',
+    '이 하드웨어 지갑에서는 아직 양자 내성 키를 추가할 수 없습니다',
+    '此硬體錢包暫時無法新增抗量子金鑰'
   ],
   incorrectPassword: ['Incorrect password', '비밀번호가 올바르지 않습니다', '密碼錯誤'],
   setEd25519Primary: [

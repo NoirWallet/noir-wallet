@@ -89,10 +89,11 @@ import {
   traceDebugStage
 } from '@/lib/logger'
 import { syncJobStore } from '@/lib/sync-job-store'
+import { bindHardwarePcztSubmission } from '@/infrastructure/keyring/zcash-device-adapter'
+import { transferDevice } from '@/core/keyring/protocol/device-transfer'
 import {
   buildHardwarePczt,
   type PcztBuildInput,
-  bindHardwarePcztSubmission,
   toHardwarePcztError
 } from '@/core/zcash/hardware-pczt'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
@@ -529,12 +530,12 @@ import {
   openLedgerSigningTab
 } from './ledger-signing-coordinator'
 import {
-  registerLedgerWalletHost,
-  runWithInternalLedgerHost,
-  registeredLedgerWalletHost,
-  senderIsRegisteredLedgerWalletHost,
-  unregisterLedgerWalletHost
-} from './ledger-wallet-host'
+  registerSigningHost,
+  registeredSigningHost,
+  runWithSigningHost,
+  senderIsRegisteredSigningHost,
+  unregisterSigningHost
+} from './signing-host'
 import {
   cancelAllKeystoneEvmSigning,
   cancelKeystoneEvmSigning,
@@ -542,7 +543,7 @@ import {
   registerKeystoneEvmSigningTabLifecycle,
   submitKeystoneEvmSigningResponse
 } from './keystone-evm-message-signing'
-import { readLedgerProvisioningCredential } from './native-signing'
+import { readLedgerProvisioningCredential } from './hardware-adapters'
 
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
@@ -3324,14 +3325,14 @@ function acceptsLedgerSigningSender(sender: chrome.runtime.MessageSender): boole
   return (
     isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-sign') ||
     acceptsLedgerApprovalSender(sender) ||
-    senderIsRegisteredLedgerWalletHost(sender)
+    senderIsRegisteredSigningHost(sender)
   )
 }
 
 function acceptsHardwarePcztSender(sender: chrome.runtime.MessageSender): boolean {
   return (
     isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/sign') ||
-    senderIsRegisteredLedgerWalletHost(sender)
+    senderIsRegisteredSigningHost(sender)
   )
 }
 
@@ -3790,10 +3791,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     }
     try {
       if (message.type === 'REGISTER_LEDGER_WALLET_HOST') {
-        sendResponse({ result: registerLedgerWalletHost(sender) })
+        sendResponse({ result: registerSigningHost(sender) })
       } else {
-        const host = registeredLedgerWalletHost(sender)
-        unregisterLedgerWalletHost(sender)
+        const host = registeredSigningHost(sender)
+        unregisterSigningHost(sender)
         if (host) {
           cancelLedgerIncognitoRequestsForHost(
             host,
@@ -3852,7 +3853,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'SUBMIT_LEDGER_INCOGNITO_RESPONSE' ||
     message.type === 'CANCEL_LEDGER_INCOGNITO_REQUEST'
   ) {
-    if (!senderIsRegisteredLedgerWalletHost(sender)) {
+    if (!senderIsRegisteredSigningHost(sender)) {
       sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
       return true
     }
@@ -3897,7 +3898,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
     void operation
-      .then(result => sendResponse({ result: result?.vendor ?? 'keystone' }))
+      .then(result => sendResponse({ result: transferDevice(result) }))
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Hardware signing unavailable'
@@ -5225,7 +5226,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                           return actions.prepare(handle, binding, mode)
                         })
                       }
-                      return runWithInternalLedgerHost(sender, () =>
+                      return runWithSigningHost(sender, () =>
                         actions.confirm(handle, message.payloadFingerprint as string, () =>
                           accountContextTransition.runActiveOperation(async () => {
                             await validate()
@@ -5376,7 +5377,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'SUBMIT_KEYSTONE_EVM_SIGNATURE') &&
       !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/evm-sign') &&
       !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-sign') &&
-      !senderIsRegisteredLedgerWalletHost(sender)
+      !senderIsRegisteredSigningHost(sender)
     ) {
       sendResponse({ error: createEvmWalletRuntimeError('invalid-request') })
       return true
@@ -5583,7 +5584,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         : message.type === 'GET_PENDING_SOLANA_TRANSFER'
           ? solanaController.getPendingApproval(message.transactionId)
           : message.type === 'APPROVE_SOLANA_TRANSFER'
-            ? runWithInternalLedgerHost(sender, () =>
+            ? runWithSigningHost(sender, () =>
                 solanaController.approve(message.transactionId, message.payloadFingerprint)
               )
             : message.type === 'REJECT_SOLANA_TRANSFER'
@@ -5624,7 +5625,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         : message.type === 'GET_PENDING_NEAR_TRANSFER'
           ? nearController.getPendingApproval(message.transactionId)
           : message.type === 'APPROVE_NEAR_TRANSFER'
-            ? runWithInternalLedgerHost(sender, () =>
+            ? runWithSigningHost(sender, () =>
                 nearController.approve(message.transactionId, message.payloadFingerprint)
               )
             : message.type === 'REJECT_NEAR_TRANSFER'
@@ -5668,7 +5669,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         message.type === 'SUBMIT_KEYSTONE_BITCOIN_SIGNATURE') &&
       !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/bitcoin-sign') &&
       !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-sign') &&
-      !senderIsRegisteredLedgerWalletHost(sender)
+      !senderIsRegisteredSigningHost(sender)
     ) {
       sendResponse({ error: createBitcoinWalletRuntimeError('invalid-request') })
       return true
@@ -5845,7 +5846,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         }
 
         const catalog = await accountNetworksCoordinator.readCatalog({
-          deriveMissingAddresses: false
+          deriveMissingAddresses: true
         })
         const account = catalog?.accounts.find(
           candidate =>
@@ -5860,6 +5861,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (accountNetworksCoordinator.requiresDeviceBinding(account)) {
           return prepareBoundIncognito(
             scope,
+            catalog,
             resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
             () => !walletLockCleanupPending && !networkRestartRequired
           )
@@ -5870,7 +5872,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       })
       .then(async result => {
         if (typeof result !== 'function') return result
-        const completed = await runWithInternalLedgerHost(sender, () => result())
+        const completed = await runWithSigningHost(sender, () => result())
         void balanceStore.refreshActive(undefined, { automatic: true }).catch(() => {})
         return completed
       })
@@ -6948,7 +6950,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       }
       return request
     }
-    void runWithInternalLedgerHost(sender, () =>
+    void runWithSigningHost(sender, () =>
       readMatchingRequest().then(async request => {
         const validateReview = async () => {
           const current = await readMatchingRequest()

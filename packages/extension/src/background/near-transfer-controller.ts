@@ -215,15 +215,7 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
       if (keySource === null) throw new Error('The private transfer could not be prepared.')
       let peaImplicitAccountId: string | null = null
       if (
-        supportsNearPrivateExecution(
-          context.keyDomainSource.kind === 'private-key'
-            ? {
-                kind: 'private-key',
-                chainFamily: context.keyDomainSource.chainFamily,
-                accountIndex: context.accountIndex
-              }
-            : { kind: context.keyDomainSource.kind }
-        ) &&
+        supportsNearPrivateExecution(context.keyDomainSource, context.accountIndex) &&
         this.nearOptions.deriveNearPea
       ) {
         try {

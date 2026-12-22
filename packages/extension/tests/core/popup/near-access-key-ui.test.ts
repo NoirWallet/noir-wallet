@@ -359,7 +359,7 @@ const requiredEnglish = {
   insufficientNearRevoke: 'Insufficient NEAR balance. This account cannot revoke this key.',
   insufficientNearSetPrimary:
     'Insufficient NEAR balance. This account cannot set this key as primary.',
-  ledgerReadOnly: 'Ledger cannot add a quantum-resistant key yet',
+  hardwareReadOnly: 'This hardware wallet cannot add a quantum-resistant key yet',
   incorrectPassword: 'Incorrect password',
   setEd25519Primary: 'Set an Ed25519 key as primary to use this feature',
   shieldIntentsUnavailable: 'Shield and Intents will be unavailable',

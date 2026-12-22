@@ -14,7 +14,6 @@ import {
   createConfiguredEvmRpcClient,
   EvmTransferOrchestrator,
   loadActiveEvmPortfolioContext,
-  serializePreparedEvmUnsignedTransaction,
   type EvmTransferOrchestratorOptions
 } from '@/infrastructure/chains/evm'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
@@ -115,17 +114,15 @@ export function createBackgroundEvmTransferController(
   const allowanceRpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
   return new BackgroundEvmTransferController({
     validateRheaSwapQuote,
-    requestTransactionSignature: (pending, options) =>
-      requestHardwareEvmTransactionSignature(
-        pending.externalSigner,
-        serializePreparedEvmUnsignedTransaction(pending.prepared),
-        {
+    requestTransactionSignature: (pending, options, sign) =>
+      sign((identity, unsigned) =>
+        requestHardwareEvmTransactionSignature(identity, unsigned, {
           ...options,
           scope: { ...pending.scope, chainId: pending.prepared.chainId },
           payloadFingerprint: { algorithm: 'sha256', digestHex: pending.payloadFingerprint },
           expiresAt: pending.expiresAt,
           summary: pending.signingSummary
-        }
+        })
       ),
     orchestrator: createBackgroundEvmTransferOrchestrator(
       network,

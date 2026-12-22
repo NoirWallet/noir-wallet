@@ -429,7 +429,11 @@ describe('NEAR access-key background orchestration', () => {
       'near-disabled'
     )
     harness.state.disabled = false
-    harness.state.account = account({ walletKind: 'ledger', management: 'ledger', signer: null })
+    harness.state.account = account({
+      walletKind: 'hardware',
+      management: 'hardware',
+      signer: null
+    })
     const listed = await harness.service.list({ walletId: 'wallet-1', accountId: 'account-1' })
     assert.equal(listed.addOptions.available, true)
     assert.deepEqual(
@@ -445,7 +449,7 @@ describe('NEAR access-key background orchestration', () => {
           password: PASSWORD
         })
       ),
-      'ledger'
+      'hardware'
     )
     harness.state.account = account({ walletKind: 'pea', management: 'pea', signer: null })
     assert.equal(

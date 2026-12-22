@@ -1,5 +1,5 @@
 import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
-import { getSwapQuoteFailureMessage } from '@/popup/services/swap-quote-error-message'
+import { isEvmMessageSigningRejected } from '@/lib/hardware-signing-error'
 
 const LEDGER_REQUEST_EXPIRED = 'Ledger request expired. Review this action again.'
 const LEDGER_SIGNING_CANCELLED = 'Ledger signing was cancelled'
@@ -7,7 +7,7 @@ const LEDGER_REQUEST_CANCELLED = 'Ledger request was cancelled'
 const LEDGER_SIGNING_CANCELLED_REVIEW = 'Ledger signing was cancelled. Review this action again.'
 const LEDGER_SIGNING_COULD_NOT_START = 'Ledger signing could not start'
 
-export function getShieldConfirmFailureMessage(error: unknown): string {
+export function signingFailureMessage(error: unknown): string | null {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
   if (message === LEDGER_REQUEST_EXPIRED) return LEDGER_REQUEST_EXPIRED
   if (
@@ -18,5 +18,9 @@ export function getShieldConfirmFailureMessage(error: unknown): string {
     return LEDGER_SIGNING_CANCELLED_REVIEW
   }
   if (message === LEDGER_SIGNING_COULD_NOT_START) return LEDGER_SIGNING_COULD_NOT_START
-  return ledgerUserErrorMessage(error) ?? getSwapQuoteFailureMessage(error)
+  if (message === 'Keystone signing request expired. Review this action again.') return message
+  return (
+    ledgerUserErrorMessage(error) ??
+    (isEvmMessageSigningRejected(error) ? 'Signing was cancelled. Review this action again.' : null)
+  )
 }

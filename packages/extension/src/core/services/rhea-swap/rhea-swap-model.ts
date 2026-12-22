@@ -11,6 +11,7 @@ import type {
 import type { SwapToken } from '@/core/services/intents-api'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'
+import type { ExecutionAccount } from '@/core/accounts/execution-identity'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type { FundingSource } from '@/types/wallet'
 import {
@@ -47,7 +48,7 @@ const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const MAXIMUM_STRING_LENGTH = 512
 
-export interface PrivateSwapAccountRoute {
+export interface PrivateSwapAccountRoute extends Partial<ExecutionAccount> {
   readonly walletId: string
   readonly accountId: string
   readonly networks: readonly {

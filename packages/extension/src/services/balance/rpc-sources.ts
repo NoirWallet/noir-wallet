@@ -67,16 +67,11 @@ async function resolveNearPrivateExecution(
         item.keyDomainId === chainAccount.scope.keyDomainId
     )
     if (!account) return Object.freeze({ kind: 'unavailable' })
-    const walletSource =
-      keyDomain.source.kind === 'private-key'
-        ? Object.freeze({
-            kind: 'private-key' as const,
-            chainFamily: keyDomain.source.chainFamily,
-            accountIndex: account.accountIndex
-          })
-        : Object.freeze({ kind: keyDomain.source.kind })
-    if (!supportsNearPrivateExecution(walletSource)) return Object.freeze({ kind: 'public-only' })
+    const walletSource = keyDomain.source
+    if (!supportsNearPrivateExecution(walletSource, account.accountIndex))
+      return Object.freeze({ kind: 'public-only' })
     const address = await readAddress?.(chainAccount)
+    if (!address && walletSource.kind === 'hardware') return Object.freeze({ kind: 'public-only' })
     if (!address || !/^[0-9a-f]{64}$/.test(address)) {
       return Object.freeze({ kind: 'unavailable' })
     }

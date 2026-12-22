@@ -2,7 +2,16 @@ import assert from 'node:assert/strict'
 import { it } from 'node:test'
 import { ed25519 } from '@noble/curves/ed25519'
 import { VersionedTransaction } from '@solana/web3.js'
-import { utils } from 'near-api-js'
+import { transactions, utils } from 'near-api-js'
+import { buildNearDeviceCheckPayloads } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware-adapters.ts'
+import { bindNativeDevice } from '../../../src/background/native-signing.ts'
+import { testDevice } from './test-device.mjs'
+import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import {
+  readHardwareCredentialEnvelope,
+  rewrapHardwareCredentialEnvelope
+} from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
 import { parseChainId } from '../../../src/core/chains/registry/index.ts'
 import { buildSolanaNativeTransfer } from '../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
@@ -19,6 +28,40 @@ const accountId = 'account:device:test'
 const privateKey = new Uint8Array(32).fill(7)
 const publicKey = ed25519.getPublicKey(privateKey)
 
+it('limits the offline NEAR device check to a zero self-transfer without a valid block and a fresh NEP-413 challenge', async () => {
+  const address = Buffer.from(publicKey).toString('hex')
+  const build = () =>
+    buildNearDeviceCheckPayloads(
+      parseChainId('near:mainnet').id,
+      2,
+      `ed25519:${utils.serialize.base_encode(publicKey)}`,
+      address
+    )
+  const [transfer, challenge] = await build()
+  const decoded = transactions.Transaction.decode(Buffer.from(transfer.payloadBase64, 'base64'))
+  assert.equal(decoded.signerId, address)
+  assert.equal(decoded.receiverId, address)
+  assert.equal(decoded.actions.length, 1)
+  assert.equal(decoded.actions[0].transfer.deposit.toString(), '0')
+  assert.deepEqual(Buffer.from(decoded.blockHash), Buffer.alloc(32))
+  const message = Buffer.from(challenge.payloadBase64, 'base64')
+  assert.equal(message.readUInt32LE(), 0x8000019d)
+  assert.ok(message.includes('noir-wallet.invalid'))
+  assert.notEqual(challenge.payloadBase64, (await build())[1].payloadBase64)
+})
+
+function registeredDevice(family, adapter) {
+  const resolve = bindHardwareAdapters({ [testDevice.vendor]: { [family]: adapter } })
+  return bindNativeDevice(
+    family,
+    vendor => resolve(vendor)?.[family],
+    async () => ({
+      manifest: { activeAccount: { keyDomainId, accountId } },
+      keyDomains: [{ id: keyDomainId, source: { kind: 'hardware', ...testDevice } }]
+    })
+  )
+}
+
 it('signs the exact Solana transfer bytes and discards a late device response after cancellation', async () => {
   const chainId = parseChainId('solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1').id
   const address = encodeSolanaBase58(publicKey)
@@ -29,13 +72,46 @@ it('signs the exact Solana transfer bytes and discards a late device response af
     recentBlockhash: encodeSolanaBase58(new Uint8Array(32).fill(8)),
     lamports: '1000'
   })
-  const account = { accountId, path: "m/44'/501'/4'", publicKey: address, address }
+  const account = {
+    protocol: 'test-v1',
+    accountId,
+    path: "m/44'/501'/4'",
+    publicKey: address,
+    address
+  }
+  const source = await SecureStorage.encrypt(
+    JSON.stringify({ ...testDevice, schemaVersion: 2, accountExport: account }),
+    'initial-test-password'
+  )
+  const { targetEnvelope } = await rewrapHardwareCredentialEnvelope(
+    source,
+    'initial-test-password',
+    'changed-test-password'
+  )
+  await assert.rejects(
+    readHardwareCredentialEnvelope(targetEnvelope, 'initial-test-password'),
+    /password is invalid/
+  )
+  const invalid = await SecureStorage.encrypt(
+    JSON.stringify({
+      ...testDevice,
+      schemaVersion: 2,
+      accountExport: { ...account, publicKey: '' }
+    }),
+    'changed-test-password'
+  )
+  await assert.rejects(
+    readHardwareCredentialEnvelope(invalid, 'changed-test-password'),
+    /Invalid hardware credential payload/
+  )
   let signingRequest
   let onRequest
   const client = new SolanaMultichainSigningClient({
     credentials,
-    device: {
-      resolveAccount: async () => account,
+    device: registeredDevice('solana', {
+      resolveAccount: async () =>
+        (await readHardwareCredentialEnvelope(targetEnvelope, 'changed-test-password'))
+          .accountExport,
       requestSignature: async (request, binding, authenticated) => {
         assert.equal(authenticated.path, account.path)
         signingRequest = request
@@ -53,7 +129,7 @@ it('signs the exact Solana transfer bytes and discards a late device response af
           signedTransactionBase64: Buffer.from(transaction.serialize()).toString('base64')
         }
       }
-    }
+    })
   })
   const payload = {
     kind: 'solana-transaction',
@@ -99,7 +175,7 @@ it('binds NEAR transaction and NEP-413 signatures to the registered public key',
   const bindings = []
   const client = new NearMultichainSigningClient({
     credentials,
-    device: {
+    device: registeredDevice('near', {
       resolveAccount: async () => account,
       requestSignature: async (request, binding) => {
         await binding.validate()
@@ -113,7 +189,7 @@ it('binds NEAR transaction and NEP-413 signatures to the registered public key',
           signatureBase64: Buffer.from(ed25519.sign(digest, privateKey)).toString('base64')
         }
       }
-    }
+    })
   })
   const transaction = {
     chainId,
@@ -343,13 +419,19 @@ it('resumes the original Solana device request once with its original expiry and
   await Promise.all([resumed.destroy(), changedAccount.destroy()])
 })
 
-it('rebuilds the NEAR Borsh payload and summary before resuming device signing', async () => {
+it('rebuilds the private NEAR Borsh payload and rejects a public identity on resume', async () => {
   const chainId = parseChainId('near:mainnet').id
   const nearKey = `ed25519:${utils.serialize.base_encode(publicKey)}`
   const address = Buffer.from(publicKey).toString('hex')
-  const account = { accountId, path: "m/44'/397'/0'/0'/0'", publicKey: nearKey, address }
+  const account = {
+    accountId,
+    path: "m/44'/397'/1000000'/0'/0'",
+    publicKey: nearKey,
+    address,
+    mode: 'private'
+  }
   const payload = {
-    kind: 'near-transaction',
+    kind: 'pea-near-transaction',
     chainId,
     accountIndex: 0,
     transaction: {
@@ -364,8 +446,9 @@ it('rebuilds the NEAR Borsh payload and summary before resuming device signing',
   }
   let current = 2_000
   let seenExpiry
-  const device = {
-    resolveAccount: async () => account,
+  const device = registeredDevice('near', {
+    resolveAccount: async (_domain, _chain, _index, _snapshot, mode) =>
+      mode === 'private' ? account : { ...account, mode: 'main', address: 'main.near' },
     requestSignature: async (request, binding) => {
       seenExpiry = binding.expiresAt
       await binding.validate()
@@ -378,12 +461,37 @@ it('rebuilds the NEAR Borsh payload and summary before resuming device signing',
         signatureBase64: Buffer.from(ed25519.sign(digest, privateKey)).toString('base64')
       }
     }
-  }
+  })
   const original = new NearMultichainSigningClient({
     credentials,
     device,
     now: () => current
   })
+  assert.equal((await original.deriveNearPea(keyDomainId, 0)).address, address)
+  await assert.rejects(
+    original.prepare(keyDomainId, {
+      ...payload,
+      transaction: { ...payload.transaction, signerId: 'main.near' }
+    })
+  )
+  const message = await original.prepare(keyDomainId, {
+    kind: 'pea-near-message',
+    chainId,
+    accountIndex: 0,
+    request: {
+      chainId,
+      accountIndex: 0,
+      accountId: address,
+      message: 'Status',
+      recipient: 'intents.near',
+      nonce: Buffer.alloc(32, 5).toString('base64'),
+      callbackUrl: null,
+      state: null
+    }
+  })
+  const signed = await original.confirm(keyDomainId, message.commandId)
+  assert.equal(signed.kind, 'signature')
+  assert.equal(signed.address, address)
   const prepared = await original.prepare(keyDomainId, payload)
   await original.destroy()
   const resumed = new NearMultichainSigningClient({

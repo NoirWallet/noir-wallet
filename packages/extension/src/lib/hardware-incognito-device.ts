@@ -6,9 +6,13 @@ export const INCOGNITO_DEVICE_PORT = 'hardware-incognito:'
 export type IncognitoDeviceRequest =
   | Readonly<{
       kind: 'ledger'
+      chain: 'near'
+      nonce: string
+      chainId: 'near:mainnet' | 'near:testnet'
       publicPath: string
       publicAddress: string
-      incognitoPath: string
+      publicKey: string
+      accountIndex: number
     }>
   | Readonly<{ kind: 'keystone' }>
 
@@ -19,6 +23,9 @@ export interface LedgerConfirmedAccount {
   readonly publicKey: string
 }
 
+export interface NearDeviceProof extends LedgerConfirmedAccount {
+  readonly signatures: readonly string[]
+}
 export type IncognitoDeviceResponse =
-  | { kind: 'ledger'; primary: LedgerConfirmedAccount; incognito: LedgerConfirmedAccount }
+  | { kind: 'ledger'; verified: NearDeviceProof }
   | { kind: 'keystone'; accountExport: KeystoneMultiAccountsExport }

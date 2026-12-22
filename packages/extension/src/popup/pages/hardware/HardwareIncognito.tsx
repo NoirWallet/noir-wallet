@@ -4,10 +4,14 @@ import { useTranslation, type MessageKey } from '@/i18n'
 import { createMultiAccountsHardwareCredential } from '@/core/wallet/hardware-wallet-data'
 import {
   INCOGNITO_DEVICE_PORT,
+  type NearDeviceProof,
   type IncognitoDeviceResponse,
   type IncognitoDeviceView
 } from '@/lib/hardware-incognito-device'
 import { parseMultiAccounts, type UR } from '@/lib/keystone'
+import { discoverLedger, type LedgerTransport } from '@/lib/ledger/device'
+import { checkLedgerNearIncognito } from '@/lib/ledger/near'
+import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { PageHeader } from '../../components/common/PageHeader'
 import { HardwareWalletLogo } from '../../components/hardware/HardwareWalletLogo'
 import { QRScanner } from '../../components/hardware/QRScanner'
@@ -21,6 +25,12 @@ export default function HardwareIncognito() {
   const [error, setError] = useState('')
   const [scannerKey, setScannerKey] = useState(0)
   const port = useRef<chrome.runtime.Port | undefined>(undefined)
+  const [interaction, setInteraction] = useState<MessageKey>()
+  const device = useRef<AbortController | undefined>(undefined)
+  const verified = useRef<NearDeviceProof | undefined>(undefined)
+  const [complete, setComplete] = useState(false)
+  const near = view?.kind === 'ledger'
+  const app = 'NEAR'
 
   useEffect(() => {
     let disposed = false
@@ -28,6 +38,7 @@ export default function HardwareIncognito() {
     let heartbeat: ReturnType<typeof setInterval> | undefined
     const stop = () => {
       disposed = true
+      device.current?.abort()
       clearTimeout(expiry)
       clearInterval(heartbeat)
       port.current?.disconnect()
@@ -55,10 +66,15 @@ export default function HardwareIncognito() {
         if (disposed) return
         if (message === 'accepted') {
           stop()
+          if (verified.current) {
+            setComplete(true)
+            return
+          }
           window.close()
           return
         }
-        if (message.kind !== 'keystone') return fail('hardware.requestCancelled')
+        if (message.kind !== 'keystone' && !(message.kind === 'ledger' && message.chain === 'near'))
+          return fail('hardware.requestCancelled')
         const remaining = message.expiresAt - Date.now()
         if (remaining <= 0) return fail('hardware.requestExpired')
         expiry = setTimeout(() => fail('hardware.requestExpired'), remaining)
@@ -76,6 +92,7 @@ export default function HardwareIncognito() {
   }, [])
 
   const close = () => {
+    device.current?.abort()
     port.current?.disconnect()
     window.close()
   }
@@ -95,25 +112,99 @@ export default function HardwareIncognito() {
       setScannerKey(previous => previous + 1)
     }
   }
+  const confirm = async (transport: LedgerTransport) => {
+    if (view?.kind !== 'ledger' || device.current || Date.now() >= view.expiresAt) return
+    const controller = new AbortController()
+    device.current = controller
+    const { signal } = controller
+    setError('')
+    setInteraction('hardware.selectLedgerDialog')
+    let step: MessageKey = 'hardware.selectLedgerDialog'
+    try {
+      const selected = await discoverLedger(transport, signal)
+      signal.throwIfAborted()
+      step = 'hardware.openLedgerApp'
+      setInteraction(step)
+      const account = await checkLedgerNearIncognito(
+        view,
+        { transport, device: selected, signal },
+        verified.current,
+        stage => {
+          step =
+            stage === 'address'
+              ? 'hardware.confirmAddress'
+              : stage === 'transaction'
+                ? 'hardware.verifyNearTransaction'
+                : 'hardware.verifyNearMessage'
+          setInteraction(step)
+        }
+      )
+      signal.throwIfAborted()
+      if (verified.current) {
+        submit({ kind: 'ledger', verified: account })
+      } else {
+        verified.current = account
+        device.current = undefined
+        setInteraction(undefined)
+      }
+    } catch (cause) {
+      if (signal.aborted) return
+      device.current = undefined
+      setInteraction(undefined)
+      const reason = ledgerUserErrorMessage(cause) ?? t('hardware.ledgerAccountUnavailable')
+      const status =
+        cause instanceof Error &&
+        'statusCode' in cause &&
+        typeof cause.statusCode === 'string' &&
+        /^[0-9a-f]{4}$/i.test(cause.statusCode)
+          ? ` (0x${cause.statusCode})`
+          : ''
+      setError(`${t(step, { app })}: ${reason}${status}`)
+    }
+  }
 
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title={t('account.enableIncognito')} />
+      <PageHeader title={near ? t('hardware.verifyNear') : t('account.enableIncognito')} />
       <div className="page-content flex flex-col items-center justify-center gap-4 text-center">
-        {failure ? (
+        {complete ? (
+          <>
+            <Icon icon="lucide:circle-check" width={32} className="text-primary" />
+            <p role="status">{t('hardware.verifyNearDone')}</p>
+          </>
+        ) : failure ? (
           <p role="alert" className="text-sm text-danger">
             {t(failure)}
           </p>
-        ) : !view ? (
+        ) : !view || interaction ? (
           <>
             <Icon icon="lucide:loader-2" width={32} className="animate-spin text-primary" />
-            <p role="status">{t('portfolio.loadingIncognitoSetup')}</p>
+            <p role="status">
+              {interaction ? t(interaction, { app }) : t('portfolio.loadingIncognitoSetup')}
+            </p>
           </>
         ) : (
           <>
-            <HardwareWalletLogo vendor="keystone" />
-            <p className="text-sm">{t('hardware.multiCoinGuide')}</p>
-            <QRScanner key={scannerKey} onScan={scan} className="w-full max-w-72" />
+            <HardwareWalletLogo vendor={view.kind} />
+            {view.kind === 'keystone' ? (
+              <>
+                <p className="text-sm">{t('hardware.multiCoinGuide')}</p>
+                <QRScanner key={scannerKey} onScan={scan} className="w-full max-w-72" />
+              </>
+            ) : (
+              <>
+                <p>{t('hardware.openLedgerApp', { app })}</p>
+                <p className="text-sm text-muted">
+                  {t(
+                    verified.current ? 'hardware.verifyNearReconnect' : 'hardware.verifyNearOffline'
+                  )}
+                </p>
+                <div className="space-y-1">
+                  <p className="text-xs text-muted">{t('account.publicAccount')}</p>
+                  <p className="break-all font-mono text-sm">{view.publicAddress}</p>
+                </div>
+              </>
+            )}
             {error && (
               <p className="text-sm text-danger" role="alert">
                 {error}
@@ -123,8 +214,18 @@ export default function HardwareIncognito() {
         )}
       </div>
       <div className="page-footer space-y-2">
+        {near && !interaction && !complete && (
+          <>
+            <Button className="w-full" onClick={() => void confirm('usb')}>
+              {t('hardware.connectUsb')}
+            </Button>
+            <Button className="w-full" variant="outline" onClick={() => void confirm('bluetooth')}>
+              {t('hardware.connectBluetooth')}
+            </Button>
+          </>
+        )}
         <Button className="w-full" variant="outline" onClick={close}>
-          {failure ? t('common.close') : t('common.cancel')}
+          {failure || complete ? t('common.close') : t('common.cancel')}
         </Button>
       </div>
     </div>

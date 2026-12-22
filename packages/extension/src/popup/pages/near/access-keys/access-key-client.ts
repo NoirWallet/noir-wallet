@@ -20,7 +20,7 @@ export type NearAccessKeyPermissionName = 'full-access' | 'function-call'
 export type NearAccessKeyActionName = 'set-primary' | 'export' | 'revoke'
 export type NearAccessKeySecurityName = 'classical' | 'quantum-ready' | 'post-quantum-protected'
 export type NearAccessKeyBlockReason =
-  | 'ledger'
+  | 'hardware'
   | 'pea'
   | 'account-not-on-chain'
   | 'insufficient-balance'
@@ -32,7 +32,7 @@ export type NearAccessKeyRevokeReasonName =
   | 'not-on-chain'
   | 'function-call'
   | 'unsupported-key'
-  | 'ledger'
+  | 'hardware'
   | 'pea'
 
 export interface ParsedNearAccessKeySigner {
@@ -172,7 +172,7 @@ const COPY_BY_CODE: Readonly<Record<string, NearAccessKeyCopyKey>> = {
   'already-added': 'keyAlreadyAdded',
   'invalid-private-key': 'invalidKeyFormat',
   'confirmation-mismatch': 'confirmationMismatch',
-  ledger: 'ledgerReadOnly',
+  hardware: 'hardwareReadOnly',
   pea: 'peaReadOnly',
   primary: 'revokeReasonPrimary',
   'no-remaining-signable-key': 'revokeReasonLastKey',
@@ -850,7 +850,7 @@ function parseRevoke(value: unknown): ParsedNearAccessKeyView['revoke'] | null {
     reason === 'not-on-chain' ||
     reason === 'function-call' ||
     reason === 'unsupported-key' ||
-    reason === 'ledger' ||
+    reason === 'hardware' ||
     reason === 'pea'
   ) {
     return { allowed: false, reason }
@@ -863,7 +863,7 @@ function parseAddOptions(value: unknown): ParsedAddOptions | null {
   if (!value.available) {
     const reason = value.reason
     if (
-      reason === 'ledger' ||
+      reason === 'hardware' ||
       reason === 'pea' ||
       reason === 'account-not-on-chain' ||
       reason === 'insufficient-balance'

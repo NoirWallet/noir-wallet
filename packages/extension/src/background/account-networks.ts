@@ -338,11 +338,14 @@ export class AccountNetworksCoordinator {
                 let privateExecutionAddress: string | undefined
                 const policy = privateIdentityPolicy(chain)
                 if (deriveMissingAddresses && policy?.kind(identityAccount) === 'bound') {
-                  privateExecutionAddress = await boundReader({
-                    chainAccount,
-                    keyDomainSource: keyDomain.source,
-                    generationId: pointer.generationId
-                  })
+                  privateExecutionAddress =
+                    chain.family === 'near'
+                      ? await this.options.readHardwarePrivateAddress?.(chainAccount)
+                      : await boundReader({
+                          chainAccount,
+                          keyDomainSource: keyDomain.source,
+                          generationId: pointer.generationId
+                        })
                 } else if (deriveMissingAddresses && policy?.kind(identityAccount) === 'derived') {
                   const key = JSON.stringify([
                     chain.family,

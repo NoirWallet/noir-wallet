@@ -1,4 +1,5 @@
 import {
+  deviceOperations,
   zcashDeviceOperations,
   isZcashHardwareKeySource,
   type ZcashDeviceVendor
@@ -627,9 +628,7 @@ export async function openMultichainHardwareSignTab(
   transactionId: TransactionId,
   family: 'evm' | 'bitcoin',
   fromSidePanel = false
-): Promise<
-  chrome.tabs.Tab & HardwareSignSurface & { readonly supportsSwapApprovalContinuation: boolean }
-> {
+): Promise<chrome.tabs.Tab & HardwareSignSurface & { readonly canResumeInteraction: boolean }> {
   const response = await chrome.runtime.sendMessage({
     type: 'GET_HARDWARE_TRANSFER_VENDOR',
     transactionId,
@@ -637,13 +636,19 @@ export async function openMultichainHardwareSignTab(
   })
   if (typeof response?.error === 'string') throw new Error(response.error)
   const vendor = response?.result
-  if (vendor !== 'ledger' && vendor !== 'keystone') {
+  const transfer = deviceOperations(vendor, family)?.transfer
+  if (!transfer) {
     throw new Error('Unsupported hardware signing device')
   }
   const tx = encodeURIComponent(transactionId)
   const route =
-    vendor === 'ledger' ? `ledger-sign?family=${family}&tx=${tx}` : `${family}-sign?tx=${tx}`
+    vendor === 'ledger'
+      ? `ledger-sign?family=${family}&tx=${tx}`
+      : vendor === 'keystone'
+        ? `${family}-sign?tx=${tx}`
+        : null
+  if (!route) throw new Error('No signing surface registered for this device')
   const url = chrome.runtime.getURL(`index.html#/hardware/${route}`)
   const tab = await launchHardwareSignSurface(url, fromSidePanel)
-  return { ...tab, url, supportsSwapApprovalContinuation: vendor === 'ledger' && family === 'evm' }
+  return { ...tab, url, canResumeInteraction: transfer === 'inline' }
 }

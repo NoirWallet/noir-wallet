@@ -25,7 +25,7 @@ import type {
   BackgroundBitcoinTransferReview
 } from './bitcoin-transfer-controller'
 import type { DAppHandler } from './dapp-handler'
-import { ledgerBitcoinSigner } from './ledger-bitcoin-dapp-review'
+import { signingAdapter } from './hardware-adapters'
 
 type Decision = Awaited<ReturnType<DAppHandler['requestExternalApproval']>>
 type SigningReview = Pick<PreparedSigningCommand, 'summary' | 'payloadFingerprint' | 'expiresAt'>
@@ -64,11 +64,6 @@ export interface BitcoinAccountSigner {
   reportFailure?(decision: Decision, error: unknown): Promise<void>
 }
 
-const devices = new Map<
-  string,
-  (account: BitcoinSigningAccount, options: BitcoinSigningOptions) => BitcoinAccountSigner
->([['ledger', ledgerBitcoinSigner]])
-
 export function bitcoinAccountSigner(
   active: BitcoinSigningAccount,
   options: BitcoinSigningOptions,
@@ -76,7 +71,7 @@ export function bitcoinAccountSigner(
 ): BitcoinAccountSigner {
   const { keyDomainSource, chainAccount, accountIndex } = active.context
   if (keyDomainSource.kind === 'hardware') {
-    const bind = devices.get(keyDomainSource.vendor)
+    const bind = signingAdapter(keyDomainSource.vendor)?.bitcoin
     if (!bind || !hardwareOperations(keyDomainSource, 'bitcoin')?.[operation])
       throw new BitcoinProviderError(4200, 'Bitcoin dApp signing is unavailable for this account.')
     return bind(active, options)

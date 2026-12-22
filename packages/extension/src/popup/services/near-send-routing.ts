@@ -60,18 +60,11 @@ export interface NearPrivateSendQuoteRequest {
   readonly quoteWaitingTimeMs: 6000
 }
 
-export type NearPrivateSendSigning =
-  | Readonly<{
-      kind: 'near-transaction'
-      accountIndex: number
-      signerId: string
-    }>
-  | Readonly<{
-      kind: 'pea-near-transaction'
-      accountIndex: number
-      signerId: string
-      peaRequestJson: string
-    }>
+export type NearPrivateSendSigning = Readonly<{
+  kind: 'near-transaction' | 'pea-near-transaction'
+  accountIndex: number
+  signerId: string
+}>
 
 /**
  * Fields for the existing single-transaction intents deposit.
@@ -148,10 +141,6 @@ function hasOwn(value: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key)
 }
 
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-  return Object.keys(value).length === keys.length && keys.every(key => hasOwn(value, key))
-}
-
 function canonicalNearAccountId(value: unknown): string | null {
   if (typeof value !== 'string') return null
   try {
@@ -185,33 +174,6 @@ function readKeySource(value: unknown): NearPrivateSendKeySource | null {
 
 function hasMemo(value: Record<string, unknown>): boolean {
   return hasOwn(value, 'memo') || hasOwn(value, 'depositMemo')
-}
-
-/**
- * Global NEAR PEA request. The parent account index is the signing index.
- * An appId or chainId would select a different KDF key.
- */
-export function createNearPrivateSendPeaRequest(accountIndex: number): string | null {
-  const index = readAccountIndex(accountIndex)
-  if (index === null) return null
-  const json = JSON.stringify({ version: 2, family: 'near', parent: { accountIndex: index } })
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(json)
-  } catch {
-    return null
-  }
-  if (!isPlainRecord(parsed) || !exactKeys(parsed, ['version', 'family', 'parent'])) return null
-  if (parsed.version !== 2 || parsed.family !== 'near' || !isPlainRecord(parsed.parent)) return null
-  if (!exactKeys(parsed.parent, ['accountIndex']) || parsed.parent.accountIndex !== index) {
-    return null
-  }
-  return json
-}
-
-export function parseNearPrivateSendPeaRequest(value: unknown, accountIndex: number): boolean {
-  const expected = createNearPrivateSendPeaRequest(accountIndex)
-  return expected !== null && value === expected
 }
 
 function quoteAssetFor(assetId: unknown): typeof NEAR_PRIVATE_SEND_QUOTE_ASSET_ID | null {
@@ -256,7 +218,6 @@ function readDeadline(value: unknown): string | null {
 
 function resolveSigning(
   source: NearPrivateSendSource,
-  keySource: NearPrivateSendKeySource,
   accountIndex: number,
   mainAccountId: string,
   peaImplicitAccountId: unknown
@@ -268,25 +229,14 @@ function resolveSigning(
       signerId: mainAccountId
     })
   }
-  if (keySource === 'hardware') {
-    return failure(
-      'unsupported-signer',
-      'This hardware account cannot sign an Incognito NEAR transfer.'
-    )
-  }
   const pea = implicitAccountId(peaImplicitAccountId)
   if (pea === null || pea === mainAccountId) {
     return failure('unfundable-destination', 'This account has no Incognito NEAR address.')
   }
-  const peaRequestJson = createNearPrivateSendPeaRequest(accountIndex)
-  if (peaRequestJson === null || !parseNearPrivateSendPeaRequest(peaRequestJson, accountIndex)) {
-    return failure('unsupported-signer', 'The Incognito signer does not match its parent account.')
-  }
   return Object.freeze({
     kind: 'pea-near-transaction',
     accountIndex,
-    signerId: pea,
-    peaRequestJson
+    signerId: pea
   })
 }
 
@@ -455,7 +405,6 @@ export function describeNearPrivateSendRoute(
   }
   const signing = resolveSigning(
     input.source,
-    keySource,
     accountIndex,
     mainAccountId,
     input.account.peaImplicitAccountId

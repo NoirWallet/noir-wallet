@@ -39,6 +39,7 @@ import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { parseChainId } from '@/core/chains/registry'
 import { parseSigningCommandId } from '@/core/keyring/ports/signing'
+import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import {
   IndexedDbCredentialRepository,
@@ -68,10 +69,7 @@ import { loadActiveNearTransferContext } from './near-transfer'
 import { createNearSigner } from './native-signing'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { isTaskPeaLegAddress } from './task-pea'
-import {
-  getHardwareShieldCapabilities,
-  requiresSigningInteraction
-} from '@/core/wallet/execution-capability'
+import { getHardwareShieldCapabilities } from '@/core/wallet/execution-capability'
 import { globalPeaReader } from '@/infrastructure/chains/evm/evm-account-identity'
 import { EvmTransactionSigning } from '@/infrastructure/keyring/evm-transaction-signing'
 import { createEvmMessageExecution } from './evm-message-execution'
@@ -100,9 +98,12 @@ export function createNearShieldDepositSigning(
       return accountContextTransition.runActiveOperation(async () => {
         if (
           input.kind === 'pea-near-transaction' &&
-          requiresSigningInteraction(input.identity.context.keyDomainSource)
+          !supportsNearPrivateExecution(
+            input.identity.context.keyDomainSource,
+            input.prepared.accountIndex
+          )
         ) {
-          throw new Error('Private execution cannot use a hardware signer')
+          throw new Error('NEAR private execution is unavailable')
         }
         const keyDomainId = input.identity.context.chainAccount.scope.keyDomainId
         const prepared = await signer.prepare(keyDomainId, {
@@ -119,16 +120,11 @@ export function createNearShieldDepositSigning(
             actions: input.prepared.transaction.actions
           }
         })
-        const externalNearTransaction =
-          input.kind === 'near-transaction' &&
-          prepared.execution.kind === 'external' &&
-          prepared.operation === 'transaction' &&
-          prepared.expiresAt > now()
         if (
-          !externalNearTransaction &&
-          (prepared.execution.kind !== 'internal' ||
-            prepared.operation !== 'transaction' ||
-            prepared.expiresAt <= now())
+          (prepared.execution.kind !== 'internal' && prepared.execution.kind !== 'external') ||
+          prepared.operation !== 'transaction' ||
+          !Number.isFinite(prepared.expiresAt) ||
+          prepared.expiresAt <= now()
         ) {
           await signer.cancel(keyDomainId, prepared.commandId).catch(() => undefined)
           throw new Error('NEAR Shield signing request cannot be approved')
@@ -199,9 +195,8 @@ export function createNearShieldDeposit(
     ) {
       throw new Error('NEAR Shield deposit requires the active NEAR account')
     }
-    // Hardware has no Global PEA. Quote and sign the public NEAR account.
     let peaAccountId: string | null = null
-    if (!requiresSigningInteraction(source)) {
+    if (supportsNearPrivateExecution(source, context.accountIndex)) {
       try {
         peaAccountId = (
           await nearSigner.deriveNearPea(

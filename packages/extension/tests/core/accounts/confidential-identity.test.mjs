@@ -1,5 +1,6 @@
 import { retainLedgerConfidentialPrincipal } from '../../../src/core/keyring/domain/hardware-credential.ts'
 import assert from 'node:assert/strict'
+import { testDevice } from '../hardware/test-device.mjs'
 import { describe, it } from 'node:test'
 
 import {
@@ -117,7 +118,15 @@ describe('Confidential identity dispatch', () => {
     assert.equal(resolveShieldLoginKind(null), 'unavailable')
   })
 
-  it('keeps a stored Ledger Confidential principal ahead of current capabilities', () => {
+  it('keeps an authenticated hardware principal ahead of appended network capabilities', () => {
+    for (const principal of ['near', 'evm']) {
+      const account = { kind: 'hardware', ...testDevice, confidentialPrincipal: principal }
+      assert.equal(identity(account), principal)
+      assert.equal(
+        identity({ kind: 'hardware', hardware: testDevice, confidentialPrincipal: principal }),
+        principal
+      )
+    }
     const frozenEvm = {
       kind: 'hardware',
       vendor: 'ledger',

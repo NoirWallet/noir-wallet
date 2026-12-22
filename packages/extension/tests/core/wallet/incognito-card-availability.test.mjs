@@ -69,7 +69,7 @@ test('rejects later NEAR key indexes and missing accounts', () => {
   expect(canCompleteIncognitoSetup(undefined)).toBe(false)
 })
 
-test('requires a distinct EVM binding and development mainnet for hardware Private signing', () => {
+test('offers only missing supported hardware bindings and gates Private signing by channel', () => {
   const previous = globalThis.__BUILD_CHANNEL__
   try {
     for (const vendor of ['ledger', 'keystone']) {
@@ -78,14 +78,17 @@ test('requires a distinct EVM binding and development mainnet for hardware Priva
         walletSource: { kind: 'hardware', hardware: device },
         chainIds: ['eip155:1', 'near:mainnet']
       })
+      projected.active = true
       const [evm, near] = projected.networks
       evm.addresses = [{ value: `0x${'a'.repeat(40)}`, preferredForReceive: true }]
       near.privateExecutionAddress = 'ab'.repeat(32)
       globalThis.__BUILD_CHANNEL__ = 'development'
+      const boundNear = vendor === 'ledger' ? [near] : []
       expect(getIncognito(projected, 'mainnet')).toMatchObject({
         canSetup: true,
+        canExtend: vendor === 'ledger',
         requiresBinding: true,
-        networks: [],
+        networks: boundNear,
         transferNetworks: []
       })
       expect(
@@ -97,9 +100,10 @@ test('requires a distinct EVM binding and development mainnet for hardware Priva
           .transaction
       ).toBe(false)
       evm.privateExecutionAddress = `0x${'A'.repeat(40)}`
-      expect(getIncognito(projected, 'mainnet').networks).toEqual([])
+      expect(getIncognito(projected, 'mainnet').networks).toEqual(boundNear)
       evm.privateExecutionAddress = `0x${'b'.repeat(40)}`
-      expect(getIncognito(projected, 'mainnet').transactionNetworks).toEqual([evm])
+      expect(getIncognito(projected, 'mainnet').canExtend).toBe(false)
+      expect(getIncognito(projected, 'mainnet').transactionNetworks).toEqual([evm, ...boundNear])
       const enabled = getNetworkExecutionCapabilities(projected, evm.chain.id, 'private', 'mainnet')
       expect(enabled).toEqual({
         transaction: true,
@@ -116,6 +120,7 @@ test('requires a distinct EVM binding and development mainnet for hardware Priva
         globalThis.__BUILD_CHANNEL__ = channel
         const retained = getIncognito(projected, 'mainnet')
         expect(retained.canSetup).toBe(false)
+        expect(retained.networks).toEqual([evm])
         expect(retained.requiresBinding).toBe(true)
         expect(retained.transferNetworks).toEqual([evm])
         expect(retained.transactionNetworks).toEqual([])

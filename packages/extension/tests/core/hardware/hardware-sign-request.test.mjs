@@ -1,10 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import {
-  buildHardwarePczt,
-  bindHardwarePcztSubmission,
-  proveHardwarePczt
-} from '../../../src/core/zcash/hardware-pczt.ts'
+import { bindHardwarePcztSubmission } from '../../../src/infrastructure/keyring/zcash-device-adapter.ts'
+import { testDevice } from './test-device.mjs'
+import { buildHardwarePczt, proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt.ts'
 
 import {
   consumePreparedHardwareSignRequest,
@@ -43,12 +41,32 @@ test('PCZT failures retain their stage and never submit an unparsed or uncombine
       }
     }
     const signed = { free: () => freed.push('device') }
+    const handoff = bindHardwarePcztSubmission(
+      { type: 'SUBMIT_HARDWARE_PCZT', signedPcztBase64: 'aWprbA==' },
+      parsePreparedHardwareSignRequest({
+        vendor: testDevice.vendor,
+        fullPcztBase64: 'YWJjZA==',
+        request: {
+          kind: 'send',
+          walletId: 'wallet-1',
+          accountId: 'account-1',
+          to: 'u1recipient',
+          amount: '1',
+          fundingSource: 'shielded',
+          createdAt: 1000
+        }
+      })
+    )
+    expect(handoff.vendor).toBe(testDevice.vendor)
+    const submitted = await handoff.prepareSignature()({})
     const submission = proveHardwarePczt({
       readFull: () => {
+        expect(handoff.prepared.fullPcztBase64).toBe('YWJjZA==')
         failAt('parse-wallet')
         return full
       },
       readSigned: () => {
+        expect(submitted).toBe('aWprbA==')
         failAt('parse-device')
         return signed
       },
@@ -114,16 +132,18 @@ test('hardware PCZT build requires a real fee before opening signing', async () 
       )
     ).rejects.toThrow('fee estimate unavailable')
   }
-  const result = await buildHardwarePczt(
-    { pcztCreate: async () => pair, estimateTransferFee: async () => ({ feeZats: '37500' }) },
-    { ...base, kind: 'send', fundingSource: 'shielded' },
-    'keystone',
-    0,
-    async () => ({})
-  )
-  expect(result.prepared.fullPcztBase64).toBe(pair.full)
-  expect(result.review).toMatchObject({ feeZats: '37500', redacted: pair.redacted })
-  expect(result.review).not.toHaveProperty('fullPcztBase64')
+  for (const vendor of ['keystone', testDevice.vendor]) {
+    const result = await buildHardwarePczt(
+      { pcztCreate: async () => pair, estimateTransferFee: async () => ({ feeZats: '37500' }) },
+      { ...base, kind: 'send', fundingSource: 'shielded' },
+      vendor,
+      0,
+      async () => ({})
+    )
+    expect(result.prepared).toMatchObject({ vendor, fullPcztBase64: pair.full })
+    expect(result.review).toMatchObject({ vendor, feeZats: '37500', redacted: pair.redacted })
+    expect(result.review).not.toHaveProperty('fullPcztBase64')
+  }
 })
 
 test.describe('Hardware sign request handoff', () => {
@@ -183,6 +203,15 @@ test.describe('Hardware sign request handoff', () => {
       retryable: true
     })
     const direct = bindHardwarePcztSubmission(keystone, legacy)
+    const independent = bindHardwarePcztSubmission(keystone, {
+      ...legacy,
+      vendor: testDevice.vendor
+    })
+    expect(independent.vendor).toBe(testDevice.vendor)
+    await expect(independent.prepareSignature()()).resolves.toBe(keystone.signedPcztBase64)
+    expect(
+      bindHardwarePcztSubmission(ledger, { ...legacy, vendor: testDevice.vendor }).error
+    ).toBeDefined()
     expect(direct.vendor).toBe('keystone')
     await expect(direct.prepareSignature(7)({})).resolves.toBe(keystone.signedPcztBase64)
     expect(() =>

@@ -2420,7 +2420,9 @@ export class ConfidentialFundingCoordinator {
       mainAccountId: account.mainAccountId,
       peaAccountId: account.peaAccountId,
       accountIndex: account.accountIndex,
-      walletSource: account.walletSource ?? null,
+      walletSource: account.walletSource
+        ? { ...identity.context.keyDomainSource, ...account.walletSource }
+        : null,
       confidentialPrincipal: principal.address,
       originAsset: input.source.protocolAssetId,
       destinationAsset: input.destination.protocolAssetId,

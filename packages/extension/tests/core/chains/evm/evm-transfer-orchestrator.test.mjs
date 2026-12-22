@@ -1,8 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { Buffer } from 'buffer'
-import { encodeFunctionData, parseAbi, parseTransaction } from 'viem'
+import { encodeFunctionData, keccak256, parseAbi, parseSignature, parseTransaction } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import { bindHardwareAdapters } from '../../../../src/background/hardware-adapters.ts'
+import { createEvmDeviceSigner } from '../../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import { BackgroundEvmTransferController } from '../../../../src/background/evm-transfer-controller.ts'
+import { testDevice, testEvmCredential } from '../../hardware/test-device.mjs'
+import {
+  inferPrivateExecutionAddressFromLocalGraphs,
+  mapTransactionGraphToActivityItem
+} from '../../../../src/core/activity/activity-read-model.ts'
 
 import {
   createAssetRegistry,
@@ -795,9 +803,9 @@ test('binds a Ledger EIP-1559 signature to the prepared transaction and sender',
 })
 
 test('keeps the hardware Private sender through signing, broadcast retries and replacement', async () => {
-  for (const vendor of ['ledger', 'keystone']) {
+  for (const vendor of ['ledger', 'keystone', testDevice.vendor]) {
     let broadcasts = 0
-    const { orchestrator, calls } = harness({
+    const { orchestrator, calls, repository } = harness({
       rpc: rpc({
         getTransactionLocation: async () => ({ status: 'pending' }),
         hasTransaction: async () => false,
@@ -844,11 +852,11 @@ test('keeps the hardware Private sender through signing, broadcast retries and r
       })
     }
     const signature =
-      vendor === 'ledger' ? transactionSignatureHex() : await keystoneSignatureCborBase64()
+      vendor === 'keystone' ? await keystoneSignatureCborBase64() : transactionSignatureHex()
     const other =
-      vendor === 'ledger'
-        ? { ...binding, derivationPath: "m/44'/60'/0'/1/1" }
-        : { ...binding, masterFingerprintHex: '12345678' }
+      vendor === 'keystone'
+        ? { ...binding, masterFingerprintHex: '12345678' }
+        : { ...binding, derivationPath: "m/44'/60'/0'/1/1" }
     active = other
     await expect(controller.submitExternalSignature(id, fingerprint, signature)).rejects.toThrow(
       'Hardware signing account changed'
@@ -863,6 +871,13 @@ test('keeps the hardware Private sender through signing, broadcast retries and r
     expect(broadcasts).toBe(1)
     active = binding
     await expect(controller.resumeBroadcast(id)).resolves.toMatchObject({ status: 'broadcast' })
+    const recovered = await repository.get(scope, id)
+    const identity = inferPrivateExecutionAddressFromLocalGraphs([recovered], scope, customToken)
+    expect(identity).toBe(from.toLowerCase())
+    expect(mapTransactionGraphToActivityItem(recovered, new Set([identity]))).toMatchObject({
+      id,
+      accountMode: 'private'
+    })
     const replace = vendor === 'ledger' ? 'prepareSpeedUp' : 'prepareCancel'
     await expect(controller[replace](id, 'main')).rejects.toThrow(/signer|sped up/)
     const replacement = await controller[replace](id, 'private')
@@ -870,6 +885,74 @@ test('keeps the hardware Private sender through signing, broadcast retries and r
     await expect(
       controller.approve(replacement.graph.root.id, replacement.review.payloadFingerprint.digestHex)
     ).resolves.toMatchObject({ status: 'external-signature-required' })
+    expect(calls).toEqual([])
+  }
+})
+
+test('signs both dApp transfer identities with the reviewed device credential', async t => {
+  const channel = globalThis.__BUILD_CHANNEL__
+  t.after(() => {
+    globalThis.__BUILD_CHANNEL__ = channel
+  })
+  globalThis.__BUILD_CHANNEL__ = 'development'
+  const keys = ['01', '02'].map(byte => privateKeyToAccount(`0x${byte.repeat(32)}`))
+  for (const mode of ['main', 'private']) {
+    const [main, incognito] = mode === 'private' ? [...keys].reverse() : keys
+    const context = {
+      generationId: 'generation:one',
+      keyDomainSource: { kind: 'hardware', ...testDevice },
+      chainAccount: {
+        ...account,
+        identity: { ...account.identity, value: main.address.toLowerCase() }
+      }
+    }
+    const resolver = await testEvmCredential(context, main, incognito)
+    const lookup = bindHardwareAdapters({
+      [testDevice.vendor]: {
+        async evm(identity, payload, approval) {
+          await approval.validate()
+          const key = identity.derivationPath === account.derivation.path ? main : incognito
+          expect(identity.address).toBe(from)
+          const { r, s, yParity } = parseSignature(
+            await key.sign({ hash: keccak256(payload.unsignedTransactionHex) })
+          )
+          return { signatureHex: `${r}${s.slice(2)}0${yParity}` }
+        }
+      }
+    })
+    const sign = createEvmDeviceSigner(
+      vendor => lookup(vendor)?.evm,
+      () => 1_000
+    )
+    const { orchestrator, calls } = harness()
+    const controller = new BackgroundEvmTransferController({
+      orchestrator,
+      loadActiveContext: async () => context,
+      resolveExternalSigner: resolver.resolve.bind(resolver),
+      requestTransactionSignature: (pending, options, dispatch) =>
+        dispatch(async (identity, unsignedTransactionHex) => {
+          const result = await sign(
+            identity,
+            { kind: 'transaction', unsignedTransactionHex },
+            {
+              ...options,
+              scope: context.chainAccount.scope,
+              summary: pending.signingSummary,
+              expiresAt: pending.expiresAt
+            }
+          )
+          return result.signatureHex
+        })
+    })
+    const { graph, review } = await controller.prepare(
+      { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
+      undefined,
+      undefined,
+      mode
+    )
+    await expect(
+      controller.approveForDApp(graph.root.id, review.payloadFingerprint.digestHex, async () => {})
+    ).resolves.toMatchObject({ status: 'broadcast' })
     expect(calls).toEqual([])
   }
 })
@@ -923,7 +1006,12 @@ test('binds hardware Private allowance, contract review and dApp execution to th
         return '123'
       },
       requestTransactionSignature: async (pending, options) => {
-        expect(pending.externalSigner.address).toBe(from)
+        expect(pending.externalSigner).toEqual({
+          address: from,
+          mode: 'private',
+          bindingId: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+          requestId: expect.any(String)
+        })
         await options.validate()
         await expect(controller.getExternalSigningRequest(pending.transactionId)).rejects.toThrow(
           /authorization/

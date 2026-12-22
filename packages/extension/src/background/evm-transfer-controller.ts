@@ -5,10 +5,11 @@ import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { isErc20ApproveCalldata } from '@/infrastructure/chains/evm/evm-contract-call-classification'
 import {
   createEvmTransferSigning,
+  type transactionInteraction,
   type EvmSigningSources,
   type EvmTransferExecutionMode
-} from '@/infrastructure/chains/evm/evm-transfer-hardware'
-export type { EvmTransferExecutionMode } from '@/infrastructure/chains/evm/evm-transfer-hardware'
+} from '@/infrastructure/keyring/evm-transfer-signing'
+export type { EvmTransferExecutionMode } from '@/infrastructure/keyring/evm-transfer-signing'
 import type { SigningSummary } from '@/core/keyring/domain'
 import {
   parseTransactionId,
@@ -55,7 +56,8 @@ export interface BackgroundEvmTransferControllerOptions
   extends EvmSigningSources, TransferBindingOptions {
   readonly requestTransactionSignature?: (
     pending: AwaitingExternalSignatureEvmTransfer,
-    options: EvmInteractionOptions & { validate: () => Promise<void> }
+    options: EvmInteractionOptions & { validate: () => Promise<void> },
+    sign: ReturnType<typeof transactionInteraction>['sign']
   ) => Promise<string>
   readonly orchestrator: EvmTransferOrchestrator
   readonly loadActiveContext: () => Promise<ActiveEvmPortfolioContext | null>
@@ -564,23 +566,28 @@ export class BackgroundEvmTransferController {
         ) {
           throw new Error('EVM transaction changed after approval')
         }
-        return review.pending
+        return review
       })
     try {
       if (!this.requestTransactionSignature) throw new Error('EVM signing is unavailable')
-      const pending = await current()
-      const signature = await this.requestTransactionSignature(pending, {
-        ...options,
-        validate: async () => {
-          const latest = await current()
-          if (
-            latest.signingCommandId !== pending.signingCommandId ||
-            latest.signingExecution.request.value !== pending.signingExecution.request.value
-          ) {
-            throw new Error('EVM transaction changed before signing')
+      const { pending, interaction } = await current()
+      const signature = await this.requestTransactionSignature(
+        pending,
+        {
+          ...options,
+          validate: async () => {
+            const { pending: latest } = await current()
+            if (
+              latest.externalSigner.bindingId !== pending.externalSigner.bindingId ||
+              latest.signingCommandId !== pending.signingCommandId ||
+              latest.signingExecution.request.value !== pending.signingExecution.request.value
+            ) {
+              throw new Error('EVM transaction changed before signing')
+            }
           }
-        }
-      })
+        },
+        interaction.sign
+      )
       return await accountContextTransition.runActiveOperation(async () =>
         this.orchestrator.submitExternalSignature({
           ...(await guardedInput()),

@@ -6,6 +6,7 @@
  * mnemonic-vault and hardware remain valid signer kinds for a later period.
  */
 import { parseNearAccountId, parseNearPublicKey } from '../identifiers'
+import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import { parseNearAnyPublicKey, type NearPublicKey } from '../keys/public-key'
 
 export type NearAccessKeyScheme = 'ed25519' | 'ml-dsa-65'
@@ -26,7 +27,7 @@ export type NearAccessKeySigner =
     }
   | {
       readonly kind: 'hardware'
-      readonly vendor: 'ledger' | 'keystone'
+      readonly vendor: string
       readonly derivationPath: string
     }
 
@@ -336,8 +337,8 @@ function parseWordCount(value: unknown): 12 | 24 {
   return value
 }
 
-function parseVendor(value: unknown): 'ledger' | 'keystone' {
-  if (value !== 'ledger' && value !== 'keystone') {
+function parseVendor(value: unknown): string {
+  if (typeof value !== 'string' || !deviceOperations(value, 'near')) {
     throw new Error('NEAR access key hardware vendor is invalid')
   }
   return value

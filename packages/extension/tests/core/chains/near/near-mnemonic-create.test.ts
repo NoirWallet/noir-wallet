@@ -163,7 +163,7 @@ describe('NEAR mnemonic account creation', () => {
       { ...base, network: 'testnet' },
       { ...base, duplicate: true },
       { ...base, source: 'private-key' },
-      { ...base, source: 'ledger' },
+      { ...base, source: 'hardware' },
       { ...base, accountIndex: 1 },
       { ...base, nearSelected: false },
       { ...base, mode: 'import' },

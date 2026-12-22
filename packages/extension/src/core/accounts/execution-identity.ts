@@ -34,7 +34,12 @@ const policies: Partial<Record<ChainFamily, PrivateIdentityPolicy>> = {
   },
   near: {
     transfer: 'intent',
-    kind: account => (supportsNearIdentity(account) ? 'derived' : 'unavailable'),
+    kind: account =>
+      !supportsNearIdentity(account)
+        ? 'unavailable'
+        : account.walletSource.kind === 'hardware'
+          ? 'bound'
+          : 'derived',
     canSetup: supportsNearIdentity,
     isAddress: (value, addresses): value is string =>
       typeof value === 'string' &&
@@ -44,9 +49,7 @@ const policies: Partial<Record<ChainFamily, PrivateIdentityPolicy>> = {
 }
 
 function supportsNearIdentity({ walletSource, accountIndex }: ExecutionAccount) {
-  return supportsNearPrivateExecution(
-    walletSource.kind === 'private-key' ? { ...walletSource, accountIndex } : walletSource
-  )
+  return supportsNearPrivateExecution(walletSource, accountIndex)
 }
 
 export function privateIdentityPolicy(chain: ChainDefinition) {

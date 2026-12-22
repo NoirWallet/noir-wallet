@@ -5,6 +5,7 @@
  * then the vault public metadata, then ed25519.
  */
 import { parseRawSessionInfo } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
+import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import {
   assertExactKeys,
   parseNearAccessKeyScheme,
@@ -26,7 +27,10 @@ export function assertPersistableNearAccessKey(record: NearAccessKeyRecord): voi
     case 'mnemonic-vault':
       throw new Error('NEAR access key signer is not stored in this version')
     case 'hardware':
-      if (record.signer.vendor !== 'ledger' || record.scheme !== 'ed25519') {
+      if (
+        !deviceOperations(record.signer.vendor, 'near')?.accessKey ||
+        record.scheme !== 'ed25519'
+      ) {
         throw new Error('NEAR access key signer is not stored in this version')
       }
       return
