@@ -446,6 +446,18 @@ function assertItem(item: ActivityItem, scope: ActivityScope): void {
     throw new Error('Activity item does not match the requested Account scope')
   }
   parseAssetDomains(item.assetDomains, item.source)
+  if (item.provisional && item.status === 'confirming') {
+    const [segment] = item.segments
+    if (
+      item.segments.length !== 1 ||
+      segment.status !== 'confirming' ||
+      segment.target.kind !== 'onchain' ||
+      !segment.evidence?.transactionHash ||
+      !segment.evidence.confirmations
+    ) {
+      throw new Error('Invalid provisional Activity confirmation')
+    }
+  }
   if (
     item.cancellationStatus !== undefined &&
     (!isActivityCancellationStatus(item.cancellationStatus) ||
@@ -605,6 +617,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
         value.source !== 'zcash-v1' ||
         value.kind !== 'receive' ||
         (value.status !== 'broadcast' &&
+          value.status !== 'confirming' &&
           !(value.status === 'failed' && value.failureCode === 'cancelled')))) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))

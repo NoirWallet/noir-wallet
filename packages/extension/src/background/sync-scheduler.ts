@@ -8,6 +8,7 @@ import { getWalletPersistenceQuarantine, hasWalletDb } from '@/lib/indexed-db'
 import { clearSyncAbort, signalSyncAbort } from '@/lib/sync-abort'
 import { waitForSharedPromise } from '@/lib/async-utils'
 import { isRetryableWalletRpcError } from '@/core/zcash/wallet-core'
+import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
 import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
 import { getWorkerClient } from '@/core/worker/client'
 import { WALLET_CONFIG } from '@/config/wallet'
@@ -92,6 +93,13 @@ export class SyncScheduler {
     accountId: string
   } | null = null
   private pendingHistoryWalletId: string | null = null
+  private bonsaiSettlement?: {
+    network: Network
+    walletId: string
+    accountId: string
+    height: number
+    retried: boolean
+  }
   private activeHistory: { walletId: string; controller: AbortController } | null = null
   private historyRetry: { walletId: string; timer: ReturnType<typeof setTimeout> } | null = null
 
@@ -172,6 +180,7 @@ export class SyncScheduler {
       this.readinessWait.controller.abort()
     }
     if (!walletId || this.pendingHistoryWalletId === walletId) this.pendingHistoryWalletId = null
+    if (!walletId || this.bonsaiSettlement?.walletId === walletId) this.bonsaiSettlement = undefined
     if (this.historyRetry && (!walletId || this.historyRetry.walletId === walletId)) {
       clearTimeout(this.historyRetry.timer)
       this.historyRetry = null
@@ -393,6 +402,7 @@ export class SyncScheduler {
       !currentAccountId ||
       this.isTxPaused() ||
       this.isRunning() ||
+      (this.activeHistory && this.bonsaiSettlement) ||
       this.removedWalletIds.has(currentWalletId) ||
       !isZcashSyncEnabled(currentWalletId, currentAccountId)
     )
@@ -520,11 +530,12 @@ export class SyncScheduler {
       return
     }
     const historyWalletId = this.pendingHistoryWalletId
+    if (!historyWalletId) return
     this.pendingHistoryWalletId = null
+    const { currentWalletId, currentAccountId, currentNetwork } = useWalletStore.getState()
     if (
-      !historyWalletId ||
       this.removedWalletIds.has(historyWalletId) ||
-      useWalletStore.getState().currentWalletId !== historyWalletId ||
+      currentWalletId !== historyWalletId ||
       backgroundZcashWalletRuntime.isLocked()
     )
       return
@@ -535,17 +546,33 @@ export class SyncScheduler {
     const history = { walletId: historyWalletId, controller: new AbortController() }
     this.activeHistory = history
     const { signal } = history.controller
+    if (
+      this.bonsaiSettlement?.walletId !== historyWalletId ||
+      this.bonsaiSettlement.accountId !== currentAccountId ||
+      this.bonsaiSettlement.network !== currentNetwork
+    ) {
+      this.bonsaiSettlement = undefined
+    }
+    const settlement = this.bonsaiSettlement
     let bonsaiRetryMs: number | undefined
     const deferBonsai = (error: unknown) => {
+      if (signal.aborted) return
       logger.warn('Bonsai account discovery deferred', historyWalletId)
-      if (isRpcEndpointError(error) || bonsaiQueryFailure(error))
-        bonsaiRetryMs = WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
+      if (settlement && !settlement.retried) {
+        settlement.retried = true
+        bonsaiRetryMs = WALLET_CONFIG.SYNC.INIT_RETRY_DELAY_MS
+        return
+      }
+      if (!settlement && !isRpcEndpointError(error) && !bonsaiQueryFailure(error)) return
+      if (!(error instanceof ZcashSyncRequiredError)) this.bonsaiSettlement = undefined
+      bonsaiRetryMs = WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
     }
     void backgroundZcashWalletRuntime
-      .refreshBonsaiBalance(historyWalletId, signal)
+      .refreshBonsaiBalance(historyWalletId, signal, settlement?.height)
       .catch(deferBonsai)
       .then(async backfillBonsai => {
         if (signal.aborted) return
+        if (bonsaiRetryMs === undefined) this.bonsaiSettlement = undefined
         if (this.paymentHolds.has(historyWalletId)) {
           this.pendingHistoryWalletId ??= historyWalletId
           return
@@ -556,7 +583,10 @@ export class SyncScheduler {
             logger.warn('Transparent history backfill failed', historyWalletId)
           })
         if (!signal.aborted && backfillBonsai) await backfillBonsai().catch(deferBonsai)
-        const retryAfterMs = transparentRetryMs ?? bonsaiRetryMs
+        const retryAfterMs =
+          transparentRetryMs != null && bonsaiRetryMs != null
+            ? Math.min(transparentRetryMs, bonsaiRetryMs)
+            : (transparentRetryMs ?? bonsaiRetryMs)
         if (retryAfterMs === undefined || signal.aborted) return
         this.historyRetry = {
           walletId: historyWalletId,
@@ -991,6 +1021,21 @@ export class SyncScheduler {
       if (syncResult.status === 'completed' || syncResult.status === 'partial') {
         if (syncResult.status === 'completed' && !signal.aborted && isForegroundWallet()) {
           this.pendingHistoryWalletId = walletId
+          const { currentNetwork, currentAccountId } = useWalletStore.getState()
+          if (settlementHeight && currentAccountId === accountId) {
+            const balance = useAccountDataStore
+              .getState()
+              .getBalance(currentNetwork, walletId, accountId)
+            if (Number(balance?.bonsaiAccount?.pendingZats) > 0) {
+              this.bonsaiSettlement = {
+                network: currentNetwork,
+                walletId,
+                accountId,
+                height: settlementHeight,
+                retried: false
+              }
+            }
+          }
         }
         if (syncResult.status === 'partial') await refreshBalances()
         if (!this.yieldToTxPause(routine) && !signal.aborted && isForegroundWallet()) {

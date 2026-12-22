@@ -176,14 +176,16 @@ test('a mined Bonsai credit survives a history outage until discovery reconciles
     core,
     canApply: () => true
   })
-  const refreshBalance = () => runtime.refreshBonsaiBalance('wallet', new AbortController().signal)
+  const refreshBalance = height =>
+    runtime.refreshBonsaiBalance('wallet', new AbortController().signal, height)
   const refresh = async () => (await refreshBalance())?.()
   const balance = () => accountData.getBalance('mainnet', 'wallet', 'account')
   await refreshBalance()
   assert.equal(balance().confirmed.bonsai, '0.00000012')
-  core.getBonsaiAccountPage = async () => {
+  const historyUnavailable = async () => {
     throw new Error('History unavailable')
   }
+  core.getBonsaiAccountPage = historyUnavailable
   await refresh()
   assert.equal(balance().bonsai, '0.00000012')
   core.getBonsaiBalance = async () => credit
@@ -191,27 +193,36 @@ test('a mined Bonsai credit survives a history outage until discovery reconciles
   assert.equal(balance().pending.bonsai, '0.00000005')
   const settled = { ...credit, spendableBalance: '17', pendingBalance: '0' }
   core.getBonsaiBalance = async () => settled
+  core.getBonsaiAccountPage = async () => page
+  await assert.rejects(refreshBalance(101), ZcashSyncRequiredError)
+  assert.equal(balance().pending.bonsai, '0.00000005')
+  assert.equal(balance().bonsai, '0.00000017')
+  core.getBonsaiAccountPage = historyUnavailable
   await assert.rejects(refresh(), /History unavailable/)
   assert.equal(balance().confirmed.bonsai, '0.00000017')
   assert.equal(balance().pending.bonsai, '0')
   core.getBonsaiBalance = async () => {
     throw new Error('RPC timeout')
   }
+  const secondReceiver = { ...receiver, index: 1, address: 'second' }
   core.getBonsaiAccountPage = async () => ({
     ...page,
-    receivers: [
-      { ...receiver, balance: credit },
-      { ...receiver, index: 1, address: 'second' }
-    ]
+    receivers: [{ ...receiver, balance: credit }, secondReceiver]
   })
   await refreshBalance()
   assert.equal(balance().bonsai, '0.00000029')
   core.getBonsaiBalance = async () => settled
-  core.getBonsaiAccountPage = async () => {
-    throw new Error('History unavailable')
-  }
+  core.getBonsaiAccountPage = historyUnavailable
   await assert.rejects(refresh(), /History unavailable/)
   assert.equal(balance().bonsai, '0.00000029')
+  core.getBonsaiAccountPage = async () => ({
+    ...page,
+    height: 101,
+    receivers: [{ ...receiver, balance: settled }, secondReceiver]
+  })
+  await refreshBalance(101)
+  assert.equal(balance().confirmed.bonsai, '0.00000029')
+  assert.equal(balance().pending.bonsai, '0')
 })
 
 test('NU8 send waits for the observed tip and rejects a stale scope before execution', async () => {

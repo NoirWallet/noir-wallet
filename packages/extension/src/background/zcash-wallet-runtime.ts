@@ -1515,7 +1515,7 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
-  async refreshBonsaiBalance(walletId: string, signal: AbortSignal) {
+  async refreshBonsaiBalance(walletId: string, signal: AbortSignal, settlementHeight?: number) {
     const accountId = this.store.currentAccountId
     if (!accountId || signal.aborted) return
     const session = await this.prepareBonsaiSession(walletId, accountId, () => signal.aborted)
@@ -1526,7 +1526,9 @@ export class BackgroundZcashWalletRuntime {
     if (!canApply()) return
     const previous = this.accountDataStore.getBalance(network, walletId, accountId)?.bonsaiAccount
     if (!previous && ((await core.getBonsaiStatus()) !== 'ready' || !canApply())) return
-    const backfill = () => this.backfillBonsaiHistory(session, wasmId, signal, previous)
+    const backfill = () =>
+      this.backfillBonsaiHistory(session, wasmId, signal, previous, settlementHeight)
+    if (settlementHeight != null) return backfill()
     if (
       previous &&
       previous.defaultAddress === account.addresses.bonsai &&
@@ -1581,7 +1583,8 @@ export class BackgroundZcashWalletRuntime {
     session: BonsaiSession,
     wasmId: number,
     signal: AbortSignal,
-    previous?: BonsaiAccountProjection
+    previous?: BonsaiAccountProjection,
+    settlementHeight?: number
   ) {
     const { walletId, network, core, account, canApply } = session
     if (!canApply()) return
@@ -1591,6 +1594,11 @@ export class BackgroundZcashWalletRuntime {
     let indexedHeight = 0
     const projection = await discoverBonsaiAccount(async (index, checkpoint) => {
       const page = await core.getBonsaiAccountPage(wasmId, index, checkpoint)
+      if (
+        settlementHeight != null &&
+        (!Number.isSafeInteger(page.height) || page.height < settlementHeight)
+      )
+        throw new ZcashSyncRequiredError()
       history.push(...page.receivers.filter(receiver => receiver.history.length > 0))
       indexedHeight = page.height
       return page
