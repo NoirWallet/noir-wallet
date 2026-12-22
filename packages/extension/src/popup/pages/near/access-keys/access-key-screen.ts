@@ -1,6 +1,6 @@
 /**
  * Screen decisions for the NEAR access-key pages.
- * Ledger and PEA views can still list actions. This module hides them.
+ * Hardware and PEA views can still list actions. This module hides them.
  * The popup does not compare backup words. The background checks the answers.
  */
 import { sameNearChainPublicKey } from '@/core/chains/near/access-keys'
@@ -71,7 +71,7 @@ export interface NearAccessKeysScreenModel {
   readonly heading: string
   readonly securityStatus: NearKeySecurityState
   readonly readOnly: boolean
-  readonly readOnlyNotice: 'ledgerReadOnly' | 'peaReadOnly' | null
+  readonly readOnlyNotice: 'hardwareReadOnly' | 'peaReadOnly' | null
   readonly fullAccess: readonly NearAccessKeyCardModel[]
   readonly importVisible: boolean
   readonly footerVisible: boolean
@@ -133,7 +133,7 @@ export function nearAccessKeyExportPath(scope: NearAccessKeyScope, publicKey: st
 export function nearAccessKeysScreen(input: {
   readonly list: ParsedNearAccessKeyList
   readonly displayName: string
-  readonly keySource: KeySource | undefined
+  readonly keySource: KeySource | 'hardware' | undefined
   readonly ordinals?: Readonly<Record<string, number | null | undefined>>
 }): NearAccessKeysScreenModel {
   const blocked = input.list.addOptions.available ? null : input.list.addOptions.reason
@@ -201,9 +201,9 @@ export function revokeNoticeKeys(card: NearAccessKeyCardModel): readonly NearAcc
 }
 
 export function blockReasonKey(
-  reason: 'ledger' | 'pea' | 'account-not-on-chain' | 'insufficient-balance'
+  reason: 'hardware' | 'pea' | 'account-not-on-chain' | 'insufficient-balance'
 ): NearAccessKeyCopyKey {
-  if (reason === 'ledger') return 'ledgerReadOnly'
+  if (reason === 'hardware') return 'hardwareReadOnly'
   if (reason === 'pea') return 'peaReadOnly'
   return 'insufficientNearAdd'
 }
@@ -277,9 +277,10 @@ function cardModel(
   view: ParsedNearAccessKeyView,
   list: ParsedNearAccessKeyList,
   readOnly: boolean,
-  keySource: KeySource | undefined
+  keySource: KeySource | 'hardware' | undefined
 ): NearAccessKeyCardModel {
-  const hideSecrets = keySource === 'ledger' || keySource === 'keystone'
+  const hideSecrets =
+    keySource !== undefined && keySource !== 'software' && keySource !== 'private-key'
   const actions = readOnly ? [] : view.actions.map(id => ({ id, disabled: false }))
   const setPrimary = actions.find(action => action.id === 'set-primary')
   const revealPrivateKey = !readOnly && !hideSecrets && view.actions.includes('export')
@@ -313,7 +314,7 @@ function cardModel(
 function recoveryFor(
   view: ParsedNearAccessKeyView,
   views: readonly ParsedNearAccessKeyView[],
-  keySource: KeySource | undefined
+  keySource: KeySource | 'hardware' | undefined
 ): NearAccessKeyRecovery | null {
   if (isWalletPhraseKey(view, keySource)) {
     const siblingOnChain = views.some(
@@ -346,7 +347,7 @@ function recoveryFor(
 
 function isWalletPhraseKey(
   view: ParsedNearAccessKeyView,
-  keySource: KeySource | undefined
+  keySource: KeySource | 'hardware' | undefined
 ): boolean {
   return (
     keySource === 'software' && view.signer?.kind === 'derived' && view.hasRecoveryPhrase === true
@@ -375,7 +376,7 @@ function sortFullAccessKeys(
 
 function phraseAvailable(
   view: ParsedNearAccessKeyView,
-  keySource: KeySource | undefined,
+  keySource: KeySource | 'hardware' | undefined,
   hasRecoveryPhrase: boolean
 ): boolean {
   if (hasRecoveryPhrase) return true

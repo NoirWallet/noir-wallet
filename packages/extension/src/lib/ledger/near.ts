@@ -5,7 +5,13 @@ import {
 } from '@ledgerhq/device-management-kit'
 import { ed25519 } from '@noble/curves/ed25519'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
-import { validateLedgerNearDerivationPath } from '@/core/wallet/ledger-derivation-path'
+import {
+  ledgerNearIncognitoPath,
+  validateLedgerNearDerivationPath
+} from '@/core/wallet/ledger-derivation-path'
+import { isDevelopmentBuild } from '@/config/build-channel'
+import { parseChainId } from '@/core/chains/registry'
+import type { IncognitoDeviceRequest, NearDeviceProof } from '@/lib/hardware-incognito-device'
 import { nearPublicKeyFromImplicitAccountId, parseNearPublicKey } from '@/core/chains/near'
 import type {
   LedgerNearSigningRequest,
@@ -158,6 +164,14 @@ export async function signLedgerNearRequest(
   request: LedgerNearSigningRequest,
   options: LedgerNearDeviceOptions
 ): Promise<LedgerNearSigningResponse> {
+  const payload = parseNearPayload(request)
+  return withLedgerSession(options, async ({ dmk, sessionId }) => {
+    await assertNearApp(dmk, sessionId, options.signal, options.onInteraction)
+    return signNearPayload(payload, options, dmk, sessionId)
+  })
+}
+
+function parseNearPayload(request: LedgerNearSigningRequest) {
   if (request.chainId !== 'near:mainnet' && request.chainId !== 'near:testnet') {
     throw new Error('Unsupported Ledger NEAR chain')
   }
@@ -174,43 +188,103 @@ export async function signLedgerNearRequest(
   if (isMessage && !NEP413_PREFIX.every((byte, index) => payload[index] === byte)) {
     throw new Error('Ledger NEAR message requires a NEP-413 payload')
   }
-  return withLedgerSession(options, async ({ dmk, sessionId }) => {
-    await assertNearApp(dmk, sessionId, options.signal, options.onInteraction)
-    const actualPublicKeyBytes = await readNearPublicKey(
+  return { path, expectedPublicKey, payload, isMessage, kind: request.kind }
+}
+
+async function signNearPayload(
+  { path, expectedPublicKey, payload, isMessage, kind }: ReturnType<typeof parseNearPayload>,
+  options: LedgerNearDeviceOptions,
+  dmk: DeviceManagementKit,
+  sessionId: DeviceSessionId
+): Promise<LedgerNearSigningResponse> {
+  const actualPublicKeyBytes = await readNearPublicKey(dmk, sessionId, path, false, options.signal)
+  const actualPublicKey = nearPublicKey(actualPublicKeyBytes)
+  if (actualPublicKey !== expectedPublicKey) {
+    throw new Error('Ledger NEAR public key does not match the registered account')
+  }
+  const data = isMessage ? payload.subarray(4) : payload
+  const allData = new Uint8Array(20 + data.byteLength)
+  allData.set(ledgerNearPathBytes(path))
+  allData.set(data, 20)
+  let signature: Uint8Array<ArrayBufferLike> = new Uint8Array()
+  for (let offset = 0; offset < allData.byteLength; offset += CHUNK_SIZE) {
+    signature = await sendNearApdu(
       dmk,
       sessionId,
-      path,
+      isMessage ? SIGN_MESSAGE : SIGN_TRANSACTION,
+      offset + CHUNK_SIZE >= allData.byteLength ? 0x80 : 0,
+      allData.subarray(offset, offset + CHUNK_SIZE),
+      options.signal
+    )
+  }
+  if (signature.byteLength !== 64) throw new Error('Ledger returned an invalid NEAR signature')
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(payload)))
+  if (!ed25519.verify(signature, digest, actualPublicKeyBytes, { zip215: false })) {
+    throw new Error('Ledger NEAR signature does not match the requested payload')
+  }
+  return Object.freeze({
+    kind,
+    signatureBase64: bytesToBase64(signature),
+    publicKey: actualPublicKey
+  })
+}
+
+export async function checkLedgerNearIncognito(
+  request: Extract<IncognitoDeviceRequest, { chain: 'near' }>,
+  options: LedgerNearDeviceOptions,
+  previous: NearDeviceProof | undefined,
+  progress: (stage: 'address' | 'transaction' | 'message') => void
+): Promise<NearDeviceProof> {
+  if (!isDevelopmentBuild()) throw new Error('NEAR device check unavailable')
+  const path = ledgerNearIncognitoPath(request.publicPath)
+  return withLedgerSession(options, async ({ dmk, sessionId }) => {
+    await assertNearApp(dmk, sessionId, options.signal, options.onInteraction)
+    const primary = await readNearPublicKey(
+      dmk,
+      sessionId,
+      request.publicPath,
       false,
       options.signal
     )
-    const actualPublicKey = nearPublicKey(actualPublicKeyBytes)
-    if (actualPublicKey !== expectedPublicKey) {
-      throw new Error('Ledger NEAR public key does not match the registered account')
+    if (nearPublicKey(primary) !== request.publicKey) throw new Error('Wrong Ledger account')
+    progress('address')
+    const bytes = await readNearPublicKey(dmk, sessionId, path, true, options.signal)
+    const publicKey = nearPublicKey(bytes)
+    const address = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
+    if (
+      publicKey === request.publicKey ||
+      address === request.publicAddress ||
+      (previous && (previous.publicKey !== publicKey || previous.address !== address))
+    ) {
+      throw new Error('Unexpected NEAR account')
     }
-    const data = isMessage ? payload.subarray(4) : payload
-    const allData = new Uint8Array(20 + data.byteLength)
-    allData.set(ledgerNearPathBytes(path))
-    allData.set(data, 20)
-    let signature: Uint8Array<ArrayBufferLike> = new Uint8Array()
-    for (let offset = 0; offset < allData.byteLength; offset += CHUNK_SIZE) {
-      signature = await sendNearApdu(
+    if (previous) return previous
+    const { buildNearDeviceCheckPayloads } =
+      await import('@/infrastructure/keyring/multichain/near-signing-payload')
+    const payloads = await buildNearDeviceCheckPayloads(
+      parseChainId(request.chainId).id,
+      request.accountIndex,
+      publicKey,
+      address,
+      request.nonce
+    )
+    const signatures: string[] = []
+    for (const payload of payloads) {
+      options.signal?.throwIfAborted()
+      progress(payload.kind === 'near-transaction' ? 'transaction' : 'message')
+      const response = await signNearPayload(
+        parseNearPayload({
+          ...payload,
+          path,
+          expectedPublicKey: publicKey,
+          chainId: request.chainId
+        }),
+        options,
         dmk,
-        sessionId,
-        isMessage ? SIGN_MESSAGE : SIGN_TRANSACTION,
-        offset + CHUNK_SIZE >= allData.byteLength ? 0x80 : 0,
-        allData.subarray(offset, offset + CHUNK_SIZE),
-        options.signal
+        sessionId
       )
+      signatures.push(response.signatureBase64)
     }
-    if (signature.byteLength !== 64) throw new Error('Ledger returned an invalid NEAR signature')
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(payload)))
-    if (!ed25519.verify(signature, digest, actualPublicKeyBytes, { zip215: false })) {
-      throw new Error('Ledger NEAR signature does not match the requested payload')
-    }
-    return Object.freeze({
-      kind: request.kind,
-      signatureBase64: bytesToBase64(signature),
-      publicKey: actualPublicKey
-    })
+    return { publicKey, address, signatures }
   })
 }

@@ -79,7 +79,7 @@ export interface NearTransferSigningPort {
     signal?: AbortSignal,
     origin?: string,
     execution?: SigningExecution,
-    resume?: SigningCommandResume<ReturnType<typeof nearTransferPayload<'near-transaction'>>>
+    resume?: SigningCommandResume<ReturnType<typeof nearTransferPayload>>
   ) => Promise<SigningResult>
   readonly cancel: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
@@ -407,6 +407,7 @@ export class NearTransferOrchestrator {
       prepared,
       signingSummary: signing.summary,
       signingCommandId: signing.commandId,
+      ...(resolved.signingKind === 'pea-near-transaction' ? { mode: 'private' as const } : {}),
       signingExecution: signing.execution,
       payloadFingerprint: signing.payloadFingerprint.digestHex,
       expiresAt: signing.expiresAt
@@ -497,7 +498,7 @@ export class NearTransferOrchestrator {
           ? {
               accountId: pending.scope.accountId,
               payload: nearTransferPayload(
-                'near-transaction',
+                pending.mode === 'private' ? 'pea-near-transaction' : 'near-transaction',
                 parseChainId(pending.prepared.chainId).id,
                 pending.prepared
               ),

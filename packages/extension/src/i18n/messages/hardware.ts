@@ -16,6 +16,33 @@ export const hardwareMessages = {
   ],
   walletCheck: ['Wallet check: {error}', '지갑 확인: {error}', '錢包檢查：{error}'],
   walletCheckFailed: ['Wallet check failed', '지갑 확인 실패', '錢包檢查失敗'],
+  extendIncognito: ['Add Incognito network', 'Incognito 네트워크 추가', '新增 Incognito 網路'],
+  verifyNear: ['Enable NEAR Incognito', 'NEAR Incognito 활성화', '啟用 NEAR Incognito'],
+  verifyNearOffline: [
+    'Sign a 0 NEAR transfer to yourself and a NEP-413 message offline. Reconnect to save the verified address. Nothing will be broadcast.',
+    '자신에게 보내는 0 NEAR 전송과 NEP-413 메시지에 오프라인으로 서명한 후 다시 연결해 주소를 저장하세요. 네트워크에 전송하지 않습니다.',
+    '離線簽署一筆給自己的 0 NEAR 轉帳和 NEP-413 訊息。重新連線後儲存已驗證的地址。不會廣播。'
+  ],
+  verifyNearTransaction: [
+    'Sign the offline 0 NEAR transfer',
+    '오프라인 0 NEAR 전송에 서명하세요',
+    '請簽署離線 0 NEAR 轉帳'
+  ],
+  verifyNearMessage: [
+    'Sign the NEP-413 test message',
+    'NEP-413 테스트 메시지에 서명하세요',
+    '請簽署 NEP-413 測試訊息'
+  ],
+  verifyNearReconnect: [
+    'Both signatures verified. Reconnect your Ledger to check the address again.',
+    '서명 두 개를 확인했습니다. Ledger를 다시 연결해 주소를 확인하세요.',
+    '兩項簽名已驗證。請重新連接 Ledger 以核對地址。'
+  ],
+  verifyNearDone: [
+    'NEAR Incognito enabled.',
+    'NEAR Incognito가 활성화되었습니다.',
+    '已啟用 NEAR Incognito。'
+  ],
   ledgerWalletError: ['Ledger wallet: {error}', 'Ledger 지갑: {error}', 'Ledger 錢包：{error}'],
   ledgerAccountUnavailable: [
     'Ledger account unavailable',

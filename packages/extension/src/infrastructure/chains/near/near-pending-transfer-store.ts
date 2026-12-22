@@ -45,6 +45,7 @@ export interface AwaitingApprovalNearTransfer extends PendingTransferBase {
   readonly signingSummary: NearTransactionSummary
   readonly signingCommandId: SigningCommandId
   readonly signingExecution?: SigningExecution
+  readonly mode?: 'private'
   readonly payloadFingerprint: string
   readonly expiresAt: number
 }
@@ -146,6 +147,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
         'prepared',
         'signingSummary',
         'signingCommandId',
+        ...(record.mode === 'private' ? ['mode'] : []),
         ...(Object.prototype.hasOwnProperty.call(record, 'signingExecution')
           ? ['signingExecution']
           : []),
@@ -197,6 +199,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
         typeof record.signingCommandId === 'string' ? record.signingCommandId : ''
       ),
       ...(signingExecution === undefined ? {} : { signingExecution }),
+      ...(record.mode === 'private' ? { mode: 'private' as const } : {}),
       payloadFingerprint: record.payloadFingerprint,
       expiresAt: readTimestamp(record.expiresAt, 'pending NEAR signing expiry')
     })

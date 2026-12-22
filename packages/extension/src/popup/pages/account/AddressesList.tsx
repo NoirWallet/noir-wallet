@@ -478,6 +478,13 @@ function AccountAddressesList({
   const executionMode = useDAppExecutionMode(!receive && active, walletId, accountId, network)
   const [catalogAccount, setCatalogAccount] = useState<AccountNetworksView | null>(null)
   const incognito = getIncognito(catalogAccount, network)
+  const [verification, setVerification] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const extendIncognito = async () => {
+    setVerification('pending')
+    const completed = await incognitoSetup.complete().catch(() => false)
+    setVerification(completed ? 'idle' : 'failed')
+    setLoadAttempt(value => value + 1)
+  }
   const defaultMode = !receive && executionMode.state?.mode === 'private' ? 'private' : 'public'
   const [networkQuery, setNetworkQuery] = useState('')
   const availableFamilies = useMemo(manageableSoftwareAccountFamilies, [])
@@ -687,6 +694,24 @@ function AccountAddressesList({
             className="mt-3 pb-4"
             aria-label={t('portfolio.accountNetworkAddresses')}
           >
+            {!receive && incognito.canExtend && !networkQuery.trim() && (
+              <>
+                <Button
+                  className="w-full"
+                  variant="outline"
+                  disabled={verification === 'pending'}
+                  onClick={() => void extendIncognito()}
+                >
+                  <Icon icon="lucide:shield-check" width={16} />
+                  {t('hardware.extendIncognito')}
+                </Button>
+                {verification === 'failed' && (
+                  <p role="alert" className="mt-2 text-sm text-danger">
+                    {t('hardware.walletCheckFailed')}
+                  </p>
+                )}
+              </>
+            )}
             {missingFamilies.includes('zcash') && renderMissingFamily('zcash')}
             {otherNetworks.filter(network => network.chain.family === 'zcash').map(renderNetwork)}
             {missingFamilies.filter(family => family !== 'zcash').map(renderMissingFamily)}

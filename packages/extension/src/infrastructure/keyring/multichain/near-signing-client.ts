@@ -1,5 +1,8 @@
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import type { KeyDomainId } from '@/core/keyring/domain'
+import { parseChainId } from '@/core/chains/registry'
+import { getNearNetworkConfig } from '@/config/networks'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import {
   type KeyringCommandBinding,
@@ -14,6 +17,7 @@ import {
 import {
   NEAR_ML_DSA_65_SIGNATURE_BYTES,
   nearTransferSigningWallet,
+  nearPublicKeyFromImplicitAccountId,
   readStoredNearImplicitAddress,
   parseNearAccountId,
   parseNearAnyPublicKey,
@@ -75,11 +79,17 @@ export type NearMessageSigningPreparePayload = Extract<
   { readonly kind: 'near-nep413-message' }
 >
 
+function signingMode(payload: NearSigningPreparePayload) {
+  return payload.kind === 'pea-near-transaction' || payload.kind === 'pea-near-message'
+    ? ('private' as const)
+    : ('main' as const)
+}
+
 export interface NearPeaAccount {
   readonly address: string
   readonly publicKey: string
   readonly curve: 'ed25519'
-  readonly derivationScheme: 'pea_v2'
+  readonly derivationScheme: 'pea_v2' | 'device'
   readonly parent: Readonly<{ readonly accountIndex: number }>
 }
 
@@ -318,19 +328,30 @@ export class NearMultichainSigningClient {
     this.commands = new NativeSigningCommands(
       options,
       async (payload, account) => {
-        if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message')
-          throw new Error('NEAR private execution cannot use a hardware signer')
-        const built =
-          payload.kind === 'near-transaction'
-            ? await buildNearTransactionPayload(payload, account.publicKey, account.address)
-            : await buildNearMessagePayload(payload, account.publicKey, account.address)
-        const digestHex =
-          payload.kind === 'near-transaction'
-            ? await sha256(new TextEncoder().encode(JSON.stringify(payload.transaction)))
-            : await sha256(decodeBase64(built.payloadBase64))
+        if ((account.mode ?? 'main') !== signingMode(payload))
+          throw new Error('NEAR execution identity changed')
+        const transaction =
+          payload.kind === 'near-transaction' || payload.kind === 'pea-near-transaction'
+        const built = transaction
+          ? await buildNearTransactionPayload(
+              { ...payload, kind: 'near-transaction' },
+              account.publicKey,
+              account.address
+            )
+          : await buildNearMessagePayload(
+              { ...payload, kind: 'near-nep413-message' },
+              account.publicKey,
+              account.address
+            )
+        const digestHex = transaction
+          ? await sha256(new TextEncoder().encode(JSON.stringify(payload.transaction)))
+          : await sha256(decodeBase64(built.payloadBase64))
 
         return {
-          request: Object.freeze({ kind: payload.kind, payloadBase64: built.payloadBase64 }),
+          request: Object.freeze({
+            kind: transaction ? ('near-transaction' as const) : ('near-nep413-message' as const),
+            payloadBase64: built.payloadBase64
+          }),
           bytes: built.payloadBase64,
           summary: built.summary,
           digestHex
@@ -374,7 +395,8 @@ export class NearMultichainSigningClient {
           payload: { encoding: 'base64', value: signed.signedTransactionBase64 },
           transactionId: signed.transactionHash
         }
-      }
+      },
+      signingMode
     )
     this.commandClient = new MultichainCommandClient(
       new BackgroundMultichainTransport(options.forward),
@@ -394,6 +416,29 @@ export class NearMultichainSigningClient {
     accountIndex: number,
     signal?: AbortSignal
   ): Promise<NearPeaAccount> {
+    if (this.options.device) {
+      const account = await this.options.device.resolveAccount(
+        keyDomainId,
+        parseChainId(getNearNetworkConfig(DEFAULT_NETWORK).chainId).id,
+        accountIndex,
+        'private'
+      )
+      signal?.throwIfAborted()
+      if (account) {
+        if (
+          account.mode !== 'private' ||
+          nearPublicKeyFromImplicitAccountId(account.address) !== account.publicKey
+        )
+          throw new Error('Invalid NEAR Incognito binding')
+        return {
+          address: account.address,
+          publicKey: account.publicKey,
+          curve: 'ed25519',
+          derivationScheme: 'device',
+          parent: { accountIndex }
+        }
+      }
+    }
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
     return this.commandClient.execute(
       {
@@ -422,19 +467,18 @@ export class NearMultichainSigningClient {
   ): Promise<PreparedSigningCommand> {
     const located = await this.locateSigner(keyDomainId, payload)
     const selected = located?.resolved.signer
-    if (
-      selected?.kind !== 'attached-key' &&
-      (payload.kind === 'near-transaction' || payload.kind === 'near-nep413-message')
-    ) {
+    if (selected?.kind !== 'attached-key') {
       const account = await this.options.device?.resolveAccount(
         keyDomainId,
         payload.chainId,
-        payload.accountIndex
+        payload.accountIndex,
+        signingMode(payload)
       )
       if (
         selected?.kind === 'hardware' &&
         (!account ||
           located?.resolved.scheme !== 'ed25519' ||
+          account.bindingId !== selected.vendor ||
           account.path !== selected.derivationPath ||
           account.publicKey !== located.resolved.publicKey)
       )

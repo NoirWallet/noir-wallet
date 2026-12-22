@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import { assertNearPrivateQuoteRoute } from '../../../src/core/services/rhea-swap/rhea-swap-near-private-route.ts'
 import {
   assertPrivateQuoteRoute,
@@ -19,7 +18,6 @@ import {
   nearDirectCatalogToken,
   nearDirectQuoteAsset,
   nearIncognitoMoveExposed,
-  nearIncognitoPeaRequestJson,
   nearWrappedClusterAsset,
   planNearIncognitoCluster,
   resolveNearIncognitoMove,
@@ -446,18 +444,16 @@ test('EVM cluster selection is unchanged', () => {
   ).toBe('directly')
 })
 
-test('private NEAR source uses the v2 PEA request without an app or chain id', () => {
+test('private NEAR moves bind the signer index and enforce the imported key restriction', () => {
   const resolved = resolveNearIncognitoMove({
-    ...clusterInput({ from: 'private', to: 'public', accountIndex: 0 }),
+    ...clusterInput({ from: 'private', to: 'public', accountIndex: 4 }),
     method: 'directly'
   })
   expect(resolved.ok).toBe(true)
   if (!resolved.ok) return
   expect(resolved.signingKind).toBe('pea-near-transaction')
-  expect(resolved.peaRequestJson).toBe(nearPeaRequestJson(0))
-  expect(resolved.peaRequestJson).toBe(nearIncognitoPeaRequestJson(0))
-  expect(resolved.peaRequestJson).not.toContain('appId')
-  expect(resolved.peaRequestJson).not.toContain('chainId')
+  expect(resolved.accountIndex).toBe(4)
+  expect(resolved.executionMode).toBe('private')
   const imported = resolveNearIncognitoMove({
     ...clusterInput({
       from: 'private',
@@ -685,7 +681,14 @@ test('binds a NEAR Incognito cross-chain quote to the account and asset group', 
     throw new Error('public route')
   }
   expect(() =>
-    assertNearPrivateQuoteRoute(deposit, account, 'public-private-move', scope, rejectPublic, getPrivateWithdrawAsset)
+    assertNearPrivateQuoteRoute(
+      deposit,
+      account,
+      'public-private-move',
+      scope,
+      rejectPublic,
+      getPrivateWithdrawAsset
+    )
   ).not.toThrow()
   expect(() =>
     assertNearPrivateQuoteRoute(

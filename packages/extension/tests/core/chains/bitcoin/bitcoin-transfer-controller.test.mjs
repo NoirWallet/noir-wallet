@@ -2,6 +2,7 @@ import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
+import { testDevice } from '../../hardware/test-device.mjs'
 
 import { BackgroundBitcoinTransferController } from '../../../../src/background/bitcoin-transfer-controller.ts'
 import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
@@ -244,6 +245,18 @@ test('selects Keystone signing only from the active authenticated hardware sourc
   await expect(
     harness().controller.getExternalSigningRequest('transaction:bitcoin:fixed')
   ).rejects.toThrow(/not a Bitcoin-capable hardware Wallet/)
+})
+
+test('binds a PSBT to an independently registered device without switching it to a legacy signer', async () => {
+  const id = 'transaction:bitcoin:fixed'
+  const commandId = `signing-command:${testDevice.vendor}-bitcoin:fixed`
+  const pending = { hardware: true, vendor: testDevice.vendor, commandId }
+  const review = await harness(pending).controller.getExternalSigningRequest(id)
+  expect(review.vendor).toBe(testDevice.vendor)
+  expect(review.request.value).toBe('cHNidP8BAAoAAAAA')
+  await expect(
+    harness({ ...pending, vendor: 'keystone' }).controller.getExternalSigningRequest(id)
+  ).rejects.toThrow(/account changed/)
 })
 
 test('restores a pending Ledger PSBT only for its authenticated device type', async () => {

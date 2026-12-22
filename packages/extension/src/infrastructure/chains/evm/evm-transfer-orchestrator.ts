@@ -81,18 +81,16 @@ import {
   createSignedEvmTransaction
 } from './evm-signed-transaction'
 import {
-  decodeHardwareTransactionSignature,
-  deviceTransaction,
-  encodeHardwareTransaction
-} from './evm-transfer-hardware'
+  validateSigningAccount,
+  transactionInteraction,
+  type ResolveTransactionSigner,
+  type ExternalTransactionView,
+  encodeSigningPayload
+} from '@/infrastructure/keyring/evm-transfer-signing'
 import {
   prepareEvmTransactionCommand,
   type EvmTransferSigningPort
 } from '@/infrastructure/keyring/evm-transaction-signing'
-import {
-  assertEvmDeviceUnchanged,
-  type EvmDeviceTransaction
-} from '@/infrastructure/keyring/evm-device-adapter'
 import { keccak256, type Hex } from 'viem'
 
 export type { EvmTransferSigningPort } from '@/infrastructure/keyring/evm-transaction-signing'
@@ -176,9 +174,7 @@ export interface ContinueEvmTransferInput {
   readonly scope: TransactionAccountScope
   readonly transactionId: TransactionId
   readonly signal?: AbortSignal
-  readonly resolveExternalSigner?: (
-    mode: 'main' | 'private'
-  ) => Promise<Omit<EvmExternalSignerBinding, 'requestId'>>
+  readonly resolveExternalSigner?: ResolveTransactionSigner
 }
 
 export interface ApproveEvmTransferInput extends ContinueEvmTransferInput {
@@ -201,7 +197,7 @@ export interface EvmExternalSignatureRequired {
 
 export type EvmTransferApprovalResult = EvmTransferSubmission | EvmExternalSignatureRequired
 
-export interface EvmExternalSigningRequest extends EvmDeviceTransaction {
+export interface EvmExternalSigningRequest extends ExternalTransactionView {
   readonly transactionId: TransactionId
   readonly scope: TransactionAccountScope
   readonly summary: SigningSummary
@@ -219,22 +215,6 @@ export interface SubmitEvmExternalSignatureInput extends ContinueEvmTransferInpu
 }
 
 const EXTERNAL_SIGNING_TTL_MS = 10 * 60 * 1000
-
-async function validateSigningAccount(
-  input: ContinueEvmTransferInput,
-  signer: EvmExternalSignerBinding | undefined | null,
-  sender?: string
-): Promise<void> {
-  await input.authorize?.()
-  if (!input.resolveExternalSigner) {
-    if (signer?.mode === 'private') throw new Error('Hardware EVM signer is unavailable')
-    return
-  }
-  const active = await input.resolveExternalSigner(signer?.mode ?? 'main')
-  if (signer) assertEvmDeviceUnchanged(signer, active)
-  else if (active.address.toLowerCase() !== sender?.toLowerCase())
-    throw new Error('Hardware EVM signer changed after review')
-}
 
 function nonceQueueUnavailable(): EvmTransactionError {
   return new EvmTransactionError('nonce-queue-unavailable', 'Unable to verify the EVM send queue')
@@ -834,7 +814,7 @@ export class EvmTransferOrchestrator {
             expiresAt: this.timestamp() + EXTERNAL_SIGNING_TTL_MS,
             request: {
               encoding: 'base64',
-              value: encodeHardwareTransaction(prepared, externalSigner)
+              value: encodeSigningPayload(prepared, externalSigner)
             }
           }
         : undefined
@@ -1665,14 +1645,14 @@ export class EvmTransferOrchestrator {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('Pending EVM transfer integrity check failed')
     }
-    await validateSigningAccount(input, pending.externalSigner)
+    const signer = await validateSigningAccount(input, pending.externalSigner)
     const protocol = graph.root.intent?.protocol
     if (protocol?.provider === 'rhea-cross-chain-dex') await input.validateProtocol?.(protocol)
     if (protocol && protocol.expiresAt <= this.now()) {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('Swap quote expired')
     }
-    return { pending, graph }
+    return { pending, graph, interaction: transactionInteraction(pending, signer) }
   }
 
   async getExternalSigningRequest(
@@ -1685,8 +1665,7 @@ export class EvmTransferOrchestrator {
       transactionId: pending.transactionId,
       scope: pending.scope,
       summary: pending.signingSummary,
-      request: pending.signingExecution.request,
-      ...deviceTransaction(pending),
+      ...current.interaction.view(),
       payloadFingerprint: pending.payloadFingerprint,
       expiresAt: pending.expiresAt
     })
@@ -1707,7 +1686,12 @@ export class EvmTransferOrchestrator {
         const current = await this.readExternalSigning(input)
         if (!current)
           throw new Error('Pending external EVM signing request was not found or expired')
-        return this.completeExternalSigning(input, current.pending, current.graph)
+        return this.completeExternalSigning(
+          input,
+          current.pending,
+          current.graph,
+          current.interaction.decode
+        )
       }
     )
   }
@@ -1715,7 +1699,8 @@ export class EvmTransferOrchestrator {
   private async completeExternalSigning(
     input: SubmitEvmExternalSignatureInput,
     pending: AwaitingExternalSignatureEvmTransfer,
-    currentGraph: TransactionGraph
+    currentGraph: TransactionGraph,
+    decode: (response: string) => string
   ): Promise<EvmTransferSubmission> {
     if (
       !/^[0-9a-f]{64}$/.test(input.payloadFingerprint) ||
@@ -1728,7 +1713,7 @@ export class EvmTransferOrchestrator {
     try {
       const signatureHex = pending.requiresAuthorization
         ? input.signatureCborBase64
-        : decodeHardwareTransactionSignature(pending, input.signatureCborBase64)
+        : decode(input.signatureCborBase64)
       signed = await createSignedEvmTransaction(pending.prepared, signatureHex)
     } catch (error) {
       await this.failConsumedSigning(pending)

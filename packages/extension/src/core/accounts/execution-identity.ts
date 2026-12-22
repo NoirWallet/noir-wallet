@@ -5,7 +5,7 @@ import {
   isPrivateEvmAddress,
   privateIdentityKind
 } from '@/core/chains/evm/execution-capability'
-import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
+import { nearPrivateIdentityKind } from '@/core/chains/near/execution-capability'
 import {
   hardwareSupportsChainFamily,
   type AccountExecutionSource
@@ -34,19 +34,14 @@ const policies: Partial<Record<ChainFamily, PrivateIdentityPolicy>> = {
   },
   near: {
     transfer: 'intent',
-    kind: account => (supportsNearIdentity(account) ? 'derived' : 'unavailable'),
-    canSetup: supportsNearIdentity,
+    kind: ({ walletSource, accountIndex }) => nearPrivateIdentityKind(walletSource, accountIndex),
+    canSetup: ({ walletSource, accountIndex }) =>
+      nearPrivateIdentityKind(walletSource, accountIndex) !== 'unavailable',
     isAddress: (value, addresses): value is string =>
       typeof value === 'string' &&
       /^[0-9a-f]{64}$/.test(value) &&
       !addresses.some(item => item.value === value)
   }
-}
-
-function supportsNearIdentity({ walletSource, accountIndex }: ExecutionAccount) {
-  return supportsNearPrivateExecution(
-    walletSource.kind === 'private-key' ? { ...walletSource, accountIndex } : walletSource
-  )
 }
 
 export function privateIdentityPolicy(chain: ChainDefinition) {

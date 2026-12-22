@@ -143,6 +143,52 @@ export async function buildNearMessagePayload(
   return Object.freeze({ payloadBase64: bytesToBase64(signedPayload), summary })
 }
 
+export async function buildNearDeviceCheckPayloads(
+  chainId: NearTransactionSigningPreparePayload['chainId'],
+  accountIndex: number,
+  publicKey: string,
+  accountId: string,
+  nonce = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)))
+) {
+  const scope = { chainId, accountIndex }
+  const transaction = await buildNearTransactionPayload(
+    {
+      ...scope,
+      kind: 'near-transaction',
+      transaction: {
+        ...scope,
+        signerId: accountId,
+        receiverId: accountId,
+        nonce: '1',
+        blockHash: '1'.repeat(32),
+        actions: [{ type: 'transfer', depositYocto: '0' }]
+      }
+    },
+    publicKey,
+    accountId
+  )
+  const message = await buildNearMessagePayload(
+    {
+      ...scope,
+      kind: 'near-nep413-message',
+      request: {
+        ...scope,
+        accountId,
+        message: 'Noir Wallet: offline NEAR Incognito device check only.',
+        nonce,
+        recipient: 'noir-wallet.invalid',
+        callbackUrl: null
+      }
+    },
+    publicKey,
+    accountId
+  )
+  return [
+    { kind: 'near-transaction', payloadBase64: transaction.payloadBase64 },
+    { kind: 'near-nep413-message', payloadBase64: message.payloadBase64 }
+  ] as const
+}
+
 export async function assembleNearSignedTransaction(
   payloadBase64: string,
   signatureBase64: string

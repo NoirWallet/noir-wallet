@@ -604,7 +604,7 @@ describe('NEAR mnemonic import', () => {
     const cases: readonly NearMnemonicImportInput[] = [
       { ...base, network: 'testnet', choice: { kind: 'implicit' } },
       { ...base, source: 'private-key', choice: { kind: 'implicit' } },
-      { ...base, source: 'ledger', choice: { kind: 'implicit' } },
+      { ...base, source: 'hardware', choice: { kind: 'implicit' } },
       { ...base, mode: 'create', choice: { kind: 'implicit' } },
       { ...base, duplicate: true, choice: { kind: 'implicit' } },
       { ...base, network: 'testnet', choice: { kind: 'create-named' } }

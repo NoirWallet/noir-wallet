@@ -254,7 +254,7 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
     { credentialLifecycle },
     { syncScheduler }
   ] = await Promise.all([
-    import('../../../src/background/hardware-wallet-provisioning.ts'),
+    import('../../../src/background/hardware/wallet-provisioning.ts'),
     import('../../../src/background/zcash-wallet-runtime.ts'),
     import('../../../src/core/wallet/hardware-wallet-data.ts'),
     import('../../../src/background/credential-lifecycle.ts'),

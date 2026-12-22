@@ -1,3 +1,5 @@
+import { registeredCredentials } from './hardware-capabilities'
+
 export const HARDWARE_CHAIN_CAPABILITIES = Object.freeze([
   'zcash',
   'bitcoin',
@@ -26,7 +28,12 @@ export function readHardwarePrincipal(
   device: Pick<HardwareCredentialMetadata, 'vendor'> | undefined,
   principal: unknown
 ): 'evm' | 'near' | undefined {
-  if (device && device.vendor !== 'ledger') return undefined
+  if (
+    device &&
+    device.vendor !== 'ledger' &&
+    !registeredCredentials(device.vendor)?.preservesPrincipal
+  )
+    return undefined
   return principal === 'evm' || principal === 'near' ? principal : undefined
 }
 

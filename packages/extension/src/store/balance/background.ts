@@ -31,7 +31,7 @@ import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-s
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
 import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
 import { createBackgroundPortfolioCoordinator } from '@/background/portfolio'
-import { runWithInternalLedgerHost } from '@/background/ledger-wallet-host'
+import { runWithSigningHost } from '@/background/hardware/signing-host'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -261,7 +261,7 @@ export class BalanceStore {
       return true
     }
     const read = () => this.readRequest(coordinator, message)
-    void (sender ? runWithInternalLedgerHost(sender, read) : read())
+    void (sender ? runWithSigningHost(sender, read) : read())
       .then(sendResponse)
       .catch(error => sendResponse(this.mapRequestError(error)))
     return true

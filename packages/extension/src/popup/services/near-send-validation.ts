@@ -1,4 +1,5 @@
 import { NearWalletClientError } from './near-wallet-client'
+import { signingFailureMessage } from './signing-error'
 import { formatInsufficientBalance } from '@/lib/format'
 
 export type NearSendPrepareNotice =
@@ -44,8 +45,8 @@ export function getNearSendApprovalError(error: unknown): string {
   if (error instanceof NearWalletClientError && error.code === 'expired') {
     return 'The NEAR review expired. Prepare the transfer again.'
   }
-  if (error instanceof Error && error.message === 'Ledger signing could not start') {
-    return error.message
-  }
-  return 'The transaction could not be signed. Prepare the transfer again and retry.'
+  return (
+    signingFailureMessage(error) ??
+    'The transaction could not be signed. Prepare the transfer again and retry.'
+  )
 }

@@ -1,4 +1,5 @@
 import { bytesToBase64, hexToBytes } from '@/lib/bytes'
+import { deviceOperations } from '../domain/hardware-capabilities'
 import {
   parseLedgerSigningRequest,
   type LedgerEvmSigningRequest,
@@ -11,8 +12,27 @@ type TransferRequest = {
 }
 
 export interface DeviceTransfer<Family extends keyof TransferRequest> {
-  readonly vendor: 'ledger' | 'keystone'
+  readonly vendor: string
   readonly ledgerRequest?: TransferRequest[Family]
+}
+
+export function transferDevice(request: { readonly vendor?: string } | null) {
+  if (!request) throw new Error('Hardware signing unavailable')
+  return request.vendor ?? 'keystone'
+}
+
+export async function bitcoinDeviceTransfer(
+  vendor: string,
+  psbtBase64: string,
+  readIdentity: () => Promise<Omit<TransferRequest['bitcoin'], 'kind' | 'psbtBase64'>>
+): Promise<DeviceTransfer<'bitcoin'>> {
+  const transfer = deviceOperations(vendor, 'bitcoin')?.transfer
+  if (transfer === 'qr') return { vendor }
+  if (transfer !== 'inline') throw new Error('Unsupported Bitcoin signing device')
+  return {
+    vendor,
+    ledgerRequest: Object.freeze({ ...(await readIdentity()), kind: 'psbt', psbtBase64 })
+  }
 }
 
 export function parseDeviceTransfer<Family extends keyof TransferRequest>(
@@ -31,14 +51,16 @@ export function parseDeviceTransfer<Family extends keyof TransferRequest>(
     'expiresAt'
   ]
   if ('vendor' in record) keys.push('vendor')
-  if (record.vendor === 'ledger') keys.push('ledgerRequest')
+  const vendor = 'vendor' in record ? record.vendor : 'keystone'
+  const transfer = deviceOperations(vendor, family)?.transfer
+  if (typeof vendor !== 'string' || !transfer) throw new Error('Unknown signing device')
+  if (transfer === 'inline') keys.push('ledgerRequest')
   if (
     keys.length !== Object.keys(record).length ||
     !keys.every(key => Object.prototype.hasOwnProperty.call(record, key))
   )
     throw new Error('Invalid external signing request')
-  if (!('vendor' in record) || record.vendor === 'keystone') return { vendor: 'keystone' }
-  if (record.vendor !== 'ledger') throw new Error('Unknown signing device')
+  if (transfer === 'qr') return { vendor }
   const request = parseLedgerSigningRequest(record.ledgerRequest, chainId)
   if (family === 'evm') {
     if (
@@ -55,5 +77,5 @@ export function parseDeviceTransfer<Family extends keyof TransferRequest>(
     ).test(request.expectedAddress)
   )
     throw new Error('Ledger Bitcoin signing request does not match its transaction')
-  return { vendor: 'ledger', ledgerRequest: Object.freeze(request) as TransferRequest[Family] }
+  return { vendor, ledgerRequest: Object.freeze(request) as TransferRequest[Family] }
 }

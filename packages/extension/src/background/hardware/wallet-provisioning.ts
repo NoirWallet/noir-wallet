@@ -28,10 +28,10 @@ import { SecureStorage } from '@/core/wallet/secure-storage'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type { AccountAddresses } from '@/types'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
-import { credentialLifecycle } from './credential-lifecycle'
-import { credentialSession } from './credential-session'
-import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import { syncScheduler } from './sync-scheduler'
+import { credentialLifecycle } from '../credential-lifecycle'
+import { credentialSession } from '../credential-session'
+import { backgroundZcashWalletRuntime } from '../zcash-wallet-runtime'
+import { syncScheduler } from '../sync-scheduler'
 
 export interface ProvisionHardwareWalletInput {
   readonly credential: unknown

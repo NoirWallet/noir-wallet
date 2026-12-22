@@ -138,19 +138,6 @@ export interface NearPortfolioPrivateExecution {
   readonly address?: string | null
 }
 
-function privateExecutionSource(
-  execution: NearPortfolioPrivateExecution
-): NearPrivateExecutionWalletSource {
-  return execution.walletSource.kind === 'private-key'
-    ? {
-        kind: 'private-key',
-        chainFamily: execution.walletSource.chainFamily,
-        accountIndex: execution.accountIndex
-      }
-    : execution.walletSource
-}
-
-/** Hardware and other accounts without a NEAR PEA do not contribute a private on-chain balance. */
 export function nearPortfolioPrivateAccountId(
   execution: NearPortfolioPrivateExecution | undefined,
   mainAccountId: string
@@ -159,7 +146,9 @@ export function nearPortfolioPrivateAccountId(
   if (!execution || !address || !/^[0-9a-f]{64}$/.test(address) || address === mainAccountId) {
     return null
   }
-  return supportsNearPrivateExecution(privateExecutionSource(execution)) ? address : null
+  return supportsNearPrivateExecution(execution.walletSource, execution.accountIndex)
+    ? address
+    : null
 }
 
 function acceptToken(

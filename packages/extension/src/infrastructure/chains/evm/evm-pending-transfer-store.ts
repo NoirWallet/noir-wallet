@@ -24,10 +24,9 @@ import {
 } from '../pending-transaction-store'
 import { parsePreparedEvmTransfer, type PreparedEvmTransfer } from './evm-transaction-builder'
 import {
-  parsePendingDeviceBinding,
-  type EvmDeviceBinding
-} from '@/infrastructure/keyring/evm-device-adapter'
-import { encodeHardwareTransaction } from './evm-transfer-hardware'
+  parseSignerReference,
+  encodeSigningPayload
+} from '@/infrastructure/keyring/evm-transfer-signing'
 
 const STORAGE_KEY_PREFIX = 'evm_pending_transfer:'
 const REVIEW_GRAPH_STORAGE_KEY_PREFIX = 'evm_pending_review_graph:'
@@ -53,7 +52,9 @@ export interface AwaitingApprovalEvmTransfer extends PendingTransferBase {
   readonly expiresAt: number
 }
 
-export interface EvmExternalSignerBinding extends Omit<EvmDeviceBinding, 'publicKey'> {
+export interface EvmExternalSignerBinding {
+  readonly address: string
+  readonly bindingId?: string
   readonly mode?: 'private'
   readonly requestId: string
 }
@@ -139,7 +140,7 @@ function parseExternalSigner(value: unknown): EvmExternalSignerBinding | null {
   }
   return Object.freeze({
     ...(record.mode === 'private' && { mode: 'private' as const }),
-    ...parsePendingDeviceBinding(record),
+    ...parseSignerReference(record),
     requestId: record.requestId
   })
 }
@@ -163,7 +164,7 @@ function parseSigningExecution(
   const request = readRecord(record.request, 'Pending EVM external signing request')
   assertExactKeys(request, ['encoding', 'value'], 'Pending EVM external signing request')
   const requestBase64 = readCanonicalBase64(request.value, 'pending EVM signing request')
-  const expectedBase64 = encodeHardwareTransaction(prepared, externalSigner)
+  const expectedBase64 = encodeSigningPayload(prepared, externalSigner)
   if (
     request.encoding !== 'base64' ||
     requestBase64 !== expectedBase64 ||

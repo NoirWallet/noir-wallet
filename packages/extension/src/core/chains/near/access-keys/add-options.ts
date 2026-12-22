@@ -1,7 +1,12 @@
-export type NearAddKeyWalletKind = 'mnemonic-24' | 'mnemonic-12' | 'private-key' | 'ledger' | 'pea'
+export type NearAddKeyWalletKind =
+  | 'mnemonic-24'
+  | 'mnemonic-12'
+  | 'private-key'
+  | 'hardware'
+  | 'pea'
 
 export type NearAddKeyBlockedReason =
-  | 'ledger'
+  | 'hardware'
   | 'pea'
   | 'account-not-on-chain'
   | 'insufficient-balance'
@@ -90,7 +95,7 @@ function readWalletKind(value: NearAddKeyWalletKind): NearAddKeyWalletKind {
     case 'mnemonic-24':
     case 'mnemonic-12':
     case 'private-key':
-    case 'ledger':
+    case 'hardware':
     case 'pea':
       return value
     default: {

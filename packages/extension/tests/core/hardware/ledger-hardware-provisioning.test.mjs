@@ -130,11 +130,13 @@ function bindPrivate(options, account, confirmed = incognito) {
     enabled: true,
     available: () => true,
     withAccountLock: commit => commit(),
-    confirmLedger: async (path, address) => {
-      assert.equal(path, legacyEvmAccount.derivationPath)
-      assert.equal(address, legacyEvmAccount.address)
-      return confirmed
-    }
+    resolveConfirmation: vendor =>
+      vendor === 'ledger' &&
+      (async ({ main: { derivationPath: path, address } }) => {
+        assert.equal(path, legacyEvmAccount.derivationPath)
+        assert.equal(address, legacyEvmAccount.address)
+        return confirmed
+      })
   })
 }
 

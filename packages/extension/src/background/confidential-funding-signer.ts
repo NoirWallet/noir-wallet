@@ -1,16 +1,15 @@
-import { getHardwareSigningCapabilities } from '@/core/wallet/execution-capability'
-import { resolveShieldLoginKind, type ShieldLoginKind } from '@/core/accounts/confidential-identity'
+import { nearPrivateIdentityKind } from '@/core/chains/near/execution-capability'
+import {
+  nearFundingSource,
+  resolveShieldLoginKind,
+  type ShieldLoginKind
+} from '@/core/accounts/confidential-identity'
 import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
 import { nearAccessKeyChainId } from '@/core/chains/near/key-capabilities'
 import type { ChainId } from '@/core/chains/domain'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
-import {
-  parseNearAccountId,
-  supportsNearPrivateExecution,
-  type NearPrivateExecutionWalletSource
-} from '@/core/chains/near'
+import { parseNearAccountId } from '@/core/chains/near'
 import { parseChainId } from '@/core/chains/registry'
-import type { KeyDomainSource } from '@/core/keyring/domain'
 import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
 import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
 import { encodeNearFunctionArgs } from '@/infrastructure/chains/near/near-rpc-codecs'
@@ -21,7 +20,10 @@ import type {
 } from '@/infrastructure/chains/near/near-rpc-types'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { EvmMessageExecution, EvmMessageRequest } from './evm-message-execution'
+import type {
+  EvmMessageExecution,
+  EvmMessageRequest
+} from '@/infrastructure/keyring/evm-message-signing'
 import {
   resolveIdentity,
   type EvmIdentityReaders
@@ -294,27 +296,24 @@ export class ConfidentialFundingSigner {
     if (loginKind === 'near-key-unsupported') {
       throw new Error('Add an Ed25519 key to use this feature.')
     }
+    const kind = nearPrivateIdentityKind(context.keyDomainSource, accountIndex)
     if (
-      !supportsNearPrivateExecution(
-        nearPrivateExecutionSource(context.keyDomainSource, accountIndex)
-      )
-    ) {
-      if (
-        !getHardwareSigningCapabilities(context.keyDomainSource).nearMessage &&
-        !(loginKind === 'near' && context.keyDomainSource.kind === 'hardware')
-      )
-        throw new Error('NEAR private execution is unavailable')
-      return Object.freeze({
-        kind: 'near' as const,
-        context,
-        address,
-        addressIndex: accountIndex
-      })
-    }
-    const pea = await near.client.deriveNearPea(
-      context.chainAccount.scope.keyDomainId,
-      accountIndex
+      kind === 'unavailable' &&
+      loginKind !== 'near' &&
+      !nearFundingSource(context.keyDomainSource, accountIndex)
     )
+      throw new Error('NEAR private execution is unavailable')
+    const pea =
+      kind === 'unavailable'
+        ? null
+        : await near.client
+            .deriveNearPea(context.chainAccount.scope.keyDomainId, accountIndex)
+            .catch(error => {
+              if (kind === 'bound') return null
+              throw error
+            })
+    if (!pea)
+      return Object.freeze({ kind: 'near' as const, context, address, addressIndex: accountIndex })
     if (pea.address === address) {
       throw new Error('Confidential address must differ from the NEAR account')
     }
@@ -664,21 +663,6 @@ export class ConfidentialFundingSigner {
   }
 }
 
-function nearPrivateExecutionSource(
-  source: KeyDomainSource,
-  accountIndex: number
-): NearPrivateExecutionWalletSource {
-  if (source.kind === 'private-key') {
-    return Object.freeze({
-      kind: 'private-key',
-      chainFamily: source.chainFamily,
-      accountIndex
-    })
-  }
-  if (source.kind === 'hardware') return Object.freeze({ kind: 'hardware' })
-  return Object.freeze({ kind: 'software' })
-}
-
 function sameConfidentialAddress(left: string, right: string): boolean {
   return /^0x[0-9a-fA-F]{40}$/.test(left) && /^0x[0-9a-fA-F]{40}$/.test(right)
     ? left.toLowerCase() === right.toLowerCase()
@@ -695,11 +679,8 @@ function confidentialPeasMatch(
   current: ConfidentialSigningIdentity,
   requested: ConfidentialSigningIdentity
 ): boolean {
-  // Hardware NEAR identities have no PEA. Software identities still require one.
   if (
-    !supportsNearPrivateExecution(
-      nearPrivateExecutionSource(current.context.keyDomainSource, current.addressIndex)
-    )
+    nearPrivateIdentityKind(current.context.keyDomainSource, current.addressIndex) !== 'derived'
   ) {
     return sameOptionalConfidentialPea(current.peaAddress, requested.peaAddress)
   }

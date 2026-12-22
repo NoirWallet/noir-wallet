@@ -226,11 +226,7 @@ export function softwareMnemonicNearIsOn(input: {
   readonly network: 'mainnet' | 'testnet'
 }): boolean {
   if (!input.nearChainEnabled) return false
-  if (
-    input.keySource === 'private-key' ||
-    input.keySource === 'ledger' ||
-    input.keySource === 'keystone'
-  ) {
+  if (input.keySource !== undefined && input.keySource !== 'software') {
     return false
   }
   return input.accounts.some(account =>

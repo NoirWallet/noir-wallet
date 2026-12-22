@@ -10,6 +10,11 @@ import {
   getBundledBitcoinAssetDefinitions
 } from '../../../../src/core/chains/registry/index.ts'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/index.ts'
+import { testDevice } from '../../hardware/test-device.mjs'
+import {
+  bitcoinTransferSigning,
+  bindBitcoinDeviceRequest
+} from '../../../../src/infrastructure/keyring/multichain/bitcoin-signing-client.ts'
 import {
   parseTransactionId,
   parseTransactionSegmentId
@@ -366,6 +371,8 @@ async function prepare(testHarness) {
   })
 }
 
+const deviceContext = { keyDomainSource: { kind: 'hardware', ...testDevice } }
+
 async function prepareExternal(testHarness) {
   return testHarness.orchestrator.prepare({
     chainAccount: testHarness.context.chainAccount,
@@ -376,7 +383,7 @@ async function prepareExternal(testHarness) {
     changeReservation: testHarness.context.changeReservation,
     inputReservation: testHarness.context.inputReservation,
     requiredConfirmations: 6,
-    externalCommandId: parseSigningCommandId('signing-command:test-bitcoin:external')
+    ...bitcoinTransferSigning(deviceContext, 'p2wpkh').execution
   })
 }
 
@@ -526,9 +533,8 @@ test('hands a Bitcoin PSBT off externally and broadcasts only after strict signe
   await expect(
     testHarness.orchestrator.getPendingApproval({ scope, transactionId })
   ).resolves.toBeNull()
-  await expect(
-    testHarness.orchestrator.getExternalSigningRequest({ scope, transactionId })
-  ).resolves.toMatchObject({
+  const request = await testHarness.orchestrator.getExternalSigningRequest({ scope, transactionId })
+  expect(request).toMatchObject({
     commandId: approval.signing.commandId,
     transactionId,
     scope,
@@ -537,7 +543,9 @@ test('hands a Bitcoin PSBT off externally and broadcasts only after strict signe
     request: { encoding: 'base64', value: testHarness.context.prepared.psbtBase64 }
   })
 
-  const signedPsbt = Psbt.fromBase64(testHarness.context.prepared.psbtBase64)
+  const bound = await bindBitcoinDeviceRequest(deviceContext, request)
+  expect(bound.vendor).toBe(testDevice.vendor)
+  const signedPsbt = Psbt.fromBase64(bound.request.value)
   signedPsbt.signInput(0, {
     publicKey: testHarness.context.sender.publicKey,
     sign: hash => Buffer.from(secp256k1.sign(hash, testHarness.context.sender.privateKey))

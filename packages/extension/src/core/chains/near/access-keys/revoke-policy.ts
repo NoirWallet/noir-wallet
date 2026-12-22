@@ -5,7 +5,7 @@ import type {
   NearChainAccessKeyPermission
 } from './model'
 
-export type NearAccessKeyManagement = 'software' | 'ledger' | 'pea'
+export type NearAccessKeyManagement = 'software' | 'hardware' | 'pea'
 
 export type NearAccessKeyRevokeReason =
   | 'primary'
@@ -14,7 +14,7 @@ export type NearAccessKeyRevokeReason =
   | 'not-on-chain'
   | 'function-call'
   | 'unsupported-key'
-  | 'ledger'
+  | 'hardware'
   | 'pea'
 
 export type NearAccessKeyRevokeDecision =
@@ -57,7 +57,7 @@ export function nearAccessKeyRevokeDecision(input: {
   readonly target: NearAccessKeyRevokeTarget
   readonly onChainFullAccessKeys: readonly NearOnChainFullAccessKey[]
 }): NearAccessKeyRevokeDecision {
-  if (input.management === 'ledger') return refused('ledger')
+  if (input.management === 'hardware') return refused('hardware')
   if (input.management === 'pea') return refused('pea')
   if (input.target.permission === 'function-call') return refused('function-call')
   if (input.target.presence === 'not-added') return refused('not-on-chain')

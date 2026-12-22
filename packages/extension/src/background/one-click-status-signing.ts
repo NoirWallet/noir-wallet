@@ -1,4 +1,3 @@
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import {
   getEvmNetworkConfigs,
   getNearNetworkConfig,
@@ -31,7 +30,11 @@ import {
   withUndeletedWalletAccountMetadata
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
-import { createEvmMessageExecution, EvmMessageExecution } from './evm-message-execution'
+import { createNearSigner } from './native-signing'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
+import { nearFundingSource } from '@/core/accounts/confidential-identity'
+import { createEvmMessageExecution } from './evm-signing'
+import { EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
 import { ChromeTaskPeaStore } from './task-pea'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
 import {
@@ -135,7 +138,11 @@ export async function resolveZcashOneClickViewer(
   fundingSource: FundingSource
 ): Promise<OneClickViewer | undefined> {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || isZcashHardwareKeySource(owner.wallet.keySource)) {
+  if (
+    !owner ||
+    !getAccountExecutionCapabilities(undefined, owner.wallet.keySource ?? 'software').zcash
+      .messageSigning
+  ) {
     return undefined
   }
   if (fundingSource === 'transparent') {
@@ -156,7 +163,12 @@ export async function resolveZcashOneClickViewer(
 
 async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || isZcashHardwareKeySource(owner.wallet.keySource)) return null
+  if (
+    !owner ||
+    !getAccountExecutionCapabilities(undefined, owner.wallet.keySource ?? 'software').zcash
+      .messageSigning
+  )
+    return null
   const addresses = owner.account.networkAddresses?.[scope.network] ?? owner.account.addresses
   const derived = scope.viewer.signingMode === 'derived'
   if (
@@ -227,6 +239,29 @@ export async function readInteractiveOneClickAccount() {
           scope.accountId === active.accountId
       )
       if (
+        viewer.chainFamily === 'near' &&
+        chainId === getNearNetworkConfig(DEFAULT_NETWORK).chainId
+      ) {
+        const identity = candidates[0]?.identity
+        const account = snapshot.accounts.find(
+          item => item.id === active.accountId && item.keyDomainId === active.keyDomainId
+        )
+        if (
+          !account ||
+          candidates.length !== 1 ||
+          identity.kind !== 'account-identifier' ||
+          !nearFundingSource(source, account.accountIndex)
+        )
+          return false
+        if (identity.value === viewer.walletAddress)
+          return viewer.signingMode === undefined || viewer.signingMode === 'public'
+        if (viewer.signingMode !== undefined && viewer.signingMode !== 'private') return false
+        const bound = await createNearSigner()
+          .deriveNearPea(active.keyDomainId, account.accountIndex)
+          .catch(() => null)
+        return bound?.address === viewer.walletAddress
+      }
+      if (
         viewer.chainFamily !== 'evm' ||
         (viewer.signingMode !== 'public' && viewer.signingMode !== 'private') ||
         candidates.length !== 1
@@ -253,7 +288,6 @@ export async function prepareOneClickOrderSigner(
   validateOrder: () => Promise<void>,
   execution = messages
 ) {
-  if (owner.viewer.chainFamily !== 'evm') throw new Error('Invalid 1Click EVM viewer')
   const epoch = await credentialSession.getUnlockEpoch()
   if (!epoch) throw new Error('Wallet is locked')
   const validate = async () => {
@@ -261,6 +295,13 @@ export async function prepareOneClickOrderSigner(
     if ((await credentialSession.getUnlockEpoch()) !== epoch)
       throw new Error('1Click authorization session changed')
   }
+  if (owner.viewer.chainFamily === 'near') {
+    await validate()
+    const sign = await resolveNativeSigner(owner, validate)
+    if (!sign) throw new Error('Invalid 1Click NEAR viewer')
+    return sign
+  }
+  if (owner.viewer.chainFamily !== 'evm') throw new Error('Invalid 1Click EVM viewer')
   return async (challenge: OneClickChallenge) => {
     await validate()
     const request = {
@@ -424,7 +465,10 @@ export async function resolveOneClickSigner(scope: OneClickTokenScope) {
   return resolveNativeSigner(scope)
 }
 
-async function resolveNativeSigner(scope: OneClickTokenScope) {
+async function resolveNativeSigner(
+  scope: Omit<OneClickTokenScope, 'endpoint'>,
+  validate?: () => Promise<void>
+) {
   const { chainFamily, walletAddress } = scope.viewer
   const chain =
     chainFamily === 'btc'
@@ -443,8 +487,16 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       candidate.scope.accountId === scope.accountId &&
       candidate.scope.chainId === chain
   )
-  if (!account || !chainAccount || !keyDomain || requiresSigningInteraction(keyDomain.source))
+  if (
+    !account ||
+    !chainAccount ||
+    !keyDomain ||
+    (validate
+      ? chainFamily !== 'near' || !requiresSigningInteraction(keyDomain.source)
+      : requiresSigningInteraction(keyDomain.source))
+  )
     return null
+  const nearClient = validate ? createNearSigner() : nearSigner
 
   const chainId = chainAccount.scope.chainId
   const accountIndex = account.accountIndex
@@ -461,7 +513,7 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
     } else {
       let peaAddress: string
       try {
-        peaAddress = (await nearSigner.deriveNearPea(key, accountIndex)).address
+        peaAddress = (await nearClient.deriveNearPea(key, accountIndex)).address
       } catch {
         return null
       }
@@ -515,6 +567,7 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
       throw new Error('1Click order wallet is unavailable')
     const message = new TextEncoder().encode(challenge.message)
     if (chainFamily === 'near' && challenge.near) {
+      await validate?.()
       const nearRequest = {
         chainId,
         accountIndex,
@@ -525,20 +578,40 @@ async function resolveNativeSigner(scope: OneClickTokenScope) {
         state: null,
         callbackUrl: null
       }
-      const prepared = await nearSigner.prepare(key, {
+      const prepared = await nearClient.prepare(key, {
         kind: nearSigningAccount === 'incognito' ? 'pea-near-message' : 'near-nep413-message',
         chainId,
         accountIndex,
         request: nearRequest
       })
+      const check = async () => {
+        await validate?.()
+        if (Date.now() >= challenge.expiresAt || prepared.execution.kind !== 'external')
+          throw new Error('1Click authorization changed')
+      }
       const signature = await confirmNativeOneClickSignature(
-        nearSigner,
+        validate
+          ? {
+              confirm: (domain, id) =>
+                nearClient.confirm(
+                  domain,
+                  id,
+                  undefined,
+                  { validate: check },
+                  prepared.execution,
+                  undefined,
+                  'confidential-order-status'
+                ),
+              cancel: (domain, id) => nearClient.cancel(domain, id)
+            }
+          : nearClient,
         key,
         prepared,
         challenge,
         walletAddress,
         'base64'
       )
+      if (validate) await check()
       return {
         accountId: walletAddress,
         publicKey: signature.publicKey,

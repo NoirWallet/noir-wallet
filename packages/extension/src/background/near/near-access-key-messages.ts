@@ -1,3 +1,4 @@
+import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 /**
  * Extension-page messages for NEAR access-key management.
  * Draft creation encrypts the new vault with the unlocked session password.
@@ -408,7 +409,8 @@ function createDirectory(
         accountIndex: account.accountIndex,
         nearAccountId,
         walletKind,
-        management: walletKind === 'ledger' ? 'ledger' : walletKind === 'pea' ? 'pea' : 'software',
+        management:
+          walletKind === 'hardware' ? 'hardware' : walletKind === 'pea' ? 'pea' : 'software',
         signer: await readSigner(
           input.walletId,
           input.accountId,
@@ -901,7 +903,8 @@ function classifyWallet(
   source: { readonly kind: string; readonly vendor?: string; readonly mnemonicWordCount?: number },
   derivationScheme: string
 ): NearAccessKeyAccountContext['walletKind'] | null {
-  if (source.kind === 'hardware') return source.vendor === 'ledger' ? 'ledger' : null
+  if (source.kind === 'hardware')
+    return deviceOperations(source.vendor, 'near')?.accessKey ? 'hardware' : null
   if (derivationScheme.includes('pea')) return 'pea'
   if (source.kind === 'private-key') return 'private-key'
   if (source.kind === 'software')

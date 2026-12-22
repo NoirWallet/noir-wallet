@@ -17,7 +17,6 @@ import {
   prependRheaSwapNearWrap
 } from '../../../src/core/services/rhea-swap/rhea-swap-near-wrap.ts'
 import { resolveIntentsWalletAsset } from '../../../src/core/services/intents-wallet-assets.ts'
-import { nearPeaRequestJson } from '../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import {
   projectNearPublicSendAsset,
   readNearSendSpendableRaw,
@@ -446,12 +445,6 @@ test('keeps a NEAR Incognito swap inside the destination account', () => {
   ).toThrow(NEAR_INCOGNITO_UNFUNDED_ERROR)
 })
 
-test('builds the PEA request without an app or chain id', () => {
-  expect(nearPeaRequestJson(4)).toBe('{"version":2,"family":"near","parent":{"accountIndex":4}}')
-  expect(nearPeaRequestJson(4)).not.toContain('appId')
-  expect(nearPeaRequestJson(4)).not.toContain('chainId')
-})
-
 function swapBinding(sender, native = false) {
   return {
     schemaVersion: 1,
@@ -678,7 +671,6 @@ test('signs an Incognito NEAR swap with the PEA and refuses a public fallback', 
   expect(incognito.prepared[0].accountIndex).toBe(4)
   expect(incognito.prepared[0].transaction.signerId).toBe(PEA)
   expect(incognito.calls).toContain(`access:${PEA}`)
-  expect(nearPeaRequestJson(4)).toBe('{"version":2,"family":"near","parent":{"accountIndex":4}}')
 
   const mismatched = createCoordinator({
     plan: swapPlan(PEA),

@@ -4,7 +4,7 @@ import {
   createEvmPrivateAddressReader
 } from '@/infrastructure/chains/evm/evm-account-identity'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { readHardwarePrivateAddress } from './hardware-private-account'
+import { readHardwarePrivateAddress } from './hardware/private-account'
 import type { AccountId } from '@/core/accounts/domain'
 import {
   keySourceSupportsAddressFamily,
@@ -148,11 +148,18 @@ export class AccountNetworksCoordinator {
     return accountCanCompleteIncognitoSetup(account, DEFAULT_NETWORK, this.options.chains.list())
   }
 
-  requiresDeviceBinding(account: AccountNetworksSummary) {
-    return account.networks.some(entry => {
+  bindingTargets(account: AccountNetworksSummary) {
+    const targets = new Map<AccountNetworkFamily, Set<string>>()
+    for (const entry of account.networks) {
       const chain = this.options.chains.get(entry.chainId as ChainAccount['scope']['chainId'])
-      return chain && privateIdentityPolicy(chain)?.kind(account) === 'bound'
-    })
+      if (!chain) continue
+      const policy = privateIdentityPolicy(chain)
+      if (policy?.kind(account) !== 'bound' || !policy.canSetup(account, DEFAULT_NETWORK)) continue
+      const missing = targets.get(chain.family) ?? new Set<string>()
+      if (!entry.privateExecutionAddress) missing.add(entry.chainId)
+      targets.set(chain.family, missing)
+    }
+    return targets
   }
 
   async readActiveAccount(): Promise<WalletDAppActiveAccount | null> {
@@ -338,11 +345,14 @@ export class AccountNetworksCoordinator {
                 let privateExecutionAddress: string | undefined
                 const policy = privateIdentityPolicy(chain)
                 if (deriveMissingAddresses && policy?.kind(identityAccount) === 'bound') {
-                  privateExecutionAddress = await boundReader({
-                    chainAccount,
-                    keyDomainSource: keyDomain.source,
-                    generationId: pointer.generationId
-                  })
+                  privateExecutionAddress =
+                    chain.family === 'near'
+                      ? await this.options.readHardwarePrivateAddress?.(chainAccount)
+                      : await boundReader({
+                          chainAccount,
+                          keyDomainSource: keyDomain.source,
+                          generationId: pointer.generationId
+                        })
                 } else if (deriveMissingAddresses && policy?.kind(identityAccount) === 'derived') {
                   const key = JSON.stringify([
                     chain.family,

@@ -37,7 +37,7 @@ import {
   type NearAccessKeyLabelEntry
 } from '@/core/chains/near/access-keys/labels'
 import { detectPrivateKeyImport } from '@/core/keyring/application/private-key-import-detection'
-import { validateLedgerNearDerivationPath } from '@/core/wallet/ledger-derivation-path'
+import { readLegacyNearAccessKey } from '@/infrastructure/keyring/migration/legacy-signing-bindings'
 import { logNearAccessKeyFailure, nearAccessKeyErrorName } from '@/lib/near-access-key-log'
 import type { NearAccessKeyExecutionInput } from '@/infrastructure/chains/near/access-keys'
 import type { RawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
@@ -265,7 +265,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
   }
 
   function rejectSecrets(account: NearAccessKeyAccountContext): void {
-    if (account.walletKind === 'ledger') throw new NearAccessKeyRequestError('ledger')
+    if (account.walletKind === 'hardware') throw new NearAccessKeyRequestError('hardware')
     if (account.walletKind === 'pea') throw new NearAccessKeyRequestError('pea')
   }
 
@@ -1211,7 +1211,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const account = await requireAccount(input)
       rejectPea(account)
       const publicKey = readHardwarePublicKey(input.publicKey)
-      const derivationPath = readHardwarePath(input.derivationPath)
+      const signer = readHardwareSigner(input.derivationPath)
       await password(account, input.password)
       const chain = await chainFor(account)
       if (!chainHasFullAccess(chain.keys, publicKey)) {
@@ -1233,7 +1233,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
             buildRecord(account, {
               scheme: 'ed25519',
               publicKey,
-              signer: { kind: 'hardware', vendor: 'ledger', derivationPath },
+              signer,
               nearAccountId: account.nearAccountId
             }),
             now()
@@ -1253,7 +1253,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const account = await requireAccount(input)
       rejectPea(account)
       const publicKey = readHardwarePublicKey(input.publicKey)
-      const derivationPath = readHardwarePath(input.derivationPath)
+      const signer = readHardwareSigner(input.derivationPath)
       const chain = await chainFor(account)
       requireAddFunding(chain)
       if (chainHasFullAccess(chain.keys, publicKey)) {
@@ -1271,7 +1271,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const record = buildRecord(account, {
         scheme: 'ed25519',
         publicKey,
-        signer: { kind: 'hardware', vendor: 'ledger', derivationPath },
+        signer,
         nearAccountId: account.nearAccountId
       })
       await saveRecord(record)
@@ -1462,8 +1462,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     }): Promise<{ readonly opId: string }> {
       const account = await requireAccount(input)
       rejectPea(account)
-      if (account.walletKind === 'ledger' || account.management === 'ledger') {
-        throw new NearAccessKeyRequestError('ledger')
+      if (account.walletKind === 'hardware' || account.management === 'hardware') {
+        throw new NearAccessKeyRequestError('hardware')
       }
       const chain = await chainFor(account)
       const { views } = await viewsFor(account, chain.keys)
@@ -1757,9 +1757,9 @@ function readHardwarePublicKey(value: string): string {
   }
 }
 
-function readHardwarePath(value: string): string {
+function readHardwareSigner(value: string) {
   try {
-    return validateLedgerNearDerivationPath(value)
+    return readLegacyNearAccessKey(value)
   } catch {
     throw new NearAccessKeyRequestError('invalid-message')
   }

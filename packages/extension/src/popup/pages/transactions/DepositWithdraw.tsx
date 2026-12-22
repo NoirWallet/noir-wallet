@@ -32,7 +32,7 @@ import {
   readNearBalanceShortage,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
-import { getShieldConfirmFailureMessage } from '@/popup/services/ledger-confirm-error'
+import { signingFailureMessage } from '@/popup/services/signing-error'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useSwapPreferences } from '@/store/swap-store'
@@ -2858,7 +2858,7 @@ function DepositWithdrawForm({
         setShieldError(
           pending.expiresAt <= Date.now()
             ? t('swap.shieldReviewExpired')
-            : getShieldConfirmFailureMessage(error)
+            : (signingFailureMessage(error) ?? getSwapQuoteFailureMessage(error))
         )
     } finally {
       confirmingShieldRef.current = false

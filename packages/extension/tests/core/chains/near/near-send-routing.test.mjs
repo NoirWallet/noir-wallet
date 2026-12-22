@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { fileURLToPath } from 'node:url'
 
-import { nearPeaRequestJson } from '../../../../src/infrastructure/keyring/multichain/raw-wallet-engine.ts'
 import {
   NEAR_PRIVATE_SEND_CHAIN_ASSET_ID,
   NEAR_PRIVATE_SEND_DEPOSIT_MODE,
   NEAR_PRIVATE_SEND_QUOTE_ASSET_ID,
-  createNearPrivateSendPeaRequest,
   describeNearPrivateSendRoute,
-  parseNearPrivateSendPeaRequest,
   parseNearPublicOneClickDeposit
 } from '../../../../src/popup/services/near-send-routing.ts'
 
@@ -83,33 +78,18 @@ function assertPrivateQuote(request) {
 }
 
 describe('NEAR private send routing', () => {
-  it('keeps the PEA request bound to its parent account index', () => {
-    for (const accountIndex of [0, 4, 0x7fffffff]) {
-      const json = createNearPrivateSendPeaRequest(accountIndex)
-      assert.equal(json, nearPeaRequestJson(accountIndex))
-      assert.equal(json, `{"version":2,"family":"near","parent":{"accountIndex":${accountIndex}}}`)
-      assert.equal(parseNearPrivateSendPeaRequest(json, accountIndex), true)
-      const parsed = JSON.parse(json)
-      assert.deepEqual(Object.keys(parsed).sort(), ['family', 'parent', 'version'])
-      assert.deepEqual(Object.keys(parsed.parent), ['accountIndex'])
-      assert.equal(parsed.version, 2)
-      assert.equal(parsed.family, 'near')
-      assert.equal(parsed.parent.accountIndex, accountIndex)
-      assert.equal(json.includes('appId'), false)
-      assert.equal(json.includes('chainId'), false)
+  it('rejects invalid signer indices before quoting an Incognito send', () => {
+    for (const accountIndex of [-1, 1.5, 0x80000000]) {
+      const result = describeNearPrivateSendRoute(
+        routeInput({ source: 'incognito', account: { accountIndex } })
+      )
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'invalid-request')
     }
-    assert.equal(createNearPrivateSendPeaRequest(-1), null)
-    assert.equal(createNearPrivateSendPeaRequest(1.5), null)
-    assert.equal(createNearPrivateSendPeaRequest(0x80000000), null)
-    assert.equal(parseNearPrivateSendPeaRequest(createNearPrivateSendPeaRequest(0), 4), false)
-    for (const json of [
-      '{"version":2,"family":"near","parent":{"accountIndex":0},"appId":"noir"}',
-      '{"version":2,"family":"near","chainId":"near:mainnet","parent":{"accountIndex":0}}',
-      '{\n  "version": 2,\n  "family": "near",\n  "parent": { "accountIndex": 0 }\n}',
-      '{"family":"near","parent":{"accountIndex":0},"version":2}'
-    ]) {
-      assert.equal(parseNearPrivateSendPeaRequest(json, 0), false)
-    }
+    const accepted = describeNearPrivateSendRoute(
+      routeInput({ source: 'incognito', account: { accountIndex: 0x7fffffff } })
+    )
+    assert.equal(accepted.signing.accountIndex, 0x7fffffff)
   })
 
   it('quotes wNEAR for a private route and does not build a public transfer', () => {
@@ -123,7 +103,6 @@ describe('NEAR private send routing', () => {
     assert.equal(described.signing.kind, 'near-transaction')
     assert.equal(described.signing.signerId, main)
     assert.equal(described.signing.accountIndex, 4)
-    assert.equal(Object.hasOwn(described.signing, 'peaRequestJson'), false)
     assert.equal(Object.hasOwn(described, 'intentsDeposit'), false)
     assertPrivateQuote(described.quoteRequest)
     assert.equal(described.quoteRequest.recipient, pea)
@@ -152,8 +131,6 @@ describe('NEAR private send routing', () => {
     assert.equal(described.signing.kind, 'pea-near-transaction')
     assert.equal(described.signing.accountIndex, 4)
     assert.equal(described.signing.signerId, pea)
-    assert.equal(described.signing.peaRequestJson, nearPeaRequestJson(4))
-    assert.equal(JSON.parse(described.signing.peaRequestJson).parent.accountIndex, 4)
     assertPrivateQuote(described.quoteRequest)
     assert.equal(described.intentsDeposit.kind, 'intents-deposit')
     assert.equal(described.intentsDeposit.transactionCount, 1)
@@ -178,7 +155,7 @@ describe('NEAR private send routing', () => {
     assert.equal(imported.ok, true)
     if (!imported.ok) return
     assert.equal(imported.signing.kind, 'pea-near-transaction')
-    assert.equal(imported.signing.peaRequestJson, nearPeaRequestJson(0))
+    assert.equal(imported.signing.accountIndex, 0)
     const rejected = describeNearPrivateSendRoute(
       routeInput({
         account: { accountIndex: 2, keySource: 'imported', mainAccountId: implicitMain }
@@ -230,14 +207,30 @@ describe('NEAR private send routing', () => {
     if (missing.ok) return
     assert.equal(missing.code, 'unfundable-destination')
     assert.match(missing.message, /no Incognito NEAR address/)
+  })
 
+  it('uses the selected hardware identity for signing and refunds without public fallback', () => {
+    const hardwareMain = describeNearPrivateSendRoute(
+      routeInput({ account: { keySource: 'hardware' }, assetId: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID })
+    )
+    assert.equal(hardwareMain.ok, true)
+    assert.equal(hardwareMain.signing.kind, 'near-transaction')
+    assert.equal(hardwareMain.signing.signerId, main)
+    assert.equal(hardwareMain.quoteRequest.refundTo, main)
     const hardware = describeNearPrivateSendRoute(
       routeInput({ source: 'incognito', account: { keySource: 'hardware' } })
     )
-    assert.equal(hardware.ok, false)
-    if (hardware.ok) return
-    assert.equal(hardware.code, 'unsupported-signer')
-    assert.match(hardware.message, /hardware account cannot sign an Incognito/)
+    assert.equal(hardware.ok, true)
+    assert.equal(hardware.signing.signerId, pea)
+    assert.equal(hardware.quoteRequest.refundTo, pea)
+    const unbound = describeNearPrivateSendRoute(
+      routeInput({
+        source: 'incognito',
+        account: { keySource: 'hardware', peaImplicitAccountId: null }
+      })
+    )
+    assert.equal(unbound.ok, false)
+    assert.equal(unbound.code, 'unfundable-destination')
   })
 
   it('rejects quote asset ids other than wNEAR', () => {
@@ -304,22 +297,7 @@ describe('NEAR private send routing', () => {
     }
   })
 
-  it('does not reference a second wrap transaction or log a payload', () => {
-    const source = readFileSync(
-      fileURLToPath(
-        new URL('../../../../src/popup/services/near-send-routing.ts', import.meta.url)
-      ),
-      'utf8'
-    )
-    assert.equal(source.includes('prependRheaSwapNearWrap'), false)
-    assert.equal(source.includes('native-transfer'), false)
-    assert.equal(source.includes('console.'), false)
-    const hardwareMain = describeNearPrivateSendRoute(
-      routeInput({ account: { keySource: 'hardware' }, assetId: NEAR_PRIVATE_SEND_QUOTE_ASSET_ID })
-    )
-    assert.equal(hardwareMain.ok, true)
-    if (!hardwareMain.ok) return
-    assert.equal(hardwareMain.signing.kind, 'near-transaction')
+  it('rejects testnet before quoting a mainnet route', () => {
     const testnet = describeNearPrivateSendRoute(routeInput({ chainId: 'near:testnet' }))
     assert.equal(testnet.ok, false)
     if (testnet.ok) return

@@ -528,19 +528,28 @@ async function readRheaOrderOwner(
     graph.root.scope.accountId !== active.accountId ||
     (graph.root.status !== 'broadcast' && graph.root.status !== 'confirming') ||
     binding?.provider !== 'rhea-cross-chain-dex' ||
-    !binding.origin.chainId.startsWith('eip155:')
+    (!binding.origin.chainId.startsWith('eip155:') && binding.origin.chainId !== 'near:mainnet')
   )
     return null
   const origins = graph.segments.filter(segment => segment.role === 'origin')
-  const origin = origins[0]
+  const near = binding.origin.chainId === 'near:mainnet'
+  const origin = origins[origins.length - 1]
   const hash = origin?.evidence?.transactionHash
   if (
-    origins.length !== 1 ||
+    (near
+      ? !origins.length ||
+        origins.some(
+          item =>
+            item.target.kind !== 'onchain' ||
+            item.target.chainId !== binding.origin.chainId ||
+            !['broadcast', 'confirming', 'final'].includes(item.status)
+        )
+      : origins.length !== 1) ||
     origin.target.kind !== 'onchain' ||
     origin.target.chainId !== binding.origin.chainId ||
     !['broadcast', 'confirming', 'final'].includes(origin.status) ||
     !hash ||
-    !/^0x[0-9a-f]{64}$/i.test(hash)
+    !(near ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(hash) : /^0x[0-9a-f]{64}$/i.test(hash))
   )
     return null
   const record = await new ChromeRheaSwapQuoteStore().get(binding.quoteHandle)
@@ -557,11 +566,15 @@ async function readRheaOrderOwner(
     scope.accountId !== active.accountId ||
     record.quoteHandle !== binding.quoteHandle ||
     build.executionId !== binding.executionId ||
-    submission.sourceHash.toLowerCase() !== hash.toLowerCase() ||
+    (near
+      ? submission.sourceHash !== hash
+      : submission.sourceHash.toLowerCase() !== hash.toLowerCase()) ||
     sender !== binding.sender.toLowerCase() ||
     sender !== graph.root.intent?.sender?.address.toLowerCase() ||
     request.fromChain !== binding.origin.protocolChainId ||
-    `eip155:${request.fromChain}` !== binding.origin.chainId ||
+    (near
+      ? request.fromChain !== 'near'
+      : `eip155:${request.fromChain}` !== binding.origin.chainId) ||
     request.toChain !== binding.destination.protocolChainId ||
     (binding.destination.chainId.startsWith('eip155:')
       ? request.recipient?.toLowerCase() !== binding.destination.recipient.toLowerCase()
@@ -574,6 +587,52 @@ async function readRheaOrderOwner(
     build.executionId,
     build.request
   )
+  if (near) {
+    if (
+      execution.kind !== 'near-transaction-batch' ||
+      execution.chain !== 'near' ||
+      execution.transactions.some(tx => tx.signerId !== undefined && tx.signerId !== sender) ||
+      request.sender !== sender ||
+      sender !== binding.sender ||
+      sender !== graph.root.intent?.sender?.address ||
+      router !== binding.router ||
+      amountIn !== binding.originAmountRaw ||
+      (request.swapType === 'EXACT_OUTPUT' ? estimatedOut : amountIn) !== request.amountIn ||
+      !deposit ||
+      deposit.depositMemo ||
+      !/^[a-f0-9]{64}$/.test(deposit.depositAddress) ||
+      order?.orderId !== submission.orderId ||
+      deposit.depositAddress !== submission.orderId ||
+      isPrivateWithdrawPurpose(scope.purpose) ||
+      binding.refundDomain === 'shield'
+    )
+      return null
+    const viewer = deposit.viewer ?? publicConfidentialRefundViewer('near', sender, scope.purpose)
+    if (
+      viewer?.chainFamily !== 'near' ||
+      viewer.walletAddress !== sender ||
+      !(await account.owns(binding.origin.chainId, viewer))
+    )
+      return null
+    const owner = {
+      network: 'mainnet' as const,
+      walletId: scope.walletId,
+      accountId: scope.accountId,
+      viewer
+    }
+    if (checkCache && !(await needsOneClickOrderAuthorization(owner))) return null
+    return {
+      ...owner,
+      generationId,
+      chainId: binding.origin.chainId,
+      quoteHandle: binding.quoteHandle,
+      executionId: binding.executionId,
+      hash,
+      sender,
+      orderId: submission.orderId,
+      purpose: scope.purpose
+    }
+  }
   if (
     execution.kind !== 'evm-transaction' ||
     router !== binding.router ||

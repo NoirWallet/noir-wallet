@@ -8,12 +8,12 @@ import {
   registerIncognitoDeviceTabLifecycle,
   requestKeystoneIncognitoExport,
   submitLedgerIncognitoResponse
-} from '../../../src/background/hardware-private-account.ts'
+} from '../../../src/background/hardware/incognito-device.ts'
 import {
-  registerLedgerWalletHost,
-  runWithInternalLedgerHost,
-  unregisterLedgerWalletHost
-} from '../../../src/background/ledger-wallet-host.ts'
+  registerSigningHost,
+  runWithSigningHost,
+  unregisterSigningHost
+} from '../../../src/background/hardware/signing-host.ts'
 import { INCOGNITO_DEVICE_PORT } from '../../../src/lib/hardware-incognito-device.ts'
 
 function event() {
@@ -100,10 +100,10 @@ const incognitoTabSender = {
 
 afterEach(() => {
   cancelIncognitoDeviceRequests('Test cleanup')
-  unregisterLedgerWalletHost(hostSender)
-  unregisterLedgerWalletHost(otherTabSender)
-  unregisterLedgerWalletHost(documentHostSender)
-  unregisterLedgerWalletHost(otherDocumentSender)
+  unregisterSigningHost(hostSender)
+  unregisterSigningHost(otherTabSender)
+  unregisterSigningHost(documentHostSender)
+  unregisterSigningHost(otherDocumentSender)
   tabMessages.length = 0
   runtimeMessages.length = 0
 })
@@ -137,11 +137,11 @@ async function waitFor(predicate) {
 }
 
 async function beginLedgerConfirm(sender = hostSender) {
-  registerLedgerWalletHost(sender)
+  registerSigningHost(sender)
   const beforeTabs = createdTabs
   const beforeTabMessages = tabMessages.length
   const beforeRuntimeMessages = runtimeMessages.length
-  const result = runWithInternalLedgerHost(sender, () =>
+  const result = runWithSigningHost(sender, () =>
     confirmLedgerIncognito("m/44'/60'/0'/0/4", primary.address, async () => {})
   )
   void result.catch(() => {})
@@ -201,7 +201,7 @@ it('rejects Ledger confirmation when no wallet host is bound', async () => {
 
 it('rejects Ledger Incognito submit from a non-host or unbound tab or document', async () => {
   const tabSession = await beginLedgerConfirm()
-  registerLedgerWalletHost(otherTabSender)
+  registerSigningHost(otherTabSender)
   await assert.rejects(
     submitLedgerIncognitoResponse(
       tabSession.requestId,
@@ -222,7 +222,7 @@ it('rejects Ledger Incognito submit from a non-host or unbound tab or document',
   await assert.rejects(tabSession.result, /interrupted|cleanup/)
 
   const documentSession = await beginLedgerConfirm(documentHostSender)
-  registerLedgerWalletHost(otherDocumentSender)
+  registerSigningHost(otherDocumentSender)
   await assert.rejects(
     getLedgerIncognitoRequest(documentSession.requestId, otherDocumentSender),
     /does not match|host/

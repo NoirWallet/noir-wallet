@@ -95,13 +95,13 @@ function NearAccessKeyExportSession({
 
   useLayoutEffect(() => {
     active.current = true
-    if (keySource === 'ledger') {
-      setReadOnlyNotice('ledgerReadOnly')
+    if (keySource === 'hardware') {
+      setReadOnlyNotice('hardwareReadOnly')
       setGate('read-only')
     }
     let alive = true
     void requestNearAccessKeyList(scope).then(result => {
-      if (keySource === 'ledger') return
+      if (keySource === 'hardware') return
       if (!alive || !active.current) return
       if (!result.ok) {
         setErrorKey(result.messageKey)

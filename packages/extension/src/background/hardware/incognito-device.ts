@@ -1,55 +1,28 @@
 import { bytesToHex, isAddress } from 'viem'
-import type { ChainAccount } from '@/core/accounts/domain'
-import {
-  canSetupEvmPrivateAccount,
-  supportsHardwarePrivateAccount
-} from '@/core/chains/evm/execution-capability'
-import { createEvmPersonalMessageSummary } from '@/core/keyring/domain/evm-personal-message-summary'
-import { hardwareIncognitoPath } from '@/core/wallet/hardware-incognito-path'
 import { parseMultiAccountsExport } from '@/core/wallet/hardware-wallet-data'
 import {
-  privateIdentityKind,
-  type EvmIdentityContext
-} from '@/infrastructure/chains/evm/evm-account-identity'
-import {
-  HardwareEvmSigningContextResolver,
-  provisionHardwarePrivateAccount
+  keystonePrivateConfirmation,
+  type ConfirmEvmPrivate
 } from '@/infrastructure/keyring/hardware-evm-signing-context'
+import type { ChainAccount } from '@/core/accounts/domain'
+import { createEvmPersonalMessageSummary } from '@/core/keyring/domain/evm-personal-message-summary'
+import { hardwareIncognitoPath } from '@/core/wallet/hardware-incognito-path'
 import { sha256 } from '@/infrastructure/keyring/multichain/signing-adapter-common'
-import {
-  IndexedDbCredentialRepository,
-  IndexedDbStorageV2Repository
-} from '@/infrastructure/persistence/repositories'
-import { InFlightRequests } from '@/lib/async-utils'
 import {
   INCOGNITO_DEVICE_PORT,
   INCOGNITO_DEVICE_ROUTE,
   type IncognitoDeviceRequest,
-  type IncognitoDeviceView,
   type LedgerConfirmedAccount
 } from '@/lib/hardware-incognito-device'
 import { validateLedgerEvmAccount } from '@/lib/ledger/evm-account-export'
 import { isOwnExtensionRouteSender } from '@/lib/runtime-message-security'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
-import type { AccountNetworksCatalog } from './account-networks'
-import { credentialSession } from './credential-session'
 import { requestKeystoneEvmSignature } from './keystone-evm-message-signing'
 import {
-  currentInternalLedgerHost,
-  registeredLedgerWalletHost,
+  currentSigningHost,
+  registeredSigningHost,
   walletHostDocumentMatches,
-  type InternalLedgerHostBinding
-} from './ledger-wallet-host'
-
-const keyring = {
-  storageRepository: new IndexedDbStorageV2Repository(),
-  credentialRepository: new IndexedDbCredentialRepository(),
-  credentials: credentialSession,
-  network: DEFAULT_NETWORK
-} as const
-const identities = new HardwareEvmSigningContextResolver(keyring)
-const setups = new InFlightRequests<boolean>()
+  type SigningHostBinding
+} from './signing-host'
 
 interface PendingSetup {
   tabId?: number
@@ -62,7 +35,13 @@ const requests = new Map<string, PendingSetup>()
 const interrupted = 'Incognito setup was interrupted. Review this action again.'
 const expired = 'Incognito setup expired. Review this action again.'
 
-type LedgerIncognitoView = Extract<IncognitoDeviceView, { kind: 'ledger' }>
+type LedgerIncognitoView = Readonly<{
+  kind: 'ledger'
+  publicPath: string
+  publicAddress: string
+  incognitoPath: string
+  expiresAt: number
+}>
 
 interface PendingLedgerIncognito {
   readonly requestId: string
@@ -137,7 +116,7 @@ function cancelLedgerIncognitoRequestById(requestId: string, reason: string): vo
 }
 
 export function cancelLedgerIncognitoRequestsForHost(
-  binding: InternalLedgerHostBinding,
+  binding: SigningHostBinding,
   reason: string
 ): void {
   for (const item of [...ledgerIncognitoRequests.values()]) {
@@ -154,7 +133,7 @@ function ledgerIncognitoHostMatches(
   item: PendingLedgerIncognito,
   sender: chrome.runtime.MessageSender
 ): boolean {
-  if (!registeredLedgerWalletHost(sender)) return false
+  if (!registeredSigningHost(sender)) return false
   if (item.hostTabId !== undefined) {
     return sender.tab?.id === item.hostTabId
   }
@@ -191,7 +170,7 @@ function requestLedgerIncognitoConfirmation(
   view: Omit<LedgerIncognitoView, 'expiresAt'>,
   validate: () => Promise<void>
 ): Promise<LedgerConfirmedAccount & { derivationPath: string }> {
-  const host = currentInternalLedgerHost()
+  const host = currentSigningHost()
   const hostTabId = host.hostTabId
   const hostDocumentId = host.hostDocumentId
   if (hostTabId === undefined && hostDocumentId === undefined) {
@@ -303,7 +282,7 @@ export async function cancelLedgerIncognitoRequest(
 function requestDevice<Result>(
   request: IncognitoDeviceRequest,
   validate: () => Promise<void>,
-  parse: (response: Record<string, unknown>) => Result
+  parse: (response: Record<string, unknown>, live: () => boolean) => Result | Promise<Result>
 ): Promise<Result> {
   const requestId = crypto.randomUUID()
   const expiresAt = Date.now() + 5 * 60_000
@@ -333,8 +312,9 @@ function requestDevice<Result>(
           response.kind !== request.kind
         )
           throw new Error('Invalid device response')
-        const result = parse(response)
         await validate()
+        if (!live()) return
+        const result = await parse(response, live)
         if (!live()) return
         item.port?.postMessage('accepted')
         finish()
@@ -419,24 +399,6 @@ export function requestKeystoneIncognitoExport(validate: () => Promise<void>) {
   })
 }
 
-export function isBoundPrivateMove(
-  catalog: AccountNetworksCatalog,
-  chainId: string,
-  recipient: string,
-  withdraw: boolean
-) {
-  const active = catalog.accounts.find(account => account.active)
-  if (!active || !supportsHardwarePrivateAccount(active.walletSource)) return false
-  const network = active.networks.find(item => item.chainId === chainId)
-  const main = network?.addresses.find(item => item.preferredForReceive)?.value
-  const bound = network?.privateExecutionAddress
-  return Boolean(
-    main && bound && (withdraw ? main : bound).toLowerCase() === recipient.toLowerCase()
-  )
-}
-
-export const readHardwarePrivateAddress = identities.readPrivateAddress.bind(identities)
-
 async function confirmKeystone(
   account: ChainAccount,
   candidate: { address: string; derivationPath: string; masterFingerprintHex: string },
@@ -471,34 +433,27 @@ async function confirmKeystone(
   )
 }
 
-async function setup(context: EvmIdentityContext, epoch: string, available: () => boolean) {
-  const { chainAccount: account, keyDomainSource } = context
-  const { keyDomainId, accountId } = account.scope
-  const changed = await provisionHardwarePrivateAccount(keyring, account, {
-    epoch,
-    available,
-    enabled: canSetupEvmPrivateAccount(keyDomainSource, DEFAULT_NETWORK),
-    withAccountLock: commit =>
-      withUndeletedWalletAccountMetadata(keyDomainId, accountId, DEFAULT_NETWORK, commit),
-    confirmLedger: confirmLedgerIncognito,
-    scanKeystone: requestKeystoneIncognitoExport,
-    confirmKeystone: (candidate, validate, expiresAt) =>
-      confirmKeystone(account, candidate, validate, expiresAt)
-  })
-  if (changed) await chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
-  return true
-}
+export const confirmKeystonePrivate = keystonePrivateConfirmation(
+  requestKeystoneIncognitoExport,
+  confirmKeystone
+)
+export const confirmLedgerPrivate: ConfirmEvmPrivate = ({ main, validate }) =>
+  confirmLedgerIncognito(main.derivationPath, main.address, validate)
 
-export async function prepareHardwareIncognito(
-  context: EvmIdentityContext,
-  available: () => boolean
-) {
-  if (!available() || privateIdentityKind(context.keyDomainSource) !== 'bound') {
-    throw new Error('Incognito is unavailable for this account.')
-  }
-  const epoch = await credentialSession.getUnlockEpoch()
-  if (!epoch) throw new Error('Wallet is locked')
-  const { scope } = context.chainAccount
-  const key = JSON.stringify([epoch, context.generationId, scope.keyDomainId, scope.accountId])
-  return () => setups.get(key) ?? setups.start([key], () => setup(context, epoch, available))
-}
+export type ConfirmNearPrivate = (
+  request: {
+    nonce: string
+    chainId: 'near:mainnet' | 'near:testnet'
+    publicAddress: string
+    publicKey: string
+    publicPath: string
+    accountIndex: number
+  },
+  validate: () => Promise<void>,
+  commit: (verified: unknown, live: () => boolean) => Promise<boolean>
+) => Promise<boolean>
+
+export const confirmLedgerNearPrivate: ConfirmNearPrivate = (request, validate, commit) =>
+  requestDevice({ kind: 'ledger', chain: 'near', ...request }, validate, ({ verified }, live) =>
+    commit(verified, live)
+  )

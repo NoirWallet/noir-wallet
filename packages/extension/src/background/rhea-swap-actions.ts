@@ -5,14 +5,12 @@ import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import { resolveSolanaRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
 import { createConfiguredSolanaRpcClient } from '@/infrastructure/chains/solana'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { credentialSession } from './credential-session'
-import { createEvmMessageExecution } from './evm-message-execution'
+import { createEvmMessageExecution } from './evm-signing'
 import { createSolanaSigner } from './native-signing'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
 import { loadActiveSolanaTransferContext } from './solana-transfer'
@@ -37,9 +35,7 @@ export function createRheaSwapActions(
   const order = createRheaOrderExecution({
     service,
     repository,
-    execution: createEvmMessageExecution(
-      new EvmMultichainSigningClient({ credentials: credentialSession })
-    ),
+    execution: createEvmMessageExecution(),
     pending: new ChromeSessionRheaSwapPendingStore('evm', parsePendingOrder),
     scheduleMonitoring: monitor()
   })
