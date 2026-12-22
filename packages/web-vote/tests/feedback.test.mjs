@@ -531,9 +531,15 @@ test('shielded addresses pass and everything else is turned away with the reason
   ]) {
     assert.deepEqual(checkShieldedAddress(transparent), { ok: false, problem: 'transparent' })
   }
+  assert.deepEqual(checkShieldedAddress(encode('tu', bytes(48, 5), 'bech32m')), {
+    ok: false,
+    problem: 'quantumSafe'
+  })
   for (const testnet of [
     encode('utest', bytes(61, 7), 'bech32m'),
-    encode('ztestsapling', bytes(43, 1), 'bech32')
+    encode('ztestsapling', bytes(43, 1), 'bech32'),
+    encode('tutest', bytes(48, 5), 'bech32m'),
+    't2HifwjUj9uyxr9bknR8LFuQbc98c3iacNq'
   ]) {
     assert.deepEqual(checkShieldedAddress(testnet), { ok: false, problem: 'testnet' })
   }
