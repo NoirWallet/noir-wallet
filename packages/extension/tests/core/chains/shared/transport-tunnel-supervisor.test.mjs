@@ -547,6 +547,32 @@ test('prewarming proves destinations ahead of the first request and never reject
   ])
 })
 
+test('prewarming keeps a healthy tunnel when an earlier origin is unreachable and discards when none respond', async () => {
+  const mixed = createHarness(request => {
+    if (request.url.startsWith(OTHER)) throw new Error('exit unreachable')
+    return ok()
+  })
+  await mixed.supervisor.prewarm([OTHER, NODE])
+  assert.equal(mixed.links.length, 1)
+  assert.equal(mixed.links[0].closed, false)
+  assert.deepEqual(mixed.links[0].calls, [
+    `setup@${TIMEOUTS.setup}`,
+    `GET ${OTHER}/@${TIMEOUTS.check}`,
+    `GET ${NODE}/@${TIMEOUTS.check}`
+  ])
+  await mixed.supervisor.fetch(send(NODE))
+  assert.deepEqual(mixed.links[0].calls.slice(3), [
+    `POST ${NODE}/svc/SendTransaction@${TIMEOUTS.fetch}`
+  ])
+
+  const allDown = createHarness(() => {
+    throw new Error('exit unreachable')
+  })
+  await allDown.supervisor.prewarm([OTHER])
+  assert.equal(allDown.links.length, 1)
+  assert.equal(allDown.links[0].closed, true)
+})
+
 test('closing drops the tunnel and stops an unfinished build instead of rebuilding', async () => {
   let release
   const gate = new Promise(resolve => {

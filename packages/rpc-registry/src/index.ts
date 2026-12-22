@@ -13,7 +13,9 @@ import { serveStatusPage } from './status-page'
 import { RPC_REGISTRY } from './registry'
 import {
   reconcileStoredAvailability,
+  selectDueRetryChecks,
   updateEndpointQuarantine,
+  type DueRetryTarget,
   type EndpointAvailabilityChange,
   type EndpointQuarantine,
   type MonitorStatus
@@ -82,16 +84,10 @@ export class MonitorCoordinator extends DurableObject<Env> {
 
     const now = Date.now()
     const fullHistory = scheduledTime !== undefined && new Date(scheduledTime).getUTCMinutes() === 0
-    const due = new Map<string, ProbeCheck[]>()
-    if (scheduledTime === undefined) {
-      for (const state of Object.values(previous.checks)) {
-        if (state.nextRetryAt === undefined || state.nextRetryAt > now) continue
-        const key = `${state.chainId}:${state.targetId}`
-        const checks = due.get(key) ?? []
-        checks.push({ check: state.check, pool: state.pool, fullHistory: state.fullHistory })
-        due.set(key, checks)
-      }
-    }
+    const due =
+      scheduledTime === undefined
+        ? selectDueRetryChecks(previous, previousQuarantine, now)
+        : new Map<string, DueRetryTarget>()
     const targets =
       scheduledTime === undefined
         ? TARGETS.filter(target => due.has(`${target.chainId}:${target.id}`))
@@ -99,7 +95,13 @@ export class MonitorCoordinator extends DurableObject<Env> {
     const results = await probeAllTargets(targets, async ({ chainId, id }) => {
       try {
         const worker = this.env.MONITOR_COORDINATOR.getByName(`probe:${chainId}:${id}`)
-        return await worker.probe(chainId, id, fullHistory, due.get(`${chainId}:${id}`))
+        const retry = due.get(`${chainId}:${id}`)
+        return await worker.probe(
+          chainId,
+          id,
+          fullHistory || Boolean(retry?.fullHistory),
+          retry?.only
+        )
       } catch (error) {
         console.error(
           JSON.stringify({ event: 'rpc_probe_failed', chainId, id, error: safeErrorMessage(error) })

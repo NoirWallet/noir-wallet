@@ -12,6 +12,7 @@ const icons = new Map<string, { iconUrl: string | undefined; expiresAt: number }
 const pendingIcons = new InFlightRequests<string | undefined>()
 
 const NATIVE_ADDRESS = '0x0000000000000000000000000000000000000000'
+const TOKEN_BATCH_SIZE = 30
 const PANCAKESWAP_CHAINS = new Set(['eip155:1', 'eip155:56', 'eip155:8453', 'eip155:42161'])
 const mainnetChains = new Map<string, string>(
   getEvmNetworkConfigs('mainnet')
@@ -39,18 +40,14 @@ export function pancakeSwapKey(assetId: string): string | null {
   }
 }
 
-export async function readPancakeSwapTokens(assetIds: readonly string[], signal?: AbortSignal) {
+async function readTokenBatch(
+  entries: readonly [string, string][],
+  signal?: AbortSignal
+): Promise<Map<string, AssetDisplayMetadata>> {
   const tokens = new Map<string, AssetDisplayMetadata>()
-  if (DEFAULT_NETWORK !== 'mainnet' || signal?.aborted) return tokens
-  const requested = new Map<string, string>()
-  for (const assetId of assetIds) {
-    if (!assetId.includes('/erc20:')) continue
-    const key = pancakeSwapKey(assetId)
-    if (key) requested.set(key, assetId)
-  }
-  if (!requested.size) return tokens
+  const requested = new Map(entries)
   const url = new URL('https://stock-terminal-ws.pancakeswap.com/api/common/tokens')
-  url.searchParams.set('tokens', [...requested.keys()].join(','))
+  url.searchParams.set('tokens', entries.map(([key]) => key).join(','))
   const response = await request(url, { signal, timeoutMs: 3000, maxBytes: 256 * 1024 })
   if (
     !response ||
@@ -82,6 +79,30 @@ export async function readPancakeSwapTokens(assetIds: readonly string[], signal?
       tokens.set(assetId, metadata)
     } catch {
       continue
+    }
+  }
+  return tokens
+}
+
+export async function readPancakeSwapTokens(assetIds: readonly string[], signal?: AbortSignal) {
+  const tokens = new Map<string, AssetDisplayMetadata>()
+  if (DEFAULT_NETWORK !== 'mainnet' || signal?.aborted) return tokens
+  const requested = new Map<string, string>()
+  for (const assetId of assetIds) {
+    if (!assetId.includes('/erc20:')) continue
+    const key = pancakeSwapKey(assetId)
+    if (key) requested.set(key, assetId)
+  }
+  if (!requested.size) return tokens
+  const entries = [...requested.entries()]
+  const batches: Promise<Map<string, AssetDisplayMetadata>>[] = []
+  for (let offset = 0; offset < entries.length; offset += TOKEN_BATCH_SIZE) {
+    const batch = entries.slice(offset, offset + TOKEN_BATCH_SIZE)
+    batches.push(readTokenBatch(batch, signal).catch(() => new Map()))
+  }
+  for (const batchTokens of await Promise.all(batches)) {
+    for (const [assetId, metadata] of batchTokens) {
+      if (!tokens.has(assetId)) tokens.set(assetId, metadata)
     }
   }
   return tokens

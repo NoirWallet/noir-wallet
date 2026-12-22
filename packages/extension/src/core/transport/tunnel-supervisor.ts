@@ -187,13 +187,65 @@ export class TransportTunnelSupervisor {
    */
   async prewarm(origins: readonly string[]): Promise<void> {
     const epoch = this.epoch
+    const targets: string[] = []
     for (const value of origins) {
-      if (this.epoch !== epoch) return
       try {
-        await this.ensureHealthy(new URL(value).origin)
+        const origin = new URL(value).origin
+        if (!targets.includes(origin)) targets.push(origin)
       } catch (error) {
         this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
       }
+    }
+    if (targets.length === 0) return
+
+    let link: TransportTunnelLink
+    try {
+      // Establish or reuse the tunnel once before proving individual destinations so one
+      // unreachable origin does not trigger repeated full tunnel rebuilds before healthy ones.
+      link = await this.ensureHealthy(targets[0], false)
+    } catch (error) {
+      this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
+      this.scheduleIdleClose()
+      return
+    }
+
+    let reachable = 0
+    for (const origin of targets) {
+      if (this.epoch !== epoch || this.link !== link || !link.isAlive()) return
+      if (this.isFresh(origin)) {
+        reachable += 1
+        continue
+      }
+      try {
+        const probe = await link.fetch(
+          reachabilityCheckRequest(origin),
+          this.verifiedAt.has(origin)
+            ? this.options.recheckTimeoutMs
+            : this.options.healthCheckTimeoutMs
+        )
+        if (!isReachableResponse(probe)) {
+          throw new Error(
+            isRefusedExitResponse(probe)
+              ? 'Private broadcast destination refused this exit'
+              : 'Private broadcast destination check failed'
+          )
+        }
+        if (this.epoch !== epoch || this.link !== link) return
+        this.verifiedAt.set(origin, this.options.now())
+        reachable += 1
+      } catch (error) {
+        this.options.log?.(`prewarm failed: ${errorMessage(error)}`)
+      }
+    }
+    if (reachable === 0 && this.epoch === epoch && this.link === link && !this.requestsInTunnel) {
+      let freshElsewhere = false
+      for (const other of this.verifiedAt.keys()) {
+        if (this.isFresh(other)) {
+          freshElsewhere = true
+          break
+        }
+      }
+      if (!freshElsewhere) this.discard()
     }
     this.scheduleIdleClose()
   }

@@ -4,6 +4,7 @@ import { advanceMonitorState, createEmptySnapshot } from '../src/alert-state'
 import {
   publishRpcRegistry,
   reconcileStoredAvailability,
+  selectDueRetryChecks,
   updateEndpointQuarantine,
   type EndpointQuarantine
 } from '../src/endpoint-availability'
@@ -144,6 +145,49 @@ test('delists repeated full-stream failures and relists after that same check re
   expect(await publishedIds()).toEqual(
     ZCASH_RPC_REGISTRY.chains[0].endpoints.map(endpoint => endpoint.id)
   )
+})
+
+test('runs a full target probe when retrying quarantined endpoints while keeping other retries scoped', () => {
+  const endpoint = ZCASH_RPC_REGISTRY.chains[0].endpoints.find(item => item.id === 'deltarpc-web')!
+  const other = ZCASH_RPC_REGISTRY.chains[0].endpoints.find(item => item.id === 'deltarpc-web-1')!
+  const makeFailure = (
+    target: typeof endpoint,
+    check: ProbeResult['check'],
+    extra: Partial<ProbeResult> = {}
+  ): ProbeResult => ({
+    chainId: 'zcash-mainnet',
+    chain: 'zcash',
+    network: 'mainnet',
+    targetId: target.id,
+    targetLabel: target.label,
+    check,
+    outcome: 'failure',
+    attempts: 3,
+    elapsedMs: 100,
+    error: 'Timed out',
+    ...extra
+  })
+  let snapshot = createEmptySnapshot()
+  let quarantine: EndpointQuarantine = {}
+  const quarantinedFail = makeFailure(endpoint, 'GetSubtreeRoots', {
+    pool: 'sapling',
+    fullHistory: true
+  })
+  for (let round = 1; round <= 6; round++) {
+    snapshot = advanceMonitorState(snapshot, [quarantinedFail], round * 120_000).snapshot
+    quarantine = updateEndpointQuarantine(RPC_REGISTRY, quarantine, snapshot, [
+      quarantinedFail
+    ]).quarantine
+  }
+  const singleFail = makeFailure(other, 'GetLatestBlock')
+  snapshot = advanceMonitorState(snapshot, [singleFail], 720_000).snapshot
+
+  const due = selectDueRetryChecks(snapshot, quarantine, 720_000 + 20 * 60_000)
+  expect(due.get(`zcash-mainnet:${endpoint.id}`)).toEqual({ only: undefined, fullHistory: true })
+  expect(due.get(`zcash-mainnet:${other.id}`)).toEqual({
+    only: [{ check: 'GetLatestBlock', pool: undefined, fullHistory: undefined }],
+    fullHistory: false
+  })
 })
 
 test('keeps ordinary RPC ordering and availability during sustained Bonsai and mempool failures', () => {
