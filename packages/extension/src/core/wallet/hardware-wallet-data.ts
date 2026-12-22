@@ -707,3 +707,21 @@ export function legacyZcashHardwareWalletData(
   const { ufvk, seedFingerprintHex, accountHdIndex } = credential.accountExport
   return Object.freeze({ ufvk, seedFingerprintHex, accountHdIndex })
 }
+
+/** Resolve the Zcash UFVK a hardware export should use for one network and HD index. */
+export function resolveHardwareZcashCredentialForDerivation(
+  credential: StoredHardwareCredential,
+  query?: { readonly derivationIndex: number; readonly network: 'mainnet' | 'testnet' }
+): HardwareWalletData | null {
+  if (!query) return legacyZcashHardwareWalletData(credential)
+  const schema3 =
+    credential.vendor === 'ledger' && credential.accountExport.protocol === 'ledger-accounts-v1'
+  const hw = legacyZcashHardwareWalletData(
+    credential,
+    schema3
+      ? { network: query.network }
+      : { accountIndex: query.derivationIndex, network: query.network }
+  )
+  if (!hw || hw.accountHdIndex !== query.derivationIndex) return null
+  return hw
+}

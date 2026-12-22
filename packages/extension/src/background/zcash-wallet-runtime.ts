@@ -10,8 +10,8 @@ import { deriveZcashViewingKeyIdentities } from '@/infrastructure/keyring/zcash-
 import {
   createLedgerHardwareCredential,
   isZcashHardwareKeySource,
-  legacyZcashHardwareWalletData,
-  parseStoredHardwareCredential
+  parseStoredHardwareCredential,
+  resolveHardwareZcashCredentialForDerivation
 } from '@/core/wallet/hardware-wallet-data'
 import { formatWalletName } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, logger, traceDebugStage } from '@/lib/logger'
@@ -809,7 +809,7 @@ export class BackgroundZcashWalletRuntime {
   private async inspectWalletCredential(
     wallet: WalletItem,
     password: string,
-    hardwareAccount?: { accountIndex: number; network: Network }
+    hardwareAccount?: { derivationIndex: number; network: Network }
   ): Promise<
     | { status: 'valid'; credential: WalletCredential }
     | { status: 'missing' }
@@ -826,8 +826,8 @@ export class BackgroundZcashWalletRuntime {
       try {
         const parsed = parseStoredHardwareCredential(result.data)
         if (parsed.vendor !== wallet.keySource) return { status: 'invalid' }
-        const hw = legacyZcashHardwareWalletData(parsed, hardwareAccount)
-        if (!hw || (hardwareAccount && hw.accountHdIndex !== hardwareAccount.accountIndex)) {
+        const hw = resolveHardwareZcashCredentialForDerivation(parsed, hardwareAccount)
+        if (!hw) {
           return { status: 'invalid' }
         }
         return {
@@ -2129,7 +2129,7 @@ export class BackgroundZcashWalletRuntime {
       const credential = await this.inspectWalletCredential(
         wallet,
         password ?? (await credentialSession.getProvisioningPassword()),
-        { accountIndex: account.derivationIndex, network }
+        { derivationIndex: account.derivationIndex, network }
       )
       if (credential.status === 'wrong_password') throw new Error('Incorrect password')
       if (credential.status !== 'valid' || credential.credential.kind !== 'hardware') {
@@ -4753,7 +4753,12 @@ export class BackgroundZcashWalletRuntime {
       }
 
       const startSync = params.existingLedgerWalletId === undefined
-      if (isFirstWallet) {
+      if (params.existingLedgerWalletId) {
+        // Keep the current account unchanged until Storage V2 selection runs.
+        this.store.addWallet(wallet)
+        await rememberSoftwareNearSelectionDecisions(wallet)
+        await flushWalletStore()
+      } else if (isFirstWallet) {
         await this.setPrimaryWalletState(wallet, password, startSync)
       } else {
         await this.addWalletToList(wallet)

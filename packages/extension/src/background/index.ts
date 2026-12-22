@@ -446,7 +446,11 @@ import {
   softwareWalletAddressPreviewMessage,
   type SoftwareWalletProvisioningMode
 } from './software-wallet-provisioning'
-import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware/wallet-provisioning'
+import {
+  provisionKeystoneHardware,
+  provisionLedgerHardware,
+  provisionedLedgerAccountId
+} from './hardware/wallet-provisioning'
 import {
   exportPrivateKey,
   importPrivateKeyWallet,
@@ -6497,8 +6501,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       sendResponse({ error: 'Unauthorized Ledger setup sender' })
       return true
     }
-    enqueueWalletSessionTransition(() =>
-      accountContextTransition.runActiveOperation(() =>
+    enqueueWalletSessionTransition(async () => {
+      const previous = await readActiveStorageV2Snapshot(walletStorageRepository)
+      const result = await accountContextTransition.runActiveOperation(() =>
         provisionLedgerHardware({
           credential: message.credential,
           displayName: message.displayName,
@@ -6512,7 +6517,20 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             : { birthdayHeight: message.birthdayHeight })
         })
       )
-    )
+      if (result.status !== 'already-committed') {
+        const next = await readActiveStorageV2Snapshot(walletStorageRepository)
+        if (!next) throw new Error('Ledger provisioning generation is missing')
+        await handleSwitchWalletAccount(
+          result.keyDomainId,
+          provisionedLedgerAccountId({
+            keyDomainId: result.keyDomainId,
+            previous,
+            next
+          })
+        )
+      }
+      return result
+    })
       .then(result => sendResponse({ success: true, result }))
       .catch(error =>
         sendResponse({

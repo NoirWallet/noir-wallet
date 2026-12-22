@@ -456,3 +456,60 @@ export async function provisionLedgerHardware(input: ProvisionHardwareWalletInpu
   void chrome.runtime.sendMessage({ type: 'ACCOUNT_CONTEXT_CHANGED' }).catch(() => {})
   return result
 }
+
+interface LedgerProvisionAccountSnapshot {
+  readonly accounts: readonly {
+    readonly id: string
+    readonly keyDomainId: string
+    readonly accountIndex: number
+  }[]
+  readonly chainAccounts: readonly {
+    readonly scope: { readonly keyDomainId: string; readonly accountId: string }
+  }[]
+}
+
+function lowestLogicalAccount<Account extends { readonly accountIndex: number }>(
+  accounts: readonly Account[]
+): Account {
+  return accounts.reduce((best, account) =>
+    account.accountIndex < best.accountIndex ? account : best
+  )
+}
+
+function ledgerAccountChainCount(
+  snapshot: LedgerProvisionAccountSnapshot | null,
+  keyDomainId: string,
+  accountId: string
+): number {
+  return (
+    snapshot?.chainAccounts.filter(
+      chain => chain.scope.keyDomainId === keyDomainId && chain.scope.accountId === accountId
+    ).length ?? 0
+  )
+}
+
+/** Resolve the logical Account created or extended by the latest Ledger provision. */
+export function provisionedLedgerAccountId(input: {
+  readonly keyDomainId: string
+  readonly previous: LedgerProvisionAccountSnapshot | null
+  readonly next: LedgerProvisionAccountSnapshot
+}): string {
+  const domainAccounts = input.next.accounts.filter(
+    account => account.keyDomainId === input.keyDomainId
+  )
+  if (domainAccounts.length === 0) throw new Error('Ledger provisioning produced no account')
+  const previousIds = new Set(
+    (input.previous?.accounts ?? [])
+      .filter(account => account.keyDomainId === input.keyDomainId)
+      .map(account => account.id)
+  )
+  const added = domainAccounts.filter(account => !previousIds.has(account.id))
+  if (added.length > 0) return lowestLogicalAccount(added).id
+  const grown = domainAccounts.filter(
+    account =>
+      ledgerAccountChainCount(input.next, input.keyDomainId, account.id) >
+      ledgerAccountChainCount(input.previous, input.keyDomainId, account.id)
+  )
+  if (grown.length > 0) return lowestLogicalAccount(grown).id
+  return lowestLogicalAccount(domainAccounts).id
+}

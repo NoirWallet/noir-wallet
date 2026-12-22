@@ -57,7 +57,7 @@ import {
   type AddAccountZcashHistorySelection
 } from '../../components/account/AddAccountZcashHistoryContent'
 import type { AccountSwitchProps, AccountSwitchTarget } from '../../hooks/useAccountSwitch'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { shouldSkipAccountListSwitch } from '@/popup/lib/effective-active-account'
 import {
   accountListKey,
   buildVisibleAccountList,
@@ -185,14 +185,13 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
 
   const handleAccountSelect = (target: AccountSwitchTarget) => {
     const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    const activeAccount = resolveEffectiveActiveAccountIdentity({
-      currentWalletId,
-      currentAccountId,
-      nativeAccount: networkCatalog?.accounts.find(account => account.active) ?? null
-    })
     if (
-      activeAccount?.walletId === target.walletId &&
-      activeAccount.accountId === target.accountId
+      shouldSkipAccountListSwitch({
+        currentWalletId,
+        currentAccountId,
+        catalogActive: networkCatalog?.accounts.find(account => account.active) ?? null,
+        target
+      })
     ) {
       replace('/')
       return
