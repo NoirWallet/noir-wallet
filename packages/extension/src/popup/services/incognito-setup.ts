@@ -1,13 +1,12 @@
 import type { DAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { accountNetworksClient } from '@/popup/services/account-networks-client'
-import { withLedgerWalletSession } from '@/popup/services/ledger-wallet-session'
 import {
   currentWalletRoute,
   needsHardwareWalletTab,
   openHardwareWalletTab,
   walletRouteWithQuery
 } from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning } from '@/popup/services/wallet-signing'
+import { runWalletConfirm, usesWalletSigning } from '@/popup/services/wallet-signing'
 import { useIncognitoSetupStore } from '@/store/incognito-setup-store'
 
 export const INCOGNITO_SETUP_QUERY = 'incognitoSetup'
@@ -23,7 +22,7 @@ export function isIncognitoSetupHandoff(error: unknown): boolean {
   return error instanceof IncognitoSetupHandoff
 }
 
-async function scopedAccountUsesLedger(scope: DAppExecutionModeScope): Promise<boolean> {
+async function scopedAccountUsesWalletSigning(scope: DAppExecutionModeScope): Promise<boolean> {
   const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
   const account = catalog?.accounts.find(
     candidate => candidate.walletId === scope.keyDomainId && candidate.accountId === scope.accountId
@@ -32,17 +31,14 @@ async function scopedAccountUsesLedger(scope: DAppExecutionModeScope): Promise<b
 }
 
 export async function completeIncognitoSetup(scope: DAppExecutionModeScope): Promise<boolean> {
-  const ledger = await scopedAccountUsesLedger(scope)
-  if (ledger && needsHardwareWalletTab(true)) {
+  const hostedSigning = await scopedAccountUsesWalletSigning(scope)
+  if (needsHardwareWalletTab(hostedSigning)) {
     await openHardwareWalletTab(
       walletRouteWithQuery(currentWalletRoute(), INCOGNITO_SETUP_QUERY, '1')
     )
     throw new IncognitoSetupHandoff()
   }
-  if (ledger) {
-    return withLedgerWalletSession(() => useIncognitoSetupStore.getState().complete(scope))
-  }
-  return useIncognitoSetupStore.getState().complete(scope)
+  return runWalletConfirm(hostedSigning, () => useIncognitoSetupStore.getState().complete(scope))
 }
 
 export function incognitoSetupRequested(search: string): boolean {
