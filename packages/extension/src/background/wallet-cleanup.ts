@@ -99,6 +99,7 @@ import { ChromeTaskPeaStore } from './task-pea'
 import { ChromeTaskFundingLoopStore } from './task-funding-loop'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { isNativeV2CredentialKeyDomain } from '@/core/wallet/native-hardware-identity'
+import { clearImportedAccountPreferences } from '@/lib/imported-account-preferences-storage'
 import { removeOneClickStatusTokens } from './one-click-status-tokens'
 
 type ActiveAccount = {
@@ -930,6 +931,7 @@ export class WalletCleanupCoordinator {
       async () => {
         if ((await this.walletRemovalDecision(walletId)) === 'wipe') {
           await this.resetWalletData()
+          await clearImportedAccountPreferences(walletId, accountIds)
           return true
         }
         let committed = false
@@ -940,6 +942,7 @@ export class WalletCleanupCoordinator {
           committed = true
           await this.removePendingCrossChainAccounts(walletId, accountIds)
           const cleanup = await Promise.allSettled([
+            clearImportedAccountPreferences(walletId, accountIds),
             transactionMonitor.removeAccount(walletId),
             zcashTxMonitor.removeAccount(walletId),
             dappHandler.removeAccountReferences(walletId),

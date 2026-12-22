@@ -1,6 +1,5 @@
 import type { AccountPortfolioValueSnapshot } from '@/core/wallet/account-portfolio-value'
 import { matchesAccountSearch } from '@/lib/account-search'
-import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { safeBig } from '@/lib/big'
 import { formatWalletName, getAccountDisplayName } from '@/lib/format'
 import { buildAccountKey } from '@/store/account-data-store'
@@ -12,6 +11,15 @@ import type {
   AccountNetworkView
 } from './account-networks-client'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import {
+  importedAccountFlags,
+  type ImportedAccountPreferences
+} from '@/core/wallet/imported-account-preferences'
+
+export {
+  importedAccountFlags,
+  importedAccountPreferenceKeys
+} from '@/core/wallet/imported-account-preferences'
 
 export interface AccountListItem {
   readonly nativeAccount?: AccountNetworksView
@@ -83,22 +91,6 @@ export function catalogAccountDisplayName(
   )
 }
 
-export function importedAccountPreferenceKeys(walletId: string, accountId: string) {
-  const scope = buildAccountKey(DEFAULT_NETWORK, walletId, accountId)
-  return { isPinned: `${scope}:pinned`, isHidden: `${scope}:hidden` }
-}
-
-type ImportedAccountPreferences = Readonly<Record<string, true>>
-
-export function importedAccountFlags(
-  walletId: string,
-  accountId: string,
-  preferences?: ImportedAccountPreferences
-) {
-  const keys = importedAccountPreferenceKeys(walletId, accountId)
-  return { isPinned: !!preferences?.[keys.isPinned], isHidden: !!preferences?.[keys.isHidden] }
-}
-
 export function buildAccountSwitcherGroups(input: {
   readonly importedAccountPreferences?: ImportedAccountPreferences
   readonly wallets: WalletItem[]
@@ -148,15 +140,12 @@ export function buildAccountSwitcherGroups(input: {
   }
   for (const account of catalogAccounts) {
     if (retained.has(accountListKey(account.walletId, account.accountId))) continue
-    const flags =
-      account.walletSource.kind === 'private-key'
-        ? importedAccountFlags(
-            account.walletId,
-            account.accountId,
-            input.importedAccountPreferences
-          )
-        : null
-    if (flags?.isHidden) continue
+    const flags = importedAccountFlags(
+      account.walletId,
+      account.accountId,
+      input.importedAccountPreferences
+    )
+    if (flags.isHidden) continue
     const groupId =
       account.walletSource.kind === 'private-key' ? 'private-keys' : `wallet:${account.walletId}`
     const group = groups.get(groupId) ?? {
@@ -174,7 +163,7 @@ export function buildAccountSwitcherGroups(input: {
       )
     }
     accountOrder.set(accountListKey(account.walletId, account.accountId), {
-      isPinned: flags?.isPinned ?? false,
+      isPinned: flags.isPinned,
       createdAt: account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER,
       accountIndex: account.accountIndex
     })
@@ -186,7 +175,7 @@ export function buildAccountSwitcherGroups(input: {
       walletSourceKind: account.walletSource.kind,
       active: account.active && !hasRetainedSelection
     }
-    if (flags?.isPinned) pinnedAccounts.push(item)
+    if (flags.isPinned) pinnedAccounts.push(item)
     else group.accounts.push(item)
     groups.set(groupId, group)
   }
@@ -419,26 +408,6 @@ export function buildVisibleAccountList(input: {
     }
   }
   for (const account of nativeAccounts) {
-    if (account.walletSource.kind !== 'private-key') {
-      ensureWalletGroup(account.walletId, account).accounts.push({ kind: 'native', account })
-      continue
-    }
-    const id = 'private-keys'
-    let group = groups.get(id)
-    if (!group) {
-      group = {
-        kind: 'private-key',
-        id,
-        walletId: null,
-        displayName: 'Imported Private Keys',
-        hardwareVendor: null,
-        addAccount: null,
-        createdAt: Number.MAX_SAFE_INTEGER,
-        accounts: []
-      }
-      groups.set(id, group)
-    }
-    group.createdAt = Math.min(group.createdAt, account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
     const flags = importedAccountFlags(
       account.walletId,
       account.accountId,
@@ -461,6 +430,26 @@ export function buildVisibleAccountList(input: {
       })
       continue
     }
+    if (account.walletSource.kind !== 'private-key') {
+      ensureWalletGroup(account.walletId, account).accounts.push({ kind: 'native', account })
+      continue
+    }
+    const id = 'private-keys'
+    let group = groups.get(id)
+    if (!group) {
+      group = {
+        kind: 'private-key',
+        id,
+        walletId: null,
+        displayName: 'Imported Private Keys',
+        hardwareVendor: null,
+        addAccount: null,
+        createdAt: Number.MAX_SAFE_INTEGER,
+        accounts: []
+      }
+      groups.set(id, group)
+    }
+    group.createdAt = Math.min(group.createdAt, account.walletCreatedAt ?? Number.MAX_SAFE_INTEGER)
     group.accounts.push({ kind: 'native', account })
   }
   sortedAccounts.sort(

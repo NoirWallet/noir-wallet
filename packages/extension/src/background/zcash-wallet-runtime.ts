@@ -80,6 +80,10 @@ import {
   flushAccountDataStore,
   useAccountDataStore
 } from '@/store/account-data-store'
+import {
+  clearImportedAccountPreferences,
+  readImportedAccountPreferenceFlags
+} from '@/lib/imported-account-preferences-storage'
 import { getNetworkConfig, getZcashRpcPoolKey, DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
 import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
@@ -4670,6 +4674,9 @@ export class BackgroundZcashWalletRuntime {
         if (params.existingLedgerWalletId && existing.id !== params.existingLedgerWalletId) {
           throw new Error('This Zcash account is already added to another Ledger wallet.')
         }
+        if (params.existingLedgerAccountId) {
+          await this.adoptCatalogAccountPreferences(existing.id, params.existingLedgerAccountId)
+        }
         await this.switchWallet(existing.id)
         return existing.id
       }
@@ -4721,14 +4728,18 @@ export class BackgroundZcashWalletRuntime {
         core.getAccountBirthday(wasmAccountId)
       ])
 
+      const catalogPreferences = params.existingLedgerAccountId
+        ? await readImportedAccountPreferenceFlags(walletId, params.existingLedgerAccountId)
+        : { isPinned: false, isHidden: false }
+
       const account: AccountData = {
         id: params.existingLedgerAccountId ?? crypto.randomUUID(),
         name,
         addresses,
         derivationIndex: params.accountHdIndex,
         birthdayHeight: actualBirthday ?? params.birthdayHeight ?? 0,
-        isPinned: false,
-        isHidden: false
+        isPinned: catalogPreferences.isPinned,
+        isHidden: catalogPreferences.isHidden
       }
 
       const wallet: WalletItem = {
@@ -4751,6 +4762,10 @@ export class BackgroundZcashWalletRuntime {
         if (startSync) this.startSyncFor(walletId)
       }
 
+      if (params.existingLedgerAccountId) {
+        await clearImportedAccountPreferences(walletId, [account.id])
+      }
+
       logger.log('Hardware wallet created', walletId)
       return walletId
     } catch (e) {
@@ -4770,6 +4785,22 @@ export class BackgroundZcashWalletRuntime {
       }
       throw e
     }
+  }
+
+  private async adoptCatalogAccountPreferences(walletId: string, accountId: string): Promise<void> {
+    const flags = await readImportedAccountPreferenceFlags(walletId, accountId)
+    const account = this.store.getWallet(walletId)?.accounts.find(item => item.id === accountId)
+    if (
+      account &&
+      ((flags.isPinned && !account.isPinned) || (flags.isHidden && !account.isHidden))
+    ) {
+      useWalletStore.getState().updateAccountInWallets(walletId, accountId, {
+        isPinned: account.isPinned || flags.isPinned,
+        isHidden: account.isHidden || flags.isHidden
+      })
+      await flushWalletStore()
+    }
+    await clearImportedAccountPreferences(walletId, [accountId])
   }
 
   getAllWallets(): WalletItem[] {

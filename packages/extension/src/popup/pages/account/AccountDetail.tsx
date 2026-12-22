@@ -36,10 +36,6 @@ import {
   supportsZcashViewingKeyExport
 } from '@/core/wallet/account-network-selection'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import {
-  nearAccessKeysEntryVisible,
-  nearFeatureEnabled
-} from '../near/access-keys/access-key-screen'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 import { useActiveAccountNetworks } from '../../hooks/useActiveAccountNetworks'
 import {
@@ -50,6 +46,7 @@ import { nativeHardwareWalletClient } from '../../services/native-hardware-walle
 import { AccountPreferenceItems } from '../../components/account/AccountPreferenceItems'
 import { useSettingsStore } from '@/store/settings-store'
 import type { AccountData, WalletItem } from '@/types'
+import type { AccountNetworksView } from '../../services/account-networks-client'
 
 function AccountProfile({ walletId, name }: { walletId: string; name: string }) {
   return (
@@ -96,12 +93,13 @@ function CatalogAccountDetail({
   const account = (catalog ?? publicCatalog)?.accounts.find(
     entry => entry.walletId === walletId && entry.accountId === accountId
   )
-  if (account?.walletSource.kind === 'private-key') {
+  if (account?.walletSource.kind === 'private-key' || account?.walletSource.kind === 'hardware') {
     return (
       <AccountDetails
         walletId={account.walletId}
         accountId={account.accountId}
         accountName={catalogAccountDisplayName(account, names)}
+        catalogAccount={account}
       />
     )
   }
@@ -151,12 +149,14 @@ function AccountDetails({
   walletId,
   accountId,
   accountName,
-  retained
+  retained,
+  catalogAccount
 }: {
   walletId: string
   accountId: string
   accountName: string
   retained?: { wallet: WalletItem; account: AccountData }
+  catalogAccount?: AccountNetworksView
 }) {
   const { t } = useTranslation()
   const { navigate, goBack, replace } = useNavigate()
@@ -172,17 +172,17 @@ function AccountDetails({
   const wallet = retained?.wallet
   const account = retained?.account
   const query = new URLSearchParams({ walletId, accountId })
-  const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource)
+  const catalogHardware =
+    catalogAccount?.walletSource.kind === 'hardware' ? catalogAccount.walletSource.hardware : null
+  const isHardwareWallet = isZcashHardwareKeySource(wallet?.keySource) || catalogHardware != null
+  const hardwareVendor =
+    wallet?.keySource === 'ledger' || wallet?.keySource === 'keystone'
+      ? wallet.keySource
+      : (catalogHardware?.vendor ?? null)
+  const isLedgerWallet = hardwareVendor === 'ledger'
   const isCurrentAccount = walletId === currentWalletId && accountId === currentAccountId
   const zcashEnabled = account && isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
-  const showPrivateKey =
-    !isHardwareWallet ||
-    (account != null &&
-      nearAccessKeysEntryVisible({
-        nearFeatureEnabled: nearFeatureEnabled(),
-        account,
-        network: DEFAULT_NETWORK
-      }))
+  const showPrivateKey = !isHardwareWallet
 
   const menuItems = [
     zcashEnabled
@@ -192,7 +192,7 @@ function AccountDetails({
           action: () => navigate(zcashSettingsPath(walletId, accountId))
         }
       : null,
-    wallet?.keySource === 'ledger'
+    isLedgerWallet
       ? {
           label: t('account.addNetworks'),
           icon: 'lucide:hard-drive',
@@ -218,7 +218,7 @@ function AccountDetails({
           label: t('account.walletType'),
           icon: 'lucide:hard-drive',
           value: t('account.hardwareType', {
-            vendor: wallet?.keySource === 'ledger' ? 'Ledger' : 'Keystone'
+            vendor: hardwareVendor === 'ledger' ? 'Ledger' : 'Keystone'
           })
         }
       : wallet && wallet.keySource !== 'private-key'
@@ -247,16 +247,21 @@ function AccountDetails({
 
   async function removeAccount() {
     let removesDeviceWallet = false
+    let catalogWalletName = catalogAccount?.walletDisplayName ?? accountName
+    let catalogAccountIds = [accountId]
     if (!wallet || wallet.accounts.length === 1) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
-        if (
-          !catalog?.accounts.some(
-            item => item.walletId === walletId && item.accountId === accountId
-          )
-        ) {
+        const currentCatalogAccount = catalog?.accounts.find(
+          item => item.walletId === walletId && item.accountId === accountId
+        )
+        if (!catalog || !currentCatalogAccount) {
           throw new Error(t('account.inventoryUnavailable'))
         }
+        catalogWalletName = currentCatalogAccount.walletDisplayName
+        catalogAccountIds = catalog.accounts
+          .filter(item => item.walletId === walletId)
+          .map(item => item.accountId)
         removesDeviceWallet = !catalog.accounts.some(item => item.walletId !== walletId)
       } catch (error) {
         await alert({
@@ -271,13 +276,17 @@ function AccountDetails({
       setRemoveWalletOpen(true)
       return
     }
+    const catalogHardwareRemoval = !wallet && isHardwareWallet
+    const removalName = catalogHardwareRemoval ? catalogWalletName : accountName
     const ok = await confirm({
-      title: t('account.removeAccount'),
+      title: catalogHardwareRemoval ? t('account.removeWallet') : t('account.removeAccount'),
       message: removesDeviceWallet
-        ? t('account.removeLastWalletWarning', { name: accountName })
+        ? t('account.removeLastWalletWarning', { name: removalName })
         : wallet
           ? t('account.removeAccountWarning', { name: accountName })
-          : t('account.removeImportedWarning', { name: accountName }),
+          : catalogHardwareRemoval
+            ? t('account.removeHardwareWarning', { name: catalogWalletName })
+            : t('account.removeImportedWarning', { name: accountName }),
       confirmText: t('common.remove'),
       variant: 'danger'
     })
@@ -287,11 +296,13 @@ function AccountDetails({
         await zcashWalletRuntimeClient.removeAccount(walletId, accountId)
       } else {
         await nativeHardwareWalletClient.removeWallet(walletId)
-        const keys = importedAccountPreferenceKeys(walletId, accountId)
         const settings = useSettingsStore.getState()
-        for (const key of Object.values(keys)) {
-          if (settings.importedAccountPreferences[key])
-            settings.setImportedAccountPreference(key, false)
+        for (const catalogAccountId of catalogAccountIds) {
+          const keys = importedAccountPreferenceKeys(walletId, catalogAccountId)
+          for (const key of Object.values(keys)) {
+            if (settings.importedAccountPreferences[key])
+              settings.setImportedAccountPreference(key, false)
+          }
         }
       }
       await finishAccountRemoval()
@@ -324,7 +335,7 @@ function AccountDetails({
                 target={
                   account
                     ? { kind: 'retained', walletId, account }
-                    : { kind: 'private-key', walletId, accountId }
+                    : { kind: 'catalog', walletId, accountId }
                 }
               />
               {isCurrentAccount && zcashEnabled && (
