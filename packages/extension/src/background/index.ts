@@ -582,6 +582,7 @@ import { lightwalletd } from '@/infrastructure/chains/zcash/lightwalletd-client'
 import { InFlightRequests, SerialTaskQueue, TimeoutError, withTimeout } from '@/lib/async-utils'
 
 import {
+  ensureRpcEndpointPreferencesLoaded,
   refreshRpcEndpointRegistry,
   RPC_REGISTRY_CACHE_KEY,
   syncActiveRpcEndpointPreferencesFromStorage
@@ -2742,6 +2743,7 @@ const multichainStartupReady = runtimeNetworkReady.then(async () => {
         error
       )
     })
+  await ensureRpcEndpointPreferencesLoaded().catch(() => {})
   await scheduleMultichainRuntimeReload()
 })
 
