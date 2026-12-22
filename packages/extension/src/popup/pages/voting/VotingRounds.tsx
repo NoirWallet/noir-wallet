@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
+import { cn } from '@/lib/utils'
 import { Button } from '@/popup/components/ui/button'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
@@ -8,15 +9,15 @@ import { InlineError } from '@/popup/components/common/InlineError'
 import { useWalletStore } from '@/store/wallet-store'
 import { useNavigate } from '@/popup/provider/Router'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { readVotingRecord } from '@/lib/voting-draft'
 import {
   getVotingDisplayStatus,
   formatVotingDate,
   parseVotingDiscovery,
   parseVotingRoundStatus,
-  votingErrorKey,
-  votingErrorMessage
+  votingErrorKey
 } from '@/lib/voting'
-import type { VotingDiscovery, VotingRoundStatus } from '@/core/worker/types'
+import type { VotingDiscovery } from '@/core/worker/types'
 
 export function VotingRounds() {
   const walletId = useWalletStore(state => state.currentWalletId)
@@ -36,7 +37,9 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
   const { t } = useTranslation()
   const { navigate } = useNavigate()
   const [discovery, setDiscovery] = useState<VotingDiscovery | null>(null)
-  const [statuses, setStatuses] = useState<Record<string, VotingRoundStatus | null>>({})
+  const [statuses, setStatuses] = useState<
+    Record<string, ReturnType<typeof getVotingDisplayStatus>>
+  >({})
   const [error, setError] = useState<MessageKey | null>(null)
   const [loading, setLoading] = useState(false)
   const sequence = useRef(0)
@@ -57,15 +60,18 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
       const entries = await Promise.all(
         result.accepted.map(async round => {
           try {
+            const scope = { walletId, accountId, roundId: round.roundId }
             const value = await zcashWalletRuntimeClient.voting<unknown>({
-              walletId,
-              accountId,
-              action: 'roundStatus',
-              roundId: round.roundId
+              ...scope,
+              action: 'roundStatus'
             })
-            return [round.roundId, parseVotingRoundStatus(value)] as const
+            const status = parseVotingRoundStatus(value, round.roundId)
+            const used =
+              status.nextAction === 'delegation_rejected' &&
+              (await readVotingRecord(scope))?.kind === 'used'
+            return [round.roundId, getVotingDisplayStatus(round, status, used)] as const
           } catch {
-            return [round.roundId, null] as const
+            return [round.roundId, getVotingDisplayStatus(round, null)] as const
           }
         })
       )
@@ -116,8 +122,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
           <p className="text-sm text-muted">{t('voting.noRounds')}</p>
         )}
         {discovery?.accepted.map(round => {
-          const status = statuses[round.roundId] ?? null
-          const displayStatus = getVotingDisplayStatus(round, status)
+          const displayStatus = statuses[round.roundId]
           return (
             <button
               key={round.roundId}
@@ -127,14 +132,28 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
             >
               <div className="flex items-start justify-between gap-3">
                 <span className="min-w-0 text-sm font-medium">{round.name}</span>
-                <span className="shrink-0 text-xs capitalize text-muted">
-                  {t(`voting.${displayStatus}`)}
-                </span>
+                {displayStatus && (
+                  <span
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium capitalize',
+                      displayStatus === 'active' || displayStatus === 'voted'
+                        ? 'bg-primary/10 text-primary'
+                        : displayStatus === 'voting'
+                          ? 'bg-blue-400/10 text-blue-300'
+                          : 'bg-white/5 text-wallet-secondary'
+                    )}
+                  >
+                    {displayStatus === 'voted' && <Icon icon="lucide:check" width={13} />}
+                    {t(`voting.${displayStatus}`)}
+                  </span>
+                )}
               </div>
               <div className="mt-2 flex justify-between gap-3 text-xs text-muted">
                 <span>{t('voting.proposals', { count: round.proposalCount })}</span>
                 <span className="text-right">
-                  {t('voting.ends', { date: formatVotingDate(round.endsAt) })}
+                  {t(displayStatus === 'closed' ? 'voting.ended' : 'voting.ends', {
+                    date: formatVotingDate(round.endsAt)
+                  })}
                 </span>
               </div>
             </button>
@@ -143,7 +162,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
         {discovery?.rejected.map(round => (
           <div key={round.roundId} className="rounded-lg border border-border px-4 py-3">
             <div className="text-sm font-medium">{t('voting.pollUnavailable')}</div>
-            <p className="mt-1 text-xs text-muted">{votingErrorMessage(round.code, t)}</p>
+            <p className="mt-1 text-xs text-muted">{t(votingErrorKey(round.code))}</p>
           </div>
         ))}
       </div>

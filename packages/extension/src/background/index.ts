@@ -22,7 +22,9 @@ import {
   parseSelectedChainIds,
   parseSelectedNetworkFamilies
 } from '@/core/wallet/account-network-selection'
-import { setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
+import { setAccountNetworkSelection, WALLET_STATE_KEY } from '@/lib/wallet-metadata-storage'
+import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
+import { invalidateVotingDrafts } from '@/lib/voting-draft'
 import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
 import {
   saveSwapApprovalContinuation,
@@ -2323,6 +2325,9 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   })
 }
 accountContextTransition.registerInvalidator({
+  invalidate: request => invalidateVotingDrafts(request).catch(() => {})
+})
+accountContextTransition.registerInvalidator({
   invalidate: async request => {
     const scope = {
       keyDomainId: parseKeyDomainId(request.scope.walletId),
@@ -2999,6 +3004,16 @@ chrome.alarms.onAlarm.addListener(alarm => {
 })
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  const descriptor = areaName === 'session' && changes[CREDENTIAL_SESSION_DESCRIPTOR_KEY]
+  if (
+    (descriptor &&
+      (descriptor.oldValue?.globalUnlockEpoch !== descriptor.newValue?.globalUnlockEpoch ||
+        JSON.stringify(descriptor.oldValue?.unlockedCredentials) !==
+          JSON.stringify(descriptor.newValue?.unlockedCredentials))) ||
+    (areaName === 'local' && (changes[WALLET_STATE_KEY] || changes[SETTINGS_STORAGE_KEY]))
+  ) {
+    void runtimeNetworkReady.then(() => invalidateVotingDrafts()).catch(() => {})
+  }
   if (areaName === 'local' && changes[RPC_REGISTRY_CACHE_KEY]?.newValue !== undefined) {
     void applyRefreshedZcashRpcPool(true).catch(error => {
       console.warn('[Background] RPC registry reload failed:', error)
