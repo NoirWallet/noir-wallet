@@ -1,3 +1,4 @@
+import { isHardwareDeviceSelectionCancelled } from '../../lib/hardware-signing-error'
 import { isLedgerTransportUnavailable } from './ledger-sign-link'
 
 export type LedgerApprovalRead =
@@ -138,6 +139,59 @@ export function ledgerApprovalChooserRequested(input: {
 
 export function initialLedgerApprovalState(): LedgerApprovalState {
   return { phase: 'idle', read: { status: 'disconnected' }, sheet: null }
+}
+
+export type LedgerAppAutoOpenEpisode = {
+  readonly expectedApp: string | null
+  readonly attempted: boolean
+}
+
+export type LedgerAppAutoOpenEvent =
+  | { readonly type: 'state'; readonly state: LedgerApprovalState }
+  | { readonly type: 'attempted' }
+  | { readonly type: 'retry' }
+  | { readonly type: 'usb-replug' }
+
+export function initialLedgerAppAutoOpenEpisode(): LedgerAppAutoOpenEpisode {
+  return { expectedApp: null, attempted: false }
+}
+
+function wrongAppExpectedApp(state: LedgerApprovalState): string | null {
+  if (state.phase === 'blocked' && state.block.kind === 'wrong-app') return state.block.expectedApp
+  return null
+}
+
+export function reduceLedgerAppAutoOpen(
+  episode: LedgerAppAutoOpenEpisode,
+  event: LedgerAppAutoOpenEvent
+): { readonly episode: LedgerAppAutoOpenEpisode; readonly shouldOpen: boolean } {
+  switch (event.type) {
+    case 'state': {
+      const expectedApp = wrongAppExpectedApp(event.state)
+      if (expectedApp === null) {
+        return { episode: initialLedgerAppAutoOpenEpisode(), shouldOpen: false }
+      }
+      if (episode.expectedApp !== expectedApp || !episode.attempted) {
+        return { episode: { expectedApp, attempted: false }, shouldOpen: true }
+      }
+      return { episode: { expectedApp, attempted: true }, shouldOpen: false }
+    }
+    case 'attempted':
+      return {
+        episode: { expectedApp: episode.expectedApp, attempted: true },
+        shouldOpen: false
+      }
+    case 'retry':
+    case 'usb-replug':
+      return {
+        episode: { expectedApp: episode.expectedApp, attempted: false },
+        shouldOpen: false
+      }
+    default: {
+      const unreachable: never = event
+      return unreachable
+    }
+  }
 }
 
 export function ledgerApprovalView(
@@ -396,6 +450,34 @@ export function collectLedgerApprovalErrorFields(error: unknown): {
 
 function nearMessageStatus(text: string, word: '6985' | '6901'): boolean {
   return new RegExp(`0x${word}\\b`, 'i').test(text)
+}
+
+export function ledgerApprovalReadFromError(
+  error: unknown,
+  expectedApp: string
+): LedgerApprovalRead {
+  if (isHardwareDeviceSelectionCancelled(error)) return { status: 'needs-permission' }
+  const { text, codes } = collectLedgerApprovalErrorFields(error)
+  if (
+    codes.has('5515') ||
+    codes.has('6982') ||
+    /SecurityStatusNotSatisfiedError|LockedDeviceError/i.test(text)
+  ) {
+    return { status: 'locked' }
+  }
+  if (codes.has('6901') || /\bDeviceBusyError\b/.test(text)) return { status: 'busy' }
+  if (codes.has('6807') || /OpenAppCommandError|Unknown application name/i.test(text)) {
+    return { status: 'app-missing', expectedApp }
+  }
+  if (
+    codes.has('5501') ||
+    /\bActionRefusedError\b/.test(text) ||
+    /Action refused on device/i.test(text)
+  ) {
+    return { status: 'wrong-app', expectedApp }
+  }
+  if (isLedgerTransportUnavailable(error)) return { status: 'disconnected' }
+  return { status: 'disconnected' }
 }
 
 export function ledgerApprovalSignOutcome(

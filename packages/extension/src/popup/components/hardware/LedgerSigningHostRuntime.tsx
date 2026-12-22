@@ -10,10 +10,13 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { LedgerDeviceSheets } from '@/popup/components/hardware/ledger-approval/LedgerDeviceSheets'
 import { LedgerSignDrawer } from '@/popup/components/hardware/ledger-approval/LedgerSignDrawer'
 import {
+  initialLedgerAppAutoOpenEpisode,
   initialLedgerApprovalState,
   ledgerApprovalAppName,
   ledgerApprovalChooserRequested,
+  reduceLedgerAppAutoOpen,
   reduceLedgerApproval,
+  type LedgerAppAutoOpenEpisode,
   type LedgerApprovalRead,
   type LedgerApprovalState
 } from '@/popup/services/ledger-approval-status'
@@ -83,6 +86,11 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
   const lifetime = useRef(new AbortController())
   const signingFlight = useRef(false)
   const expectedAppRef = useRef<string | null>(null)
+  const autoOpenEpisode = useRef<LedgerAppAutoOpenEpisode>(initialLedgerAppAutoOpenEpisode())
+  const openAppFlight = useRef<{
+    readonly signal: AbortSignal
+    readonly promise: Promise<void>
+  } | null>(null)
   const hostRef = useRef<LedgerHostBinding | null>(null)
   const handoffRef = useRef<{ readonly workId: string; readonly tabId?: number } | null>(null)
   const approvalWaiters = useRef<Array<() => void>>([])
@@ -96,7 +104,51 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     approvalRef.current = next
     setApproval(next)
     while (approvalWaiters.current.length > 0) approvalWaiters.current.pop()?.()
+    considerAutoOpenApp(next)
     return next
+  }
+
+  function considerAutoOpenApp(state: LedgerApprovalState): void {
+    const reduced = reduceLedgerAppAutoOpen(autoOpenEpisode.current, { type: 'state', state })
+    autoOpenEpisode.current = reduced.episode
+    if (!reduced.shouldOpen || !reduced.episode.expectedApp) return
+    autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+      type: 'attempted'
+    }).episode
+    void openApprovalApp()
+  }
+
+  function openApprovalApp(): Promise<void> {
+    const signal = lifetime.current.signal
+    if (openAppFlight.current?.signal === signal) return openAppFlight.current.promise
+    const expected = autoOpenEpisode.current.expectedApp ?? expectedAppRef.current
+    if (!expected) return Promise.resolve()
+    const flight = {
+      signal,
+      promise: Promise.resolve()
+    }
+    openAppFlight.current = flight
+    flight.promise = (async () => {
+      setSheetBusy(true)
+      try {
+        const api = await deviceApi()
+        const read = await api.openLedgerApprovalApp({
+          transport: USB,
+          device: deviceRef.current,
+          expectedApp: expected,
+          signal
+        })
+        if (signal.aborted || lifetime.current.signal !== signal) return
+        dispatch({ type: 'read', cause: 'retry', read })
+      } catch {
+        if (signal.aborted || lifetime.current.signal !== signal) return
+        dispatch({ type: 'read', cause: 'retry', read: { status: 'disconnected' } })
+      } finally {
+        if (openAppFlight.current === flight) openAppFlight.current = null
+        if (!openAppFlight.current) setSheetBusy(false)
+      }
+    })()
+    return flight.promise
   }
 
   function rememberExpectedApp(app: string): void {
@@ -110,6 +162,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     setApproval(next)
     expectedAppRef.current = null
     setExpectedApp(null)
+    autoOpenEpisode.current = initialLedgerAppAutoOpenEpisode()
     setError(null)
     while (approvalWaiters.current.length > 0) approvalWaiters.current.pop()?.()
   }
@@ -760,6 +813,11 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       if (approvalRef.current.phase === 'signing' || approvalRef.current.phase === 'rechecking') {
         return
       }
+      if (cause === 'post-plug') {
+        autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+          type: 'usb-replug'
+        }).episode
+      }
       void readDevice(false, cause === 'poll' ? { skipWhenBusy: true } : undefined).then(result => {
         if (!result || lifetime.current.signal.aborted) return
         dispatch({ type: 'read', cause, read: result.read })
@@ -960,20 +1018,13 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
           void processWork(pending)
         }}
         onOpenApp={() => {
-          const expected = expectedAppRef.current
-          if (!expected) return
-          setSheetBusy(true)
-          void deviceApi()
-            .then(api =>
-              api.openLedgerApprovalApp({
-                transport: USB,
-                device: deviceRef.current,
-                expectedApp: expected,
-                signal: lifetime.current.signal
-              })
-            )
-            .then(read => dispatch({ type: 'read', cause: 'retry', read }))
-            .finally(() => setSheetBusy(false))
+          autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+            type: 'retry'
+          }).episode
+          autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+            type: 'attempted'
+          }).episode
+          void openApprovalApp()
         }}
         onHandoff={() => void handoff()}
         onReject={() => void cancelActive()}

@@ -7,19 +7,18 @@ import {
   type DiscoveredDevice,
   type LedgerTransport
 } from '@/lib/ledger/device'
-import { isHardwareDeviceSelectionCancelled } from '@/lib/hardware-signing-error'
 import type { LedgerDeviceSigningResponse } from '@/core/keyring/protocol/ledger-signing'
 import {
-  collectLedgerApprovalErrorFields,
+  ledgerApprovalReadFromError,
   ledgerApprovalSignOutcome,
   ledgerInteractionReviewsPayload,
   type LedgerApprovalRead,
   type LedgerSignOutcome
 } from './ledger-approval-status'
-import { isLedgerTransportUnavailable, selectSilentLedgerDevice } from './ledger-sign-link'
+import { selectSilentLedgerDevice } from './ledger-sign-link'
 import { loadLedgerSigningView, signLedgerDeviceRequest } from './ledger-signing-client'
 
-export { ledgerApprovalSignOutcome }
+export { ledgerApprovalReadFromError, ledgerApprovalSignOutcome }
 
 const SESSION_LOCK = 'noir-ledger-device-session'
 
@@ -27,24 +26,6 @@ export async function ledgerApprovalSessionBusy(): Promise<boolean> {
   if (!navigator.locks?.query) return false
   const snapshot = await navigator.locks.query()
   return snapshot.held?.some(lock => lock.name === SESSION_LOCK) ?? false
-}
-
-function readFromError(error: unknown, expectedApp: string): LedgerApprovalRead {
-  if (isHardwareDeviceSelectionCancelled(error)) return { status: 'needs-permission' }
-  const { text, codes } = collectLedgerApprovalErrorFields(error)
-  if (
-    codes.has('5515') ||
-    codes.has('6982') ||
-    /SecurityStatusNotSatisfiedError|LockedDeviceError/i.test(text)
-  ) {
-    return { status: 'locked' }
-  }
-  if (codes.has('6901') || /\bDeviceBusyError\b/.test(text)) return { status: 'busy' }
-  if (codes.has('6807') || /OpenAppCommandError|Unknown application name/i.test(text)) {
-    return { status: 'app-missing', expectedApp }
-  }
-  if (isLedgerTransportUnavailable(error)) return { status: 'disconnected' }
-  return { status: 'disconnected' }
 }
 
 async function readConnectedApp(
@@ -60,7 +41,7 @@ async function readConnectedApp(
       return { status: 'ready' }
     })
   } catch (error) {
-    return readFromError(error, expectedApp)
+    return ledgerApprovalReadFromError(error, expectedApp)
   }
 }
 
@@ -77,7 +58,7 @@ export async function probeLedgerApprovalDevice(input: {
       const read = await readConnectedApp(input.transport, device, input.expectedApp, input.signal)
       return { read, device }
     } catch (error) {
-      return { read: readFromError(error, input.expectedApp) }
+      return { read: ledgerApprovalReadFromError(error, input.expectedApp) }
     }
   }
   const devices = await listPermittedLedgerDevices(input.transport, input.signal)
@@ -111,7 +92,7 @@ export async function openLedgerApprovalApp(input: {
       }
     )
   } catch (error) {
-    return readFromError(error, input.expectedApp)
+    return ledgerApprovalReadFromError(error, input.expectedApp)
   }
 }
 
