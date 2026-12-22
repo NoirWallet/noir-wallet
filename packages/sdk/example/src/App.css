@@ -501,34 +501,24 @@
 
 .install-prompt,
 .connect-section {
-  min-height: 300px;
   display: flex;
   align-items: center;
-  flex-direction: column;
-  justify-content: center;
-  padding: 44px 28px;
-  text-align: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
 }
 
 .empty-state-icon {
-  margin-bottom: 18px;
   border: 1px solid rgba(0, 209, 138, 0.2);
   background: rgba(0, 209, 138, 0.08);
   color: var(--color-primary);
   box-shadow: 0 14px 36px rgba(0, 209, 138, 0.1);
 }
 
-.install-prompt h2,
-.connect-section h2 {
-  margin-bottom: 7px;
-  font-size: 20px;
-  letter-spacing: -0.03em;
-}
-
 .install-prompt p,
 .connect-section p {
-  max-width: 420px;
-  margin-bottom: 21px;
+  flex: 1 1 200px;
   color: var(--text-secondary);
   font-size: 13px;
 }
@@ -627,12 +617,11 @@
 }
 
 .balance-value {
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 14px;
   font-weight: 650;
-  text-overflow: ellipsis;
 }
 
 .balance-value.highlight {
@@ -703,6 +692,8 @@
 
 .result-code {
   min-width: 0;
+  max-height: 9rem;
+  overflow-y: auto;
   display: block;
   flex: 1;
   padding: 8px 10px;
@@ -863,7 +854,14 @@
     flex-direction: column;
   }
 
+  .tab-nav {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tab-btn,
   .tab-disconnect {
+    padding-inline: 5px;
     margin-left: 0;
   }
 

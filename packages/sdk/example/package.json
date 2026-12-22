@@ -5,13 +5,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "build:deps": "pnpm --filter @noir-wallet/example^... run build",
+    "dev": "pnpm run build:deps && vite",
+    "build": "pnpm run build:deps && tsc && vite build",
     "preview": "vite preview",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
     "@noir-wallet/sdk": "workspace:*",
+    "@noir-wallet/zcash-verify": "workspace:*",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "viem": "^2.55.19"

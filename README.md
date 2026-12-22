@@ -50,7 +50,9 @@ The documentation site's source is `packages/docs/content/docs/`. The top-level 
 
 ## Security
 
-- Audits by BlockSec: Noir Wallet Token Wrap (Dec 2026), Zcash Wallet WASM (Jun 2026) — [blocksecteam/audit-reports](https://github.com/blocksecteam/audit-reports)
+- **SlowMist (Dec 2026):** [Wallet SDK audit: Zcash and Multichain WASM](https://github.com/slowmist/Knowledge-Base/blob/master/open-report-V2/blockchain-application/Noir%20Wallet%20WASM%20Wallet%20SDK%20-%20SlowMist%20Audit%20Report.pdf)
+- **BlockSec (Dec 2026):** [Token Wrap audit: NEAR factory and pool contracts](https://github.com/blocksecteam/audit-reports/blob/main/rust/blocksec_noir_wallet_token_wrap_signed_20261210.pdf)
+- **BlockSec (Jun 2026):** [Zcash Wallet WASM audit](https://github.com/blocksecteam/audit-reports/blob/main/rust/blocksec_noirwallet_zcash_wallet_wasm_signed_20260609.pdf)
 - Bug bounty: [hackenproof.com/programs/noirwallet](https://hackenproof.com/programs/noirwallet)
 
 ## Quick Start

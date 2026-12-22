@@ -1,0 +1,16 @@
+{
+  "name": "zcash-verify",
+  "type": "module",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "files": [
+    "zcash_verify_bg.wasm",
+    "zcash_verify.js",
+    "zcash_verify.d.ts"
+  ],
+  "main": "zcash_verify.js",
+  "types": "zcash_verify.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
