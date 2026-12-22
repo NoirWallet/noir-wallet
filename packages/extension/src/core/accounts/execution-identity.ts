@@ -90,12 +90,40 @@ export function executionCapabilities(
   if (evm && !evm.transaction) return unavailable
   const personalSign = signing.messageFormats.includes('eip191') && (evm?.personalSign ?? true)
   const typedData = signing.messageFormats.includes('eip712') && (evm?.typedData ?? true)
+  // NEAR messageFormats is empty, so typedData cannot stand in for dApp signing.
+  const nearPrivateDapp = chain.family === 'near' && mode === 'private'
   return Object.freeze({
     transaction: true,
     personalSign,
     typedData,
-    dapp: evm?.dapp ?? typedData,
+    dapp: evm?.dapp ?? (nearPrivateDapp || typedData),
     approval: evm?.approval ?? typedData,
     combinedApproval: evm?.combinedApproval ?? (typedData && source.kind !== 'hardware')
   })
+}
+
+export type NearDAppSigningKind =
+  | 'near-transaction'
+  | 'pea-near-transaction'
+  | 'near-nep413-message'
+  | 'pea-near-message'
+
+export interface NearDAppExecutionIdentity {
+  readonly mode: ExecutionMode
+  readonly address: string
+  readonly publicKey: string
+  readonly signingKind: NearDAppSigningKind
+  readonly revision: number
+}
+
+export function nearDAppTransactionSigningKind(
+  mode: ExecutionMode
+): Extract<NearDAppSigningKind, 'near-transaction' | 'pea-near-transaction'> {
+  return mode === 'private' ? 'pea-near-transaction' : 'near-transaction'
+}
+
+export function nearDAppMessageSigningKind(
+  mode: ExecutionMode
+): Extract<NearDAppSigningKind, 'near-nep413-message' | 'pea-near-message'> {
+  return mode === 'private' ? 'pea-near-message' : 'near-nep413-message'
 }

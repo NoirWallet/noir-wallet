@@ -2108,7 +2108,7 @@ export class DAppHandler {
   countPendingApprovalsForContext(
     walletId: string,
     accountId: string,
-    chainId: 'zcash' | 'evm' | 'bitcoin'
+    chainId: 'zcash' | 'evm' | 'bitcoin' | 'near'
   ): number {
     const actions = APPROVAL_ACTION_PREFIXES[chainId]
     return pendingRequestsManager.countContext(walletId, accountId, action =>
@@ -2119,7 +2119,7 @@ export class DAppHandler {
   cancelPendingApprovalsForContext(
     walletId: string,
     accountId: string,
-    chainId: 'zcash' | 'evm' | 'bitcoin'
+    chainId: 'zcash' | 'evm' | 'bitcoin' | 'near'
   ): number {
     const actions = APPROVAL_ACTION_PREFIXES[chainId]
     return pendingRequestsManager.cancelContextMatching(walletId, accountId, action =>

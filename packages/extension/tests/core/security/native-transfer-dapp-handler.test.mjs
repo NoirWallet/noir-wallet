@@ -206,3 +206,58 @@ for (const config of configs) {
     })
   })
 }
+
+test('NEAR private execution lists only the current Incognito account', async () => {
+  const config = configs.find(item => item.providerId === 'near')
+  const currentId = JSON.stringify(['wallet-1', 'account-1'])
+  const secondId = JSON.stringify(['wallet-2', 'account-2'])
+  const incognitoAddress = 'aa'.repeat(32)
+  const state = harness(config, {
+    approvalSelectedIds: [currentId, secondId],
+    listAccounts: async () => [
+      {
+        id: currentId,
+        label: 'Wallet 1 · Account 1',
+        reference: { walletId: 'wallet-1', accountId: 'account-1' },
+        address: config.address
+      },
+      {
+        id: secondId,
+        label: 'Wallet 2 · Account 2',
+        reference: { walletId: 'wallet-2', accountId: 'account-2' },
+        address: 'second.testnet'
+      }
+    ],
+    resolveExecutionIdentity: async () => ({
+      mode: 'private',
+      address: incognitoAddress,
+      publicKey: `ed25519:${'2'.repeat(32)}`,
+      revision: 1
+    })
+  })
+
+  await expect(
+    state.handler.request({ method: 'connect' }, 'https://dapp.example', {})
+  ).resolves.toEqual({
+    address: incognitoAddress,
+    publicKey: `ed25519:${'2'.repeat(32)}`
+  })
+  await expect(
+    state.handler.request({ method: 'getAccounts' }, 'https://dapp.example', {})
+  ).resolves.toEqual([incognitoAddress])
+})
+
+test('NEAR failed private identity does not fall back to the public account list', async () => {
+  const config = configs.find(item => item.providerId === 'near')
+  const state = harness(config, {
+    resolveExecutionIdentity: async () => {
+      throw new Error('Incognito NEAR identity is unavailable')
+    }
+  })
+  await expect(
+    state.handler.request({ method: 'connect' }, 'https://dapp.example', {})
+  ).rejects.toThrow('Incognito NEAR identity is unavailable')
+  await expect(
+    state.handler.request({ method: 'getAccounts' }, 'https://dapp.example', {})
+  ).resolves.toEqual([])
+})

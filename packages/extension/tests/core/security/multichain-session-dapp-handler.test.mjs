@@ -527,7 +527,16 @@ test('shared EVM selection cannot widen a scope with a narrower account request'
   expect(getStored()).toBeNull()
 })
 
-function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
+const near = 'near:mainnet'
+const nearPublicAddress = 'alice.near'
+const nearIncognitoAddress = 'b'.repeat(64)
+
+function firstPartyFixture({
+  executionAccounts,
+  executionMode = 'main',
+  nearExecutionAccounts,
+  includeNear = false
+} = {}) {
   const values = new Map()
   let writes = 0
   const manager = new DAppManager({
@@ -551,7 +560,8 @@ function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
         [ethereum]: [{ reference, address }],
         [custom]: [{ reference, address }],
         [zcash]: [{ reference: other, address: 'u1publicfixture' }],
-        [bitcoin]: [{ reference: other, address: 'bc1publicfixture' }]
+        [bitcoin]: [{ reference: other, address: 'bc1publicfixture' }],
+        ...(includeNear ? { [near]: [{ reference, address: nearPublicAddress }] } : {})
       }
     }
   }
@@ -559,7 +569,34 @@ function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
     manager,
     readFirstPartySnapshot: async () => state.snapshot,
     readZcashAccounts: async () => state.zcashAddresses,
-    ...(executionAccounts === undefined ? {} : { executionAccounts })
+    ...(executionAccounts === undefined ? {} : { executionAccounts }),
+    ...(includeNear
+      ? {
+          near: {
+            prepareSessionAccountSelection: async () => ({
+              chainId: near,
+              chainName: 'NEAR',
+              iconChain: 'near',
+              accounts: [
+                {
+                  id: 'account-1',
+                  label: 'Account 1',
+                  address: nearExecutionAccounts?.[0] ?? nearPublicAddress,
+                  reference,
+                  required: true
+                }
+              ],
+              preselectedIds: ['account-1'],
+              activeReference: reference,
+              activeAddress: nearExecutionAccounts?.[0] ?? nearPublicAddress
+            }),
+            resolveSessionAccountSelection: async (value, ids) =>
+              selectDAppSessionAccounts(value, ids),
+            getSessionAccounts: async () => nearExecutionAccounts ?? [nearPublicAddress]
+          },
+          nearScope: { chainId: near, chainName: 'NEAR', iconChain: 'near' }
+        }
+      : {})
   }
   return {
     ...createHandler(options),
@@ -752,5 +789,25 @@ test('first-party sessions retain the current Private EVM identity without a Mai
         executionAccounts[0] === privateAddress ? [`${chainId}:${privateAddress}`] : []
       )
     }
+  }
+})
+
+test('first-party sessions retain the current Private NEAR identity without a public fallback', async () => {
+  for (const nearExecutionAccounts of [[nearIncognitoAddress], [], [nearPublicAddress]]) {
+    const { handler } = firstPartyFixture({
+      executionMode: 'private',
+      includeNear: true,
+      nearExecutionAccounts
+    })
+    const session = await handler.request(
+      { method: 'wallet_getSession' },
+      'https://app.zknoir.com',
+      {}
+    )
+    expect(session.scopes[near].accounts).toEqual(
+      nearExecutionAccounts[0] === nearIncognitoAddress
+        ? [`${near}:${nearIncognitoAddress}`]
+        : []
+    )
   }
 })

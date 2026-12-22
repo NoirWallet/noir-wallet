@@ -8,6 +8,7 @@ import {
 import type { KeyDomainId, KeyDomainSource } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
 import type { SigningInteraction } from '@/infrastructure/keyring/multichain/signing-adapter-common'
+import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { DAppHandler } from './dapp-handler'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
 import {
@@ -66,6 +67,20 @@ export interface BackgroundNativeTransferDAppHandlerOptions<
   readonly hasUnlockSession: () => Promise<boolean>
   readonly runActiveOperation: <T>(operation: () => Promise<T>) => Promise<T>
   readonly parseAddress: (value: string) => string
+  readonly resolveExecutionIdentity?: (
+    account: Readonly<{
+      context: Context
+      reference: { readonly walletId: KeyDomainId; readonly accountId: string }
+      mainAddress: string
+    }>
+  ) => Promise<
+    Readonly<{
+      mode: DAppExecutionMode
+      address: string
+      publicKey?: string
+      revision?: number
+    }>
+  >
 }
 
 export interface NativeTransferDAppRequest {
@@ -86,6 +101,8 @@ interface ActiveDAppAccount<
   readonly reference: { readonly walletId: KeyDomainId; readonly accountId: string }
   readonly address: string
   readonly publicKey?: string
+  readonly executionMode: DAppExecutionMode
+  readonly modeRevision: number
 }
 
 export type AuthorizedNativeAccount<
@@ -135,7 +152,9 @@ function activeAccountsEqual(left: ActiveDAppAccount, right: ActiveDAppAccount):
     left.context.accountIndex === right.context.accountIndex &&
     left.context.publicKey === right.context.publicKey &&
     left.address === right.address &&
-    left.publicKey === right.publicKey
+    left.publicKey === right.publicKey &&
+    left.executionMode === right.executionMode &&
+    left.modeRevision === right.modeRevision
   )
 }
 
@@ -163,6 +182,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
     action: Action
     matchesSigner: boolean
     inActiveOperation?: boolean
+    executionMode?: DAppExecutionMode
   }
 ) {
   const { walletId } = active.reference
@@ -191,6 +211,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
     const decision = await options.requestApproval(origin, action, {
       chainName: options.network.displayName,
       review: { chainId, operation, summary, payloadFingerprint, expiresAt },
+      ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
       ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
       ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
     })
@@ -347,14 +368,34 @@ export class BackgroundNativeTransferDAppHandler<
         `The active wallet has no ${this.options.familyName} account.`
       )
     }
+    const reference = Object.freeze({
+      walletId: context.chainAccount.scope.keyDomainId,
+      accountId: context.chainAccount.scope.accountId
+    })
+    const mainAddress = this.options.parseAddress(context.chainAccount.identity.value)
+    const executionIdentity = this.options.resolveExecutionIdentity
+      ? await this.options.resolveExecutionIdentity({ context, reference, mainAddress })
+      : Object.freeze({
+          mode: 'main' as const,
+          address: mainAddress,
+          publicKey: context.publicKey,
+          revision: 0
+        })
+    const address = this.options.parseAddress(executionIdentity.address)
+    if (executionIdentity.mode === 'main' && address !== mainAddress) {
+      throw new NativeTransferProviderError(
+        4100,
+        `Main execution identity does not match the active ${this.options.familyName} account.`
+      )
+    }
+    const publicKey = executionIdentity.publicKey ?? context.publicKey
     return Object.freeze({
       context,
-      reference: Object.freeze({
-        walletId: context.chainAccount.scope.keyDomainId,
-        accountId: context.chainAccount.scope.accountId
-      }),
-      address: this.options.parseAddress(context.chainAccount.identity.value),
-      ...(context.publicKey === undefined ? {} : { publicKey: context.publicKey })
+      reference,
+      address,
+      executionMode: executionIdentity.mode,
+      modeRevision: executionIdentity.revision ?? 0,
+      ...(publicKey === undefined ? {} : { publicKey })
     })
   }
 
@@ -370,14 +411,17 @@ export class BackgroundNativeTransferDAppHandler<
   ): Promise<readonly DAppChainAccountDescriptor[]> {
     const listed = (await this.options.listAccounts?.()) ?? []
     const activeDescriptor = listed.find(item => accountRefsEqual(item.reference, active.reference))
-    const current =
-      activeDescriptor ??
-      Object.freeze({
-        id: JSON.stringify([active.reference.walletId, active.reference.accountId]),
-        label: 'Current account',
-        reference: active.reference,
-        address: active.address
-      })
+    const current = Object.freeze(
+      activeDescriptor
+        ? { ...activeDescriptor, address: active.address }
+        : {
+            id: JSON.stringify([active.reference.walletId, active.reference.accountId]),
+            label: 'Current account',
+            reference: active.reference,
+            address: active.address
+          }
+    )
+    if (active.executionMode === 'private') return Object.freeze([current])
     return Object.freeze([
       current,
       ...listed.filter(item => !accountRefsEqual(item.reference, active.reference))
@@ -454,6 +498,7 @@ export class BackgroundNativeTransferDAppHandler<
         chainId: this.options.chainId,
         chainName: this.options.chainName,
         address: active.address,
+        executionMode: active.executionMode,
         accounts: available.map(item => ({
           id: item.id,
           label: item.label,

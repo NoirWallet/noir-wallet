@@ -502,7 +502,8 @@ import {
 import {
   dappExecutionModeCoordinator,
   dappExecutionModeRequestGate,
-  readAccountIncognitoSetup
+  readAccountIncognitoSetup,
+  readDAppExecutionModeState
 } from './dapp-execution-mode'
 import {
   rememberAccountIncognitoSetup,
@@ -1217,6 +1218,7 @@ async function notifyDAppExecutionModeChanged(
   state: DAppExecutionModeState
 ): Promise<void> {
   dappHandler.cancelPendingApprovalsForContext(scope.keyDomainId, scope.accountId, 'evm')
+  dappHandler.cancelPendingApprovalsForContext(scope.keyDomainId, scope.accountId, 'near')
   void multichainStartupReady
     .then(() => multichainRuntimeReady)
     .then(() =>
@@ -1232,6 +1234,7 @@ async function notifyDAppExecutionModeChanged(
         }
         await Promise.allSettled([
           notifyEvmAccountsChanged(),
+          nearDAppHandler?.notifyAccountsChanged(),
           multichainSessionDAppHandler?.notifyAllSessionsChanged({ storedAuthorizationOnly: true })
         ])
       })
@@ -1248,14 +1251,24 @@ const dappExecutionModeTransitionCoordinator = new DAppExecutionModeTransitionCo
         scope.accountId,
         'evm'
       )
+      const nearPending = dappHandler.countPendingApprovalsForContext(
+        scope.keyDomainId,
+        scope.accountId,
+        'near'
+      )
       const persisted = await evmDAppOperationStore.listForScope(scope.keyDomainId, scope.accountId)
-      return Math.max(inMemory, persisted.length)
+      return Math.max(inMemory, persisted.length) + nearPending
     },
     cancel: async scope => {
       const inMemory = dappHandler.cancelPendingApprovalsForContext(
         scope.keyDomainId,
         scope.accountId,
         'evm'
+      )
+      const nearCancelled = dappHandler.cancelPendingApprovalsForContext(
+        scope.keyDomainId,
+        scope.accountId,
+        'near'
       )
       const persisted = await evmDAppOperationStore.listForScope(scope.keyDomainId, scope.accountId)
       for (const operation of persisted) {
@@ -1265,7 +1278,7 @@ const dappExecutionModeTransitionCoordinator = new DAppExecutionModeTransitionCo
         })
         await evmDAppOperationStore.delete(operation.transactionId)
       }
-      return Math.max(inMemory, persisted.length)
+      return Math.max(inMemory, persisted.length) + nearCancelled
     }
   },
   notifyDAppExecutionModeChanged,
@@ -5809,7 +5822,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     accountContextTransition
       .runActiveOperation(async () => {
         await rehydrateWalletStore()
-        return dappExecutionModeCoordinator.read(await requireActiveDAppExecutionModeScope())
+        return readDAppExecutionModeState(
+          await requireActiveDAppExecutionModeScope(),
+          resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings())
+        )
       })
       .then(state => sendResponse({ success: true, state }))
       .catch(error =>

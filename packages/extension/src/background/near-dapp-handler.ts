@@ -20,6 +20,11 @@ import {
   type NativeTransferDAppTabInfo
 } from './native-transfer-dapp-handler'
 import type { ActiveNearTransferContext } from './near-transfer-controller'
+import {
+  nearDAppMessageSigningKind,
+  nearDAppTransactionSigningKind,
+  type NearDAppExecutionIdentity
+} from '@/core/accounts/execution-identity'
 import type {
   DAppSessionAccountProposal,
   DAppSessionAccountSelection
@@ -46,6 +51,9 @@ export interface BackgroundNearDAppHandlerOptions extends NativeDAppSigningOptio
 > {
   readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
   readonly rpc: Pick<NearReadRpc, 'assertExpectedChain' | 'getAccessKey'> & NearCommitBroadcastRpc
+  readonly resolveExecutionIdentity?: (
+    account: AuthorizedNativeAccount<ActiveNearTransferContext>
+  ) => Promise<NearDAppExecutionIdentity>
 }
 
 export class BackgroundNearDAppHandler {
@@ -124,6 +132,32 @@ export class BackgroundNearDAppHandler {
     return this.options.native.getSessionAccounts(origin)
   }
 
+  private async loadExecutionAccount(origin: string): Promise<
+    AuthorizedNativeAccount<ActiveNearTransferContext> & {
+      readonly executionIdentity: NearDAppExecutionIdentity
+    }
+  > {
+    const active = await this.options.loadAuthorizedAccount(origin)
+    const executionIdentity = this.options.resolveExecutionIdentity
+      ? await this.options.resolveExecutionIdentity(active)
+      : Object.freeze({
+          mode: 'main' as const,
+          address: active.address,
+          publicKey: active.context.publicKey,
+          signingKind: nearDAppTransactionSigningKind('main'),
+          revision: 0
+        })
+    if (executionIdentity.mode === 'main' && executionIdentity.address !== active.address) {
+      throw new Error('Main execution identity does not match the active NEAR account')
+    }
+    return Object.freeze({
+      ...active,
+      address: executionIdentity.address,
+      publicKey: executionIdentity.publicKey,
+      executionIdentity
+    })
+  }
+
   private async signTransactions(
     requests: readonly NearTransactionRequest[],
     origin: string,
@@ -135,14 +169,14 @@ export class BackgroundNearDAppHandler {
     }>
   > {
     return this.options.runActiveOperation(async () => {
-      const active = await this.options.loadAuthorizedAccount(origin)
+      const active = await this.loadExecutionAccount(origin)
       if (!keySourceSupportsChainFamily(active.context.keyDomainSource, 'near')) {
         throw new NativeTransferProviderError(
           4200,
           'NEAR transaction signing is not available for this account.'
         )
       }
-      const publicKey = active.context.publicKey
+      const publicKey = active.executionIdentity.publicKey
       await this.options.rpc.assertExpectedChain()
       const accessKey = await this.options.rpc.getAccessKey(active.address, publicKey)
       if (!accessKey) {
@@ -188,20 +222,29 @@ export class BackgroundNearDAppHandler {
           )
         })
         const prepared = await this.options.signer.prepare(active.reference.walletId, {
-          kind: 'near-transaction',
+          kind: nearDAppTransactionSigningKind(active.executionIdentity.mode),
           chainId: active.context.chainAccount.scope.chainId,
           accountIndex: active.context.accountIndex,
           transaction
         })
-        const result = await confirmNativeDAppSigning(this.options, active, prepared, {
-          origin,
-          tabInfo,
-          action: 'nearTransaction',
-          inActiveOperation: true,
-          matchesSigner:
-            prepared.summary.schema === 'near.transaction.v1' &&
-            prepared.summary.fields.signerId === active.address
-        })
+        const result = await confirmNativeDAppSigning(
+          {
+            ...this.options,
+            loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
+          },
+          active,
+          prepared,
+          {
+            origin,
+            tabInfo,
+            action: 'nearTransaction',
+            inActiveOperation: true,
+            executionMode: active.executionIdentity.mode,
+            matchesSigner:
+              prepared.summary.schema === 'near.transaction.v1' &&
+              prepared.summary.fields.signerId === active.address
+          }
+        )
         if (result.kind !== 'signed-payload' || result.payload.encoding !== 'base64') {
           throw new Error('NEAR signer returned an invalid transaction result')
         }
@@ -220,7 +263,7 @@ export class BackgroundNearDAppHandler {
     const results: Readonly<Record<string, unknown>>[] = []
     for (const transaction of signed) {
       const result = await this.options.runActiveOperation(async () => {
-        const current = await this.options.loadAuthorizedAccount(origin)
+        const current = await this.loadExecutionAccount(origin)
         assertNativeAuthorization(account, current)
         return this.options.rpc.broadcastSignedTransactionAndWait(transaction)
       })
@@ -234,14 +277,17 @@ export class BackgroundNearDAppHandler {
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
   ): Promise<Readonly<Record<string, string>>> {
-    const active = await this.options.loadAuthorizedAccount(origin)
+    const active = await this.loadExecutionAccount(origin)
     if (!supportsNativeMessage(active.context.keyDomainSource, 'near')) {
       throw new NativeTransferProviderError(
         4200,
         'NEAR message signing is not available for this account.'
       )
     }
-    if (parseNearAnyPublicKey(active.context.publicKey).scheme === 'ml-dsa-65') {
+    if (
+      active.executionIdentity.mode === 'main' &&
+      parseNearAnyPublicKey(active.context.publicKey).scheme === 'ml-dsa-65'
+    ) {
       await this.options.rpc.assertExpectedChain()
       const accessKey = await this.options.rpc.getAccessKey(
         active.address,
@@ -255,7 +301,7 @@ export class BackgroundNearDAppHandler {
       }
     }
     const prepared = await this.options.signer.prepare(active.reference.walletId, {
-      kind: 'near-nep413-message',
+      kind: nearDAppMessageSigningKind(active.executionIdentity.mode),
       chainId: active.context.chainAccount.scope.chainId,
       accountIndex: active.context.accountIndex,
       request: Object.freeze({
@@ -265,14 +311,23 @@ export class BackgroundNearDAppHandler {
         ...request
       })
     })
-    const result = await confirmNativeDAppSigning(this.options, active, prepared, {
-      origin,
-      tabInfo,
-      action: 'nearMessage',
-      matchesSigner:
-        prepared.summary.schema === 'near.nep413-message.v1' &&
-        prepared.summary.fields.signerId === active.address
-    })
+    const result = await confirmNativeDAppSigning(
+      {
+        ...this.options,
+        loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
+      },
+      active,
+      prepared,
+      {
+        origin,
+        tabInfo,
+        action: 'nearMessage',
+        executionMode: active.executionIdentity.mode,
+        matchesSigner:
+          prepared.summary.schema === 'near.nep413-message.v1' &&
+          prepared.summary.fields.signerId === active.address
+      }
+    )
     if (
       result.kind !== 'signature' ||
       result.signature.encoding !== 'base64' ||

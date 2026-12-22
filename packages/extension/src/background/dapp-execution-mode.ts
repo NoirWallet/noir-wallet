@@ -1,7 +1,13 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
+import {
+  supportsNearPrivateExecution,
+  type NearPrivateExecutionWalletSource
+} from '@/core/chains/near/execution-capability'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { loadActiveNearTransferContext } from './near-transfer'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
 import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
 import {
@@ -43,36 +49,80 @@ const storageRepository = new IndexedDbStorageV2Repository()
 const portfolioCache = new IndexedDbPortfolioCacheRepository()
 export const dappMessageExecution = createEvmMessageExecution()
 
+export function accountCanUsePrivateDAppExecution(input: {
+  readonly evmPrivateDapp: boolean
+  readonly nearSource: NearPrivateExecutionWalletSource | null
+  readonly nearAccountIndex: number
+}): boolean {
+  if (input.evmPrivateDapp) return true
+  if (!input.nearSource) return false
+  return supportsNearPrivateExecution(input.nearSource, input.nearAccountIndex)
+}
+
+async function evmPrivateDAppAvailable(scope: DAppExecutionModeScope): Promise<boolean> {
+  const context = await loadActiveEvmPortfolioContext(
+    storageRepository,
+    getEvmNetworkConfig(DEFAULT_NETWORK).chainId
+  )
+  if (
+    !context ||
+    context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
+    context.chainAccount.scope.accountId !== scope.accountId
+  )
+    return false
+  const source = context.keyDomainSource
+  const available = getEvmExecutionCapabilities(source, {
+    network: scope.network,
+    mode: 'private',
+    bound: true
+  }).dapp
+  if (!available || privateIdentityKind(source) === 'derived') return available
+  return Boolean(
+    await resolveIdentity(context, 'private', {
+      readHardwarePrivateAddress: account => readHardwarePrivateAddress(account, true)
+    }).catch(() => null)
+  )
+}
+
+async function nearPrivateDAppAvailable(scope: DAppExecutionModeScope): Promise<boolean> {
+  const context = await loadActiveNearTransferContext(
+    storageRepository,
+    resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
+  )
+  if (
+    !context ||
+    context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
+    context.chainAccount.scope.accountId !== scope.accountId
+  )
+    return false
+  return accountCanUsePrivateDAppExecution({
+    evmPrivateDapp: false,
+    nearSource: context.keyDomainSource,
+    nearAccountIndex: context.accountIndex
+  })
+}
+
 export const dappExecutionModeCoordinator = new DAppExecutionModeCoordinator(
   new ChromeDAppExecutionModeRepository(),
   {
     isAvailable: async scope => {
       if (scope.network !== DEFAULT_NETWORK) return false
-      const context = await loadActiveEvmPortfolioContext(
-        storageRepository,
-        getEvmNetworkConfig(DEFAULT_NETWORK).chainId
-      )
-      if (
-        !context ||
-        context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
-        context.chainAccount.scope.accountId !== scope.accountId
-      )
-        return false
-      const source = context.keyDomainSource
-      const available = getEvmExecutionCapabilities(source, {
-        network: scope.network,
-        mode: 'private',
-        bound: true
-      }).dapp
-      if (!available || privateIdentityKind(source) === 'derived') return available
-      return Boolean(
-        await resolveIdentity(context, 'private', {
-          readHardwarePrivateAddress: account => readHardwarePrivateAddress(account, true)
-        }).catch(() => null)
-      )
+      if (await evmPrivateDAppAvailable(scope)) return true
+      return nearPrivateDAppAvailable(scope)
     }
   }
 )
+
+export async function readDAppExecutionModeState(
+  scope: DAppExecutionModeScope,
+  networks: readonly EvmNetworkConfig[]
+) {
+  const state = await dappExecutionModeCoordinator.read(scope)
+  if (state.privateSetupCompleted) return state
+  if (!(await readAccountIncognitoSetup(scope, networks))) return state
+  await dappExecutionModeCoordinator.completePrivateSetup(scope)
+  return dappExecutionModeCoordinator.read(scope)
+}
 
 export const dappExecutionModeRequestGate = new DAppExecutionModeRequestGate()
 

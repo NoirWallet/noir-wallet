@@ -12,7 +12,9 @@ import { createNearSigner } from './native-signing'
 import { dappHandler } from './dapp-handler'
 import { BackgroundNativeTransferDAppHandler } from './native-transfer-dapp-handler'
 import { BackgroundNearDAppHandler } from './near-dapp-handler'
+import { resolveNearDAppExecutionIdentity } from './near-dapp-identity'
 import { loadActiveNearTransferContext } from './near-transfer'
+import type { ActiveNearTransferContext } from './near-transfer-controller'
 import {
   filterEnabledDAppContext,
   isDAppNetworkEnabled,
@@ -24,6 +26,17 @@ export function createBackgroundNearDAppHandler(
 ): BackgroundNearDAppHandler {
   const network = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
   const storageRepository = new IndexedDbStorageV2Repository()
+  const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+  const signer = createNearSigner(rpc)
+  const resolveExecutionIdentity = (account: {
+    readonly context: ActiveNearTransferContext
+    readonly reference: { readonly walletId: string; readonly accountId: string }
+  }) =>
+    resolveNearDAppExecutionIdentity({
+      context: account.context,
+      reference: account.reference,
+      deriveNearPea: (keyDomainId, accountIndex) => signer.deriveNearPea(keyDomainId, accountIndex)
+    })
   const native = new BackgroundNativeTransferDAppHandler({
     providerId: 'near',
     familyName: 'NEAR',
@@ -51,17 +64,19 @@ export function createBackgroundNearDAppHandler(
       }),
     hasUnlockSession: () => credentialSession.hasUnlockSession(),
     runActiveOperation: operation => accountContextTransition.runActiveOperation(operation),
-    parseAddress: parseNearAccountId
+    parseAddress: parseNearAccountId,
+    resolveExecutionIdentity: ({ context, reference }) =>
+      resolveExecutionIdentity({ context, reference })
   })
-  const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
   return new BackgroundNearDAppHandler({
     native,
     network,
     rpc,
-    signer: createNearSigner(rpc),
+    signer,
     requestApproval: (origin, action, data) =>
       dappHandler.requestExternalApproval(origin, action, data),
     runActiveOperation: operation => accountContextTransition.runActiveOperation(operation),
-    loadAuthorizedAccount: origin => native.loadAuthorizedAccount(origin)
+    loadAuthorizedAccount: origin => native.loadAuthorizedAccount(origin),
+    resolveExecutionIdentity: account => resolveExecutionIdentity(account)
   })
 }
