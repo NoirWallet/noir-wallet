@@ -412,7 +412,7 @@ function AccountDetails({
         if (derivationIndex === undefined) throw new Error(t('account.inventoryUnavailable'))
         await zcashWalletRuntimeClient.removeAccount(walletId, accountId, derivationIndex)
       }
-      if (!wallet) clearCatalogAccountPreferences(catalogAccountIds)
+      if (!wallet || removeConfirm.removesWallet) clearCatalogAccountPreferences(catalogAccountIds)
       await finishAccountRemoval()
     } catch (error) {
       await leaveFailedRemoval(error, true)
@@ -425,6 +425,7 @@ function AccountDetails({
     onRemovalChange('removing')
     try {
       await nativeHardwareWalletClient.removeWallet(walletId, walletRemovalAccountIds, verification)
+      clearCatalogAccountPreferences(walletRemovalAccountIds)
       await finishAccountRemoval()
     } catch (error) {
       await leaveFailedRemoval(error, false)

@@ -545,6 +545,7 @@ export class WalletCleanupCoordinator {
             throw error
           }
           await Promise.all([
+            clearImportedAccountPreferences(walletId, accountIds),
             transactionMonitor.removeAccount(walletId),
             zcashTxMonitor.removeAccount(walletId),
             this.removePendingCrossChainAccounts(walletId, accountIds),
