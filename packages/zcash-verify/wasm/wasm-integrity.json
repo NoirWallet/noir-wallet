@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "checkoutAtImport": {
+    "repository": "NoirWallet/zcash-wallet-wasm",
+    "head": "bb58ef888a38b5bc462e537f7d7101c0e3d9f5aa",
+    "uncommitted": []
+  },
+  "buildCommand": "make build-verify-wasm",
+  "sourceToBinaryVerified": false,
+  "artifacts": [
+    {
+      "path": "package.json",
+      "role": "metadata",
+      "bytes": 294,
+      "sha256": "08904489f7836e5496fcc5bcc2f63128a7cfd0eac69d8c9edb1848d1c1aa0295"
+    },
+    {
+      "path": "zcash_verify.d.ts",
+      "role": "types",
+      "bytes": 1526,
+      "sha256": "433174061ad878d6e8c73752d8defb0473cbf6f80df6038736bbd465288b9655"
+    },
+    {
+      "path": "zcash_verify.js",
+      "role": "loader",
+      "bytes": 6056,
+      "sha256": "7a8eea8c74d51788be2edc2af692f2224c173cdb6389657100740764f7baa3b5"
+    },
+    {
+      "path": "zcash_verify_bg.wasm",
+      "role": "binary",
+      "bytes": 102915,
+      "sha256": "03f4f06bbf7a97c31768d92bd33ef1f25a5ba13105a5964f010138aad1179dc2"
+    },
+    {
+      "path": "zcash_verify_bg.wasm.d.ts",
+      "role": "binary-types",
+      "bytes": 401,
+      "sha256": "79e7874c20b1b2b7a90ce2680c553e338c3ad5ad4973a79a1b28677d7a29e1f5"
+    }
+  ]
+}

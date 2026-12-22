@@ -16,6 +16,7 @@ const scopes = {
     workflow: 'sdk.yml',
     relevant: path =>
       path.startsWith('packages/sdk/') ||
+      path.startsWith('packages/zcash-verify/') ||
       shared.has(path) ||
       path === 'scripts/sdk-release.mjs' ||
       path === 'scripts/sdk-package-check.mjs' ||

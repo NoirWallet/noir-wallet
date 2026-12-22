@@ -12,6 +12,7 @@ icon: Users
 type ZcashConnectResult = {
   transparent: string
   shielded: string
+  bonsai?: string
   accounts: Array<{
     id: string
     label: string
@@ -20,6 +21,7 @@ type ZcashConnectResult = {
     addresses: {
       transparent: string
       shielded: string
+      bonsai?: string
     }
   }>
 }
@@ -58,4 +60,4 @@ wallet.zcash.on('accountsChanged', handleAccountsChanged)
 wallet.zcash.removeListener('accountsChanged', handleAccountsChanged)
 ```
 
-The event carries the active account's `{ transparent, shielded }` addresses, `[]` when locked, or `null` when disconnected or the active account is unauthorized. After any event, call `getAccounts()` again before using cached account data. A locked wallet returns `null` until unlocked.
+The event carries the active account's addresses (including `bonsai` when available), `[]` when locked, or `null` when disconnected or the active account is unauthorized. After any event, call `getAccounts()` again before using cached account data. A locked wallet returns `null` until unlocked.
