@@ -10,7 +10,7 @@ import type { NearReadRpc } from './near-rpc-types'
 
 const MAXIMUM_DISCOVERY_RESPONSE_BYTES = 64 * 1024
 const MAXIMUM_DISCOVERED_ACCOUNT_COUNT = 32
-const DISCOVERY_TIMEOUT_MS = 5_000
+const DISCOVERY_TIMEOUT_MS = 8_000
 
 export interface NearAccountDiscoveryResult {
   readonly implicitAccountId: string

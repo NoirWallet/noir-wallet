@@ -55,16 +55,26 @@ function fastNearEcho(publicKey) {
 function fakeNear({ accountsByKey, chain = chainAccounts([]) }) {
   const urls = []
   const accessKeyCalls = []
+  const accountsByLookupKey = new Map()
+  for (const [publicKey, accountIds] of accountsByKey) {
+    accountsByLookupKey.set(publicKey, accountIds)
+    if (publicKey.startsWith('ml-dsa-65:')) {
+      accountsByLookupKey.set(fastNearEcho(publicKey), accountIds)
+    }
+  }
   return {
     urls,
     accessKeyCalls,
     fetchImpl: async url => {
-      const publicKey = decodeURIComponent(String(url).split('/v0/public_key/')[1])
+      const lookupKey = decodeURIComponent(String(url).split('/v0/public_key/')[1])
       urls.push(String(url))
-      const accountIds = accountsByKey.get(publicKey)
+      const accountIds = accountsByLookupKey.get(lookupKey)
       if (!accountIds) throw new Error('Unexpected FastNEAR public key')
       return new Response(
-        JSON.stringify({ account_ids: accountIds, public_key: fastNearEcho(publicKey) }),
+        JSON.stringify({
+          account_ids: accountIds,
+          public_key: lookupKey.startsWith('ml-dsa-65:') ? fastNearEcho(lookupKey) : lookupKey
+        }),
         {
           status: 200,
           headers: { 'content-type': 'application/json' }
@@ -589,9 +599,9 @@ describe('NEAR account candidate discovery', () => {
       rpc: near.rpc
     })
     assert.deepEqual(near.urls, [
-      `https://api.fastnear.com/v0/public_key/${encodeURIComponent(key.publicKey)}`
+      `https://api.fastnear.com/v0/public_key/${encodeURIComponent(key.hash)}`
     ])
-    assert.equal(near.urls[0].includes(encodeURIComponent(key.hash)), false)
+    assert.equal(near.urls[0].includes(encodeURIComponent(key.publicKey)), false)
     assert.deepEqual(near.accessKeyCalls, [
       { accountId: 'staff.alice.near', publicKey: key.publicKey }
     ])

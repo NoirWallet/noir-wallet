@@ -6,13 +6,14 @@ import {
 } from '@/core/chains/near'
 import { shareInFlight, waitForSharedPromise } from '@/lib/async-utils'
 import { FetchResponseTooLargeError, FetchTimeoutError, request } from '@/lib/fetch'
+import { logger } from '@/lib/logger'
 import type { Network } from '@/types'
 
 import type { NearAccessKeySnapshot, NearAccountSnapshot, NearReadRpc } from '../near-rpc-types'
 
 const MAXIMUM_DISCOVERY_RESPONSE_BYTES = 64 * 1024
 const MAXIMUM_DISCOVERED_ACCOUNT_COUNT = 32
-const DISCOVERY_TIMEOUT_MS = 5_000
+const DISCOVERY_TIMEOUT_MS = 8_000
 const FASTNEAR_LOOKUP_TTL_MS = 15_000
 const SCHEME_ORDER = ['ed25519', 'ml-dsa-65'] as const
 const IMPLICIT_ACCOUNT_ID = /^[0-9a-f]{64}$/
@@ -95,6 +96,9 @@ export async function discoverNearAccountCandidates(
         lookup => ({ failed: false as const, lookup }),
         (error: unknown) => {
           if (input.signal?.aborted) throw error
+          logger.warn(
+            `NEAR FastNEAR lookup failed: ${key.scheme} ${fastNearLookupFailureCategory(error)}`
+          )
           return { failed: true as const }
         }
       )
@@ -523,7 +527,7 @@ async function fetchFastNearAccounts(
   fetchImpl?: typeof fetch
 ): Promise<FastNearLookup> {
   const response = await request(
-    `${discoveryOrigin(network)}/v0/public_key/${encodeURIComponent(publicKey)}`,
+    `${discoveryOrigin(network)}/v0/public_key/${encodeURIComponent(fastNearEchoedPublicKey(publicKey))}`,
     {
       headers: { Accept: 'application/json' },
       responseType: 'response',
@@ -551,6 +555,26 @@ async function fetchFastNearAccounts(
 
 function isDiscoveryRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function fastNearLookupFailureCategory(error: unknown): string {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current)
+    if (current instanceof FetchTimeoutError) return 'timeout'
+    if (current instanceof FetchResponseTooLargeError) return 'too-large'
+    if (current instanceof NearDiscoveryHttpError) return `http ${current.status}`
+    if (current instanceof NearDiscoveryBodyError) return 'body'
+    if (
+      current instanceof Error &&
+      current.message === 'NEAR account discovery response is too large'
+    ) {
+      return 'too-large'
+    }
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return 'network'
 }
 
 function fastNearEchoedPublicKey(publicKey: string): string {
