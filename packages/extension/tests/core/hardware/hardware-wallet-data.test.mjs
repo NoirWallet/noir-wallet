@@ -12,7 +12,6 @@ import {
   parseStoredKeystoneHardwareCredential,
   parseStoredHardwareCredential
 } from '../../../src/core/wallet/hardware-wallet-data.ts'
-import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
 
 const validPayload = Object.freeze({
   ufvk: 'uview1testfixture',
@@ -271,64 +270,5 @@ test.describe('versioned Keystone hardware credential payload', () => {
         accountExport: { ...credential.accountExport, secret: 'not-allowed' }
       })
     ).toThrow('Invalid Keystone Multi-Coin account export')
-  })
-})
-
-test.describe('Keystone encrypted local storage compatibility', () => {
-  test('reads retained V1 data and writes schema V2 without exposing it to the legacy API', async () => {
-    const persisted = {}
-    const previousChrome = globalThis.chrome
-    globalThis.chrome = {
-      storage: {
-        local: {
-          async get(key) {
-            if (key === null) return { ...persisted }
-            const keys = Array.isArray(key) ? key : [key]
-            return Object.fromEntries(
-              keys.filter(item => item in persisted).map(item => [item, persisted[item]])
-            )
-          },
-          async set(values) {
-            Object.assign(persisted, values)
-          },
-          async remove(key) {
-            delete persisted[key]
-          }
-        }
-      }
-    }
-
-    try {
-      persisted['hw_legacy'] = await SecureStorage.encrypt(JSON.stringify(validPayload), 'password')
-      await expect(SecureStorage.loadHardwareWalletData('legacy', 'password')).resolves.toEqual({
-        ufvk: validPayload.ufvk,
-        seedFingerprintHex: 'ab'.repeat(32),
-        accountHdIndex: 0
-      })
-
-      await SecureStorage.saveHardwareWalletData('new', validPayload, 'password')
-      const plaintext = JSON.parse(await SecureStorage.decrypt(persisted['hw_new'], 'password'))
-      expect(plaintext).toMatchObject({
-        schemaVersion: KEYSTONE_HARDWARE_CREDENTIAL_SCHEMA_VERSION,
-        firmwareProfile: 'cypherpunk',
-        capabilities: ['zcash'],
-        accountExport: { protocol: 'zcash-accounts-v1' }
-      })
-      await expect(
-        SecureStorage.loadHardwareWalletData('new', 'wrong-password')
-      ).resolves.toBeNull()
-
-      await SecureStorage.saveKeystoneHardwareCredential(
-        'bitcoin',
-        createBitcoinHardwareCredential(bitcoinPayload, 'bitcoin-only'),
-        'password'
-      )
-      await expect(
-        SecureStorage.loadKeystoneHardwareCredential('bitcoin', 'password')
-      ).resolves.toMatchObject({ firmwareProfile: 'bitcoin-only', capabilities: ['bitcoin'] })
-      await expect(SecureStorage.loadHardwareWalletData('bitcoin', 'password')).resolves.toBeNull()
-    } finally {
-      globalThis.chrome = previousChrome
-    }
   })
 })

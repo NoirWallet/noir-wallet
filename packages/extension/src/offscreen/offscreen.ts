@@ -70,12 +70,12 @@ import {
 } from '@/lib/runtime-message-security'
 import { MultichainWorkerHost } from '@/infrastructure/keyring/multichain/worker-host'
 import { decodeChromeRuntimeCommand } from '@/infrastructure/keyring/multichain/chrome-runtime-codec'
-import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration'
+import { CompatibilityWorkerHost } from '@/infrastructure/keyring/migration/compatibility-worker-host'
 import {
+  incompatibleHardwareCredentialError,
   parseKeystoneZcashVerificationInput,
   parseKeystoneZcashVerificationResult
-} from '@/infrastructure/keyring/migration'
-import { incompatibleHardwareCredentialError } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
+} from '@/infrastructure/keyring/migration/keystone-hardware-verification'
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { getRetainedZcashHardwareBirthdayHeight } from '@/core/wallet/birthday-height'
 import {

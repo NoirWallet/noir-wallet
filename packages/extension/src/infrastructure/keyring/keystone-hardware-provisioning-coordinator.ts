@@ -1,6 +1,6 @@
 import { parseAccountId, parseAddressId, parseChainAccountId } from '@/core/accounts/domain'
 import { bytesToHex } from '@/lib/bytes'
-import { getBitcoinChainId, parseChainId } from '@/core/chains/registry'
+import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import {
   buildChainAccountVerificationAnchorRef,
   commitCredentialBoundStorageV2Pointer
@@ -19,9 +19,14 @@ import {
   type KeystoneHardwareCredential
 } from '@/core/wallet/hardware-wallet-data'
 import { SecureStorage } from '@/core/wallet/secure-storage'
-import { recoverActiveIncognitoCommit } from './active-hardware-credential-inventory'
 import { getEvmNetworkConfig } from '@/config/networks'
-import type { Network } from '@/types'
+import type { AccountAddresses, Network } from '@/types'
+import { getZip32AccountPath } from '@/lib/zcash-derivation'
+import {
+  readActiveHardwareCredential,
+  recoverActiveIncognitoCommit
+} from './active-hardware-credential-inventory'
+import { appendHardwareZcashProjection } from './ledger-hardware-provisioning-coordinator'
 import {
   projectKeystoneBitcoinAccounts,
   projectKeystoneMultiCoinAccounts,
@@ -63,6 +68,11 @@ export interface KeystoneHardwareProvisioningInput {
   readonly password: string
   readonly network: Network
   readonly evmChainIds?: readonly string[]
+  readonly zcashProjection?: Readonly<{
+    walletId: string
+    accountId: string
+    addresses: AccountAddresses
+  }>
 }
 
 export interface KeystoneHardwareProvisioningResult {
@@ -79,10 +89,19 @@ export interface KeystoneHardwareProvisioningCoordinatorOptions {
   readonly now?: () => number
 }
 
-type SupportedPublicAccount = Extract<
+type MultiCoinAccount = Extract<
   KeystoneMultiCoinPublicAccount,
   { readonly family: 'evm' | 'bitcoin' }
 >
+
+type SupportedPublicAccount =
+  | MultiCoinAccount
+  | {
+      readonly family: 'zcash'
+      readonly accountIndex: number
+      readonly derivationPath: string
+      readonly identity: string
+    }
 
 interface ProvisioningIdentity {
   readonly keyDomainId: ReturnType<typeof parseKeyDomainId>
@@ -113,6 +132,7 @@ function credentialIdentityPayload(
   projected: readonly SupportedPublicAccount[]
 ): string {
   const anchor =
+    projected.find(account => account.family === 'zcash') ??
     projected.find(account => account.accountIndex === 0 && account.family === 'evm') ??
     projected.find(account => account.accountIndex === 0 && account.family === 'bitcoin')
   if (!anchor) throw new Error('Keystone Account 0 identity anchor is missing')
@@ -214,11 +234,22 @@ function projectPublicAccounts(
       network
     )
   } else {
-    throw new Error('Zcash Keystone Wallets require the verified Zcash provisioning flow')
+    const { ufvk, accountHdIndex } = credential.accountExport
+    if (!ufvk.startsWith(network === 'mainnet' ? 'uview1' : 'uviewtest1')) {
+      throw new Error('Keystone UFVK network does not match account')
+    }
+    return [
+      {
+        family: 'zcash',
+        accountIndex: accountHdIndex,
+        derivationPath: getZip32AccountPath(network, accountHdIndex),
+        identity: ufvk
+      }
+    ]
   }
 
   const supported = projected.filter(
-    (account): account is SupportedPublicAccount =>
+    (account): account is MultiCoinAccount =>
       account.family === 'evm' || account.family === 'bitcoin'
   )
   if (supported.length === 0 || !supported.some(account => account.accountIndex === 0)) {
@@ -233,8 +264,30 @@ function projectPublicAccounts(
   )
 }
 
-function entityId(identity: ProvisioningIdentity, kind: string, scope: string): string {
+function entityId(
+  identity: Pick<ProvisioningIdentity, 'suffix'>,
+  kind: string,
+  scope: string
+): string {
   return `${kind}:keystone-v2:${identity.suffix}:${scope}`
+}
+
+export async function newKeystoneZcashIdentity(
+  credential: KeystoneHardwareCredential,
+  network: Network
+) {
+  if (credential.accountExport.protocol !== 'zcash-accounts-v1') {
+    throw new Error('Expected a Keystone Zcash credential')
+  }
+  const projected = projectPublicAccounts(credential, network)
+  const hash = await sha256(credentialIdentityPayload(credential, projected))
+  const suffix = hash.slice(0, 32)
+  return {
+    walletId: parseKeyDomainId(`wallet:keystone-v2:${hash}`),
+    accountId: parseAccountId(
+      entityId({ suffix }, 'account', String(credential.accountExport.accountHdIndex))
+    )
+  }
 }
 
 function buildSnapshot(
@@ -248,7 +301,8 @@ function buildSnapshot(
   generationId: ReturnType<typeof parseStorageV2GenerationId>,
   sourceFingerprint: ReturnType<typeof parseStorageV2SourceFingerprint>,
   timestamp: number,
-  metadata: HardwareCredentialMetadata
+  metadata: HardwareCredentialMetadata,
+  zcashProjection: KeystoneHardwareProvisioningInput['zcashProjection']
 ): StorageV2Snapshot {
   const accountIndexes = [...new Set(projected.map(account => account.accountIndex))].sort(
     (left, right) => left - right
@@ -268,6 +322,21 @@ function buildSnapshot(
   for (const projectedAccount of projected) {
     const accountId = accountIdByIndex.get(projectedAccount.accountIndex)
     if (!accountId) throw new Error('Projected Keystone Account is missing')
+    if (projectedAccount.family === 'zcash') {
+      if (!zcashProjection || zcashProjection.accountId !== accountId) {
+        throw new Error('Keystone Zcash projection does not match the account')
+      }
+      appendHardwareZcashProjection(chainAccounts, addresses, {
+        namespace: `keystone-v2:${identity.suffix}:${projectedAccount.accountIndex}:zcash`,
+        keyDomainId: identity.keyDomainId,
+        accountId,
+        network,
+        derivationPath: projectedAccount.derivationPath,
+        addresses: zcashProjection.addresses,
+        timestamp
+      })
+      continue
+    }
     const isBitcoin = projectedAccount.family === 'bitcoin'
     const targetChainIds = isBitcoin
       ? [bitcoinChainId]
@@ -310,8 +379,8 @@ function buildSnapshot(
     }
   }
 
-  const initialAccountId = accountIdByIndex.get(0)
-  if (!initialAccountId) throw new Error('Keystone Account 0 is missing')
+  const initialAccountId = accounts[0]?.id
+  if (!initialAccountId) throw new Error('Keystone Account is missing')
   const keyDomain = {
     id: identity.keyDomainId,
     credentialRef: credentialSetRef,
@@ -374,6 +443,12 @@ export class KeystoneHardwareProvisioningCoordinator {
     const credential = parseKeystoneHardwareCredential(input.credential)
     if ('incognitoBindings' in credential) throw new Error('Cannot import Incognito bindings')
     const projected = projectPublicAccounts(credential, input.network)
+    const anchor = projected[0]
+    if (!anchor) throw new Error('Keystone verification anchor is missing')
+    const projection = input.zcashProjection
+    if ((anchor.family === 'zcash') !== Boolean(projection)) {
+      throw new Error('Zcash Keystone Wallets require the verified Zcash provisioning flow')
+    }
     const defaultEvmChainId = parseChainId(getEvmNetworkConfig(input.network).chainId).id
     const normalizedEvmChainIds = [
       ...new Set((input.evmChainIds ?? [defaultEvmChainId]).map(value => parseChainId(value).id))
@@ -388,17 +463,7 @@ export class KeystoneHardwareProvisioningCoordinator {
     const evmChainIds = normalizedEvmChainIds
     const credentialHash = await sha256(credentialIdentityPayload(credential, projected))
     const suffix = credentialHash.slice(0, 32)
-    const identity: ProvisioningIdentity = Object.freeze({
-      suffix,
-      keyDomainId: parseKeyDomainId(`wallet:keystone-v2:${credentialHash}`),
-      credentialGenerationId: parseCredentialGenerationId(
-        `credential-generation:keystone-v2:${credentialHash}`
-      ),
-      credentialSetRef: parseCredentialRef(`credential-set:keystone-v2:${credentialHash}`),
-      engineCredentialRef: parseEngineCredentialRef(
-        `credential:keystone-v2:${credentialHash}:multichain`
-      )
-    })
+    const keyDomainId = parseKeyDomainId(`wallet:keystone-v2:${credentialHash}`)
     const activePointer = await this.options.storageRepository.getActivePointer()
     const source = activePointer
       ? await this.options.storageRepository.getSnapshot(activePointer.generationId)
@@ -407,6 +472,7 @@ export class KeystoneHardwareProvisioningCoordinator {
     if (
       source &&
       (source.manifest.status !== 'verified' ||
+        source.manifest.generationId !== activePointer?.generationId ||
         source.manifest.sourceFingerprint !== activePointer?.sourceFingerprint)
     ) {
       throw new Error('Active Storage V2 generation does not match its pointer')
@@ -414,19 +480,29 @@ export class KeystoneHardwareProvisioningCoordinator {
     if (source) {
       await recoverActiveIncognitoCommit(this.options.credentialRepository, source, input.password)
     }
-    const existing = source?.keyDomains.find(item => item.id === identity.keyDomainId)
+    const existing = source?.keyDomains.find(
+      item => item.id === (projection?.walletId ?? keyDomainId)
+    )
     if (source && existing) {
+      if (existing.source.kind !== 'hardware' || existing.source.vendor !== 'keystone') {
+        throw new Error('Existing Keystone Wallet identity is inconsistent')
+      }
+      if (
+        projection &&
+        !source.chainAccounts.some(
+          item =>
+            item.scope.keyDomainId === existing.id &&
+            item.scope.accountId === projection.accountId &&
+            item.scope.chainId === getZcashChainId(input.network) &&
+            item.derivation.path === anchor.derivationPath
+        )
+      ) {
+        throw new Error('Keystone Zcash projection does not match the active Wallet')
+      }
       const existingSet = await this.options.credentialRepository.getCredentialSet(
         existing.credentialRef
       )
-      if (!existingSet?.manifest.engines.multichain)
-        throw new Error('Existing Keystone CredentialSet is missing')
-      const currentIdentity = {
-        ...identity,
-        credentialSetRef: existing.credentialRef,
-        credentialGenerationId: existingSet.manifest.credentialGenerationId,
-        engineCredentialRef: existingSet.manifest.engines.multichain.credentialRef
-      }
+      if (!existingSet) throw new Error('Existing Keystone CredentialSet is missing')
       let existingJournal = await this.options.credentialRepository.getJournal(
         existingSet.transactionId
       )
@@ -447,7 +523,8 @@ export class KeystoneHardwareProvisioningCoordinator {
       }
       if (
         existingJournal?.operation === 'create' &&
-        existingJournal.phase === 'committed-pending-cleanup'
+        existingJournal.phase === 'committed-pending-cleanup' &&
+        existingJournal.targetMetadataGenerationId === source.manifest.generationId
       ) {
         const complete = nextJournal(existingJournal, 'complete', this.now())
         assertAdvanced(
@@ -458,27 +535,74 @@ export class KeystoneHardwareProvisioningCoordinator {
           'Keystone provisioning cleanup recovery'
         )
       }
-      await this.verifyCredential(
-        currentIdentity,
-        credential,
-        input.network,
-        input.password,
-        existingSet.transactionId,
-        true
-      )
-      return this.result('already-committed', source, identity, existingSet.transactionId)
+      if (projection) {
+        const active = await readActiveHardwareCredential(
+          this.options.credentialRepository,
+          source,
+          existing.id,
+          input.password
+        )
+        if (
+          active.vendor !== 'keystone' ||
+          credentialVerificationPayload(active) !== credentialVerificationPayload(credential)
+        ) {
+          throw new Error('Keystone Zcash credential does not match the active Wallet')
+        }
+      } else {
+        const engine = existingSet.manifest.engines.multichain
+        if (!engine) throw new Error('Existing Keystone Multichain credential is missing')
+        await this.verifyCredential(
+          {
+            suffix,
+            keyDomainId,
+            credentialSetRef: existing.credentialRef,
+            credentialGenerationId: existingSet.manifest.credentialGenerationId,
+            engineCredentialRef: engine.credentialRef
+          },
+          credential,
+          input.network,
+          input.password,
+          existingSet.transactionId,
+          true
+        )
+      }
+      return this.result('already-committed', source, existing.id, existingSet.transactionId)
+    }
+    if (
+      projection &&
+      (projection.walletId !== keyDomainId ||
+        projection.accountId !== entityId({ suffix }, 'account', String(anchor.accountIndex)) ||
+        !projection.addresses.fullUnified ||
+        !projection.addresses.shielded ||
+        !projection.addresses.transparent)
+    ) {
+      throw new Error('Invalid Keystone Zcash projection')
     }
 
     const transactionFingerprint = await sha256(
       JSON.stringify({
         schema: 'keystone-hardware-provision-v1',
         sourceGenerationId: activePointer?.generationId ?? null,
-        keyDomainId: identity.keyDomainId,
+        keyDomainId,
         displayName: input.displayName,
         network: input.network,
-        evmChainIds
+        evmChainIds,
+        zcashProjection: projection
       })
     )
+    const retired = await this.options.credentialRepository.getRetirement(
+      parseCredentialRef(`credential-set:keystone-v2:${credentialHash}`)
+    )
+    const revision = retired ? transactionFingerprint : credentialHash
+    const identity: ProvisioningIdentity = Object.freeze({
+      suffix,
+      keyDomainId,
+      credentialGenerationId: parseCredentialGenerationId(
+        `credential-generation:keystone-v2:${revision}`
+      ),
+      credentialSetRef: parseCredentialRef(`credential-set:keystone-v2:${revision}`),
+      engineCredentialRef: parseEngineCredentialRef(`credential:keystone-v2:${revision}:multichain`)
+    })
     const transactionId = parseCredentialTransactionId(
       `credential:keystone-v2:${transactionFingerprint}`
     )
@@ -490,9 +614,9 @@ export class KeystoneHardwareProvisioningCoordinator {
     if (journal?.phase === 'failed') throw new Error('Keystone provisioning is terminally failed')
     const createdAt = journal?.createdAt ?? this.now()
     const metadata = hardwareMetadata(credential)
-    const anchor = projected.find(account => account.accountIndex === 0)
-    if (!anchor) throw new Error('Keystone verification anchor is missing')
-    const anchorId = parseChainAccountId(entityId(identity, 'chain-account', `0:${anchor.family}`))
+    const anchorId = parseChainAccountId(
+      entityId(identity, 'chain-account', `${anchor.accountIndex}:${anchor.family}`)
+    )
 
     if (!journal) {
       const legacyEnvelope = await SecureStorage.encrypt(JSON.stringify(credential), input.password)
@@ -576,7 +700,8 @@ export class KeystoneHardwareProvisioningCoordinator {
         generationId,
         sourceFingerprint,
         createdAt,
-        metadata
+        metadata,
+        projection
       )
       await this.options.storageRepository.stage(target)
     }
@@ -640,7 +765,7 @@ export class KeystoneHardwareProvisioningCoordinator {
         'Keystone provisioning completion'
       )
     }
-    return this.result('committed', target, identity, transactionId)
+    return this.result('committed', target, identity.keyDomainId, transactionId)
   }
 
   private async verifyCredential(
@@ -716,10 +841,10 @@ export class KeystoneHardwareProvisioningCoordinator {
   private result(
     status: KeystoneHardwareProvisioningResult['status'],
     snapshot: StorageV2Snapshot,
-    identity: ProvisioningIdentity,
+    keyDomainId: ProvisioningIdentity['keyDomainId'],
     transactionId: ReturnType<typeof parseCredentialTransactionId>
   ): KeystoneHardwareProvisioningResult {
-    const keyDomain = snapshot.keyDomains.find(item => item.id === identity.keyDomainId)
+    const keyDomain = snapshot.keyDomains.find(item => item.id === keyDomainId)
     if (!keyDomain) throw new Error('Provisioned Keystone KeyDomain is missing')
     const accountIds = snapshot.accounts
       .filter(account => account.keyDomainId === keyDomain.id)

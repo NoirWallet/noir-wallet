@@ -1,5 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -91,7 +92,7 @@ function CatalogAccountDetail({
   accountId: string | null
 }) {
   const { t } = useTranslation()
-  const { catalog, publicCatalog, loading } = useActiveAccountNetworks()
+  const { catalog, publicCatalog, loading, refresh } = useActiveAccountNetworks()
   const names = useWalletStore(state => state.accountDisplayNames)
   const account = (catalog ?? publicCatalog)?.accounts.find(
     entry => entry.walletId === walletId && entry.accountId === accountId
@@ -102,6 +103,7 @@ function CatalogAccountDetail({
         walletId={account.walletId}
         accountId={account.accountId}
         accountName={catalogAccountDisplayName(account, names)}
+        refresh={refresh}
       />
     )
   }
@@ -151,23 +153,27 @@ function AccountDetails({
   walletId,
   accountId,
   accountName,
+  refresh = rehydrateWalletStore,
   retained
 }: {
   walletId: string
   accountId: string
   accountName: string
+  refresh?: () => Promise<void>
   retained?: { wallet: WalletItem; account: AccountData }
 }) {
   const { t } = useTranslation()
-  const { navigate, goBack, replace } = useNavigate()
+  const { navigate, goBack } = useNavigate()
   const { alert, confirm } = useDialog()
   const { currentWalletId, currentAccountId } = useWalletStore()
   const openResyncZcash = useResyncZcash()
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
   const [renaming, setRenaming] = useState(false)
-  const [removeWalletOpen, setRemoveWalletOpen] = useState(false)
-  const [removesLastWallet, setRemovesLastWallet] = useState(false)
+  const [walletRemoval, setWalletRemoval] = useState<{
+    walletId: string
+    accountIds: readonly string[]
+  } | null>(null)
 
   const wallet = retained?.wallet
   const account = retained?.account
@@ -237,56 +243,51 @@ function AccountDetails({
       : null
   ].filter(item => item !== null)
 
-  async function finishAccountRemoval(): Promise<void> {
-    await rehydrateWalletStore()
-    const retained = useWalletStore.getState().wallets.length > 0
-    const native = retained ? false : await accountNetworksClient.hasWallet()
-    if (!retained && !native) replace('/onboarding')
-    else goBack()
-  }
-
   async function removeAccount() {
-    let removesDeviceWallet = false
-    if (!wallet || wallet.accounts.length === 1) {
+    const accountIds = !wallet || wallet.accounts.length === 1 ? Object.freeze([accountId]) : null
+    const derivationIndex = account?.derivationIndex
+    if (accountIds) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
-        if (
-          !catalog?.accounts.some(
-            item => item.walletId === walletId && item.accountId === accountId
-          )
-        ) {
+        const targets = catalog?.accounts.filter(item => item.walletId === walletId)
+        if (!catalog || targets?.length !== 1 || targets[0].accountId !== accountId) {
           throw new Error(t('account.inventoryUnavailable'))
         }
-        removesDeviceWallet = !catalog.accounts.some(item => item.walletId !== walletId)
+        if (!catalog.accounts.some(item => item.walletId !== walletId)) {
+          throw new Error(t('account.lastWallet'))
+        }
       } catch (error) {
+        await refresh().catch(() => undefined)
         await alert({
           title: t('account.removeWalletFailed'),
           message: error instanceof Error ? error.message : t('account.inventoryUnavailable')
         })
         return
       }
-    }
-    if (wallet?.accounts.length === 1 && !isHardwareWallet) {
-      setRemovesLastWallet(removesDeviceWallet)
-      setRemoveWalletOpen(true)
-      return
+      if (wallet && !isHardwareWallet) {
+        setWalletRemoval({ walletId, accountIds })
+        return
+      }
     }
     const ok = await confirm({
-      title: t('account.removeAccount'),
-      message: removesDeviceWallet
-        ? t('account.removeLastWalletWarning', { name: accountName })
-        : wallet
-          ? t('account.removeAccountWarning', { name: accountName })
-          : t('account.removeImportedWarning', { name: accountName }),
+      title: accountIds ? t('account.removeWallet') : t('account.removeAccount'),
+      message: !wallet
+        ? t('account.removeImportedWarning', { name: accountName })
+        : accountIds
+          ? t('account.removeHardwareWarning', { name: wallet.name })
+          : t('account.removeAccountWarning', { name: accountName }),
       confirmText: t('common.remove'),
       variant: 'danger'
     })
     if (!ok) return
     try {
-      if (wallet) {
-        await zcashWalletRuntimeClient.removeAccount(walletId, accountId)
+      if (accountIds) {
+        await nativeHardwareWalletClient.removeWallet(walletId, accountIds)
       } else {
-        await nativeHardwareWalletClient.removeWallet(walletId)
+        if (derivationIndex === undefined) throw new Error(t('account.inventoryUnavailable'))
+        await zcashWalletRuntimeClient.removeAccount(walletId, accountId, derivationIndex)
+      }
+      if (!wallet) {
         const keys = importedAccountPreferenceKeys(walletId, accountId)
         const settings = useSettingsStore.getState()
         for (const key of Object.values(keys)) {
@@ -294,13 +295,33 @@ function AccountDetails({
             settings.setImportedAccountPreference(key, false)
         }
       }
-      await finishAccountRemoval()
+      goBack()
     } catch (error) {
+      await refresh().catch(() => undefined)
       await alert({
-        title: t('account.removeAccountFailed'),
+        title: accountIds ? t('account.removeWalletFailed') : t('account.removeAccountFailed'),
         message: error instanceof Error ? error.message : t('account.accountNotRemoved')
       })
     }
+  }
+
+  async function removeVerifiedWallet(verification: WalletBackupVerification) {
+    if (!walletRemoval) return
+    try {
+      await nativeHardwareWalletClient.removeWallet(
+        walletRemoval.walletId,
+        walletRemoval.accountIds,
+        verification
+      )
+    } catch (error) {
+      await refresh().catch(() => undefined)
+      const latest = useWalletStore.getState().getWallet(walletId)
+      if (latest?.accounts.length === 1 && latest.accounts[0].id === accountId) throw error
+      setWalletRemoval(null)
+      toast.error(error instanceof Error ? error.message : t('account.walletNotRemoved'))
+      return
+    }
+    goBack()
   }
 
   return (
@@ -416,22 +437,18 @@ function AccountDetails({
           <span className="text-lg leading-[23px]">{t('account.deleteAccount')}</span>
         </button>
       </div>
-      {wallet && (
-        <Dialog open={removeWalletOpen} onOpenChange={setRemoveWalletOpen}>
+      {walletRemoval?.walletId === walletId && walletRemoval.accountIds[0] === accountId && (
+        <Dialog open onOpenChange={open => !open && setWalletRemoval(null)}>
           <DialogContent position="bottom">
             <DialogHeader>
               <DialogTitle>{t('account.removeWallet')}</DialogTitle>
               <DialogDescription className="sr-only">{t('account.verifyPhrase')}</DialogDescription>
             </DialogHeader>
             <RemoveWalletContent
-              walletId={walletId}
+              walletId={walletRemoval.walletId}
               accountId={accountId}
-              removesLastWallet={removesLastWallet}
-              onRemove={async verification => {
-                await zcashWalletRuntimeClient.removeAccount(walletId, accountId, verification)
-                await finishAccountRemoval()
-              }}
-              onCancel={() => setRemoveWalletOpen(false)}
+              onRemove={removeVerifiedWallet}
+              onCancel={() => setWalletRemoval(null)}
               onViewBackup={() =>
                 navigate(`/view-seed-phrase?walletId=${encodeURIComponent(walletId)}`)
               }

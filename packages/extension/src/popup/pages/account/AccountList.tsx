@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger
 } from '../../components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
+import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -229,34 +229,36 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
   }
 
   const handleNativeWalletRemove = async (account: AccountNetworksView) => {
-    const catalogAccounts = networkCatalog?.accounts
-    const removesLastWallet =
-      catalogAccounts != null &&
-      catalogAccounts.some(item => item.walletId === account.walletId) &&
-      !catalogAccounts.some(item => item.walletId !== account.walletId)
+    const accountIds = Object.freeze(
+      (networkCatalog?.accounts ?? [])
+        .filter(item => item.walletId === account.walletId)
+        .map(item => item.accountId)
+    )
+    if (!accountIds.includes(account.accountId)) {
+      await loadCatalog()
+      return
+    }
+    if (!networkCatalog?.accounts.some(item => item.walletId !== account.walletId)) {
+      await alert({ title: t('account.removeWalletFailed'), message: t('account.lastWallet') })
+      return
+    }
     const ok = await confirm({
       title: t('account.removeWallet'),
-      message: removesLastWallet
-        ? t('account.removeLastWalletWarning', { name: account.walletDisplayName })
-        : t('account.removeHardwareWarning', { name: account.walletDisplayName }),
+      message: t('account.removeHardwareWarning', { name: account.walletDisplayName }),
       confirmText: t('common.remove'),
       variant: 'danger'
     })
     if (!ok) return
     setRemovingWalletId(account.walletId)
     try {
-      await nativeHardwareWalletClient.removeWallet(account.walletId)
-      await rehydrateWalletStore()
-      const retained = useWalletStore.getState().wallets.length > 0
-      const native = retained ? false : await accountNetworksClient.hasWallet()
-      if (!retained && !native) replace('/onboarding')
-      else await loadCatalog()
+      await nativeHardwareWalletClient.removeWallet(account.walletId, accountIds)
     } catch (error) {
       await alert({
         title: t('account.removeWalletFailed'),
         message: error instanceof Error ? error.message : t('account.walletNotRemoved')
       })
     } finally {
+      await loadCatalog()
       setRemovingWalletId(null)
     }
   }
