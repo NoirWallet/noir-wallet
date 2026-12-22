@@ -31,7 +31,10 @@ import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/mult
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
+import {
+  isStoredAccountNetworkEnabled,
+  readAccountDeletionFilter
+} from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 
 export const accountIdentityReaders = Object.freeze({
@@ -88,6 +91,7 @@ export interface AccountNetworksCatalog {
 
 export interface AccountNetworksCoordinatorOptions {
   readonly repository: AccountNetworksRepository
+  readonly readAccountDeletionFilter?: typeof readAccountDeletionFilter
   readonly chains: AddressGatedChainRegistry
   readonly isNetworkEnabled?: (
     scope: {
@@ -169,6 +173,8 @@ export class AccountNetworksCoordinator {
     })
     const selection = active?.catalog.activeAccount
     if (!selection) return null
+    const deleted = await this.options.readAccountDeletionFilter?.()
+    if (deleted?.(selection.keyDomainId, selection.accountId)) return null
     return {
       reference: { walletId: selection.keyDomainId, accountId: selection.accountId },
       chainIds: (
@@ -220,8 +226,10 @@ export class AccountNetworksCoordinator {
     const chainOrder = new Map(
       this.options.chains.list().map((chain, index) => [chain.id, index] as const)
     )
+    const deleted = await this.options.readAccountDeletionFilter?.()
+    const visible = snapshot.accounts.filter(account => !deleted?.(account.keyDomainId, account.id))
     const accounts = await Promise.all(
-      snapshot.accounts.map(async account => {
+      visible.map(async account => {
         const keyDomain = resolveKeyDomain(snapshot.keyDomains, account.keyDomainId)
         const seenChains = new Set<string>()
         const identityAccount = {
@@ -457,6 +465,7 @@ export function createBackgroundAccountNetworksCoordinator(
 ): AccountNetworksCoordinator {
   return new AccountNetworksCoordinator({
     repository: new IndexedDbStorageV2Repository(),
+    readAccountDeletionFilter,
     chains: createBuildAddressGatedChainRegistry(
       createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
     ),

@@ -1,8 +1,6 @@
 import { hardwareCredentialMetadataEquals } from '@/core/keyring/domain'
 import { findLedgerPublicAccount } from '@/core/wallet/ledger-hardware-credential'
-import { isNativeHardwareWalletId } from '@/core/wallet/native-hardware-identity'
 import { getZcashChainId } from '@/core/chains/registry'
-import { SecureStorage } from '@/core/wallet/secure-storage'
 import { recoverActiveIncognitoCommit } from '../active-hardware-credential-inventory'
 import { parseChainAccountVerificationAnchorRef } from '@/core/keyring/application'
 import { unwrapHardwareCredentialEnvelope } from '@/infrastructure/keyring/credential-envelope-authentication'
@@ -12,7 +10,6 @@ import {
   hardwareCredentialMatchesMetadata,
   hardwareCredentialEnvelopeEquals,
   ledgerCredentialMatchesRetained,
-  ledgerMultichainCredentialEquals,
   readHardwareCredentialEnvelope
 } from './hardware-credential-password-change'
 import {
@@ -25,11 +22,7 @@ export async function reconcileActiveHardwareCredentials(
   snapshot: StorageV2Snapshot,
   discovery: V1MetadataDiscovery,
   credentialEnvelopes: Readonly<Record<string, unknown>>,
-  password: string,
-  options: Readonly<{
-    allowRemovedWallets?: boolean
-    allowNativeV2Wallets?: boolean
-  }> = {}
+  password: string
 ): Promise<void> {
   if (discovery.status !== 'ready' || discovery.wallets.length === 0) {
     throw new Error('Active hardware credential inventory does not match retained V1')
@@ -39,21 +32,7 @@ export async function reconcileActiveHardwareCredentials(
   const hardwareKeyDomains = snapshot.keyDomains.filter(
     keyDomain => keyDomain.source.kind === 'hardware'
   )
-  const retainedHardwareKeyDomains = hardwareKeyDomains.filter(
-    keyDomain =>
-      !(
-        options.allowNativeV2Wallets &&
-        isNativeHardwareWalletId(keyDomain.id) &&
-        !hardwareWallets.some(wallet => wallet.id === keyDomain.id)
-      )
-  )
-  if (
-    (!options.allowRemovedWallets && hardwareWallets.length === 0) ||
-    hardwareWallets.some(
-      wallet => !retainedHardwareKeyDomains.some(keyDomain => keyDomain.id === wallet.id)
-    ) ||
-    (!options.allowRemovedWallets && hardwareWallets.length !== retainedHardwareKeyDomains.length)
-  ) {
+  if (hardwareWallets.some(wallet => !hardwareKeyDomains.some(domain => domain.id === wallet.id))) {
     throw new Error('Active hardware credential inventory does not match retained V1')
   }
   const wallets = new Map(hardwareWallets.map(wallet => [wallet.id, wallet]))
@@ -63,11 +42,8 @@ export async function reconcileActiveHardwareCredentials(
 
   for (const keyDomain of hardwareKeyDomains) {
     const wallet = wallets.get(keyDomain.id)
-    if (!wallet && options.allowNativeV2Wallets && isNativeHardwareWalletId(keyDomain.id)) {
-      continue
-    }
-    if (!wallet && options.allowRemovedWallets) continue
-    if (!wallet || keyDomain.source.kind !== 'hardware') {
+    if (!wallet) continue
+    if (keyDomain.source.kind !== 'hardware') {
       throw new Error('Active hardware credential inventory does not match retained V1')
     }
     const liveEnvelope = parseV1EncryptedCredentialEnvelope(
@@ -187,9 +163,6 @@ export async function reconcileActiveHardwareCredentials(
             : !ledgerCredentialMatchesRetained(activeCredential, liveCredential))
         ) {
           throw new Error('Active Ledger credential differs from retained Zcash Wallet')
-        }
-        if (!ledgerMultichainCredentialEquals(liveCredential, activeCredential)) {
-          await SecureStorage.saveLedgerHardwareCredential(wallet.id, activeCredential, password)
         }
       } else if (!hardwareCredentialEnvelopeEquals(retainedEnvelope, liveEnvelope)) {
         throw new Error('Active hardware credential differs from retained V1')

@@ -5,6 +5,7 @@
 
 type StorageArea = 'local' | 'session'
 import { SETTINGS_STORAGE_KEY, withWalletSettingsLock } from './wallet-settings-storage'
+import { WALLET_STATE_KEY, readWalletMetadata } from './wallet-metadata-storage'
 import { TRANSPORT_BACKGROUND_SETTINGS } from '@/core/transport/preferences'
 
 interface StorageAdapter {
@@ -39,10 +40,7 @@ export function createChromeStorageAdapter(
     },
 
     setItem: async (key: string, value: string): Promise<void> => {
-      if (area === 'local' && key === WALLET_STATE_KEY) {
-        await writeWalletMetadata(value)
-        return
-      }
+      if (area === 'local' && key === WALLET_STATE_KEY) return
       const write = async () => {
         try {
           if (area === 'local' && key === SETTINGS_STORAGE_KEY) {
@@ -102,6 +100,7 @@ export function createChromeStorageAdapter(
     },
 
     removeItem: async (key: string): Promise<void> => {
+      if (area === 'local' && key === WALLET_STATE_KEY) return
       const remove = async () => {
         try {
           await storage.remove(key)
@@ -136,8 +135,3 @@ async function clearOldCacheEntries(storage: chrome.storage.StorageArea): Promis
     console.error('[ChromeStorageAdapter] clearOldCacheEntries error:', error)
   }
 }
-import {
-  WALLET_STATE_KEY,
-  readWalletMetadata,
-  writeWalletMetadata
-} from './wallet-metadata-storage'

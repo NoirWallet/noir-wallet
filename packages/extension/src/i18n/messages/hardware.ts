@@ -4,16 +4,14 @@ export const hardwareMessages = {
   ledgerSigning: ['Ledger signing', 'Ledger 서명', 'Ledger 簽署'],
   connectLedger: ['Connect Ledger', 'Ledger 연결', '連接 Ledger'],
   addLedgerNetworks: ['Add Ledger Networks', 'Ledger 네트워크 추가', '新增 Ledger 網路'],
-  addLedgerAccounts: ['Add Ledger Accounts', 'Ledger 계정 추가', '新增 Ledger 帳戶'],
-  newLedgerWallet: ['New Ledger Wallet', '새 Ledger 지갑', '新 Ledger 錢包'],
-  addAccounts: ['Add Accounts', '계정 추가', '新增帳戶'],
   chains: ['Chains', '체인', '區塊鏈'],
   added: ['Added', '추가됨', '已新增'],
-  ledgerAccountsAdded: [
-    'Ledger accounts added',
-    'Ledger 계정이 추가되었습니다',
-    '已新增 Ledger 帳戶'
+  ledgerNetworksAdded: [
+    'Ledger networks added',
+    'Ledger 네트워크가 추가되었습니다',
+    '已新增 Ledger 網路'
   ],
+  ledgerWalletAdded: ['Ledger wallet added', 'Ledger 지갑이 추가되었습니다', '已新增 Ledger 錢包'],
   walletCheck: ['Wallet check: {error}', '지갑 확인: {error}', '錢包檢查：{error}'],
   walletCheckFailed: ['Wallet check failed', '지갑 확인 실패', '錢包檢查失敗'],
   extendIncognito: ['Add Incognito network', 'Incognito 네트워크 추가', '新增 Incognito 網路'],

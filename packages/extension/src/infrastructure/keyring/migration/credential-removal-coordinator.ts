@@ -1,4 +1,5 @@
 import { commitCredentialBoundStorageV2Pointer } from '@/core/keyring/application'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { bytesToHex } from '@/lib/bytes'
 import {
   CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
@@ -163,19 +164,40 @@ export class CredentialRemovalCoordinator {
     return this.enqueue(() => this.run({ kind: 'wallet', keyDomainId }))
   }
 
-  async resumePendingAccountReplacement(
+  async resumePendingRemoval(
     password?: string | null,
-    network: Network = 'mainnet'
+    network: Network = 'mainnet',
+    verifyRemoval?: (
+      target: StorageV2RemovalTarget,
+      snapshot: StorageV2Snapshot,
+      generation: string
+    ) => Promise<void>
   ): Promise<void> {
     const journal = await this.credentialRepository.findIncompleteJournal('remove')
-    if (!journal || journal.transitions[0]?.kind !== 'replace') return
-    const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) throw new Error('Account removal active pointer is missing')
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (!snapshot) throw new Error('Account removal active snapshot is missing')
-    if (pointer.generationId === journal.targetMetadataGenerationId) {
+    if (!journal) return
+    const transition = journal.transitions[0]
+    if (
+      journal.transitions.length !== 1 ||
+      (transition.kind !== 'replace' && transition.kind !== 'retire')
+    )
+      throw new Error('Incomplete removal journal has invalid transitions')
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) throw new Error('Removal active snapshot is unavailable')
+    const { generationId } = snapshot.manifest
+    const { keyDomainId } = transition
+    const domain = snapshot.keyDomains.find(item => item.id === keyDomainId)
+    if (generationId === journal.targetMetadataGenerationId) {
+      if (journal.phase !== 'committing' && journal.phase !== 'committed-pending-cleanup')
+        throw new Error('Committed removal phase is invalid')
+      if (transition.kind === 'retire') {
+        if (domain) throw new Error('Committed Wallet removal snapshot is invalid')
+        await this.finishWalletRemoval(generationId, snapshot, journal)
+        return
+      }
+      if (domain?.credentialRef !== transition.targetCredentialSetRef)
+        throw new Error('Committed Account removal credential is invalid')
       await this.finishAccountReplacement(
-        pointer.generationId,
+        generationId,
         snapshot,
         journal,
         undefined,
@@ -184,12 +206,29 @@ export class CredentialRemovalCoordinator {
       )
       return
     }
-    const keyDomainId = journal.transitions[0].keyDomainId
+    const credential =
+      domain && (await this.credentialRepository.getCredentialSet(domain.credentialRef))
+    if (
+      !credential ||
+      credential.manifest.keyDomainId !== keyDomainId ||
+      credential.manifest.credentialGenerationId !== transition.sourceCredentialGenerationId ||
+      journal.phase === 'committed-pending-cleanup'
+    )
+      throw new Error('Pending removal does not match the active credential')
+    const resume = async (target: StorageV2RemovalTarget) => {
+      if (!verifyRemoval) throw new Error('Pending removal requires a confirmed deletion')
+      await verifyRemoval(target, snapshot, transition.sourceCredentialGenerationId)
+      return this.enqueue(() => this.run(target, password, network, journal.transactionId))
+    }
+    if (transition.kind === 'retire') {
+      await resume({ kind: 'wallet', keyDomainId })
+      return
+    }
     for (const account of snapshot.accounts.filter(item => item.keyDomainId === keyDomainId)) {
       const target: AccountRemovalTarget = { kind: 'account', keyDomainId, accountId: account.id }
       const fingerprint = await this.removalFingerprint(snapshot, target)
       if (`storage-v2:remove:${fingerprint}` === journal.targetMetadataGenerationId) {
-        await this.removeAccount(keyDomainId, account.id, password, network)
+        await resume(target)
         return
       }
     }
@@ -208,13 +247,16 @@ export class CredentialRemovalCoordinator {
   private async run(
     target: StorageV2RemovalTarget,
     password?: string | null,
-    network: Network = 'mainnet'
+    network: Network = 'mainnet',
+    expectedTransactionId?: string
   ): Promise<CredentialRemovalResult> {
-    let pointer = await this.storageRepository.getActivePointer()
+    const pointer = await this.storageRepository.getActivePointer()
     if (!pointer) return Object.freeze({ status: 'storage-v2-inactive' })
-    let source = await this.storageRepository.getSnapshot(pointer.generationId)
+    const source = await this.storageRepository.getSnapshot(pointer.generationId)
     if (!source) throw new Error('Active Storage V2 generation is missing')
-    let pending = await this.credentialRepository.findIncompleteJournal('remove')
+    const pending = await this.credentialRepository.findIncompleteJournal('remove')
+    if (expectedTransactionId !== undefined && pending?.transactionId !== expectedTransactionId)
+      throw new Error('Pending removal transaction changed')
 
     if (pending) {
       if (!targetMatchesJournal(target, pending)) {
@@ -266,7 +308,7 @@ export class CredentialRemovalCoordinator {
           transactionId: pending.transactionId
         })
       }
-      if (!pendingSnapshot) {
+      if (pointer.generationId !== pending.targetMetadataGenerationId) {
         if (!snapshotContainsRemovalTarget(source, target)) {
           throw new Error('Pending removal Storage V2 generation is missing')
         }
@@ -284,6 +326,9 @@ export class CredentialRemovalCoordinator {
           timestamp
         )
         await this.storageRepository.stage(pendingSnapshot)
+      }
+      if (!pendingSnapshot || snapshotContainsRemovalTarget(pendingSnapshot, target)) {
+        throw new Error('Pending removal snapshot is invalid')
       }
       await this.finishWalletRemoval(pointer.generationId, pendingSnapshot, pending)
       return Object.freeze({
@@ -386,10 +431,7 @@ export class CredentialRemovalCoordinator {
           kind: 'retire',
           keyDomainId: parseKeyDomainId(target.keyDomainId),
           sourceCredentialGenerationId: credentialSet.manifest.credentialGenerationId,
-          retiredRefs: Object.freeze([
-            ...retiredRefs,
-            parseCredentialArtifactRef(`retained-v1:${target.keyDomainId}`)
-          ])
+          retiredRefs: Object.freeze(retiredRefs)
         })
       ]),
       phase: 'staging',

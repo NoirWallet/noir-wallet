@@ -48,6 +48,7 @@ export interface V1MetadataDiscovery {
   readonly currentWalletId: string | null
   readonly currentAccountId: string | null
   readonly wallets: readonly V1DiscoveredWallet[]
+  readonly reconnectWalletIds?: readonly string[]
   readonly issues: readonly string[]
 }
 
@@ -97,8 +98,9 @@ function parseWallets(
   accountDisplayNamesValue: unknown,
   currentNetwork: unknown,
   local: Readonly<Record<string, unknown>>
-): { wallets: readonly V1DiscoveredWallet[]; issues: readonly string[] } {
+): Pick<V1MetadataDiscovery, 'wallets' | 'issues' | 'reconnectWalletIds'> {
   const issues: string[] = []
+  const reconnectWalletIds: string[] = []
   if (!Array.isArray(walletsValue) || walletsValue.length > MAX_V1_WALLETS) {
     return { wallets: [], issues: ['wallets-invalid'] }
   }
@@ -138,6 +140,10 @@ function parseWallets(
       continue
     }
     walletIds.add(id)
+    if (keySource !== 'software' && walletValue.needsReconnect === true) {
+      reconnectWalletIds.push(id)
+      continue
+    }
 
     const credentialStorageKey = keySource === 'software' ? `seed_${id}` : `hw_${id}`
     if (!Object.prototype.hasOwnProperty.call(local, credentialStorageKey)) {
@@ -237,7 +243,11 @@ function parseWallets(
     )
   }
 
-  return { wallets: Object.freeze(wallets), issues: Object.freeze(issues) }
+  return {
+    wallets: Object.freeze(wallets),
+    issues: Object.freeze(issues),
+    reconnectWalletIds: Object.freeze(reconnectWalletIds)
+  }
 }
 
 export function discoverV1Metadata(local: Readonly<Record<string, unknown>>): V1MetadataDiscovery {
@@ -260,14 +270,18 @@ export function discoverV1Metadata(local: Readonly<Record<string, unknown>>): V1
   }
 
   const sourceValue = source === 'wallet_state' ? walletState! : legacy!
-  const { wallets, issues } = parseWallets(
+  const { wallets, issues, reconnectWalletIds } = parseWallets(
     sourceValue.wallets,
     sourceValue.accountDisplayNames,
     sourceValue.currentNetwork,
     local
   )
-  const currentWalletId = parseNonEmptyString(sourceValue.currentWalletId)
-  const currentAccountId = parseNonEmptyString(sourceValue.currentAccountId)
+  const selectedId = parseNonEmptyString(sourceValue.currentWalletId)
+  const reconnectSelected = selectedId && reconnectWalletIds?.includes(selectedId)
+  const currentWalletId = reconnectSelected ? (wallets[0]?.id ?? null) : selectedId
+  const currentAccountId = reconnectSelected
+    ? (wallets[0]?.accounts[0]?.id ?? null)
+    : parseNonEmptyString(sourceValue.currentAccountId)
   const issueList = [...issues]
   if (currentWalletId && !wallets.some(wallet => wallet.id === currentWalletId)) {
     issueList.push('current-wallet-missing')
@@ -285,6 +299,7 @@ export function discoverV1Metadata(local: Readonly<Record<string, unknown>>): V1
     currentWalletId,
     currentAccountId,
     wallets,
+    ...(reconnectWalletIds?.length ? { reconnectWalletIds } : {}),
     issues: Object.freeze(issueList)
   })
 }

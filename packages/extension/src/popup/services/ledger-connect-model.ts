@@ -1,4 +1,3 @@
-import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
 import type {
   LedgerHardwareCredential,
   LedgerPublicAccount
@@ -50,47 +49,6 @@ export function parseLedgerAccountIndex(value: string): number | null {
   return parsed.ok ? parsed.index : null
 }
 
-export function ledgerCatalogWallets(catalog: AccountNetworksCatalogView | null) {
-  const wallets = new Map<
-    string,
-    {
-      readonly id: string
-      readonly name: string
-      readonly accounts: readonly { readonly index: number; readonly name: string }[]
-    }
-  >()
-  for (const account of catalog?.accounts ?? []) {
-    if (
-      account.walletSource.kind !== 'hardware' ||
-      account.walletSource.hardware.vendor !== 'ledger'
-    )
-      continue
-    const wallet = wallets.get(account.walletId)
-    wallets.set(account.walletId, {
-      id: account.walletId,
-      name: account.walletDisplayName,
-      accounts: [
-        ...(wallet?.accounts ?? []),
-        { index: account.accountIndex, name: account.accountDisplayName }
-      ]
-    })
-  }
-  return [...wallets.values()]
-}
-export function ledgerAccountChoiceLabel(
-  walletName: string,
-  account: { readonly index: number; readonly name: string }
-): string {
-  return account.name === walletName ? `Account ${account.index + 1}` : account.name
-}
-export function ledgerLogicalAccountIndex(
-  selection: string,
-  accounts: readonly { readonly index: number }[]
-): number | null {
-  return selection === 'new'
-    ? parseLedgerAccountIndex(String(Math.max(-1, ...accounts.map(account => account.index)) + 1))
-    : parseLedgerAccountIndex(selection)
-}
 export function ledgerRegisteredFamilies(
   credential: LedgerHardwareCredential | undefined,
   accountIndex: number | null,

@@ -1,11 +1,18 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
+import {
+  createMultiAccountsHardwareCredential,
+  createZcashHardwareCredential
+} from '../../../src/core/wallet/hardware-wallet-data.ts'
 import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
+import {
+  KeystoneHardwareProvisioningCoordinator,
+  newKeystoneZcashIdentity
+} from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
 import { verifyActiveHardwareCredentialInventory } from '../../../src/infrastructure/keyring/active-hardware-credential-inventory.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
+import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
 import { readHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
 import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
@@ -265,6 +272,72 @@ async function activeSnapshot(storageRepository) {
 }
 
 test.describe('Keystone hardware provisioning coordinator', () => {
+  test('binds a nonzero Zcash account to its native credential and rejects a different export on reconnect', async () => {
+    const { coordinator, credentialRepository, storageRepository } = setup()
+    const data = { ufvk: 'uview1keystone', seedFingerprintHex: 'ab'.repeat(32), accountHdIndex: 3 }
+    const credential = createZcashHardwareCredential(data)
+    const identity = await newKeystoneZcashIdentity(credential, 'mainnet')
+    const request = {
+      ...input(credential, 'Keystone Zcash'),
+      zcashProjection: {
+        ...identity,
+        addresses: { fullUnified: 'u1full', shielded: 'u1shielded', transparent: 't1test' }
+      }
+    }
+    await expect(coordinator.provision(input(credential))).rejects.toThrow(/verified Zcash/)
+    const result = await coordinator.provision(request)
+    const snapshot = await activeSnapshot(storageRepository)
+    expect(result.keyDomainId).toBe(identity.walletId)
+    expect(result.accountIds).toEqual([identity.accountId])
+    expect(snapshot.accounts[0].accountIndex).toBe(3)
+    expect(snapshot.chainAccounts[0]).toMatchObject({
+      scope: { keyDomainId: identity.walletId, accountId: identity.accountId },
+      derivation: { path: "m/32'/133'/3'" },
+      identity: { value: 'u1full' }
+    })
+    expect(
+      await verifyActiveHardwareCredentialInventory(credentialRepository, snapshot, PASSWORD)
+    ).toBe(1)
+    expect((await coordinator.provision(request)).status).toBe('already-committed')
+    await expect(
+      coordinator.provision({
+        ...request,
+        credential: createZcashHardwareCredential({ ...data, ufvk: 'uview1different' })
+      })
+    ).rejects.toThrow(/does not match/)
+    expect(storageRepository.commits).toHaveLength(1)
+  })
+
+  test('reimports the same Keystone Wallet without reactivating its retired credential', async () => {
+    const { coordinator, credentialRepository, storageRepository } = setup()
+    const original = await coordinator.provision(input())
+    const previous = (await activeSnapshot(storageRepository)).keyDomains[0].credentialRef
+    const other = multiCoinCredential({
+      fingerprint: '01020304',
+      publicKey: SECOND_PUBLIC_KEY,
+      includeBitcoin: false
+    })
+    await coordinator.provision(input(other, 'Second Keystone'))
+    await new CredentialRemovalCoordinator({
+      credentialRepository,
+      storageRepository
+    }).removeWallet(original.keyDomainId)
+    const restored = await coordinator.provision(input())
+    expect(restored.keyDomainId).toBe(original.keyDomainId)
+    expect(restored.accountIds).toEqual(original.accountIds)
+    const snapshot = await activeSnapshot(storageRepository)
+    const current = snapshot.keyDomains.find(domain => domain.id === original.keyDomainId)
+    expect(current.credentialRef).not.toBe(previous)
+    const activation = await credentialRepository.validateForActivation(
+      previous,
+      original.keyDomainId
+    )
+    expect(activation.status).toBe('retired')
+    expect(
+      await verifyActiveHardwareCredentialInventory(credentialRepository, snapshot, PASSWORD)
+    ).toBe(2)
+  })
+
   test('atomically provisions EVM and BIP-84 Bitcoin Account 0 from one Multi-Coin QR', async () => {
     const { coordinator, credentialRepository, storageRepository } = setup()
     const credential = multiCoinCredential()
@@ -387,15 +460,6 @@ test.describe('Keystone hardware provisioning coordinator', () => {
     })
 
     const result = await passwordChange.changePassword({
-      discovery: {
-        status: 'empty',
-        source: 'none',
-        currentWalletId: null,
-        currentAccountId: null,
-        wallets: [],
-        issues: []
-      },
-      credentialEnvelopes: {},
       currentPassword: PASSWORD,
       newPassword,
       chains: {

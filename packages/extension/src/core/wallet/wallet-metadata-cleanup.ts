@@ -20,28 +20,6 @@ export interface ActiveAccountPointer {
   readonly accountId: string
 }
 
-export function decideWalletRemoval(input: {
-  readonly targetWalletId: string
-  readonly retainedWalletIds: readonly string[]
-  readonly snapshot: {
-    readonly keyDomainIds: readonly string[]
-    readonly accountKeyDomainIds: readonly string[]
-  } | null
-}): 'incremental' | 'wipe' {
-  if (input.retainedWalletIds.some(walletId => walletId !== input.targetWalletId)) {
-    return 'incremental'
-  }
-  if (input.snapshot === null) return 'wipe'
-  const remainingKeyDomains = input.snapshot.keyDomainIds.filter(
-    keyDomainId => keyDomainId !== input.targetWalletId
-  )
-  const remainingAccounts = input.snapshot.accountKeyDomainIds.filter(
-    keyDomainId => keyDomainId !== input.targetWalletId
-  )
-  if (remainingKeyDomains.length > 0 && remainingAccounts.length > 0) return 'incremental'
-  return 'wipe'
-}
-
 /**
  * The account that must become the Storage V2 active account after a removal.
  * Removal updates the V1 pointer with `firstProjectedAccount`, which skips a

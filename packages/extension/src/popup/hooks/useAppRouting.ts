@@ -1,10 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
-import {
-  prepareWalletStoreForUse,
-  rehydrateWalletStore,
-  useWalletStore
-} from '@/store/wallet-store'
+import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { startWalletRefresh } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
@@ -48,7 +44,7 @@ export function useAppRouting() {
   const hasAnyWallet = hasProjectedWallet || hasCatalogWallet
   const [initializationFailure, setInitializationFailure] = useState(false)
 
-  const { setCurrentAccount, currentWalletId, currentAccountId } = useWalletStore()
+  const { currentWalletId, currentAccountId } = useWalletStore()
   const { autoLockMs, loadSettings } = useSettingsStore()
   const { getPendingNotifications, markAsNotified } = useAccountDataStore()
 
@@ -262,11 +258,12 @@ export function useAppRouting() {
    */
   const checkWalletStatus = async () => {
     try {
-      await prepareWalletStoreForUse()
+      await waitForHydration()
       await loadSettings()
 
       const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0
       const hasNativeWallet = hasRetainedV1Wallet ? false : await accountNetworksClient.hasWallet()
+      if (hasNativeWallet) await rehydrateWalletStore()
       setHasCatalogWallet(hasNativeWallet)
       if (!hasRetainedV1Wallet && !hasNativeWallet) {
         // Hardware connect tab handles the first-wallet case itself
@@ -327,13 +324,6 @@ export function useAppRouting() {
         setHasCatalogWallet((catalog?.accounts.length ?? 0) > 0)
       }
       await zcashWalletRuntimeClient.initialize()
-
-      {
-        const { currentWalletId: cwid, currentAccountId: caid } = useWalletStore.getState()
-        if (cwid && caid) {
-          setCurrentAccount(cwid, caid)
-        }
-      }
 
       // Save activity time after successful unlock/init
       // This ensures activity time is updated even if user closes popup immediately

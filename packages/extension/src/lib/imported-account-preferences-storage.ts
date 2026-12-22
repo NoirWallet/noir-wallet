@@ -22,6 +22,24 @@ export async function readImportedAccountPreferenceFlags(walletId: string, accou
   })
 }
 
+export async function clearAllImportedAccountPreferences(): Promise<void> {
+  await withWalletSettingsLock(async () => {
+    const stored = await chrome.storage.local.get(SETTINGS_STORAGE_KEY)
+    const raw = stored[SETTINGS_STORAGE_KEY]
+    const state = decodePersistedWalletSettings(raw)
+    if (raw !== undefined && state === null) {
+      throw new Error('Persisted wallet settings are corrupted')
+    }
+    const current = parseImportedAccountPreferences(state?.importedAccountPreferences)
+    if (Object.keys(current).length === 0) return
+    await chrome.storage.local.set({
+      [SETTINGS_STORAGE_KEY]: updatePersistedWalletSettings(raw, {
+        importedAccountPreferences: {}
+      })
+    })
+  })
+}
+
 export async function clearImportedAccountPreferences(
   walletId: string,
   accountIds: readonly string[]

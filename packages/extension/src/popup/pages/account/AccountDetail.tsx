@@ -1,5 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Icon } from '@iconify/react'
@@ -95,7 +96,7 @@ function CatalogAccountDetail({
   onRemovalChange: (phase: AccountRemovalPhase) => void
 }) {
   const { t } = useTranslation()
-  const { catalog, publicCatalog, loading } = useActiveAccountNetworks()
+  const { catalog, publicCatalog, loading, refresh } = useActiveAccountNetworks()
   const names = useWalletStore(state => state.accountDisplayNames)
   const liveAccount = (catalog ?? publicCatalog)?.accounts.find(
     entry => entry.walletId === walletId && entry.accountId === accountId
@@ -117,6 +118,7 @@ function CatalogAccountDetail({
         accountId={account.accountId}
         accountName={catalogAccountDisplayName(account, names)}
         catalogAccount={account}
+        refresh={refresh}
         removal={removal}
         onRemovalChange={onRemovalChange}
       />
@@ -194,6 +196,7 @@ function AccountDetails({
   walletId,
   accountId,
   accountName,
+  refresh = rehydrateWalletStore,
   retained,
   catalogAccount,
   removal,
@@ -202,6 +205,7 @@ function AccountDetails({
   walletId: string
   accountId: string
   accountName: string
+  refresh?: () => Promise<void>
   retained?: RetainedAccount
   catalogAccount?: AccountNetworksView
   removal: AccountRemovalPhase
@@ -216,11 +220,14 @@ function AccountDetails({
   const [renameDraft, setRenameDraft] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [removeWalletOpen, setRemoveWalletOpen] = useState(false)
-  const [removesLastWallet, setRemovesLastWallet] = useState(false)
+  const [walletRemovalAccountIds, setWalletRemovalAccountIds] = useState<readonly string[] | null>(
+    null
+  )
   const [removeConfirm, setRemoveConfirm] = useState<{
     title: string
     message: string
-    catalogAccountIds: string[]
+    catalogAccountIds: readonly string[]
+    removesWallet: boolean
   } | null>(null)
   const removing = removal === 'removing'
   const removalInFlight = useRef(false)
@@ -239,6 +246,7 @@ function AccountDetails({
   const isCurrentAccount = walletId === currentWalletId && accountId === currentAccountId
   const zcashEnabled = account && isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
   const showPrivateKey = !isHardwareWallet
+  const derivationIndex = account?.derivationIndex ?? catalogAccount?.accountIndex
 
   const menuItems = [
     zcashEnabled
@@ -314,6 +322,8 @@ function AccountDetails({
     removalInFlight.current = false
     onRemovalChange('idle')
     setRemoveConfirm(null)
+    setRemoveWalletOpen(false)
+    await refresh().catch(() => undefined)
     if (showAlert) {
       await alert({
         title: t('account.removeAccountFailed'),
@@ -323,49 +333,67 @@ function AccountDetails({
     if (retained && !accountStillInStore()) replace('/account-list')
   }
 
+  function clearCatalogAccountPreferences(accountIds: readonly string[]) {
+    const settings = useSettingsStore.getState()
+    for (const catalogAccountId of accountIds) {
+      const keys = importedAccountPreferenceKeys(walletId, catalogAccountId)
+      for (const key of Object.values(keys)) {
+        if (settings.importedAccountPreferences[key])
+          settings.setImportedAccountPreference(key, false)
+      }
+    }
+  }
+
   async function removeAccount() {
-    let removesDeviceWallet = false
+    const removesWallet = !wallet || wallet.accounts.length === 1
+    const accountIds = removesWallet ? Object.freeze([accountId]) : null
     let catalogWalletName = catalogAccount?.walletDisplayName ?? accountName
-    let catalogAccountIds = [accountId]
-    if (!wallet || wallet.accounts.length === 1) {
+    if (accountIds) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
         const currentCatalogAccount = catalog?.accounts.find(
           item => item.walletId === walletId && item.accountId === accountId
         )
-        if (!catalog || !currentCatalogAccount) {
+        const targets = catalog?.accounts.filter(item => item.walletId === walletId)
+        if (
+          !catalog ||
+          !currentCatalogAccount ||
+          targets?.length !== 1 ||
+          targets[0].accountId !== accountId
+        ) {
           throw new Error(t('account.inventoryUnavailable'))
         }
         catalogWalletName = currentCatalogAccount.walletDisplayName
-        catalogAccountIds = catalog.accounts
-          .filter(item => item.walletId === walletId)
-          .map(item => item.accountId)
-        removesDeviceWallet = !catalog.accounts.some(item => item.walletId !== walletId)
+        if (!catalog.accounts.some(item => item.walletId !== walletId)) {
+          throw new Error(t('account.lastWallet'))
+        }
       } catch (error) {
+        await refresh().catch(() => undefined)
         await alert({
           title: t('account.removeWalletFailed'),
           message: error instanceof Error ? error.message : t('account.inventoryUnavailable')
         })
         return
       }
-    }
-    if (wallet?.accounts.length === 1 && !isHardwareWallet) {
-      setRemovesLastWallet(removesDeviceWallet)
-      setRemoveWalletOpen(true)
-      return
+      if (wallet && !isHardwareWallet) {
+        setWalletRemovalAccountIds(accountIds)
+        setRemoveWalletOpen(true)
+        return
+      }
     }
     const catalogHardwareRemoval = !wallet && isHardwareWallet
     const removalName = catalogHardwareRemoval ? catalogWalletName : accountName
     setRemoveConfirm({
-      title: catalogHardwareRemoval ? t('account.removeWallet') : t('account.removeAccount'),
-      message: removesDeviceWallet
-        ? t('account.removeLastWalletWarning', { name: removalName })
-        : wallet
-          ? t('account.removeAccountWarning', { name: accountName })
-          : catalogHardwareRemoval
-            ? t('account.removeHardwareWarning', { name: catalogWalletName })
-            : t('account.removeImportedWarning', { name: accountName }),
-      catalogAccountIds
+      title: removesWallet ? t('account.removeWallet') : t('account.removeAccount'),
+      message: wallet
+        ? removesWallet
+          ? t('account.removeHardwareWarning', { name: wallet.name })
+          : t('account.removeAccountWarning', { name: accountName })
+        : catalogHardwareRemoval
+          ? t('account.removeHardwareWarning', { name: removalName })
+          : t('account.removeImportedWarning', { name: accountName }),
+      catalogAccountIds: accountIds ?? [accountId],
+      removesWallet
     })
     onRemovalChange('confirming')
   }
@@ -376,22 +404,29 @@ function AccountDetails({
     removalInFlight.current = true
     onRemovalChange('removing')
     try {
-      if (wallet) {
-        await zcashWalletRuntimeClient.removeAccount(walletId, accountId)
+      if (removeConfirm.removesWallet) {
+        await nativeHardwareWalletClient.removeWallet(walletId, catalogAccountIds)
       } else {
-        await nativeHardwareWalletClient.removeWallet(walletId)
-        const settings = useSettingsStore.getState()
-        for (const catalogAccountId of catalogAccountIds) {
-          const keys = importedAccountPreferenceKeys(walletId, catalogAccountId)
-          for (const key of Object.values(keys)) {
-            if (settings.importedAccountPreferences[key])
-              settings.setImportedAccountPreference(key, false)
-          }
-        }
+        if (derivationIndex === undefined) throw new Error(t('account.inventoryUnavailable'))
+        await zcashWalletRuntimeClient.removeAccount(walletId, accountId, derivationIndex)
       }
+      if (!wallet) clearCatalogAccountPreferences(catalogAccountIds)
       await finishAccountRemoval()
     } catch (error) {
       await leaveFailedRemoval(error, true)
+    }
+  }
+
+  async function removeVerifiedWallet(verification: WalletBackupVerification) {
+    if (!walletRemovalAccountIds || removalInFlight.current) return
+    removalInFlight.current = true
+    onRemovalChange('removing')
+    try {
+      await nativeHardwareWalletClient.removeWallet(walletId, walletRemovalAccountIds, verification)
+      await finishAccountRemoval()
+    } catch (error) {
+      await leaveFailedRemoval(error, false)
+      throw error
     }
   }
 
@@ -514,6 +549,7 @@ function AccountDetails({
           onOpenChange={open => {
             if (removing || removalInFlight.current) return
             setRemoveWalletOpen(open)
+            if (!open) setWalletRemovalAccountIds(null)
           }}
         >
           <DialogContent position="bottom" closeDisabled={removing}>
@@ -524,20 +560,11 @@ function AccountDetails({
             <RemoveWalletContent
               walletId={walletId}
               accountId={accountId}
-              removesLastWallet={removesLastWallet}
-              onRemove={async verification => {
-                if (removalInFlight.current) return
-                removalInFlight.current = true
-                onRemovalChange('removing')
-                try {
-                  await zcashWalletRuntimeClient.removeAccount(walletId, accountId, verification)
-                  await finishAccountRemoval()
-                } catch (error) {
-                  await leaveFailedRemoval(error, false)
-                  throw error
-                }
+              onRemove={removeVerifiedWallet}
+              onCancel={() => {
+                setRemoveWalletOpen(false)
+                setWalletRemovalAccountIds(null)
               }}
-              onCancel={() => setRemoveWalletOpen(false)}
               onViewBackup={() =>
                 navigate(`/view-seed-phrase?walletId=${encodeURIComponent(walletId)}`)
               }

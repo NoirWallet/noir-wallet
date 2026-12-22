@@ -37,7 +37,7 @@ type RuntimeResponse = Record<string, unknown>
 
 export interface UnlockResult {
   readonly success: boolean
-  readonly needsWalletImport?: boolean
+  readonly needsHardwareReconnect?: boolean
   readonly isLocked?: boolean
   readonly remainingAttempts?: number
   readonly lockRemainingMs?: number
@@ -387,7 +387,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
     }
     return {
       success: response.success === true,
-      ...(response.needsWalletImport === true ? { needsWalletImport: true } : {}),
+      ...(response.needsHardwareReconnect === true ? { needsHardwareReconnect: true } : {}),
       ...(response.failure === 'wrong_password' ||
       response.failure === 'credential_missing' ||
       response.failure === 'credential_invalid' ||
@@ -848,13 +848,9 @@ export const zcashWalletRuntimeClient = Object.freeze({
     await expectSuccess({ type: 'SWITCH_ACCOUNT', walletId, accountId }, 'Account switch failed')
   },
 
-  async removeAccount(
-    walletId: string,
-    accountId: string,
-    verification?: WalletBackupVerification
-  ): Promise<void> {
+  async removeAccount(walletId: string, accountId: string, derivationIndex: number): Promise<void> {
     await expectSuccess(
-      { type: 'REMOVE_ACCOUNT', walletId, accountId, ...(verification ? { verification } : {}) },
+      { type: 'REMOVE_ACCOUNT', walletId, accountId, derivationIndex },
       'Account cleanup failed'
     )
   },
