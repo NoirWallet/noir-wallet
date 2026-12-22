@@ -9,10 +9,7 @@ import type { HardwareSignKind } from '@/lib/hardware-tab'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { TimeoutError } from '@/lib/async-utils'
 import { formatHardwareSigningError } from '@/lib/hardware-signing-error'
-import {
-  encodePcztReview,
-  type PcztCredential
-} from '@/infrastructure/keyring/zcash-device-adapter'
+import type { ZcashDeviceAdapter } from '@/infrastructure/keyring/zcash-device-adapter'
 import { isTransactionSubmissionUnknown } from './transfer-result'
 import type { ZcashWalletCore } from './wallet-core'
 
@@ -60,7 +57,7 @@ export async function buildHardwarePczt(
   params: PcztBuildInput,
   vendor: ZcashDeviceVendor,
   index: number,
-  readCredential: (id: string) => Promise<PcztCredential>
+  resolve: (vendor: ZcashDeviceVendor) => ZcashDeviceAdapter | undefined
 ) {
   const {
     walletId,
@@ -75,6 +72,8 @@ export async function buildHardwarePczt(
   } = params
   const unavailable = fundingSource && getFundingSourceUnavailableReason(vendor, fundingSource)
   if (unavailable) throw new Error(unavailable)
+  const adapter = resolve(vendor)
+  if (!adapter) throw new Error('Unsupported Zcash signing device')
   const { pcztFormat } = zcashDeviceOperations(vendor)
   let effectiveAmount = amount
   if (maxTransfer) {
@@ -104,9 +103,6 @@ export async function buildHardwarePczt(
           feeQuoteId,
           signer: pcztFormat
         })
-  const device = await encodePcztReview(vendor, walletCore, pair, index, () =>
-    readCredential(walletId)
-  )
   const feeEstimate = await (kind === 'shield'
     ? walletCore.estimateShieldFee(marginalFeeZats, feeQuoteId)
     : walletCore.estimateTransferFee(
@@ -121,6 +117,7 @@ export async function buildHardwarePczt(
   if (!/^[1-9]\d*$/.test(feeEstimate.feeZats)) {
     throw new Error('Could not prepare the transaction. Review it again.')
   }
+  const device = await adapter.encodeReview(walletCore, pair, index, walletId)
 
   return {
     prepared: {

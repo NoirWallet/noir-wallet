@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { bindHardwarePcztSubmission } from '../../../src/infrastructure/keyring/zcash-device-adapter.ts'
+import { bindHardwareAdapters, signingAdapter } from '../../../src/background/hardware/registry.ts'
+import {
+  bindHardwarePcztSubmission as bindSubmission,
+  signedPcztAdapter
+} from '../../../src/infrastructure/keyring/zcash-device-adapter.ts'
 import { testDevice } from './test-device.mjs'
 import { buildHardwarePczt, proveHardwarePczt } from '../../../src/core/zcash/hardware-pczt.ts'
 
@@ -13,6 +17,26 @@ import {
   readHardwareSignRequest,
   writePreparedHardwareSignRequest
 } from '../../../src/lib/hardware-tab.ts'
+
+const device = bindHardwareAdapters({
+  ledger: signingAdapter('ledger'),
+  keystone: signingAdapter('keystone'),
+  [testDevice.vendor]: {
+    zcash: {
+      ...signedPcztAdapter,
+      bindSubmission(message) {
+        if (
+          message.type !== 'SUBMIT_HARDWARE_PCZT' ||
+          !message.signedPcztBase64.startsWith('TEST:')
+        )
+          return
+        return () => async () => message.signedPcztBase64.slice(5)
+      }
+    }
+  }
+})
+const resolve = vendor => device(vendor)?.zcash
+const bindHardwarePcztSubmission = (message, prepared) => bindSubmission(message, prepared, resolve)
 
 test('PCZT failures retain their stage and never submit an unparsed or uncombined transaction', async () => {
   for (const [failedStage, code] of [
@@ -42,7 +66,7 @@ test('PCZT failures retain their stage and never submit an unparsed or uncombine
     }
     const signed = { free: () => freed.push('device') }
     const handoff = bindHardwarePcztSubmission(
-      { type: 'SUBMIT_HARDWARE_PCZT', signedPcztBase64: 'aWprbA==' },
+      { type: 'SUBMIT_HARDWARE_PCZT', signedPcztBase64: 'TEST:aWprbA==' },
       parsePreparedHardwareSignRequest({
         vendor: testDevice.vendor,
         fullPcztBase64: 'YWJjZA==',
@@ -128,7 +152,7 @@ test('hardware PCZT build requires a real fee before opening signing', async () 
         },
         scenario.keySource,
         0,
-        async () => ({})
+        resolve
       )
     ).rejects.toThrow('fee estimate unavailable')
   }
@@ -138,7 +162,7 @@ test('hardware PCZT build requires a real fee before opening signing', async () 
       { ...base, kind: 'send', fundingSource: 'shielded' },
       vendor,
       0,
-      async () => ({})
+      resolve
     )
     expect(result.prepared).toMatchObject({ vendor, fullPcztBase64: pair.full })
     expect(result.review).toMatchObject({ vendor, feeZats: '37500', redacted: pair.redacted })
@@ -203,10 +227,17 @@ test.describe('Hardware sign request handoff', () => {
       retryable: true
     })
     const direct = bindHardwarePcztSubmission(keystone, legacy)
-    const independent = bindHardwarePcztSubmission(keystone, {
-      ...legacy,
-      vendor: testDevice.vendor
-    })
+    expect(
+      bindHardwarePcztSubmission(keystone, { ...legacy, vendor: testDevice.vendor }).error
+    ).toBeDefined()
+    expect(bindSubmission(keystone, legacy, () => undefined).error).toBeDefined()
+    const independent = bindHardwarePcztSubmission(
+      { ...keystone, signedPcztBase64: 'TEST:' + keystone.signedPcztBase64 },
+      {
+        ...legacy,
+        vendor: testDevice.vendor
+      }
+    )
     expect(independent.vendor).toBe(testDevice.vendor)
     await expect(independent.prepareSignature()()).resolves.toBe(keystone.signedPcztBase64)
     expect(

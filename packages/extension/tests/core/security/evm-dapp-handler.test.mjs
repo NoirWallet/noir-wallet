@@ -3,13 +3,12 @@ import { expect } from '@playwright/test'
 import { testDevice, testEvmCredential } from '../hardware/test-device.mjs'
 import { verifyMessage, verifyTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { EvmMessageExecution } from '../../../src/background/evm-message-execution.ts'
-import { bindHardwareAdapters } from '../../../src/background/hardware-adapters.ts'
-import { requestHardwareEvmMessageSignature } from '../../../src/background/hardware-evm-signing.ts'
 import {
-  createEvmDeviceSigner,
-  resolveEvmDeviceIdentity
-} from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 
 import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
@@ -1733,27 +1732,23 @@ test.describe('Background EVM dApp handler', () => {
     }
     const lookup = bindHardwareAdapters({
       [testDevice.vendor]: {
-        async evm(signer, payload, approval) {
-          await approval.validate()
-          const key =
-            signer.derivationPath === account.chainAccount.derivation.path ? main : incognito
-          const signatureHex =
-            payload.kind === 'personal-sign'
-              ? await key.signMessage({ message: { raw: payload.messageHex } })
-              : await key.signTypedData(payload.typedData)
-          return { signatureHex }
+        evm: {
+          async sign(signer, payload, approval) {
+            await approval.validate()
+            const key =
+              signer.derivationPath === account.chainAccount.derivation.path ? main : incognito
+            const signatureHex =
+              payload.kind === 'personal-sign'
+                ? await key.signMessage({ message: { raw: payload.messageHex } })
+                : await key.signTypedData(payload.typedData)
+            return { signatureHex }
+          }
         }
       }
     })
-    const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm)
+    const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign)
     const resolver = await testEvmCredential(context, main, incognito)
-    const hardware = {
-      getUnlockEpoch: async () => 'session',
-      resolve: (active, mode) =>
-        resolveEvmDeviceIdentity(active, mode, resolver.resolve.bind(resolver)),
-      sign: (request, approval) =>
-        requestHardwareEvmMessageSignature(resolver, request, approval, sign)
-    }
+    const hardware = bindEvmMessageDevice(resolver, async () => 'session', sign)
     const loadActiveContext = async () => context
     const execution = new EvmMessageExecution({ loadContext: loadActiveContext, hardware })
     const typedData = {

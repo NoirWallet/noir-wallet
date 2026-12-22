@@ -25,7 +25,7 @@ import type {
   BackgroundBitcoinTransferReview
 } from './bitcoin-transfer-controller'
 import type { DAppHandler } from './dapp-handler'
-import { signingAdapter } from './hardware-adapters'
+import { signingAdapter } from './hardware/registry'
 
 type Decision = Awaited<ReturnType<DAppHandler['requestExternalApproval']>>
 type SigningReview = Pick<PreparedSigningCommand, 'summary' | 'payloadFingerprint' | 'expiresAt'>

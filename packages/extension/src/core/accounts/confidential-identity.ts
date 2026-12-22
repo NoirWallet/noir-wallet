@@ -86,3 +86,18 @@ export function resolveShieldLoginKind(
   }
   return resolved
 }
+
+export function nearFundingSource(source: KeyDomainSource, accountIndex: number) {
+  if (source.kind === 'software') return { kind: source.kind } as const
+  if (source.kind === 'private-key') {
+    return source.chainFamily === 'near' && accountIndex === 0
+      ? ({ kind: source.kind, chainFamily: source.chainFamily, accountIndex } as const)
+      : null
+  }
+  const { near, storedPrincipal } = getHardwareShieldCapabilities(source)
+  if (!near) return null
+  return {
+    kind: source.kind,
+    ...(storedPrincipal && { confidentialPrincipal: storedPrincipal })
+  } as const
+}

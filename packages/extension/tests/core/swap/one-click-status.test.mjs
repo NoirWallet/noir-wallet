@@ -186,7 +186,8 @@ test('only an explicit 1Click review can authorize the bound sender or Shield re
   const { resolveOneClickSigner } =
     await import('../../../src/background/one-click-status-signing.ts')
   const { credentialSession } = await import('../../../src/background/credential-session.ts')
-  const { EvmMessageExecution } = await import('../../../src/background/evm-message-execution.ts')
+  const { EvmMessageExecution } =
+    await import('../../../src/infrastructure/keyring/evm-message-signing.ts')
   const { oneClickStatusTokens } =
     await import('../../../src/background/one-click-status-tokens.ts')
   const { OneClickStatusApi } = await import('../../../src/services/swap/one-click-status-api.ts')

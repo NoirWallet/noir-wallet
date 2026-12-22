@@ -1,4 +1,3 @@
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import {
   getEvmNetworkConfigs,
   getNearNetworkConfig,
@@ -32,8 +31,10 @@ import {
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 import { createNearSigner } from './native-signing'
-import { getHardwareSigningCapabilities } from '@/core/wallet/execution-capability'
-import { createEvmMessageExecution, EvmMessageExecution } from './evm-message-execution'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
+import { nearFundingSource } from '@/core/accounts/confidential-identity'
+import { createEvmMessageExecution } from './evm-signing'
+import { EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
 import { ChromeTaskPeaStore } from './task-pea'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
 import {
@@ -137,7 +138,11 @@ export async function resolveZcashOneClickViewer(
   fundingSource: FundingSource
 ): Promise<OneClickViewer | undefined> {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || isZcashHardwareKeySource(owner.wallet.keySource)) {
+  if (
+    !owner ||
+    !getAccountExecutionCapabilities(undefined, owner.wallet.keySource ?? 'software').zcash
+      .messageSigning
+  ) {
     return undefined
   }
   if (fundingSource === 'transparent') {
@@ -158,7 +163,12 @@ export async function resolveZcashOneClickViewer(
 
 async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || isZcashHardwareKeySource(owner.wallet.keySource)) return null
+  if (
+    !owner ||
+    !getAccountExecutionCapabilities(undefined, owner.wallet.keySource ?? 'software').zcash
+      .messageSigning
+  )
+    return null
   const addresses = owner.account.networkAddresses?.[scope.network] ?? owner.account.addresses
   const derived = scope.viewer.signingMode === 'derived'
   if (
@@ -240,7 +250,7 @@ export async function readInteractiveOneClickAccount() {
           !account ||
           candidates.length !== 1 ||
           identity.kind !== 'account-identifier' ||
-          !getHardwareSigningCapabilities(source).nearMessage
+          !nearFundingSource(source, account.accountIndex)
         )
           return false
         if (identity.value === viewer.walletAddress)

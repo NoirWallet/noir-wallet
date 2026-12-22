@@ -25,7 +25,7 @@ import type {
   PrepareConfidentialFundingInput
 } from './confidential-funding-coordinator'
 import { getConfidentialFundingMessageHandler } from './confidential-funding-messages'
-import { runWithSigningHost } from './signing-host'
+import { runWithSigningHost } from './hardware/signing-host'
 import type { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { credentialSession } from './credential-session'
 import {

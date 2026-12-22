@@ -16,7 +16,7 @@ import {
 import {
   ledgerBitcoinPsbtSummary,
   ledgerBitcoinSigner
-} from '../../../src/background/ledger-bitcoin-dapp-review.ts'
+} from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
 
 const master = HDKey.fromMasterSeed(new Uint8Array(64).fill(3))
 const account = master.derive("m/84'/0'/0'")

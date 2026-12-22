@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
 import { testDevice } from '../hardware/test-device.mjs'
-import { bindHardwareAdapters } from '../../../src/background/hardware-adapters.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import { bindNativeDevice } from '../../../src/background/native-signing.ts'
 import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 

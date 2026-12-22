@@ -464,7 +464,7 @@ export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwa
       : parseString(value.redactedPcztBase64, 'redacted hardware PCZT', MAX_PCZT_BASE64_LENGTH)
   if (
     (value.vendor !== undefined &&
-      zcashDeviceOperations(value.vendor).pcztFormat === 'ledger' &&
+      zcashDeviceOperations(value.vendor).requiresRedactedPczt &&
       redactedPcztBase64 === undefined) ||
     (redactedPcztBase64 !== undefined &&
       (redactedPcztBase64.length % 4 !== 0 ||

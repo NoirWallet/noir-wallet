@@ -1,3 +1,16 @@
+import {
+  confirmLedgerPrivate,
+  confirmLedgerNearPrivate,
+  confirmKeystonePrivate,
+  type ConfirmNearPrivate
+} from './incognito-device'
+import type { ConfirmEvmPrivate } from '@/infrastructure/keyring/hardware-evm-signing-context'
+import { ledgerNearIncognitoPath } from '@/core/wallet/ledger-derivation-path'
+import {
+  ledgerPcztAdapter,
+  signedPcztAdapter,
+  type ZcashDeviceAdapter
+} from '@/infrastructure/keyring/zcash-device-adapter'
 import { parseChainId } from '@/core/chains/registry'
 import { findNearIncognitoBinding } from '@/core/wallet/hardware-incognito-binding'
 import {
@@ -28,11 +41,11 @@ import type {
   BitcoinAccountSigner,
   BitcoinSigningAccount,
   BitcoinSigningOptions
-} from './bitcoin-signing'
+} from '../bitcoin-signing'
 import { ledgerBitcoinSigner } from './ledger-bitcoin-dapp-review'
 import { requestKeystoneEvmSignature } from './keystone-evm-message-signing'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
-import { credentialSession } from './credential-session'
+import { credentialSession } from '../credential-session'
 
 async function resolveLedgerSigningAccount(
   keyDomainId: KeyDomainId,
@@ -160,26 +173,42 @@ const ledgerSolana: RegisteredDevice<SolanaDevice> = {
 }
 
 export type HardwareWalletAdapter = {
-  readonly evm?: DeviceSign
+  readonly zcash?: ZcashDeviceAdapter
+  readonly evm?: { sign: DeviceSign; confirmPrivate?: ConfirmEvmPrivate }
   readonly bitcoin?: (
     account: BitcoinSigningAccount,
     options: BitcoinSigningOptions
   ) => BitcoinAccountSigner
-  readonly near?: RegisteredDevice<NearDevice>
+  readonly near?: RegisteredDevice<NearDevice> & {
+    confirmPrivate?: ConfirmNearPrivate
+    privatePath?: (path: string) => string
+  }
   readonly solana?: RegisteredDevice<SolanaDevice>
 }
 
 const hardwareAdapters = {
   ledger: {
-    evm: (signer, payload, approval) =>
-      requestLedgerSignature({ ...payload, ...ledgerIdentity(signer) }, approval),
+    evm: {
+      confirmPrivate: confirmLedgerPrivate,
+      sign: (signer, payload, approval) =>
+        requestLedgerSignature({ ...payload, ...ledgerIdentity(signer) }, approval)
+    },
     bitcoin: ledgerBitcoinSigner,
-    near: ledgerNear,
+    zcash: ledgerPcztAdapter(readLedgerProvisioningCredential),
+    near: {
+      ...ledgerNear,
+      confirmPrivate: confirmLedgerNearPrivate,
+      privatePath: ledgerNearIncognitoPath
+    },
     solana: ledgerSolana
   },
   keystone: {
-    evm: (signer, payload, approval) =>
-      requestKeystoneEvmSignature({ ...payload, ...keystoneIdentity(signer) }, approval)
+    zcash: signedPcztAdapter,
+    evm: {
+      confirmPrivate: confirmKeystonePrivate,
+      sign: (signer, payload, approval) =>
+        requestKeystoneEvmSignature({ ...payload, ...keystoneIdentity(signer) }, approval)
+    }
   }
 } as const satisfies Record<keyof typeof hardwareProfiles, HardwareWalletAdapter>
 

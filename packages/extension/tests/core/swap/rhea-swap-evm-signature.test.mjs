@@ -3,9 +3,11 @@ import { expect } from '@playwright/test'
 import { hashTypedData, sha256, toBytes, verifyTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-import { EvmMessageExecution } from '../../../src/background/evm-message-execution.ts'
-import { bindHardwareAdapters } from '../../../src/background/hardware-adapters.ts'
-import { requestHardwareEvmMessageSignature } from '../../../src/background/hardware-evm-signing.ts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import {
   testDevice as device,
   testEvmCredential,
@@ -30,7 +32,9 @@ const quoteHandle = 'rhea-quote:signature-one'
 
 test('untrusted metadata cannot install a signer or replace a registered device', () => {
   expect(() => registerHardwareProfile(device.vendor, {})).toThrow('duplicate')
-  expect(() => bindHardwareAdapters({ unknown: { evm: async () => {} } })).toThrow('Unregistered')
+  expect(() => bindHardwareAdapters({ unknown: { evm: { sign: async () => {} } } })).toThrow(
+    'Unregistered'
+  )
   expect(hardwareOperations({ ...device, capabilities: ['bitcoin'] }, 'evm')).toBeUndefined()
 })
 
@@ -170,31 +174,34 @@ function createHarness({ external = false, mode = 'main' } = {}) {
   }
   const lookup = bindHardwareAdapters({
     [device.vendor]: {
-      async evm(signer, payload, approval) {
-        if (!external || state.signerUnavailable) throw new Error('Signer unavailable')
-        await approval.validate()
-        const account =
-          state.wrongKey || signer.derivationPath === context.chainAccount.derivation.path
-            ? main
-            : incognito
-        const signatureHex = await account.signTypedData(payload.typedData)
-        await state.afterSign?.(approval)
-        return { signatureHex }
+      evm: {
+        async sign(signer, payload, approval) {
+          if (!external || state.signerUnavailable) throw new Error('Signer unavailable')
+          await approval.validate()
+          const account =
+            state.wrongKey || signer.derivationPath === context.chainAccount.derivation.path
+              ? main
+              : incognito
+          const signatureHex = await account.signTypedData(payload.typedData)
+          await state.afterSign?.(approval)
+          return { signatureHex }
+        }
       }
     }
   })
-  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm, now)
+  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign, now)
   let resolver
-  const hardware = {
-    getUnlockEpoch: async () => state.epoch,
-    async resolve(active, requestedMode) {
-      resolver ??= testEvmCredential(context, main, incognito)
-      return (await resolver).resolve(active.chainAccount ?? active, requestedMode)
+  const hardware = bindEvmMessageDevice(
+    {
+      async resolve(active, requestedMode) {
+        resolver ??= testEvmCredential(context, main, incognito)
+        return (await resolver).resolve(active, requestedMode)
+      }
     },
-    async sign(request, approval) {
-      return requestHardwareEvmMessageSignature(hardware, request, approval, sign, now)
-    }
-  }
+    async () => state.epoch,
+    sign,
+    now
+  )
   const records = new Map()
   const pending = {
     get: async handle => records.get(handle) ?? null,

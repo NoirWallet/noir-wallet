@@ -31,7 +31,7 @@ import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-s
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
 import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
 import { createBackgroundPortfolioCoordinator } from '@/background/portfolio'
-import { runWithSigningHost } from '@/background/signing-host'
+import { runWithSigningHost } from '@/background/hardware/signing-host'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'

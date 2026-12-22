@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import { Buffer } from 'buffer'
 import { encodeFunctionData, keccak256, parseAbi, parseSignature, parseTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { bindHardwareAdapters } from '../../../../src/background/hardware-adapters.ts'
+import { bindHardwareAdapters } from '../../../../src/background/hardware/registry.ts'
 import { createEvmDeviceSigner } from '../../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import { BackgroundEvmTransferController } from '../../../../src/background/evm-transfer-controller.ts'
 import { testDevice, testEvmCredential } from '../../hardware/test-device.mjs'
@@ -909,19 +909,21 @@ test('signs both dApp transfer identities with the reviewed device credential', 
     const resolver = await testEvmCredential(context, main, incognito)
     const lookup = bindHardwareAdapters({
       [testDevice.vendor]: {
-        async evm(identity, payload, approval) {
-          await approval.validate()
-          const key = identity.derivationPath === account.derivation.path ? main : incognito
-          expect(identity.address).toBe(from)
-          const { r, s, yParity } = parseSignature(
-            await key.sign({ hash: keccak256(payload.unsignedTransactionHex) })
-          )
-          return { signatureHex: `${r}${s.slice(2)}0${yParity}` }
+        evm: {
+          async sign(identity, payload, approval) {
+            await approval.validate()
+            const key = identity.derivationPath === account.derivation.path ? main : incognito
+            expect(identity.address).toBe(from)
+            const { r, s, yParity } = parseSignature(
+              await key.sign({ hash: keccak256(payload.unsignedTransactionHex) })
+            )
+            return { signatureHex: `${r}${s.slice(2)}0${yParity}` }
+          }
         }
       }
     })
     const sign = createEvmDeviceSigner(
-      vendor => lookup(vendor)?.evm,
+      vendor => lookup(vendor)?.evm?.sign,
       () => 1_000
     )
     const { orchestrator, calls } = harness()

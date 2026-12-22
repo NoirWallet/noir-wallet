@@ -43,3 +43,11 @@ export function supportsNearPrivateExecution(
   if (walletSource?.kind !== 'private-key') return false
   return walletSource.chainFamily === 'near' && (accountIndex ?? walletSource.accountIndex) === 0
 }
+
+export function nearPrivateIdentityKind(
+  source: NearPrivateExecutionWalletSource,
+  accountIndex: number
+) {
+  if (!supportsNearPrivateExecution(source, accountIndex)) return 'unavailable'
+  return source.kind === 'hardware' ? 'bound' : 'derived'
+}

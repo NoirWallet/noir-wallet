@@ -202,18 +202,49 @@ type AccountContext = Awaited<ReturnType<typeof authenticateHardwareEvmAccount>>
 type KeystoneCandidate = NonNullable<ReturnType<typeof deriveKeystoneIncognito>>
 type ConfirmedAccount = Pick<HardwareIncognitoBinding, 'derivationPath' | 'address' | 'publicKey'>
 
+export type ConfirmEvmPrivate = (input: {
+  account: ChainAccount
+  main: Pick<ConfirmedAccount, 'address' | 'derivationPath'>
+  accountExport?: KeystoneMultiAccountsExport
+  validate: Validate
+  startChallenge: () => number
+}) => Promise<ConfirmedAccount>
+
+export function keystonePrivateConfirmation(
+  scan: (validate: Validate) => Promise<KeystoneMultiAccountsExport>,
+  confirm: (
+    account: ChainAccount,
+    candidate: KeystoneCandidate,
+    validate: Validate,
+    expiresAt: number
+  ) => Promise<void>
+): ConfirmEvmPrivate {
+  return async ({ account, main, accountExport, validate, startChallenge }) => {
+    if (!accountExport) throw new Error('Missing authenticated Keystone export')
+    const derive = (source: KeystoneMultiAccountsExport) =>
+      deriveKeystoneIncognito(source, main.derivationPath, main.address)
+    let candidate = derive(accountExport)
+    if (!candidate) {
+      const scanned = await scan(validate)
+      await validate()
+      if (scanned.masterFingerprintHex !== accountExport.masterFingerprintHex)
+        throw new Error('Keystone master fingerprint mismatch')
+      candidate = derive(scanned)
+      if (!candidate)
+        throw new Error('Scan a Keystone export containing both the Public and Incognito EVM keys')
+    }
+    const expiresAt = startChallenge()
+    await confirm(account, candidate, validate, expiresAt)
+    return candidate
+  }
+}
+
 interface AccountSetup {
   epoch: string
   enabled: boolean
   available: () => boolean
   withAccountLock: (commit: Validate) => Promise<void>
-  confirmLedger: (path: string, address: string, validate: Validate) => Promise<ConfirmedAccount>
-  scanKeystone: (validate: Validate) => Promise<KeystoneMultiAccountsExport>
-  confirmKeystone: (
-    candidate: KeystoneCandidate,
-    validate: Validate,
-    expiresAt: number
-  ) => Promise<void>
+  resolveConfirmation: (vendor: string) => ConfirmEvmPrivate | undefined
 }
 
 async function assertAvailableAddress(
@@ -267,28 +298,15 @@ export async function provisionHardwarePrivateAccount(
   if (context.private) return false
   if (!setup.enabled || options.network !== 'mainnet')
     throw new Error('Hardware Incognito setup is unavailable')
-  let confirmed: ConfirmedAccount
-  if ('accountExport' in context) {
-    const derive = (source: KeystoneMultiAccountsExport) =>
-      deriveKeystoneIncognito(source, main.derivationPath, main.address)
-    let candidate = derive(context.accountExport)
-    if (!candidate) {
-      const accountExport = await setup.scanKeystone(validate)
-      await validate()
-      if (accountExport.masterFingerprintHex !== context.accountExport.masterFingerprintHex)
-        throw new Error('Keystone master fingerprint mismatch')
-      candidate = derive(accountExport)
-      if (!candidate)
-        throw new Error('Scan a Keystone export containing both the Public and Incognito EVM keys')
-    }
-    expiresAt = Date.now() + 5 * 60_000
-    await setup.confirmKeystone(candidate, validate, expiresAt)
-    confirmed = candidate
-  } else if (context.vendor === 'ledger') {
-    confirmed = await setup.confirmLedger(main.derivationPath, main.address, validate)
-  } else {
-    throw new Error('Hardware Incognito setup is unavailable')
-  }
+  const confirm = setup.resolveConfirmation(context.vendor)
+  if (!confirm) throw new Error('Hardware Incognito setup is unavailable')
+  const confirmed = await confirm({
+    account,
+    main,
+    validate,
+    accountExport: 'accountExport' in context ? context.accountExport : undefined,
+    startChallenge: () => (expiresAt ??= Date.now() + 5 * 60_000)
+  })
   await validate()
   const prior = 'incognitoBindings' in credential ? (credential.incognitoBindings ?? []) : []
   const updated = parseStoredHardwareCredential({

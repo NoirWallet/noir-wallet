@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { AccountNetworksCoordinator } from '../../../src/background/account-networks.ts'
+import { testDevice } from '../hardware/test-device.mjs'
 
 import {
   getIncognito,
@@ -67,6 +69,34 @@ test('rejects later NEAR key indexes and missing accounts', () => {
   ).toBe(false)
   expect(canCompleteIncognitoSetup(null)).toBe(false)
   expect(canCompleteIncognitoSetup(undefined)).toBe(false)
+})
+
+test('continues device setup only for missing families after a partial confirmation', context => {
+  const previous = globalThis.__BUILD_CHANNEL__
+  context.after(() => {
+    globalThis.__BUILD_CHANNEL__ = previous
+  })
+  globalThis.__BUILD_CHANNEL__ = 'development'
+  const coordinator = new AccountNetworksCoordinator({ chains: registry })
+  const projected = {
+    walletSource: { kind: 'hardware', hardware: testDevice },
+    accountIndex: 0,
+    networks: [
+      { chainId: 'near:mainnet' },
+      { chainId: 'eip155:1' },
+      { chainId: 'bip122:unavailable' }
+    ]
+  }
+  const targets = () =>
+    [...coordinator.bindingTargets(projected)]
+      .filter(([, ids]) => ids.size)
+      .map(([family]) => family)
+  expect(targets().sort()).toEqual(['evm', 'near'])
+  projected.networks[1].privateExecutionAddress = `0x${'ab'.repeat(20)}`
+  expect(targets()).toEqual(['near'])
+  projected.networks[0].privateExecutionAddress = 'cd'.repeat(32)
+  expect(targets()).toEqual([])
+  expect(coordinator.bindingTargets(projected).size).toBe(2)
 })
 
 test('offers only missing supported hardware bindings and gates Private signing by channel', () => {

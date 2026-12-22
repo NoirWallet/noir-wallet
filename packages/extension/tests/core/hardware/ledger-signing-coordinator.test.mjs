@@ -9,12 +9,12 @@ import {
   registerLedgerSigningTabLifecycle,
   requestLedgerSignature,
   submitLedgerSigningResponse
-} from '../../../src/background/ledger-signing-coordinator.ts'
+} from '../../../src/background/hardware/ledger-signing-coordinator.ts'
 import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
 import { createEvmPersonalMessageSummary } from '../../../src/core/keyring/domain/evm-personal-message-summary.ts'
 import { sha256 } from '../../../src/infrastructure/keyring/multichain/signing-adapter-common.ts'
-import { ledgerBitcoinMessageSummary } from '../../../src/background/ledger-bitcoin-dapp-review.ts'
+import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
 import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
 import { buildNearMessagePayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
@@ -24,7 +24,7 @@ import {
   runWithSigningHost,
   senderIsRegisteredSigningHost,
   unregisterSigningHost
-} from '../../../src/background/signing-host.ts'
+} from '../../../src/background/hardware/signing-host.ts'
 
 const records = new Map()
 const removedListeners = []
@@ -573,7 +573,7 @@ it('settles cancelled and submitted requests when session record deletion fails'
 it('fails closed after service-worker module reload and clears its stale session record', async () => {
   const active = await begin()
   const restarted = await import(
-    `../../../src/background/ledger-signing-coordinator.ts?restart=${Date.now()}`
+    `../../../src/background/hardware/ledger-signing-coordinator.ts?restart=${Date.now()}`
   )
   await assert.rejects(
     restarted.getLedgerSigningRequest(active.record.requestId, active.record.tabId),

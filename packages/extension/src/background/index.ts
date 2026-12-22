@@ -5,9 +5,9 @@ import {
   cancelLedgerIncognitoRequestsForHost,
   getLedgerIncognitoRequest,
   registerIncognitoDeviceTabLifecycle,
-  isBoundPrivateMove,
   submitLedgerIncognitoResponse
-} from './hardware-private-account'
+} from './hardware/incognito-device'
+import { isBoundPrivateMove, prepareBoundIncognito } from './hardware/private-account'
 import { lookupTokenContractIcon } from './token-contract-icon'
 import {
   handleWalletSurfaceReadyMessage,
@@ -446,7 +446,7 @@ import {
   softwareWalletAddressPreviewMessage,
   type SoftwareWalletProvisioningMode
 } from './software-wallet-provisioning'
-import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware-wallet-provisioning'
+import { provisionKeystoneHardware, provisionLedgerHardware } from './hardware/wallet-provisioning'
 import {
   exportPrivateKey,
   importPrivateKeyWallet,
@@ -502,8 +502,7 @@ import {
 import {
   dappExecutionModeCoordinator,
   dappExecutionModeRequestGate,
-  readAccountIncognitoSetup,
-  prepareBoundIncognito
+  readAccountIncognitoSetup
 } from './dapp-execution-mode'
 import {
   rememberAccountIncognitoSetup,
@@ -528,22 +527,22 @@ import {
   cancelLedgerSigning,
   cancelAllLedgerSigning,
   openLedgerSigningTab
-} from './ledger-signing-coordinator'
+} from './hardware/ledger-signing-coordinator'
 import {
   registerSigningHost,
   registeredSigningHost,
   runWithSigningHost,
   senderIsRegisteredSigningHost,
   unregisterSigningHost
-} from './signing-host'
+} from './hardware/signing-host'
 import {
   cancelAllKeystoneEvmSigning,
   cancelKeystoneEvmSigning,
   getKeystoneEvmSigningRequest,
   registerKeystoneEvmSigningTabLifecycle,
   submitKeystoneEvmSigningResponse
-} from './keystone-evm-message-signing'
-import { readLedgerProvisioningCredential } from './hardware-adapters'
+} from './hardware/keystone-evm-message-signing'
+import { readLedgerProvisioningCredential, signingAdapter } from './hardware/registry'
 
 import type { ChromeTokenVisibilityRepository } from '@/infrastructure/portfolio/chrome-token-visibility'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
@@ -5858,11 +5857,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (walletLockCleanupPending || !(await credentialSession.hasUnlockSession())) {
           throw new Error('Unlock the wallet to manage Incognito addresses.')
         }
-        if (accountNetworksCoordinator.requiresDeviceBinding(account)) {
+        const targets = accountNetworksCoordinator.bindingTargets(account)
+        if (targets.size) {
           return prepareBoundIncognito(
             scope,
             catalog,
-            resolveEvmNetworkCatalog(DEFAULT_NETWORK, getActiveChainEndpointSettings()),
+            targets,
             () => !walletLockCleanupPending && !networkRestartRequired
           )
         }
@@ -7002,7 +7002,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       .runActiveOperation(async () => {
         const binding = bindHardwarePcztSubmission(
           message,
-          await consumePreparedHardwareSignRequest(message.requestId)
+          await consumePreparedHardwareSignRequest(message.requestId),
+          vendor => signingAdapter(vendor)?.zcash
         )
         retryable = binding.retryable
         if (binding.error) throw binding.error
@@ -8600,7 +8601,7 @@ async function handleHardwarePcztBuild(params: PcztBuildInput, siteBound = false
         params,
         source,
         account.derivationIndex,
-        readLedgerProvisioningCredential
+        vendor => signingAdapter(vendor)?.zcash
       )
       return { success: true as const, ...built }
     })

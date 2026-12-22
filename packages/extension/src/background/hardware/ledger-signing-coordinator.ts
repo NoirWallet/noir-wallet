@@ -15,7 +15,7 @@ import type {
   LedgerPendingSigning
 } from '@/core/keyring/protocol/ledger-signing'
 import { reportInlineSigningFailure } from '@/lib/inline-signing'
-import { sidePanelApprovalDocumentMatches } from './extension-prompt-surface'
+import { sidePanelApprovalDocumentMatches } from '../extension-prompt-surface'
 import { mergeSigningHost, walletHostDocumentMatches } from './signing-host'
 
 type LedgerSigningBinding = DeviceSigningBinding &

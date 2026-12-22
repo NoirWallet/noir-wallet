@@ -35,18 +35,14 @@ import {
   createConfiguredNearRpcClient,
   type PreparedNearConfidentialDeposit
 } from '@/infrastructure/chains/near'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import { parseChainId } from '@/core/chains/registry'
 import { parseSigningCommandId } from '@/core/keyring/ports/signing'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
-import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import {
-  IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { credentialSession } from './credential-session'
 import { accountContextTransition } from './account-context-transition'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
 import {
@@ -69,11 +65,8 @@ import { loadActiveNearTransferContext } from './near-transfer'
 import { createNearSigner } from './native-signing'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { isTaskPeaLegAddress } from './task-pea'
-import { getHardwareShieldCapabilities } from '@/core/wallet/execution-capability'
-import { globalPeaReader } from '@/infrastructure/chains/evm/evm-account-identity'
-import { EvmTransactionSigning } from '@/infrastructure/keyring/evm-transaction-signing'
-import { createEvmMessageExecution } from './evm-message-execution'
-import { requestHardwareEvmTransactionSignature } from './hardware-evm-signing'
+import { nearFundingSource } from '@/core/accounts/confidential-identity'
+import { createEvmSigning } from './evm-signing'
 import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
 
 export function createBackgroundConfidentialFundingApi(
@@ -182,14 +175,12 @@ export function createNearShieldDeposit(
   ): Promise<NearConfidentialAccount> => {
     const context = await loadActiveNearTransferContext(storage, 'near:mainnet')
     const source = context?.keyDomainSource
-    const importedNearKey =
-      source?.kind === 'private-key' && source.chainFamily === 'near' && context?.accountIndex === 0
-    const shield = source?.kind === 'hardware' ? getHardwareShieldCapabilities(source) : undefined
+    const walletSource = context && source && nearFundingSource(source, context.accountIndex)
     if (
       !context ||
       !source ||
       context.chainAccount.identity.kind !== 'account-identifier' ||
-      (source.kind !== 'software' && !importedNearKey && !shield?.near) ||
+      !walletSource ||
       context.chainAccount.scope.keyDomainId !== identity.context.chainAccount.scope.keyDomainId ||
       context.chainAccount.scope.accountId !== identity.context.chainAccount.scope.accountId
     ) {
@@ -213,18 +204,7 @@ export function createNearShieldDeposit(
       mainAccountId: context.chainAccount.identity.value,
       publicKey: context.publicKey,
       peaAccountId,
-      walletSource:
-        source.kind === 'software'
-          ? { kind: 'software' }
-          : source.kind === 'hardware'
-            ? shield?.storedPrincipal
-              ? { kind: 'hardware', confidentialPrincipal: shield.storedPrincipal }
-              : { kind: 'hardware' }
-            : {
-                kind: 'private-key',
-                chainFamily: 'near',
-                accountIndex: context.accountIndex
-              }
+      walletSource
     }
   }
   const signing = createNearShieldDepositSigning(nearSigner)
@@ -354,15 +334,8 @@ export function createBackgroundConfidentialFundingCoordinator(
     ...nearTokenDefinitions
   ])
   const storage = new IndexedDbStorageV2Repository()
-  const signerClient = new EvmMultichainSigningClient({ credentials: credentialSession })
   const runActiveOperation = <Result>(operation: () => Promise<Result>) =>
     accountContextTransition.runActiveOperation(operation)
-  const hardware = new HardwareEvmSigningContextResolver({
-    storageRepository: storage,
-    credentialRepository: new IndexedDbCredentialRepository(),
-    credentials: credentialSession,
-    network: DEFAULT_NETWORK
-  })
   const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
   // SOL and Solana USDC reach Shield from the account's own Solana addresses and leave it for that
   // address or task legs; builds without Solana keep no Solana route at all.
@@ -427,25 +400,7 @@ export function createBackgroundConfidentialFundingCoordinator(
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,
     signer: new ConfidentialFundingSigner(
-      {
-        messages: createEvmMessageExecution(signerClient),
-        readers: {
-          readHardwarePrivateAddress: account => hardware.readPrivateAddress(account),
-          resolvePrivateExecutionAddress: globalPeaReader(signerClient)
-        },
-        transactions: new EvmTransactionSigning({
-          signer: signerClient,
-          runActiveOperation,
-          hardware:
-            DEFAULT_NETWORK === 'mainnet'
-              ? {
-                  device: hardware,
-                  getUnlockEpoch: () => credentialSession.getUnlockEpoch(),
-                  sign: requestHardwareEvmTransactionSignature
-                }
-              : undefined
-        })
-      },
+      createEvmSigning(storage, runActiveOperation),
       chainId => loadActiveEvmPortfolioContext(storage, chainId),
       runActiveOperation,
       {

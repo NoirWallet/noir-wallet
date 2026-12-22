@@ -17,7 +17,7 @@ import {
   type SolanaMultichainSigningClientOptions
 } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { credentialSession } from './credential-session'
-import { signingAdapter, type RegisteredDevice } from './hardware-adapters'
+import { signingAdapter, type RegisteredDevice } from './hardware/registry'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 
 async function activeSnapshot() {

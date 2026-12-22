@@ -11,6 +11,7 @@ import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
 import {
   HardwareEvmSigningContextResolver,
+  keystonePrivateConfirmation,
   provisionHardwarePrivateAccount
 } from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 
@@ -204,8 +205,12 @@ test('requires matching Keystone Public and hardened target keys before binding 
       enabled: true,
       available: () => true,
       withAccountLock: commit => commit(),
-      scanKeystone: async () => accountExport,
-      confirmKeystone
+      resolveConfirmation: vendor =>
+        vendor === 'keystone' &&
+        keystonePrivateConfirmation(
+          async () => accountExport,
+          (_account, ...args) => confirmKeystone(...args)
+        )
     })
   await expect(resolver.resolve(account, 'private')).rejects.toThrow(/not configured/)
   await expect(bind(credential.accountExport)).rejects.toThrow(/Incognito EVM keys/)

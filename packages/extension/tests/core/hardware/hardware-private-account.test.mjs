@@ -8,12 +8,12 @@ import {
   registerIncognitoDeviceTabLifecycle,
   requestKeystoneIncognitoExport,
   submitLedgerIncognitoResponse
-} from '../../../src/background/hardware-private-account.ts'
+} from '../../../src/background/hardware/incognito-device.ts'
 import {
   registerSigningHost,
   runWithSigningHost,
   unregisterSigningHost
-} from '../../../src/background/signing-host.ts'
+} from '../../../src/background/hardware/signing-host.ts'
 import { INCOGNITO_DEVICE_PORT } from '../../../src/lib/hardware-incognito-device.ts'
 
 function event() {

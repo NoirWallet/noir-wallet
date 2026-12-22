@@ -17,14 +17,12 @@ import {
   type EvmTransferOrchestratorOptions
 } from '@/infrastructure/chains/evm'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import {
-  IndexedDbCredentialRepository,
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import { credentialSession } from './credential-session'
-import { requestHardwareEvmTransactionSignature } from './hardware-evm-signing'
+import { createEvmTransferSigning } from './evm-signing'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
 import {
@@ -104,26 +102,10 @@ export function createBackgroundEvmTransferController(
   assertSpeedUpAllowed?: EvmTransferOrchestratorOptions['assertSpeedUpAllowed']
 ): BackgroundEvmTransferController {
   const storageRepository = new IndexedDbStorageV2Repository()
-  const externalSigner = new HardwareEvmSigningContextResolver({
-    storageRepository,
-    credentialRepository: new IndexedDbCredentialRepository(),
-    credentials: credentialSession,
-    network: DEFAULT_NETWORK
-  })
-  const peaSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
   const allowanceRpc = createConfiguredEvmRpcClient(DEFAULT_NETWORK, network)
   return new BackgroundEvmTransferController({
     validateRheaSwapQuote,
-    requestTransactionSignature: (pending, options, sign) =>
-      sign((identity, unsigned) =>
-        requestHardwareEvmTransactionSignature(identity, unsigned, {
-          ...options,
-          scope: { ...pending.scope, chainId: pending.prepared.chainId },
-          payloadFingerprint: { algorithm: 'sha256', digestHex: pending.payloadFingerprint },
-          expiresAt: pending.expiresAt,
-          summary: pending.signingSummary
-        })
-      ),
+    ...createEvmTransferSigning(storageRepository),
     orchestrator: createBackgroundEvmTransferOrchestrator(
       network,
       userEvmAssets,
@@ -135,19 +117,7 @@ export function createBackgroundEvmTransferController(
       requireSelectedTransferNetwork(
         await loadActiveEvmPortfolioContext(storageRepository, network.chainId),
         'evm'
-      ),
-    resolveExternalSigner: (chainAccount, mode) => externalSigner.resolve(chainAccount, mode),
-    resolvePrivateExecutionAccount: async (context, addressIndex) => {
-      const pea = await peaSigner.deriveGlobalPea(
-        context.chainAccount.scope.keyDomainId,
-        addressIndex
       )
-      return Object.freeze({
-        kind: 'pea' as const,
-        address: pea.address,
-        addressIndex
-      })
-    }
   })
 }
 

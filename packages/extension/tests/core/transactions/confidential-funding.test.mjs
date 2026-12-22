@@ -4,11 +4,13 @@ import { expect } from '@playwright/test'
 import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential-funding-adapters.ts'
 import { keccak256, parseSignature } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { EvmMessageExecution } from '../../../src/background/evm-message-execution.ts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
 import { testDevice, testEvmCredential } from '../hardware/test-device.mjs'
-import { bindHardwareAdapters } from '../../../src/background/hardware-adapters.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
-import { requestHardwareEvmMessageSignature } from '../../../src/background/hardware-evm-signing.ts'
 import { EvmTransactionSigning } from '../../../src/infrastructure/keyring/evm-transaction-signing.ts'
 import { globalPeaReader } from '../../../src/infrastructure/chains/evm/evm-account-identity.ts'
 import { createEvmPersonalMessageSummary } from '../../../src/core/keyring/domain/evm-personal-message-summary.ts'
@@ -177,30 +179,24 @@ test('Shield device signatures bind the exact message, account and approval expi
   })
   const lookup = bindHardwareAdapters({
     [testDevice.vendor]: {
-      async evm(signer, request, binding) {
-        requests++
-        expect(signer.derivationPath).toBe(path)
-        expect(request.kind).toBe('personal-sign')
-        await binding.validate()
-        return { signatureHex: await respond(request) }
+      evm: {
+        async sign(signer, request, binding) {
+          requests++
+          expect(signer.derivationPath).toBe(path)
+          expect(request.kind).toBe('personal-sign')
+          await binding.validate()
+          return { signatureHex: await respond(request) }
+        }
       }
     }
   })
-  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm)
+  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign)
   const resolver = await testEvmCredential(await loadContext(), account, other)
-  const hardware = {
-    getUnlockEpoch: async () => 'unlock-epoch',
-    resolve: (active, mode) => resolver.resolve(active.chainAccount ?? active, mode),
-    readPrivateAddress: async () => undefined,
-    sign: async (request, binding) => {
-      expect(request.mode).toBe('main')
-      return requestHardwareEvmMessageSignature(hardware, request, binding, sign)
-    }
-  }
+  const hardware = bindEvmMessageDevice(resolver, async () => 'unlock-epoch', sign)
   const signer = new ConfidentialFundingSigner(
     {
       messages: new EvmMessageExecution({ signer: {}, loadContext, hardware }),
-      readers: { readHardwarePrivateAddress: hardware.readPrivateAddress }
+      readers: { readHardwarePrivateAddress: async () => undefined }
     },
     loadContext
   )
