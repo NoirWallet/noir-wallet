@@ -110,6 +110,38 @@ async function hash(value: string): Promise<string> {
   return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value))))
 }
 
+async function ledgerWalletId(credential: LedgerMultichainHardwareCredential) {
+  const anchor = credential.accountExport.accounts[0]
+  if (!anchor) throw new Error('Ledger public account export is empty')
+  const rootHash = await hash(
+    JSON.stringify([
+      'noir-ledger-public-root-v3',
+      anchor.family,
+      anchor.derivationPath,
+      'ufvk' in anchor ? anchor.ufvk : anchor.publicKey
+    ])
+  )
+  return parseKeyDomainId(`wallet:ledger-v3:${rootHash}`)
+}
+
+function ledgerAccountId(suffix: string, index: number) {
+  return parseAccountId(`account:ledger-v3:${suffix}:${index}`)
+}
+
+async function ledgerSuffix(keyDomainId: string) {
+  return keyDomainId.startsWith('wallet:ledger-v3:')
+    ? keyDomainId.slice('wallet:ledger-v3:'.length, 'wallet:ledger-v3:'.length + 32)
+    : (await hash(keyDomainId)).slice(0, 32)
+}
+
+export async function newLedgerZcashIdentity(
+  credential: LedgerMultichainHardwareCredential,
+  accountIndex: number
+) {
+  const walletId = await ledgerWalletId(credential)
+  return { walletId, accountId: ledgerAccountId(await ledgerSuffix(walletId), accountIndex) }
+}
+
 function metadata(credential: LedgerMultichainHardwareCredential): HardwareCredentialMetadata {
   return { vendor: 'ledger', firmwareProfile: 'multi-app', capabilities: credential.capabilities }
 }
@@ -223,6 +255,74 @@ function verifyPriorAccounts(
   }
 }
 
+export function appendHardwareZcashProjection(
+  chainAccounts: StorageV2Snapshot['chainAccounts'][number][],
+  addresses: StorageV2Snapshot['addresses'][number][],
+  input: {
+    namespace: string
+    keyDomainId: ReturnType<typeof parseKeyDomainId>
+    accountId: ReturnType<typeof parseAccountId>
+    network: Network
+    derivationPath: string
+    addresses: AccountAddresses
+    timestamp: number
+  }
+) {
+  const { namespace, keyDomainId, accountId, network, derivationPath, timestamp } = input
+  if (!input.addresses.fullUnified || !input.addresses.shielded || !input.addresses.transparent) {
+    throw new Error('Zcash hardware account requires a verified wallet projection')
+  }
+  const chainAccountId = parseChainAccountId(`chain-account:${namespace}`)
+  const derivation = { scheme: 'zip32-unified', path: derivationPath }
+  chainAccounts.push({
+    id: chainAccountId,
+    scope: {
+      keyDomainId,
+      accountId,
+      chainId: parseChainId(getZcashChainId(network)).id
+    },
+    derivation,
+    identity: { kind: 'account-identifier', value: input.addresses.fullUnified },
+    createdAt: timestamp
+  })
+  addresses.push(
+    {
+      id: parseAddressId(`address:${namespace}:identity`),
+      chainAccountId,
+      value: input.addresses.fullUnified,
+      scheme: 'zcash-full-unified',
+      purpose: 'identity',
+      derivation,
+      rotatable: false,
+      preferredForReceive: false,
+      privacy: 'mixed',
+      walletCompatibility: 'limited'
+    },
+    {
+      id: parseAddressId(`address:${namespace}:shielded`),
+      chainAccountId,
+      value: input.addresses.shielded,
+      scheme: 'zcash-shielded-unified',
+      purpose: 'receive',
+      rotatable: true,
+      preferredForReceive: true,
+      privacy: 'shielded',
+      walletCompatibility: 'limited'
+    },
+    {
+      id: parseAddressId(`address:${namespace}:transparent`),
+      chainAccountId,
+      value: input.addresses.transparent,
+      scheme: 'zcash-transparent-p2pkh',
+      purpose: 'receive',
+      rotatable: false,
+      preferredForReceive: false,
+      privacy: 'transparent',
+      walletCompatibility: 'broad'
+    }
+  )
+}
+
 function buildSnapshot(
   source: StorageV2Snapshot | null,
   identity: CredentialIdentity,
@@ -249,7 +349,7 @@ function buildSnapshot(
       )
     ) {
       accounts.push({
-        id: parseAccountId(`account:ledger-v3:${suffix}:${index}`),
+        id: ledgerAccountId(suffix, index),
         keyDomainId: identity.keyDomainId,
         accountIndex: parseAccountIndex(index),
         displayName: ledgerNewAccountDisplayName(
@@ -276,63 +376,19 @@ function buildSnapshot(
         if (
           !zcashProjection ||
           zcashProjection.accountId !== owner.id ||
-          zcashProjection.accountIndex !== account.accountIndex ||
-          !zcashProjection.addresses.fullUnified ||
-          !zcashProjection.addresses.shielded ||
-          !zcashProjection.addresses.transparent
+          zcashProjection.accountIndex !== account.accountIndex
         ) {
           throw new Error('Zcash Ledger account requires a verified wallet projection')
         }
-        const tag = `${account.accountIndex}:zcash:${getZcashChainId(network)}`
-        const chainAccountId = parseChainAccountId(`chain-account:ledger-v3:${suffix}:${tag}`)
-        const derivation = { scheme: 'zip32-unified', path: account.derivationPath }
-        chainAccounts.push({
-          id: chainAccountId,
-          scope: {
-            keyDomainId: identity.keyDomainId,
-            accountId: owner.id,
-            chainId: parseChainId(getZcashChainId(network)).id
-          },
-          derivation,
-          identity: { kind: 'account-identifier', value: zcashProjection.addresses.fullUnified },
-          createdAt: timestamp
+        appendHardwareZcashProjection(chainAccounts, addresses, {
+          namespace: `ledger-v3:${suffix}:${account.accountIndex}:zcash:${getZcashChainId(network)}`,
+          keyDomainId: identity.keyDomainId,
+          accountId: owner.id,
+          network,
+          derivationPath: account.derivationPath,
+          addresses: zcashProjection.addresses,
+          timestamp
         })
-        addresses.push(
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:identity`),
-            chainAccountId,
-            value: zcashProjection.addresses.fullUnified,
-            scheme: 'zcash-full-unified',
-            purpose: 'identity',
-            derivation,
-            rotatable: false,
-            preferredForReceive: false,
-            privacy: 'mixed',
-            walletCompatibility: 'limited'
-          },
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:shielded`),
-            chainAccountId,
-            value: zcashProjection.addresses.shielded,
-            scheme: 'zcash-shielded-unified',
-            purpose: 'receive',
-            rotatable: true,
-            preferredForReceive: true,
-            privacy: 'shielded',
-            walletCompatibility: 'limited'
-          },
-          {
-            id: parseAddressId(`address:ledger-v3:${suffix}:${tag}:transparent`),
-            chainAccountId,
-            value: zcashProjection.addresses.transparent,
-            scheme: 'zcash-transparent-p2pkh',
-            purpose: 'receive',
-            rotatable: false,
-            preferredForReceive: false,
-            privacy: 'transparent',
-            walletCompatibility: 'broad'
-          }
-        )
       }
       continue
     }
@@ -487,19 +543,9 @@ export class LedgerHardwareProvisioningCoordinator {
     ) {
       throw new Error('Active Storage V2 generation is invalid')
     }
-    const anchor = credential.accountExport.accounts[0]
-    if (!anchor) throw new Error('Ledger public account export is empty')
-    const rootHash = await hash(
-      JSON.stringify([
-        'noir-ledger-public-root-v3',
-        anchor.family,
-        anchor.derivationPath,
-        'ufvk' in anchor ? anchor.ufvk : anchor.publicKey
-      ])
-    )
     const keyDomainId = input.existingKeyDomainId
       ? parseKeyDomainId(input.existingKeyDomainId)
-      : parseKeyDomainId(`wallet:ledger-v3:${rootHash}`)
+      : await ledgerWalletId(credential)
     const existing = source?.keyDomains.find(item => item.id === keyDomainId)
     if (
       input.existingKeyDomainId &&
@@ -535,9 +581,7 @@ export class LedgerHardwareProvisioningCoordinator {
         return this.result('already-committed', source, keyDomainId, set.transactionId)
       }
     }
-    const suffix = keyDomainId.startsWith('wallet:ledger-v3:')
-      ? keyDomainId.slice('wallet:ledger-v3:'.length, 'wallet:ledger-v3:'.length + 32)
-      : (await hash(keyDomainId)).slice(0, 32)
+    const suffix = await ledgerSuffix(keyDomainId)
     const revisionHash = await hash(
       JSON.stringify([
         'noir-ledger-credential-v3',
@@ -724,7 +768,22 @@ export class LedgerHardwareProvisioningCoordinator {
         const sourceSet = await this.options.credentialRepository.getCredentialSetByGeneration(
           transition.sourceCredentialGenerationId
         )
-        if (!sourceSet) throw new Error('Retired Ledger CredentialSet is missing')
+        const pointer = await this.options.storageRepository.getActivePointer()
+        if (
+          !sourceSet ||
+          sourceSet.credentialSetRef !== existing?.credentialRef ||
+          sourceSet.manifest.keyDomainId !== keyDomainId ||
+          transition.keyDomainId !== keyDomainId ||
+          transition.targetCredentialSetRef !== identity.credentialSetRef ||
+          pointer?.generationId !== generationId ||
+          pointer.sourceFingerprint !== sourceFingerprint ||
+          !target.keyDomains.some(
+            domain =>
+              domain.id === keyDomainId && domain.credentialRef === identity.credentialSetRef
+          )
+        ) {
+          throw new Error('Ledger credential replacement could not be confirmed')
+        }
         const retirement = await this.options.credentialRepository.retire({
           schemaVersion: CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
           credentialSetRef: sourceSet.credentialSetRef,

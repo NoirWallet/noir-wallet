@@ -6,7 +6,6 @@ import { type MnemonicWordCount } from '@/config/wallet'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { generateCanonicalMnemonic } from '@/infrastructure/keyring/multichain/canonical-mnemonic-generator'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
-import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 import { syncScheduler } from './sync-scheduler'
 import { normalizeAccountName } from '@/core/wallet/account-name'
@@ -298,7 +297,6 @@ export async function provisionPrimarySoftwareWallet(
       input.mode === 'create' ? 'created' : 'imported'
     )
 
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(input.password)
     const descriptor = await credentialSession.unlock(input.password)
     if (!descriptor) throw new Error('Credential provisioning produced an empty session')
 
@@ -317,7 +315,7 @@ export async function provisionPrimarySoftwareWallet(
     await synchronizeNetworkMetadata?.()
 
     if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
-    return Object.freeze({ walletId: currentWalletId, credentialStatus: credentials.status })
+    return Object.freeze({ walletId: currentWalletId, credentialStatus: 'synchronized' })
   } catch (error) {
     await lockProvisioningSession()
     throw error
@@ -358,8 +356,6 @@ export async function addSoftwareWallet(
             selectedNetworkFamilies
           )
 
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
-
     await backgroundZcashWalletRuntime.lock()
     const descriptor = await credentialSession.unlock(password)
     if (!descriptor) throw new Error('Credential provisioning produced an empty session')
@@ -381,7 +377,7 @@ export async function addSoftwareWallet(
     await synchronizeNetworkMetadata?.()
 
     if (selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
-    return Object.freeze({ walletId, credentialStatus: credentials.status })
+    return Object.freeze({ walletId, credentialStatus: 'synchronized' })
   } catch (error) {
     await lockProvisioningSession()
     throw error

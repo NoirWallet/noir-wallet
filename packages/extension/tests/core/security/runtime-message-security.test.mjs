@@ -1370,13 +1370,6 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'WALLET_CREATED',
-        password: 'legacy-compatible-password'
-      })
-    ).toMatchObject({ type: 'WALLET_CREATED' })
-    expect(() => parseTrustedExtensionRuntimeMessage({ type: 'WALLET_CREATED' })).toThrow(/schema/i)
-    expect(
-      parseTrustedExtensionRuntimeMessage({
         type: 'GENERATE_ADD_WALLET_MNEMONIC',
         wordCount: 24
       })

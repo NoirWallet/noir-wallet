@@ -6,7 +6,6 @@ import {
   completeWalletMetadataDeletion,
   getWalletDeletionRecord,
   markWalletBackupVerified,
-  migrateRetainedV1NetworkSelections,
   readWalletMetadata,
   reconcileReimportedWallets,
   renameRetainedAccountMetadata,
@@ -15,6 +14,7 @@ import {
   withUndeletedWalletAccountMetadata,
   writeWalletMetadata
 } from '../../../src/lib/wallet-metadata-storage.ts'
+import { migrateRetainedV1NetworkSelections } from '../../../src/infrastructure/persistence/migrations/legacy-wallet-data-migration.ts'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 const wallet = {

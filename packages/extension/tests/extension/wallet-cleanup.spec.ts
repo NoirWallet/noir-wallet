@@ -25,11 +25,13 @@ test('only one extension page can initialize and a missing catalog cannot enable
     async () => (await chrome.storage.local.get('wallet_state')).wallet_state
   )
   expect(saved.state.wallets).toHaveLength(1)
+  expect(
+    await popup.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get(null)).filter(key => key.startsWith('seed_'))
+    )
+  ).toEqual([])
   await popup.evaluate(async () => {
-    await chrome.storage.local.remove([
-      'wallet_state',
-      ...Object.keys(await chrome.storage.local.get(null)).filter(key => key.startsWith('seed_'))
-    ])
+    await chrome.storage.local.remove('wallet_state')
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase('noir-wallet-storage-v2-db')
       request.onsuccess = () => resolve()

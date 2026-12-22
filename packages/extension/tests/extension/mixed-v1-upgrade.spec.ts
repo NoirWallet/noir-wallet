@@ -258,8 +258,11 @@ for (const scenario of [
             hardwareAccounts: wallet?.accounts.map(account => account.id),
             needsReconnect: wallet?.needsReconnect === true,
             deleted: stored.wallet_deleted_ids?.includes(hardwareId) ?? false,
-            encryptedHardwareRetained:
-              Boolean(stored[key]) && JSON.stringify(stored[key]) === hardwareEnvelope
+            hardwareCopy: !stored[key]
+              ? 'absent'
+              : JSON.stringify(stored[key]) === hardwareEnvelope
+                ? 'retained'
+                : 'changed'
           }
         },
         { hardwareId: HARDWARE_WALLET_ID, hardwareEnvelope }
@@ -269,7 +272,7 @@ for (const scenario of [
         hardwareAccounts: [HARDWARE_ACCOUNT_ID],
         needsReconnect: hardware !== 'ledger',
         deleted: false,
-        encryptedHardwareRetained: true
+        hardwareCopy: hardware === 'ledger' ? 'absent' : 'retained'
       })
       if (hardwareOnly) return
       const migrated = await inspectV2(popup)

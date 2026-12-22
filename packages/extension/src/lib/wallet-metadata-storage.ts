@@ -7,10 +7,9 @@ import {
   parseSelectedNetworkFamilies,
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
-import { parseV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
 
 export const WALLET_STATE_KEY = 'wallet_state'
-const DELETED_WALLETS_KEY = 'wallet_deleted_ids'
+export const DELETED_WALLETS_KEY = 'wallet_deleted_ids'
 const DELETED_WALLET_RECORDS_KEY = 'wallet_deleted_records'
 const DELETED_ACCOUNTS_KEY = 'wallet_deleted_account_keys'
 const DELETED_ACCOUNT_INDEXES_KEY = 'wallet_deleted_account_indexes'
@@ -29,6 +28,8 @@ interface WalletSnapshot {
     [key: string]: unknown
   }
 }
+
+export { parseSnapshot as parseWalletSnapshot }
 
 function parseSnapshot(value: unknown): WalletSnapshot | null {
   if (value == null) return null
@@ -50,7 +51,7 @@ function parseSnapshot(value: unknown): WalletSnapshot | null {
   return parsed as WalletSnapshot
 }
 
-function parseDeletedIds(value: unknown): Set<string> {
+export function parseDeletedIds(value: unknown): Set<string> {
   if (value == null) return new Set()
   if (!Array.isArray(value) || !value.every(id => typeof id === 'string')) {
     throw new Error('Wallet deletion records are unavailable')
@@ -103,19 +104,33 @@ export function parsePendingAccounts(value: unknown): Record<string, AccountDele
   return records
 }
 
+function accountDeleted(deletedAccounts: Set<string>, walletId: string, accountId: string) {
+  return (
+    deletedAccounts.has(`mainnet_${walletId}_${accountId}`) ||
+    deletedAccounts.has(`testnet_${walletId}_${accountId}`)
+  )
+}
+
+export async function readAccountDeletionFilter() {
+  const saved = await chrome.storage.local.get([DELETED_WALLETS_KEY, DELETED_ACCOUNTS_KEY])
+  const wallets = parseDeletedIds(saved[DELETED_WALLETS_KEY])
+  const accounts = parseDeletedIds(saved[DELETED_ACCOUNTS_KEY])
+  return (walletId: string, accountId: string) =>
+    wallets.has(walletId) || accountDeleted(accounts, walletId, accountId)
+}
+
 function filterDeleted(
   snapshot: WalletSnapshot,
   deleted: Set<string>,
   deletedAccounts: Set<string> = new Set()
 ): WalletSnapshot {
-  const isDeletedAccount = (walletId: string, accountId: string) =>
-    deletedAccounts.has(`mainnet_${walletId}_${accountId}`) ||
-    deletedAccounts.has(`testnet_${walletId}_${accountId}`)
   const wallets = snapshot.state.wallets
     .filter(wallet => !deleted.has(wallet.id))
     .map(wallet => ({
       ...wallet,
-      accounts: wallet.accounts.filter(account => !isDeletedAccount(wallet.id, account.id))
+      accounts: wallet.accounts.filter(
+        account => !accountDeleted(deletedAccounts, wallet.id, account.id)
+      )
     }))
   const state = { ...snapshot.state, wallets }
   if (
@@ -336,63 +351,6 @@ export function readWalletMetadata(): Promise<WalletSnapshot | null> {
   })
 }
 
-export function migrateRetainedV1NetworkSelections(): Promise<boolean> {
-  return withMetadataLock(async () => {
-    const saved = await chrome.storage.local.get(WALLET_STATE_KEY)
-    const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
-    if (!snapshot) return false
-
-    const candidates = snapshot.state.wallets.filter(
-      wallet =>
-        wallet.secretPhraseOrigin === undefined &&
-        (wallet.keySource === undefined || wallet.keySource === 'software') &&
-        wallet.accounts.some(
-          account =>
-            account.networkSelections?.mainnet === undefined ||
-            account.networkSelections?.testnet === undefined
-        )
-    )
-    if (candidates.length === 0) return false
-
-    const credentialKeys = candidates.map(wallet => `seed_${wallet.id}`)
-    const credentials = await chrome.storage.local.get(credentialKeys)
-    const retainedWalletIds = new Set<string>()
-    for (const [index, wallet] of candidates.entries()) {
-      try {
-        parseV1EncryptedCredentialEnvelope(credentials[credentialKeys[index]])
-        retainedWalletIds.add(wallet.id)
-      } catch {
-        // An unrecognized credential is not evidence of a retained V1 wallet.
-      }
-    }
-    if (retainedWalletIds.size === 0) return false
-
-    await chrome.storage.local.set({
-      [WALLET_STATE_KEY]: {
-        ...snapshot,
-        state: {
-          ...snapshot.state,
-          wallets: snapshot.state.wallets.map(wallet =>
-            retainedWalletIds.has(wallet.id)
-              ? {
-                  ...wallet,
-                  accounts: wallet.accounts.map(account => ({
-                    ...account,
-                    networkSelections: {
-                      mainnet: account.networkSelections?.mainnet ?? ['zcash'],
-                      testnet: account.networkSelections?.testnet ?? ['zcash']
-                    }
-                  }))
-                }
-              : wallet
-          )
-        }
-      }
-    })
-    return true
-  })
-}
-
 export async function isStoredAccountNetworkEnabled(
   walletId: string,
   accountId: string,
@@ -404,13 +362,14 @@ export async function isStoredAccountNetworkEnabled(
   const account = snapshot?.state.wallets
     .find(wallet => wallet.id === walletId)
     ?.accounts.find(item => item.id === accountId)
-  if (!account) throw new Error('Software Wallet Account metadata is unavailable')
+  if (!snapshot) throw new Error('Software Wallet Account metadata is unavailable')
+  if (!account) return false
   return chainId
     ? isAccountChainEnabled(account, network, family, chainId)
     : isAccountNetworkEnabled(account, network, family)
 }
 
-export function isStoredAccountNetworkEnabledForSource(
+export async function isStoredAccountNetworkEnabledForSource(
   source: { readonly kind: string },
   walletId: string,
   accountId: string,
@@ -418,9 +377,9 @@ export function isStoredAccountNetworkEnabledForSource(
   family: AccountNetworkFamily,
   chainId?: string
 ): Promise<boolean> {
-  return source.kind === 'software'
-    ? isStoredAccountNetworkEnabled(walletId, accountId, network, family, chainId)
-    : Promise.resolve(true)
+  if (source.kind === 'software')
+    return isStoredAccountNetworkEnabled(walletId, accountId, network, family, chainId)
+  return !(await readAccountDeletionFilter())(walletId, accountId)
 }
 
 export function writeWalletMetadata(value: unknown): Promise<void> {
@@ -733,49 +692,6 @@ export function commitWalletMetadataDeletion(
       [DELETED_WALLET_RECORDS_KEY]: records,
       ...(!native && { [WALLET_STATE_KEY]: filterDeleted(snapshot, new Set([walletId])) })
     })
-  })
-}
-
-export function markIncompatibleRetainedHardwareWallet(
-  walletId: string,
-  keySource: 'ledger' | 'keystone',
-  expectedSnapshot: unknown,
-  expectedEnvelope: unknown
-): Promise<boolean> {
-  return withMetadataLock(async () => {
-    const credentialStorageKey = `hw_${walletId}`
-    const saved = await chrome.storage.local.get([
-      WALLET_STATE_KEY,
-      DELETED_WALLETS_KEY,
-      credentialStorageKey
-    ])
-    const snapshot = parseSnapshot(saved[WALLET_STATE_KEY])
-    const wallet = snapshot?.state.wallets.find(item => item.id === walletId)
-    const expectedWallet = parseSnapshot(expectedSnapshot)?.state.wallets.find(
-      item => item.id === walletId
-    )
-    const bindings = (item: WalletItem) =>
-      item.accounts.map(account => ({
-        id: account.id,
-        derivationIndex: account.derivationIndex,
-        addresses: account.addresses
-      }))
-    if (
-      !snapshot ||
-      !wallet ||
-      parseDeletedIds(saved[DELETED_WALLETS_KEY]).has(walletId) ||
-      wallet.keySource !== keySource ||
-      !expectedWallet ||
-      expectedWallet.createdAt !== wallet.createdAt ||
-      expectedEnvelope == null ||
-      JSON.stringify(bindings(wallet)) !== JSON.stringify(bindings(expectedWallet)) ||
-      JSON.stringify(saved[credentialStorageKey]) !== JSON.stringify(expectedEnvelope)
-    ) {
-      return false
-    }
-    wallet.needsReconnect = true
-    await chrome.storage.local.set({ [WALLET_STATE_KEY]: snapshot })
-    return true
   })
 }
 

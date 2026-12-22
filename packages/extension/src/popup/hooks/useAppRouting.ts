@@ -1,10 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
-import {
-  prepareWalletStoreForUse,
-  rehydrateWalletStore,
-  useWalletStore
-} from '@/store/wallet-store'
+import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { startWalletRefresh } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
@@ -244,7 +240,7 @@ export function useAppRouting() {
    */
   const checkWalletStatus = async () => {
     try {
-      await prepareWalletStoreForUse()
+      await waitForHydration()
       await loadSettings()
 
       const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0

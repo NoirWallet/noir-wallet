@@ -7,7 +7,6 @@ import {
 } from './wallet-surface'
 import { handleEvmWalletChoiceMessage } from './evm-wallet-choice'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
-import { isNativeHardwareWalletId } from '@/core/wallet/native-hardware-identity'
 import {
   isAccountChainEnabled,
   isAccountNetworkEnabled,
@@ -87,7 +86,6 @@ import { observeTransactionGraphCommits } from '@/infrastructure/persistence/rep
 import { ActivityNotifications } from './activity-notifications'
 import {
   useWalletStore,
-  prepareWalletStoreForUse,
   rehydrateWalletStore,
   waitForHydration,
   flushWalletStore
@@ -196,7 +194,7 @@ import {
   resolveEvmNetworkCatalog
 } from '@/core/chains/evm-runtime-config'
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
-import { credentialLifecycle } from './credential-lifecycle'
+import { credentialLifecycle, type WalletUpgrade } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 import { registerZcashMempool } from './zcash-mempool'
 import {
@@ -2339,7 +2337,6 @@ const backgroundAutoLock = new AutoLockCoordinator({
   hasUnlockedRuntime: () => !backgroundZcashWalletRuntime.isLocked() || walletLockCleanupPending,
   lockOrphanedRuntime: () =>
     enqueueWalletSessionTransition(async () => {
-      // V1 unlock establishes its Zcash runtime before publishing the session.
       // Check again after that transition to avoid locking a completed unlock.
       if (await credentialSession.hasUnlockSession()) return 'active' as const
       if (!backgroundZcashWalletRuntime.isLocked() || walletLockCleanupPending) {
@@ -2463,9 +2460,14 @@ enqueueExtensionDisplayModeUpdate(initializeExtensionDisplayMode).catch(error =>
 })
 
 // Network-bound services start only after the persisted global mode is resolved.
-const multichainStartupReady = runtimeNetworkReady.then(async () => {
+const [walletUpgrade] = Object.values(
+  import.meta.glob<WalletUpgrade>('./v1-to-v2-migration.ts', { eager: true, import: 'default' })
+)
+credentialLifecycle.upgrade = walletUpgrade
+const walletMetadataReady = runtimeNetworkReady.then(walletUpgrade?.prepare)
+const multichainStartupReady = walletMetadataReady.then(async () => {
   void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)
-  await prepareWalletStoreForUse()
+  await waitForHydration()
   await accountContextTransition
     .runActiveOperation(() => credentialLifecycle.reconcileWalletDeletions())
     .catch(error => {
@@ -2581,8 +2583,8 @@ function silentInitializeWasm(): Promise<void> {
 
 async function performSilentWasmInitialization(): Promise<void> {
   try {
-    await runtimeNetworkReady
-    await prepareWalletStoreForUse()
+    await walletMetadataReady
+    await waitForHydration()
 
     restoreStuckWithdrawMonitors().catch(err => {
       console.warn('[Background] Failed to restore stuck withdraw monitors:', err)
@@ -5298,12 +5300,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     accountContextTransition
       .runActiveOperation(async () => {
         await rehydrateWalletStore()
-        await credentialLifecycle.changePassword(message.currentPassword, message.newPassword, () =>
-          backgroundZcashWalletRuntime.changePasswordAuthoritatively(
-            message.currentPassword,
-            message.newPassword
-          )
-        )
+        await credentialLifecycle.changePassword(message.currentPassword, message.newPassword)
         credentialsChanged = true
         await performKeyringRuntimesResetAfterCredentialChange()
       })
@@ -5517,18 +5514,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           error: error instanceof Error ? error.message : 'Task authorization was not revoked'
         })
       )
-    return true
-  }
-
-  if (message.type === 'WALLET_CREATED') {
-    handleWalletCreated(message.password)
-      .then(credentials => sendResponse({ success: true, credentialStatus: credentials.status }))
-      .catch(error => {
-        console.warn('[Background] Wallet credential provisioning failed:', error)
-        sendResponse({
-          error: error instanceof Error ? error.message : 'Wallet credential provisioning failed'
-        })
-      })
     return true
   }
 
@@ -7010,7 +6995,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true
     }
     void enqueueWalletSessionTransition(async () => {
-      await prepareWalletStoreForUse()
+      await walletMetadataReady
+      await waitForHydration()
       if (
         (await readWalletMetadata())?.state.wallets.length ||
         (await credentialLifecycle.hasActiveWalletSet())
@@ -7322,197 +7308,107 @@ function restoreZcashDAppPermissionsAfterUnlock(): void {
 
 async function performWalletUnlock(password: string): Promise<any> {
   try {
-    await prepareWalletStoreForUse()
+    await walletMetadataReady
+    await waitForHydration()
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.lock()
 
-    const walletState = useWalletStore.getState()
-    const hasRetainedV1Wallet = walletState.wallets.some(
-      wallet => wallet.id === walletState.currentWalletId || wallet.accounts.length > 0
-    )
-    const storageV2SupportsZcash = await credentialLifecycle.activeAccountSupportsChain('zcash')
-    const unlockPath = resolveWalletUnlockPath(
-      await credentialLifecycle.getActiveWalletSetMode(),
-      storageV2SupportsZcash,
-      hasRetainedV1Wallet
-    )
-    if (unlockPath.kind === 'native-v2') {
-      const attemptStatus = await SecureStorage.getLoginAttempts()
-      if (attemptStatus.isLocked) {
-        return {
-          success: false,
-          isLocked: true,
-          remainingAttempts: 0,
-          lockRemainingMs: attemptStatus.lockRemainingMs
-        }
+    const attempt = await SecureStorage.getLoginAttempts()
+    if (attempt.isLocked)
+      return {
+        success: false,
+        isLocked: true,
+        remainingAttempts: 0,
+        lockRemainingMs: attempt.lockRemainingMs
       }
-      try {
-        if (unlockPath.restoreZcashRuntime) {
-          const restored = await backgroundZcashWalletRuntime.unlock(password, {
-            allowMissingCredentialRecovery: true
-          })
-          if (!restored.success) return restored
-        }
-        const descriptor = await credentialSession.unlock(password, Date.now())
-        if (!descriptor) throw new Error('No active Wallet credential was found')
-        await Promise.all([
-          SecureStorage.resetLoginAttempts(),
-          SecureStorage.saveLastActivityTime()
-        ])
-        await Promise.allSettled([
-          dappHandler.notifyAccountsChanged([]),
-          notifyEvmAccountsChanged(),
-          bitcoinDAppHandler.notifyAccountsChanged(),
-          solanaDAppHandler?.notifyAccountsChanged(),
-          nearDAppHandler?.notifyAccountsChanged(),
-          multichainSessionDAppHandler?.notifyAllSessionsChanged()
-        ])
-        if (unlockPath.restoreZcashRuntime) restoreZcashDAppPermissionsAfterUnlock()
-        return { success: true, credentialStatus: 'already-migrated', nativeV2Only: true }
-      } catch (error) {
-        console.warn(
-          '[Background] Native V2 unlock failed:',
-          error instanceof Error ? error.message : 'unknown error'
-        )
-        await performWalletLockState().catch(() => {})
-        if (!(error instanceof CredentialAuthenticationError)) {
-          return {
-            success: false,
-            failure: 'operation_failed',
-            error: 'Unable to unlock wallet. Please try again.'
-          }
-        }
-        const failed = await SecureStorage.recordFailedAttempt()
-        return {
-          success: false,
-          failure: 'wrong_password',
-          isLocked: failed.isLocked,
-          remainingAttempts: failed.remainingAttempts,
-          lockRemainingMs: failed.lockRemainingMs
-        }
-      }
-    }
-
-    let result = await backgroundZcashWalletRuntime.unlock(password, {
-      allowMissingCredentialRecovery: true
-    })
-    const previousWalletId = useWalletStore.getState().currentWalletId
-    const previousWallet = previousWalletId
-      ? useWalletStore.getState().getWallet(previousWalletId)
-      : undefined
-    const canRecoverIncompatibleHardware =
-      result.failure === 'credential_invalid' &&
-      previousWallet !== undefined &&
-      isZcashHardwareKeySource(previousWallet.keySource) &&
-      !isNativeHardwareWalletId(previousWallet.id)
-    if (!result.success && !canRecoverIncompatibleHardware) {
-      return result
-    }
-
-    // Without an active V2 pointer, the verified retained credential must migrate first.
-    const credentials =
-      result.recoveredWalletId && storageV2SupportsZcash !== null
-        ? await credentialLifecycle.resumeActiveRetainedWalletForRecovery(
-            password,
-            result.recoveredWalletId
-          )
-        : await credentialLifecycle.synchronizeRetainedV1(password)
-    if (!result.success && !credentials.hardwareNeedsReconnect) return result
-    if (credentials.hardwareNeedsReconnect) {
-      await rehydrateWalletStore()
-      if (credentials.status === 'no-compatible-wallets') {
-        await performWalletLockState()
-        return { success: false, needsHardwareReconnect: true }
-      }
-      if (useWalletStore.getState().currentWalletId !== previousWalletId) {
-        await backgroundZcashWalletRuntime.lock()
-        if (useWalletStore.getState().currentWalletId) {
-          result = await backgroundZcashWalletRuntime.unlock(password)
-          if (!result.success) return result
-        }
-      }
-    }
-    if (result.recoveredWalletId && result.recoveredAccountId) {
-      const selection = await credentialLifecycle.selectActiveAccount(
-        result.recoveredWalletId,
-        result.recoveredAccountId
-      )
-      if (selection.status === 'storage-v2-inactive') {
-        throw new Error('Recovered wallet storage is unavailable')
-      }
-    }
-    const lastUserActivityAt = Date.now()
-    await credentialSession.unlock(password, lastUserActivityAt)
-    const currentWalletId = useWalletStore.getState().currentWalletId
-    const currentWallet = currentWalletId
-      ? useWalletStore.getState().getWallet(currentWalletId)
-      : null
-    if (
-      currentWalletId &&
-      !isZcashHardwareKeySource(currentWallet?.keySource) &&
-      !(await credentialSession.bindZcashCredential(currentWalletId))
-    ) {
-      await performWalletLockState()
-      throw new Error('Unable to bind the Zcash credential session')
-    }
-    await synchronizeCurrentSoftwareWalletNetworkMetadata()
-
-    restoreZcashDAppPermissionsAfterUnlock()
-
-    await SecureStorage.saveLastActivityTime()
-
-    return { success: true, credentialStatus: credentials.status }
+    if (walletUpgrade) return await walletUpgrade.unlock(password, () => unlockV2(password))
+    return await unlockV2(password)
   } catch (error) {
-    console.warn('Unlock error:', error)
     await performWalletLockState().catch(() => {})
-    throw error
+    if (!(error instanceof CredentialAuthenticationError)) throw error
+    const failed = await SecureStorage.recordFailedAttempt()
+    return {
+      success: false,
+      failure: 'wrong_password',
+      isLocked: failed.isLocked,
+      remainingAttempts: failed.remainingAttempts,
+      lockRemainingMs: failed.lockRemainingMs
+    }
   }
 }
 
-function handleWalletCreated(
-  password: string
-): Promise<Awaited<ReturnType<typeof credentialLifecycle.synchronizeRetainedV1>>> {
-  return enqueueWalletSessionTransition(() =>
-    accountContextTransition.runActiveOperation(async () => {
-      syncScheduler.pauseForTx()
-      syncScheduler.abortSync()
-      try {
-        await prepareWalletStoreForUse()
-        await rehydrateWalletStore()
-        await backgroundZcashWalletRuntime.lock()
-        const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
-        await credentialSession.unlock(password)
-        const unlocked = await backgroundZcashWalletRuntime.unlock(password, {
-          skipFailCount: true
-        })
-        if (!unlocked.success) throw new Error('Wallet provisioning password is invalid')
-        const currentWalletId = useWalletStore.getState().currentWalletId
-        const currentWallet = currentWalletId
-          ? useWalletStore.getState().getWallet(currentWalletId)
-          : null
-        if (
-          currentWalletId &&
-          !isZcashHardwareKeySource(currentWallet?.keySource) &&
-          !(await credentialSession.bindZcashCredential(currentWalletId))
-        ) {
-          await performWalletLockState()
-          throw new Error('Unable to bind the Zcash credential session')
-        }
-        await synchronizeCurrentSoftwareWalletNetworkMetadata()
-        logger.log(
-          'Zcash wallet runtime re-initialized after wallet creation',
-          useWalletStore.getState().currentWalletId || undefined
-        )
-        syncScheduler.onRequestSync()
-        return credentials
-      } catch (error) {
-        await performWalletLockState().catch(() => {})
-        throw error
-      } finally {
-        syncScheduler.resumeAfterTx()
-      }
-    })
+async function unlockV2(password: string) {
+  const credentialStatus = await credentialLifecycle.prepareUnlock(password)
+  const walletState = useWalletStore.getState()
+  const unlockPath = resolveWalletUnlockPath(
+    await credentialLifecycle.getActiveWalletSetMode(),
+    await credentialLifecycle.activeAccountSupportsChain('zcash'),
+    walletState.wallets.some(
+      wallet => wallet.id === walletState.currentWalletId || wallet.accounts.length > 0
+    )
   )
+  if (unlockPath.kind === 'native-v2') {
+    if (unlockPath.restoreZcashRuntime) {
+      const restored = await backgroundZcashWalletRuntime.unlock(password, {
+        allowMissingCredentialRecovery: true
+      })
+      if (!restored.success) return restored
+    }
+    const descriptor = await credentialSession.unlock(password, Date.now())
+    if (!descriptor) throw new Error('No active Wallet credential was found')
+    await Promise.all([SecureStorage.resetLoginAttempts(), SecureStorage.saveLastActivityTime()])
+    await Promise.allSettled([
+      dappHandler.notifyAccountsChanged([]),
+      notifyEvmAccountsChanged(),
+      bitcoinDAppHandler.notifyAccountsChanged(),
+      solanaDAppHandler?.notifyAccountsChanged(),
+      nearDAppHandler?.notifyAccountsChanged(),
+      multichainSessionDAppHandler?.notifyAllSessionsChanged()
+    ])
+    if (unlockPath.restoreZcashRuntime) restoreZcashDAppPermissionsAfterUnlock()
+    return { success: true, credentialStatus, nativeV2Only: true }
+  }
+
+  const result = await backgroundZcashWalletRuntime.unlock(password, {
+    allowMissingCredentialRecovery: true
+  })
+  if (!result.success) return result
+  if (result.recoveredWalletId && result.recoveredAccountId) {
+    const selection = await credentialLifecycle.selectActiveAccount(
+      result.recoveredWalletId,
+      result.recoveredAccountId
+    )
+    if (selection.status === 'storage-v2-inactive') {
+      throw new Error('Recovered wallet storage is unavailable')
+    }
+  }
+  const lastUserActivityAt = Date.now()
+  try {
+    if (!(await credentialSession.unlock(password, lastUserActivityAt)))
+      throw new Error('No active Wallet credential was found')
+  } catch (error) {
+    if (error instanceof CredentialAuthenticationError) throw new Error(error.message)
+    throw error
+  }
+  const currentWalletId = useWalletStore.getState().currentWalletId
+  const currentWallet = currentWalletId
+    ? useWalletStore.getState().getWallet(currentWalletId)
+    : null
+  if (
+    currentWalletId &&
+    !isZcashHardwareKeySource(currentWallet?.keySource) &&
+    !(await credentialSession.bindZcashCredential(currentWalletId))
+  ) {
+    await performWalletLockState()
+    throw new Error('Unable to bind the Zcash credential session')
+  }
+  await synchronizeCurrentSoftwareWalletNetworkMetadata()
+
+  restoreZcashDAppPermissionsAfterUnlock()
+
+  await SecureStorage.saveLastActivityTime()
+
+  return { success: true, credentialStatus }
 }
 
 /**
@@ -7814,12 +7710,9 @@ async function handleAddWalletAccount(
       accountName,
       options
     )
-    const password = backgroundZcashWalletRuntime.getSessionPassword()
-    if (!password) throw new Error('Wallet provisioning requires an unlocked session')
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
     await synchronizeCurrentSoftwareWalletNetworkMetadata()
     syncScheduler.onRequestSync()
-    return { accountId, credentialStatus: credentials.status }
+    return { accountId, credentialStatus: 'synchronized' }
   } finally {
     syncScheduler.resumeAfterTx()
   }

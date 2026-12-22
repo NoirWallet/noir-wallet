@@ -638,7 +638,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
       legIndex: value => Number.isSafeInteger(value) && Number(value) >= 0
     }
   },
-  WALLET_CREATED: { required: { password: isLegacyPasswordString } },
   GENERATE_PRIMARY_WALLET_MNEMONIC: {
     required: { wordCount: isMnemonicWordCount, password: isLegacyPasswordString }
   },
@@ -1285,7 +1284,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     TASK_FUNDING_END: ['extension-page'],
     TASK_FUNDING_CONTINUE: ['extension-page'],
     TASK_FUNDING_RETRY_LEG: ['extension-page'],
-    WALLET_CREATED: ['extension-page'],
     GENERATE_PRIMARY_WALLET_MNEMONIC: ['extension-page'],
     PROVISION_PRIMARY_SOFTWARE_WALLET: ['extension-page'],
     GENERATE_ADD_WALLET_MNEMONIC: ['extension-page'],

@@ -370,8 +370,4 @@ test.describe('Storage regressions', () => {
     expect(syncSource).toContain('quarantineJournalAndFail')
     expect(syncSource).not.toContain('deleteJournal(')
   })
-
-  test('makes legacy migration readiness a Background Zcash runtime invariant', () => {
-    expect(zcashWalletRuntimeSource).toContain('await prepareWalletStoreForUse()')
-  })
 })

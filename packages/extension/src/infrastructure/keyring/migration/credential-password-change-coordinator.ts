@@ -1,11 +1,11 @@
 import { commitCredentialBoundStorageV2Pointer } from '@/core/keyring/application'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import {
   CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
   CREDENTIAL_SET_SCHEMA_VERSION,
   parseCredentialGenerationId,
   parseCredentialRef,
   parseEngineCredentialRef,
-  parseKeyDomainId,
   type CredentialEngine,
   type CredentialEngineMetadata,
   type CredentialSetManifest
@@ -20,27 +20,21 @@ import {
   CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
   STORAGE_V2_SCHEMA_VERSION,
   type CredentialRepository,
-  type StorageV2Repository
+  type CredentialTransactionJournal,
+  type StorageV2Repository,
+  type StorageV2Snapshot
 } from '@/ports/repositories'
 import {
   authenticateHardwareCredentialEnvelope,
   authenticatePrivateKeyCredentialEnvelope,
   authenticateSoftwareCredentialEnvelopePair,
-  unwrapHardwareCredentialEnvelope,
+  readLegacyOrAuthenticatedSoftwareCredentialEnvelopePair,
   unwrapPrivateKeyCredentialEnvelope
 } from '@/infrastructure/keyring/credential-envelope-authentication'
 import { rewrapPrivateKeyVault } from '@/infrastructure/keyring/private-key-vault-rewrap'
 import { CompatibilityWorkerHost } from './compatibility-worker-host'
 import { buildPasswordChangeSnapshot } from './password-change-snapshot'
-import {
-  replaceRetainedV1Envelopes,
-  type RetainedV1EnvelopeStorage
-} from './retained-v1-password-change'
-import {
-  decodeV1EncryptedCredentialEnvelope,
-  encodeV1EncryptedCredentialEnvelope,
-  parseV1EncryptedCredentialEnvelope
-} from './v1-credential-envelope'
+import { encodeV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 
 import {
   assertAccountAnchors,
@@ -49,45 +43,50 @@ import {
   encodeVault,
   nextJournal,
   sha256,
-  walletsForPasswordChange,
-  workerAccounts,
   type CompatibilityPasswordChangePort,
   type CredentialPasswordChangeCoordinatorOptions,
   type CredentialPasswordChangeInput,
+  type CredentialPasswordChangeRecoveryInput,
   type CredentialPasswordChangeResult,
   type PreparedPasswordChange,
   type SoftwareCredentialSetRecord
 } from './credential-password-change-support'
 import { CredentialPasswordChangeRecovery } from './credential-password-change-recovery'
 import {
-  hardwareCredentialEnvelopeEquals,
   hardwareCredentialMatchesMetadata,
-  ledgerMultichainCredentialEquals,
-  readHardwareCredentialEnvelope,
   rewrapHardwareCredentialEnvelope
 } from './hardware-credential-password-change'
-import { SecureStorage } from '@/core/wallet/secure-storage'
 
 export type {
   CredentialPasswordChangeCoordinatorOptions,
   CredentialPasswordChangeInput,
+  CredentialPasswordChangeRecoveryInput,
   CredentialPasswordChangeResult
 } from './credential-password-change-support'
+
+async function passwordChangeTransactionId(manifest: StorageV2Snapshot['manifest']) {
+  const fingerprint = await sha256(
+    JSON.stringify({
+      schema: 'credential-password-change-v1',
+      generationId: manifest.generationId,
+      sourceFingerprint: manifest.sourceFingerprint
+    })
+  )
+  return parseCredentialTransactionId(`credential:change-password:${fingerprint}`)
+}
 
 export class CredentialPasswordChangeCoordinator {
   private readonly credentialRepository: CredentialRepository
   private readonly storageRepository: StorageV2Repository
   private readonly compatibilityWorker: CompatibilityPasswordChangePort
-  private readonly retainedV1Storage?: RetainedV1EnvelopeStorage
   private readonly now: () => number
   private readonly recovery: CredentialPasswordChangeRecovery
-  private inFlight: Promise<CredentialPasswordChangeResult> | null = null
+  private inFlight = false
 
   constructor(options: CredentialPasswordChangeCoordinatorOptions) {
     this.credentialRepository = options.credentialRepository
     this.storageRepository = options.storageRepository
     this.compatibilityWorker = options.compatibilityWorker ?? new CompatibilityWorkerHost()
-    this.retainedV1Storage = options.retainedV1Storage
     this.now = options.now ?? Date.now
     this.recovery = new CredentialPasswordChangeRecovery(
       this.credentialRepository,
@@ -96,48 +95,52 @@ export class CredentialPasswordChangeCoordinator {
   }
 
   changePassword(input: CredentialPasswordChangeInput): Promise<CredentialPasswordChangeResult> {
-    if (this.inFlight) return this.inFlight
-    this.inFlight = this.run(input).finally(() => {
-      this.inFlight = null
+    return this.exclusive(async () => {
+      if (await this.credentialRepository.findIncompleteJournal('change-password')) {
+        throw new Error('Credential password change requires recovery')
+      }
+      return this.run(input)
     })
-    return this.inFlight
   }
 
-  private async run(input: CredentialPasswordChangeInput): Promise<CredentialPasswordChangeResult> {
-    const activePointer = await this.storageRepository.getActivePointer()
-    if (!activePointer) throw new Error('Storage V2 is not active')
-    const activeSnapshot = await this.storageRepository.getSnapshot(activePointer.generationId)
-    if (!activeSnapshot) throw new Error('Active Storage V2 generation is missing')
+  recoverPasswordChange(
+    input: CredentialPasswordChangeRecoveryInput
+  ): Promise<CredentialPasswordChangeResult | null> {
+    return this.exclusive(async () => {
+      const journal = await this.credentialRepository.findIncompleteJournal('change-password')
+      return journal ? this.run({ ...input, journal }) : null
+    })
+  }
 
-    const pending = await this.credentialRepository.findIncompleteJournal('change-password')
-    let journal = pending
-    let targetSnapshot = pending
-      ? await this.storageRepository.getSnapshot(pending.targetMetadataGenerationId)
-      : null
-    const anchorSnapshot = targetSnapshot ?? activeSnapshot
-    const wallets = walletsForPasswordChange(input.discovery, anchorSnapshot)
-    const wasRecovery = pending !== null
+  private async exclusive<Result>(operation: () => Promise<Result>): Promise<Result> {
+    if (this.inFlight) throw new Error('Credential password change is already in progress')
+    this.inFlight = true
+    try {
+      return await operation()
+    } finally {
+      this.inFlight = false
+    }
+  }
 
-    if (!journal) {
-      const transactionFingerprint = await sha256(
-        JSON.stringify({
-          schema: 'credential-password-change-v1',
-          generationId: activePointer.generationId,
-          sourceFingerprint: activePointer.sourceFingerprint
-        })
-      )
-      const transactionId = parseCredentialTransactionId(
-        `credential:change-password:${transactionFingerprint}`
-      )
+  private async run(
+    input:
+      | CredentialPasswordChangeInput
+      | (CredentialPasswordChangeRecoveryInput & { journal: CredentialTransactionJournal })
+  ): Promise<CredentialPasswordChangeResult> {
+    const activeSnapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!activeSnapshot) throw new Error('Storage V2 is not active')
+
+    let journal: CredentialTransactionJournal
+    if ('journal' in input) {
+      journal = input.journal
+    } else {
+      const transactionId = await passwordChangeTransactionId(activeSnapshot.manifest)
       const fingerprint = await sha256(`password-change:${transactionId}`)
-      const sourceFingerprint = parseStorageV2SourceFingerprint(fingerprint)
       const generationId = parseStorageV2GenerationId(`storage-v2:change-password:${fingerprint}`)
       const createdAt = this.now()
       const prepared: PreparedPasswordChange[] = []
 
-      for (const wallet of wallets) {
-        const keyDomain = activeSnapshot.keyDomains.find(item => item.id === wallet.id)
-        if (!keyDomain) throw new Error('Password-change KeyDomain is missing')
+      for (const keyDomain of activeSnapshot.keyDomains) {
         const activation = await this.credentialRepository.validateForActivation(
           keyDomain.credentialRef,
           keyDomain.id
@@ -149,13 +152,7 @@ export class CredentialPasswordChangeCoordinator {
         if (sourceSet.manifest.source !== keyDomain.source.kind) {
           throw new Error('Password-change CredentialSet source mismatch')
         }
-        const retainedWallet = wallet.retainedV1
-        const liveEnvelope = retainedWallet
-          ? parseV1EncryptedCredentialEnvelope(
-              input.credentialEnvelopes[retainedWallet.credentialStorageKey]
-            )
-          : null
-        const suffix = (await sha256(`${transactionId}:${wallet.id}`)).slice(0, 32)
+        const suffix = (await sha256(`${transactionId}:${keyDomain.id}`)).slice(0, 32)
         const targetGenerationId = parseCredentialGenerationId(
           `credential-generation:password-change:${suffix}`
         )
@@ -163,49 +160,16 @@ export class CredentialPasswordChangeCoordinator {
           `credential-set:password-change:${suffix}`
         )
 
-        if (keyDomain.source.kind === 'hardware') {
-          if (sourceSet.manifest.source !== 'hardware') {
-            throw new Error('Password-change hardware CredentialSet is missing')
-          }
-          const sourceMetadata =
-            sourceSet.manifest.engines.zcash ?? sourceSet.manifest.engines.multichain
-          if (!sourceMetadata) throw new Error('Hardware source engine is missing')
-          const sourceEnvelope = await this.credentialRepository.getEnvelope(
-            sourceMetadata.credentialRef
+        if (sourceSet.manifest.source === 'hardware') {
+          const sourceEnvelope = await this.recovery.readHardwareEnvelope(
+            sourceSet.manifest,
+            input.currentPassword
           )
-          if (!sourceEnvelope) throw new Error('Hardware source credential is missing')
-          const retainedSource = decodeV1EncryptedCredentialEnvelope(
-            await unwrapHardwareCredentialEnvelope(sourceEnvelope, input.currentPassword)
+          const rewrapped = await rewrapHardwareCredentialEnvelope(
+            sourceEnvelope,
+            input.currentPassword,
+            input.newPassword
           )
-          if (liveEnvelope && !hardwareCredentialEnvelopeEquals(retainedSource, liveEnvelope)) {
-            const [activeCredential, retainedCredential] = await Promise.all([
-              readHardwareCredentialEnvelope(retainedSource, input.currentPassword),
-              readHardwareCredentialEnvelope(liveEnvelope, input.currentPassword)
-            ])
-            if (!ledgerMultichainCredentialEquals(activeCredential, retainedCredential)) {
-              throw new Error('Hardware source credential differs from retained V1')
-            }
-          }
-          let rewrapped
-          if (liveEnvelope) {
-            rewrapped = await rewrapHardwareCredentialEnvelope(
-              liveEnvelope,
-              input.currentPassword,
-              input.newPassword
-            )
-          } else {
-            const credential = await readHardwareCredentialEnvelope(
-              retainedSource,
-              input.currentPassword
-            )
-            rewrapped = Object.freeze({
-              sourceEnvelope: retainedSource,
-              targetEnvelope: parseV1EncryptedCredentialEnvelope(
-                await SecureStorage.encrypt(JSON.stringify(credential), input.newPassword)
-              ),
-              credential
-            })
-          }
           if (
             !hardwareCredentialMatchesMetadata(rewrapped.credential, sourceSet.manifest.hardware)
           ) {
@@ -262,7 +226,7 @@ export class CredentialPasswordChangeCoordinator {
             manifest: {
               schemaVersion: CREDENTIAL_SET_SCHEMA_VERSION,
               credentialGenerationId: targetGenerationId,
-              keyDomainId: parseKeyDomainId(wallet.id),
+              keyDomainId: keyDomain.id,
               source: 'hardware' as const,
               hardware: sourceSet.manifest.hardware,
               engines,
@@ -279,7 +243,7 @@ export class CredentialPasswordChangeCoordinator {
                   aad: {
                     schemaVersion: CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
                     engine,
-                    keyDomainId: parseKeyDomainId(wallet.id),
+                    keyDomainId: keyDomain.id,
                     credentialGenerationId: targetGenerationId,
                     credentialRef: metadata.credentialRef,
                     formatVersion: metadata.formatVersion
@@ -291,14 +255,11 @@ export class CredentialPasswordChangeCoordinator {
               )
             )
           )
-          prepared.push({ wallet, sourceSet, targetSet, engineEnvelopes })
+          prepared.push({ sourceSet, targetSet, engineEnvelopes })
           continue
         }
 
-        if (keyDomain.source.kind === 'private-key') {
-          if (sourceSet.manifest.source !== 'private-key') {
-            throw new Error('Password-change private-key CredentialSet is missing')
-          }
+        if (sourceSet.manifest.source === 'private-key') {
           const sourceMetadata = sourceSet.manifest.engines.multichain
           const sourceEnvelope = await this.credentialRepository.getEnvelope(
             sourceMetadata.credentialRef
@@ -330,7 +291,7 @@ export class CredentialPasswordChangeCoordinator {
             manifest: {
               schemaVersion: CREDENTIAL_SET_SCHEMA_VERSION,
               credentialGenerationId: targetGenerationId,
-              keyDomainId: parseKeyDomainId(wallet.id),
+              keyDomainId: keyDomain.id,
               source: 'private-key' as const,
               privateKey: sourceSet.manifest.privateKey,
               engines: {
@@ -351,7 +312,7 @@ export class CredentialPasswordChangeCoordinator {
               aad: {
                 schemaVersion: CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
                 engine: 'multichain',
-                keyDomainId: parseKeyDomainId(wallet.id),
+                keyDomainId: keyDomain.id,
                 credentialGenerationId: targetGenerationId,
                 credentialRef: multichainCredentialRef,
                 formatVersion: sourceMetadata.formatVersion
@@ -362,7 +323,6 @@ export class CredentialPasswordChangeCoordinator {
             input.newPassword
           )
           prepared.push({
-            wallet,
             sourceSet,
             targetSet,
             engineEnvelopes: Object.freeze([targetEnvelope])
@@ -370,28 +330,21 @@ export class CredentialPasswordChangeCoordinator {
           continue
         }
 
-        if (sourceSet.manifest.source !== 'software') {
-          throw new Error('Password-change software CredentialSet is missing')
-        }
-        if (!retainedWallet || !liveEnvelope) {
-          throw new Error('Password-change software retained V1 credential is missing')
-        }
+        const { request, accounts } = await this.recovery.verifySoftwareCredentials(
+          sourceSet.manifest,
+          activeSnapshot,
+          { password: input.currentPassword, chains: input.chains },
+          readLegacyOrAuthenticatedSoftwareCredentialEnvelopePair
+        )
         const result = await this.compatibilityWorker.migrate({
-          operation: 'change-password',
-          envelope: liveEnvelope,
-          password: input.currentPassword,
-          targetPassword: input.newPassword,
-          ...input.chains,
-          accounts: workerAccounts(retainedWallet)
+          ...request,
+          targetPassword: input.newPassword
         })
         if (result.operation !== 'change-password') {
           throw new Error('Compatibility Worker returned the wrong operation result')
         }
-        assertAccountAnchors(activeSnapshot, retainedWallet, result, input.chains)
-        if (
-          sourceSet.manifest.source !== 'software' ||
-          sourceSet.manifest.mnemonicWordCount !== result.mnemonicWordCount
-        ) {
+        assertAccountAnchors(accounts, result)
+        if (sourceSet.manifest.mnemonicWordCount !== result.mnemonicWordCount) {
           throw new Error('Password-change mnemonic metadata mismatch')
         }
 
@@ -408,7 +361,7 @@ export class CredentialPasswordChangeCoordinator {
           manifest: {
             schemaVersion: CREDENTIAL_SET_SCHEMA_VERSION,
             credentialGenerationId: targetGenerationId,
-            keyDomainId: parseKeyDomainId(wallet.id),
+            keyDomainId: keyDomain.id,
             source: 'software' as const,
             mnemonicWordCount: result.mnemonicWordCount,
             zcashSeedPolicy: sourceSet.manifest.zcashSeedPolicy,
@@ -436,7 +389,7 @@ export class CredentialPasswordChangeCoordinator {
               aad: {
                 schemaVersion: CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
                 engine: 'zcash',
-                keyDomainId: parseKeyDomainId(wallet.id),
+                keyDomainId: keyDomain.id,
                 credentialGenerationId: targetGenerationId,
                 credentialRef: zcashCredentialRef,
                 formatVersion: sourceSet.manifest.engines.zcash.formatVersion
@@ -450,7 +403,7 @@ export class CredentialPasswordChangeCoordinator {
               aad: {
                 schemaVersion: CREDENTIAL_ENVELOPE_AAD_SCHEMA_VERSION,
                 engine: 'multichain',
-                keyDomainId: parseKeyDomainId(wallet.id),
+                keyDomainId: keyDomain.id,
                 credentialGenerationId: targetGenerationId,
                 credentialRef: multichainCredentialRef,
                 formatVersion: sourceSet.manifest.engines.multichain.formatVersion
@@ -462,7 +415,6 @@ export class CredentialPasswordChangeCoordinator {
           input.newPassword
         )
         prepared.push({
-          wallet,
           sourceSet,
           targetSet,
           engineEnvelopes: Object.freeze([envelopes.zcash, envelopes.multichain])
@@ -486,14 +438,11 @@ export class CredentialPasswordChangeCoordinator {
                 parseCredentialArtifactRef(envelope.aad.credentialRef)
               )
             ),
-            retiredRefs: Object.freeze([
-              ...Object.values(item.sourceSet.manifest.engines)
+            retiredRefs: Object.freeze(
+              Object.values(item.sourceSet.manifest.engines)
                 .filter(metadata => metadata !== undefined)
-                .map(metadata => parseCredentialArtifactRef(metadata.credentialRef)),
-              ...(item.wallet.retainedV1
-                ? [parseCredentialArtifactRef(`retained-v1:${item.targetSet.manifest.keyDomainId}`)]
-                : [])
-            ])
+                .map(metadata => parseCredentialArtifactRef(metadata.credentialRef))
+            )
           }))
         ),
         phase: 'staging',
@@ -509,39 +458,41 @@ export class CredentialPasswordChangeCoordinator {
       if (stageStatus !== 'staged' && stageStatus !== 'already-staged') {
         throw new Error(`Credential password-change staging failed: ${stageStatus}`)
       }
-      targetSnapshot = buildPasswordChangeSnapshot(
-        activeSnapshot,
-        generationId,
-        sourceFingerprint,
-        new Map(
-          prepared.map(item => [
-            item.targetSet.manifest.keyDomainId,
-            item.targetSet.credentialSetRef
-          ])
-        ),
-        createdAt
-      )
-      await this.storageRepository.stage(targetSnapshot)
     }
 
-    if (!journal) throw new Error('Password-change credential journal is missing')
-    if (!targetSnapshot) {
-      if (activePointer.generationId === journal.targetMetadataGenerationId) {
-        throw new Error('Active password-change Storage V2 generation is missing')
-      }
-      const targetSets = await this.recovery.loadTargetSets(journal)
-      targetSnapshot = buildPasswordChangeSnapshot(
+    const targetActive = activeSnapshot.manifest.generationId === journal.targetMetadataGenerationId
+    if (
+      'journal' in input &&
+      !targetActive &&
+      (journal.phase === 'committed-pending-cleanup' ||
+        (await passwordChangeTransactionId(activeSnapshot.manifest)) !== journal.transactionId)
+    ) {
+      throw new Error('Storage V2 active generation changed during password change')
+    }
+    const storedTarget = targetActive
+      ? activeSnapshot
+      : await this.storageRepository.getSnapshot(journal.targetMetadataGenerationId)
+    const targetSnapshot =
+      storedTarget ??
+      buildPasswordChangeSnapshot(
         activeSnapshot,
         journal.targetMetadataGenerationId,
         parseStorageV2SourceFingerprint(await sha256(`password-change:${journal.transactionId}`)),
-        new Map(targetSets.map(set => [set.manifest.keyDomainId, set.credentialSetRef])),
+        new Map(
+          journal.transitions.map(transition => {
+            if (transition.kind !== 'replace') throw new Error('Invalid password-change transition')
+            return [transition.keyDomainId, transition.targetCredentialSetRef]
+          })
+        ),
         journal.createdAt
       )
-      await this.storageRepository.stage(targetSnapshot)
-    }
+    await this.recovery.verifyStagedCredentials(journal, targetSnapshot, {
+      password: 'journal' in input ? input.password : input.newPassword,
+      chains: input.chains
+    })
+    if (!storedTarget) await this.storageRepository.stage(targetSnapshot)
 
     if (journal.phase === 'staging') {
-      await this.recovery.verifyStagedCredentials(journal, targetSnapshot, wallets, input)
       const verified = nextJournal(journal, 'verified', this.now())
       assertAdvanced(
         await this.credentialRepository.advanceJournal(verified, journal.revision),
@@ -559,22 +510,10 @@ export class CredentialPasswordChangeCoordinator {
     }
 
     if (journal.phase === 'committing') {
-      const replacements = await this.recovery.loadRetainedV1Replacements(journal, wallets, input)
-      if (replacements.length > 0) {
-        if (this.retainedV1Storage) {
-          await replaceRetainedV1Envelopes(replacements, this.retainedV1Storage)
-        } else {
-          await replaceRetainedV1Envelopes(replacements)
-        }
-      }
       const pointer = await this.storageRepository.getActivePointer()
       if (!pointer) throw new Error('Storage V2 active pointer disappeared')
       if (pointer.generationId !== journal.targetMetadataGenerationId) {
-        const sourceSnapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-        if (
-          !sourceSnapshot ||
-          !(await this.recovery.snapshotMatchesSources(sourceSnapshot, journal))
-        ) {
+        if (pointer.generationId !== activeSnapshot.manifest.generationId) {
           throw new Error('Storage V2 active generation changed during password change')
         }
         const commitStatus = await commitCredentialBoundStorageV2Pointer(
@@ -608,6 +547,9 @@ export class CredentialPasswordChangeCoordinator {
           transition.sourceCredentialGenerationId
         )
         if (!sourceSet) throw new Error('Password-change source CredentialSet is missing')
+        const previousRetirement = await this.credentialRepository.getRetirement(
+          sourceSet.credentialSetRef
+        )
         const retirementStatus = await this.credentialRepository.retire({
           schemaVersion: CREDENTIAL_REPOSITORY_SCHEMA_VERSION,
           credentialSetRef: sourceSet.credentialSetRef,
@@ -616,7 +558,7 @@ export class CredentialPasswordChangeCoordinator {
           reason: 'superseded',
           replacementCredentialSetRef: transition.targetCredentialSetRef,
           transactionId: journal.transactionId,
-          retiredAt: Math.max(journal.updatedAt, this.now())
+          retiredAt: previousRetirement?.retiredAt ?? journal.updatedAt
         })
         if (retirementStatus !== 'created' && retirementStatus !== 'already-exists') {
           throw new Error(`Credential retirement failed: ${retirementStatus}`)
@@ -640,7 +582,7 @@ export class CredentialPasswordChangeCoordinator {
       throw new Error(`Credential password change stopped in phase: ${journal.phase}`)
     }
     return Object.freeze({
-      status: wasRecovery ? 'recovered' : 'committed',
+      status: 'journal' in input ? 'recovered' : 'committed',
       generationId: journal.targetMetadataGenerationId,
       transactionId: journal.transactionId,
       changedKeyDomainIds: Object.freeze(journal.transitions.map(item => item.keyDomainId))

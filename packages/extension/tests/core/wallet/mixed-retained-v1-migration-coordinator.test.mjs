@@ -13,6 +13,7 @@ import { discoverV1Metadata } from '../../../src/infrastructure/persistence/migr
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
+import { SoftwareWalletProvisioningCoordinator } from '../../../src/infrastructure/keyring/software-wallet-provisioning-coordinator.ts'
 
 const PASSWORD = 'mixed-migration-password'
 const CREATED_AT = 1_700_000_000_001
@@ -32,7 +33,7 @@ const VAULT = Object.freeze({
   ciphertext: '33'.repeat(32)
 })
 
-test('retained V1 reconciliation preserves only recognized native V2 credential domains', () => {
+test('recognizes native V2 hardware and private key credential domains', () => {
   expect(
     isNativeV2CredentialKeyDomain({
       id: 'wallet:private-key-v2:fixture',
@@ -221,6 +222,112 @@ function addedSoftwareWalletLocal(sourceLocal = mixedFixture().local) {
   return local
 }
 
+test('provisions native software Wallets and derives only the new Account against the active credential', async () => {
+  const credentialRepository = new InMemoryCredentialRepository()
+  const storageRepository = new MemoryStorageV2Repository()
+  const worker = compatibilityWorker()
+  const coordinator = new SoftwareWalletProvisioningCoordinator({
+    credentialRepository,
+    storageRepository,
+    compatibilityWorker: worker
+  })
+  const local = addedSoftwareWalletLocal()
+  const [first, second] = JSON.parse(local.wallet_state).state.wallets.filter(
+    wallet => wallet.keySource === 'software'
+  )
+  const initial = {
+    wallet: first,
+    envelope: local[first.seedPhraseKey],
+    password: PASSWORD,
+    chains: CHAINS
+  }
+  const created = await coordinator.provision(initial)
+  expect(await credentialRepository.getJournal(created.transactionId)).toMatchObject({
+    operation: 'create',
+    phase: 'complete'
+  })
+  const otherEnvelope = await SecureStorage.encrypt('other software fixture', PASSWORD)
+  const appended = await coordinator.provision({
+    ...initial,
+    wallet: second,
+    envelope: otherEnvelope
+  })
+  const before = await storageRepository.getSnapshot(appended.generationId)
+  const account = {
+    ...first.accounts[0],
+    id: 'native-next-account',
+    name: 'Account 2',
+    derivationIndex: 1,
+    addresses: { transparent: 't-next', shielded: 'u-next', fullUnified: 'u-full-next' }
+  }
+  const addition = {
+    ...initial,
+    wallet: { ...first, accounts: [...first.accounts, account] }
+  }
+  await expect(coordinator.provision({ ...addition, envelope: otherEnvelope })).rejects.toThrow(
+    'credential envelope mismatch'
+  )
+  expect(storageRepository.pointer.generationId).toBe(appended.generationId)
+  const added = await coordinator.provision(addition)
+  expect(added.addedAccountIds).toEqual([account.id])
+  expect(added.transactionId).toBeUndefined()
+  const after = await storageRepository.getSnapshot(added.generationId)
+  expect(after.manifest).toMatchObject({
+    mainKeyDomainId: first.id,
+    activeAccount: { keyDomainId: first.id, accountId: first.accounts[0].id },
+    counts: { keyDomains: 2, accounts: 3, chainAccounts: 9, addresses: 15 }
+  })
+  expect(after.keyDomains).toEqual(before.keyDomains)
+  for (const field of ['accounts', 'chainAccounts', 'addresses']) {
+    expect(after[field].slice(0, before[field].length)).toEqual(before[field])
+  }
+  await expect(coordinator.provision(addition)).resolves.toMatchObject({
+    status: 'already-synchronized',
+    generationId: added.generationId
+  })
+  expect(worker.calls.map(call => call.accounts.map(item => item.accountIndex))).toEqual([
+    [0],
+    [0],
+    [1]
+  ])
+  expect(worker.calls[2].targetVault).toEqual(VAULT)
+  expect(storageRepository.commits).toHaveLength(3)
+})
+
+test('resumes a native software credential commit interrupted before first activation', async () => {
+  const credentialRepository = new InMemoryCredentialRepository()
+  const storageRepository = new MemoryStorageV2Repository()
+  const options = {
+    credentialRepository,
+    storageRepository,
+    compatibilityWorker: compatibilityWorker()
+  }
+  const local = mixedFixture().local
+  const wallet = JSON.parse(local.wallet_state).state.wallets.find(
+    item => item.keySource === 'software'
+  )
+  const request = {
+    wallet,
+    envelope: local[wallet.seedPhraseKey],
+    password: PASSWORD,
+    chains: CHAINS
+  }
+  storageRepository.commit = async () => {
+    throw new Error('interrupted commit')
+  }
+  await expect(
+    new SoftwareWalletProvisioningCoordinator(options).provision(request)
+  ).rejects.toThrow('interrupted commit')
+  expect(storageRepository.pointer).toBeNull()
+  const pending = await credentialRepository.findIncompleteJournal('create')
+  expect(pending.phase).toBe('committing')
+  delete storageRepository.commit
+  const resumed = await new SoftwareWalletProvisioningCoordinator(options).provision(request)
+  expect(resumed.transactionId).toBe(pending.transactionId)
+  expect(storageRepository.pointer.generationId).toBe(pending.targetMetadataGenerationId)
+  expect(await credentialRepository.findIncompleteJournal('create')).toBeNull()
+})
+
 test.describe('mixed software and Keystone retained V1 migration', () => {
   test('atomically commits both credential sources in one generation and password domain', async () => {
     const credentialRepository = new InMemoryCredentialRepository()
@@ -380,36 +487,35 @@ test.describe('mixed software and Keystone retained V1 migration', () => {
       keyDomainId: 'wallet-mixed-software-added',
       accountId: 'account-mixed-software-added-0'
     })
-  })
-
-  test('rejects retained hardware address drift during mixed reconciliation', async () => {
-    const credentialRepository = new InMemoryCredentialRepository()
-    const storageRepository = new MemoryStorageV2Repository()
-    const software = compatibilityWorker()
-    const hardware = keystoneVerifier()
-    const local = await decryptableMixedFixture()
-    await new MixedRetainedV1MigrationCoordinator({
-      credentialRepository,
-      storageRepository,
-      compatibilityWorker: software,
-      keystoneVerifier: hardware
-    }).migrate(inputForLocal(local))
-    const state = JSON.parse(local.wallet_state)
-    const hardwareWallet = state.state.wallets.find(wallet => wallet.keySource === 'keystone')
-    hardwareWallet.accounts[0].addresses.transparent = 't-fixture-substituted'
-    local.wallet_state = JSON.stringify(state)
-
+    const missing = inputForLocal(local)
+    const retained = await reconciliation.synchronize(missing)
+    const restored = await storageRepository.getSnapshot(retained.generationId)
+    expect(restored.keyDomains).toEqual(snapshot.keyDomains)
+    expect(restored.accounts).toEqual(snapshot.accounts)
+    expect(restored.chainAccounts).toEqual(snapshot.chainAccounts)
+    expect(restored.addresses).toEqual(snapshot.addresses)
     await expect(
-      new RetainedV1ReconciliationCoordinator({
-        credentialRepository,
-        storageRepository,
-        compatibilityWorker: software
-      }).synchronize(inputForLocal(local))
-    ).rejects.toThrow('Retained V1 hardware Address metadata mismatch')
-    expect(storageRepository.commits).toHaveLength(1)
+      reconciliation.synchronize({
+        ...missing,
+        credentialEnvelopes: {
+          ...local,
+          wallet_deleted_ids: ['wallet-mixed-software-added'],
+          wallet_deleted_records: {
+            'wallet-mixed-software-added': {
+              credentialGenerationId: 'previous-generation',
+              accountIds: ['account-mixed-software-added-0']
+            }
+          }
+        }
+      })
+    ).resolves.toMatchObject({
+      status: 'already-synchronized',
+      generationId: retained.generationId
+    })
+    expect(await credentialRepository.findIncompleteJournal('remove')).toBeNull()
   })
 
-  test('preflights retained hardware before committing a simultaneous software removal', async () => {
+  test('rejects hardware drift even when a software wallet is absent from the old list', async () => {
     const credentialRepository = new InMemoryCredentialRepository()
     const storageRepository = new MemoryStorageV2Repository()
     const software = compatibilityWorker()

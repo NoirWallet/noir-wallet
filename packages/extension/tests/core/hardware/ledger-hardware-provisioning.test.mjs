@@ -5,7 +5,10 @@ import { utils } from 'near-api-js'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
-import { LedgerHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
+import {
+  LedgerHardwareProvisioningCoordinator,
+  newLedgerZcashIdentity
+} from '../../../src/infrastructure/keyring/ledger-hardware-provisioning-coordinator.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
 import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
 import { readActiveLedgerHardwareCredential } from '../../../src/infrastructure/keyring/active-hardware-credential-inventory.ts'
@@ -126,6 +129,84 @@ it('adds a chain to the same Ledger KeyDomain and keeps the original account ID'
   )
 })
 
+it('keeps the active Ledger credential when replacement cannot be confirmed', async () => {
+  const storageRepository = new MemoryStorage()
+  const credentialRepository = new InMemoryCredentialRepository()
+  const coordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository,
+    storageRepository
+  })
+  const original = input(credential([solanaAccount]))
+  const first = await coordinator.provision(original)
+  storageRepository.commit = async () => 'committed'
+  await assert.rejects(
+    coordinator.provision({
+      ...input(credential([solanaAccount, nearAccount])),
+      existingKeyDomainId: first.keyDomainId,
+      anchorProof: solanaAccount
+    }),
+    /replacement could not be confirmed/
+  )
+  const snapshot = await storageRepository.getSnapshot(first.generationId)
+  assert.deepEqual(
+    await readActiveLedgerHardwareCredential(
+      credentialRepository,
+      snapshot,
+      first.keyDomainId,
+      original.password
+    ),
+    original.credential
+  )
+})
+
+it('commits a new Ledger Zcash projection and other chains as one credential', async () => {
+  const storageRepository = new MemoryStorage()
+  const credentialRepository = new InMemoryCredentialRepository()
+  const coordinator = new LedgerHardwareProvisioningCoordinator({
+    credentialRepository,
+    storageRepository
+  })
+  const exported = credential([
+    solanaAccount,
+    {
+      family: 'zcash',
+      accountIndex: 0,
+      derivationPath: "m/32'/133'/0'",
+      network: 'mainnet',
+      ufvk: 'uview1test-only',
+      accountHdIndex: 0
+    }
+  ])
+  const { walletId, accountId } = await newLedgerZcashIdentity(exported, 0)
+  const projection = {
+    accountId,
+    accountIndex: 0,
+    addresses: { fullUnified: 'u1full', shielded: 'u1shielded', transparent: 't1test' }
+  }
+  await assert.rejects(
+    coordinator.provision({
+      ...input(exported),
+      zcashProjection: { ...projection, accountId: 'wrong-account' }
+    }),
+    /verified wallet projection/
+  )
+  assert.equal(await storageRepository.getActivePointer(), null)
+  const result = await coordinator.provision({ ...input(exported), zcashProjection: projection })
+  assert.equal(result.keyDomainId, walletId)
+  assert.deepEqual(result.accountIds, [accountId])
+  const snapshot = await storageRepository.getSnapshot(result.generationId)
+  assert.equal(snapshot.chainAccounts.length, 2)
+  assert.deepEqual(
+    await readActiveLedgerHardwareCredential(
+      credentialRepository,
+      snapshot,
+      walletId,
+      input(exported).password
+    ),
+    exported
+  )
+})
+
 it('projects Zcash onto an existing native Ledger Account without changing its ID', async () => {
   const storageRepository = new MemoryStorage()
   const coordinator = new LedgerHardwareProvisioningCoordinator({
@@ -200,8 +281,6 @@ it('rotates and removes a native Ledger multichain Wallet without changing its a
     storageRepository,
     now: () => 1_700_000_000_001
   }).changePassword({
-    discovery: { status: 'empty', wallets: [] },
-    credentialEnvelopes: {},
     currentPassword: 'test-ledger-password',
     newPassword: 'next-ledger-password',
     chains: {
@@ -279,7 +358,7 @@ it('accepts independent V3 retained encryption only for an identical public inve
   )
 })
 
-it('rotates an independently encrypted retained Ledger Zcash credential', async () => {
+it('recovers a dual-engine Ledger password change before commit and during cleanup', async () => {
   const storageRepository = new MemoryStorage()
   const credentialRepository = new InMemoryCredentialRepository()
   const coordinator = new LedgerHardwareProvisioningCoordinator({
@@ -311,37 +390,13 @@ it('rotates an independently encrypted retained Ledger Zcash credential', async 
       }
     }
   })
-  const retainedKey = `hw_${original.keyDomainId}`
-  const retained = {
-    [retainedKey]: await SecureStorage.encrypt(JSON.stringify(expanded), 'test-ledger-password')
-  }
-  const retainedV1Storage = {
-    async read(keys) {
-      return Object.fromEntries(keys.map(key => [key, retained[key]]))
-    },
-    async write(values) {
-      Object.assign(retained, values)
-    }
-  }
+  let now = 1_700_000_000_001
   const rotationCoordinator = new CredentialPasswordChangeCoordinator({
     credentialRepository,
     storageRepository,
-    retainedV1Storage,
-    now: () => 1_700_000_000_001
+    now: () => now++
   })
   const rotationInput = {
-    discovery: {
-      status: 'ready',
-      wallets: [
-        {
-          id: original.keyDomainId,
-          keySource: 'ledger',
-          credentialStorageKey: retainedKey,
-          accounts: [{ id: original.accountIds[0], accountIndex: 0 }]
-        }
-      ]
-    },
-    credentialEnvelopes: { ...retained },
     currentPassword: 'test-ledger-password',
     newPassword: 'next-ledger-password',
     chains: {
@@ -357,19 +412,23 @@ it('rotates an independently encrypted retained Ledger Zcash credential', async 
     /injected commit failure/
   )
   assert.equal((await storageRepository.getActivePointer()).generationId, projected.generationId)
-  const rotation = await rotationCoordinator.changePassword({
-    ...rotationInput,
-    credentialEnvelopes: { ...retained }
-  })
+  const recover = password =>
+    rotationCoordinator.recoverPasswordChange({ password, chains: rotationInput.chains })
+  await assert.rejects(() => recover(rotationInput.currentPassword), /authentication/)
+  assert.equal((await storageRepository.getActivePointer()).generationId, projected.generationId)
+  const purge = credentialRepository.purgeRetiredEnvelopes.bind(credentialRepository)
+  credentialRepository.purgeRetiredEnvelopes = async () => {
+    throw new Error('injected cleanup failure')
+  }
+  await assert.rejects(() => recover(rotationInput.newPassword), /injected cleanup failure/)
+  credentialRepository.purgeRetiredEnvelopes = purge
+  const rotation = await recover(rotationInput.newPassword)
+  assert.equal(rotation.status, 'recovered')
+  assert.equal(await recover(rotationInput.newPassword), null)
   const rotated = await storageRepository.getSnapshot(rotation.generationId)
   assert.equal(
     rotated.chainAccounts.length,
     (await storageRepository.getSnapshot(projected.generationId)).chainAccounts.length
-  )
-  assert.deepEqual(
-    (await readHardwareCredentialEnvelope(retained[retainedKey], 'next-ledger-password'))
-      .accountExport.accounts,
-    expanded.accountExport.accounts
   )
   assert.deepEqual(
     (

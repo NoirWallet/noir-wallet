@@ -1,6 +1,7 @@
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
+import { credentialLifecycle } from './credential-lifecycle'
 import {
   deleteIndexedDbBitcoinChangeReservations,
   IndexedDbBitcoinChangeReservationRepository
@@ -16,7 +17,7 @@ import {
 import {
   CredentialRemovalCoordinator,
   CredentialRemovalUnlockRequiredError
-} from '@/infrastructure/keyring/migration'
+} from '@/infrastructure/keyring/migration/credential-removal-coordinator'
 import {
   deleteStorageV2Persistence,
   deleteIndexedDbTransactionPersistence,
@@ -211,7 +212,13 @@ export class WalletCleanupCoordinator {
         if (account.keyDomainId === walletId) return false
         const wallet = state.getWallet(account.keyDomainId)
         const retained = wallet?.accounts.find(item => item.id === account.id)
-        return !wallet || !retained || isAccountProjected(wallet, retained)
+        if (wallet && retained)
+          return (
+            retained.derivationIndex === account.accountIndex &&
+            isAccountProjected(wallet, retained)
+          )
+        const domain = snapshot.keyDomains.find(item => item.id === account.keyDomainId)
+        return !!domain && isNativeV2CredentialKeyDomain(domain)
       })
     ) {
       throw new Error('Cannot remove the last wallet. Use Reset Wallet instead.')
@@ -319,8 +326,7 @@ export class WalletCleanupCoordinator {
         if (action === 'complete') {
           const snapshot = await this.activeSnapshot()
           if (snapshot?.keyDomains.some(domain => domain.id === walletId)) return
-          const credentials = await chrome.storage.local.get([`seed_${walletId}`, `hw_${walletId}`])
-          if (Object.keys(credentials).length) return
+          if (await credentialLifecycle.upgrade?.hasCredentials(walletId)) return
         } else {
           await syncScheduler.cancelWalletRemoval(walletId)
           await unblockWalletWrites(walletId)
@@ -772,10 +778,7 @@ export class WalletCleanupCoordinator {
             transition.sourceCredentialGenerationId !== generation)
         )
           return
-      } else {
-        const credentials = await chrome.storage.local.get([`seed_${walletId}`, `hw_${walletId}`])
-        if (Object.keys(credentials).length) return
-      }
+      } else if (await credentialLifecycle.upgrade?.hasCredentials(walletId)) return
     } else {
       if (!keyDomain || !isNativeV2CredentialKeyDomain(keyDomain))
         throw new Error('Wallet not found')

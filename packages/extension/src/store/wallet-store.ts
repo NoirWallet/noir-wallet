@@ -4,15 +4,11 @@ import type { AccountData, Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import {
-  migrateRetainedV1NetworkSelections,
   refreshWalletMetadata,
   resetWalletMetadata,
-  withMetadataLock,
   writeWalletMetadata
 } from '@/lib/wallet-metadata-storage'
-import { migrateLegacyWalletData } from '@/infrastructure/persistence/migrations'
 import { removeAccountMetadata, removeWalletMetadata } from '@/core/wallet/wallet-metadata-cleanup'
-import { DedupPromise } from '@/lib/async-utils'
 import {
   EMPTY_ACCOUNT_ADDRESSES,
   projectWalletNetwork,
@@ -279,51 +275,4 @@ export async function flushWalletStore(): Promise<void> {
 export async function resetWalletStoreMetadata(): Promise<void> {
   await resetWalletMetadata()
   useWalletStore.getState().reset()
-}
-
-const walletStorePreparation = new DedupPromise<void>()
-let walletStorePrepared = false
-
-/**
- * Migrate legacy `walletData` key into the unified `wallet_state` store.
- * Every extension context must rehydrate after a retained migration because
- * Zustand persistence does not synchronize in-memory snapshots across contexts.
- */
-export async function migrateWalletDataIfNeeded(): Promise<void> {
-  if (typeof window !== 'undefined') return
-  try {
-    const result = await withMetadataLock(() =>
-      migrateLegacyWalletData({
-        getAll: () => chrome.storage.local.get(null),
-        set: values => chrome.storage.local.set(values)
-      })
-    )
-    if (result.status === 'quarantined') {
-      throw new Error(`Legacy wallet metadata migration quarantined: ${result.reason}`)
-    }
-    const networkSelectionsMigrated = await migrateRetainedV1NetworkSelections()
-    if (result.status === 'retained' || networkSelectionsMigrated) {
-      await rehydrateWalletStore()
-    }
-  } catch (error) {
-    console.error('[WalletStore] Legacy wallet metadata migration failed')
-    throw error
-  }
-}
-
-/**
- * Establishes a migration-safe wallet-store snapshot before a context may
- * initialize the Background Zcash runtime or perform another persistent wallet mutation.
- */
-export async function prepareWalletStoreForUse(): Promise<void> {
-  if (walletStorePrepared) return
-  await walletStorePreparation.run(
-    async () => {
-      await waitForHydration()
-      await migrateWalletDataIfNeeded()
-    },
-    () => {
-      walletStorePrepared = true
-    }
-  )
 }

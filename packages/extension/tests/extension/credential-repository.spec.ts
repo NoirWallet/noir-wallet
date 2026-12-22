@@ -16,9 +16,9 @@ interface CredentialPasswordChangeIntegrationResult {
   readonly journalPhase?: string | null
   readonly activeGenerationId: string | null
   readonly sourceRetired?: boolean
-  readonly sourceZcashEnvelopePresent?: boolean | null
+  readonly sourceEnvelopesPresent?: readonly boolean[] | null
   readonly targetActivation?: string | null
-  readonly local: Readonly<Record<string, unknown>>
+  readonly targetGenerationId?: string | null
 }
 
 type CredentialRepositoryIntegration = {
@@ -41,7 +41,6 @@ type CredentialRepositoryIntegration = {
   migrateMismatchedFullUnifiedV1Credential(
     password: string
   ): Promise<{ readonly ok: boolean; readonly result?: unknown; readonly code?: string }>
-  verifyV1CredentialEnvelope(envelope: unknown, password: string): Promise<boolean>
   rewrapV1Credential(currentPassword: string, targetPassword: string): Promise<unknown>
   prepareRetainedMigrationFixture(
     password: string,
@@ -113,12 +112,6 @@ type CredentialRepositoryIntegration = {
       | Readonly<{ kind: 'wallet'; keyDomainId: string }>,
     interrupt?: 'none' | 'after-stage' | 'after-commit'
   ): Promise<unknown>
-  runRetainedV1Reconciliation(
-    credentialDatabaseName: string,
-    storageDatabaseName: string,
-    desired: Readonly<Record<string, unknown>>,
-    password: string
-  ): Promise<unknown>
   resetRetainedMigrationDatabases(
     credentialDatabaseName: string,
     storageDatabaseName: string
@@ -131,9 +124,7 @@ type CredentialRepositoryIntegration = {
   runCredentialPasswordChange(
     credentialDatabaseName: string,
     storageDatabaseName: string,
-    local: Readonly<Record<string, unknown>>,
-    currentPassword: string,
-    newPassword: string,
+    input: { currentPassword: string; newPassword: string } | { password: string },
     interrupt?: 'none' | 'after-stage' | 'after-commit'
   ): Promise<CredentialPasswordChangeIntegrationResult>
   prepareProductionV2PasswordChange(currentPassword: string): Promise<unknown>
@@ -485,7 +476,7 @@ test('changes every V2 software credential and removes retired ciphertext in rea
   const currentPassword = 'current-v2-password'
   const newPassword = 'new-v2-password'
   await openIntegrationPage(popup, extensionId)
-  const local = await popup.evaluate(
+  await popup.evaluate(
     ({ credentialDatabaseName, storageDatabaseName, currentPassword }) =>
       window.credentialRepositoryIntegration!.initializeCredentialPasswordChange(
         credentialDatabaseName,
@@ -495,46 +486,23 @@ test('changes every V2 software credential and removes retired ciphertext in rea
     { credentialDatabaseName, storageDatabaseName, currentPassword }
   )
   const changed = await popup.evaluate(
-    ({ credentialDatabaseName, storageDatabaseName, local, currentPassword, newPassword }) =>
+    ({ credentialDatabaseName, storageDatabaseName, currentPassword, newPassword }) =>
       window.credentialRepositoryIntegration!.runCredentialPasswordChange(
         credentialDatabaseName,
         storageDatabaseName,
-        local,
-        currentPassword,
-        newPassword
+        { currentPassword, newPassword }
       ),
-    { credentialDatabaseName, storageDatabaseName, local, currentPassword, newPassword }
+    { credentialDatabaseName, storageDatabaseName, currentPassword, newPassword }
   )
   expect(changed).toMatchObject({
     ok: true,
     result: { status: 'committed' },
     journalPhase: 'complete',
     sourceRetired: true,
-    sourceZcashEnvelopePresent: false,
+    sourceEnvelopesPresent: [false, false],
     targetActivation: 'active'
   })
   expect(changed.activeGenerationId).toBe(changed.result?.generationId)
-  const retainedEnvelope = changed.local['seed_wallet:retained-v1-e2e']
-  await expect(
-    popup.evaluate(
-      ({ retainedEnvelope, newPassword }) =>
-        window.credentialRepositoryIntegration!.verifyV1CredentialEnvelope(
-          retainedEnvelope,
-          newPassword
-        ),
-      { retainedEnvelope, newPassword }
-    )
-  ).resolves.toBe(true)
-  await expect(
-    popup.evaluate(
-      ({ retainedEnvelope, currentPassword }) =>
-        window.credentialRepositoryIntegration!.verifyV1CredentialEnvelope(
-          retainedEnvelope,
-          currentPassword
-        ),
-      { retainedEnvelope, currentPassword }
-    )
-  ).resolves.toBe(false)
   await popup.evaluate(
     ({ credentialDatabaseName, storageDatabaseName }) =>
       window.credentialRepositoryIntegration!.resetRetainedMigrationDatabases(
@@ -557,14 +525,6 @@ test('routes the production password message through V2 and destroys the old ses
     )
   )
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
-  await expect(
-    popup.evaluate(() =>
-      chrome.runtime.sendMessage({
-        type: 'WALLET_CREATED',
-        password: 'production-current-password'
-      })
-    )
-  ).resolves.toMatchObject({ success: true })
   const unlockResponse = await popup.evaluate(() =>
     chrome.runtime.sendMessage({
       type: 'WALLET_UNLOCK',
@@ -590,6 +550,7 @@ test('routes the production password message through V2 and destroys the old ses
     )
   ).resolves.toMatchObject({
     sessionPassword: null,
+    retainedEnvelopePresent: false,
     acceptsNewPassword: true,
     acceptsOldPassword: false,
     pendingPhase: null,
@@ -608,7 +569,7 @@ for (const scenario of [
     const currentPassword = 'interrupted-current-password'
     const newPassword = 'interrupted-new-password'
     await openIntegrationPage(popup, extensionId)
-    const local = await popup.evaluate(
+    await popup.evaluate(
       ({ credentialDatabaseName, storageDatabaseName, currentPassword }) =>
         window.credentialRepositoryIntegration!.initializeCredentialPasswordChange(
           credentialDatabaseName,
@@ -618,26 +579,16 @@ for (const scenario of [
       { credentialDatabaseName, storageDatabaseName, currentPassword }
     )
     const interrupted = await popup.evaluate(
-      ({
-        credentialDatabaseName,
-        storageDatabaseName,
-        local,
-        currentPassword,
-        newPassword,
-        interrupt
-      }) =>
+      ({ credentialDatabaseName, storageDatabaseName, currentPassword, newPassword, interrupt }) =>
         window.credentialRepositoryIntegration!.runCredentialPasswordChange(
           credentialDatabaseName,
           storageDatabaseName,
-          local,
-          currentPassword,
-          newPassword,
+          { currentPassword, newPassword },
           interrupt
         ),
       {
         credentialDatabaseName,
         storageDatabaseName,
-        local,
         currentPassword,
         newPassword,
         interrupt: scenario.interrupt
@@ -649,29 +600,28 @@ for (const scenario of [
     await expect
       .poll(() => popup.evaluate(() => Boolean(window.credentialRepositoryIntegration)))
       .toBe(true)
-    const recovered = await popup.evaluate(
-      ({ credentialDatabaseName, storageDatabaseName, local, currentPassword, newPassword }) =>
-        window.credentialRepositoryIntegration!.runCredentialPasswordChange(
-          credentialDatabaseName,
-          storageDatabaseName,
-          local,
-          currentPassword,
-          newPassword
-        ),
-      {
-        credentialDatabaseName,
-        storageDatabaseName,
-        local: interrupted.local,
-        currentPassword,
-        newPassword
-      }
-    )
+    const recover = (password: string) =>
+      popup.evaluate(
+        ({ credentialDatabaseName, storageDatabaseName, password }) =>
+          window.credentialRepositoryIntegration!.runCredentialPasswordChange(
+            credentialDatabaseName,
+            storageDatabaseName,
+            { password }
+          ),
+        { credentialDatabaseName, storageDatabaseName, password }
+      )
+    await expect(recover(currentPassword)).resolves.toMatchObject({
+      ok: false,
+      activeGenerationId: interrupted.activeGenerationId,
+      targetGenerationId: interrupted.targetGenerationId
+    })
+    const recovered = await recover(newPassword)
     expect(recovered).toMatchObject({
       ok: true,
-      result: { status: 'recovered' },
+      result: { status: 'recovered', generationId: interrupted.targetGenerationId },
       journalPhase: 'complete',
       sourceRetired: true,
-      sourceZcashEnvelopePresent: false,
+      sourceEnvelopesPresent: [false, false],
       targetActivation: 'active'
     })
     expect(recovered.activeGenerationId).toBe(recovered.result?.generationId)
@@ -967,7 +917,7 @@ test('recovers a missing V1 account selection during the first Storage V2 unlock
   })
 })
 
-test('silently migrates production V1 credentials into Storage V2 during unlock', async ({
+test('resumes only verified V1 copy cleanup after a worker restart', async ({
   context,
   popup,
   extensionId
@@ -982,6 +932,19 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
   await waitForBackgroundWalletInitialization(popup)
+  const originalWorker =
+    context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  await originalWorker.evaluate(() => {
+    const local = chrome.storage.local
+    const remove = local.remove.bind(local)
+    Object.defineProperty(local, 'remove', {
+      value: (keys: string | string[]) => {
+        if ([keys].flat().includes('seed_wallet:retained-v1-e2e'))
+          throw new Error('Interrupted cleanup')
+        return remove(keys)
+      }
+    })
+  })
   await expect(
     popup.evaluate(
       password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
@@ -1064,8 +1027,11 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
   )
 
   await popup.goto(`chrome-extension://${extensionId}/index.html`)
-  const originalWorker =
-    context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  expect(
+    await popup.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get('seed_wallet:retained-v1-e2e'))
+    )
+  ).toHaveLength(1)
   const cdp = await context.newCDPSession(popup)
   const targets = await cdp.send('Target.getTargets')
   const serviceWorkerTarget = targets.targetInfos.find(
@@ -1104,6 +1070,22 @@ test('silently migrates production V1 credentials into Storage V2 during unlock'
   ).resolves.toBeUndefined()
   await popup.reload()
   await waitForBackgroundWalletInitialization(popup)
+  await expect(
+    popup.evaluate(
+      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password
+    )
+  ).resolves.toMatchObject({ success: true })
+  expect(
+    await popup.evaluate(async () =>
+      Object.keys(await chrome.storage.local.get('seed_wallet:retained-v1-e2e'))
+    )
+  ).toEqual([])
+  await openIntegrationPage(popup, extensionId)
+  const reopened = await popup.evaluate(() =>
+    window.credentialRepositoryIntegration!.inspectProductionV2Provisioning()
+  )
+  expect(reopened).toEqual(provisioned)
 })
 
 test('authenticates persisted credential bindings and upgrades legacy V2 atomically', async ({
@@ -1484,7 +1466,7 @@ test('removes a Wallet from Storage V2 and purges its retired ciphertext', async
 })
 
 for (const kind of ['account', 'wallet'] as const) {
-  test(`routes production ${kind} removal through retained V1 and Storage V2`, async ({
+  test(`removes a migrated ${kind} through the production V2 flow`, async ({
     context,
     popup,
     extensionId
@@ -1665,136 +1647,66 @@ test('Reset Wallet removes both production Storage V2 databases', async ({
 })
 
 for (const kind of ['account', 'wallet'] as const) {
-  test(`reconciles a V1 downgrade ${kind} deletion before reusing Storage V2`, async ({
+  test(`keeps a V2 ${kind} intact but hidden after a historical deletion`, async ({
     popup,
     extensionId
   }) => {
     test.setTimeout(180_000)
-    const credentialDatabaseName = `v1-reconciliation-${kind}-credential-${crypto.randomUUID()}`
-    const storageDatabaseName = `v1-reconciliation-${kind}-storage-${crypto.randomUUID()}`
     const password = `v1-reconciliation-${kind}-password`
     await openIntegrationPage(popup, extensionId)
-    const fixture = await popup.evaluate(
-      ({ password, kind }) =>
-        kind === 'wallet'
-          ? window.credentialRepositoryIntegration!.prepareRetainedInventoryFixture(password)
-          : window.credentialRepositoryIntegration!.prepareRetainedAccountInventoryFixture(
-              password
-            ),
+    const target = await popup.evaluate(
+      async ({ password, kind }) => {
+        const integration = window.credentialRepositoryIntegration!
+        const target = await integration.prepareProductionV2Removal(password, kind)
+        const { wallet_state } = await chrome.storage.local.get('wallet_state')
+        const state = wallet_state.state
+        const survivor = state.wallets[0]
+        state.currentWalletId = survivor.id
+        state.currentAccountId = survivor.accounts[0].id
+        if (kind === 'wallet') {
+          state.wallets = [survivor]
+          await chrome.storage.local.remove(`seed_${target.walletId}`)
+        } else {
+          survivor.accounts = [survivor.accounts[0]]
+        }
+        await chrome.storage.local.set({
+          wallet_state,
+          ...(kind === 'wallet'
+            ? { wallet_deleted_ids: [target.walletId] }
+            : { wallet_deleted_account_keys: [`mainnet_${target.walletId}_${target.accountId}`] })
+        })
+        return target
+      },
       { password, kind }
     )
-    await popup.evaluate(
-      ({ credentialDatabaseName, storageDatabaseName, fixture, password }) =>
-        window.credentialRepositoryIntegration!.initializeCredentialRemoval(
-          credentialDatabaseName,
-          storageDatabaseName,
-          fixture.initial,
-          fixture.target,
-          password
-        ),
-      { credentialDatabaseName, storageDatabaseName, fixture, password }
-    )
-
-    const reconcile = (desired: Readonly<Record<string, unknown>>) =>
-      popup.evaluate(
-        ({ credentialDatabaseName, storageDatabaseName, desired, password }) =>
-          window.credentialRepositoryIntegration!.runRetainedV1Reconciliation(
-            credentialDatabaseName,
-            storageDatabaseName,
-            desired,
-            password
-          ),
-        { credentialDatabaseName, storageDatabaseName, desired, password }
-      )
-    await expect(reconcile(fixture.initial)).resolves.toMatchObject({
-      result: { error: expect.stringMatching(/matching deletion evidence/) },
-      generationUnchanged: true,
-      keyDomainIds: expect.arrayContaining([fixture.walletId]),
-      accountIds: expect.arrayContaining([fixture.accountId]),
-      retiredCredentialStates:
-        kind === 'wallet'
-          ? [{ retired: false, active: 'active', envelopePresence: [true, true] }]
-          : [],
-      pendingRemoval: null,
-      pendingInventory: null
-    })
-    const desired = {
-      ...fixture.initial,
-      ...(kind === 'wallet'
-        ? { wallet_deleted_ids: [fixture.walletId] }
-        : { wallet_deleted_account_keys: [`mainnet_${fixture.walletId}_${fixture.accountId}`] })
-    }
-    const stale = { credentialGenerationId: 'previous-generation' }
+    await popup.goto(`chrome-extension://${extensionId}/index.html`)
+    await waitForBackgroundWalletInitialization(popup)
     await expect(
-      reconcile({
-        ...desired,
-        ...(kind === 'wallet'
-          ? {
-              wallet_deleted_records: {
-                [fixture.walletId]: { ...stale, accountIds: [fixture.accountId] }
-              }
-            }
-          : {
-              wallet_pending_account_cleanup: {
-                [`mainnet_${fixture.walletId}_${fixture.accountId}`]: {
-                  ...stale,
-                  derivationIndex: 1
-                }
-              }
-            })
-      })
-    ).resolves.toMatchObject({
-      result: { error: expect.stringMatching(/active credential/) },
-      generationUnchanged: true,
-      keyDomainIds: expect.arrayContaining([fixture.walletId]),
-      accountIds: expect.arrayContaining([fixture.accountId]),
-      pendingRemoval: null
-    })
-    const reconciled = await reconcile(desired)
-    expect(reconciled).toMatchObject({
-      result: {
-        status: 'synchronized',
-        removedKeyDomainIds: kind === 'wallet' ? [fixture.walletId] : [],
-        removedAccountIds: kind === 'account' ? [fixture.accountId] : [],
-        inventory: { status: 'already-synchronized' }
-      },
-      counts: { keyDomains: 1, accounts: 1, chainAccounts: 3, addresses: 5 },
-      activeAccount: {
-        keyDomainId: 'wallet:retained-v1-e2e',
-        accountId: 'account:retained-v1-e2e:0'
-      },
-      keyDomainIds: ['wallet:retained-v1-e2e'],
-      accountIds: ['account:retained-v1-e2e:0'],
-      retiredCredentialStates:
-        kind === 'wallet'
-          ? [
-              {
-                retired: true,
-                active: 'retired',
-                envelopePresence: [false, false]
-              }
-            ]
-          : [],
-      pendingRemoval: null,
-      pendingInventory: null
-    })
-
-    await expect(reconcile(desired)).resolves.toMatchObject({
-      result: {
-        status: 'already-synchronized',
-        removedKeyDomainIds: [],
-        removedAccountIds: [],
-        inventory: { status: 'already-synchronized' }
-      }
-    })
-    await popup.evaluate(
-      ({ credentialDatabaseName, storageDatabaseName }) =>
-        window.credentialRepositoryIntegration!.resetRetainedMigrationDatabases(
-          credentialDatabaseName,
-          storageDatabaseName
-        ),
-      { credentialDatabaseName, storageDatabaseName }
+      popup.evaluate(
+        password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+        password
+      )
+    ).resolves.toMatchObject({ success: true })
+    const catalog = await popup.evaluate(() =>
+      chrome.runtime.sendMessage({ type: 'GET_ACCOUNT_NETWORKS', deriveMissingAddresses: false })
     )
+    expect(catalog.result?.accounts).toMatchObject([
+      { walletId: 'wallet:retained-v1-e2e', accountId: 'account:retained-v1-e2e:0', active: true }
+    ])
+    await openIntegrationPage(popup, extensionId)
+    await expect(
+      popup.evaluate(
+        target => window.credentialRepositoryIntegration!.inspectProductionV2Removal(target),
+        target
+      )
+    ).resolves.toMatchObject({
+      targetKeyDomainPresent: true,
+      targetAccountPresent: true,
+      credentialRetired: false,
+      credentialActivation: 'active',
+      credentialEnvelopesIntact: true,
+      pendingPhase: null
+    })
   })
 }
 

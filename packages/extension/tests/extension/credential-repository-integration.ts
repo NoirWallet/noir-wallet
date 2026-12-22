@@ -11,8 +11,7 @@ import {
   CredentialPasswordChangeCoordinator,
   CredentialRemovalCoordinator,
   RetainedV1InventoryCoordinator,
-  RetainedV1MigrationCoordinator,
-  RetainedV1ReconciliationCoordinator
+  RetainedV1MigrationCoordinator
 } from '@/infrastructure/keyring/migration'
 import {
   credentialEnvelopePairFormat,
@@ -838,91 +837,6 @@ async function runCredentialRemoval(
   }
 }
 
-async function runRetainedV1Reconciliation(
-  credentialDatabaseName: string,
-  storageDatabaseName: string,
-  desired: Readonly<Record<string, unknown>>,
-  password: string
-) {
-  const credentialRepository = new IndexedDbCredentialRepository({
-    databaseName: credentialDatabaseName
-  })
-  const storageRepository = new IndexedDbStorageV2Repository({
-    databaseName: storageDatabaseName
-  })
-  const sourcePointer = await storageRepository.getActivePointer()
-  if (!sourcePointer) throw new Error('Retained V1 reconciliation fixture is not initialized')
-  const sourceSnapshot = await storageRepository.getSnapshot(sourcePointer.generationId)
-  if (!sourceSnapshot) throw new Error('Retained V1 reconciliation source is missing')
-  const discovery = discoverV1Metadata(desired)
-  const desiredWalletIds = new Set(discovery.wallets.map(wallet => wallet.id))
-  const removedCredentialSets = await Promise.all(
-    sourceSnapshot.keyDomains
-      .filter(keyDomain => !desiredWalletIds.has(keyDomain.id))
-      .map(keyDomain => credentialRepository.getCredentialSet(keyDomain.credentialRef))
-  )
-  const coordinator = new RetainedV1ReconciliationCoordinator({
-    credentialRepository,
-    storageRepository
-  })
-  const result = await coordinator
-    .synchronize({
-      discovery,
-      credentialEnvelopes: desired,
-      password,
-      chains: {
-        zcashNetwork: 'mainnet',
-        zcashChainId: 'bip122:00040fe8ec8471911baa1db1266ea15d',
-        evmChainId: 'eip155:1',
-        bitcoinChainId: 'bip122:000000000019d6689c085ae165831e93'
-      }
-    })
-    .catch(error => ({ error: error instanceof Error ? error.message : 'UNKNOWN' }))
-  const pointer = await storageRepository.getActivePointer()
-  const snapshot = pointer ? await storageRepository.getSnapshot(pointer.generationId) : null
-  const retiredCredentialStates = await Promise.all(
-    removedCredentialSets.flatMap(credentialSet =>
-      credentialSet
-        ? [
-            (async () => ({
-              credentialSetRef: credentialSet.credentialSetRef,
-              retired: Boolean(
-                await credentialRepository.getRetirement(credentialSet.credentialSetRef)
-              ),
-              active: (
-                await credentialRepository.validateForActivation(
-                  credentialSet.credentialSetRef,
-                  credentialSet.manifest.keyDomainId
-                )
-              ).status,
-              envelopePresence:
-                credentialSet.manifest.source === 'software'
-                  ? await Promise.all(
-                      Object.values(credentialSet.manifest.engines)
-                        .filter(engine => engine !== undefined)
-                        .map(async engine =>
-                          Boolean(await credentialRepository.getEnvelope(engine.credentialRef))
-                        )
-                    )
-                  : null
-            }))()
-          ]
-        : []
-    )
-  )
-  return {
-    result,
-    generationUnchanged: pointer?.generationId === sourcePointer.generationId,
-    counts: snapshot?.manifest.counts ?? null,
-    activeAccount: snapshot?.manifest.activeAccount ?? null,
-    keyDomainIds: snapshot?.keyDomains.map(keyDomain => keyDomain.id) ?? null,
-    accountIds: snapshot?.accounts.map(account => account.id) ?? null,
-    retiredCredentialStates,
-    pendingRemoval: (await credentialRepository.findIncompleteJournal('remove'))?.phase ?? null,
-    pendingInventory: (await credentialRepository.findIncompleteJournal('migrate'))?.phase ?? null
-  }
-}
-
 async function resetRetainedMigrationDatabases(
   credentialDatabaseName: string,
   storageDatabaseName: string
@@ -943,47 +857,35 @@ async function initializeCredentialPasswordChange(
     password
   )
   if (!migrated.ok) throw new Error(migrated.code)
-  return local
+  return JSON.parse(local.wallet_state)
 }
 
 async function runCredentialPasswordChange(
   credentialDatabaseName: string,
   storageDatabaseName: string,
-  localValue: Readonly<Record<string, unknown>>,
-  currentPassword: string,
-  newPassword: string,
+  input: { currentPassword: string; newPassword: string } | { password: string },
   interrupt: MigrationInterrupt = 'none'
 ) {
-  const local: Record<string, unknown> = { ...localValue }
   const credentialRepository = new IndexedDbCredentialRepository({
     databaseName: credentialDatabaseName
   })
   const storageRepository = new InterruptingStorageV2Repository(storageDatabaseName, interrupt)
-  const retainedV1Storage = {
-    async read(keys: readonly string[]) {
-      return Object.fromEntries(keys.map(key => [key, local[key]]))
-    },
-    async write(values: Readonly<Record<string, unknown>>) {
-      Object.assign(local, values)
-    }
+  const chains = {
+    zcashNetwork: 'mainnet' as const,
+    zcashChainId: 'bip122:00040fe8ec8471911baa1db1266ea15d',
+    evmChainId: 'eip155:1',
+    bitcoinChainId: 'bip122:000000000019d6689c085ae165831e93'
   }
   try {
-    const result = await new CredentialPasswordChangeCoordinator({
+    const coordinator = new CredentialPasswordChangeCoordinator({
       credentialRepository,
-      storageRepository,
-      retainedV1Storage
-    }).changePassword({
-      discovery: discoverV1Metadata(local),
-      credentialEnvelopes: local,
-      currentPassword,
-      newPassword,
-      chains: {
-        zcashNetwork: 'mainnet',
-        zcashChainId: 'bip122:00040fe8ec8471911baa1db1266ea15d',
-        evmChainId: 'eip155:1',
-        bitcoinChainId: 'bip122:000000000019d6689c085ae165831e93'
-      }
+      storageRepository
     })
+    const result =
+      'password' in input
+        ? await coordinator.recoverPasswordChange({ ...input, chains })
+        : await coordinator.changePassword({ ...input, chains })
+    if (!result) throw new Error('No pending password change')
     const journal = await credentialRepository.getJournal(result.transactionId)
     const transition = journal?.transitions[0]
     const sourceSet =
@@ -1005,10 +907,12 @@ async function runCredentialPasswordChange(
       sourceRetired: sourceSet
         ? Boolean(await credentialRepository.getRetirement(sourceSet.credentialSetRef))
         : false,
-      sourceZcashEnvelopePresent:
+      sourceEnvelopesPresent:
         sourceSet?.manifest.source === 'software'
-          ? Boolean(
-              await credentialRepository.getEnvelope(sourceSet.manifest.engines.zcash.credentialRef)
+          ? await Promise.all(
+              Object.values(sourceSet.manifest.engines).map(async engine =>
+                Boolean(await credentialRepository.getEnvelope(engine.credentialRef))
+              )
             )
           : null,
       targetActivation:
@@ -1019,8 +923,7 @@ async function runCredentialPasswordChange(
                 targetSet.credentialSetRef,
                 targetSet.manifest.keyDomainId
               )
-            ).status,
-      local
+            ).status
     }
   } catch (error) {
     const pointer = await storageRepository.getActivePointer()
@@ -1030,8 +933,7 @@ async function runCredentialPasswordChange(
       code: error instanceof Error ? error.message : 'UNKNOWN',
       activeGenerationId: pointer?.generationId ?? null,
       pendingPhase: pending?.phase ?? null,
-      targetGenerationId: pending?.targetMetadataGenerationId ?? null,
-      local
+      targetGenerationId: pending?.targetMetadataGenerationId ?? null
     }
   }
 }
@@ -1040,22 +942,14 @@ async function prepareProductionV2PasswordChange(currentPassword: string) {
   const credentialDatabaseName = 'noir-wallet-credential-db'
   const storageDatabaseName = 'noir-wallet-storage-v2-db'
   await resetRetainedMigrationDatabases(credentialDatabaseName, storageDatabaseName)
-  const fixture = await prepareRetainedMigrationFixture(currentPassword)
-  const local = {
-    ...fixture,
-    wallet_state: JSON.parse(fixture.wallet_state as string)
-  }
   await chrome.storage.local.clear()
-  await chrome.storage.local.set(local)
-  const migrated = await runRetainedMigration(
+  await chrome.storage.session.clear()
+  const walletState = await initializeCredentialPasswordChange(
     credentialDatabaseName,
     storageDatabaseName,
-    local,
     currentPassword
   )
-  if (!migrated.ok) throw new Error(migrated.code)
-
-  return migrated
+  await chrome.storage.local.set({ wallet_state: walletState })
 }
 
 async function prepareProductionV1Migration(
@@ -1359,7 +1253,10 @@ async function inspectProductionActiveWalletSet() {
 
 async function inspectProductionV2PasswordChange(currentPassword: string, newPassword: string) {
   const persisted = await chrome.storage.local.get('seed_wallet:retained-v1-e2e')
-  const envelope = persisted['seed_wallet:retained-v1-e2e']
+  const accepts = async (password: string) => {
+    const credentials = await productionCredentialAuthentication(password).catch(() => [])
+    return credentials.length > 0 && credentials.every(credential => credential.verified)
+  }
   const repository = new IndexedDbCredentialRepository()
   const pending = await repository.findIncompleteJournal('change-password')
   const storageRepository = new IndexedDbStorageV2Repository()
@@ -1367,8 +1264,9 @@ async function inspectProductionV2PasswordChange(currentPassword: string, newPas
   return {
     sessionPassword:
       (await chrome.storage.session.get('session_password')).session_password ?? null,
-    acceptsNewPassword: await verifyV1CredentialEnvelope(envelope, newPassword),
-    acceptsOldPassword: await verifyV1CredentialEnvelope(envelope, currentPassword),
+    retainedEnvelopePresent: Object.hasOwn(persisted, 'seed_wallet:retained-v1-e2e'),
+    acceptsNewPassword: await accepts(newPassword),
+    acceptsOldPassword: await accepts(currentPassword),
     pendingPhase: pending?.phase ?? null,
     activeGenerationId: pointer?.generationId ?? null
   }
@@ -1472,6 +1370,7 @@ async function inspectProductionV2Removal(
         ).status
       : null,
     credentialEnvelopesPresent: envelopePresence?.some(Boolean) ?? null,
+    credentialEnvelopesIntact: !!envelopePresence?.length && envelopePresence.every(Boolean),
     v1WalletPresent: Boolean(wallet),
     v1AccountPresent: Boolean(
       wallet?.accounts?.some((account: { id?: unknown }) => account.id === target.accountId)
@@ -1694,7 +1593,6 @@ Object.assign(globalThis, {
     migrateV1Credential,
     migrateRotatedV1Credential,
     migrateMismatchedFullUnifiedV1Credential,
-    verifyV1CredentialEnvelope,
     rewrapV1Credential,
     prepareRetainedMigrationFixture,
     prepareRotatedRetainedMigrationFixture,
@@ -1704,7 +1602,6 @@ Object.assign(globalThis, {
     runRetainedInventorySync,
     initializeCredentialRemoval,
     runCredentialRemoval,
-    runRetainedV1Reconciliation,
     resetRetainedMigrationDatabases,
     initializeCredentialPasswordChange,
     runCredentialPasswordChange,

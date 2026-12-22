@@ -1,17 +1,11 @@
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
-import {
-  CredentialPasswordChangeCoordinator,
-  KeystoneHardwareMigrationCoordinator,
-  MixedRetainedV1MigrationCoordinator,
-  reconcileActiveHardwareCredentials,
-  RetainedV1HardwareInventoryCoordinator,
-  RetainedV1MigrationCoordinator,
-  RetainedV1ReconciliationCoordinator
-} from '@/infrastructure/keyring/migration'
-import {
-  discoverV1Metadata,
-  excludeNativeV2HardwareShadows
-} from '@/infrastructure/persistence/migrations'
+import { CredentialPasswordChangeCoordinator } from '@/infrastructure/keyring/migration/credential-password-change-coordinator'
+import { SoftwareWalletProvisioningCoordinator } from '@/infrastructure/keyring/software-wallet-provisioning-coordinator'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
+import { SecureStorage, type CredentialInspection } from '@/core/wallet/secure-storage'
+import { legacyZcashHardwareWalletData } from '@/core/wallet/hardware-wallet-data'
+import { assertNewPassword } from '@/core/wallet/password-policy'
+import type { WalletItem } from '@/types'
 import {
   CREDENTIAL_REPOSITORY_DATABASE,
   IndexedDbCredentialRepository,
@@ -48,18 +42,20 @@ import {
   type PrivateKeyProvisioningInput,
   type PrivateKeyProvisioningResult
 } from '@/infrastructure/keyring/private-key-provisioning-coordinator'
-import type { RetainedV1MigrationChainProfile } from '@/infrastructure/keyring/migration'
-import { assertPasswordChangeCredentialInventorySupported } from '@/infrastructure/keyring/migration/credential-password-change-support'
 import { decodeV1EncryptedCredentialEnvelope } from '@/infrastructure/keyring/migration/v1-credential-envelope'
-import { IncompatibleRetainedHardwareWalletError } from '@/infrastructure/keyring/migration/keystone-hardware-verification'
 import { parseRawEncryptedVault } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import type { CredentialSessionUnlockCredential } from '@/infrastructure/keyring/session'
 import {
+  CredentialAuthenticationError,
   credentialEnvelopePairFormat,
   unwrapPrivateKeyCredentialEnvelope,
-  unwrapSoftwareCredentialEnvelopePair
+  unwrapSoftwareCredentialEnvelopePair,
+  unwrapZcashCredentialEnvelope
 } from '@/infrastructure/keyring/credential-envelope-authentication'
-import { verifyActiveHardwareCredentialInventory } from '@/infrastructure/keyring/active-hardware-credential-inventory'
+import {
+  readActiveHardwareCredential,
+  verifyActiveHardwareCredentialInventory
+} from '@/infrastructure/keyring/active-hardware-credential-inventory'
 import type { EncryptedCredentialEnvelopeRecord } from '@/ports/repositories'
 import { getEvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -69,10 +65,7 @@ import {
   parseChainId,
   type ChainDefinition
 } from '@/core/chains/registry'
-import {
-  OffscreenCompatibilityWorkerPort,
-  OffscreenKeystoneZcashVerificationPort
-} from './offscreen-compatibility-worker'
+import { OffscreenCompatibilityWorkerPort } from './offscreen-compatibility-worker'
 import { EvmNetworkMetadataCoordinator } from '@/infrastructure/keyring/evm-network-metadata-coordinator'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
 import {
@@ -90,34 +83,20 @@ import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multicha
 import { parseRawExportedPrivateKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import {
   isStoredAccountNetworkEnabled,
-  markIncompatibleRetainedHardwareWallet,
   reconcileReimportedWallets,
   withMetadataLock,
-  WALLET_STATE_KEY
+  WALLET_STATE_KEY,
+  parseWalletSnapshot
 } from '@/lib/wallet-metadata-storage'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 
-// This migration-only profile anchors identities; it does not enable chain runtime capabilities.
-function getProvisioningChainProfile(): RetainedV1MigrationChainProfile {
+export function getProvisioningChainProfile() {
   return Object.freeze({
     zcashNetwork: DEFAULT_NETWORK,
     zcashChainId: getZcashChainId(DEFAULT_NETWORK),
     evmChainId: getEvmNetworkConfig(DEFAULT_NETWORK).chainId,
     bitcoinChainId: getBitcoinChainId(DEFAULT_NETWORK)
   })
-}
-
-export type RetainedV1SynchronizationStatus =
-  | 'migrated'
-  | 'already-migrated'
-  | 'synchronized'
-  | 'already-synchronized'
-  | 'no-compatible-wallets'
-
-export interface RetainedV1SynchronizationResult {
-  readonly status: RetainedV1SynchronizationStatus
-  readonly generationId?: string
-  readonly hardwareNeedsReconnect?: boolean
 }
 
 interface ActiveMultichainCredentialRecord {
@@ -195,7 +174,7 @@ function chainIdForAddressScheme(
   return [...chainIds][0]
 }
 
-function resolveChainProfile(snapshot: StorageV2Snapshot): RetainedV1MigrationChainProfile {
+export function resolveChainProfile(snapshot: StorageV2Snapshot) {
   const provisioning = getProvisioningChainProfile()
   const hasSoftwareWallet = snapshot.keyDomains.some(
     keyDomain => keyDomain.source.kind === 'software'
@@ -236,7 +215,20 @@ function resolveChainProfile(snapshot: StorageV2Snapshot): RetainedV1MigrationCh
   })
 }
 
+export interface WalletUpgrade {
+  prepare(): Promise<void>
+  unlock<Result extends { success: boolean }>(
+    password: string,
+    unlock: () => Promise<Result>
+  ): Promise<Result | { success: false; needsHardwareReconnect: true }>
+  blocksSetup(local: Readonly<Record<string, unknown>>): boolean
+  hasCredentials(walletId: string): Promise<boolean>
+  removeWallet(walletId: string): Promise<void>
+  reset(): Promise<void>
+}
+
 export class CredentialLifecycleCoordinator {
+  upgrade?: WalletUpgrade
   private readonly credentialRepository = new IndexedDbCredentialRepository()
   private readonly storageRepository = new IndexedDbStorageV2Repository()
   private readonly networkAccountMetadata = new NetworkAccountMetadataCoordinator({
@@ -244,19 +236,7 @@ export class CredentialLifecycleCoordinator {
     storageRepository: this.storageRepository
   })
   private readonly compatibilityWorker = new OffscreenCompatibilityWorkerPort()
-  private readonly keystoneVerifier = new OffscreenKeystoneZcashVerificationPort()
-  private readonly keystoneMigration = new KeystoneHardwareMigrationCoordinator({
-    credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository,
-    verifier: this.keystoneVerifier
-  })
-  private readonly mixedMigration = new MixedRetainedV1MigrationCoordinator({
-    credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository,
-    compatibilityWorker: this.compatibilityWorker,
-    keystoneVerifier: this.keystoneVerifier
-  })
-  private readonly migration = new RetainedV1MigrationCoordinator({
+  private readonly softwareProvisioning = new SoftwareWalletProvisioningCoordinator({
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
     compatibilityWorker: this.compatibilityWorker
@@ -265,16 +245,6 @@ export class CredentialLifecycleCoordinator {
     credentialRepository: this.credentialRepository,
     storageRepository: this.storageRepository,
     compatibilityWorker: this.compatibilityWorker
-  })
-  private readonly retainedV1Reconciliation = new RetainedV1ReconciliationCoordinator({
-    credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository,
-    compatibilityWorker: this.compatibilityWorker
-  })
-  private readonly retainedV1HardwareInventory = new RetainedV1HardwareInventoryCoordinator({
-    credentialRepository: this.credentialRepository,
-    storageRepository: this.storageRepository,
-    verifier: this.keystoneVerifier
   })
   private readonly activeAccountSelection = new ActiveAccountSelectionCoordinator({
     credentialRepository: this.credentialRepository,
@@ -298,20 +268,78 @@ export class CredentialLifecycleCoordinator {
   })
   private synchronizationQueue: Promise<void> = Promise.resolve()
 
-  synchronizeRetainedV1(password: string): Promise<RetainedV1SynchronizationResult> {
-    const operation = this.synchronizationQueue.then(async () => {
-      const result = await this.runRetainedV1Synchronization(password)
-      if (result.status === 'no-compatible-wallets') return result
-      const upgradedGenerationId = await this.upgradeLegacyCredentialAuthentication(password)
-      const evmMetadata = await this.evmNetworkMetadata.synchronize(
-        await this.readPersistedEvmNetworkChainIds()
+  private async softwareEnvelope(walletId: string, password: string) {
+    const { softwareRecords } = await this.loadActiveCredentialState(walletId)
+    const record = softwareRecords[0]
+    if (!record?.zcashEnvelope) return null
+    return decodeV1EncryptedCredentialEnvelope(
+      await unwrapZcashCredentialEnvelope(record.zcashEnvelope, password)
+    )
+  }
+
+  async readHardwareWalletData(walletId: string, password: string) {
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) return null
+    const credential = await readActiveHardwareCredential(
+      this.credentialRepository,
+      snapshot,
+      parseKeyDomainId(walletId),
+      password
+    )
+    return legacyZcashHardwareWalletData(credential)
+  }
+
+  async inspectWalletCredential(
+    walletId: string,
+    hardware: boolean,
+    password: string
+  ): Promise<CredentialInspection> {
+    try {
+      if (!hardware) {
+        const envelope = await this.softwareEnvelope(walletId, password)
+        return envelope ? SecureStorage.inspectEnvelope(envelope, password) : { status: 'missing' }
+      }
+      const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+      if (!snapshot?.keyDomains.some(domain => domain.id === walletId)) return { status: 'missing' }
+      const data = await readActiveHardwareCredential(
+        this.credentialRepository,
+        snapshot,
+        parseKeyDomainId(walletId),
+        password
       )
-      const generationId = evmMetadata.generationId ?? upgradedGenerationId ?? result.generationId
-      return Object.freeze({
-        ...result,
-        status: upgradedGenerationId !== null ? ('synchronized' as const) : result.status,
-        ...(generationId === undefined ? {} : { generationId })
+      return { status: 'valid', data }
+    } catch (error) {
+      if (error instanceof CredentialAuthenticationError) return { status: 'wrong_password' }
+      throw error
+    }
+  }
+
+  async loadWalletSeedPhrase(walletId: string, password: string): Promise<string | null> {
+    const result = await this.inspectWalletCredential(walletId, false, password)
+    if (result.status !== 'valid') return null
+    const data = result.data
+    return data &&
+      typeof data === 'object' &&
+      'seedPhrase' in data &&
+      typeof data.seedPhrase === 'string'
+      ? data.seedPhrase
+      : null
+  }
+
+  provisionSoftware(wallet: WalletItem, password: string, seedPhrase?: string) {
+    const operation = this.synchronizationQueue.then(async () => {
+      const envelope =
+        seedPhrase === undefined
+          ? await this.softwareEnvelope(wallet.id, password)
+          : await SecureStorage.encrypt(JSON.stringify({ seedPhrase }), password)
+      if (!envelope) throw new Error('Active software credential is missing')
+      await this.softwareProvisioning.provision({
+        wallet,
+        envelope,
+        password,
+        chains: getProvisioningChainProfile()
       })
+      await this.evmNetworkMetadata.synchronize(await this.readPersistedEvmNetworkChainIds())
     })
     this.synchronizationQueue = operation.then(
       () => undefined,
@@ -320,41 +348,25 @@ export class CredentialLifecycleCoordinator {
     return operation
   }
 
-  async resumeActiveRetainedWalletForRecovery(
-    password: string,
-    keyDomainId: string
-  ): Promise<RetainedV1SynchronizationResult> {
-    const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) throw new Error('Wallet recovery requires an active credential generation')
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (
-      !snapshot ||
-      snapshot.manifest.status !== 'verified' ||
-      snapshot.manifest.generationId !== pointer.generationId ||
-      snapshot.manifest.sourceFingerprint !== pointer.sourceFingerprint
-    ) {
-      throw new Error('Active Wallet storage does not match its pointer')
-    }
-    const keyDomain = snapshot.keyDomains.find(candidate => candidate.id === keyDomainId)
-    if (!keyDomain || keyDomain.source.kind === 'private-key') {
-      throw new Error('Recovered Wallet has no active credential binding')
-    }
-    const inventory = await this.getActiveCredentialSessionInventory(password)
-    if (
-      keyDomain.source.kind === 'software' &&
-      !inventory.softwareCredentials.some(item => item.keyDomainId === keyDomainId)
-    ) {
-      throw new Error('Recovered Wallet credential is unavailable')
-    }
-    return Object.freeze({ status: 'already-migrated', generationId: pointer.generationId })
+  async prepareUnlock(password: string) {
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) throw new Error('Storage V2 is not active')
+    await this.passwordChange.recoverPasswordChange({
+      password,
+      chains: resolveChainProfile(snapshot)
+    })
+    const upgraded = await this.upgradeLegacyCredentialAuthentication(password)
+    return upgraded ? 'synchronized' : 'already-synchronized'
   }
 
-  synchronizeEvmNetworkMetadata(settings: ChainEndpointSettings) {
+  synchronizeEvmNetworkMetadata(settings?: ChainEndpointSettings) {
     const operation = this.synchronizationQueue
       .catch(() => {})
-      .then(() =>
+      .then(async () =>
         this.evmNetworkMetadata.synchronize(
-          resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings).map(network => network.chainId)
+          settings
+            ? resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings).map(network => network.chainId)
+            : await this.readPersistedEvmNetworkChainIds()
         )
       )
     this.synchronizationQueue = operation.then(
@@ -572,18 +584,13 @@ export class CredentialLifecycleCoordinator {
     return operation
   }
 
-  async assertWalletSetupAvailable(stagedKey?: string): Promise<void> {
+  async assertWalletSetupAvailable(): Promise<void> {
     await withMetadataLock(async () => {
       const local = await chrome.storage.local.get(null)
-      const discovery = discoverV1Metadata(local)
       if (
-        discovery.status !== 'empty' ||
-        discovery.reconnectWalletIds?.length ||
-        local.walletData ||
-        (WALLET_STATE_KEY in local && discovery.source !== 'wallet_state') ||
-        Object.keys(local).some(
-          key => key !== stagedKey && (key.startsWith('seed_') || key.startsWith('hw_'))
-        ) ||
+        (WALLET_STATE_KEY in local &&
+          parseWalletSnapshot(local[WALLET_STATE_KEY])?.state.wallets.length !== 0) ||
+        this.upgrade?.blocksSetup(local) ||
         [
           local.wallet_deleted_records,
           local.wallet_pending_account_cleanup,
@@ -633,224 +640,25 @@ export class CredentialLifecycleCoordinator {
     ) {
       return 'native-v2-mixed'
     }
-    return 'retained-v1-backed'
+    return 'software-or-zcash'
   }
 
-  private async runRetainedV1Synchronization(
-    password: string
-  ): Promise<RetainedV1SynchronizationResult> {
-    let markedHardwareWallet = false
-    const changedWallets = new Set<string>()
-    while (true) {
-      const local = await chrome.storage.local.get(null)
-      try {
-        const result = await this.synchronizeRetainedV1Inventory(local, password)
-        return markedHardwareWallet || result.status === 'no-compatible-wallets'
-          ? Object.freeze({ ...result, hardwareNeedsReconnect: true })
-          : result
-      } catch (error) {
-        if (!(error instanceof IncompatibleRetainedHardwareWalletError)) throw error
-        const wallet = discoverV1Metadata(local).wallets.find(item => item.id === error.walletId)
-        if (!wallet || wallet.keySource === 'software') throw error
-        const pointer = await this.storageRepository.getActivePointer()
-        if (pointer) {
-          const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-          if (!snapshot || snapshot.keyDomains.some(domain => domain.id === wallet.id)) throw error
-        }
-        const marked = await markIncompatibleRetainedHardwareWallet(
-          wallet.id,
-          wallet.keySource,
-          local[WALLET_STATE_KEY],
-          local[wallet.credentialStorageKey]
-        )
-        if (marked) {
-          markedHardwareWallet = true
-        } else {
-          if (changedWallets.has(wallet.id)) throw error
-          changedWallets.add(wallet.id)
-        }
-      }
-    }
-  }
-
-  private async synchronizeRetainedV1Inventory(
-    local: Readonly<Record<string, unknown>>,
-    password: string
-  ): Promise<RetainedV1SynchronizationResult> {
-    let discovery = discoverV1Metadata(local)
-    const pointer = await this.storageRepository.getActivePointer()
-    if (discovery.status === 'empty' && !pointer && discovery.reconnectWalletIds?.length) {
-      return Object.freeze({ status: 'no-compatible-wallets' })
-    }
-    if (pointer && discovery.status === 'ready') {
-      const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-      if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-      discovery = excludeNativeV2HardwareShadows(discovery, snapshot)
-    }
-    if (discovery.status === 'empty' && pointer) {
-      const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-      if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-      if (
-        snapshot.keyDomains.length === 0 ||
-        snapshot.keyDomains.some(
-          keyDomain =>
-            !(
-              (keyDomain.source.kind === 'hardware' && isNativeHardwareWalletId(keyDomain.id)) ||
-              (keyDomain.source.kind === 'private-key' &&
-                keyDomain.id.startsWith('wallet:private-key-v2:'))
-            )
-        )
-      ) {
-        throw new Error('V1 credential metadata is missing for an active Wallet')
-      }
-      return Object.freeze({
-        status: 'already-migrated' as const,
-        generationId: pointer.generationId
+  changePassword(currentPassword: string, newPassword: string) {
+    const operation = this.synchronizationQueue.then(async () => {
+      assertNewPassword(newPassword)
+      const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+      if (!snapshot) throw new Error('Storage V2 is not active')
+      await this.passwordChange.changePassword({
+        currentPassword,
+        newPassword,
+        chains: resolveChainProfile(snapshot)
       })
-    }
-    if (discovery.status !== 'ready' || discovery.wallets.length === 0) {
-      throw new Error(`V1 credential metadata is not ready: ${discovery.status}`)
-    }
-    const hardwareWallets = discovery.wallets.filter(wallet => wallet.keySource !== 'software')
-    if (hardwareWallets.length > 0 && hardwareWallets.length !== discovery.wallets.length) {
-      if (pointer) {
-        const source = await this.storageRepository.getSnapshot(pointer.generationId)
-        if (!source) throw new Error('Active Storage V2 generation is missing')
-        const hardwareInventory = await this.retainedV1HardwareInventory.synchronize({
-          discovery,
-          credentialEnvelopes: local,
-          password,
-          chains: resolveChainProfile(source)
-        })
-        const activePointer = await this.storageRepository.getActivePointer()
-        if (!activePointer) throw new Error('Storage V2 became inactive during synchronization')
-        const snapshot = await this.storageRepository.getSnapshot(activePointer.generationId)
-        if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-        const result = await this.retainedV1Reconciliation.synchronize({
-          discovery,
-          credentialEnvelopes: local,
-          password,
-          chains: resolveChainProfile(snapshot)
-        })
-        return Object.freeze({
-          status:
-            hardwareInventory.status === 'synchronized' || result.status === 'synchronized'
-              ? 'synchronized'
-              : 'already-synchronized',
-          generationId: result.generationId
-        })
-      }
-      const result = await this.mixedMigration.migrate({
-        discovery,
-        credentialEnvelopes: local,
-        password,
-        chains: getProvisioningChainProfile()
-      })
-      return Object.freeze({
-        status: result.status === 'committed' ? 'migrated' : 'already-migrated',
-        generationId: result.generationId
-      })
-    }
-    if (hardwareWallets.length > 0) {
-      if (pointer) {
-        const source = await this.storageRepository.getSnapshot(pointer.generationId)
-        if (!source) throw new Error('Active Storage V2 generation is missing')
-        const hardwareInventory = await this.retainedV1HardwareInventory.synchronize({
-          discovery,
-          credentialEnvelopes: local,
-          password,
-          chains: resolveChainProfile(source)
-        })
-        const activePointer = await this.storageRepository.getActivePointer()
-        if (!activePointer) throw new Error('Storage V2 became inactive during synchronization')
-        const snapshot = await this.storageRepository.getSnapshot(activePointer.generationId)
-        if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-        await reconcileActiveHardwareCredentials(
-          this.credentialRepository,
-          snapshot,
-          discovery,
-          local,
-          password,
-          { allowNativeV2Wallets: true }
-        )
-        return Object.freeze({
-          status: hardwareInventory.status === 'synchronized' ? 'synchronized' : 'already-migrated',
-          generationId: activePointer.generationId
-        })
-      }
-      const result = await this.keystoneMigration.migrate({
-        discovery,
-        credentialEnvelopes: local,
-        password,
-        chains: getProvisioningChainProfile()
-      })
-      return Object.freeze({
-        status: result.status === 'committed' ? 'migrated' : 'already-migrated',
-        generationId: result.generationId
-      })
-    }
-    if (!pointer) {
-      const result = await this.migration.migrate({
-        discovery,
-        credentialEnvelopes: local,
-        password,
-        chains: getProvisioningChainProfile()
-      })
-      return Object.freeze({
-        status: result.status === 'committed' ? 'migrated' : 'already-migrated',
-        generationId: result.generationId
-      })
-    }
-
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-    const result = await this.retainedV1Reconciliation.synchronize({
-      discovery,
-      credentialEnvelopes: local,
-      password,
-      chains: resolveChainProfile(snapshot)
     })
-    return Object.freeze({ status: result.status, generationId: result.generationId })
-  }
-
-  changePassword(
-    currentPassword: string,
-    newPassword: string,
-    changeV1Only: () => Promise<void>
-  ): Promise<'v1' | 'v2'> {
-    const operation = this.synchronizationQueue.then(() =>
-      this.runPasswordChange(currentPassword, newPassword, changeV1Only)
-    )
     this.synchronizationQueue = operation.then(
       () => undefined,
       () => undefined
     )
     return operation
-  }
-
-  private async runPasswordChange(
-    currentPassword: string,
-    newPassword: string,
-    changeV1Only: () => Promise<void>
-  ): Promise<'v1' | 'v2'> {
-    const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) {
-      await changeV1Only()
-      return 'v1'
-    }
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-    const local = await chrome.storage.local.get(null)
-    const discovery = discoverV1Metadata(local)
-    assertPasswordChangeCredentialInventorySupported(discovery, snapshot)
-    await this.passwordChange.changePassword({
-      discovery,
-      credentialEnvelopes: local,
-      currentPassword,
-      newPassword,
-      chains: resolveChainProfile(snapshot)
-    })
-    return 'v2'
   }
 
   async passwordChangeFailureRequiresLock(): Promise<boolean> {
@@ -1178,19 +986,17 @@ export class CredentialLifecycleCoordinator {
     return (await this.loadActiveCredentialState()).softwareRecords
   }
 
-  private async loadActiveCredentialState(): Promise<
+  private async loadActiveCredentialState(walletId?: string): Promise<
     Readonly<{
       snapshot: StorageV2Snapshot | null
       softwareRecords: readonly ActiveMultichainCredentialRecord[]
     }>
   > {
-    const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) return Object.freeze({ snapshot: null, softwareRecords: Object.freeze([]) })
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) return Object.freeze({ snapshot: null, softwareRecords: Object.freeze([]) })
     const records: ActiveMultichainCredentialRecord[] = []
     for (const keyDomain of snapshot.keyDomains) {
+      if (walletId && keyDomain.id !== walletId) continue
       if (keyDomain.source.kind !== 'software' && keyDomain.source.kind !== 'private-key') continue
       const activation = await this.credentialRepository.validateForActivation(
         keyDomain.credentialRef,
@@ -1243,27 +1049,25 @@ export class CredentialLifecycleCoordinator {
         readonly zcashEnvelope: EncryptedCredentialEnvelopeRecord
       } => record.manifest.source === 'software' && record.zcashEnvelope !== undefined
     )
-    if (
-      records.length === 0 ||
-      records.every(
-        record =>
-          credentialEnvelopePairFormat({
-            zcash: record.zcashEnvelope,
-            multichain: record.multichainEnvelope
-          }) === 'authenticated'
-      )
-    ) {
-      return null
-    }
-
+    const legacy = records.find(
+      record =>
+        credentialEnvelopePairFormat({
+          zcash: record.zcashEnvelope,
+          multichain: record.multichainEnvelope
+        }) === 'legacy'
+    )
+    if (!legacy) return null
+    const inspected = await SecureStorage.inspectEnvelope(
+      decodeV1EncryptedCredentialEnvelope(legacy.zcashEnvelope.encryptedPayload),
+      password
+    )
+    if (inspected.status === 'wrong_password') throw new CredentialAuthenticationError()
+    if (inspected.status !== 'valid') throw new Error('Invalid stored software credential')
     const pointer = await this.storageRepository.getActivePointer()
     if (!pointer) throw new Error('Storage V2 is not active')
     const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
     if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-    const local = await chrome.storage.local.get(null)
     const result = await this.passwordChange.changePassword({
-      discovery: discoverV1Metadata(local),
-      credentialEnvelopes: local,
       currentPassword: password,
       newPassword: password,
       chains: resolveChainProfile(snapshot)
