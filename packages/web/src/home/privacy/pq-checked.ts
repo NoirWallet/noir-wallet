@@ -4,7 +4,7 @@
  */
 export const CHECKED_ON: Readonly<Record<string, string>> = {
   algorand: '2026-12-21',
-  aptos: '2026-12-21',
+  aptos: '2026-12-22',
   arbitrum: '2026-12-21',
   arc: '2026-12-21',
   arcblock: '2026-12-21',
@@ -68,7 +68,7 @@ export const CHECKED_ON: Readonly<Record<string, string>> = {
   solana: '2026-12-21',
   sonic: '2026-12-21',
   stable: '2026-12-21',
-  stacks: '2026-12-21',
+  stacks: '2026-12-22',
   starknet: '2026-12-21',
   stellar: '2026-12-21',
   sui: '2026-12-21',

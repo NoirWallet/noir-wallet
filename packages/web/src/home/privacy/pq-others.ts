@@ -101,12 +101,15 @@ export const OTHER_PQ: readonly OtherChain[] = [
     id: 'aptos',
     name: 'Aptos',
     symbol: 'APT',
-    status: 'testing',
-    address: 'planned',
-    text: 'Quantum-safe account signatures are on for the public testnet. The vote to turn them on for mainnet passed on 21 Dec, but the change has not taken effect yet.',
-    recheck: '2026-12-22',
-    step: { title: 'Switch-on for mainnet', when: 'Vote passed, not live yet' },
+    status: 'available',
+    address: 'stays',
+    text: 'Accounts can switch to a quantum-safe key at the same address since 21 Dec. It is optional, and existing keys keep working. Aptos’s developer tools support it. Each wallet decides whether to offer it.',
+    step: { title: 'Wallet support', when: 'No date' },
     sources: [
+      {
+        label: 'Aptos: Live on mainnet',
+        url: 'https://x.com/Aptos/status/2135042651049398429'
+      },
       {
         label: 'Aptos: Mainnet vote',
         url: 'https://governance.aptosfoundation.org/proposal/208'
@@ -521,18 +524,18 @@ export const OTHER_PQ: readonly OtherChain[] = [
     name: 'Stacks',
     symbol: 'STX',
     status: 'testing',
-    address: 'planned',
-    text: 'A demo vault on the live network has released funds with a quantum-safe signature. An opt-in vault is planned for April 2027, and ordinary accounts for the second half of 2027.',
-    recheck: '2027-04-30',
-    step: { title: 'Opt-in vault', when: 'Apr 2027 target' },
+    address: 'open',
+    text: 'A vault that needs a quantum-safe key to release funds is live on the test network. Stacks aims for an audited version on mainnet in Feb 2027, and quantum-safe signing for ordinary accounts by 31 Mar 2027. Whether they keep their address is still open.',
+    recheck: '2027-02-28',
+    step: { title: 'Opt-in vault', when: 'Feb 2027 target' },
     sources: [
       {
         label: 'Stacks: Quantum roadmap',
         url: 'https://www.stacks.co/blog/next-on-the-stacks-pq-roadmap-protected-block-production-and-assets-by-april-2027'
       },
       {
-        label: 'Stacks: First quantum-safe transfer',
-        url: 'https://www.stacks.co/blog/the-first-post-quantum-sbtc-transfer-on-stacks-mainnet'
+        label: 'Stacks: Vault live on testnet',
+        url: 'https://www.stacks.co/blog/stacks-post-quantum-vault-testnet'
       }
     ]
   },
