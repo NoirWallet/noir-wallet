@@ -1,8 +1,9 @@
 /**
  * The BN254 monitor's figures (noir-privacy-data.aidai524.workers.dev/api/privacy, see
  * packages/web/src/home/privacy).
- * A cron refreshes prices every five minutes, also reads DefiLlama and ZecStats every fifteen, and
- * the BN254 protocols' DefiLlama histories every hour.
+ * A cron refreshes prices every five minutes; also reads DefiLlama, ZecStats and Noir's RPC
+ * registry (whether Quantum-Safe ZEC is on) every fifteen; and the BN254 protocols' DefiLlama
+ * histories every hour.
  * One Durable Object keeps the latest document and the last one of each day. What to read comes
  * from the deployed site's privacy-needs.json, so the Worker follows the registry without a
  * deploy of its own; it keeps the last needs it read if the site cannot be reached.

@@ -38,6 +38,13 @@ export const POSTS: Readonly<Record<string, Post>> = {
     date: '2026-12-06',
     text: 'The Ethereum Foundation has expressed BN254 should be questioned.\n\nHowever, no successful attack method is known and they stress "Do Not Rush"\n\nRAILGUN v2 is upgradable, and v3 is modular so it can adopt newer proving systems (including hash-based) as they mature.\n\nMore below: https://t.co/8ecpgiAEii'
   },
+  'https://x.com/RAILGUN_Project/status/2133343433347436919': {
+    url: 'https://x.com/RAILGUN_Project/status/2133343433347436919',
+    author: 'RAILGUN - Private Ethereum DeFi',
+    handle: 'RAILGUN_Project',
+    date: '2026-12-16',
+    text: 'Migration from BN254 to BLS12 / RAILGUN v3 / PQAI cryptography.\n\nA thread 1/7...'
+  },
   'https://x.com/UmbraPrivacy/status/2129645821046223028': {
     url: 'https://x.com/UmbraPrivacy/status/2129645821046223028',
     author: 'Umbra Privacy',

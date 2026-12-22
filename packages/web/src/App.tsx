@@ -1,35 +1,71 @@
-import { lazy, Suspense, useEffect } from 'react'
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type ComponentType
+} from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
+import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
+import { currentAddress } from './moved'
+import { BN254, pageUrl, QUANTUM, seoPageFor } from './seo'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
 const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
 const Changelog = lazy(() => import('./home/Changelog'))
-const PrivacyDashboard = lazy(() => import('./home/PrivacyDashboard'))
 
-function normalizePath(path: string): string {
-  if (path.length > 1 && path.endsWith('/')) {
-    return path.slice(0, -1)
-  }
-  return path
-}
+/** The page this document was loaded for */
+const FIRST_PATH = currentAddress(window.location).path
 
 /**
- * Pages that moved within the site. Old links (posts, the wallet) still open them, and the address
- * bar switches to the new path without a reload.
+ * A page that a tab opens in place. A new version of the site may have replaced its code since this
+ * document was loaded; loading the address again then brings the new page.
  */
-const MOVED_PATHS: Readonly<Record<string, string>> = {
-  '/shield-and-win': '/campaign',
-  // The BN254 monitor's preview address, and its path typed in lower case
-  '/privacy': '/BN254Monitor',
-  '/bn254monitor': '/BN254Monitor'
+function tabPage(path: string, load: () => Promise<{ default: ComponentType }>) {
+  return lazy(() =>
+    load().catch(error => {
+      if (path === FIRST_PATH) throw error
+      window.location.reload()
+      return new Promise<never>(() => {})
+    })
+  )
 }
+const loadMonitor = () => import('./home/PrivacyDashboard')
+const loadTracker = () => import('./home/PqReadiness')
+const PrivacyDashboard = tabPage(BN254.path, loadMonitor)
+const PqReadiness = tabPage(QUANTUM.path, loadTracker)
 
 export default function App() {
-  const requestedPath = normalizePath(window.location.pathname)
-  const path = MOVED_PATHS[requestedPath] ?? requestedPath
+  const [{ path, search, hash, opened }, setAddress] = useState(() => ({
+    ...currentAddress(window.location),
+    /** By a link on another page (openPage), rather than loaded, or gone back to */
+    opened: false
+  }))
+  // The page showing stays until the next one has loaded
+  useEffect(() => {
+    const follow = (event: PopStateEvent) =>
+      startTransition(() =>
+        setAddress(current => {
+          const next = currentAddress(window.location)
+          return next.path === current.path ? current : { ...next, opened: !event.isTrusted }
+        })
+      )
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [])
+  useLayoutEffect(() => {
+    if (!opened) return
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    // The link that was clicked went away with its page: the new page's tab takes its place
+    document
+      .querySelector<HTMLElement>('main [aria-current="page"]')
+      ?.focus({ preventScroll: true })
+  }, [opened, path])
   const redirectUrl =
     path === '/github'
       ? __WALLET_REPOSITORY_URL__
@@ -43,12 +79,26 @@ export default function App() {
     }
   }, [redirectUrl])
 
+  // A page's own changes to its address come later and stay, so this looks at the path alone
   useEffect(() => {
-    if (path !== requestedPath) {
-      const { search, hash } = window.location
+    const { pathname } = window.location
+    if (pathname !== path && pathname !== `${path}/`) {
       window.history.replaceState(window.history.state, '', `${path}${search}${hash}`)
     }
-  }, [path, requestedPath])
+  }, [path, search, hash])
+
+  // The code of the page behind the other tab, so that a click on it does not wait
+  useEffect(() => {
+    const load = path === QUANTUM.path ? loadMonitor : path === BN254.path ? loadTracker : undefined
+    if (!load) return
+    const timer = setTimeout(() => load().catch(() => {}), 1500)
+    return () => clearTimeout(timer)
+  }, [path])
+
+  // Phones share a page by its canonical address, which the HTML gives for the page that was loaded
+  useEffect(() => {
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', pageUrl(seoPageFor(path)))
+  }, [path])
 
   if (redirectUrl) {
     return null
@@ -73,7 +123,7 @@ export default function App() {
         <ShieldAndWinPage />
       </Suspense>
     )
-  } else if (path === '/feedback-rewards') {
+  } else if (path === '/feedback') {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <FeedbackRewards />
@@ -91,11 +141,18 @@ export default function App() {
         <PrivacyDashboard />
       </Suspense>
     )
+  } else if (path === '/PQAI') {
+    page = (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#050808' }} />}>
+        <PqReadiness />
+      </Suspense>
+    )
   }
 
   return (
     <>
       {page}
+      {path !== '/feedback' && <FeedbackEntry />}
       <ZendeskControls />
     </>
   )

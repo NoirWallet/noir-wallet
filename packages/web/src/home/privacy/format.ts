@@ -2,6 +2,13 @@
 
 const MINUS = '−'
 
+/** A chain's size, to three figures: '$933B', '$11.3B', '$999M' */
+export function formatSize(value: number): string {
+  const [scale, unit] = value >= 1e12 ? [1e12, 'T'] : value >= 1e9 ? [1e9, 'B'] : [1e6, 'M']
+  const figure = value / scale
+  return `$${figure >= 100 ? Math.round(figure) : figure.toFixed(1)}${unit}`
+}
+
 export function formatUsd(value: number | null): string {
   if (value === null) return 'N/A'
   if (value >= 1e9) return `$${(value / 1e9).toFixed(2)}B`
@@ -46,6 +53,12 @@ const DAY = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
   timeZone: 'UTC'
 })
+const DAY_FIRST = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC'
+})
 const TIME = new Intl.DateTimeFormat('en-US', {
   hour: '2-digit',
   minute: '2-digit',
@@ -57,6 +70,12 @@ const TIME = new Intl.DateTimeFormat('en-US', {
 export function formatDay(value: string): string {
   const time = Date.parse(value.length === 10 ? `${value}T00:00:00Z` : value)
   return Number.isNaN(time) ? value : DAY.format(time)
+}
+
+/** '7 Dec 2026', for the quantum tracker */
+export function formatDayFirst(value: string): string {
+  const time = Date.parse(value.length === 10 ? `${value}T00:00:00Z` : value)
+  return Number.isNaN(time) ? value : DAY_FIRST.format(time)
 }
 
 /** 'Dec 7, 2026, 09:20 UTC' */

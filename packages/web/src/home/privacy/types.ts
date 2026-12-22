@@ -226,6 +226,12 @@ export interface FlowsData extends SourceStamp {
   readonly protocols: Readonly<Record<string, FlowFigures>>
 }
 
+/** Whether Noir's install channels have Quantum-Safe ZEC (Bonsai) on Mainnet, from its RPC registry */
+export interface BonsaiFlags extends SourceStamp {
+  readonly chromeStore: boolean
+  readonly nonStore: boolean
+}
+
 /** Everything the dashboard reads from outside, as served by the privacy-data Worker */
 export interface MarketDocument {
   readonly version: 1
@@ -234,6 +240,8 @@ export interface MarketDocument {
   readonly coingecko: CoinGeckoData | null
   readonly zecstats: ZecStatsData | null
   readonly flows: FlowsData | null
+  /** Absent from documents saved before the post-quantum section */
+  readonly bonsai?: BonsaiFlags | null
 }
 
 /** What the market document has to cover for the registry's valuations */

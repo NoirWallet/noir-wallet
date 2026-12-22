@@ -1669,9 +1669,17 @@ export const REGISTRY: readonly Entry[] = [
       {
         label: 'RAILGUN contributors on BN254 (X, 2026-12-06): no proven attack, staking upgr…',
         url: 'https://x.com/RAILGUN_Project/status/2129601273343402406'
+      },
+      {
+        label: 'RAILGUN on moving from BN254 to BLS12 (X, 2026-12-16)',
+        url: 'https://x.com/RAILGUN_Project/status/2133343433347436919'
       }
     ],
     posts: [
+      {
+        url: 'https://x.com/RAILGUN_Project/status/2133343433347436919',
+        stance: 'mitigation-planned'
+      },
       {
         url: 'https://x.com/RAILGUN_Project/status/2129618103109587330',
         stance: 'mitigation-planned'

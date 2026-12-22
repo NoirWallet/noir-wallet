@@ -1,0 +1,62 @@
+/* The tabs above the two trackers (MonitorTabs.tsx), the same on both pages, so that nothing moves
+   from one to the other */
+.mt {
+  display: flex;
+  gap: 32px;
+  border-bottom: 1px solid #232928;
+  color: #96a4a2;
+}
+nav.mt a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 58px;
+  color: inherit;
+  font-size: var(--fs-body);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.18s;
+}
+nav.mt a:hover {
+  color: #fff;
+  text-decoration: none;
+}
+nav.mt a[aria-current] {
+  color: #4af4c4;
+  font-weight: 600;
+}
+/* As wide as in bold, so the other tab stays where it is when this one is picked */
+.mt span {
+  display: grid;
+}
+.mt span::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  font-weight: 600;
+  visibility: hidden;
+}
+nav.mt a[aria-current]::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: currentcolor;
+}
+nav.mt a:focus-visible {
+  outline: 2px solid #7ffee1;
+  outline-offset: -4px;
+  border-radius: 4px;
+}
+@media (max-width: 759px) {
+  .mt {
+    gap: 24px;
+  }
+  nav.mt a {
+    min-height: 52px;
+    font-size: var(--fs-small);
+  }
+}

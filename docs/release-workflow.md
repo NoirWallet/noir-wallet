@@ -178,7 +178,7 @@ The SDK example in `packages/sdk/example/` is verified on pull requests and depl
 
 ## Website and Signup Worker
 
-The website at `https://www.zknoir.com/` keeps its existing Cloudflare Pages Git integration. It builds and publishes the independent `/frost` page with the rest of the website. The [Website Signup Worker workflow](../.github/workflows/web-vote.yml) verifies `packages/web-vote/` and its website client; it does not deploy. Homepage traffic continues to use Pages; signup API routing is defined in the [Worker configuration](../packages/web-vote/wrangler.json).
+The website at `https://www.zknoir.com/` keeps its existing Cloudflare Pages Git integration. It builds and publishes the independent `/frost` page with the rest of the website. The [Website Signup Worker workflow](../.github/workflows/web-vote.yml) verifies `packages/web-vote/` and its website client; it does not deploy. Homepage traffic continues to use Pages; signup and feedback API routing is defined in the [Worker configuration](../packages/web-vote/wrangler.json).
 
 ### Signup Email Configuration
 
@@ -219,6 +219,50 @@ LIMIT 20;
 
 Failure logs contain only bounded diagnostic fields and the outcome, never recipient addresses, credentials, exception messages, or raw SMTP responses. `EAUTH` with SMTP code `535` identifies an authentication rejection; verify the actual Google login account and App Password. `ESOCKET`, `ETLS`, or `ETIMEDOUT` at `CONNECT` identifies connection or TLS setup failure. `WORKER_INTERRUPTED` records a restarted in-flight job. Correct configuration failures without deleting saved signups or mail history. The signup client lives in `packages/web/src/pages/FrostVotePage.tsx`.
 
+### Feedback Letters
+
+The feedback page at `https://www.zknoir.com/feedback` sends its letters to the same Worker, under `/api/feedback`:
+
+- `POST /api/feedback` stores a letter while a round is open, in the `FeedbackLetters` Durable Object (object name `feedback-letters-v1`, created by migration `v2`). It answers with the round only, never with how many letters there are.
+- `GET /api/feedback/config` tells the page whether Cloudflare Turnstile is on.
+- `GET /api/feedback/export` returns every letter as CSV, or JSON with `format=json`, and one round with `round=1`. `round=0` gives the test letters from branch previews. It needs a bearer token.
+
+The round dates are Wrangler `vars`: `FEEDBACK_FIRST_ROUND_START`, `FEEDBACK_ROUND_DAYS` and `FEEDBACK_ROUND_COUNT`. They must match `packages/web/src/home/feedbackProgram.ts`, and the website tests check that they do.
+
+Branch previews (`https://*.noir-wallet.pages.dev`) have no `/api` of their own, so their letter form calls the live endpoint. The Worker accepts them through the `FEEDBACK_PREVIEW_SUFFIX` var, which is `.noir-wallet.pages.dev`; set it to `""` to refuse previews. A letter sent from a preview is a test letter. The form takes it at any time, even before Round 1 opens, and the Worker keeps it in round 0, apart from the real rounds. Slack posts it as a "Test letter", and only an export with `round=0` or with no round includes it. Rate limits still apply. Judge each round with its own number, such as `round=1`; test letters are never judged.
+
+In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**, configure these runtime **Secrets**:
+
+| Secret                  | Value                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEEDBACK_EXPORT_TOKEN` | The export's bearer token, at least 32 characters, for example from `openssl rand -hex 32`. Without it there is no export                    |
+| `SLACK_WEBHOOK_URL`     | Optional. A Slack incoming webhook for the team channel, where each new letter is posted. Only `https://hooks.slack.com/` addresses are used |
+| `TURNSTILE_SECRET`      | Optional. Cloudflare Turnstile's secret key. Turnstile turns on when this and the `TURNSTILE_SITE_KEY` var in `wrangler.json` are both set   |
+
+They can also be set from `packages/web-vote` with `pnpm exec wrangler secret put <NAME> --env=""`, which asks for the value. Keep them in Worker Secrets only, like the signup secrets. Anyone with the Slack webhook URL can post to the channel.
+
+A Slack post gives the round (or says it is a test letter), the letter's number, the writer's persona, the whole letter and its enclosed link, and says whether the writer left a contact. The reward address and the contact itself never go to Slack. After 20 posts in an hour, one note says the rest are in the export. Posts go out after the writer gets their answer, and a Slack failure never fails a letter.
+
+To read the letters, download the export:
+
+```bash
+curl -H "Authorization: Bearer $FEEDBACK_EXPORT_TOKEN" \
+  "https://www.zknoir.com/api/feedback/export?round=1" -o letters-round-1.csv
+```
+
+In the CSV, cells that start like a spreadsheet formula get a leading apostrophe. Alternatively, query **Durable Objects → noir-web-vote/FeedbackLetters → Data Studio**, object name `feedback-letters-v1`:
+
+```sql
+SELECT round, number, created_at, persona, letter, link, address, contact, sender
+FROM feedback_letters
+ORDER BY created_at DESC
+LIMIT 50;
+```
+
+`contact` is `X-name`, `TG-name` or an email address: the form asks for that format, and puts profile links and small slips such as `x: @name` into it. `sender` is a salted hash of the sender's IP address, so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
+
+Merge the website change first, then deploy the Worker from `main` as described below. The site's footer always links to the page. While a round is open, so does an envelope in the bottom-left corner of the other pages (`FeedbackEntry.tsx`); it follows the round dates and goes away by itself after the last round. So do both on the same day when a change needs both, then run the feedback check below.
+
 ### Deployment and Recovery
 
 Relevant pushes to `main`, pull requests, and manual workflow runs verify the Worker and test and build the signup client. GitHub Actions does not require Cloudflare deployment credentials.
@@ -226,14 +270,62 @@ Relevant pushes to `main`, pull requests, and manual workflow runs verify the Wo
 Deploy manually from the reviewed `main` checkout using local Cloudflare authentication:
 
 ```bash
-pnpm --filter @noir-wallet/web-vote deploy
+pnpm --filter @noir-wallet/web-vote run deploy
 ```
+
+Keep `run`: `pnpm deploy` is a pnpm command of its own, so without `run` pnpm does not reach the package's script. If your Cloudflare login can see more than one account, choose the one with the zknoir.com zone. You can do this when Wrangler asks, or up front with `CLOUDFLARE_ACCOUNT_ID=<its account ID>` before the command. The account ID is in the dashboard address of the zknoir.com zone. The same applies to `wrangler secret put`.
 
 Cloudflare Git integration can handle deployments once configured. The website's existing Pages deployment remains independent of the signup Worker.
 
-Deployment uses the committed Wrangler configuration, including runtime caching and the existing Durable Object binding and migration. Signups use a separate named instance from historical votes; neither stored dataset is reset, and local test data is not uploaded.
+Deployment uses the committed Wrangler configuration, including runtime caching and the existing Durable Object binding and migration. Signups use a separate named instance from historical votes; neither stored dataset is reset, and local test data is not uploaded. Feedback letters use their own Durable Object class, which migration `v2` creates on the first deployment that includes it.
 
-After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
+After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. For feedback letters, check `GET https://www.zknoir.com/api/feedback/config` for HTTP 200 and `{ "turnstile": null }`, or the Turnstile site key. Then send a test letter from a branch preview, which works at any time: it should reach the Slack channel as a "Test letter" and the `round=0` export. Once a round is open, a short letter from the live page also checks the live site; note its number so it is skipped when judging. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
+
+## BN254 Monitor Data Worker
+
+`packages/privacy-data` is the `noir-privacy-data` Worker. It serves the figures for `https://www.zknoir.com/BN254Monitor` from its workers.dev address (`https://noir-privacy-data.aidai524.workers.dev/api/privacy`, open CORS) and runs every five minutes:
+
+- prices every run;
+- DefiLlama TVL, ZecStats and Noir's RPC registry (the Quantum-Safe ZEC flags) every fifteen minutes;
+- the BN254 protocols' flows every hour.
+
+While the Worker does not answer, the page shows the snapshot saved with the site (`pnpm --filter @noir-wallet/web privacy:snapshot`).
+
+Set these runtime secrets in the Worker's **Settings → Variables and Secrets**, or from `packages/privacy-data` with `pnpm exec wrangler secret put <NAME>`:
+
+| Secret              | Value                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `COINGECKO_API_KEY` | A CoinGecko Demo API key. CoinGecko answers 429 to Workers without one: prices go missing and the monitor's total comes out far too low |
+
+Deploy from the reviewed checkout with the Cloudflare account that owns the Worker:
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<account ID> pnpm --filter @noir-wallet/privacy-data run deploy
+```
+
+Then check that `/api/privacy` answers JSON with recent `fetchedAt` times for `coingecko`, `defillama`, `zecstats` and `bonsai`.
+
+### Quantum Tracker
+
+The quantum tracker at `https://www.zknoir.com/PQAI` covers the chains in Noir, those coming to it, the other chains users can choose in Swap (`pq-notes.ts`) and chains Noir does not offer (`pq-others.ts`), all in `packages/web/src/home/privacy`. `packages/web/tests/pq.test.mjs` fails when the extension adds a chain the page does not list. Statuses, texts and dates are written by hand. Nothing publishes a change to them without a review.
+
+`pnpm --filter @noir-wallet/web privacy:pq-check` lists the dates that have come due and the chains not checked for over 14 days. With `--sources` it also opens every source and lists those whose words on quantum safety changed, and those a script cannot read, such as posts on X. Set `GITHUB_TOKEN` for GitHub's higher rate limit.
+
+| When                             | What to do                                                                                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every day                        | Run `privacy:pq-check` and update the chains whose dates have come due.                                                                                                 |
+| Every week, and before a release | Run it with `--sources`. Read the changed sources and those it cannot read. Run `privacy:pq-values`, which refreshes the sizes the list shows and orders the chains by. |
+| Every month                      | Search for news on every chain, most of all those with no public plan. A new announcement is often on a page that is not among the sources yet.                         |
+
+The share of bitcoin whose public keys are visible comes from Project Eleven's list, which changes every Monday. Update the figure and its date in `pq-notes.ts` with it.
+
+For each chain read:
+
+1. Compare its sources with its `status`, `address`, texts and dates, and with `PQ_UPCOMING`. `address` is what the project plans for an address when its owner takes a quantum-safe key; use `stays` only where that works today. The list of all chains takes the next step from `step` in `pq-others.ts`, and for Noir's chains from their timeline: the step marked `main`, or the first still ahead. The comment on `PqStatus` in `pq-status.ts` says what puts a chain at each status; readers see it as No public plan, Research, Proposed, Testing or Live option. `hint` is what a Noir chain’s row adds to its status, such as `Q1 2027 target`, and `noir` is what the panel says about Noir’s own support. A card in `pq-others.ts` whose text has a date ahead needs a `recheck` day.
+2. Use only the project's own announcements, specs, code and releases. Do not copy another tracker's ratings.
+3. Run `privacy:pq-check --checked <ids>`, or `--checked unchanged` for every chain whose sources were read and did not change. It sets the day the page shows for each chain (`pq-checked.ts`) and saves the new reading (`scripts/pq-sources.json`). Do this only for chains that were really checked: after 14 days without one, the page says that a chain may be out of date.
+
+A new chain also needs an entry in `pq-checked.ts` and `scripts/pq-values.mjs`.
 
 ## History Proxy Deployment
 

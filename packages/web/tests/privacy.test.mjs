@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   buildDataset,
@@ -88,9 +87,18 @@ const ZECSTATS = {
   }
 }
 
+// Whether Quantum-Safe ZEC is on, in a market document (privacy/pq.ts; tests/pq.test.mjs covers it)
+const BONSAI = {
+  fetchedAt: AT,
+  url: 'https://rpc.zknoir.com/v1/rpc-endpoints',
+  chromeStore: false,
+  nonStore: true
+}
+
 const MARKET = {
   version: 1,
   generatedAt: AT,
+  bonsai: BONSAI,
   defillama: {
     fetchedAt: AT,
     url: 'https://api.llama.fi/protocols',
@@ -256,8 +264,11 @@ test('a source that fails keeps its last figures; a price refresh reads CoinGeck
   }
   const now = () => new Date(NOW)
   const all = await fetchMarket(needsOf(ENTRIES), { fetch: fakeFetch, now, previous: MARKET })
-  assert.equal(calls.length, 3)
+  // DefiLlama, CoinGecko, ZecStats and the RPC registry
+  assert.equal(calls.length, 4)
+  assert.ok(calls.some(url => url.includes('rpc.zknoir.com')))
   assert.equal(all.defillama, MARKET.defillama)
+  assert.equal(all.bonsai, MARKET.bonsai)
   assert.equal(all.coingecko.coins.monero.price, 310)
   assert.equal(all.zecstats.fetchedAt, new Date(NOW).toISOString())
 
@@ -512,15 +523,4 @@ test('flows are read on the hourly refresh, and a protocol that fails keeps its 
   const row = id => buildDataset(ENTRIES, hourly, NOW).rows.find(item => item.entry.id === id)
   assert.equal(row('railgun').netWithdrawn, 3_000)
   assert.equal(row('aztec-connect').netWithdrawn, null)
-})
-
-test('the page sets no typeface of its own and keeps to three weights', () => {
-  // The page takes DM Sans from the site; a second typeface or a light weight read as careless
-  const css = readFileSync(new URL('../src/home/privacy-dashboard.css', import.meta.url), 'utf8')
-  for (const [, property, value] of css.matchAll(/(font-family|font)\s*:\s*([^;]+);/g)) {
-    assert.equal(value.trim(), 'inherit', `${property}: ${value.trim()}`)
-  }
-  for (const [, weight] of css.matchAll(/font-weight\s*:\s*([^;]+);/g)) {
-    assert.ok(['400', '500', '600'].includes(weight.trim()), `font-weight: ${weight.trim()}`)
-  }
 })

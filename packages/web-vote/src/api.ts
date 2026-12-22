@@ -1,18 +1,10 @@
+import { readJsonBody, RequestError } from './http'
 import type { SignupRepository } from './signup-store'
 
 const SIGNUP_PATH = '/api/frost-signups'
 const MAX_BODY_BYTES = 1024
 const EMAIL_PATTERN =
   /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i
-
-class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string
-  ) {
-    super(code)
-  }
-}
 
 export async function handleSignupRequest(
   request: Request,
@@ -54,7 +46,7 @@ export async function handleSignupRequest(
     ) {
       return fail(415, 'JSON_REQUIRED')
     }
-    const payload = await readJsonBody(request)
+    const payload = await readJsonBody(request, MAX_BODY_BYTES)
     if (
       typeof payload !== 'object' ||
       payload === null ||
@@ -87,51 +79,5 @@ export async function handleSignupRequest(
     if (error instanceof RequestError) return fail(error.status, error.code)
     headers.set('retry-after', '5')
     return fail(503, 'SIGNUP_UNAVAILABLE')
-  }
-}
-
-async function readJsonBody(request: Request): Promise<unknown> {
-  if (!request.body) throw new RequestError(400, 'INVALID_REQUEST')
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  let timedOut = false
-  const cancel = () => {
-    void reader.cancel().catch(() => {})
-  }
-  const timeout = setTimeout(() => {
-    timedOut = true
-    cancel()
-  }, 2_000)
-  request.signal.addEventListener('abort', cancel, { once: true })
-  try {
-    while (true) {
-      if (request.signal.aborted) throw new RequestError(408, 'REQUEST_TIMEOUT')
-      const chunk = await reader.read().catch((error: unknown) => {
-        if (timedOut || request.signal.aborted) throw new RequestError(408, 'REQUEST_TIMEOUT')
-        throw error
-      })
-      if (timedOut || request.signal.aborted) throw new RequestError(408, 'REQUEST_TIMEOUT')
-      if (chunk.done) break
-      size += chunk.value.byteLength
-      if (size > MAX_BODY_BYTES) throw new RequestError(413, 'REQUEST_TOO_LARGE')
-      chunks.push(chunk.value)
-    }
-    const bytes = new Uint8Array(size)
-    let offset = 0
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset)
-      offset += chunk.byteLength
-    }
-    try {
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes))
-    } catch {
-      throw new RequestError(400, 'INVALID_REQUEST')
-    }
-  } finally {
-    clearTimeout(timeout)
-    request.signal.removeEventListener('abort', cancel)
-    await reader.cancel().catch(() => {})
-    reader.releaseLock()
   }
 }

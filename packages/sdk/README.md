@@ -44,9 +44,11 @@ The wallet locks and reloads when its network mode changes. Older V1 downloads, 
 Install the V2 stable SDK and save the version exactly. Existing V1 integrations can keep their pinned `0.1.x` version; V2 retains the Zcash entry point and adds optional providers.
 
 ```bash
-pnpm add @noir-wallet/sdk@2.0.0 --save-exact
-npm install @noir-wallet/sdk@2.0.0 --save-exact
+pnpm add @noir-wallet/sdk@2.2.0 --save-exact
+npm install @noir-wallet/sdk@2.2.0 --save-exact
 ```
+
+Bonsai operations require a compatible extension. The offline verifier is not bundled with the SDK. To install it from the [wallet repository](https://github.com/NoirWallet/noir-wallet), run `pnpm install --frozen-lockfile` and `pnpm --filter @noir-wallet/zcash-verify pack` at the repository root, then `npm install <path-to-tarball>` in your application.
 
 ## V2 provider entry points
 

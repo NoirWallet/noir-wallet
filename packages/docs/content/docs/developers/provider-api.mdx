@@ -51,6 +51,10 @@ open until the wallet request finishes.
 Account reads do not open approval windows. `connect()` is the exception: it always lets the user
 review the accounts shared with your site.
 
+Bonsai operations require SDK 2.2.0 or later and a compatible wallet extension. Do not retry
+with a different funding source or signing mode. Offline verification uses the separate
+[zcash-verify package](https://github.com/NoirWallet/noir-wallet/tree/main/packages/zcash-verify).
+
 <Accordions type="single">
   <Accordion title="connect() — Request account access" id="connect">
 

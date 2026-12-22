@@ -16,6 +16,21 @@
   --gold: #ffcc00;
   --amber: #ffa100;
   --gutter: clamp(16px, 5vw, 80px);
+  /* Text sizes for the pages beside the home page: /PQAI and /BN254Monitor take all of theirs from
+     here. The title and the section headings are the home page's (.hero h1 and .h2) */
+  --fs-title: clamp(36px, 3.7vw, 56px);
+  --fs-section: clamp(32px, 3.05vw, 46px);
+  --fs-card: 20px;
+  --fs-lead: 18px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-fine: 13px;
+}
+@media (max-width: 759px) {
+  :root {
+    /* Smaller on the narrowest phones, where "quantum-ready?" would not fit */
+    --fs-title: min(40px, 10.8vw);
+  }
 }
 
 *,

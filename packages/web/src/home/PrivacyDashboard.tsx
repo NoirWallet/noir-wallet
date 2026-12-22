@@ -9,8 +9,10 @@
  */
 import './privacy-dashboard.css'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { PRIVACY } from '../seo'
+import { BN254 } from '../seo'
 import { prefersReducedMotion, useReveals } from './motion'
+import { MonitorTabs } from './MonitorTabs'
+import { MARKET_URL } from './privacy/address'
 import {
   buildDataset,
   chainsOf,
@@ -70,7 +72,6 @@ const ADVISORY = {
   date: '2026-12-06',
   url: 'https://blog.ethereum.org/en/2026/12/06/bn254-security-warning'
 }
-const MARKET_URL = 'https://noir-privacy-data.aidai524.workers.dev/api/privacy'
 const REFRESH_MS = 5 * 60_000
 /** Rows the list shows before "Show all" */
 const FIRST_ROWS = 20
@@ -917,7 +918,7 @@ export default function PrivacyDashboard() {
 
   useEffect(() => {
     const previous = document.title
-    document.title = PRIVACY.title
+    document.title = BN254.title
     return () => {
       document.title = previous
     }
@@ -944,6 +945,7 @@ export default function PrivacyDashboard() {
     <>
       <SiteHeader base="/" />
       <main className="pd">
+        <MonitorTabs current={BN254} />
         <PageTitle dataset={dataset} now={now} />
         <Exposure dataset={dataset} risk={filters.risk} onPick={toggle} />
         <FixProgressSection progress={progress} onOpen={openRow} onShowAll={() => show('bn254')} />
