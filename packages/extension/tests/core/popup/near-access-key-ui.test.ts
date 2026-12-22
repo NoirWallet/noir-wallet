@@ -323,6 +323,7 @@ const requiredEnglish = {
   fullAccessKeys: 'Full access keys',
   importAKey: 'Import a key',
   addKey: 'Add key',
+  switchKey: 'Switch key',
   primary: 'Primary',
   notAdded: 'Not added',
   notOnThisDevice: 'Not on this device',

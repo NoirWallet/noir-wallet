@@ -3638,6 +3638,7 @@ function DepositWithdrawForm({
                 className="pt-3"
                 walletId={effective?.walletId}
                 accountId={effective?.accountId}
+                hasEd25519Key={nearMessageKey?.ed25519KeyOnDevice === true}
               />
             ) : null}
             {clusterSelected &&

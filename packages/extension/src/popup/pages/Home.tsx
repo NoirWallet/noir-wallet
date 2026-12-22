@@ -1058,6 +1058,7 @@ export function Home({
               className="mb-4 px-5"
               walletId={effectiveWalletId}
               accountId={effectiveAccountId}
+              hasEd25519Key={nearMessageKey?.ed25519KeyOnDevice === true}
             />
           ) : null}
 

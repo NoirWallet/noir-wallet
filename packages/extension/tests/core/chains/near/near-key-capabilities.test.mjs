@@ -23,6 +23,7 @@ function facts(overrides = {}) {
     privateKeyScheme: null,
     primaryScheme: 'ml-dsa-65',
     ed25519FullAccessOnChain: false,
+    ed25519KeyOnDevice: false,
     ...overrides
   }
 }
@@ -44,6 +45,7 @@ describe('NEAR message key gate', () => {
       true
     )
     assert.equal(nearEd25519MessageBlocked(facts({ ed25519FullAccessOnChain: true })), true)
+    assert.equal(nearEd25519MessageBlocked(facts({ ed25519KeyOnDevice: true })), true)
     assert.equal(nearEd25519MessageBlocked(facts({ nearAccountId: IMPLICIT })), true)
     assert.equal(
       nearEd25519MessageBlocked(
@@ -87,23 +89,27 @@ describe('NEAR message key gate', () => {
         signer: { kind: 'account' }
       }
     ]
+    const localFacts = nearMessageKeyFactsFromRecords({
+      nearAccountId: NAMED,
+      records,
+      primaryPublicKey: 'ml-dsa-65:key'
+    })
+    assert.equal(localFacts.ed25519FullAccessOnChain, false)
+    assert.equal(localFacts.ed25519KeyOnDevice, true)
+    const onChainFacts = nearMessageKeyFactsFromRecords({
+      nearAccountId: NAMED,
+      records: [{ ...records[0], addedAt: 1 }, records[1]],
+      primaryPublicKey: 'ml-dsa-65:key'
+    })
+    assert.equal(onChainFacts.ed25519KeyOnDevice, true)
+    assert.equal(nearEd25519MessageBlocked(onChainFacts), true)
     assert.equal(
       nearMessageKeyFactsFromRecords({
         nearAccountId: NAMED,
-        records,
+        records: [records[1]],
         primaryPublicKey: 'ml-dsa-65:key'
-      }).ed25519FullAccessOnChain,
+      }).ed25519KeyOnDevice,
       false
-    )
-    assert.equal(
-      nearEd25519MessageBlocked(
-        nearMessageKeyFactsFromRecords({
-          nearAccountId: NAMED,
-          records: [{ ...records[0], addedAt: 1 }, records[1]],
-          primaryPublicKey: 'ml-dsa-65:key'
-        })
-      ),
-      true
     )
   })
 

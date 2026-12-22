@@ -1082,7 +1082,8 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearPhraseKeyRemoved:
       "This recovery phrase's key was removed from this account and cannot be imported.",
     nearPrivateKeyRemoved: 'This private key was removed from this account and cannot be imported.',
-    nearKeyUnsupported: 'Set an Ed25519 key as primary to use Shield'
+    nearKeyUnsupported: 'Set an Ed25519 key as primary to use Shield',
+    nearKeyUnsupportedSwitch: 'Set the Ed25519 key as primary to use Shield'
   }
   assert.deepEqual(onboardingMessages.nearPhraseKeyRemoved, [
     "This recovery phrase's key was removed from this account and cannot be imported.",

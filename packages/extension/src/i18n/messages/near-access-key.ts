@@ -34,6 +34,7 @@ export const nearAccessKeyMessages = {
   fullAccessKeys: ['Full access keys', '전체 액세스 키', '完整存取金鑰'],
   importAKey: ['Import a key', '키 가져오기', '匯入一把金鑰'],
   addKey: ['Add key', '키 추가', '新增金鑰'],
+  switchKey: ['Switch key', '키 전환', '切換金鑰'],
   primary: ['Primary', '기본', '主要'],
   notAdded: ['Not added', '추가되지 않음', '尚未加入'],
   notOnThisDevice: ['Not on this device', '이 기기에 없음', '不在此裝置上'],
