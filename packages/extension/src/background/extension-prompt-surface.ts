@@ -553,7 +553,7 @@ export async function openExtensionPrompt(
 
 export function isAssignedSidePanelPromptSender(
   sender: chrome.runtime.MessageSender,
-  session: ExtensionPromptSession
+  session: Pick<ExtensionPromptSession, 'surface' | 'windowId' | 'documentId' | 'route'>
 ): boolean {
   if (session.surface !== 'side-panel' || !session.documentId) return false
   if (!isSidePanelPageSender(sender)) return false
@@ -581,15 +581,15 @@ export function isAssignedSidePanelPromptSender(
   )
 }
 
-function sidePanelPromptSession(prompt: ActiveSidePanelPrompt): ExtensionPromptSession {
-  return {
-    surface: 'side-panel',
-    windowId: prompt.windowId,
-    documentId: prompt.documentId,
-    route: prompt.route,
-    dismissed: Promise.resolve(),
-    finish() {}
-  }
+export function isSidePanelPromptSender(
+  sender: chrome.runtime.MessageSender,
+  route: string
+): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      prompt.route === route &&
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
+  )
 }
 
 export function isActiveSidePanelApprovalSender(sender: chrome.runtime.MessageSender): boolean {
@@ -597,7 +597,7 @@ export function isActiveSidePanelApprovalSender(sender: chrome.runtime.MessageSe
     prompt =>
       !prompt.settled &&
       prompt.route.startsWith('/approval') &&
-      isAssignedSidePanelPromptSender(sender, sidePanelPromptSession(prompt))
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
   )
 }
 
@@ -610,6 +610,6 @@ export function sidePanelApprovalDocumentMatches(
       !prompt.settled &&
       prompt.documentId === documentId &&
       prompt.route.startsWith('/approval') &&
-      isAssignedSidePanelPromptSender(sender, sidePanelPromptSession(prompt))
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
   )
 }

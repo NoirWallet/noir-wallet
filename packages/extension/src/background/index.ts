@@ -70,6 +70,7 @@ import { closeAllPopupWindows } from './window-manager'
 import {
   isActiveSidePanelApprovalSender,
   isAssignedSidePanelPromptSender,
+  isSidePanelPromptSender,
   openExtensionPrompt,
   readPromptSourceWindowId
 } from './extension-prompt-surface'
@@ -6844,7 +6845,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'ESTIMATE_APPROVAL_FEE') {
-    if (!isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval')) {
+    if (
+      !isOwnExtensionRouteSender(sender, chrome.runtime.id, '/approval') &&
+      !isSidePanelPromptSender(sender, `/approval?requestId=${message.requestId}`)
+    ) {
       sendResponse({ error: 'Unauthorized approval fee request' })
       return true
     }
