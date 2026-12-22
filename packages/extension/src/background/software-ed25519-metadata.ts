@@ -202,7 +202,7 @@ export async function deriveSoftwareEd25519NetworkMetadata(
       input.network === 'mainnet' ? 'mainnet' : 'devnet'
     ).chainId
     const nearChainId = getNearNetworkConfig(input.network).chainId
-    ;[solana, near] = await Promise.all([
+    const [solanaResult, nearResult] = await Promise.allSettled([
       input.solanaEnabled
         ? commandClient.execute(
             {
@@ -223,7 +223,7 @@ export async function deriveSoftwareEd25519NetworkMetadata(
               )
             }
           )
-        : undefined,
+        : Promise.resolve(undefined),
       input.nearEnabled
         ? commandClient.execute(
             {
@@ -244,8 +244,12 @@ export async function deriveSoftwareEd25519NetworkMetadata(
               )
             }
           )
-        : undefined
+        : Promise.resolve(undefined)
     ])
+    if (solanaResult.status === 'rejected') throw solanaResult.reason
+    if (nearResult.status === 'rejected') throw nearResult.reason
+    solana = solanaResult.value
+    near = nearResult.value
   } finally {
     await commandClient.destroy()
   }

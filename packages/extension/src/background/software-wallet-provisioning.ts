@@ -33,8 +33,14 @@ import {
 import { nearImplicitAccountIdFromPublicKey, parseNearPublicKey } from '@/core/chains/near'
 import {
   shouldSyncImportedSoftwareWallet,
+  stageNearImportAccountPage,
   takeNearMnemonicImportChoice
 } from '@/core/chains/near/mnemonic-import'
+import {
+  nearMnemonicWordCount,
+  takeNearMnemonicCreateKind
+} from '@/core/chains/near/mnemonic-create'
+import { logger } from '@/lib/logger'
 import { prepareImportedMnemonicNearAccount } from './near/near-mnemonic-import'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import {
@@ -47,7 +53,6 @@ import {
 import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/command-client'
 import { ownedNearAccountId } from './near/near-import-account-page'
 import { prepareMnemonicNearAccount } from './near/near-mnemonic-create'
-import { takeNearMnemonicCreateKind } from '@/core/chains/near/mnemonic-create'
 import {
   parseRawEncryptedVault,
   readRecord
@@ -388,6 +393,56 @@ async function lockProvisioningSession(): Promise<void> {
   await Promise.allSettled([backgroundZcashWalletRuntime.lock(), credentialSession.lock()])
 }
 
+async function sessionStillCommitted(unlockEpoch: string): Promise<boolean> {
+  try {
+    return (await credentialSession.getUnlockEpoch()) === unlockEpoch
+  } catch {
+    return false
+  }
+}
+
+async function logProvisioningFailure(stage: string, unlockEpoch: string | null): Promise<void> {
+  const sessionActive = unlockEpoch !== null && (await sessionStillCommitted(unlockEpoch))
+  logger.warn(
+    `Software wallet provisioning failed at ${stage}; session ${sessionActive ? 'active' : 'inactive'}`
+  )
+}
+
+async function synchronizeNetworkMetadataAfterCommit(
+  walletId: string,
+  unlockEpoch: string,
+  synchronizeNetworkMetadata?: () => Promise<void>
+): Promise<void> {
+  if (!synchronizeNetworkMetadata) return
+  try {
+    await synchronizeNetworkMetadata()
+    return
+  } catch (error) {
+    if (!(await sessionStillCommitted(unlockEpoch))) throw error
+    logger.warn('Software wallet network metadata sync failed; retrying')
+  }
+  try {
+    await synchronizeNetworkMetadata()
+  } catch (error) {
+    if (!(await sessionStillCommitted(unlockEpoch))) throw error
+    logger.warn('Software wallet network metadata sync failed; keeping the unlocked session')
+  }
+  if (!(await credentialSession.bindZcashCredential(walletId))) {
+    throw new Error('Unable to restore the active Zcash credential binding')
+  }
+}
+
+async function resumeImportedNearAccount(
+  mnemonic: string,
+  unlockEpoch: string
+): Promise<'named' | null> {
+  if (!(await sessionStillCommitted(unlockEpoch))) return null
+  const wordCount = nearMnemonicWordCount(mnemonic)
+  if (wordCount === 12 || wordCount === 24) await stageNearImportAccountPage(wordCount)
+  logger.warn('Software wallet provisioning failed at near-setup; session active')
+  return 'named'
+}
+
 async function restoreImportedIncognitoAccount(walletId: string): Promise<void> {
   const wallet = useWalletStore.getState().getWallet(walletId)
   const account = wallet?.accounts.find(item => item.derivationIndex === 0) ?? wallet?.accounts[0]
@@ -425,6 +480,8 @@ export async function provisionPrimarySoftwareWallet(
 
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
+  let committedEpoch: string | null = null
+  let stage = 'setup'
   try {
     const stagedKind = await takeNearMnemonicCreateKind()
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
@@ -455,18 +512,24 @@ export async function provisionPrimarySoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
+    committedEpoch = descriptor.globalUnlockEpoch
     if (input.mode === 'import' && typeof reimportedAccountId !== 'string') {
       await restoreImportedIncognitoAccount(currentWalletId)
     }
+    stage = 'near-setup'
     const nearCreateRoute = await finishSoftwareWalletNearAccount({
       mode: input.mode,
       mnemonic,
       selectedNetworkFamilies,
       duplicate: typeof reimportedAccountId === 'string',
       walletId: currentWalletId,
+      onStage: next => {
+        stage = next
+      },
       stagedKind,
       importChoice,
-      synchronizeNetworkMetadata
+      synchronizeNetworkMetadata,
+      unlockEpoch: committedEpoch
     })
     return Object.freeze({
       walletId: currentWalletId,
@@ -475,6 +538,7 @@ export async function provisionPrimarySoftwareWallet(
       reimportedAccountId
     })
   } catch (error) {
+    await logProvisioningFailure(stage, committedEpoch)
     await lockProvisioningSession()
     throw error
   } finally {
@@ -494,6 +558,8 @@ export async function addSoftwareWallet(
 
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
+  let committedEpoch: string | null = null
+  let stage = 'setup'
   try {
     const stagedKind = await takeNearMnemonicCreateKind()
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
@@ -549,18 +615,24 @@ export async function addSoftwareWallet(
     ) {
       throw new Error('Unable to bind the Zcash credential session')
     }
+    committedEpoch = descriptor.globalUnlockEpoch
     if (input.mode === 'import' && reimportedAccountId === undefined) {
       await restoreImportedIncognitoAccount(walletId)
     }
+    stage = 'near-setup'
     const nearCreateRoute = await finishSoftwareWalletNearAccount({
       mode: input.mode,
       mnemonic,
       selectedNetworkFamilies,
       duplicate,
       walletId,
+      onStage: next => {
+        stage = next
+      },
       stagedKind,
       importChoice,
-      synchronizeNetworkMetadata
+      synchronizeNetworkMetadata,
+      unlockEpoch: committedEpoch
     })
     return Object.freeze({
       walletId,
@@ -569,6 +641,7 @@ export async function addSoftwareWallet(
       reimportedAccountId
     })
   } catch (error) {
+    await logProvisioningFailure(stage, committedEpoch)
     await lockProvisioningSession()
     throw error
   } finally {
@@ -585,19 +658,35 @@ async function finishSoftwareWalletNearAccount(input: {
   readonly stagedKind: Awaited<ReturnType<typeof takeNearMnemonicCreateKind>>
   readonly importChoice: Awaited<ReturnType<typeof takeNearMnemonicImportChoice>>
   readonly synchronizeNetworkMetadata?: () => Promise<void>
+  readonly unlockEpoch: string
+  readonly onStage: (stage: string) => void
 }): Promise<AddSoftwareWalletResult['nearCreateRoute']> {
   if (input.mode === 'import') {
-    const nearCreateRoute = input.duplicate
-      ? 'congratulations'
-      : await prepareImportedMnemonicNearAccount({
+    let nearCreateRoute: AddSoftwareWalletResult['nearCreateRoute'] = 'congratulations'
+    let resumeNearSetup = false
+    if (!input.duplicate) {
+      try {
+        nearCreateRoute = await prepareImportedMnemonicNearAccount({
           mnemonic: input.mnemonic,
           nearSelected: input.selectedNetworkFamilies?.includes('near') ?? false,
           duplicate: false,
           walletId: input.walletId,
           choice: input.importChoice
         })
-    if (shouldSyncImportedSoftwareWallet(input.duplicate)) {
-      await input.synchronizeNetworkMetadata?.()
+      } catch (error) {
+        const resumed = await resumeImportedNearAccount(input.mnemonic, input.unlockEpoch)
+        if (!resumed) throw error
+        nearCreateRoute = resumed
+        resumeNearSetup = true
+      }
+    }
+    if (!resumeNearSetup && shouldSyncImportedSoftwareWallet(input.duplicate)) {
+      input.onStage('network-metadata')
+      await synchronizeNetworkMetadataAfterCommit(
+        input.walletId,
+        input.unlockEpoch,
+        input.synchronizeNetworkMetadata
+      )
       if (input.selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
     }
     return nearCreateRoute
@@ -610,7 +699,12 @@ async function finishSoftwareWalletNearAccount(input: {
     walletId: input.walletId,
     stagedKind: input.stagedKind
   })
-  await input.synchronizeNetworkMetadata?.()
+  input.onStage('network-metadata')
+  await synchronizeNetworkMetadataAfterCommit(
+    input.walletId,
+    input.unlockEpoch,
+    input.synchronizeNetworkMetadata
+  )
   if (input.selectedNetworkFamilies?.includes('zcash') !== false) syncScheduler.onRequestSync()
   return nearAccount.finish()
 }

@@ -244,6 +244,224 @@ test('additional software wallet provision succeeds after selecting a native acc
   assert.equal(syncRequests, 1)
 })
 
+const IMPORT_MNEMONIC = [...Array(11).fill('abandon'), 'about'].join(' ')
+const COMMITTED_EPOCH = 'global-unlock:committed'
+
+function loadSoftwareWalletProvisioning(options = {}) {
+  const source = ts.transpileModule(
+    readFileSync(
+      new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+      'utf8'
+    ),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+  ).outputText
+  const walletId = options.walletId ?? 'imported-wallet'
+  const state = {
+    wallets: options.primary ? [] : [{ id: 'retained-wallet' }],
+    currentWalletId: options.primary ? null : 'retained-wallet',
+    getWallet: id =>
+      id === walletId
+        ? { id, keySource: 'seed', accounts: [{ id: `${walletId}-account`, derivationIndex: 0 }] }
+        : null
+  }
+  const observed = {
+    credentialLocked: false,
+    runtimeLockCount: 0,
+    stagedWordCount: null,
+    metadataAttempts: 0
+  }
+  const runtime = {
+    initialize: async () => {},
+    getSessionPassword: () => (options.primary ? null : 'synthetic-password'),
+    unlock: async () => {
+      state.currentWalletId = walletId
+      return { success: true }
+    },
+    importWallet: async () => {
+      state.wallets = [{ id: walletId }]
+      state.currentWalletId = walletId
+    },
+    addImportedWallet: async () => {
+      state.wallets = [...state.wallets, { id: walletId }]
+      state.currentWalletId = walletId
+      return { walletId }
+    },
+    lock: async () => {
+      observed.runtimeLockCount++
+    }
+  }
+  const dependencies = {
+    '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
+    '@scure/bip39': { validateMnemonic: () => true },
+    '@scure/bip39/wordlists/english': { wordlist: [] },
+    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '@/config/wallet': {},
+    '@/store/wallet-store': {
+      rehydrateWalletStore: async () => {},
+      useWalletStore: { getState: () => state }
+    },
+    '@/infrastructure/keyring/multichain/canonical-mnemonic-generator': {},
+    '@/infrastructure/keyring/multichain/background-transport': {},
+    './credential-lifecycle': {
+      credentialLifecycle: { synchronizeRetainedV1: async () => ({ status: 'synchronized' }) }
+    },
+    './credential-session': {
+      credentialSession: {
+        hasUnlockSession: async () => true,
+        getProvisioningPassword: async () => 'synthetic-password',
+        getUnlockEpoch: async () => options.unlockEpoch ?? COMMITTED_EPOCH,
+        holdDescriptorRemoval() {},
+        releaseDescriptorRemoval() {},
+        unlock: async () => ({
+          unlockedCredentials: [],
+          globalUnlockEpoch: COMMITTED_EPOCH
+        }),
+        bindZcashCredential: async () => options.bindZcashCredential ?? true,
+        lock: async () => {
+          observed.credentialLocked = true
+        }
+      }
+    },
+    './sync-scheduler': {
+      syncScheduler: {
+        pauseForTx() {},
+        abortSync() {},
+        resumeAfterTx() {},
+        onRequestSync() {}
+      }
+    },
+    '@/core/wallet/account-name': { normalizeAccountName: name => name },
+    '@/core/wallet/account-network-selection': {
+      parseSelectedNetworkFamilies: value => value
+    },
+    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true },
+    '@/core/chains/near/mnemonic-create': {
+      takeNearMnemonicCreateKind: async () => null,
+      nearMnemonicWordCount: mnemonic => mnemonic.trim().split(/\s+/).length
+    },
+    '@/core/chains/near/mnemonic-import': {
+      takeNearMnemonicImportChoice: async () => ({
+        kind: 'discovered',
+        accountId: 'alice.near',
+        mlDsaFullAccess: false
+      }),
+      shouldSyncImportedSoftwareWallet: duplicate => duplicate === false,
+      stageNearImportAccountPage: async wordCount => {
+        observed.stagedWordCount = wordCount
+      }
+    },
+    './near/near-mnemonic-create': {
+      prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
+    },
+    './near/near-mnemonic-import': {
+      prepareImportedMnemonicNearAccount:
+        options.prepareImportedMnemonicNearAccount ?? (async () => 'congratulations')
+    },
+    './incognito-setup-retention': {
+      restoreAccountIncognitoSetup: async () => {}
+    },
+    '@/lib/logger': { logger: { warn() {} } }
+  }
+  const module = { exports: {} }
+  new Function('__ENABLED_CHAIN_FEATURE_FLAGS__', 'require', 'module', 'exports', source)(
+    [],
+    specifier => dependencies[specifier] ?? {},
+    module,
+    module.exports
+  )
+  return { module: module.exports, observed, state, walletId }
+}
+
+test('imported wallet stays unlocked when network metadata sync fails after the session is committed', async () => {
+  const loaded = loadSoftwareWalletProvisioning()
+  const result = await loaded.module.addSoftwareWallet(
+    {
+      mode: 'import',
+      mnemonic: IMPORT_MNEMONIC,
+      accountName: 'Imported'
+    },
+    async () => {
+      loaded.observed.metadataAttempts++
+      throw new Error('metadata unavailable')
+    }
+  )
+
+  assert.equal(result.walletId, 'imported-wallet')
+  assert.equal(loaded.observed.credentialLocked, false)
+  assert.equal(loaded.observed.runtimeLockCount, 1)
+  assert.equal(loaded.observed.metadataAttempts, 2)
+  assert.equal(loaded.state.currentWalletId, 'imported-wallet')
+})
+
+test('primary import stays unlocked when network metadata sync fails after the session is committed', async () => {
+  const loaded = loadSoftwareWalletProvisioning({ primary: true, walletId: 'primary-wallet' })
+  const result = await loaded.module.provisionPrimarySoftwareWallet(
+    {
+      mode: 'import',
+      mnemonic: IMPORT_MNEMONIC,
+      password: 'synthetic-password',
+      accountName: 'Imported'
+    },
+    async () => {
+      loaded.observed.metadataAttempts++
+      throw new Error('metadata unavailable')
+    }
+  )
+
+  assert.equal(result.walletId, 'primary-wallet')
+  assert.equal(loaded.observed.credentialLocked, false)
+  assert.equal(loaded.observed.runtimeLockCount, 0)
+  assert.equal(loaded.observed.metadataAttempts, 2)
+})
+
+test('NEAR setup failure keeps the imported wallet unlocked and stages the account page', async () => {
+  const loaded = loadSoftwareWalletProvisioning({
+    prepareImportedMnemonicNearAccount: async () => {
+      throw new Error('NEAR setup failed')
+    }
+  })
+  const result = await loaded.module.addSoftwareWallet({
+    mode: 'import',
+    mnemonic: IMPORT_MNEMONIC,
+    accountName: 'Imported'
+  })
+
+  assert.equal(result.nearCreateRoute, 'named')
+  assert.equal(loaded.observed.credentialLocked, false)
+  assert.equal(loaded.observed.stagedWordCount, 12)
+})
+
+test('Zcash bind failure still locks the wallet after import', async () => {
+  const loaded = loadSoftwareWalletProvisioning({ bindZcashCredential: false })
+  await assert.rejects(
+    loaded.module.addSoftwareWallet({
+      mode: 'import',
+      mnemonic: IMPORT_MNEMONIC,
+      accountName: 'Imported'
+    }),
+    /Unable to bind the Zcash credential session/
+  )
+  assert.equal(loaded.observed.credentialLocked, true)
+})
+
+test('a changed unlock epoch still locks the wallet when metadata sync fails', async () => {
+  const loaded = loadSoftwareWalletProvisioning({ unlockEpoch: 'global-unlock:other' })
+  await assert.rejects(
+    loaded.module.addSoftwareWallet(
+      {
+        mode: 'import',
+        mnemonic: IMPORT_MNEMONIC,
+        accountName: 'Imported'
+      },
+      async () => {
+        throw new Error('metadata unavailable')
+      }
+    ),
+    /metadata unavailable/
+  )
+  assert.equal(loaded.observed.credentialLocked, true)
+})
+
 test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM account', async ({
   mock
 }) => {

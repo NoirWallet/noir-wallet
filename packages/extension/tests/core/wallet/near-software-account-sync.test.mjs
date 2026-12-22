@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import ts from 'typescript'
 
 import { resolveSoftwareNearAccount } from '../../../src/background/software-ed25519-metadata.ts'
 
@@ -99,4 +101,67 @@ test('a new pinned NEAR account does not call FastNEAR', async () => {
   assert.equal(resolved[0].address, 'carol.near')
   assert.equal(resolved[0].implicitAddress, implicitAccountId)
   assert.deepEqual(resolved[0].accountIds, ['carol.near', implicitAccountId])
+})
+
+test('a failed Solana derivation waits for the NEAR derivation before closing the client', async () => {
+  const source = ts.transpileModule(
+    readFileSync(
+      new URL('../../../src/background/software-ed25519-metadata.ts', import.meta.url),
+      'utf8'
+    ),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+  ).outputText
+  let nearFinished = false
+  let destroyedWhileNearPending = false
+  class FakeClient {
+    async execute(request) {
+      if (request.payload.family === 'solana') throw new Error('solana failed')
+      await new Promise(resolve => setTimeout(resolve, 30))
+      nearFinished = true
+      return derivedAccount()
+    }
+    async destroy() {
+      if (!nearFinished) destroyedWhileNearPending = true
+    }
+  }
+  const dependencies = {
+    '@/infrastructure/keyring/multichain/command-client': { MultichainCommandClient: FakeClient },
+    '@/config/networks': {
+      getNearNetworkConfig: () => ({ chainId }),
+      getSolanaNetworkConfig: () => ({ chainId: 'solana:mainnet' })
+    },
+    '@/core/chains/near': {},
+    '@/core/chains/solana': {},
+    '@/infrastructure/keyring/network-account-metadata-coordinator': {},
+    '@/infrastructure/chains/near': {},
+    '@/infrastructure/keyring/multichain/background-transport': {
+      BackgroundMultichainTransport: class {}
+    },
+    '@/lib/logger': { formatWalletLogPrefix: () => '' },
+    '@/infrastructure/keyring/multichain/raw-wallet-engine': {},
+    './credential-session': {
+      credentialSession: {
+        getCredentialBinding: async () => ({ kind: 'credential', keyDomainId: 'wallet-1' })
+      }
+    }
+  }
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', source)(
+    specifier => dependencies[specifier] ?? {},
+    module,
+    module.exports
+  )
+
+  await assert.rejects(
+    module.exports.deriveSoftwareEd25519NetworkMetadata({
+      keyDomainId: 'wallet-1',
+      accountIndex: 0,
+      network: 'mainnet',
+      solanaEnabled: true,
+      nearEnabled: true
+    }),
+    /solana failed/
+  )
+  assert.equal(nearFinished, true)
+  assert.equal(destroyedWhileNearPending, false)
 })

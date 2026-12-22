@@ -611,12 +611,20 @@ export function NearNamedAccountPage() {
     commitCreated: false
   })
   const choice = useMemo(() => parseNearChoiceQuery(location.search), [location.search])
+  const currentWalletId = useWalletStore(state => state.currentWalletId)
+  const importedSeedPhrase = useOnboardingStore(state => state.importedSeedPhrase)
   const [mode, setMode] = useState<
     'pending' | 'create' | 'import' | 'deferred-import' | 'deferred-create'
   >('pending')
+  const modeRef = useRef(mode)
+  modeRef.current = mode
 
   useEffect(() => {
+    const activeMode = modeRef.current
     let cancelled = false
+    const leaveFinishedImport = () => {
+      setMode(activeMode === 'deferred-import' || activeMode === 'import' ? 'pending' : 'create')
+    }
     void (async () => {
       const recovery = await readRecoverableNamedAccount()
       if (cancelled) return
@@ -654,14 +662,14 @@ export function NearNamedAccountPage() {
         setMode('deferred-create')
         return
       }
-      setMode('create')
+      leaveFinishedImport()
     })().catch(() => {
-      if (!cancelled) setMode('create')
+      if (!cancelled) leaveFinishedImport()
     })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [currentWalletId, importedSeedPhrase])
 
   if (choice.status === 'ready' || choice.status === 'invalid') {
     return <NearImportAccountPage choice={choice.status === 'ready' ? choice.entry : 'invalid'} />

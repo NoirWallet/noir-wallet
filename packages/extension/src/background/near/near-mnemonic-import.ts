@@ -61,7 +61,15 @@ export async function prepareImportedMnemonicNearAccount(input: {
   if ((plan.keys.length > 0 || plan.pin !== null || plan.startImplicit) && !account) {
     throw new Error('Wallet setup produced no account')
   }
-  await clearNearImportAccountPage()
+  const wordCount = nearMnemonicWordCount(input.mnemonic)
+  const needsNearSetup = Boolean(
+    account && (plan.keys.length > 0 || plan.pin !== null || plan.startImplicit)
+  )
+  if (needsNearSetup && (wordCount === 12 || wordCount === 24)) {
+    await stageNearImportAccountPage(wordCount)
+  } else {
+    await clearNearImportAccountPage()
+  }
   if (!account || (plan.keys.length === 0 && plan.pin === null && !plan.startImplicit)) {
     return applyNearMnemonicImportPlan(plan, unusedEffect(), null, account?.accountIndex ?? 0)
   }
@@ -73,9 +81,8 @@ export async function prepareImportedMnemonicNearAccount(input: {
       tools.accountIndex
     )
   )
-  if (input.choice?.kind === 'pending' && routeName === 'named') {
-    const count = nearMnemonicWordCount(input.mnemonic)
-    if (count === 12 || count === 24) await stageNearImportAccountPage(count)
+  if (!(input.choice?.kind === 'pending' && routeName === 'named')) {
+    await clearNearImportAccountPage()
   }
   return routeName
 }

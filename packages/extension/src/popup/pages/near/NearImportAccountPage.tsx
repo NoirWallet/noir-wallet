@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { suggestNearAccountName } from '@/core/chains/near/account-name'
 import {
+  NEAR_NAMED_ACCOUNT_PATH,
   NEAR_NAME_AVAILABILITY_DEBOUNCE_MS,
   ONBOARDING_CONGRATULATIONS_PATH,
   nearNamedAccountFinishPath,
@@ -531,12 +532,9 @@ export function NearImportAccountPage({
       }
       persisted = true
       if (path === null) {
-        if (stageChain) await stageNearChainOpened()
-        const retry = useOnboardingStore.getState()
-        path =
-          retry.flowMode === 'addWallet'
-            ? await retry.addImportedWallet()
-            : await retry.importWallet()
+        if ((await readNearImportAccountPage()) !== null) {
+          path = NEAR_NAMED_ACCOUNT_PATH
+        }
       }
       if (left.current) return { path: null, written: true }
       markWrite('written')
