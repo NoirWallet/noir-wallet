@@ -78,6 +78,8 @@ type ChainMode =
   | 'throw'
   | 'access-key-not-found'
   | 'access-key-not-found-drop-signer'
+  | 'rpc-failed'
+  | 'signing-failed'
 
 class ChainFake implements NearAccessKeyChainPort {
   keys: NearChainAccessKey[] = [{ publicKey: ML_DSA_KEY, permission: 'full-access' }]
@@ -106,6 +108,9 @@ class ChainFake implements NearAccessKeyChainPort {
     if (this.mode === 'throw') return Promise.reject(new Error('second-broadcast'))
     if (this.mode === 'fail')
       return Promise.resolve({ status: 'failed', code: 'insufficient-balance' })
+    if (this.mode === 'rpc-failed') return Promise.resolve({ status: 'failed', code: 'rpc-failed' })
+    if (this.mode === 'signing-failed')
+      return Promise.resolve({ status: 'failed', code: 'signing-failed' })
     if (this.mode === 'access-key-not-found' || this.mode === 'access-key-not-found-drop-signer') {
       if (this.mode === 'access-key-not-found-drop-signer') {
         this.keys = this.keys.filter(key => key.publicKey !== input.signing.publicKey)
@@ -1816,6 +1821,46 @@ describe('NEAR access-key background orchestration', () => {
       ),
       false
     )
+  })
+
+  it('retries a prepared add from opStatus after rpc-failed', async () => {
+    const harness = open()
+    const created = await draft(harness.service)
+    harness.chain.mode = 'rpc-failed'
+    const added = await submitDraft(harness.service, created)
+    await harness.service.idle()
+    const callsAfterSettle = harness.chain.calls
+    const pending = await harness.service.opStatus({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      opId: added.opId
+    })
+    assert.equal(pending.status, 'pending')
+    assert.equal(pending.failureCode, undefined)
+    assert.equal(harness.chain.calls > callsAfterSettle, true)
+    harness.chain.mode = 'confirm'
+    const settled = await harness.service.opStatus({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      opId: added.opId
+    })
+    assert.equal(settled.status, 'confirmed')
+    assert.equal(harness.drafts.read(DRAFT_SCOPE, created.draftId), null)
+  })
+
+  it('fails the add when signing fails', async () => {
+    const harness = open()
+    const created = await draft(harness.service)
+    harness.chain.mode = 'signing-failed'
+    const added = await submitDraft(harness.service, created)
+    await harness.service.idle()
+    const status = await harness.service.opStatus({
+      walletId: 'wallet-1',
+      accountId: 'account-1',
+      opId: added.opId
+    })
+    assert.equal(status.status, 'failed')
+    assert.equal(status.failureCode, 'signing-failed')
   })
 
   it('removes the confirmation draft only after a generated add confirms', async () => {

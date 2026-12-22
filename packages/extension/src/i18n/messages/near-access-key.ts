@@ -225,6 +225,16 @@ export const nearAccessKeyMessages = {
     '請把這些單字存入密碼管理工具，或抄下來放在安全的地方。不要與任何人分享。'
   ],
   requestFailed: ['Could not complete this request', '요청을 완료할 수 없습니다', '無法完成此請求'],
+  signingFailed: [
+    'Could not sign this NEAR key change. Try again.',
+    '이 NEAR 키 변경에 서명할 수 없습니다. 다시 시도하세요.',
+    '無法簽署此 NEAR 金鑰變更。請再試一次。'
+  ],
+  rpcFailed: [
+    'NEAR is temporarily unavailable. Try again.',
+    'NEAR를 일시적으로 사용할 수 없습니다. 다시 시도하세요.',
+    'NEAR 暫時無法使用。請再試一次。'
+  ],
   confirmationMismatch: [
     'Those words do not match',
     '입력한 단어가 일치하지 않습니다',

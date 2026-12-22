@@ -515,7 +515,15 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       const outcome = await broadcast(op, controller.signal)
       const current = await deps.ops.read(opId)
       if (!current || current.phase !== 'prepared') return
-      if (outcome.kind === 'retry' || outcome.kind === 'cancelled') return
+      if (outcome.kind === 'retry') {
+        logNearAccessKeyFailure(
+          'settle',
+          'retry',
+          ...(outcome.code === undefined ? [] : [outcome.code])
+        )
+        return
+      }
+      if (outcome.kind === 'cancelled') return
       if (outcome.kind === 'fail') {
         logNearAccessKeyFailure('settle', outcome.code)
         try {
@@ -546,7 +554,8 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     op: NearAccessKeyOp,
     signal: AbortSignal
   ): Promise<
-    | { readonly kind: 'present' | 'absent' | 'retry' | 'cancelled' }
+    | { readonly kind: 'present' | 'absent' | 'cancelled' }
+    | { readonly kind: 'retry'; readonly code?: string }
     | { readonly kind: 'fail'; readonly code: NonNullable<NearAccessKeyOp['failureCode']> }
   > {
     let listed: NearAccessKeyChainRead
@@ -554,9 +563,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       listed = await deps.chain.readKeys({ nearAccountId: op.nearAccountId, signal })
     } catch (error) {
       logNearAccessKeyFailure('broadcast', nearAccessKeyErrorName(error))
-      return { kind: 'retry' }
+      return { kind: 'retry', code: nearAccessKeyErrorName(error) }
     }
-    if (listed.status === 'unavailable') return { kind: 'retry' }
+    if (listed.status === 'unavailable') return { kind: 'retry', code: 'rpc-failed' }
     if (signal.aborted) return { kind: 'cancelled' }
     const keys = listed.keys ?? []
     const onChain = listed.status === 'ready' && chainHasFullAccess(keys, op.publicKey)
@@ -569,7 +578,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       result = await deps.chain.execute(executionInput(op), signal)
     } catch (error) {
       logNearAccessKeyFailure('broadcast', nearAccessKeyErrorName(error))
-      return { kind: 'retry' }
+      return { kind: 'retry', code: nearAccessKeyErrorName(error) }
     }
     if (result.status === 'confirmed')
       return op.action === 'delete' ? { kind: 'absent' } : { kind: 'present' }
@@ -577,10 +586,10 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
     if (result.code === 'cancelled') return { kind: 'cancelled' }
     if (result.code === 'rpc-failed' || result.code === 'confirmation-timeout') {
       logNearAccessKeyFailure('broadcast', result.code)
-      return { kind: 'retry' }
+      return { kind: 'retry', code: result.code }
     }
     const again = await deps.chain.readKeys({ nearAccountId: op.nearAccountId, signal })
-    if (again.status === 'unavailable') return { kind: 'retry' }
+    if (again.status === 'unavailable') return { kind: 'retry', code: 'rpc-failed' }
     const freshKeys = again.keys ?? []
     const targetOnChain = again.status === 'ready' && chainHasFullAccess(freshKeys, op.publicKey)
     if (result.code === 'access-key-not-found') {
@@ -589,7 +598,7 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         return { kind: 'absent' }
       }
       if (again.status === 'ready' && chainHasFullAccess(freshKeys, op.signingPublicKey)) {
-        return { kind: 'retry' }
+        return { kind: 'retry', code: 'access-key-not-found' }
       }
       return { kind: 'fail', code: 'access-key-not-found' }
     }
@@ -1504,8 +1513,13 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
       readonly failureCode?: string
     }> {
       const account = await requireAccount(input)
-      const op = await deps.ops.read(input.opId)
+      let op = await deps.ops.read(input.opId)
       if (!op || !sameAccount(op, account)) throw new NearAccessKeyRequestError('op-not-found')
+      if (op.phase === 'prepared') {
+        const opId = op.opId
+        await enqueue(scopeOf(account), () => settle(opId))
+        op = (await deps.ops.read(opId)) ?? op
+      }
       return {
         opId: op.opId,
         status: op.phase === 'prepared' ? 'pending' : op.phase,

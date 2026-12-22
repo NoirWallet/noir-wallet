@@ -414,8 +414,12 @@ test('funding failures name the operation that cannot run', () => {
   assert.equal(nearAccessKeyMessageKey('unknown-code'), 'requestFailed')
   assert.equal(nearAccessKeyMessageKey('access-key-not-found'), 'noFullAccessSigningKey')
   assert.equal(nearAccessKeyMessageKey('draft-not-found'), 'confirmationExpired')
+  assert.equal(nearAccessKeyMessageKey('signing-failed'), 'signingFailed')
+  assert.equal(nearAccessKeyMessageKey('rpc-failed'), 'rpcFailed')
   assert.notEqual(nearAccessKeyMessageKey('access-key-not-found'), 'requestFailed')
   assert.notEqual(nearAccessKeyMessageKey('draft-not-found'), 'requestFailed')
+  assert.notEqual(nearAccessKeyMessageKey('signing-failed'), 'requestFailed')
+  assert.notEqual(nearAccessKeyMessageKey('rpc-failed'), 'requestFailed')
 })
 
 function createHost() {
