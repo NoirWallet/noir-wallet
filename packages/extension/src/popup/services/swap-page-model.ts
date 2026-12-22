@@ -644,13 +644,18 @@ export function isSwapSourceAmountInsufficient(input: {
   readonly amount: string
   readonly amountRaw: string | null
   readonly sourceAvailableRaw: string | null
+  readonly sourceSpendableRaw?: string | null
   readonly sourceSelected: boolean
   readonly zcashAvailable: string
 }): boolean {
   if (input.isZecSource) return safeBig(input.amount || '0').gt(input.zcashAvailable)
-  if (input.sourceAvailableRaw === null)
-    return input.sourceSelected && safeBig(input.amount || '0').gt(0)
-  return input.amountRaw !== null && BigInt(input.amountRaw) > BigInt(input.sourceAvailableRaw)
+  const comparisonRaw =
+    typeof input.sourceSpendableRaw === 'string' &&
+    /^(?:0|[1-9][0-9]*)$/.test(input.sourceSpendableRaw)
+      ? input.sourceSpendableRaw
+      : input.sourceAvailableRaw
+  if (comparisonRaw === null) return input.sourceSelected && safeBig(input.amount || '0').gt(0)
+  return input.amountRaw !== null && BigInt(input.amountRaw) > BigInt(comparisonRaw)
 }
 
 export function resolveSwapExecutionSourceMode(input: {
