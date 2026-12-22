@@ -53,6 +53,7 @@ import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-c
 import {
   getRheaSwapErrorMessage,
   getRheaSwapQuoteFailure,
+  getSwapPrepareRequoteMessage,
   RheaSwapClientError
 } from '../../../src/popup/services/rhea-swap-client.ts'
 import { createTranslator } from '../../../src/i18n/translator.ts'
@@ -1243,6 +1244,18 @@ it('keeps actionable quote errors and omits nested provider metadata', () => {
       retryable
     })
   }
+})
+
+it('does not treat a missing quote session as a missing swap route', () => {
+  const error = new RheaSwapClientError('RHEA Swap quote session was not found')
+  assert.notEqual(
+    getSwapQuoteFailureMessage(error),
+    'No route found. Try a different amount or token.'
+  )
+  assert.equal(
+    getSwapPrepareRequoteMessage('rhea-prepare', error),
+    'Swap quote expired. Refresh it and try again.'
+  )
 })
 
 it('keeps a NEAR balance shortage instead of a missing route', () => {

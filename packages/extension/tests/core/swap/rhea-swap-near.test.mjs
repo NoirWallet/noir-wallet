@@ -673,6 +673,33 @@ test('cancels every unsigned NEAR command and discards the quote', async () => {
   expect(harness.store.values.size).toBe(0)
 })
 
+test('keeps the quote after cancelling an unsigned review so signing can be prepared again', async () => {
+  const liveQuotes = new Set([binding().quoteHandle])
+  const harness = createHarness({
+    service: {
+      async discard(handle) {
+        liveQuotes.delete(handle)
+        harness.calls.push('discard')
+      },
+      async readQuoteSecurityContext(handle) {
+        if (!liveQuotes.has(handle)) throw new Error('RHEA Swap quote session was not found')
+        return { request: { fromChain: 'near' }, scope: null }
+      },
+      async readNearTransactionBatchPlan(handle) {
+        if (!liveQuotes.has(handle)) throw new Error('RHEA Swap quote session was not found')
+        return plan()
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await harness.client.cancelExecution(binding().quoteHandle)
+
+  expect(harness.store.values.size).toBe(0)
+  await expect(harness.coordinator.prepare(binding().quoteHandle, binding())).resolves.toMatchObject({
+    quoteHandle: binding().quoteHandle
+  })
+})
+
 test('rejects a changed later command fingerprint before requesting the first signature', async () => {
   const harness = createHarness({ external: true })
   const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
