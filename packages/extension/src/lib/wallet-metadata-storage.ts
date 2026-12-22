@@ -762,6 +762,21 @@ export function matchesRemovalScope(
   )
 }
 
+export function coversRemovalScope(
+  accounts: readonly { id: string }[],
+  accountIds: readonly string[]
+): boolean {
+  const ids = new Set(accounts.map(account => account.id))
+  const requested = new Set(accountIds)
+  return (
+    ids.size > 0 &&
+    ids.size === accounts.length &&
+    requested.size === accountIds.length &&
+    accountIds.length > 0 &&
+    accounts.every(account => requested.has(account.id))
+  )
+}
+
 function validAccountList(wallet: WalletItem): boolean {
   return (
     !wallet.needsReconnect &&
@@ -805,7 +820,7 @@ export function commitWalletMetadataDeletion(
         ? matches.length !== 0 || !accountIds.length
         : matches.length !== 1 ||
           !validAccountList(matches[0]) ||
-          !matchesRemovalScope(matches[0].accounts, accountIds))
+          !coversRemovalScope(matches[0].accounts, accountIds))
     ) {
       throw new Error('Wallet changed. Please review the removal again.')
     }

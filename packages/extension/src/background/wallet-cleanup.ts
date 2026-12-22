@@ -45,6 +45,7 @@ import {
   commitWalletMetadataDeletion,
   commitAccountMetadataDeletion,
   completeLegacyPendingCleanup,
+  coversRemovalScope,
   matchesRemovalScope,
   completeAccountMetadataDeletion,
   completeWalletMetadataDeletion,
@@ -519,7 +520,7 @@ export class WalletCleanupCoordinator {
         await this.removeStorageV2Wallet(walletId, previous, accountIds, false)
         return
       }
-      if (!matchesRemovalScope(wallet.accounts, accountIds))
+      if (!coversRemovalScope(wallet.accounts, accountIds))
         throw new Error('Wallet changed. Please review the removal again.')
       await accountContextTransition.runScopedMutation(
         accountIds.map(accountId => ({ walletId, accountId })),

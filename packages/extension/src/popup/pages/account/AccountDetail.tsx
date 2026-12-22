@@ -364,13 +364,10 @@ function AccountDetails({
         if (!catalog.accounts.some(item => item.walletId !== walletId)) {
           throw new Error(t('account.lastWallet'))
         }
-        const removalAccountIds = wallet
-          ? wallet.accounts.map(item => item.id)
-          : walletCatalogAccountIds
-        if (!removalAccountIds.includes(accountId)) {
+        if (!walletCatalogAccountIds.some(id => id === accountId)) {
           throw new Error(t('account.inventoryUnavailable'))
         }
-        accountIds = Object.freeze(removalAccountIds)
+        accountIds = Object.freeze(walletCatalogAccountIds)
       } catch (error) {
         await refresh().catch(() => undefined)
         await alert({

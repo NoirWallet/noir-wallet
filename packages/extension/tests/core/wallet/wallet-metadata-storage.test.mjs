@@ -201,6 +201,28 @@ test.describe('Wallet metadata persistence', () => {
     }
   })
 
+  test('deletes a retained wallet when frozen inventory covers the store projection', async () => {
+    const projected = {
+      ...wallet,
+      keySource: 'ledger',
+      accounts: [{ id: 'account:0', derivationIndex: 0 }]
+    }
+    const storage = mockStorage({ wallet_state: { state: { wallets: [projected] } } })
+    try {
+      await expect(
+        commitWalletMetadataDeletion(projected.id, ['account:1'], 'generation-1')
+      ).rejects.toThrow(/changed/)
+      await commitWalletMetadataDeletion(projected.id, ['account:0', 'account:1'], 'generation-1')
+      expect(storage.values.wallet_state.state.wallets).toEqual([])
+      expect(await getWalletDeletionRecord(projected.id)).toEqual({
+        accountIds: ['account:0', 'account:1'],
+        credentialGenerationId: 'generation-1'
+      })
+    } finally {
+      storage.restore()
+    }
+  })
+
   test('stale writes cannot drop new wallets or accounts or restore a deleted wallet', async () => {
     const stale = { state: { wallets: [wallet] } }
     const storage = mockStorage({ wallet_state: stale })
