@@ -293,6 +293,7 @@ export {
   type EvmLatestBlockFee,
   type EvmRpcBlockTag,
   type EvmRpcCall,
+  type EvmRpcCallBlockTag,
   type EvmRpcErrorCode,
   type EvmTransactionReceipt,
   type EvmTransactionLocation,

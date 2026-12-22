@@ -801,14 +801,34 @@ test.describe('Background EVM dApp handler', () => {
             {
               to: '0x2222222222222222222222222222222222222222',
               value: '0x1',
-              data: '0x'
-            }
+              input: '0x',
+              maxFeePerGas: '0x77359400',
+              maxPriorityFeePerGas: '0x3b9aca00',
+              type: '0x2'
+            },
+            'latest'
           ]
         },
         'https://dapp.example',
         {}
       )
     ).resolves.toBe('0x5208')
+    await expect(
+      state.handler.request(
+        {
+          method: 'eth_call',
+          params: [
+            {
+              to: '0x2222222222222222222222222222222222222222',
+              input: '0x12345678'
+            },
+            '0x10'
+          ]
+        },
+        'https://dapp.example',
+        {}
+      )
+    ).resolves.toBe('0x1234')
 
     expect(state.rpcReads).toEqual([
       {
@@ -834,6 +854,16 @@ test.describe('Background EVM dApp handler', () => {
           valueRaw: '1',
           data: '0x'
         }
+      },
+      {
+        method: 'eth_call',
+        call: {
+          from: privateExecutionAddress,
+          to: '0x2222222222222222222222222222222222222222',
+          valueRaw: '0',
+          data: '0x12345678'
+        },
+        blockTag: '0x10'
       }
     ])
   })

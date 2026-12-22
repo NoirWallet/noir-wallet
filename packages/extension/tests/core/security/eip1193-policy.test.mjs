@@ -3,7 +3,9 @@ import { expect } from '@playwright/test'
 
 import {
   Eip1193ProviderError,
+  parseEip1193Call,
   parseEip1193ChainRequest,
+  parseEip1193EstimateGas,
   parseEip1193Transfer,
   parseEthAccountsPermissionRequest,
   parsePersonalSignRequest,
@@ -102,6 +104,23 @@ test.describe('EIP-1193 request policy', () => {
         )
       ).toThrow(/HTTPS/)
     }
+    expect(
+      parseEip1193ChainRequest(
+        [
+          {
+            chainId: '0x539',
+            chainName: 'Nullable Explorer Chain',
+            nativeCurrency: { name: 'Coin', symbol: 'COIN', decimals: 18 },
+            rpcUrls: ['wss://ws.example', 'https://clean.example'],
+            blockExplorerUrls: null
+          }
+        ],
+        { allowAddChainMetadata: true }
+      ).metadata
+    ).toMatchObject({
+      rpcUrls: ['https://clean.example/'],
+      blockExplorerUrls: []
+    })
     expect(() => parseEthAccountsPermissionRequest([{ eth_accounts: {} }])).not.toThrow()
     expect(() =>
       parseEthAccountsPermissionRequest([{ eth_accounts: {}, snap_dialog: {} }])
@@ -181,9 +200,82 @@ test.describe('EIP-1193 request policy', () => {
         amountRaw: '1'
       }
     })
+    expect(
+      parseEip1193Transfer(
+        [
+          {
+            from: sender,
+            to: recipient,
+            value: '0x00',
+            input: '0xAABBCCDD',
+            gas: '0x05208',
+            nonce: undefined
+          }
+        ],
+        chain
+      )
+    ).toEqual({
+      from: sender,
+      kind: 'contract-call',
+      intent: {
+        chainId: chain.chainId,
+        contractAddress: recipient,
+        valueRaw: '0',
+        calldata: '0xaabbccdd'
+      }
+    })
+    expect(() =>
+      parseEip1193Transfer(
+        [{ from: sender, to: recipient, value: '0x1', data: '0x1234', input: '0x5678' }],
+        chain
+      )
+    ).toThrow(/match/i)
     expect(() =>
       parseEip1193Transfer([{ from: sender, to: recipient, value: '0x1', gas: '21000' }], chain)
     ).toThrow(/gas limit/i)
+  })
+
+  test('accepts validated fee hints on eth_estimateGas and pinned block tags on eth_call', () => {
+    expect(
+      parseEip1193EstimateGas(
+        [
+          {
+            from: sender,
+            to: recipient,
+            value: '0x01',
+            input: '0xAABBCCDD',
+            gas: '0x05208',
+            maxFeePerGas: '0x77359400',
+            maxPriorityFeePerGas: '0x3b9aca00',
+            type: '0x2'
+          },
+          'latest'
+        ],
+        chain.chainId
+      )
+    ).toEqual({
+      from: sender,
+      to: recipient,
+      valueRaw: '1',
+      data: '0xaabbccdd'
+    })
+    expect(() =>
+      parseEip1193EstimateGas([{ from: sender, to: recipient, gas: '21000' }], chain.chainId)
+    ).toThrow(/gas limit/i)
+    expect(parseEip1193Call([{ to: recipient, input: '0x1234' }, '0x0010'], chain.chainId)).toEqual(
+      {
+        to: recipient,
+        valueRaw: '0',
+        data: '0x1234',
+        blockTag: '0x10'
+      }
+    )
+    for (const blockTag of ['safe', 'finalized', 'earliest']) {
+      expect(parseEip1193Call([{ to: recipient }, blockTag], chain.chainId).blockTag).toBe(blockTag)
+    }
+    expect(() => parseEip1193Call([{ to: recipient }, 'invalid-tag'], chain.chainId)).toThrow(
+      /block tag/i
+    )
   })
 
   test('classifies dynamic ERC-20 transfers and PEA-owned transferFrom calls', () => {
@@ -255,6 +347,10 @@ test.describe('EIP-1193 request policy', () => {
     const parsed = parsePersonalSignRequest(['0x48656c6c6f', sender])
     expect(parsed.address).toBe(sender)
     expect([...parsed.message]).toEqual([72, 101, 108, 108, 111])
+    expect(parsePersonalSignRequest(['0x48656c6c6f', sender, ''])).toEqual(parsed)
+    expect(() => parsePersonalSignRequest(['0x48656c6c6f', sender, 'password'])).toThrow(
+      /personal_sign requires/
+    )
   })
 
   test('accepts a plain JSON login payload without changing the bytes approved for signing', () => {

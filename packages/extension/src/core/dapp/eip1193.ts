@@ -103,7 +103,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
   const allowedSet = new Set(allowed)
-  return Object.keys(value).every(key => allowedSet.has(key))
+  return Object.entries(value).every(([key, entry]) => entry === undefined || allowedSet.has(key))
 }
 
 export function parseEvmAddress(value: unknown, label = 'EVM address'): string {
@@ -247,7 +247,7 @@ export function parseEip1193ChainRequest(
       }),
       rpcUrls: parseUrlArray(value.rpcUrls, 'RPC URLs', true, true),
       blockExplorerUrls:
-        value.blockExplorerUrls === undefined
+        value.blockExplorerUrls == null
           ? Object.freeze([])
           : parseUrlArray(value.blockExplorerUrls, 'Block explorer URLs', false)
     })
@@ -269,12 +269,49 @@ export function parseEthAccountsPermissionRequest(params: readonly unknown[] | u
 
 function parseQuantity(value: unknown, label: string): bigint {
   if (value === undefined) return 0n
-  if (typeof value !== 'string' || !/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]*)$/.test(value)) {
-    invalidParams(`${label} must be a canonical hexadecimal quantity.`)
+  if (typeof value !== 'string' || value.length > 66 || !/^0x[0-9a-fA-F]+$/.test(value)) {
+    invalidParams(`${label} must be a hexadecimal quantity.`)
   }
   const parsed = BigInt(value)
   if (parsed >= 1n << 256n) invalidParams(`${label} exceeds uint256.`)
   return parsed
+}
+
+function resolveCalldata(record: Record<string, unknown>, label: string): string {
+  const data = record.data === undefined ? undefined : parseHexData(record.data, label, 128 * 1024)
+  const input =
+    record.input === undefined
+      ? undefined
+      : parseHexData(record.input, `${label} input`, 128 * 1024)
+  if (data !== undefined && input !== undefined && data !== input) {
+    invalidParams(`${label} data and input must match when both are provided.`)
+  }
+  return data ?? input ?? '0x'
+}
+
+const TRANSACTION_FEE_HINT_KEYS: readonly string[] = [
+  'gas',
+  'gasLimit',
+  'gasPrice',
+  'maxFeePerGas',
+  'maxPriorityFeePerGas',
+  'type'
+]
+
+function validateTransactionFeeHints(transaction: Record<string, unknown>): void {
+  for (const [key, label] of [
+    ['gas', 'Transaction gas limit'],
+    ['gasLimit', 'Transaction gas limit'],
+    ['gasPrice', 'Transaction gas price'],
+    ['maxFeePerGas', 'Transaction maximum fee per gas'],
+    ['maxPriorityFeePerGas', 'Transaction maximum priority fee per gas']
+  ] as const) {
+    if (transaction[key] !== undefined) parseQuantity(transaction[key], label)
+  }
+  if (transaction.type !== undefined) {
+    const transactionType = parseQuantity(transaction.type, 'Transaction type')
+    if (transactionType > 2n) invalidParams('Transaction type is not supported.')
+  }
 }
 
 function parseHexData(value: unknown, label: string, maximumBytes: number): string {
@@ -308,12 +345,19 @@ export interface ParsedEip1193Transfer {
 
 export type Eip1193ReadBlockTag = 'latest' | 'pending'
 
+export type Eip1193CallBlockTag =
+  | Eip1193ReadBlockTag
+  | 'safe'
+  | 'finalized'
+  | 'earliest'
+  | `0x${string}`
+
 export interface ParsedEip1193ReadCall {
   readonly from?: string
   readonly to: string
   readonly valueRaw: string
   readonly data: string
-  readonly blockTag: Eip1193ReadBlockTag
+  readonly blockTag: Eip1193CallBlockTag
 }
 
 function parseReadBlockTag(value: unknown, label: string): Eip1193ReadBlockTag {
@@ -323,23 +367,45 @@ function parseReadBlockTag(value: unknown, label: string): Eip1193ReadBlockTag {
   return value
 }
 
+function parseCallBlockTag(value: unknown, label: string): Eip1193CallBlockTag {
+  if (
+    value === 'latest' ||
+    value === 'pending' ||
+    value === 'safe' ||
+    value === 'finalized' ||
+    value === 'earliest'
+  ) {
+    return value
+  }
+  if (typeof value === 'string' && value.length <= 18 && /^0x[0-9a-fA-F]+$/.test(value)) {
+    const parsed = BigInt(value)
+    if (parsed < 1n << 64n) return `0x${parsed.toString(16)}`
+  }
+  invalidParams(`${label} block tag is invalid.`)
+}
+
 function parseReadCallObject(
   value: unknown,
-  expectedChainId: ChainId
+  expectedChainId: ChainId,
+  options: { readonly allowFeeHints?: boolean } = {}
 ): Omit<ParsedEip1193ReadCall, 'blockTag'> {
   if (!isRecord(value)) invalidParams('An EVM call object is required.')
-  if (!hasOnlyKeys(value, ['from', 'to', 'value', 'data', 'chainId'])) {
+  const allowedKeys = options.allowFeeHints
+    ? ['from', 'to', 'value', 'data', 'input', 'chainId', ...TRANSACTION_FEE_HINT_KEYS]
+    : ['from', 'to', 'value', 'data', 'input', 'chainId']
+  if (!hasOnlyKeys(value, allowedKeys)) {
     throw new Eip1193ProviderError(
       4200,
       'This release supports bounded EVM contract reads and gas estimates only.'
     )
   }
+  if (options.allowFeeHints) validateTransactionFeeHints(value)
   assertOptionalChainId(value.chainId, expectedChainId)
   return Object.freeze({
     ...(value.from === undefined ? {} : { from: parseEvmAddress(value.from, 'Call sender') }),
     to: parseEvmAddress(value.to, 'Call recipient'),
     valueRaw: parseQuantity(value.value, 'Call value').toString(),
-    data: value.data === undefined ? '0x' : parseHexData(value.data, 'Call data', 128 * 1024)
+    data: resolveCalldata(value, 'Call data')
   })
 }
 
@@ -352,7 +418,7 @@ export function parseEip1193Call(
   }
   return Object.freeze({
     ...parseReadCallObject(params[0], expectedChainId),
-    blockTag: parseReadBlockTag(params[1] ?? 'latest', 'eth_call')
+    blockTag: parseCallBlockTag(params[1] ?? 'latest', 'eth_call')
   })
 }
 
@@ -360,10 +426,13 @@ export function parseEip1193EstimateGas(
   params: readonly unknown[] | undefined,
   expectedChainId: ChainId
 ): Omit<ParsedEip1193ReadCall, 'blockTag'> {
-  if (!Array.isArray(params) || params.length !== 1) {
-    invalidParams('eth_estimateGas requires a single call object.')
+  if (!Array.isArray(params) || params.length < 1 || params.length > 2) {
+    invalidParams('eth_estimateGas requires a call object and optional block tag.')
   }
-  return parseReadCallObject(params[0], expectedChainId)
+  if (params.length === 2 && params[1] !== undefined) {
+    parseReadBlockTag(params[1], 'eth_estimateGas')
+  }
+  return parseReadCallObject(params[0], expectedChainId, { allowFeeHints: true })
 }
 
 export function parseEip1193AddressBlockRequest(
@@ -405,41 +474,26 @@ export function parseEip1193Transfer(
     'to',
     'value',
     'data',
+    'input',
     'chainId',
-    'gas',
-    'gasLimit',
-    'gasPrice',
-    'maxFeePerGas',
-    'maxPriorityFeePerGas',
-    'type'
+    ...TRANSACTION_FEE_HINT_KEYS
   ]
-  const unsupportedKey = Object.keys(transaction).find(key => !supportedKeys.includes(key))
+  const unsupportedKey = Object.keys(transaction).find(
+    key => transaction[key] !== undefined && !supportedKeys.includes(key)
+  )
   if (unsupportedKey !== undefined) {
     throw new Eip1193ProviderError(
       4200,
       `Transaction field "${unsupportedKey}" is not supported. Noir Wallet prepares its own nonce and fees.`
     )
   }
-  for (const [key, label] of [
-    ['gas', 'Transaction gas limit'],
-    ['gasLimit', 'Transaction gas limit'],
-    ['gasPrice', 'Transaction gas price'],
-    ['maxFeePerGas', 'Transaction maximum fee per gas'],
-    ['maxPriorityFeePerGas', 'Transaction maximum priority fee per gas']
-  ] as const) {
-    if (transaction[key] !== undefined) parseQuantity(transaction[key], label)
-  }
-  if (transaction.type !== undefined) {
-    const transactionType = parseQuantity(transaction.type, 'Transaction type')
-    if (transactionType > 2n) invalidParams('Transaction type is not supported.')
-  }
+  validateTransactionFeeHints(transaction)
   const from = parseEvmAddress(transaction.from, 'Transaction sender')
   const to = parseEvmAddress(transaction.to, 'Transaction recipient')
   if (/^0x0{40}$/.test(to)) invalidParams('Transaction recipient cannot be the zero address.')
   assertOptionalChainId(transaction.chainId, input.chainId)
   const value = parseQuantity(transaction.value, 'Transaction value')
-  const data =
-    transaction.data === undefined ? '0x' : parseHexData(transaction.data, 'data', 128 * 1024)
+  const data = resolveCalldata(transaction, 'data')
 
   if (data === '0x') {
     if (value === 0n) invalidParams('Native transfers must send a non-zero amount.')
@@ -524,7 +578,11 @@ export interface ParsedPersonalSignRequest {
 export function parsePersonalSignRequest(
   params: readonly unknown[] | undefined
 ): ParsedPersonalSignRequest {
-  if (!Array.isArray(params) || params.length !== 2) {
+  if (
+    !Array.isArray(params) ||
+    (params.length !== 2 &&
+      !(params.length === 3 && (params[2] === undefined || params[2] === null || params[2] === '')))
+  ) {
     invalidParams('personal_sign requires [message, address].')
   }
   const [message, signer] = params
