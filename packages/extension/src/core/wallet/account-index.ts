@@ -88,6 +88,23 @@ export function usableSoftwareAccountIndexes(
   return [...new Set(indexes.filter(isSoftwareAccountIndex))].sort((left, right) => left - right)
 }
 
+export function planSoftwareAccountIndexes(input: {
+  readonly liveIndexes: readonly number[]
+  readonly reservedIndexes: readonly number[]
+  readonly wasmIndexes: readonly (number | null)[]
+}): {
+  readonly occupiedIndexes: readonly SoftwareAccountIndex[]
+  readonly derivationIndex: SoftwareAccountIndex
+} {
+  return {
+    occupiedIndexes: usableSoftwareAccountIndexes(input.liveIndexes, input.wasmIndexes),
+    derivationIndex: selectNextZcashAccountIndex(
+      [...input.liveIndexes, ...input.reservedIndexes],
+      input.wasmIndexes
+    )
+  }
+}
+
 export function selectNextZcashAccountIndex(
   metadataIndexes: readonly number[],
   wasmIndexes: readonly (number | null)[]

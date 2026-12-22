@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   MAX_SELECTABLE_ACCOUNT_INDEX,
+  planSoftwareAccountIndexes,
   selectNextZcashAccountIndex,
   softwareAccountPageForIndex,
   softwareAccountPageIndexes
@@ -47,6 +48,28 @@ test.describe('Zcash account index selection', () => {
     expect(() => selectNextZcashAccountIndex([], [1.5])).toThrow(/invalid/i)
     expect(() => selectNextZcashAccountIndex([SIGNING_ACCOUNT_INDEX + 1], [])).toThrow(/invalid/i)
     expect(() => selectNextZcashAccountIndex([Number.NaN], [])).toThrow(/invalid/i)
+  })
+})
+
+test.describe('software account draft indexes', () => {
+  test('lets a deleted index be chosen again while the next suggestion still skips it', () => {
+    expect(
+      planSoftwareAccountIndexes({
+        liveIndexes: [1],
+        reservedIndexes: [0],
+        wasmIndexes: [1]
+      })
+    ).toEqual({ occupiedIndexes: [1], derivationIndex: 2 })
+  })
+
+  test('keeps a live index and a leftover WASM index occupied', () => {
+    expect(
+      planSoftwareAccountIndexes({
+        liveIndexes: [1],
+        reservedIndexes: [],
+        wasmIndexes: [0, 1]
+      })
+    ).toEqual({ occupiedIndexes: [0, 1], derivationIndex: 2 })
   })
 })
 
