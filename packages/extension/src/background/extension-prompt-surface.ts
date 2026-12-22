@@ -553,7 +553,7 @@ export async function openExtensionPrompt(
 
 export function isAssignedSidePanelPromptSender(
   sender: chrome.runtime.MessageSender,
-  session: ExtensionPromptSession
+  session: Pick<ExtensionPromptSession, 'surface' | 'windowId' | 'documentId' | 'route'>
 ): boolean {
   if (session.surface !== 'side-panel' || !session.documentId) return false
   if (!isSidePanelPageSender(sender)) return false
@@ -578,5 +578,17 @@ export function isAssignedSidePanelPromptSender(
       candidate.documentId === session.documentId &&
       candidate.route === session.route &&
       !candidate.settled
+  )
+}
+
+/** Matches the side panel assigned to the open prompt at this route. */
+export function isSidePanelPromptSender(
+  sender: chrome.runtime.MessageSender,
+  route: string
+): boolean {
+  return [...prompts.values()].some(
+    prompt =>
+      prompt.route === route &&
+      isAssignedSidePanelPromptSender(sender, { ...prompt, surface: 'side-panel' })
   )
 }
