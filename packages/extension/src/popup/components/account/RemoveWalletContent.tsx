@@ -15,7 +15,8 @@ export function RemoveWalletContent({
   removesLastWallet,
   onRemove,
   onCancel,
-  onViewBackup
+  onViewBackup,
+  onBusyChange
 }: {
   walletId: string
   accountId: string
@@ -23,6 +24,7 @@ export function RemoveWalletContent({
   onRemove: (verification: WalletBackupVerification) => Promise<void>
   onCancel: () => void
   onViewBackup: () => void
+  onBusyChange?: (busy: boolean) => void
 }) {
   const { t } = useTranslation()
   const verification = useWalletBackupVerification(walletId)
@@ -34,6 +36,10 @@ export function RemoveWalletContent({
   useEffect(() => {
     void prepare()
   }, [prepare])
+
+  useEffect(() => {
+    onBusyChange?.(isSubmitting)
+  }, [isSubmitting, onBusyChange])
 
   useEffect(() => {
     const generation = nearGeneration.current + 1
