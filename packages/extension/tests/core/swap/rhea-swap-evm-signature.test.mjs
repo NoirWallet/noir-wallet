@@ -433,7 +433,7 @@ test('cancelling an unsigned review releases the command and invalidates the app
   const review = await harness.prepare()
   await harness.coordinator.cancel(quoteHandle)
   expect(harness.commands.size).toBe(0)
-  expect(harness.state.discarded).toBe(true)
+  expect(harness.state.discarded).toBe(false)
   await expect(harness.confirm(review)).rejects.toThrow('unavailable')
   expect(harness.state.submissions).toEqual([])
 })

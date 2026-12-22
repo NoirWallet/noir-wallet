@@ -2388,6 +2388,15 @@ function SwapWorkflow({
     ])
   }, [])
 
+  const discardQuoteHandles = (handles: readonly (string | null | undefined)[]) => {
+    const seen = new Set<string>()
+    for (const handle of handles) {
+      if (!handle || seen.has(handle)) continue
+      seen.add(handle)
+      void rheaSwapClient.discard(handle).catch(() => {})
+    }
+  }
+
   useEffect(() => {
     const activeScope =
       effectiveWalletId && effectiveAccountId
@@ -2412,7 +2421,9 @@ function SwapWorkflow({
     setSubmittedApproval(null)
     setApprovalError(null)
     resetQuoteReview()
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     setViewStep('input')
     setQuoteResult(null)
     setLiveQuoteKey(null)
@@ -3919,6 +3930,8 @@ function SwapWorkflow({
               await quoteDepositTransferClient.reject(action.transfer).catch(() => {})
             if (action.kind === 'signing')
               await rheaSwapClient.cancelExecution(binding.quoteHandle).catch(() => {})
+            if (newlyQuoted && resultToReview)
+              await rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
             return
           }
           if (action.kind === 'blocked') preparationNotice = action.notice
@@ -4333,7 +4346,9 @@ function SwapWorkflow({
     const scope = activeScopeRef.current
     const refreshTarget = createSwapQuoteRefreshTarget(liveQuoteRequest)
     setIsPrivateFundingSubmitting(false)
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     await discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     if (sequence !== quoteRequestSequence.current || scope !== activeScopeRef.current) return
     reviewAfterQuoteRefresh.current = refreshTarget
     autoReviewStartedScope.current = null
@@ -4346,6 +4361,7 @@ function SwapWorkflow({
   }, [
     discardPreparedQuoteTransfer,
     liveQuoteRequest,
+    quoteResult?.quoteHandle,
     reviewLiveQuote,
     swap.setDepositAddress,
     viewStep
@@ -4449,7 +4465,9 @@ function SwapWorkflow({
       if (viewStep !== 'review' || isPreparingReview || isSending || hasInsufficientFunds) return
       if (rheaSigningReview.review.expiresAt <= Date.now()) {
         setViewStep('input')
+        const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
         await discardPreparedQuoteTransfer()
+        discardQuoteHandles(abandonedQuoteHandles)
         return
       }
       return submitSigningReview(rheaSigningReview)
@@ -5306,7 +5324,9 @@ function SwapWorkflow({
   const invalidateDraft = useCallback(() => {
     quoteRequestSequence.current += 1
     reviewAfterQuoteRefresh.current = null
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     setQuoteResult(null)
     setRheaReview(null)
     setLiveQuoteKey(null)
@@ -5314,7 +5334,13 @@ function SwapWorkflow({
     swap.resetSwap()
     swap.setIsQuoting(false)
     clearMaximum()
-  }, [discardPreparedQuoteTransfer, swap.resetSwap, swap.setIsQuoting, clearMaximum])
+  }, [
+    discardPreparedQuoteTransfer,
+    quoteResult?.quoteHandle,
+    swap.resetSwap,
+    swap.setIsQuoting,
+    clearMaximum
+  ])
 
   const handleSwitchTokens = useCallback(() => {
     if (!canSwitchTokens) return
@@ -5900,13 +5926,21 @@ function SwapWorkflow({
     reviewAfterQuoteRefresh.current = null
     setApprovalRecovery(null)
     setIsPrivateFundingSubmitting(false)
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     if (privateBalanceTransferRequested) {
       goBack()
       return
     }
     setViewStep('input')
-  }, [discardPreparedQuoteTransfer, goBack, privateBalanceTransferRequested, resetQuoteReview])
+  }, [
+    discardPreparedQuoteTransfer,
+    goBack,
+    privateBalanceTransferRequested,
+    quoteResult?.quoteHandle,
+    resetQuoteReview
+  ])
 
   const handleEditAfterApprovalFailure = () => {
     if (
@@ -5927,7 +5961,9 @@ function SwapWorkflow({
   const returnFromPublicPrivacySend = () => {
     quoteRequestSequence.current += 1
     reviewAfterQuoteRefresh.current = null
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     if (!publicPrivacySendRoute || !requestedSourceAssetId) {
       navigate('/send', { replace: true })
       return

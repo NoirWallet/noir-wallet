@@ -199,7 +199,10 @@ function createHarness(overrides = {}) {
         chainId: 'near:mainnet',
         operation: 'transaction',
         summary,
-        payloadFingerprint: { algorithm: 'sha256', digestHex: fingerprints[index] },
+        payloadFingerprint: {
+          algorithm: 'sha256',
+          digestHex: fingerprints[index % fingerprints.length]
+        },
         execution: overrides.external
           ? { kind: 'external', request: { encoding: 'base64', value: payloadBase64 } }
           : { kind: 'internal' },
@@ -662,14 +665,13 @@ test('records an executed NEAR swap when a later broadcast is rejected', async (
   expect(harness.store.values.size).toBe(0)
 })
 
-test('cancels every unsigned NEAR command and discards the quote', async () => {
+test('cancels every unsigned NEAR command', async () => {
   const harness = createHarness()
   await harness.coordinator.prepare(binding().quoteHandle, binding())
   await harness.client.cancelExecution(binding().quoteHandle)
 
   expect(harness.calls).toContain('cancel:command-near-0')
   expect(harness.calls).toContain('cancel:command-near-1')
-  expect(harness.calls).toContain('discard')
   expect(harness.store.values.size).toBe(0)
 })
 
