@@ -126,7 +126,8 @@ test('blocks incognito deposit and swap when an ML-DSA-only NEAR key cannot sign
     nearAccountId: 'alice.near',
     privateKeyScheme: 'ml-dsa-65',
     primaryScheme: 'ml-dsa-65',
-    ed25519FullAccessOnChain: false
+    ed25519FullAccessOnChain: false,
+    ed25519KeyOnDevice: false
   }
   const source = { kind: 'private-key', chainFamily: 'near' }
   expect(

@@ -177,7 +177,8 @@ describe('Confidential identity dispatch', () => {
       nearAccountId: 'alice.near',
       privateKeyScheme: 'ml-dsa-65',
       primaryScheme: 'ml-dsa-65',
-      ed25519FullAccessOnChain: false
+      ed25519FullAccessOnChain: false,
+      ed25519KeyOnDevice: false
     }
     const nearKey = { kind: 'private-key', chainFamily: 'near' }
     const ledger = {

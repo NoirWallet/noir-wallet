@@ -379,5 +379,10 @@ export const onboardingMessages = {
     'Set an Ed25519 key as primary to use Shield',
     'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',
     '請將 Ed25519 金鑰設為主要金鑰，才能使用 Shield'
+  ],
+  nearKeyUnsupportedSwitch: [
+    'Set the Ed25519 key as primary to use Shield',
+    'Shield를 사용하려면 Ed25519 키를 기본 키로 설정하세요',
+    '請將 Ed25519 金鑰設為主要金鑰，才能使用 Shield'
   ]
 } as const satisfies MessageCatalog

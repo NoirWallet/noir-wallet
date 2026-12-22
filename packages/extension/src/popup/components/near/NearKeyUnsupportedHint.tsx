@@ -9,15 +9,20 @@ import {
 export function NearKeyUnsupportedHint({
   className,
   walletId,
-  accountId
+  accountId,
+  hasEd25519Key
 }: {
   readonly className?: string
   readonly walletId?: string | null
   readonly accountId?: string | null
+  readonly hasEd25519Key?: boolean
 }) {
   const { t } = useTranslation()
   const { navigate } = useNavigate()
-  const text = t('onboarding.nearKeyUnsupported')
+  const switchKey = hasEd25519Key === true
+  const text = t(
+    switchKey ? 'onboarding.nearKeyUnsupportedSwitch' : 'onboarding.nearKeyUnsupported'
+  )
   const scope = readNearAccessKeyScope(walletId ?? null, accountId ?? null)
   if (!scope) return <InlineError tone="warning" message={text} className={className} />
   const path = nearAccessKeysPath(scope)
@@ -34,7 +39,7 @@ export function NearKeyUnsupportedHint({
             onClick={() => navigate(path)}
             className="inline cursor-pointer border-0 bg-transparent p-0 text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            {t('nearAccessKey.addKey')}
+            {t(switchKey ? 'nearAccessKey.switchKey' : 'nearAccessKey.addKey')}
           </button>
         </>
       }

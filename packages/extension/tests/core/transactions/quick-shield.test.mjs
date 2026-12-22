@@ -164,7 +164,8 @@ const blockedNearKey = {
   nearAccountId: NEAR_ACCOUNT,
   privateKeyScheme: 'ml-dsa-65',
   primaryScheme: 'ml-dsa-65',
-  ed25519FullAccessOnChain: false
+  ed25519FullAccessOnChain: false,
+  ed25519KeyOnDevice: false
 }
 
 test('a mnemonic EVM principal can quick-shield funded NEAR and EVM catalog assets', () => {
