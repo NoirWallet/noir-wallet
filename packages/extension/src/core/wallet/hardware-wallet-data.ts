@@ -1,5 +1,6 @@
 import {
   zcashDeviceOperations,
+  registeredCredentials,
   type ZcashDeviceVendor
 } from '@/core/keyring/domain/hardware-capabilities'
 import type { HardwareWalletData } from '@/types'
@@ -57,7 +58,11 @@ export type LedgerHardwareCredential =
   | LedgerZcashHardwareCredential
   | LedgerMultichainHardwareCredential
 
-export type StoredHardwareCredential = KeystoneHardwareCredential | LedgerHardwareCredential
+export interface HardwareCredentialTypes {
+  ledger: LedgerHardwareCredential
+  keystone: KeystoneHardwareCredential
+}
+export type StoredHardwareCredential = HardwareCredentialTypes[keyof HardwareCredentialTypes]
 
 export { isZcashHardwareKeySource } from '@/core/keyring/domain/hardware-capabilities'
 
@@ -578,6 +583,8 @@ export function parseKeystoneHardwareCredential(value: unknown): KeystoneHardwar
         }))
       )
       for (const binding of incognitoBindings) {
+        if (binding.scheme === 'hardware-incognito-near-v1')
+          throw new Error('Unsupported Keystone binding')
         const derived = deriveKeystoneIncognito(
           parsed.accountExport,
           binding.publicPath,
@@ -630,8 +637,15 @@ export function parseStoredKeystoneHardwareCredential(value: unknown): KeystoneH
 }
 
 export function parseStoredHardwareCredential(value: unknown): StoredHardwareCredential {
-  if (isRecord(value) && value.vendor === 'ledger') {
-    return parseLedgerHardwareCredential(value)
+  if (isRecord(value) && 'vendor' in value) {
+    const vendor = value.vendor
+    if (vendor === 'ledger') return parseLedgerHardwareCredential(value)
+    if (vendor === 'keystone') return parseStoredKeystoneHardwareCredential(value)
+    const adapter = typeof vendor === 'string' && registeredCredentials(vendor)
+    if (!adapter) throw new Error('Unknown hardware credential')
+    const credential = adapter.parse(value)
+    if (credential.vendor !== vendor) throw new Error('Hardware credential vendor mismatch')
+    return credential
   }
   if (isRecord(value) && value.schemaVersion === undefined && value.deviceModel !== undefined) {
     const allowed = new Set([
@@ -692,4 +706,22 @@ export function legacyZcashHardwareWalletData(
   if (credential.accountExport.protocol !== 'zcash-accounts-v1') return null
   const { ufvk, seedFingerprintHex, accountHdIndex } = credential.accountExport
   return Object.freeze({ ufvk, seedFingerprintHex, accountHdIndex })
+}
+
+/** Resolve the Zcash UFVK a hardware export should use for one network and HD index. */
+export function resolveHardwareZcashCredentialForDerivation(
+  credential: StoredHardwareCredential,
+  query?: { readonly derivationIndex: number; readonly network: 'mainnet' | 'testnet' }
+): HardwareWalletData | null {
+  if (!query) return legacyZcashHardwareWalletData(credential)
+  const schema3 =
+    credential.vendor === 'ledger' && credential.accountExport.protocol === 'ledger-accounts-v1'
+  const hw = legacyZcashHardwareWalletData(
+    credential,
+    schema3
+      ? { network: query.network }
+      : { accountIndex: query.derivationIndex, network: query.network }
+  )
+  if (!hw || hw.accountHdIndex !== query.derivationIndex) return null
+  return hw
 }

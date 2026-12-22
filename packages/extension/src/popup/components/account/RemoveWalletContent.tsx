@@ -12,17 +12,17 @@ type NearRemovalAck = 'pending' | 'not-required' | 'required' | 'unavailable'
 export function RemoveWalletContent({
   walletId,
   accountId,
-  removesLastWallet,
   onRemove,
   onCancel,
-  onViewBackup
+  onViewBackup,
+  onBusyChange
 }: {
   walletId: string
   accountId: string
-  removesLastWallet: boolean
   onRemove: (verification: WalletBackupVerification) => Promise<void>
   onCancel: () => void
   onViewBackup: () => void
+  onBusyChange?: (busy: boolean) => void
 }) {
   const { t } = useTranslation()
   const verification = useWalletBackupVerification(walletId)
@@ -34,6 +34,10 @@ export function RemoveWalletContent({
   useEffect(() => {
     void prepare()
   }, [prepare])
+
+  useEffect(() => {
+    onBusyChange?.(isSubmitting)
+  }, [isSubmitting, onBusyChange])
 
   useEffect(() => {
     const generation = nearGeneration.current + 1
@@ -66,8 +70,7 @@ export function RemoveWalletContent({
       }}
     >
       <p className="text-sm text-muted">
-        {t('account.verifyToRemove')}
-        {removesLastWallet ? ` ${t('account.afterLastWalletRemoval')}` : null}{' '}
+        {t('account.verifyToRemove')}{' '}
         <button type="button" className="text-primary underline" onClick={onViewBackup}>
           {t('account.viewSecretPhrase')}
         </button>

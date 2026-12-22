@@ -307,6 +307,12 @@ export function Home({
     connectedDApp?.evmAuthorization ||
     connectedDApp?.chainAuthorizations?.some(grant => grant.chainId.startsWith('eip155:'))
   )
+  const currentDAppUsesNear = Boolean(
+    connectedDApp?.chainAuthorizations?.some(
+      grant => grant.chainId === 'near' || grant.chainId.startsWith('near:')
+    )
+  )
+  const currentDAppUsesExecutionMode = currentDAppUsesEvm || currentDAppUsesNear
   const [pendingModeChange, setPendingModeChange] = useState<{
     scopeKey: string
     mode: DAppExecutionMode | null
@@ -798,9 +804,7 @@ export function Home({
   const dappModeControl = supportsDAppExecutionMode
     ? {
         busy: !modeActionsReady || dappExecutionMode.updating || modeSwitchPending,
-        incognitoAvailable:
-          dappExecutionMode.state?.privateAvailable === true &&
-          dappExecutionMode.state.privateSetupCompleted === true,
+        incognitoAvailable: dappExecutionMode.state?.privateAvailable === true,
         onChange: handleDAppExecutionModeChange
       }
     : undefined
@@ -1054,6 +1058,7 @@ export function Home({
               className="mb-4 px-5"
               walletId={effectiveWalletId}
               accountId={effectiveAccountId}
+              hasEd25519Key={nearMessageKey?.ed25519KeyOnDevice === true}
             />
           ) : null}
 
@@ -1314,12 +1319,12 @@ export function Home({
           favicon={connectedDApp.favicon}
           accountName={accountDisplayName}
           executionMode={
-            !currentDAppUsesEvm || !supportsDAppExecutionMode
+            !currentDAppUsesExecutionMode || !supportsDAppExecutionMode
               ? 'main'
               : (dappExecutionMode.state?.mode ?? null)
           }
           darkPalette={darkDAppBar}
-          modeControl={currentDAppUsesEvm ? dappModeControl : undefined}
+          modeControl={currentDAppUsesExecutionMode ? dappModeControl : undefined}
           onConnect={() => connectCurrentAccount(connectedDApp.origin)}
         />
       )}

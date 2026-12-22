@@ -550,7 +550,7 @@ function listedViews(input: {
   readonly records?: readonly NearAccessKeyRecord[]
   readonly chainKeys?: readonly { publicKey: string; permission: 'full-access' | 'function-call' }[]
   readonly primaryPublicKey?: string | null
-  readonly management?: 'software' | 'ledger' | 'pea'
+  readonly management?: 'software' | 'hardware' | 'pea'
 }): readonly NearAccessKeyView[] {
   return mergeNearAccessKeyViews({
     scope: SCOPE,
@@ -785,10 +785,13 @@ describe('NEAR access key views', () => {
       records: [ed25519Record(), ed25519Record({ publicKey: ED25519_B })],
       chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
       primaryPublicKey: ED25519_A,
-      management: 'ledger'
+      management: 'hardware'
     })
     assert.deepEqual(findView(ledgerWallet, ED25519_B).actions, ['set-primary', 'export'])
-    assert.deepEqual(findView(ledgerWallet, ED25519_B).revoke, { allowed: false, reason: 'ledger' })
+    assert.deepEqual(findView(ledgerWallet, ED25519_B).revoke, {
+      allowed: false,
+      reason: 'hardware'
+    })
     const peaWallet = listedViews({
       records: [ed25519Record(), ed25519Record({ publicKey: ED25519_B })],
       chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
@@ -818,7 +821,7 @@ describe('NEAR add key options', () => {
       ['mnemonic-24', open, freshMnemonic],
       [
         'ledger',
-        { ...open, walletKind: 'ledger', accountOnChain: false, balanceSufficient: false },
+        { ...open, walletKind: 'hardware', accountOnChain: false, balanceSufficient: false },
         freshMnemonic
       ],
       [

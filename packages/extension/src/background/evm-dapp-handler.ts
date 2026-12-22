@@ -17,7 +17,10 @@ import {
   type EvmDAppReadRpc
 } from '@/infrastructure/chains/evm'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
-import type { EvmMessageExecution, EvmMessageRequest } from './evm-message-execution'
+import type {
+  EvmMessageExecution,
+  EvmMessageRequest
+} from '@/infrastructure/keyring/evm-message-signing'
 import {
   Eip1193ProviderError,
   EVM_DAPP_READ_METHODS,

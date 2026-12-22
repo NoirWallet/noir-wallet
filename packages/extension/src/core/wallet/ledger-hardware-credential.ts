@@ -424,7 +424,7 @@ export function parseLedgerMultichainHardwareCredential(
       : {
           incognitoBindings: parseHardwareIncognitoBindings(
             value.incognitoBindings,
-            accounts.filter(account => account.family === 'evm')
+            accounts.filter(account => account.family === 'evm' || account.family === 'near')
           )
         }),
     ...(value.ledgerSigningTransport === undefined

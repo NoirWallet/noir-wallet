@@ -323,6 +323,7 @@ const requiredEnglish = {
   fullAccessKeys: 'Full access keys',
   importAKey: 'Import a key',
   addKey: 'Add key',
+  switchKey: 'Switch key',
   primary: 'Primary',
   notAdded: 'Not added',
   notOnThisDevice: 'Not on this device',
@@ -359,7 +360,7 @@ const requiredEnglish = {
   insufficientNearRevoke: 'Insufficient NEAR balance. This account cannot revoke this key.',
   insufficientNearSetPrimary:
     'Insufficient NEAR balance. This account cannot set this key as primary.',
-  ledgerReadOnly: 'Ledger cannot add a quantum-resistant key yet',
+  hardwareReadOnly: 'This hardware wallet cannot add a quantum-resistant key yet',
   incorrectPassword: 'Incorrect password',
   setEd25519Primary: 'Set an Ed25519 key as primary to use this feature',
   shieldIntentsUnavailable: 'Shield and Intents will be unavailable',
@@ -413,8 +414,12 @@ test('funding failures name the operation that cannot run', () => {
   assert.equal(nearAccessKeyMessageKey('unknown-code'), 'requestFailed')
   assert.equal(nearAccessKeyMessageKey('access-key-not-found'), 'noFullAccessSigningKey')
   assert.equal(nearAccessKeyMessageKey('draft-not-found'), 'confirmationExpired')
+  assert.equal(nearAccessKeyMessageKey('signing-failed'), 'signingFailed')
+  assert.equal(nearAccessKeyMessageKey('rpc-failed'), 'rpcFailed')
   assert.notEqual(nearAccessKeyMessageKey('access-key-not-found'), 'requestFailed')
   assert.notEqual(nearAccessKeyMessageKey('draft-not-found'), 'requestFailed')
+  assert.notEqual(nearAccessKeyMessageKey('signing-failed'), 'requestFailed')
+  assert.notEqual(nearAccessKeyMessageKey('rpc-failed'), 'requestFailed')
 })
 
 function createHost() {

@@ -4,7 +4,13 @@ import { expect } from '@playwright/test'
 import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential-funding-adapters.ts'
 import { keccak256, parseSignature } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { EvmMessageExecution } from '../../../src/background/evm-message-execution.ts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { testDevice, testEvmCredential } from '../hardware/test-device.mjs'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import { EvmTransactionSigning } from '../../../src/infrastructure/keyring/evm-transaction-signing.ts'
 import { globalPeaReader } from '../../../src/infrastructure/chains/evm/evm-account-identity.ts'
 import { createEvmPersonalMessageSummary } from '../../../src/core/keyring/domain/evm-personal-message-summary.ts'
@@ -162,30 +168,35 @@ test('Shield device signatures bind the exact message, account and approval expi
   let respond = request => account.signMessage({ message: { raw: request.messageHex } })
   const loadContext = async () => ({
     generationId: 'generation:one',
-    keyDomainSource: { kind: 'hardware', vendor: 'ledger', capabilities: ['evm'] },
+    keyDomainSource: { kind: 'hardware', ...testDevice },
     chainAccount: {
       id: `evm:${accountId}`,
+      createdAt: 1,
       scope: { keyDomainId: 'wallet:one', accountId, chainId },
       derivation: { scheme: 'bip44', path },
       identity: { kind: 'account-identifier', value: account.address }
     }
   })
-  const hardware = {
-    getUnlockEpoch: async () => 'unlock-epoch',
-    resolve: async () => ({ derivationPath: path, address: account.address.toLowerCase() }),
-    readPrivateAddress: async () => undefined,
-    sign: async (request, binding) => {
-      requests += 1
-      expect(request.kind).toBe('personal-sign')
-      expect(request.mode).toBe('main')
-      await binding.validate()
-      return { signatureHex: await respond(request) }
+  const lookup = bindHardwareAdapters({
+    [testDevice.vendor]: {
+      evm: {
+        async sign(signer, request, binding) {
+          requests++
+          expect(signer.derivationPath).toBe(path)
+          expect(request.kind).toBe('personal-sign')
+          await binding.validate()
+          return { signatureHex: await respond(request) }
+        }
+      }
     }
-  }
+  })
+  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign)
+  const resolver = await testEvmCredential(await loadContext(), account, other)
+  const hardware = bindEvmMessageDevice(resolver, async () => 'unlock-epoch', sign)
   const signer = new ConfidentialFundingSigner(
     {
       messages: new EvmMessageExecution({ signer: {}, loadContext, hardware }),
-      readers: { readHardwarePrivateAddress: hardware.readPrivateAddress }
+      readers: { readHardwarePrivateAddress: async () => undefined }
     },
     loadContext
   )
@@ -228,6 +239,7 @@ test('Shield binds a Private deposit to its source chain, reviewed bytes and unl
     globalThis.__BUILD_CHANNEL__ = channel
   })
   globalThis.__BUILD_CHANNEL__ = 'development'
+  const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)
   const account = privateKeyToAccount(`0x${'22'.repeat(32)}`)
   const address = account.address.toLowerCase()
   const recipient = `0x${'33'.repeat(20)}`
@@ -254,16 +266,18 @@ test('Shield binds a Private deposit to its source chain, reviewed bytes and unl
   }
   const loadContext = async chainId => ({
     generationId: 'generation:one',
-    keyDomainSource: { kind: 'hardware', vendor: 'ledger', capabilities: ['evm'] },
+    keyDomainSource: { kind: 'hardware', ...testDevice },
     chainAccount: {
       id: `account:${chainId}`,
+      createdAt: 1,
       scope: { keyDomainId: 'wallet:one', accountId: 'account:one', chainId },
       derivation: { scheme: 'bip44', path: "m/44'/60'/0'/0/0" },
-      identity: { kind: 'account-identifier', value: `0x${'11'.repeat(20)}` }
+      identity: { kind: 'account-identifier', value: main.address }
     }
   })
   let epoch = 'first'
-  let derivationPath = "m/44'/60'/1000000'/0/0"
+  const device = await testEvmCredential(await loadContext(prepared.chainId), main, account)
+  let changed = false
   let requests = 0
   const transactions = new EvmTransactionSigning({
     signer: {},
@@ -274,7 +288,9 @@ test('Shield binds a Private deposit to its source chain, reviewed bytes and unl
         resolve: async (chainAccount, mode) => {
           expect(chainAccount.scope.chainId).toBe(prepared.chainId)
           expect(mode).toBe('private')
-          return { vendor: 'ledger', address, derivationPath }
+          const signer = await device.resolve(chainAccount, mode)
+          expect(signer.vendor).toBe(testDevice.vendor)
+          return changed ? { ...signer, derivationPath: "m/44'/60'/1000001'/0/0" } : signer
         }
       },
       async sign(_, serialized, binding) {
@@ -289,7 +305,7 @@ test('Shield binds a Private deposit to its source chain, reviewed bytes and unl
           await account.sign({ hash: keccak256(serialized) })
         )
         if (requests === 2) epoch = 'relocked'
-        if (requests === 3) derivationPath = "m/44'/60'/1000001'/0/0"
+        if (requests === 3) changed = true
         return `${r}${s.slice(2)}0${yParity}`
       }
     }

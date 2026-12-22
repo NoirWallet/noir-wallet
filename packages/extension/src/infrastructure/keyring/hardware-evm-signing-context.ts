@@ -1,5 +1,7 @@
 import { chainAccountsEqual, type ChainAccount } from '@/core/accounts/domain'
 import type { KeyDomainSource } from '@/core/keyring/domain'
+import { registeredCredentials } from '@/core/keyring/domain/hardware-capabilities'
+import { publicKeyToAddress } from 'viem/accounts'
 import { evmPathFields } from '@/core/chains/evm/derivation-path'
 import type { HardwareIncognitoBinding } from '@/core/wallet/hardware-incognito-binding'
 import { HARDWARE_INCOGNITO_SCHEME } from '@/core/wallet/hardware-incognito-path'
@@ -141,6 +143,16 @@ async function authenticateHardwareEvmAccount(
       main: { address, derivationPath }
     }
   }
+  const readKey = registeredCredentials(credential.vendor)?.evmPublicKey
+  if (readKey) {
+    const publicKey = readKey(credential, derivationPath, address)
+    if (
+      !/^0x04[\da-fA-F]{128}$/.test(publicKey) ||
+      publicKeyToAddress(publicKey as `0x${string}`).toLowerCase() !== address
+    )
+      throw new Error('EVM account does not match the authenticated device export')
+    return { ...context, vendor: credential.vendor, main: { address, derivationPath, publicKey } }
+  }
   if (credential.vendor !== 'ledger' || credential.firmwareProfile !== 'multi-app') {
     throw new Error('Hardware credential has no EVM capability')
   }
@@ -171,7 +183,7 @@ export class HardwareEvmSigningContextResolver {
     if (mode !== 'main' && mode !== 'private') throw new Error('Invalid EVM execution mode')
     const context = await authenticateHardwareEvmAccount(this.options, chainAccount, true)
     if (!context[mode]) throw new Error('Hardware Incognito is not configured')
-    if (context.vendor === 'keystone') {
+    if ('accountExport' in context) {
       const { address, derivationPath } = context[mode]
       return Object.freeze({
         vendor: context.vendor,
@@ -190,18 +202,49 @@ type AccountContext = Awaited<ReturnType<typeof authenticateHardwareEvmAccount>>
 type KeystoneCandidate = NonNullable<ReturnType<typeof deriveKeystoneIncognito>>
 type ConfirmedAccount = Pick<HardwareIncognitoBinding, 'derivationPath' | 'address' | 'publicKey'>
 
+export type ConfirmEvmPrivate = (input: {
+  account: ChainAccount
+  main: Pick<ConfirmedAccount, 'address' | 'derivationPath'>
+  accountExport?: KeystoneMultiAccountsExport
+  validate: Validate
+  startChallenge: () => number
+}) => Promise<ConfirmedAccount>
+
+export function keystonePrivateConfirmation(
+  scan: (validate: Validate) => Promise<KeystoneMultiAccountsExport>,
+  confirm: (
+    account: ChainAccount,
+    candidate: KeystoneCandidate,
+    validate: Validate,
+    expiresAt: number
+  ) => Promise<void>
+): ConfirmEvmPrivate {
+  return async ({ account, main, accountExport, validate, startChallenge }) => {
+    if (!accountExport) throw new Error('Missing authenticated Keystone export')
+    const derive = (source: KeystoneMultiAccountsExport) =>
+      deriveKeystoneIncognito(source, main.derivationPath, main.address)
+    let candidate = derive(accountExport)
+    if (!candidate) {
+      const scanned = await scan(validate)
+      await validate()
+      if (scanned.masterFingerprintHex !== accountExport.masterFingerprintHex)
+        throw new Error('Keystone master fingerprint mismatch')
+      candidate = derive(scanned)
+      if (!candidate)
+        throw new Error('Scan a Keystone export containing both the Public and Incognito EVM keys')
+    }
+    const expiresAt = startChallenge()
+    await confirm(account, candidate, validate, expiresAt)
+    return candidate
+  }
+}
+
 interface AccountSetup {
   epoch: string
   enabled: boolean
   available: () => boolean
   withAccountLock: (commit: Validate) => Promise<void>
-  confirmLedger: (path: string, address: string, validate: Validate) => Promise<ConfirmedAccount>
-  scanKeystone: (validate: Validate) => Promise<KeystoneMultiAccountsExport>
-  confirmKeystone: (
-    candidate: KeystoneCandidate,
-    validate: Validate,
-    expiresAt: number
-  ) => Promise<void>
+  resolveConfirmation: (vendor: string) => ConfirmEvmPrivate | undefined
 }
 
 async function assertAvailableAddress(
@@ -255,26 +298,15 @@ export async function provisionHardwarePrivateAccount(
   if (context.private) return false
   if (!setup.enabled || options.network !== 'mainnet')
     throw new Error('Hardware Incognito setup is unavailable')
-  let confirmed: ConfirmedAccount
-  if (context.vendor === 'keystone') {
-    const derive = (source: KeystoneMultiAccountsExport) =>
-      deriveKeystoneIncognito(source, main.derivationPath, main.address)
-    let candidate = derive(context.accountExport)
-    if (!candidate) {
-      const accountExport = await setup.scanKeystone(validate)
-      await validate()
-      if (accountExport.masterFingerprintHex !== context.accountExport.masterFingerprintHex)
-        throw new Error('Keystone master fingerprint mismatch')
-      candidate = derive(accountExport)
-      if (!candidate)
-        throw new Error('Scan a Keystone export containing both the Public and Incognito EVM keys')
-    }
-    expiresAt = Date.now() + 5 * 60_000
-    await setup.confirmKeystone(candidate, validate, expiresAt)
-    confirmed = candidate
-  } else {
-    confirmed = await setup.confirmLedger(main.derivationPath, main.address, validate)
-  }
+  const confirm = setup.resolveConfirmation(context.vendor)
+  if (!confirm) throw new Error('Hardware Incognito setup is unavailable')
+  const confirmed = await confirm({
+    account,
+    main,
+    validate,
+    accountExport: 'accountExport' in context ? context.accountExport : undefined,
+    startChallenge: () => (expiresAt ??= Date.now() + 5 * 60_000)
+  })
   await validate()
   const prior = 'incognitoBindings' in credential ? (credential.incognitoBindings ?? []) : []
   const updated = parseStoredHardwareCredential({

@@ -353,6 +353,35 @@ test.describe('Runtime message security', () => {
     ).toThrow()
   })
 
+  test('requires distinct, explicit account and wallet removal scopes', () => {
+    const account = { type: 'REMOVE_ACCOUNT', walletId: 'wallet-1', accountId: 'account-1' }
+    const wallet = { type: 'REMOVE_WALLET', walletId: 'wallet-1' }
+    const verification = { wordIndices: [0, 11], words: ['abandon', 'about'] }
+    for (const message of [
+      { ...account, derivationIndex: 0 },
+      { ...wallet, accountIds: ['account-1', 'account-2'] },
+      { ...wallet, accountIds: ['account-1'], verification }
+    ]) {
+      expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    }
+    for (const message of [
+      account,
+      wallet,
+      { type: 'REMOVE_ACCOUNT', walletId: 'wallet-1', derivationIndex: 0 },
+      { ...account, derivationIndex: 0, verification },
+      ...[-1, 1.5, '0', Number.MAX_SAFE_INTEGER + 1].map(derivationIndex => ({
+        ...account,
+        derivationIndex
+      })),
+      ...['account-1', [], [''], [' '], [12], ['account-1', 'account-1']].map(accountIds => ({
+        ...wallet,
+        accountIds
+      }))
+    ]) {
+      expect(() => parseTrustedExtensionRuntimeMessage(message)).toThrow(/schema/i)
+    }
+  })
+
   test('accepts a scoped activity recheck while rejecting extra identity fields', () => {
     const message = {
       type: 'RECHECK_PENDING_TRANSACTIONS',
@@ -1401,13 +1430,6 @@ test.describe('Runtime message security', () => {
     ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
-        type: 'WALLET_CREATED',
-        password: 'legacy-compatible-password'
-      })
-    ).toMatchObject({ type: 'WALLET_CREATED' })
-    expect(() => parseTrustedExtensionRuntimeMessage({ type: 'WALLET_CREATED' })).toThrow(/schema/i)
-    expect(
-      parseTrustedExtensionRuntimeMessage({
         type: 'GENERATE_ADD_WALLET_MNEMONIC',
         wordCount: 24
       })
@@ -1909,23 +1931,6 @@ test.describe('Runtime message security', () => {
         type: 'PREPARE_BITCOIN_TRANSFER',
         intent: bitcoinQuoteIntent,
         nearIntentsBinding: null
-      })
-    ).toThrow(/schema/i)
-    expect(
-      parseTrustedExtensionRuntimeMessage({
-        type: 'REMOVE_ACCOUNT',
-        walletId: 'wallet-1',
-        accountId: 'account-1'
-      })
-    ).toMatchObject({
-      type: 'REMOVE_ACCOUNT',
-      walletId: 'wallet-1',
-      accountId: 'account-1'
-    })
-    expect(() =>
-      parseTrustedExtensionRuntimeMessage({
-        type: 'REMOVE_ACCOUNT',
-        walletId: 'wallet-1'
       })
     ).toThrow(/schema/i)
     expect(

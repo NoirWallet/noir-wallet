@@ -1,7 +1,7 @@
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 
-export type InternalLedgerHostBinding = {
+export type SigningHostBinding = {
   readonly hostTabId?: number
   readonly hostDocumentId?: string
 }
@@ -12,7 +12,7 @@ const LIVE_SIDE_PANEL_HOST_DOCUMENT_ID = 'side-panel'
 
 const tabHosts = new Set<number>()
 const documentHosts = new Set<string>()
-const hostStack: InternalLedgerHostBinding[] = []
+const activeHosts = new Set<SigningHostBinding>()
 
 function senderUrl(sender: chrome.runtime.MessageSender): string {
   return sender.tab?.url ?? sender.url ?? ''
@@ -40,14 +40,14 @@ function chromeDocumentId(sender: chrome.runtime.MessageSender): string | undefi
     : undefined
 }
 
-function isSidePanelLedgerHostSender(sender: chrome.runtime.MessageSender): boolean {
+function isSidePanelSigningHostSender(sender: chrome.runtime.MessageSender): boolean {
   return isSidePanelSurface(sidePanelSenderSearch(sender))
 }
 
 function sidePanelHostDocumentId(sender: chrome.runtime.MessageSender): string | undefined {
   const documentId = chromeDocumentId(sender)
   if (documentId) return documentId
-  if (isSidePanelLedgerHostSender(sender)) return LIVE_SIDE_PANEL_HOST_DOCUMENT_ID
+  if (isSidePanelSigningHostSender(sender)) return LIVE_SIDE_PANEL_HOST_DOCUMENT_ID
   return undefined
 }
 
@@ -56,17 +56,15 @@ export function isPersistentHardwareWalletSender(sender: chrome.runtime.MessageS
   return surface === 'hardware-shield' || surface === 'hardware-wallet'
 }
 
-export function canRegisterLedgerWalletHost(sender: chrome.runtime.MessageSender): boolean {
+export function canRegisterSigningHost(sender: chrome.runtime.MessageSender): boolean {
   if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page') return false
   if (isPersistentHardwareWalletSender(sender) && sender.tab?.id !== undefined) return true
-  return isSidePanelLedgerHostSender(sender)
+  return isSidePanelSigningHostSender(sender)
 }
 
-export function registerLedgerWalletHost(
-  sender: chrome.runtime.MessageSender
-): InternalLedgerHostBinding {
-  if (!canRegisterLedgerWalletHost(sender)) {
-    throw new Error('This wallet surface cannot host Ledger signing')
+export function registerSigningHost(sender: chrome.runtime.MessageSender): SigningHostBinding {
+  if (!canRegisterSigningHost(sender)) {
+    throw new Error('This wallet surface cannot host device signing')
   }
   if (isPersistentHardwareWalletSender(sender) && sender.tab?.id !== undefined) {
     tabHosts.add(sender.tab.id)
@@ -74,27 +72,27 @@ export function registerLedgerWalletHost(
   }
   const hostDocumentId = sidePanelHostDocumentId(sender)
   if (!hostDocumentId) {
-    throw new Error('Ledger signing host is unavailable')
+    throw new Error('Device signing host is unavailable')
   }
   documentHosts.add(hostDocumentId)
   return { hostDocumentId }
 }
 
-export function unregisterLedgerWalletHost(sender: chrome.runtime.MessageSender): void {
+export function unregisterSigningHost(sender: chrome.runtime.MessageSender): void {
   if (sender.tab?.id !== undefined) tabHosts.delete(sender.tab.id)
   const documentId = chromeDocumentId(sender)
   if (documentId) {
     documentHosts.delete(documentId)
     return
   }
-  if (isSidePanelLedgerHostSender(sender)) {
+  if (isSidePanelSigningHostSender(sender)) {
     documentHosts.delete(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)
   }
 }
 
-export function registeredLedgerWalletHost(
+export function registeredSigningHost(
   sender: chrome.runtime.MessageSender
-): InternalLedgerHostBinding | null {
+): SigningHostBinding | null {
   if (sender.tab?.id !== undefined && tabHosts.has(sender.tab.id)) {
     return { hostTabId: sender.tab.id }
   }
@@ -102,35 +100,48 @@ export function registeredLedgerWalletHost(
   if (documentId) {
     return documentHosts.has(documentId) ? { hostDocumentId: documentId } : null
   }
-  if (isSidePanelLedgerHostSender(sender) && documentHosts.has(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)) {
+  if (isSidePanelSigningHostSender(sender) && documentHosts.has(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)) {
     return { hostDocumentId: LIVE_SIDE_PANEL_HOST_DOCUMENT_ID }
   }
   return null
 }
 
-export function senderIsRegisteredLedgerWalletHost(sender: chrome.runtime.MessageSender): boolean {
-  return registeredLedgerWalletHost(sender) !== null
+export function senderIsRegisteredSigningHost(sender: chrome.runtime.MessageSender): boolean {
+  return registeredSigningHost(sender) !== null
 }
 
-export function currentInternalLedgerHost(): InternalLedgerHostBinding {
-  return hostStack.at(-1) ?? {}
+export function currentSigningHost(): SigningHostBinding {
+  const [host] = activeHosts
+  if (!host) return {}
+  if (
+    (host.hostTabId !== undefined && !tabHosts.has(host.hostTabId)) ||
+    (host.hostDocumentId !== undefined && !documentHosts.has(host.hostDocumentId))
+  )
+    throw new Error('Signing host is no longer registered')
+  for (const other of activeHosts) {
+    if (host.hostTabId !== other.hostTabId || host.hostDocumentId !== other.hostDocumentId) {
+      throw new Error('Ambiguous signing host. Review this action again.')
+    }
+  }
+  return host
 }
 
-export async function runWithInternalLedgerHost<T>(
+export async function runWithSigningHost<T>(
   sender: chrome.runtime.MessageSender,
   operation: () => Promise<T>
 ): Promise<T> {
-  hostStack.push(registeredLedgerWalletHost(sender) ?? {})
+  const host = registeredSigningHost(sender) ?? {}
+  activeHosts.add(host)
   try {
     return await operation()
   } finally {
-    hostStack.pop()
+    activeHosts.delete(host)
   }
 }
 
-export function mergeInternalLedgerHost<T extends InternalLedgerHostBinding>(binding: T): T {
+export function mergeSigningHost<T extends SigningHostBinding>(binding: T): T {
   if (binding.hostTabId !== undefined || binding.hostDocumentId !== undefined) return binding
-  const host = currentInternalLedgerHost()
+  const host = currentSigningHost()
   if (host.hostTabId === undefined && host.hostDocumentId === undefined) return binding
   return { ...binding, ...host }
 }
@@ -144,7 +155,7 @@ export function walletHostDocumentMatches(
     return senderDocumentId === documentId && documentHosts.has(documentId)
   }
   return (
-    isSidePanelLedgerHostSender(sender) &&
+    isSidePanelSigningHostSender(sender) &&
     documentId === LIVE_SIDE_PANEL_HOST_DOCUMENT_ID &&
     documentHosts.has(LIVE_SIDE_PANEL_HOST_DOCUMENT_ID)
   )

@@ -12,6 +12,7 @@ import {
   type NearMnemonicAccountKind,
   type NearMnemonicCreateEffect,
   type NearMnemonicCreateRouteName,
+  nearMnemonicSource,
   type NearMnemonicCreateSource,
   type NearMnemonicSavedKey
 } from '@/core/chains/near/mnemonic-create'
@@ -21,7 +22,6 @@ import { parseRawNearMlDsaAccessKey } from '@/infrastructure/keyring/multichain/
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import type { KeySource } from '@/types/wallet'
 
 import {
   orderNearAccessKeyPublicKeys,
@@ -227,12 +227,6 @@ function readWalletAccount(walletId: string): {
   return {
     accountId: account.id,
     accountIndex: account.derivationIndex,
-    source: sourceFromKey(wallet.keySource)
+    source: nearMnemonicSource(wallet.keySource)
   }
-}
-
-function sourceFromKey(keySource: KeySource | undefined): NearMnemonicCreateSource {
-  if (keySource === 'private-key') return 'private-key'
-  if (keySource === 'ledger' || keySource === 'keystone') return 'ledger'
-  return 'mnemonic'
 }

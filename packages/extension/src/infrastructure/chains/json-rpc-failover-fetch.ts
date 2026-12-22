@@ -146,13 +146,20 @@ function isRetryableJsonRpcResponse(response: JsonRpcHttpResponse, requestId: nu
   return !Object.prototype.hasOwnProperty.call(envelope, 'result')
 }
 
+function resolveJsonRpcFailoverEndpoints(
+  endpoints: readonly RpcEndpoint[] | (() => readonly RpcEndpoint[])
+): readonly RpcEndpoint[] {
+  const current = (typeof endpoints === 'function' ? endpoints() : endpoints).slice(0, 5)
+  if (current.length === 0) throw new Error('No RPC endpoints configured')
+  return current
+}
+
 export function createJsonRpcFailoverFetch(
-  endpoints: readonly RpcEndpoint[],
+  endpoints: readonly RpcEndpoint[] | (() => readonly RpcEndpoint[]),
   attest: (url: string, signal?: AbortSignal) => Promise<void>,
   fetchImplementation?: typeof fetch,
   cooldown?: JsonRpcEndpointCooldown
 ): JsonRpcTransport {
-  if (endpoints.length === 0) throw new Error('No RPC endpoints configured')
   const verified = new Set<string>()
   const attesting = new Map<string, Promise<void>>()
   let activeIndex = 0
@@ -182,6 +189,7 @@ export function createJsonRpcFailoverFetch(
   }
 
   return async (_input, payload, options, fetcher = fetchImplementation) => {
+    const currentEndpoints = resolveJsonRpcFailoverEndpoints(endpoints)
     const { method, id } = payload
     const mayRetry =
       method !== 'sendTransaction' &&
@@ -190,16 +198,16 @@ export function createJsonRpcFailoverFetch(
     const startIndex = cooldown ? 0 : activeIndex
     // A submitted transaction cannot move to another endpoint, so it keeps the full deadline.
     const endpointBudgetMs = mayRetry
-      ? Math.max(1, Math.floor(options.timeoutMs / endpoints.length))
+      ? Math.max(1, Math.floor(options.timeoutMs / currentEndpoints.length))
       : options.timeoutMs
     return withFetchBatchTimeout(
       options.timeoutMs,
       async signal => {
         let lastError: unknown
-        for (let offset = 0; offset < endpoints.length; offset += 1) {
+        for (let offset = 0; offset < currentEndpoints.length; offset += 1) {
           signal.throwIfAborted()
-          const index = (startIndex + offset) % endpoints.length
-          const url = endpoints[index].url
+          const index = (startIndex + offset) % currentEndpoints.length
+          const url = currentEndpoints[index].url
           if (cooling(url)) continue
           let dispatched = false
           try {

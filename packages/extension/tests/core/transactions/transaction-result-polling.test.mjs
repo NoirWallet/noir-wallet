@@ -29,6 +29,24 @@ test('compares Swap input with the active source availability', () => {
       zcashAvailable: '0.8'
     })
   ).toBe(true)
+  expect(
+    isSwapSourceAmountInsufficient({
+      ...input,
+      amount: '0.148',
+      amountRaw: '148',
+      sourceAvailableRaw: '590',
+      sourceSpendableRaw: '385'
+    })
+  ).toBe(false)
+  expect(
+    isSwapSourceAmountInsufficient({
+      ...input,
+      amount: '0.400',
+      amountRaw: '400',
+      sourceAvailableRaw: '590',
+      sourceSpendableRaw: '385'
+    })
+  ).toBe(true)
 })
 
 const quoteToken = Object.freeze({

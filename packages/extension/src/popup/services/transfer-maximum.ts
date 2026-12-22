@@ -139,3 +139,59 @@ export async function estimateRheaRouteMaximum(
   }
   throw new Error('Unable to estimate the route maximum')
 }
+
+export async function estimateNearNativeSwapMaximum(
+  input: {
+    readonly availableRaw: string
+    readonly tokenIn: RheaSwapToken
+    readonly tokenOut: RheaSwapToken
+    readonly sender: string
+    readonly recipient: string
+    readonly purpose: NonNullable<Parameters<typeof rheaSwapClient.quote>[1]>
+    readonly executionMode: 'main' | 'private'
+    readonly confidential?: boolean
+    readonly slippageBps?: number
+    readonly quoteMode?: RheaSwapQuoteRequest['quoteMode']
+  },
+  dependencies: Pick<
+    typeof rheaSwapClient,
+    'quote' | 'prepare' | 'readNearDirectNativeHold' | 'discard'
+  > = rheaSwapClient
+) {
+  const available = BigInt(input.availableRaw)
+  const probe = available / 2n
+  if (probe <= 0n) throw new InsufficientBalanceError(input.tokenIn.symbol)
+  const assetRef = (token: RheaSwapToken) => ({
+    chain: token.rheaChainId,
+    address: token.rheaAddress,
+    symbol: token.symbol,
+    decimals: token.decimals,
+    isNative: token.isNative
+  })
+  const quote = await dependencies.quote(
+    {
+      fromChain: input.tokenIn.rheaChainId,
+      toChain: input.tokenOut.rheaChainId,
+      tokenIn: assetRef(input.tokenIn),
+      tokenOut: assetRef(input.tokenOut),
+      amountIn: probe.toString(),
+      sender: input.sender,
+      recipient: input.recipient,
+      slippageBps: input.slippageBps ?? 100,
+      quoteMode: input.quoteMode ?? 'best-price',
+      ...(input.confidential ? { confidentiality: 'basic' as const } : {})
+    },
+    input.purpose
+  )
+  try {
+    await dependencies.prepare(quote.quoteHandle)
+    const holdRaw = await dependencies.readNearDirectNativeHold(quote.quoteHandle, input.sender)
+    const hold = BigInt(holdRaw)
+    return {
+      amountRaw: hold >= available ? '0' : (available - hold).toString(),
+      holdRaw
+    }
+  } finally {
+    await dependencies.discard(quote.quoteHandle)
+  }
+}

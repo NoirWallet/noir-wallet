@@ -10,7 +10,12 @@ export const ONBOARDING_CONGRATULATIONS_PATH = '/onboarding/congratulations'
 export const NEAR_SHORT_ACCOUNT_INDEX = 0
 
 export type NearMnemonicAccountKind = 'named' | 'implicit'
-export type NearMnemonicCreateSource = 'mnemonic' | 'private-key' | 'ledger'
+export type NearMnemonicCreateSource = 'mnemonic' | 'private-key' | 'hardware'
+
+export function nearMnemonicSource(keySource: string | undefined): NearMnemonicCreateSource {
+  if (keySource === 'private-key') return 'private-key'
+  return keySource === undefined || keySource === 'software' ? 'mnemonic' : 'hardware'
+}
 export type NearMnemonicKeyScheme = 'ed25519' | 'ml-dsa-65'
 export type NearMnemonicCreateRoute = 'near-named-account' | 'congratulations'
 export type NearMnemonicCreateRouteName = 'named' | 'congratulations'

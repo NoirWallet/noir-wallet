@@ -6,8 +6,10 @@ import { BackgroundNearDAppHandler } from '../../../src/background/near-dapp-han
 const chainId = 'near:testnet'
 const address = 'alice.testnet'
 const publicKey = `ed25519:${'1'.repeat(32)}`
+const incognitoAddress = 'a'.repeat(64)
+const incognitoPublicKey = `ed25519:${'2'.repeat(32)}`
 
-function harness({ approved = true } = {}) {
+function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
   const calls = []
   let authorized = true
   const active = {
@@ -22,12 +24,14 @@ function harness({ approved = true } = {}) {
       keyDomainSource: { kind: 'software', mnemonicWordCount: 24 }
     },
     reference: { walletId: 'key-domain:near:test', accountId: 'account:test' },
-    address
+    address,
+    publicKey
   }
   const signer = {
     async prepare(keyDomainId, payload) {
       calls.push(['prepare', keyDomainId, payload])
-      const message = payload.kind === 'near-nep413-message'
+      const message = payload.kind === 'near-nep413-message' || payload.kind === 'pea-near-message'
+      const signerId = message ? payload.request.accountId : payload.transaction.signerId
       return {
         commandId: `signing-command:near:${message ? 'message' : 'transaction'}:${calls.length}`,
         chainId,
@@ -39,9 +43,9 @@ function harness({ approved = true } = {}) {
           ...(message
             ? {
                 schema: 'near.nep413-message.v1',
-                fields: { signerId: address }
+                fields: { signerId }
               }
-            : { schema: 'near.transaction.v1', fields: { signerId: address } })
+            : { schema: 'near.transaction.v1', fields: { signerId } })
         },
         payloadFingerprint: { algorithm: 'sha256', digestHex: '11'.repeat(32) },
         execution: { kind: 'internal' },
@@ -50,12 +54,15 @@ function harness({ approved = true } = {}) {
     },
     async confirm(keyDomainId, commandId) {
       calls.push(['confirm', keyDomainId, commandId])
+      const prepared = [...calls].reverse().find(call => call[0] === 'prepare')?.[2]
+      const signedAddress =
+        prepared?.request?.accountId ?? prepared?.transaction?.signerId ?? address
       return commandId.includes(':message:')
         ? {
             kind: 'signature',
             signature: { encoding: 'base64', value: 'AA==' },
             publicKey: 'ed25519:key',
-            address
+            address: signedAddress
           }
         : {
             kind: 'signed-payload',
@@ -71,15 +78,23 @@ function harness({ approved = true } = {}) {
     native: {
       async request(request) {
         calls.push(['native', request])
+        if (request.method === 'getAccounts') return nativeAccounts ?? [active.address]
+        if (request.method === 'connect') {
+          return { address: active.address, publicKey: active.publicKey }
+        }
         return 'native-result'
       },
-      async notifyAccountsChanged() {}
+      async notifyAccountsChanged() {},
+      async getSessionAccounts() {
+        return nativeAccounts ?? [active.address]
+      }
     },
     network: { chainId, displayName: 'NEAR Testnet' },
     loadAuthorizedAccount: async () => {
       if (!authorized) throw new Error('Site connection was revoked')
       return { ...active, authorizationRevision: 1 }
     },
+    ...(executionIdentity === undefined ? {} : { resolveExecutionIdentity: executionIdentity }),
     requestApproval: async (_origin, action, data) => {
       calls.push(['approval', action, data])
       return { approved, requestId: 'approval:1' }
@@ -320,4 +335,102 @@ test('cancels unsigned NEAR transactions on rejection or signing failure without
     expect(state.calls.some(call => call[0] === 'cancel')).toBe(true)
     expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
   }
+})
+
+test('main mode keeps every authorized NEAR account from the native handler', async () => {
+  const state = harness({ nativeAccounts: [address, 'bob.testnet'] })
+  await expect(
+    state.handler.request({ method: 'getAccounts', params: [] }, 'https://dapp.example', {})
+  ).resolves.toEqual([address, 'bob.testnet'])
+  await expect(state.handler.getSessionAccounts('https://dapp.example')).resolves.toEqual([
+    address,
+    'bob.testnet'
+  ])
+})
+
+test('private mode exposes the Incognito NEAR account and signs with the PEA key', async () => {
+  const state = harness({
+    executionIdentity: async () => ({
+      mode: 'private',
+      address: incognitoAddress,
+      publicKey: incognitoPublicKey,
+      signingKind: 'pea-near-transaction',
+      revision: 1
+    })
+  })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signTransaction',
+        params: [
+          {
+            receiverId: 'contract.testnet',
+            actions: [{ methodName: 'ping', args: { value: '1' }, gas: '1', deposit: '0' }]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).resolves.toBe('Ag==')
+  expect(state.calls.find(call => call[0] === 'prepare')[2]).toMatchObject({
+    kind: 'pea-near-transaction',
+    transaction: { signerId: incognitoAddress }
+  })
+  expect(state.calls.find(call => call[0] === 'accessKey')).toEqual([
+    'accessKey',
+    incognitoAddress,
+    incognitoPublicKey
+  ])
+  expect(state.calls.find(call => call[0] === 'approval')[2]).toMatchObject({
+    executionMode: 'private'
+  })
+
+  await expect(
+    state.handler.request(
+      {
+        method: 'signMessage',
+        params: [
+          {
+            message: 'hello',
+            recipient: 'dapp.testnet',
+            nonce: Array(32).fill(1),
+            callbackUrl: null,
+            state: 'state'
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).resolves.toMatchObject({ accountId: incognitoAddress })
+  expect(state.calls.filter(call => call[0] === 'prepare').at(-1)[2]).toMatchObject({
+    kind: 'pea-near-message',
+    request: { accountId: incognitoAddress }
+  })
+})
+
+test('failed PEA derivation rejects without signing as the public NEAR account', async () => {
+  const state = harness({
+    executionIdentity: async () => {
+      throw new Error('Incognito NEAR identity is unavailable')
+    }
+  })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signTransaction',
+        params: [
+          {
+            receiverId: 'contract.testnet',
+            actions: [{ methodName: 'ping', args: { value: '1' }, gas: '1', deposit: '0' }]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toThrow('Incognito NEAR identity is unavailable')
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'accessKey')).toBe(false)
 })

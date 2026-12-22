@@ -4,15 +4,11 @@ import type { AccountData, Network, WalletItem } from '@/types'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { createChromeStorageAdapter } from '@/lib/chrome-storage-adapter'
 import {
-  migrateRetainedV1NetworkSelections,
-  migrateSoftwareNearNetworkSelection,
   refreshWalletMetadata,
   resetWalletMetadata,
   writeWalletMetadata
 } from '@/lib/wallet-metadata-storage'
-import { migrateLegacyWalletData } from '@/infrastructure/persistence/migrations'
 import { removeAccountMetadata, removeWalletMetadata } from '@/core/wallet/wallet-metadata-cleanup'
-import { DedupPromise } from '@/lib/async-utils'
 import {
   EMPTY_ACCOUNT_ADDRESSES,
   projectWalletNetwork,
@@ -25,8 +21,6 @@ interface WalletStore {
   currentAccountId: string | null
   currentNetwork: Network
 
-  // Market data
-
   // Wallet tree (metadata only, no balances)
   wallets: WalletItem[]
 
@@ -34,12 +28,10 @@ interface WalletStore {
   accountDisplayNames: Record<string, string>
 
   // Actions
-  setCurrentWallet: (walletId: string | null) => void
   setCurrentAccount: (walletId: string, accountId: string) => void
   clearCurrentAccount: () => void
   setCurrentNetwork: (network: Network) => void
 
-  setWallets: (wallets: WalletItem[]) => void
   addWallet: (wallet: WalletItem) => void
   removeWallet: (walletId: string) => void
   removeAccount: (walletId: string, accountId: string) => void
@@ -50,7 +42,6 @@ interface WalletStore {
     updates: Partial<AccountData>
   ) => void
 
-  setAccountDisplayName: (walletId: string, accountId: string, displayName: string | null) => void
   getAccountDisplayName: (walletId: string, accountId: string) => string | null
 
   // Helper getters
@@ -75,8 +66,6 @@ export const useWalletStore = create<WalletStore>()(
       wallets: [],
       accountDisplayNames: {},
 
-      setCurrentWallet: walletId => set({ currentWalletId: walletId }),
-
       setCurrentAccount: (walletId, accountId) =>
         set({
           currentWalletId: walletId,
@@ -93,16 +82,6 @@ export const useWalletStore = create<WalletStore>()(
         set(state => ({
           currentNetwork: network,
           wallets: state.wallets.map(wallet => projectWalletNetwork(wallet, network))
-        })),
-
-      setWallets: wallets =>
-        set(state => ({
-          wallets: wallets.map(wallet => ({
-            ...wallet,
-            accounts: wallet.accounts.map(account =>
-              withNetworkAddresses(account, state.currentNetwork)
-            )
-          }))
         })),
 
       addWallet: wallet =>
@@ -172,22 +151,6 @@ export const useWalletStore = create<WalletStore>()(
           )
         })),
 
-      setAccountDisplayName: (walletId, accountId, displayName) =>
-        set(state => {
-          const key = `${walletId}_${accountId}`
-          if (displayName === null) {
-            const accountDisplayNames = { ...state.accountDisplayNames }
-            delete accountDisplayNames[key]
-            return { accountDisplayNames }
-          }
-          return {
-            accountDisplayNames: {
-              ...state.accountDisplayNames,
-              [key]: displayName
-            }
-          }
-        }),
-
       getAccountDisplayName: (walletId, accountId) => {
         const key = `${walletId}_${accountId}`
         return get().accountDisplayNames[key] || null
@@ -228,13 +191,6 @@ export const useWalletStore = create<WalletStore>()(
     {
       name: 'wallet_state',
       storage: createChromeStorageAdapter('local') as any,
-      partialize: state => ({
-        currentWalletId: state.currentWalletId,
-        currentAccountId: state.currentAccountId,
-        currentNetwork: state.currentNetwork,
-        wallets: state.wallets,
-        accountDisplayNames: state.accountDisplayNames
-      }),
       onRehydrateStorage: () => (state, error) => {
         if (error) {
           hydrationFailure = new Error('Wallet metadata could not be loaded')
@@ -291,10 +247,6 @@ export function waitForHydration(): Promise<void> {
   })
 }
 
-/**
- * Force re-read store state from chrome.storage.
- * Used by background service worker to sync state written by popup.
- */
 export async function rehydrateWalletStore(): Promise<void> {
   await refreshWalletMetadata(
     () => useWalletStore.persist.rehydrate(),
@@ -314,55 +266,13 @@ export async function flushWalletStore(): Promise<void> {
       accountDisplayNames: state.accountDisplayNames
     },
     version: 0
+  }).catch(async error => {
+    await rehydrateWalletStore()
+    throw error
   })
 }
 
 export async function resetWalletStoreMetadata(): Promise<void> {
   await resetWalletMetadata()
   useWalletStore.getState().reset()
-}
-
-const walletStorePreparation = new DedupPromise<void>()
-let walletStorePrepared = false
-
-/**
- * Migrate legacy `walletData` key into the unified `wallet_state` store.
- * Every extension context must rehydrate after a retained migration because
- * Zustand persistence does not synchronize in-memory snapshots across contexts.
- */
-export async function migrateWalletDataIfNeeded(): Promise<void> {
-  try {
-    const result = await migrateLegacyWalletData({
-      getAll: () => chrome.storage.local.get(null),
-      set: values => chrome.storage.local.set(values)
-    })
-    if (result.status === 'quarantined') {
-      throw new Error(`Legacy wallet metadata migration quarantined: ${result.reason}`)
-    }
-    const networkSelectionsMigrated = await migrateRetainedV1NetworkSelections()
-    const nearSelectionMigrated = await migrateSoftwareNearNetworkSelection()
-    if (result.status === 'retained' || networkSelectionsMigrated || nearSelectionMigrated) {
-      await rehydrateWalletStore()
-    }
-  } catch (error) {
-    console.error('[WalletStore] Legacy wallet metadata migration failed')
-    throw error
-  }
-}
-
-/**
- * Establishes a migration-safe wallet-store snapshot before a context may
- * initialize the Background Zcash runtime or perform another persistent wallet mutation.
- */
-export async function prepareWalletStoreForUse(): Promise<void> {
-  if (walletStorePrepared) return
-  await walletStorePreparation.run(
-    async () => {
-      await waitForHydration()
-      await migrateWalletDataIfNeeded()
-    },
-    () => {
-      walletStorePrepared = true
-    }
-  )
 }

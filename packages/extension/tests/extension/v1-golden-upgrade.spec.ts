@@ -422,7 +422,7 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
     )
     expect(unlock).toMatchObject({ success: true, credentialStatus: 'migrated' })
     const retainedAfterUnlock = await inspectRetainedV1Data(popup)
-    expect(retainedAfterUnlock.envelope).toEqual(retainedBeforeUnlock.envelope)
+    expect(retainedAfterUnlock.envelope).toBeUndefined()
     expect(retainedAfterUnlock.quarantine).toBeUndefined()
 
     await openIntegrationPage(popup, upgradedExtensionId)
@@ -499,7 +499,7 @@ test('upgrades the frozen v1.0.30 Golden Profile and remains idempotent after re
     expect(secondProvisioning.accountIds).toEqual([golden.expected.accountId])
 
     const retainedAfterRestart = await inspectRetainedV1Data(restartedPopup)
-    expect(retainedAfterRestart.envelope).toEqual(retainedBeforeUnlock.envelope)
+    expect(retainedAfterRestart.envelope).toBeUndefined()
     expect(retainedAfterRestart.quarantine).toBeUndefined()
     expect(retainedAfterRestart.networkSelections).toEqual({
       mainnet: ['zcash'],

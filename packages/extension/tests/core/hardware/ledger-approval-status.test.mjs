@@ -4,13 +4,16 @@ import { ledgerApprovalMessages } from '../../../src/i18n/messages/ledger-approv
 import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
   classifyLedgerSignFailure,
+  initialLedgerAppAutoOpenEpisode,
   initialLedgerApprovalState,
   ledgerApprovalAppName,
   ledgerApprovalChooserRequested,
   ledgerApprovalHandoff,
+  ledgerApprovalReadFromError,
   ledgerApprovalSignOutcome,
   ledgerApprovalView,
   ledgerConnectSheetCopy,
+  reduceLedgerAppAutoOpen,
   reduceLedgerApproval
 } from '../../../src/popup/services/ledger-approval-status.ts'
 
@@ -506,4 +509,144 @@ it('keeps a sign-time busy sheet when a later ready poll arrives', () => {
   assert.equal(polled.phase, 'blocked')
   assert.equal(view(polled).sheet, 'blocked')
   assert.equal(view(polled).block?.kind, 'busy')
+})
+
+function wrongAppState(expectedApp) {
+  return reduceLedgerApproval(initialLedgerApprovalState(), {
+    type: 'read',
+    cause: 'mount',
+    read: { status: 'wrong-app', expectedApp }
+  })
+}
+
+function readyState() {
+  return reduceLedgerApproval(initialLedgerApprovalState(), {
+    type: 'read',
+    cause: 'mount',
+    read: { status: 'ready' }
+  })
+}
+
+it('auto-opens the matching Ledger app once when the wrong-app sheet first appears', () => {
+  const first = reduceLedgerAppAutoOpen(initialLedgerAppAutoOpenEpisode(), {
+    type: 'state',
+    state: wrongAppState('Ethereum')
+  })
+  assert.equal(first.shouldOpen, true)
+  assert.equal(first.episode.expectedApp, 'Ethereum')
+  assert.equal(first.episode.attempted, false)
+
+  const attempted = reduceLedgerAppAutoOpen(first.episode, { type: 'attempted' })
+  assert.equal(attempted.shouldOpen, false)
+  assert.equal(attempted.episode.attempted, true)
+
+  const polled = reduceLedgerAppAutoOpen(attempted.episode, {
+    type: 'state',
+    state: wrongAppState('Ethereum')
+  })
+  assert.equal(polled.shouldOpen, false)
+  assert.equal(polled.episode.attempted, true)
+  assert.equal(polled.episode.expectedApp, 'Ethereum')
+})
+
+it('auto-opens again after leaving and re-entering the wrong-app sheet', () => {
+  let episode = initialLedgerAppAutoOpenEpisode()
+  const opened = reduceLedgerAppAutoOpen(episode, {
+    type: 'state',
+    state: wrongAppState('Solana')
+  })
+  episode = reduceLedgerAppAutoOpen(opened.episode, { type: 'attempted' }).episode
+
+  const left = reduceLedgerAppAutoOpen(episode, { type: 'state', state: readyState() })
+  assert.equal(left.shouldOpen, false)
+  assert.deepEqual(left.episode, initialLedgerAppAutoOpenEpisode())
+
+  const reentered = reduceLedgerAppAutoOpen(left.episode, {
+    type: 'state',
+    state: wrongAppState('Solana')
+  })
+  assert.equal(reentered.shouldOpen, true)
+  assert.equal(reentered.episode.attempted, false)
+})
+
+it('lets a USB replug auto-open the wrong app again', () => {
+  let episode = reduceLedgerAppAutoOpen(initialLedgerAppAutoOpenEpisode(), {
+    type: 'state',
+    state: wrongAppState('NEAR')
+  }).episode
+  episode = reduceLedgerAppAutoOpen(episode, { type: 'attempted' }).episode
+
+  const replugged = reduceLedgerAppAutoOpen(episode, { type: 'usb-replug' })
+  assert.equal(replugged.shouldOpen, false)
+  assert.equal(replugged.episode.attempted, false)
+  assert.equal(replugged.episode.expectedApp, 'NEAR')
+
+  const next = reduceLedgerAppAutoOpen(replugged.episode, {
+    type: 'state',
+    state: wrongAppState('NEAR')
+  })
+  assert.equal(next.shouldOpen, true)
+})
+
+it('clears the auto-open attempt when the user retries', () => {
+  let episode = reduceLedgerAppAutoOpen(initialLedgerAppAutoOpenEpisode(), {
+    type: 'state',
+    state: wrongAppState('Bitcoin')
+  }).episode
+  episode = reduceLedgerAppAutoOpen(episode, { type: 'attempted' }).episode
+
+  const retried = reduceLedgerAppAutoOpen(episode, { type: 'retry' })
+  assert.equal(retried.shouldOpen, false)
+  assert.equal(retried.episode.attempted, false)
+  assert.equal(retried.episode.expectedApp, 'Bitcoin')
+
+  const later = reduceLedgerAppAutoOpen(retried.episode, {
+    type: 'state',
+    state: wrongAppState('Bitcoin')
+  })
+  assert.equal(later.shouldOpen, true)
+})
+
+it('auto-opens again when the expected Ledger app changes', () => {
+  let episode = reduceLedgerAppAutoOpen(initialLedgerAppAutoOpenEpisode(), {
+    type: 'state',
+    state: wrongAppState('Ethereum')
+  }).episode
+  episode = reduceLedgerAppAutoOpen(episode, { type: 'attempted' }).episode
+
+  const switched = reduceLedgerAppAutoOpen(episode, {
+    type: 'state',
+    state: wrongAppState('Zcash')
+  })
+  assert.equal(switched.shouldOpen, true)
+  assert.equal(switched.episode.expectedApp, 'Zcash')
+  assert.equal(switched.episode.attempted, false)
+})
+
+it('maps a refused Ledger app open to the wrong-app sheet and keeps a transport loss disconnected', () => {
+  assert.deepEqual(
+    ledgerApprovalReadFromError({ _tag: 'ActionRefusedError', errorCode: '5501' }, 'Ethereum'),
+    { status: 'wrong-app', expectedApp: 'Ethereum' }
+  )
+  assert.deepEqual(ledgerApprovalReadFromError({ errorCode: 5501 }, 'Solana'), {
+    status: 'wrong-app',
+    expectedApp: 'Solana'
+  })
+  const refused = new Error('Action refused on device')
+  refused.name = 'ActionRefusedError'
+  assert.deepEqual(ledgerApprovalReadFromError(refused, 'NEAR'), {
+    status: 'wrong-app',
+    expectedApp: 'NEAR'
+  })
+  assert.deepEqual(
+    ledgerApprovalReadFromError({ _tag: 'OpenAppCommandError', errorCode: '6807' }, 'Zcash'),
+    { status: 'app-missing', expectedApp: 'Zcash' }
+  )
+  assert.deepEqual(ledgerApprovalReadFromError({ name: 'NetworkError' }, 'Ethereum'), {
+    status: 'disconnected'
+  })
+  assert.deepEqual(
+    ledgerApprovalReadFromError(new Error('The device disconnected'), 'Ethereum'),
+    { status: 'disconnected' }
+  )
 })

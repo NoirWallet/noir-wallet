@@ -4,48 +4,18 @@ import {
   commitAccountMetadataDeletion,
   completeLegacyPendingCleanup,
   completeAccountMetadataDeletion,
-  finalizeLegacyAccountMetadataDeletion,
   getAccountDeletionRecord,
   getDeletedAccountIndexes,
-  getLegacyPendingCleanups,
+  getLegacyCleanupAction,
+  getLegacyPendingCleanupIds,
   readWalletMetadata,
   writeWalletMetadata
 } from '../../../src/lib/wallet-metadata-storage.ts'
 import { createAccountDataPersistence } from '../../../src/lib/account-data-persistence.ts'
 
-test('V1 interrupted cleanup remains classified until explicitly completed', async t => {
+function mockStorage(t, saved) {
   const originalChrome = globalThis.chrome
   const originalNavigator = globalThis.navigator
-  const saved = new Map([
-    ['wallet_cleanup_pending_ids', ['deleted-wallet', 'active-wallet', 'uncommitted-wallet']],
-    ['wallet_deleted_ids', ['deleted-wallet']],
-    ['wallet_deleted_account_keys', ['mainnet_active-wallet_removed']],
-    ['seed_uncommitted-wallet', { ciphertext: 'unchanged' }],
-    [
-      'wallet_state',
-      {
-        state: {
-          wallets: [
-            {
-              id: 'active-wallet',
-              accounts: [
-                { id: 'removed', derivationIndex: 3 },
-                {
-                  id: 'retained',
-                  derivationIndex: 4,
-                  birthdayHeight: 123,
-                  addresses: { shielded: 'u-retained', transparent: 't-retained' }
-                }
-              ]
-            },
-            { id: 'uncommitted-wallet', accounts: [{ id: 'retained', derivationIndex: 0 }] }
-          ],
-          currentWalletId: 'active-wallet',
-          currentAccountId: 'removed'
-        }
-      }
-    ]
-  ])
   globalThis.chrome = {
     storage: {
       local: {
@@ -71,84 +41,48 @@ test('V1 interrupted cleanup remains classified until explicitly completed', asy
       value: originalNavigator
     })
   })
+}
 
-  assert.deepEqual(await getLegacyPendingCleanups(), [
-    { walletId: 'deleted-wallet', walletDeleted: true, walletPresent: false, accounts: [] },
-    {
-      walletId: 'active-wallet',
-      walletDeleted: false,
-      walletPresent: true,
-      accounts: [{ accountId: 'removed', network: 'mainnet', derivationIndex: 3 }]
-    },
-    { walletId: 'uncommitted-wallet', walletDeleted: false, walletPresent: true, accounts: [] }
+test('legacy cleanup only releases a valid wallet or completes a confirmed deletion', async t => {
+  const retained = { id: 'retained', derivationIndex: 0 }
+  const wallet = { id: 'active', accounts: [retained] }
+  const saved = new Map([
+    ['wallet_cleanup_pending_ids', ['deleted', 'active', 'missing']],
+    ['wallet_deleted_ids', ['deleted']],
+    ['wallet_deleted_account_keys', ['mainnet_active_removed']],
+    ['seed_active', { ciphertext: 'unchanged' }],
+    ['wallet_state', { state: { wallets: [wallet] } }]
   ])
-  const retained = structuredClone(saved.get('wallet_state').state.wallets[0].accounts[1])
-  await finalizeLegacyAccountMetadataDeletion('active-wallet', [
-    { accountId: 'removed', network: 'mainnet' }
-  ])
-  const committed = saved.get('wallet_state').state
-  assert.deepEqual(committed.wallets[0].accounts, [retained])
-  assert.equal(committed.currentAccountId, 'retained')
-  assert.deepEqual(saved.get('wallet_cleanup_pending_ids'), [
-    'deleted-wallet',
-    'active-wallet',
-    'uncommitted-wallet'
-  ])
-  await completeLegacyPendingCleanup('active-wallet')
-  assert.deepEqual(saved.get('wallet_cleanup_pending_ids'), [
-    'deleted-wallet',
-    'uncommitted-wallet'
-  ])
-  const originalMetadata = structuredClone(saved.get('wallet_state'))
-  assert.deepEqual(saved.get('wallet_deleted_account_keys'), ['mainnet_active-wallet_removed'])
-  assert.deepEqual(saved.get('seed_uncommitted-wallet'), { ciphertext: 'unchanged' })
-  assert.deepEqual(saved.get('wallet_state'), originalMetadata)
-
-  saved.get('wallet_state').state.wallets[1].accounts[0].derivationIndex = -1
-  assert.deepEqual(await getLegacyPendingCleanups(), [
-    { walletId: 'deleted-wallet', walletDeleted: true, walletPresent: false, accounts: [] },
-    {
-      walletId: 'uncommitted-wallet',
-      walletDeleted: false,
-      walletPresent: false,
-      accounts: []
-    }
-  ])
-  assert.deepEqual(saved.get('wallet_cleanup_pending_ids'), [
-    'deleted-wallet',
-    'uncommitted-wallet'
-  ])
+  mockStorage(t, saved)
+  assert.equal(await getLegacyCleanupAction('deleted'), 'complete')
+  assert.equal(await getLegacyCleanupAction('missing'), null)
+  for (const accounts of [
+    [],
+    [{ ...retained, derivationIndex: -1 }],
+    [retained, { id: 'duplicate', derivationIndex: 0 }],
+    [retained, { id: 'removed', derivationIndex: 1 }]
+  ]) {
+    wallet.accounts = accounts
+    assert.equal(await getLegacyCleanupAction('active'), null)
+  }
+  saved.set('wallet_deleted_ids', ['deleted', 'active'])
+  wallet.accounts = []
+  assert.equal(await getLegacyCleanupAction('active'), null)
+  wallet.accounts = [retained]
+  assert.equal(await getLegacyCleanupAction('active'), null)
+  saved.set('wallet_deleted_ids', ['deleted'])
+  assert.equal(await getLegacyCleanupAction('active'), 'unblock')
+  const expected = structuredClone(saved)
+  expected.set('wallet_cleanup_pending_ids', ['deleted', 'missing'])
+  await completeLegacyPendingCleanup('active')
+  assert.deepEqual(saved, expected)
+  assert.deepEqual(await getLegacyPendingCleanupIds(), new Set(['deleted', 'missing']))
+  assert.equal(await getLegacyCleanupAction('active'), null)
 })
 
 test('deleted account stays absent after a stale wallet metadata write', async t => {
-  const originalChrome = globalThis.chrome
-  const originalNavigator = globalThis.navigator
   const saved = new Map()
-  globalThis.chrome = {
-    storage: {
-      local: {
-        async get(keys) {
-          return Object.fromEntries(
-            (Array.isArray(keys) ? keys : [keys]).map(key => [key, saved.get(key)])
-          )
-        },
-        async set(values) {
-          for (const [key, value] of Object.entries(values)) saved.set(key, structuredClone(value))
-        }
-      }
-    }
-  }
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { locks: { request: async (_name, operation) => operation() } }
-  })
-  t.after(() => {
-    globalThis.chrome = originalChrome
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: originalNavigator
-    })
-  })
+  mockStorage(t, saved)
 
   const old = {
     version: 1,
@@ -170,7 +104,7 @@ test('deleted account stays absent after a stale wallet metadata write', async t
     }
   }
   await writeWalletMetadata(old)
-  await commitAccountMetadataDeletion('wallet-1', 'removed', 'mainnet', 0)
+  await commitAccountMetadataDeletion('wallet-1', 'removed', 'mainnet', 0, 'generation-1')
   await writeWalletMetadata(old)
 
   const current = await readWalletMetadata()
@@ -180,14 +114,25 @@ test('deleted account stays absent after a stale wallet metadata write', async t
   )
   assert.equal(current.state.currentAccountId, 'retained')
   assert.deepEqual(current.state.accountDisplayNames, { 'wallet-1_retained': 'Keep' })
-  assert.equal(await getAccountDeletionRecord('wallet-1', 'removed', 'mainnet'), 0)
+  assert.deepEqual(await getAccountDeletionRecord('wallet-1', 'removed', 'mainnet'), {
+    derivationIndex: 0,
+    credentialGenerationId: 'generation-1'
+  })
+  saved.set('wallet_pending_account_cleanup', { 'mainnet_wallet-1_removed': 0 })
+  assert.deepEqual(await getAccountDeletionRecord('wallet-1', 'removed', 'mainnet'), {
+    derivationIndex: 0
+  })
   assert.deepEqual(await getDeletedAccountIndexes('wallet-1'), [0])
   await completeAccountMetadataDeletion('wallet-1', 'removed', 'mainnet')
   assert.equal(await getAccountDeletionRecord('wallet-1', 'removed', 'mainnet'), null)
   assert.deepEqual(await getDeletedAccountIndexes('wallet-1'), [0])
 
-  await commitAccountMetadataDeletion('wallet-1', 'retained', 'testnet', 1)
-  assert.deepEqual(await getDeletedAccountIndexes('wallet-1'), [0, 1])
+  await assert.rejects(
+    commitAccountMetadataDeletion('wallet-1', 'retained', 'testnet', 1),
+    /last account/
+  )
+  assert.deepEqual(await readWalletMetadata(), current)
+  assert.deepEqual(await getDeletedAccountIndexes('wallet-1'), [0])
 })
 
 test('a queued background write cannot restore tombstoned account data', async () => {

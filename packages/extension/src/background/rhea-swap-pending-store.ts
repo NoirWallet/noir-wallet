@@ -1,3 +1,7 @@
+import {
+  readLegacyEvmOrder,
+  readLegacyTransaction
+} from '@/infrastructure/keyring/migration/legacy-signing-bindings'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
@@ -102,19 +106,6 @@ export function parseRheaReview(
 
 export type StoredSwapReview = Readonly<ReturnType<typeof parseRheaReview>['review']>
 
-function readLegacyTransaction(value: unknown) {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    !('ledgerTransaction' in value)
-  )
-    return value
-  const { ledgerTransaction, ...record } = value as Record<string, unknown>
-  if ('transaction' in record) throw new Error('Ambiguous stored Solana transaction')
-  return { ...record, transaction: ledgerTransaction }
-}
-
 const pendingPrefixes = {
   near: 'rhea_swap_near:',
   nearWrap: 'near_wrap_exchange:',
@@ -144,29 +135,6 @@ export async function pendingSwapQuoteHandles() {
       reviewed.add(value.quoteHandle)
   }
   return reviewed
-}
-
-function readLegacyEvmOrder(value: unknown) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const { ledger, ...record } = value as Record<string, unknown>
-  if (ledger !== undefined) {
-    if (
-      !ledger ||
-      typeof ledger !== 'object' ||
-      Array.isArray(ledger) ||
-      record.generationId !== undefined ||
-      typeof record.commandId !== 'string' ||
-      !record.commandId.startsWith('ledger:') ||
-      (record.executionMode ?? 'main') !== 'main' ||
-      Object.keys(ledger).sort().join(',') !==
-        'chainAccountId,derivationPath,generationId,publicKey,typedDataJson'
-    ) {
-      throw new Error('Invalid legacy order binding')
-    }
-    const previous = ledger as Record<string, unknown>
-    record.generationId = readRheaSwapStoredString(previous.generationId, 'Swap generation', 160)
-  }
-  return record
 }
 
 export class ChromeSessionRheaSwapPendingStore<

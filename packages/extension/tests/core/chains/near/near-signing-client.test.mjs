@@ -138,13 +138,14 @@ const peaPublicKey = 'ed25519:DTLGYm12WdyTMRtPRtYAhrudpDuQYvTJnfrgq3StWJfV'
 
 test('derives a NEAR PEA and prepares private transaction and message signing', async () => {
   const calls = []
-  let ledgerCalls = 0
+  let devicePrompts = 0
   const client = new NearMultichainSigningClient({
     credentials: { getCredentialBinding: async () => binding },
     device: {
-      resolveAccount: async () => {
-        ledgerCalls += 1
-        throw new Error('NEAR private execution cannot use a hardware signer')
+      resolveAccount: async () => null,
+      requestSignature: async () => {
+        devicePrompts += 1
+        throw new Error('Software Private must not prompt a device')
       }
     },
     now: () => 1_000,
@@ -225,7 +226,6 @@ test('derives a NEAR PEA and prepares private transaction and message signing', 
       request: messageRequest
     })
   ).resolves.toMatchObject({ operation: 'message' })
-  expect(ledgerCalls).toBe(0)
   expect(calls).toEqual([
     ['account.derive-public', { family: 'near-pea', accountIndex: 0 }],
     ['signing.prepare', { kind: 'pea-near-transaction', chainId, accountIndex: 0, transaction }],
@@ -252,7 +252,8 @@ test('derives a NEAR PEA and prepares private transaction and message signing', 
         accountId: 'account:near'
       }
     )
-  ).rejects.toThrow(/hardware signer/)
+  ).rejects.toThrow(/Signing recovery binding: account changed/)
+  expect(devicePrompts).toBe(0)
   await client.destroy()
 })
 

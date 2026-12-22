@@ -7,6 +7,12 @@ import { type AccountNetworkSummary, type AccountNetworksCoordinator } from './a
 import { getBitcoinAccountPreferences } from './bitcoin-account-preferences'
 import { credentialSession } from './credential-session'
 import { dappExecutionModeCoordinator } from './dapp-execution-mode'
+import { resolveNearDAppExecutionIdentity } from './near-dapp-identity'
+import { loadActiveNearTransferContext } from './near-transfer'
+import { createNearSigner } from './native-signing'
+import { createConfiguredNearRpcClient } from '@/infrastructure/chains/near'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 
 interface FirstPartySessionAccount {
   readonly reference: AccountRef
@@ -100,7 +106,16 @@ export async function readFirstPartyDAppSessionSnapshot(
       walletIds.indexOf(account.walletId)
     )
     for (const network of account.networks) {
-      const address = await selectAddress(network, reference)
+      let address = await selectAddress(network, reference)
+      if (
+        executionMode === 'private' &&
+        network.chainId.startsWith('near:') &&
+        activeReference &&
+        reference.walletId === activeReference.walletId &&
+        reference.accountId === activeReference.accountId
+      ) {
+        address = await readPrivateNearSessionAddress()
+      }
       if (!address) continue
       const accounts = byChain.get(network.chainId) ?? []
       accounts.push(
@@ -167,4 +182,28 @@ export async function readFirstPartyDAppSessionSnapshot(
   ).join('')
   if ((await credentialSession.getUnlockEpoch()) !== unlockEpoch) return null
   return Object.freeze({ identity, activeReference, executionMode, accounts })
+}
+
+async function readPrivateNearSessionAddress(): Promise<string | null> {
+  try {
+    const network = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK)
+    const context = await loadActiveNearTransferContext(
+      new IndexedDbStorageV2Repository(),
+      network.chainId
+    )
+    if (!context) return null
+    const rpc = createConfiguredNearRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl })
+    const signer = createNearSigner(rpc)
+    const identity = await resolveNearDAppExecutionIdentity({
+      context,
+      reference: {
+        walletId: context.chainAccount.scope.keyDomainId,
+        accountId: context.chainAccount.scope.accountId
+      },
+      deriveNearPea: (keyDomainId, index) => signer.deriveNearPea(keyDomainId, index)
+    })
+    return identity.mode === 'private' ? identity.address : null
+  } catch {
+    return null
+  }
 }

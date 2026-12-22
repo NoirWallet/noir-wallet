@@ -107,16 +107,22 @@ function projectIncognito(account: AccountNetworksView | null | undefined, netwo
   let canSetup = false
   let hasNetwork = false
   let requiresBinding = false
+  let missingBinding = false
   if (account) {
     for (const entry of account.networks) {
       if (entry.chain.network.kind !== network) continue
       const policy = privateIdentityPolicy(entry.chain)
       if (!policy) continue
       hasNetwork = true
-      canSetup ||= policy.canSetup(account, network)
+      const eligible = policy.canSetup(account, network)
+      canSetup ||= eligible
       const kind = policy.kind(account)
       requiresBinding ||= kind === 'bound'
-      if (kind === 'unavailable' || !hasPrivateAddress(entry)) continue
+      if (kind === 'unavailable') continue
+      if (!hasPrivateAddress(entry)) {
+        missingBinding ||= kind === 'bound' && eligible
+        continue
+      }
       networks.push(entry)
       if (
         policy.transfer === 'direct' &&
@@ -142,6 +148,7 @@ function projectIncognito(account: AccountNetworksView | null | undefined, netwo
     available: networks.length > 0,
     hasNetwork,
     requiresBinding,
+    canExtend: account?.active === true && networks.length > 0 && missingBinding,
     addFamily,
     networks: Object.freeze(networks),
     transactionNetworks: Object.freeze(transactionNetworks),

@@ -151,6 +151,9 @@ export function getSwapPrepareRequoteMessage(stage: string, error: unknown): str
     return EVM_MINIMUM_RETURN_NOTICE
   if (stage !== 'rhea-prepare') return null
   if (isSwapQuotePriceMoved(error)) return getRheaSwapErrorMessage(error)
+  if (error instanceof Error && error.message === 'RHEA Swap quote session was not found') {
+    return 'Swap quote expired. Refresh it and try again.'
+  }
   return error instanceof Error && /quote.{0,32}expir|expir.{0,32}quote/i.test(error.message)
     ? 'Swap quote expired. Refresh it and try again.'
     : null
@@ -165,6 +168,7 @@ export function getRheaSwapQuoteFailure(error: unknown): {
     message,
     retryable:
       message === 'Quote expired.' ||
+      message === 'Swap quote expired. Refresh it and try again.' ||
       message === 'Request timed out.' ||
       (message === NO_SWAP_ROUTE_NOTICE &&
         !isSwapRouteUnavailable(error) &&

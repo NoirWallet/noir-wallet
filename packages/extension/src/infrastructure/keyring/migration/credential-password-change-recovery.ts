@@ -1,36 +1,28 @@
+import type { CredentialSetManifest } from '@/core/keyring/domain'
 import type {
   CredentialRepository,
-  CredentialSetRecord,
   CredentialTransactionJournal,
-  EncryptedCredentialEnvelopeRecord,
   StorageV2Snapshot
 } from '@/ports/repositories'
 import {
-  readLegacyOrAuthenticatedSoftwareCredentialEnvelopePair,
-  unwrapPrivateKeyCredentialEnvelope,
   unwrapHardwareCredentialEnvelope,
-  unwrapZcashCredentialEnvelope
+  unwrapPrivateKeyCredentialEnvelope,
+  unwrapSoftwareCredentialEnvelopePair
 } from '@/infrastructure/keyring/credential-envelope-authentication'
-import type { RetainedV1EnvelopeReplacement } from './retained-v1-password-change'
-import {
-  decodeV1EncryptedCredentialEnvelope,
-  parseV1EncryptedCredentialEnvelope
-} from './v1-credential-envelope'
+import { rewrapPrivateKeyVault } from '@/infrastructure/keyring/private-key-vault-rewrap'
+import { decodeV1EncryptedCredentialEnvelope } from './v1-credential-envelope'
 import {
   hardwareCredentialEnvelopeEquals,
   hardwareCredentialMatchesMetadata,
-  ledgerCredentialMatchesRetained,
   readHardwareCredentialEnvelope
 } from './hardware-credential-password-change'
 import {
   assertAccountAnchors,
   decodeVault,
-  workerAccounts,
+  passwordChangeAccounts,
   type CompatibilityPasswordChangePort,
-  type CredentialPasswordChangeInput,
-  type PasswordChangeWallet
+  type CredentialPasswordChangeRecoveryInput
 } from './credential-password-change-support'
-import { rewrapPrivateKeyVault } from '@/infrastructure/keyring/private-key-vault-rewrap'
 
 export class CredentialPasswordChangeRecovery {
   constructor(
@@ -38,285 +30,126 @@ export class CredentialPasswordChangeRecovery {
     private readonly compatibilityWorker: CompatibilityPasswordChangePort
   ) {}
 
-  async loadTargetSets(journal: CredentialTransactionJournal): Promise<CredentialSetRecord[]> {
-    return Promise.all(
-      journal.transitions.map(async transition => {
-        if (transition.kind !== 'replace') throw new Error('Invalid password-change transition')
-        const target = await this.credentialRepository.getCredentialSet(
-          transition.targetCredentialSetRef
-        )
-        if (!target) throw new Error('Password-change target CredentialSet is missing')
-        return target
-      })
+  async readHardwareEnvelope(
+    manifest: Extract<CredentialSetManifest, { source: 'hardware' }>,
+    password: string
+  ) {
+    const envelopes = await Promise.all(
+      Object.values(manifest.engines)
+        .filter(metadata => metadata !== undefined)
+        .map(async metadata => {
+          const record = await this.credentialRepository.getEnvelope(metadata.credentialRef)
+          if (!record) throw new Error('Password-change hardware credential is missing')
+          const payload = await unwrapHardwareCredentialEnvelope(record, password)
+          try {
+            return decodeV1EncryptedCredentialEnvelope(payload)
+          } finally {
+            payload.fill(0)
+          }
+        })
     )
+    if (
+      !envelopes.length ||
+      envelopes.some(envelope => !hardwareCredentialEnvelopeEquals(envelope, envelopes[0]))
+    ) {
+      throw new Error('Hardware engine credentials do not match')
+    }
+    return envelopes[0]
+  }
+
+  async verifySoftwareCredentials(
+    manifest: Extract<CredentialSetManifest, { source: 'software' }>,
+    snapshot: StorageV2Snapshot,
+    { password, chains }: CredentialPasswordChangeRecoveryInput,
+    readPair = unwrapSoftwareCredentialEnvelopePair
+  ) {
+    const accounts = passwordChangeAccounts(snapshot, manifest.keyDomainId, chains)
+    const zcash = await this.credentialRepository.getEnvelope(manifest.engines.zcash.credentialRef)
+    const multichain = await this.credentialRepository.getEnvelope(
+      manifest.engines.multichain.credentialRef
+    )
+    if (!zcash || !multichain) throw new Error('Password-change engine credential is missing')
+    const payloads = await readPair({ zcash, multichain }, password)
+    try {
+      const request = {
+        ...chains,
+        operation: 'change-password' as const,
+        envelope: decodeV1EncryptedCredentialEnvelope(payloads.zcash),
+        password,
+        accounts: accounts.map(account => account.request)
+      }
+      const result = await this.compatibilityWorker.migrate({
+        ...request,
+        targetPassword: password,
+        targetVault: decodeVault(payloads.multichain)
+      })
+      if (
+        result.operation !== 'change-password' ||
+        result.mnemonicWordCount !== manifest.mnemonicWordCount
+      ) {
+        throw new Error('Password-change software credential metadata mismatch')
+      }
+      assertAccountAnchors(accounts, result)
+      return { request, accounts }
+    } finally {
+      payloads.zcash.fill(0)
+      payloads.multichain.fill(0)
+    }
   }
 
   async verifyStagedCredentials(
     journal: CredentialTransactionJournal,
     snapshot: StorageV2Snapshot,
-    wallets: readonly PasswordChangeWallet[],
-    input: CredentialPasswordChangeInput
+    input: CredentialPasswordChangeRecoveryInput
   ): Promise<void> {
-    const candidates = [...new Set([input.newPassword, input.currentPassword])]
-    for (const wallet of wallets) {
-      const transition = journal.transitions.find(item => item.keyDomainId === wallet.id)
-      if (transition?.kind !== 'replace')
+    if (snapshot.keyDomains.length !== journal.transitions.length) {
+      throw new Error('Password-change Wallet inventory mismatch')
+    }
+    for (const domain of snapshot.keyDomains) {
+      const transition = journal.transitions.find(item => item.keyDomainId === domain.id)
+      if (
+        transition?.kind !== 'replace' ||
+        transition.targetCredentialSetRef !== domain.credentialRef
+      ) {
         throw new Error('Password-change Wallet transition is missing')
-      const targetSet = await this.credentialRepository.getCredentialSet(
-        transition.targetCredentialSetRef
-      )
-      if (!targetSet) {
-        throw new Error('Password-change target CredentialSet is missing')
       }
-      if (targetSet.manifest.source === 'hardware') {
-        const engineMetadata = Object.values(targetSet.manifest.engines).filter(
-          metadata => metadata !== undefined
-        )
-        const envelopes = await Promise.all(
-          engineMetadata.map(metadata =>
-            this.credentialRepository.getEnvelope(metadata.credentialRef)
-          )
-        )
-        if (envelopes.some(envelope => envelope === null)) {
-          throw new Error('Password-change target hardware credential is missing')
+      const target = await this.credentialRepository.getCredentialSet(domain.credentialRef)
+      if (
+        !target ||
+        target.transactionId !== journal.transactionId ||
+        target.manifest.keyDomainId !== domain.id ||
+        target.manifest.source !== domain.source.kind ||
+        target.manifest.credentialGenerationId !== transition.targetCredentialGenerationId
+      ) {
+        throw new Error('Password-change target CredentialSet mismatch')
+      }
+      const { manifest } = target
+      const { password } = input
+      if (manifest.source === 'hardware') {
+        const envelope = await this.readHardwareEnvelope(manifest, password)
+        const credential = await readHardwareCredentialEnvelope(envelope, password)
+        if (!hardwareCredentialMatchesMetadata(credential, manifest.hardware)) {
+          throw new Error('Hardware credential metadata mismatch')
         }
-        const hardwareEnvelopes = envelopes.filter(
-          (envelope): envelope is EncryptedCredentialEnvelopeRecord => envelope !== null
+      } else if (manifest.source === 'private-key') {
+        const envelope = await this.credentialRepository.getEnvelope(
+          manifest.engines.multichain.credentialRef
         )
-        let verified = false
-        for (const password of candidates) {
-          try {
-            const retained = await Promise.all(
-              hardwareEnvelopes.map(async envelope =>
-                decodeV1EncryptedCredentialEnvelope(
-                  await unwrapHardwareCredentialEnvelope(envelope, password)
-                )
-              )
-            )
-            if (
-              retained.some(envelope => JSON.stringify(envelope) !== JSON.stringify(retained[0]))
-            ) {
-              throw new Error('Hardware engine credentials do not share one retained V1 envelope')
-            }
-            const credential = await readHardwareCredentialEnvelope(retained[0], password)
-            if (!hardwareCredentialMatchesMetadata(credential, targetSet.manifest.hardware)) {
-              throw new Error('Hardware credential metadata mismatch')
-            }
-            verified = true
-            break
-          } catch {
-            // Try the other user-supplied password when recovering an interrupted commit.
-          }
-        }
-        if (!verified) throw new Error('Staged credentials do not accept the supplied password')
-        continue
-      }
-      if (targetSet.manifest.source === 'private-key') {
-        const multichainEnvelope = await this.credentialRepository.getEnvelope(
-          targetSet.manifest.engines.multichain.credentialRef
-        )
-        if (!multichainEnvelope) {
-          throw new Error('Password-change target private-key credential is missing')
-        }
-        let verified = false
-        for (const password of candidates) {
-          let payload: Uint8Array | null = null
-          try {
-            payload = await unwrapPrivateKeyCredentialEnvelope(multichainEnvelope, password)
-            const vault = decodeVault(payload)
-            await rewrapPrivateKeyVault({
-              vault,
-              currentPassword: password,
-              newPassword: password,
-              scope: targetSet.manifest.privateKey
-            })
-            verified = true
-            break
-          } catch {
-            // Try the other user-supplied password when recovering an interrupted commit.
-          } finally {
-            payload?.fill(0)
-          }
-        }
-        if (!verified) throw new Error('Staged credentials do not accept the supplied password')
-        continue
-      }
-      const retainedWallet = wallet.retainedV1
-      if (!retainedWallet) {
-        throw new Error('Password-change software retained V1 credential is missing')
-      }
-      const zcashEnvelope = await this.credentialRepository.getEnvelope(
-        targetSet.manifest.engines.zcash.credentialRef
-      )
-      const multichainEnvelope = await this.credentialRepository.getEnvelope(
-        targetSet.manifest.engines.multichain.credentialRef
-      )
-      if (!zcashEnvelope || !multichainEnvelope) {
-        throw new Error('Password-change target engine credential is missing')
-      }
-      let verified = false
-      for (const password of candidates) {
+        if (!envelope) throw new Error('Password-change target private-key credential is missing')
+        const payload = await unwrapPrivateKeyCredentialEnvelope(envelope, password)
         try {
-          const payloads = await readLegacyOrAuthenticatedSoftwareCredentialEnvelopePair(
-            { zcash: zcashEnvelope, multichain: multichainEnvelope },
-            password
-          )
-          const result = await this.compatibilityWorker.migrate({
-            operation: 'change-password',
-            envelope: decodeV1EncryptedCredentialEnvelope(payloads.zcash),
-            password,
-            targetPassword: password,
-            targetVault: decodeVault(payloads.multichain),
-            ...input.chains,
-            accounts: workerAccounts(retainedWallet)
+          await rewrapPrivateKeyVault({
+            vault: decodeVault(payload),
+            currentPassword: password,
+            newPassword: password,
+            scope: manifest.privateKey
           })
-          if (result.operation !== 'change-password') throw new Error('Wrong Worker operation')
-          assertAccountAnchors(snapshot, retainedWallet, result, input.chains)
-          verified = true
-          break
-        } catch {
-          // Try the other user-supplied password when recovering an interrupted commit.
+        } finally {
+          payload.fill(0)
         }
-      }
-      if (!verified) throw new Error('Staged credentials do not accept the supplied password')
-    }
-  }
-
-  async loadRetainedV1Replacements(
-    journal: CredentialTransactionJournal,
-    wallets: readonly PasswordChangeWallet[],
-    input: Pick<
-      CredentialPasswordChangeInput,
-      'currentPassword' | 'newPassword' | 'credentialEnvelopes'
-    >
-  ): Promise<RetainedV1EnvelopeReplacement[]> {
-    const loaders = wallets.flatMap(wallet => {
-      const retainedWallet = wallet.retainedV1
-      if (!retainedWallet) return []
-      return [
-        async (): Promise<RetainedV1EnvelopeReplacement> => {
-          const transition = journal.transitions.find(item => item.keyDomainId === wallet.id)
-          if (transition?.kind !== 'replace') {
-            throw new Error('Password-change Wallet transition is missing')
-          }
-          const sourceSet = await this.credentialRepository.getCredentialSetByGeneration(
-            transition.sourceCredentialGenerationId
-          )
-          const targetSet = await this.credentialRepository.getCredentialSet(
-            transition.targetCredentialSetRef
-          )
-          if (!sourceSet || !targetSet || sourceSet.manifest.source !== targetSet.manifest.source) {
-            throw new Error('Password-change CredentialSet pair is missing')
-          }
-          if (
-            sourceSet.manifest.source === 'private-key' ||
-            targetSet.manifest.source === 'private-key'
-          ) {
-            throw new Error('Private-key Wallets do not have retained V1 credentials')
-          }
-          const sourceMetadata =
-            'zcash' in sourceSet.manifest.engines && sourceSet.manifest.engines.zcash
-              ? sourceSet.manifest.engines.zcash
-              : sourceSet.manifest.engines.multichain
-          const targetMetadata =
-            'zcash' in targetSet.manifest.engines && targetSet.manifest.engines.zcash
-              ? targetSet.manifest.engines.zcash
-              : targetSet.manifest.engines.multichain
-          if (!sourceMetadata || !targetMetadata) {
-            throw new Error('Password-change retained V1 engine is missing')
-          }
-          const source = await this.credentialRepository.getEnvelope(sourceMetadata.credentialRef)
-          const target = await this.credentialRepository.getEnvelope(targetMetadata.credentialRef)
-          if (!source || !target) throw new Error('Password-change retained V1 envelope is missing')
-          const unwrapWithCandidates = async (
-            envelope: typeof source,
-            candidates: readonly string[],
-            unwrap: (
-              record: EncryptedCredentialEnvelopeRecord,
-              password: string
-            ) => Promise<Uint8Array>
-          ) => {
-            let lastError: unknown
-            for (const password of [...new Set(candidates)]) {
-              try {
-                return await unwrap(envelope, password)
-              } catch (error) {
-                lastError = error
-              }
-            }
-            throw lastError ?? new Error('Credential envelope authentication failed')
-          }
-          const unwrapSource =
-            sourceSet.manifest.source === 'hardware'
-              ? unwrapHardwareCredentialEnvelope
-              : unwrapZcashCredentialEnvelope
-          const unwrapTarget =
-            targetSet.manifest.source === 'hardware'
-              ? unwrapHardwareCredentialEnvelope
-              : unwrapZcashCredentialEnvelope
-          const sourceEnvelope = decodeV1EncryptedCredentialEnvelope(
-            await unwrapWithCandidates(
-              source,
-              [input.currentPassword, input.newPassword],
-              unwrapSource
-            )
-          )
-          const targetEnvelope = decodeV1EncryptedCredentialEnvelope(
-            await unwrapWithCandidates(
-              target,
-              [input.newPassword, input.currentPassword],
-              unwrapTarget
-            )
-          )
-          if (
-            sourceSet.manifest.source === 'hardware' &&
-            sourceSet.manifest.hardware?.vendor === 'ledger' &&
-            sourceSet.manifest.hardware.firmwareProfile === 'multi-app'
-          ) {
-            const retainedEnvelope = parseV1EncryptedCredentialEnvelope(
-              input.credentialEnvelopes[retainedWallet.credentialStorageKey]
-            )
-            if (!hardwareCredentialEnvelopeEquals(retainedEnvelope, targetEnvelope)) {
-              const [activeCredential, retainedCredential] = await Promise.all([
-                readHardwareCredentialEnvelope(sourceEnvelope, input.currentPassword),
-                readHardwareCredentialEnvelope(retainedEnvelope, input.currentPassword)
-              ])
-              if (!ledgerCredentialMatchesRetained(activeCredential, retainedCredential)) {
-                throw new Error('Retained Ledger credential differs from active inventory')
-              }
-            }
-            return Object.freeze({
-              storageKey: retainedWallet.credentialStorageKey,
-              source: retainedEnvelope,
-              target: targetEnvelope
-            })
-          }
-          return Object.freeze({
-            storageKey: retainedWallet.credentialStorageKey,
-            source: sourceEnvelope,
-            target: targetEnvelope
-          })
-        }
-      ]
-    })
-    return Promise.all(loaders.map(load => load()))
-  }
-
-  async snapshotMatchesSources(
-    snapshot: StorageV2Snapshot,
-    journal: CredentialTransactionJournal
-  ): Promise<boolean> {
-    const keyDomains = new Map(snapshot.keyDomains.map(item => [item.id, item]))
-    for (const transition of journal.transitions) {
-      if (transition.kind !== 'replace') return false
-      const keyDomain = keyDomains.get(transition.keyDomainId)
-      const sourceSet = await this.credentialRepository.getCredentialSetByGeneration(
-        transition.sourceCredentialGenerationId
-      )
-      if (!keyDomain || !sourceSet || keyDomain.credentialRef !== sourceSet.credentialSetRef) {
-        return false
+      } else {
+        await this.verifySoftwareCredentials(manifest, snapshot, input)
       }
     }
-    return true
   }
 }

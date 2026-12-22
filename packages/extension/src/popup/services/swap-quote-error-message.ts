@@ -117,6 +117,9 @@ export function isSwapRouteUnavailable(error: unknown): boolean {
 
 export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  if (message === 'RHEA Swap quote session was not found') {
+    return 'Swap quote expired. Refresh it and try again.'
+  }
   const notice = getSwapQuoteNotice(message)
   if (notice) return notice
   if (message === CONFIDENTIAL_SESSION_REQUIRED_ERROR) return message

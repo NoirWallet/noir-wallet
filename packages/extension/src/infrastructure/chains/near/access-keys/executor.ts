@@ -1,6 +1,7 @@
 import { SerialTaskQueue } from '@/lib/async-utils'
 import { logNearAccessKeyFailure, nearAccessKeyErrorName } from '@/lib/near-access-key-log'
 import { parseNearAccountId, parseNearAnyPublicKey } from '@/core/chains/near'
+import { KeyringError } from '@/core/keyring/protocol/errors'
 import {
   NearAccessKeyActionError,
   buildNearAddFullAccessKeyAction,
@@ -257,7 +258,7 @@ export class NearAccessKeyExecutor {
     signal?: AbortSignal
   ): Promise<
     | { readonly transactionBase64: string; readonly transactionHash: string }
-    | { readonly code: 'cancelled' | 'signing-failed' }
+    | { readonly code: 'cancelled' | 'signing-failed' | 'rpc-failed' }
   > {
     if (signal?.aborted) return { code: 'cancelled' }
     try {
@@ -270,7 +271,9 @@ export class NearAccessKeyExecutor {
       })
     } catch (error) {
       if (signal?.aborted || isAbort(error)) return { code: 'cancelled' }
-      return { code: 'signing-failed' }
+      const code = signFailureCode(error)
+      logCaughtFailure('sign', code, error)
+      return { code }
     }
   }
 
@@ -287,6 +290,7 @@ export class NearAccessKeyExecutor {
       return { transactionHash }
     } catch (error) {
       if (signal?.aborted || isAbort(error)) return { code: 'cancelled' }
+      logCaughtFailure('broadcast', 'broadcast-failed', error)
       return { code: 'broadcast-failed' }
     }
   }
@@ -305,6 +309,7 @@ export class NearAccessKeyExecutor {
       } catch (error) {
         if (signal?.aborted || isAbort(error)) return 'cancelled'
         if (error instanceof NearRpcError && error.code === 'cancelled') return 'cancelled'
+        logCaughtFailure('wait', 'rpc', error)
         return 'rpc'
       }
       if (status.status === 'final') return 'final'
@@ -352,6 +357,7 @@ export class NearAccessKeyExecutor {
       })
     } catch (error) {
       if (signal?.aborted || isAbort(error)) return 'cancelled'
+      logCaughtFailure('self-check', 'self-check-failed', error)
       return 'self-check-failed'
     }
     if (signed.publicKey !== input.targetPublicKey) return 'self-check-failed'
@@ -369,6 +375,7 @@ export class NearAccessKeyExecutor {
       return verified.signatureValid === true ? 'ok' : 'self-check-failed'
     } catch (error) {
       if (signal?.aborted || isAbort(error)) return 'cancelled'
+      logCaughtFailure('self-check', 'self-check-failed', error)
       return 'self-check-failed'
     }
   }
@@ -520,6 +527,25 @@ function rpcCode(error: NearRpcError): NearAccessKeyExecutionFailureCode {
   if (error.code === 'access-key-not-found') return 'access-key-not-found'
   if (error.code === 'cancelled') return 'cancelled'
   return 'rpc-failed'
+}
+
+function signFailureCode(error: unknown): 'rpc-failed' | 'signing-failed' {
+  if (error instanceof NearRpcError && error.code !== 'cancelled') return 'rpc-failed'
+  if (
+    error instanceof KeyringError &&
+    (error.retry === 'after-worker-restart' ||
+      error.retry === 'status-check' ||
+      error.retry === 'new-command')
+  ) {
+    return 'rpc-failed'
+  }
+  return 'signing-failed'
+}
+
+function logCaughtFailure(stage: string, code: string, error: unknown): void {
+  const details = [nearAccessKeyErrorName(error)]
+  if (error instanceof NearRpcError || error instanceof KeyringError) details.push(error.code)
+  logNearAccessKeyFailure(stage, code, ...details)
 }
 
 function failed(code: NearAccessKeyExecutionFailureCode): {

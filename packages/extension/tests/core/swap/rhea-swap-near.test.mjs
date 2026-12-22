@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
+import { ed25519 } from '@noble/curves/ed25519'
+import { utils } from 'near-api-js'
+import { testDevice } from '../hardware/test-device.mjs'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import { bindNativeDevice } from '../../../src/background/native-signing.ts'
+import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 
 import { createBatchExecution } from '../../../src/background/rhea-swap-batch.ts'
 import { createRheaSwapClient } from '../../../src/popup/services/rhea-swap-client.ts'
@@ -193,7 +199,10 @@ function createHarness(overrides = {}) {
         chainId: 'near:mainnet',
         operation: 'transaction',
         summary,
-        payloadFingerprint: { algorithm: 'sha256', digestHex: fingerprints[index] },
+        payloadFingerprint: {
+          algorithm: 'sha256',
+          digestHex: fingerprints[index % fingerprints.length]
+        },
         execution: overrides.external
           ? { kind: 'external', request: { encoding: 'base64', value: payloadBase64 } }
           : { kind: 'internal' },
@@ -656,15 +665,58 @@ test('records an executed NEAR swap when a later broadcast is rejected', async (
   expect(harness.store.values.size).toBe(0)
 })
 
-test('cancels every unsigned NEAR command and discards the quote', async () => {
+test('cancels every unsigned NEAR command', async () => {
   const harness = createHarness()
   await harness.coordinator.prepare(binding().quoteHandle, binding())
   await harness.client.cancelExecution(binding().quoteHandle)
 
   expect(harness.calls).toContain('cancel:command-near-0')
   expect(harness.calls).toContain('cancel:command-near-1')
-  expect(harness.calls).toContain('discard')
   expect(harness.store.values.size).toBe(0)
+})
+
+test('invalidating an unsigned review discards the quote', async () => {
+  const liveQuotes = new Set([binding().quoteHandle])
+  const harness = createHarness({
+    service: {
+      async discard(handle) {
+        liveQuotes.delete(handle)
+        harness.calls.push('discard')
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await harness.coordinator.invalidate(() => true)
+
+  expect(harness.store.values.size).toBe(0)
+  expect(liveQuotes.has(binding().quoteHandle)).toBe(false)
+})
+
+test('keeps the quote after cancelling an unsigned review so signing can be prepared again', async () => {
+  const liveQuotes = new Set([binding().quoteHandle])
+  const harness = createHarness({
+    service: {
+      async discard(handle) {
+        liveQuotes.delete(handle)
+        harness.calls.push('discard')
+      },
+      async readQuoteSecurityContext(handle) {
+        if (!liveQuotes.has(handle)) throw new Error('RHEA Swap quote session was not found')
+        return { request: { fromChain: 'near' }, scope: null }
+      },
+      async readNearTransactionBatchPlan(handle) {
+        if (!liveQuotes.has(handle)) throw new Error('RHEA Swap quote session was not found')
+        return plan()
+      }
+    }
+  })
+  await harness.coordinator.prepare(binding().quoteHandle, binding())
+  await harness.client.cancelExecution(binding().quoteHandle)
+
+  expect(harness.store.values.size).toBe(0)
+  await expect(harness.coordinator.prepare(binding().quoteHandle, binding())).resolves.toMatchObject({
+    quoteHandle: binding().quoteHandle
+  })
 })
 
 test('rejects a changed later command fingerprint before requesting the first signature', async () => {
@@ -679,6 +731,79 @@ test('rejects a changed later command fingerprint before requesting the first si
     harness.coordinator.confirm(review.quoteHandle, review.payloadFingerprint)
   ).rejects.toThrow(/commands changed/)
   expect(harness.calls).not.toContain('confirm:0')
+})
+
+test('binds a NEAR batch to a registered device and broadcasts each verified transaction once', async t => {
+  const secret = new Uint8Array(32).fill(7)
+  const publicKey = `ed25519:${utils.serialize.base_encode(ed25519.getPublicKey(secret))}`
+  const source = { kind: 'hardware', ...testDevice }
+  const scope = accountScope()
+  const signatures = []
+  const broadcasts = []
+  const resolve = bindHardwareAdapters({
+    [testDevice.vendor]: {
+      near: {
+        resolveAccount: async () => ({
+          accountId: scope.accountId,
+          publicKey,
+          address: sender,
+          path: "m/44'/397'/0'/0'/1'"
+        }),
+        async requestSignature(request, binding) {
+          await binding.validate()
+          const payload = Buffer.from(request.payloadBase64, 'base64')
+          const digest = createHash('sha256').update(payload).digest()
+          signatures.push(utils.serialize.base_encode(digest))
+          return {
+            kind: request.kind,
+            publicKey,
+            signatureBase64: Buffer.from(ed25519.sign(digest, secret)).toString('base64')
+          }
+        }
+      }
+    }
+  })
+  const device = bindNativeDevice(
+    'near',
+    vendor => resolve(vendor)?.near,
+    async () => ({
+      manifest: { activeAccount: scope },
+      keyDomains: [{ id: scope.keyDomainId, source }]
+    })
+  )
+  const client = new NearMultichainSigningClient({
+    device,
+    now: () => 1000,
+    credentials: {
+      getCredentialBinding: async () => {
+        throw new Error('Unexpected software signing')
+      }
+    }
+  })
+  t.after(() => client.destroy())
+  const harness = createHarness({
+    loadContext: async () => ({ ...activeContext(), publicKey, keyDomainSource: source }),
+    signer: {
+      prepare: client.prepare.bind(client),
+      confirm: client.confirm.bind(client),
+      cancel: client.cancel.bind(client)
+    },
+    rpc: {
+      async broadcastSignedTransactionAndWait(transaction) {
+        const payload = Buffer.from(transaction, 'base64').subarray(0, -65)
+        const hash = utils.serialize.base_encode(createHash('sha256').update(payload).digest())
+        broadcasts.push(hash)
+        return { transaction: { hash }, status: { SuccessValue: '' } }
+      }
+    }
+  })
+  const review = await harness.coordinator.prepare(binding().quoteHandle, binding())
+  const confirm = () => harness.coordinator.confirm(review.quoteHandle, review.payloadFingerprint)
+  const [first, second] = await Promise.all([confirm(), confirm()])
+  expect(second.graph.root.id).toBe(first.graph.root.id)
+  expect(new Set(signatures).size).toBe(2)
+  expect(signatures).toHaveLength(2)
+  expect(broadcasts).toEqual(signatures)
 })
 
 test('keeps partial signing progress without asking the device to sign during recovery', async () => {

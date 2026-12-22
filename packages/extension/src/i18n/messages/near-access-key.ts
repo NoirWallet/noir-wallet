@@ -34,6 +34,7 @@ export const nearAccessKeyMessages = {
   fullAccessKeys: ['Full access keys', '전체 액세스 키', '完整存取金鑰'],
   importAKey: ['Import a key', '키 가져오기', '匯入一把金鑰'],
   addKey: ['Add key', '키 추가', '新增金鑰'],
+  switchKey: ['Switch key', '키 전환', '切換金鑰'],
   primary: ['Primary', '기본', '主要'],
   notAdded: ['Not added', '추가되지 않음', '尚未加入'],
   notOnThisDevice: ['Not on this device', '이 기기에 없음', '不在此裝置上'],
@@ -125,10 +126,10 @@ export const nearAccessKeyMessages = {
     'NEAR 잔액이 부족하여 이 키를 기본 키로 설정할 수 없습니다.',
     'NEAR 餘額不足，無法將此金鑰設為主要金鑰。'
   ],
-  ledgerReadOnly: [
-    'Ledger cannot add a quantum-resistant key yet',
-    'Ledger에서는 아직 양자 내성 키를 추가할 수 없습니다',
-    'Ledger 暫時無法新增抗量子金鑰'
+  hardwareReadOnly: [
+    'This hardware wallet cannot add a quantum-resistant key yet',
+    '이 하드웨어 지갑에서는 아직 양자 내성 키를 추가할 수 없습니다',
+    '此硬體錢包暫時無法新增抗量子金鑰'
   ],
   incorrectPassword: ['Incorrect password', '비밀번호가 올바르지 않습니다', '密碼錯誤'],
   setEd25519Primary: [
@@ -224,6 +225,16 @@ export const nearAccessKeyMessages = {
     '請把這些單字存入密碼管理工具，或抄下來放在安全的地方。不要與任何人分享。'
   ],
   requestFailed: ['Could not complete this request', '요청을 완료할 수 없습니다', '無法完成此請求'],
+  signingFailed: [
+    'Could not sign this NEAR key change. Try again.',
+    '이 NEAR 키 변경에 서명할 수 없습니다. 다시 시도하세요.',
+    '無法簽署此 NEAR 金鑰變更。請再試一次。'
+  ],
+  rpcFailed: [
+    'NEAR is temporarily unavailable. Try again.',
+    'NEAR를 일시적으로 사용할 수 없습니다. 다시 시도하세요.',
+    'NEAR 暫時無法使用。請再試一次。'
+  ],
   confirmationMismatch: [
     'Those words do not match',
     '입력한 단어가 일치하지 않습니다',

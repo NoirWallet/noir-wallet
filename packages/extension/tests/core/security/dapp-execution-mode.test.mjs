@@ -18,7 +18,15 @@ import {
   decodePersistedIncognitoSetupRetention,
   restoreRetainedIncognitoSetup
 } from '../../../src/core/dapp/incognito-setup-retention.ts'
-import { readAccountIncognitoSetup } from '../../../src/background/dapp-execution-mode.ts'
+import {
+  accountCanUsePrivateDAppExecution,
+  ChromeDAppExecutionModeRepository,
+  dappExecutionModeCoordinator,
+  readAccountIncognitoSetup,
+  readDAppExecutionModeState
+} from '../../../src/background/dapp-execution-mode.ts'
+import { executionCapabilities } from '../../../src/core/accounts/execution-identity.ts'
+import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'
 import { SETTINGS_STORAGE_KEY } from '../../../src/lib/wallet-settings-storage.ts'
 import {
@@ -125,6 +133,140 @@ test('new Add Account scopes require confirmation while legacy Incognito access 
     privateSetupScopes: [newAccount]
   }
   await expect(readAccountIncognitoSetup(newAccount, [network])).resolves.toBe(true)
+})
+
+test('legacy Incognito setup becomes privateSetupCompleted on the dApp mode read path', async context => {
+  const network = { chainId: 'eip155:1' }
+  const pointer = { generationId: 'generation:1', sourceFingerprint: 'fingerprint' }
+  const storage = {
+    [WALLET_STATE_KEY]: {
+      state: {
+        wallets: [
+          {
+            id: mainnetAccount.keyDomainId,
+            createdAt: 1_000,
+            seedPhraseKey: 'fixture-key',
+            accounts: [{ id: mainnetAccount.accountId }]
+          }
+        ]
+      }
+    }
+  }
+  const globals = {
+    chrome: {
+      storage: {
+        local: {
+          get: async keys => Object.fromEntries([keys].flat().map(key => [key, storage[key]])),
+          set: async next => Object.assign(storage, next)
+        }
+      }
+    },
+    navigator: { locks: { request: async (_name, operation) => operation() } }
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    context.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  context.mock.method(
+    IndexedDbStorageV2Repository.prototype,
+    'getActivePointer',
+    async () => pointer
+  )
+  context.mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', async () => ({
+    manifest: { status: 'verified', ...pointer },
+    keyDomains: [{ id: mainnetAccount.keyDomainId, source: { kind: 'software' } }],
+    chainAccounts: [{ scope: { ...mainnetAccount, chainId: network.chainId } }]
+  }))
+  context.mock.method(
+    IndexedDbPortfolioCacheRepository.prototype,
+    'getForActiveChainAccount',
+    async () => ({
+      source: { balances: [{ privateRaw: '1' }] }
+    })
+  )
+
+  await expect(readAccountIncognitoSetup(mainnetAccount, [network])).resolves.toBe(true)
+  await expect(dappExecutionModeCoordinator.readPrivateSetup(mainnetAccount)).resolves.toBe(false)
+
+  await expect(readDAppExecutionModeState(mainnetAccount, [network])).resolves.toMatchObject({
+    privateSetupCompleted: true
+  })
+  await expect(dappExecutionModeCoordinator.readPrivateSetup(mainnetAccount)).resolves.toBe(true)
+
+  const modes = new DAppExecutionModeCoordinator(new ChromeDAppExecutionModeRepository(), {
+    isAvailable: async () => true
+  })
+  await expect(modes.set(mainnetAccount, 'private')).resolves.toMatchObject({
+    mode: 'private',
+    privateSetupCompleted: true
+  })
+})
+
+test('NEAR private execution reports dApp capability for a software account', () => {
+  const near = createInitialProductChainRegistry('mainnet')
+    .list()
+    .find(chain => chain.id === 'near:mainnet')
+  expect(near).toBeTruthy()
+  expect(
+    executionCapabilities(
+      { accountIndex: 0, walletSource: { kind: 'software' } },
+      near,
+      'private',
+      'mainnet',
+      true
+    ).dapp
+  ).toBe(true)
+  expect(
+    executionCapabilities(
+      { accountIndex: 0, walletSource: { kind: 'software' } },
+      near,
+      'main',
+      'mainnet',
+      true
+    ).transaction
+  ).toBe(true)
+})
+
+test('NEAR-only software accounts can use private dApp execution', () => {
+  expect(
+    accountCanUsePrivateDAppExecution({
+      evmPrivateDapp: false,
+      nearSource: { kind: 'software' },
+      nearAccountIndex: 0
+    })
+  ).toBe(true)
+  expect(
+    accountCanUsePrivateDAppExecution({
+      evmPrivateDapp: true,
+      nearSource: null,
+      nearAccountIndex: 0
+    })
+  ).toBe(true)
+  expect(
+    accountCanUsePrivateDAppExecution({
+      evmPrivateDapp: false,
+      nearSource: { kind: 'hardware' },
+      nearAccountIndex: 0
+    })
+  ).toBe(false)
+  expect(
+    accountCanUsePrivateDAppExecution({
+      evmPrivateDapp: false,
+      nearSource: { kind: 'private-key', chainFamily: 'near', accountIndex: 1 },
+      nearAccountIndex: 1
+    })
+  ).toBe(false)
+  expect(
+    accountCanUsePrivateDAppExecution({
+      evmPrivateDapp: false,
+      nearSource: { kind: 'private-key', chainFamily: 'near', accountIndex: 0 },
+      nearAccountIndex: 0
+    })
+  ).toBe(true)
 })
 
 function repository(initial) {

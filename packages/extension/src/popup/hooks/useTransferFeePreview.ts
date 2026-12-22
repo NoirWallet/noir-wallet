@@ -38,9 +38,20 @@ export function useTransferFeePreview<T = never>({
 
   useEffect(() => {
     let active = true
-    setState({ key: requestKey, amountRaw: null, details: null, loading: false })
-    if (!enabled) return () => undefined
-    setState({ key: requestKey, amountRaw: null, details: null, loading: true })
+    if (!enabled) {
+      setState(current =>
+        current.key === requestKey
+          ? { ...current, loading: false }
+          : { key: requestKey, amountRaw: null, details: null, loading: false }
+      )
+      return () => undefined
+    }
+    setState(current => ({
+      key: requestKey,
+      amountRaw: current.amountRaw,
+      details: current.details,
+      loading: true
+    }))
 
     const timer = window.setTimeout(() => {
       if (!active) return
@@ -68,7 +79,11 @@ export function useTransferFeePreview<T = never>({
     }
   }, [delayMs, enabled, requestKey])
 
-  return state.key === requestKey && enabled
-    ? { amountRaw: state.amountRaw, details: state.details, loading: state.loading }
+  return enabled || state.key === requestKey
+    ? {
+        amountRaw: state.amountRaw,
+        details: state.details,
+        loading: enabled && (state.loading || state.key !== requestKey)
+      }
     : { amountRaw: null, details: null, loading: false }
 }

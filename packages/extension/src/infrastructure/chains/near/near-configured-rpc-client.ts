@@ -20,9 +20,8 @@ export function createConfiguredNearRpcClient(network: {
     candidate => candidate.chainId === network.chainId
   )?.network
   if (!nearNetwork) throw new Error('Unsupported NEAR chain')
-  const endpoints = resolveNearRpcEndpointOptions(nearNetwork).slice(0, 5)
   const failoverFetch = createJsonRpcFailoverFetch(
-    endpoints,
+    () => resolveNearRpcEndpointOptions(nearNetwork).slice(0, 5),
     async (url, signal) => {
       await createNearRpcClient({ chainId: network.chainId, rpcUrl: url }).assertExpectedChain(
         signal

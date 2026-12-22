@@ -14,7 +14,7 @@ import {
   type RheaSwapTransactionBinding
 } from '@/core/transactions/domain'
 import { parseSigningCommandId, type SigningCommandId } from '@/core/keyring/ports'
-import { type EvmMessageExecution } from './evm-message-execution'
+import { type EvmMessageExecution } from '@/infrastructure/keyring/evm-message-signing'
 import type { TransactionRepository } from '@/ports/repositories'
 import {
   parseRheaReview,

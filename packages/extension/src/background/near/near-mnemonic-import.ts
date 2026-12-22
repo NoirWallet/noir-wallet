@@ -13,6 +13,7 @@ import {
 import {
   NEAR_SHORT_ACCOUNT_INDEX,
   nearCreateDuplicateForOpenedChain,
+  nearMnemonicSource,
   nearMnemonicWordCount,
   readNearDerivedPublicAccount,
   takeNearChainOpened
@@ -26,7 +27,6 @@ import { MultichainCommandClient } from '@/infrastructure/keyring/multichain/com
 import { parseRawNearMlDsaAccessKey } from '@/infrastructure/keyring/multichain/raw-wallet-engine'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import type { KeySource } from '@/types/wallet'
 
 import {
   orderNearAccessKeyPublicKeys,
@@ -251,7 +251,7 @@ function readWalletAccountById(
   return {
     accountId: account.id,
     accountIndex: account.derivationIndex,
-    source: sourceFromKey(wallet.keySource)
+    source: nearMnemonicSource(wallet.keySource)
   }
 }
 
@@ -265,7 +265,7 @@ export async function deriveNearChoiceKeys(input: {
   readonly mlDsaPublicKey: string | null
 }> {
   const wallet = useWalletStore.getState().getWallet(input.walletId)
-  const source = sourceFromKey(wallet?.keySource)
+  const source = nearMnemonicSource(wallet?.keySource)
   if (
     !wallet ||
     source !== 'mnemonic' ||
@@ -323,12 +323,6 @@ function readWalletAccount(walletId: string): {
   return {
     accountId: account.id,
     accountIndex: account.derivationIndex,
-    source: sourceFromKey(wallet.keySource)
+    source: nearMnemonicSource(wallet.keySource)
   }
-}
-
-function sourceFromKey(keySource: KeySource | undefined): NearMnemonicCreateSource {
-  if (keySource === 'private-key') return 'private-key'
-  if (keySource === 'ledger' || keySource === 'keystone') return 'ledger'
-  return 'mnemonic'
 }

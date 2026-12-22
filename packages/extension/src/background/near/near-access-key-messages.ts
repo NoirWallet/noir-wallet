@@ -1,3 +1,4 @@
+import { deviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 /**
  * Extension-page messages for NEAR access-key management.
  * Draft creation encrypts the new vault with the unlocked session password.
@@ -19,6 +20,7 @@ import {
 } from '@/core/chains/near/access-keys'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { parseKeyDomainId } from '@/core/keyring/domain'
+import { KeyringError } from '@/core/keyring/protocol/errors'
 import type { SigningResult } from '@/core/keyring/ports'
 import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
@@ -408,7 +410,8 @@ function createDirectory(
         accountIndex: account.accountIndex,
         nearAccountId,
         walletKind,
-        management: walletKind === 'ledger' ? 'ledger' : walletKind === 'pea' ? 'pea' : 'software',
+        management:
+          walletKind === 'hardware' ? 'hardware' : walletKind === 'pea' ? 'pea' : 'software',
         signer: await readSigner(
           input.walletId,
           input.accountId,
@@ -648,54 +651,64 @@ function executionSigner(
 ): NearAccessKeyExecutionSigner {
   return {
     async signTransaction(input) {
-      return withSigner(
-        rpc,
-        keys,
-        input.keyDomainId,
-        input.transaction.chainId,
-        input.signingPublicKey,
-        input.transaction.signerId,
-        async client => {
-          const prepared = await client.prepare(parseKeyDomainId(input.keyDomainId), {
-            kind: 'near-transaction',
-            chainId: parseChainId(input.transaction.chainId).id,
-            accountIndex: input.accountIndex,
-            transaction: {
-              chainId: input.transaction.chainId,
-              accountIndex: input.transaction.accountIndex,
-              signerId: input.transaction.signerId,
-              receiverId: input.transaction.receiverId,
-              nonce: input.transaction.nonce,
-              blockHash: input.transaction.blockHash,
-              actions: [...input.transaction.actions]
-            }
-          })
-          return signedTransaction(
-            await client.confirm(parseKeyDomainId(input.keyDomainId), prepared.commandId)
-          )
-        }
-      )
+      try {
+        return await withSigner(
+          rpc,
+          keys,
+          input.keyDomainId,
+          input.transaction.chainId,
+          input.signingPublicKey,
+          input.transaction.signerId,
+          async client => {
+            const prepared = await client.prepare(parseKeyDomainId(input.keyDomainId), {
+              kind: 'near-transaction',
+              chainId: parseChainId(input.transaction.chainId).id,
+              accountIndex: input.accountIndex,
+              transaction: {
+                chainId: input.transaction.chainId,
+                accountIndex: input.transaction.accountIndex,
+                signerId: input.transaction.signerId,
+                receiverId: input.transaction.receiverId,
+                nonce: input.transaction.nonce,
+                blockHash: input.transaction.blockHash,
+                actions: [...input.transaction.actions]
+              }
+            })
+            return signedTransaction(
+              await client.confirm(parseKeyDomainId(input.keyDomainId), prepared.commandId)
+            )
+          }
+        )
+      } catch (error) {
+        logSignerFailure('sign-transaction', error)
+        throw error
+      }
     },
     async signMessage(input) {
-      return withSigner(
-        rpc,
-        keys,
-        input.keyDomainId,
-        input.request.chainId,
-        input.signingPublicKey,
-        input.request.accountId,
-        async client => {
-          const prepared = await client.prepare(parseKeyDomainId(input.keyDomainId), {
-            kind: 'near-nep413-message',
-            chainId: parseChainId(input.request.chainId).id,
-            accountIndex: input.accountIndex,
-            request: { ...input.request }
-          })
-          return signedMessage(
-            await client.confirm(parseKeyDomainId(input.keyDomainId), prepared.commandId)
-          )
-        }
-      )
+      try {
+        return await withSigner(
+          rpc,
+          keys,
+          input.keyDomainId,
+          input.request.chainId,
+          input.signingPublicKey,
+          input.request.accountId,
+          async client => {
+            const prepared = await client.prepare(parseKeyDomainId(input.keyDomainId), {
+              kind: 'near-nep413-message',
+              chainId: parseChainId(input.request.chainId).id,
+              accountIndex: input.accountIndex,
+              request: { ...input.request }
+            })
+            return signedMessage(
+              await client.confirm(parseKeyDomainId(input.keyDomainId), prepared.commandId)
+            )
+          }
+        )
+      } catch (error) {
+        logSignerFailure('sign-message', error)
+        throw error
+      }
     }
   }
 }
@@ -720,6 +733,9 @@ async function withSigner<T>(
   })
   try {
     return await use(client)
+  } catch (error) {
+    logSignerFailure('with-signer', error)
+    throw error
   } finally {
     await client.destroy()
   }
@@ -901,7 +917,8 @@ function classifyWallet(
   source: { readonly kind: string; readonly vendor?: string; readonly mnemonicWordCount?: number },
   derivationScheme: string
 ): NearAccessKeyAccountContext['walletKind'] | null {
-  if (source.kind === 'hardware') return source.vendor === 'ledger' ? 'ledger' : null
+  if (source.kind === 'hardware')
+    return deviceOperations(source.vendor, 'near')?.accessKey ? 'hardware' : null
   if (derivationScheme.includes('pea')) return 'pea'
   if (source.kind === 'private-key') return 'private-key'
   if (source.kind === 'software')
@@ -943,7 +960,9 @@ function signedTransaction(result: SigningResult): {
     result.payload.encoding !== 'base64' ||
     !result.transactionId
   ) {
-    throw new Error('signing-failed')
+    const error = new Error('signing-failed')
+    logSignerFailure('signed-transaction', error)
+    throw error
   }
   return { transactionBase64: result.payload.value, transactionHash: result.transactionId }
 }
@@ -953,9 +972,16 @@ function signedMessage(result: SigningResult): {
   readonly publicKey: string
 } {
   if (result.kind !== 'signature' || result.signature.encoding !== 'base64') {
-    throw new Error('signing-failed')
+    const error = new Error('signing-failed')
+    logSignerFailure('signed-message', error)
+    throw error
   }
   return { signatureBase64: result.signature.value, publicKey: result.publicKey }
+}
+
+function logSignerFailure(stage: string, error: unknown): void {
+  const details = error instanceof NearRpcError || error instanceof KeyringError ? [error.code] : []
+  logNearAccessKeyFailure(stage, nearAccessKeyErrorName(error), ...details)
 }
 
 function parseAttachedMaterial(value: unknown): {

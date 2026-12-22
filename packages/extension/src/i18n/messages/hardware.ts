@@ -4,18 +4,43 @@ export const hardwareMessages = {
   ledgerSigning: ['Ledger signing', 'Ledger 서명', 'Ledger 簽署'],
   connectLedger: ['Connect Ledger', 'Ledger 연결', '連接 Ledger'],
   addLedgerNetworks: ['Add Ledger Networks', 'Ledger 네트워크 추가', '新增 Ledger 網路'],
-  addLedgerAccounts: ['Add Ledger Accounts', 'Ledger 계정 추가', '新增 Ledger 帳戶'],
-  newLedgerWallet: ['New Ledger Wallet', '새 Ledger 지갑', '新 Ledger 錢包'],
-  addAccounts: ['Add Accounts', '계정 추가', '新增帳戶'],
   chains: ['Chains', '체인', '區塊鏈'],
   added: ['Added', '추가됨', '已新增'],
-  ledgerAccountsAdded: [
-    'Ledger accounts added',
-    'Ledger 계정이 추가되었습니다',
-    '已新增 Ledger 帳戶'
+  ledgerNetworksAdded: [
+    'Ledger networks added',
+    'Ledger 네트워크가 추가되었습니다',
+    '已新增 Ledger 網路'
   ],
+  ledgerWalletAdded: ['Ledger wallet added', 'Ledger 지갑이 추가되었습니다', '已新增 Ledger 錢包'],
   walletCheck: ['Wallet check: {error}', '지갑 확인: {error}', '錢包檢查：{error}'],
   walletCheckFailed: ['Wallet check failed', '지갑 확인 실패', '錢包檢查失敗'],
+  extendIncognito: ['Add Incognito network', 'Incognito 네트워크 추가', '新增 Incognito 網路'],
+  verifyNear: ['Enable NEAR Incognito', 'NEAR Incognito 활성화', '啟用 NEAR Incognito'],
+  verifyNearOffline: [
+    'Sign a 0 NEAR transfer to yourself and a NEP-413 message offline. Reconnect to save the verified address. Nothing will be broadcast.',
+    '자신에게 보내는 0 NEAR 전송과 NEP-413 메시지에 오프라인으로 서명한 후 다시 연결해 주소를 저장하세요. 네트워크에 전송하지 않습니다.',
+    '離線簽署一筆給自己的 0 NEAR 轉帳和 NEP-413 訊息。重新連線後儲存已驗證的地址。不會廣播。'
+  ],
+  verifyNearTransaction: [
+    'Sign the offline 0 NEAR transfer',
+    '오프라인 0 NEAR 전송에 서명하세요',
+    '請簽署離線 0 NEAR 轉帳'
+  ],
+  verifyNearMessage: [
+    'Sign the NEP-413 test message',
+    'NEP-413 테스트 메시지에 서명하세요',
+    '請簽署 NEP-413 測試訊息'
+  ],
+  verifyNearReconnect: [
+    'Both signatures verified. Reconnect your Ledger to check the address again.',
+    '서명 두 개를 확인했습니다. Ledger를 다시 연결해 주소를 확인하세요.',
+    '兩項簽名已驗證。請重新連接 Ledger 以核對地址。'
+  ],
+  verifyNearDone: [
+    'NEAR Incognito enabled.',
+    'NEAR Incognito가 활성화되었습니다.',
+    '已啟用 NEAR Incognito。'
+  ],
   ledgerWalletError: ['Ledger wallet: {error}', 'Ledger 지갑: {error}', 'Ledger 錢包：{error}'],
   ledgerAccountUnavailable: [
     'Ledger account unavailable',

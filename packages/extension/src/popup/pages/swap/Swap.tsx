@@ -227,6 +227,7 @@ import { getUnavailableSwapNetworks } from '@/popup/services/swap-catalog-loadin
 import { classifyError, InsufficientBalanceError } from '@/lib/errors'
 import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
+import { estimateNearNativeSwapMaximum } from '@/popup/services/transfer-maximum'
 import {
   createRheaSwapBinding,
   getQuoteDepositCapabilities,
@@ -1662,43 +1663,6 @@ function SwapWorkflow({
       cancelled = true
     }
   }, [nearHoldingSettlement?.kind, nearWrapSender])
-  const maximumPriceUsd = swap.isZecSource
-    ? walletZecPrice
-    : walletOwnedSource
-      ? findAssetPrice(cachedAssetPrices, walletOwnedSource.asset.asset.id)?.priceUsd
-      : undefined
-  const { maxSelected, selectableAmount, selectMaximum, clearMaximum } = useMaximumSelection({
-    scope: walletSourcesScope ?? currentNetwork,
-    priceUsd: maximumPriceUsd,
-    initialSelected: searchParams.get('maximum') === '1',
-    reserve: swap.isZecSource
-      ? {
-          family: 'zcash',
-          availableRaw:
-            storeBalance && zcashSourceAddress
-              ? parseDisplayUnitAmount(zcashFundingBalance.available, ZEC_DECIMALS)
-              : null,
-          decimals: ZEC_DECIMALS
-        }
-      : walletOwnedSource
-        ? {
-            family: walletOwnedSource.family,
-            availableRaw:
-              nearHoldingSettlement?.kind === 'direct-wrap'
-                ? nearWrapSpendableRaw
-                : walletOwnedSource.asset.balance.availableRaw,
-            decimals: walletOwnedSource.asset.metadata.decimals,
-            payFeeFromAsset: nearDirectExchange
-              ? false
-              : walletOwnedSource.asset.asset.kind === 'native'
-          }
-        : undefined,
-    amount: swap.amountIn,
-    onAmountChange: amount => {
-      reviewAfterQuoteRefresh.current = null
-      swap.updateAmountIn(amount)
-    }
-  })
   const walletSwapSourceTokens = useMemo(() => {
     const startedAt = performance.now()
     const tokens = listWalletSwapSourceTokens(swap.sourceTokens, portfolio, receiveTargets, {
@@ -2062,6 +2026,148 @@ function SwapWorkflow({
   const resolvedRefundAddress = swap.isZecSource
     ? (selectedSource?.refundAddress ?? '')
     : walletOwnedSource?.refundAddress || ''
+  const nearNativeSwapHoldEligible =
+    ordinarySwapRequested &&
+    !shieldSwapSelected &&
+    !nearDirectExchange &&
+    walletOwnedSource?.family === 'near' &&
+    swap.tokenIn?.isNative === true &&
+    walletOwnedSource.asset.asset.kind === 'native'
+  const nearNativeSwapAvailableRaw =
+    nearNativeSwapHoldEligible && walletOwnedSource
+      ? walletOwnedSource.asset.balance.availableRaw
+      : null
+  const nearNativeSwapHoldKey =
+    nearNativeSwapHoldEligible &&
+    swap.tokenIn &&
+    swap.tokenOut &&
+    resolvedRefundAddress &&
+    resolvedRecipientAddress &&
+    nearNativeSwapAvailableRaw &&
+    quotePurpose
+      ? JSON.stringify([
+          swap.tokenIn.assetId,
+          swap.tokenIn.isNative,
+          swap.tokenOut.assetId,
+          swap.tokenOut.isNative,
+          resolvedRefundAddress,
+          resolvedRecipientAddress,
+          nearNativeSwapAvailableRaw,
+          quotePurpose,
+          executionSourceMode
+        ])
+      : null
+  const [nearNativeSwapHold, setNearNativeSwapHold] = useState<{
+    readonly key: string
+    readonly holdRaw: string
+  } | null>(null)
+  useEffect(() => {
+    if (
+      !nearNativeSwapHoldKey ||
+      !swap.tokenIn ||
+      !swap.tokenOut ||
+      !nearNativeSwapAvailableRaw ||
+      !quotePurpose
+    ) {
+      setNearNativeSwapHold(null)
+      return
+    }
+    let cancelled = false
+    setNearNativeSwapHold(null)
+    void estimateNearNativeSwapMaximum({
+      availableRaw: nearNativeSwapAvailableRaw,
+      tokenIn: swap.tokenIn,
+      tokenOut: swap.tokenOut,
+      sender: resolvedRefundAddress,
+      recipient: resolvedRecipientAddress,
+      purpose: quotePurpose,
+      executionMode: executionSourceMode,
+      confidential:
+        isPrivateFunding ||
+        publicPrivacySendRequested ||
+        (!privateSwapRequested &&
+          (executionSourceMode === 'private' ||
+            (!requiresRecipientAddress && destinationMode === 'private'))),
+      slippageBps: Math.round(swap.slippage * 100),
+      quoteMode
+    })
+      .then(result => {
+        if (!cancelled)
+          setNearNativeSwapHold({ key: nearNativeSwapHoldKey, holdRaw: result.holdRaw })
+      })
+      .catch(() => {
+        if (!cancelled) setNearNativeSwapHold(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    destinationMode,
+    executionSourceMode,
+    isPrivateFunding,
+    nearNativeSwapAvailableRaw,
+    nearNativeSwapHoldKey,
+    privateSwapRequested,
+    publicPrivacySendRequested,
+    quoteMode,
+    quotePurpose,
+    requiresRecipientAddress,
+    resolvedRecipientAddress,
+    resolvedRefundAddress,
+    swap.slippage,
+    swap.tokenIn,
+    swap.tokenOut
+  ])
+  const nearNativeSwapHoldRaw =
+    nearNativeSwapHoldKey && nearNativeSwapHold?.key === nearNativeSwapHoldKey
+      ? nearNativeSwapHold.holdRaw
+      : null
+  const nearNativeSwapSpendableRaw =
+    nearNativeSwapAvailableRaw !== null && nearNativeSwapHoldRaw !== null
+      ? BigInt(nearNativeSwapHoldRaw) >= BigInt(nearNativeSwapAvailableRaw)
+        ? '0'
+        : (BigInt(nearNativeSwapAvailableRaw) - BigInt(nearNativeSwapHoldRaw)).toString()
+      : null
+  const maximumPriceUsd = swap.isZecSource
+    ? walletZecPrice
+    : walletOwnedSource
+      ? findAssetPrice(cachedAssetPrices, walletOwnedSource.asset.asset.id)?.priceUsd
+      : undefined
+  const { maxSelected, selectableAmount, selectMaximum, clearMaximum } = useMaximumSelection({
+    scope: walletSourcesScope ?? currentNetwork,
+    priceUsd: maximumPriceUsd,
+    initialSelected: searchParams.get('maximum') === '1',
+    reserve: swap.isZecSource
+      ? {
+          family: 'zcash',
+          availableRaw:
+            storeBalance && zcashSourceAddress
+              ? parseDisplayUnitAmount(zcashFundingBalance.available, ZEC_DECIMALS)
+              : null,
+          decimals: ZEC_DECIMALS
+        }
+      : walletOwnedSource
+        ? {
+            family: walletOwnedSource.family,
+            availableRaw:
+              nearHoldingSettlement?.kind === 'direct-wrap'
+                ? nearWrapSpendableRaw
+                : nearNativeSwapHoldEligible
+                  ? nearNativeSwapSpendableRaw
+                  : walletOwnedSource.asset.balance.availableRaw,
+            decimals: walletOwnedSource.asset.metadata.decimals,
+            payFeeFromAsset:
+              nearDirectExchange || nearNativeSwapHoldEligible
+                ? false
+                : walletOwnedSource.asset.asset.kind === 'native'
+          }
+        : undefined,
+    amount: swap.amountIn,
+    onAmountChange: amount => {
+      reviewAfterQuoteRefresh.current = null
+      swap.updateAmountIn(amount)
+    }
+  })
   const publicPrivacySendFundingReady =
     !publicPrivacySendRequested ||
     (executionSourceMode === 'main' &&
@@ -2388,6 +2494,15 @@ function SwapWorkflow({
     ])
   }, [])
 
+  const discardQuoteHandles = (handles: readonly (string | null | undefined)[]) => {
+    const seen = new Set<string>()
+    for (const handle of handles) {
+      if (!handle || seen.has(handle)) continue
+      seen.add(handle)
+      void rheaSwapClient.discard(handle).catch(() => {})
+    }
+  }
+
   useEffect(() => {
     const activeScope =
       effectiveWalletId && effectiveAccountId
@@ -2412,7 +2527,9 @@ function SwapWorkflow({
     setSubmittedApproval(null)
     setApprovalError(null)
     resetQuoteReview()
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     setViewStep('input')
     setQuoteResult(null)
     setLiveQuoteKey(null)
@@ -3130,6 +3247,9 @@ function SwapWorkflow({
         amount: swap.amountIn,
         amountRaw: walletAmountRaw,
         sourceAvailableRaw: walletOwnedSource?.asset.balance.availableRaw ?? null,
+        ...(nearNativeSwapSpendableRaw !== null
+          ? { sourceSpendableRaw: nearNativeSwapSpendableRaw }
+          : {}),
         sourceSelected: !!swap.tokenIn,
         zcashAvailable: zcashAvailability.amount
       })
@@ -3919,6 +4039,8 @@ function SwapWorkflow({
               await quoteDepositTransferClient.reject(action.transfer).catch(() => {})
             if (action.kind === 'signing')
               await rheaSwapClient.cancelExecution(binding.quoteHandle).catch(() => {})
+            if (newlyQuoted && resultToReview)
+              await rheaSwapClient.discard(resultToReview.quoteHandle).catch(() => {})
             return
           }
           if (action.kind === 'blocked') preparationNotice = action.notice
@@ -4333,7 +4455,9 @@ function SwapWorkflow({
     const scope = activeScopeRef.current
     const refreshTarget = createSwapQuoteRefreshTarget(liveQuoteRequest)
     setIsPrivateFundingSubmitting(false)
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     await discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     if (sequence !== quoteRequestSequence.current || scope !== activeScopeRef.current) return
     reviewAfterQuoteRefresh.current = refreshTarget
     autoReviewStartedScope.current = null
@@ -4346,6 +4470,7 @@ function SwapWorkflow({
   }, [
     discardPreparedQuoteTransfer,
     liveQuoteRequest,
+    quoteResult?.quoteHandle,
     reviewLiveQuote,
     swap.setDepositAddress,
     viewStep
@@ -4449,7 +4574,12 @@ function SwapWorkflow({
       if (viewStep !== 'review' || isPreparingReview || isSending || hasInsufficientFunds) return
       if (rheaSigningReview.review.expiresAt <= Date.now()) {
         setViewStep('input')
+        const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
         await discardPreparedQuoteTransfer()
+        discardQuoteHandles(abandonedQuoteHandles)
+        setQuoteResult(null)
+        setRheaReview(null)
+        setLiveQuoteKey(null)
         return
       }
       return submitSigningReview(rheaSigningReview)
@@ -4957,7 +5087,7 @@ function SwapWorkflow({
             throw handoffError
           }
           if (
-            signer.supportsSwapApprovalContinuation &&
+            signer.canResumeInteraction &&
             submission.family === 'evm' &&
             pendingRheaEvmAfterApproval &&
             fromSidePanel
@@ -5306,7 +5436,9 @@ function SwapWorkflow({
   const invalidateDraft = useCallback(() => {
     quoteRequestSequence.current += 1
     reviewAfterQuoteRefresh.current = null
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     setQuoteResult(null)
     setRheaReview(null)
     setLiveQuoteKey(null)
@@ -5314,7 +5446,13 @@ function SwapWorkflow({
     swap.resetSwap()
     swap.setIsQuoting(false)
     clearMaximum()
-  }, [discardPreparedQuoteTransfer, swap.resetSwap, swap.setIsQuoting, clearMaximum])
+  }, [
+    discardPreparedQuoteTransfer,
+    quoteResult?.quoteHandle,
+    swap.resetSwap,
+    swap.setIsQuoting,
+    clearMaximum
+  ])
 
   const handleSwitchTokens = useCallback(() => {
     if (!canSwitchTokens) return
@@ -5900,13 +6038,24 @@ function SwapWorkflow({
     reviewAfterQuoteRefresh.current = null
     setApprovalRecovery(null)
     setIsPrivateFundingSubmitting(false)
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
+    setQuoteResult(null)
+    setRheaReview(null)
+    setLiveQuoteKey(null)
     if (privateBalanceTransferRequested) {
       goBack()
       return
     }
     setViewStep('input')
-  }, [discardPreparedQuoteTransfer, goBack, privateBalanceTransferRequested, resetQuoteReview])
+  }, [
+    discardPreparedQuoteTransfer,
+    goBack,
+    privateBalanceTransferRequested,
+    quoteResult?.quoteHandle,
+    resetQuoteReview
+  ])
 
   const handleEditAfterApprovalFailure = () => {
     if (
@@ -5927,7 +6076,9 @@ function SwapWorkflow({
   const returnFromPublicPrivacySend = () => {
     quoteRequestSequence.current += 1
     reviewAfterQuoteRefresh.current = null
+    const abandonedQuoteHandles = [pendingRheaSigningQuote.current, quoteResult?.quoteHandle]
     void discardPreparedQuoteTransfer()
+    discardQuoteHandles(abandonedQuoteHandles)
     if (!publicPrivacySendRoute || !requestedSourceAssetId) {
       navigate('/send', { replace: true })
       return

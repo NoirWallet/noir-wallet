@@ -15,8 +15,8 @@ import type {
   LedgerPendingSigning
 } from '@/core/keyring/protocol/ledger-signing'
 import { reportInlineSigningFailure } from '@/lib/inline-signing'
-import { sidePanelApprovalDocumentMatches } from './extension-prompt-surface'
-import { mergeInternalLedgerHost, walletHostDocumentMatches } from './ledger-wallet-host'
+import { sidePanelApprovalDocumentMatches } from '../extension-prompt-surface'
+import { mergeSigningHost, walletHostDocumentMatches } from './signing-host'
 
 type LedgerSigningBinding = DeviceSigningBinding &
   Pick<LedgerPendingSigning, 'displayTokenMetadata'>
@@ -112,7 +112,7 @@ export async function requestLedgerSignature(
   request: LedgerDeviceSigningRequest,
   binding: LedgerSigningBinding
 ): Promise<LedgerDeviceSigningResponse> {
-  binding = mergeInternalLedgerHost(binding)
+  binding = mergeSigningHost(binding)
   const hostTabId = binding.hostTabId
   const hostDocumentId = binding.hostDocumentId
   let delivered = false

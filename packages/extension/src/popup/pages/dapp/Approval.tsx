@@ -354,7 +354,10 @@ export function Approval() {
       ? data.executionMode
       : undefined
   const approvalPalette =
-    evmExecutionMode === 'private' || isEvmPrivateTransfer || isEvmGasFunding
+    evmExecutionMode === 'private' ||
+    data.executionMode === 'private' ||
+    isEvmPrivateTransfer ||
+    isEvmGasFunding
       ? 'incognito'
       : 'public'
   useLayoutEffect(() => {

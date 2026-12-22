@@ -1,7 +1,13 @@
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
+import {
+  supportsNearPrivateExecution,
+  type NearPrivateExecutionWalletSource
+} from '@/core/chains/near/execution-capability'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { getEvmNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
+import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
+import { loadActiveNearTransferContext } from './near-transfer'
 import { readWalletMetadata } from '@/lib/wallet-metadata-storage'
 import { decodePersistedWalletSettings, SETTINGS_STORAGE_KEY } from '@/lib/wallet-settings-storage'
 import {
@@ -14,14 +20,11 @@ import {
 } from '@/core/dapp/dapp-execution-mode'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
 import {
-  findEvmIdentityContext,
   privateIdentityKind,
   resolveIdentity
 } from '@/infrastructure/chains/evm/evm-account-identity'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { credentialSession } from './credential-session'
-import { createEvmMessageExecution } from './evm-message-execution'
-import { prepareHardwareIncognito, readHardwarePrivateAddress } from './hardware-private-account'
+import { createEvmMessageExecution } from './evm-signing'
+import { hasBoundIncognito, readHardwarePrivateAddress } from './hardware/private-account'
 import {
   IndexedDbPortfolioCacheRepository,
   IndexedDbStorageV2Repository
@@ -44,55 +47,84 @@ export class ChromeDAppExecutionModeRepository implements DAppExecutionModeRepos
 
 const storageRepository = new IndexedDbStorageV2Repository()
 const portfolioCache = new IndexedDbPortfolioCacheRepository()
-export const dappMessageExecution = createEvmMessageExecution(
-  new EvmMultichainSigningClient({ credentials: credentialSession })
-)
+export const dappMessageExecution = createEvmMessageExecution()
+
+export function accountCanUsePrivateDAppExecution(input: {
+  readonly evmPrivateDapp: boolean
+  readonly nearSource: NearPrivateExecutionWalletSource | null
+  readonly nearAccountIndex: number
+}): boolean {
+  if (input.evmPrivateDapp) return true
+  if (!input.nearSource) return false
+  return supportsNearPrivateExecution(input.nearSource, input.nearAccountIndex)
+}
+
+async function evmPrivateDAppAvailable(scope: DAppExecutionModeScope): Promise<boolean> {
+  const context = await loadActiveEvmPortfolioContext(
+    storageRepository,
+    getEvmNetworkConfig(DEFAULT_NETWORK).chainId
+  )
+  if (
+    !context ||
+    context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
+    context.chainAccount.scope.accountId !== scope.accountId
+  )
+    return false
+  const source = context.keyDomainSource
+  const available = getEvmExecutionCapabilities(source, {
+    network: scope.network,
+    mode: 'private',
+    bound: true
+  }).dapp
+  if (!available || privateIdentityKind(source) === 'derived') return available
+  return Boolean(
+    await resolveIdentity(context, 'private', {
+      readHardwarePrivateAddress: account => readHardwarePrivateAddress(account, true)
+    }).catch(() => null)
+  )
+}
+
+async function nearPrivateDAppAvailable(scope: DAppExecutionModeScope): Promise<boolean> {
+  const context = await loadActiveNearTransferContext(
+    storageRepository,
+    resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK).chainId
+  )
+  if (
+    !context ||
+    context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
+    context.chainAccount.scope.accountId !== scope.accountId
+  )
+    return false
+  return accountCanUsePrivateDAppExecution({
+    evmPrivateDapp: false,
+    nearSource: context.keyDomainSource,
+    nearAccountIndex: context.accountIndex
+  })
+}
 
 export const dappExecutionModeCoordinator = new DAppExecutionModeCoordinator(
   new ChromeDAppExecutionModeRepository(),
   {
     isAvailable: async scope => {
       if (scope.network !== DEFAULT_NETWORK) return false
-      const context = await loadActiveEvmPortfolioContext(
-        storageRepository,
-        getEvmNetworkConfig(DEFAULT_NETWORK).chainId
-      )
-      if (
-        !context ||
-        context.chainAccount.scope.keyDomainId !== scope.keyDomainId ||
-        context.chainAccount.scope.accountId !== scope.accountId
-      )
-        return false
-      const source = context.keyDomainSource
-      const available = getEvmExecutionCapabilities(source, {
-        network: scope.network,
-        mode: 'private',
-        bound: true
-      }).dapp
-      if (!available || privateIdentityKind(source) === 'derived') return available
-      return Boolean(
-        await resolveIdentity(context, 'private', {
-          readHardwarePrivateAddress: account => readHardwarePrivateAddress(account, true)
-        }).catch(() => null)
-      )
+      if (await evmPrivateDAppAvailable(scope)) return true
+      return nearPrivateDAppAvailable(scope)
     }
   }
 )
 
-export const dappExecutionModeRequestGate = new DAppExecutionModeRequestGate()
-
-export async function prepareBoundIncognito(
+export async function readDAppExecutionModeState(
   scope: DAppExecutionModeScope,
-  networks: readonly EvmNetworkConfig[],
-  available: () => boolean
+  networks: readonly EvmNetworkConfig[]
 ) {
-  const snapshot = await readActiveStorageV2Snapshot(storageRepository)
-  const context =
-    snapshot &&
-    findEvmIdentityContext(snapshot, scope, new Set(networks.map(network => network.chainId)))
-  if (!context || !available()) throw new Error('Incognito is unavailable for this account.')
-  return prepareHardwareIncognito(context, available)
+  const state = await dappExecutionModeCoordinator.read(scope)
+  if (state.privateSetupCompleted) return state
+  if (!(await readAccountIncognitoSetup(scope, networks))) return state
+  await dappExecutionModeCoordinator.completePrivateSetup(scope)
+  return dappExecutionModeCoordinator.read(scope)
 }
+
+export const dappExecutionModeRequestGate = new DAppExecutionModeRequestGate()
 
 export async function readAccountIncognitoSetup(
   scope: DAppExecutionModeScope,
@@ -102,16 +134,8 @@ export async function readAccountIncognitoSetup(
   const verified = await readActiveStorageV2Snapshot(storageRepository)
   const source = verified?.keyDomains.find(item => item.id === scope.keyDomainId)?.source
   if (!verified || !source) return false
-  if (privateIdentityKind(source) === 'bound') {
-    const context = findEvmIdentityContext(
-      verified,
-      scope,
-      new Set(networks.map(network => network.chainId))
-    )
-    return Boolean(
-      context && (await resolveIdentity(context, 'private', { readHardwarePrivateAddress }))
-    )
-  }
+  if (source.kind === 'hardware')
+    return hasBoundIncognito(verified, scope, new Set(networks.map(network => network.chainId)))
   if (await dappExecutionModeCoordinator.readPrivateSetup(scope)) return true
 
   const metadata = await readWalletMetadata()

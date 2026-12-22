@@ -116,29 +116,6 @@ export function readNearMoveDomainRaw(
   return null
 }
 
-export function nearIncognitoWalletSource(input: {
-  readonly kind: 'software' | 'private-key' | 'hardware'
-  readonly chainFamily?: 'eip155' | 'bip122' | 'solana' | 'near'
-  readonly accountIndex: number
-}): NearPrivateExecutionWalletSource {
-  if (input.kind === 'private-key') {
-    return Object.freeze({
-      kind: 'private-key',
-      chainFamily: input.chainFamily ?? 'eip155',
-      accountIndex: input.accountIndex
-    })
-  }
-  return Object.freeze({ kind: input.kind === 'hardware' ? 'hardware' : 'software' })
-}
-
-/** Same JSON the NEAR PEA signer submits. No appId or chainId. */
-export function nearIncognitoPeaRequestJson(accountIndex: number): string {
-  if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
-    throw new Error(NEAR_MOVE_CANNOT_SIGN)
-  }
-  return JSON.stringify({ version: 2, family: 'near', parent: { accountIndex } })
-}
-
 /** Catalog `1cs_v1:near:` id for a bridge contract. Other contracts do not need one. */
 export function nearQuoteCatalogProtocolAssetId(
   contractId: string,
@@ -292,18 +269,9 @@ function privateSourceError(
   walletSource: NearPrivateExecutionWalletSource | null,
   accountIndex: number
 ): string | null {
-  if (!walletSource) return NEAR_MOVE_CANNOT_SIGN
-  const source =
-    walletSource.kind === 'private-key'
-      ? Object.freeze({
-          kind: 'private-key' as const,
-          chainFamily: walletSource.chainFamily,
-          accountIndex
-        })
-      : walletSource
-  if (supportsNearPrivateExecution(source)) return null
+  if (supportsNearPrivateExecution(walletSource, accountIndex)) return null
   if (
-    walletSource.kind === 'private-key' &&
+    walletSource?.kind === 'private-key' &&
     walletSource.chainFamily === 'near' &&
     accountIndex !== 0
   ) {
@@ -322,7 +290,6 @@ export interface NearIncognitoMoveResolution {
   readonly mainAccountId: string
   readonly peaAccountId: string
   readonly accountIndex: number
-  readonly peaRequestJson?: string
 }
 
 export interface NearIncognitoMoveFailure {
@@ -365,6 +332,8 @@ export function resolveNearIncognitoMove(input: {
   const peaAccountId = persistedPea(mainAccountId, input.peaAccountId)
   if (!peaAccountId) return fail(NEAR_MOVE_NO_PEA)
   if (input.from === 'private') {
+    if (!Number.isSafeInteger(input.accountIndex) || input.accountIndex < 0)
+      return fail(NEAR_MOVE_CANNOT_SIGN)
     const error = privateSourceError(input.walletSource, input.accountIndex)
     if (error) return fail(error)
   }
@@ -378,8 +347,7 @@ export function resolveNearIncognitoMove(input: {
     signingKind: privateSource ? 'pea-near-transaction' : 'near-transaction',
     mainAccountId,
     peaAccountId,
-    accountIndex: input.accountIndex,
-    ...(privateSource ? { peaRequestJson: nearIncognitoPeaRequestJson(input.accountIndex) } : {})
+    accountIndex: input.accountIndex
   })
 }
 

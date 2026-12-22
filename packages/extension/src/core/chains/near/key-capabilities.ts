@@ -5,6 +5,7 @@ export interface NearMessageKeyFacts {
   readonly privateKeyScheme: NearAccessKeyScheme | null
   readonly primaryScheme: NearAccessKeyScheme | null
   readonly ed25519FullAccessOnChain: boolean
+  readonly ed25519KeyOnDevice: boolean
 }
 
 export function nearMessageKeyFactsFromRecords(input: {
@@ -22,7 +23,8 @@ export function nearMessageKeyFactsFromRecords(input: {
     primaryScheme: primary?.scheme ?? null,
     ed25519FullAccessOnChain: input.records.some(
       record => record.scheme === 'ed25519' && record.addedAt !== undefined
-    )
+    ),
+    ed25519KeyOnDevice: input.records.some(record => record.scheme === 'ed25519')
   })
 }
 

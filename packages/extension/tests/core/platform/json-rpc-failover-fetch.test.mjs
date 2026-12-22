@@ -309,6 +309,34 @@ test('a server error does not cool the endpoint for the next client', async () =
   expect(calls[0]).toBe(endpoints[0].url)
 })
 
+test('reads a live endpoint list so a later backup can take a 429', async () => {
+  const calls = []
+  let pool = [{ url: 'https://primary.example' }]
+  const rpcFetch = createJsonRpcFailoverFetch(
+    () => pool,
+    async () => {},
+    async url => {
+      calls.push(url)
+      return url === 'https://primary.example'
+        ? new Response(null, { status: 429 })
+        : Response.json({ jsonrpc: '2.0', id: 1, result: 1 })
+    },
+    { blockedUntil: new Map(), now: () => 0 }
+  )
+
+  await expect(
+    rpcFetch('https://primary.example', request('getBalance'), requestOptions)
+  ).rejects.toThrow('RPC endpoint returned an invalid or unavailable response')
+  expect(calls).toEqual(['https://primary.example'])
+
+  pool = [{ url: 'https://primary.example' }, { url: 'https://backup.example' }]
+  calls.length = 0
+  await expect(
+    rpcFetch('https://primary.example', request('getBalance'), requestOptions)
+  ).resolves.toHaveProperty('body.result', 1)
+  expect(calls).toEqual(['https://backup.example'])
+})
+
 test('does not send when every endpoint is cooling down', async () => {
   const calls = []
   let now = 0

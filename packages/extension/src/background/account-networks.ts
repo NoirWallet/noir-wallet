@@ -4,7 +4,7 @@ import {
   createEvmPrivateAddressReader
 } from '@/infrastructure/chains/evm/evm-account-identity'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { readHardwarePrivateAddress } from './hardware-private-account'
+import { readHardwarePrivateAddress } from './hardware/private-account'
 import type { AccountId } from '@/core/accounts/domain'
 import {
   keySourceSupportsAddressFamily,
@@ -31,7 +31,10 @@ import type { BitcoinAddressDerivationPort } from '@/infrastructure/keyring/mult
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm'
 import type { StorageV2GenerationId, StorageV2ReadRepository } from '@/ports/repositories'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
-import { isStoredAccountNetworkEnabled } from '@/lib/wallet-metadata-storage'
+import {
+  isStoredAccountNetworkEnabled,
+  readAccountDeletionFilter
+} from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 
 export const accountIdentityReaders = Object.freeze({
@@ -88,6 +91,7 @@ export interface AccountNetworksCatalog {
 
 export interface AccountNetworksCoordinatorOptions {
   readonly repository: AccountNetworksRepository
+  readonly readAccountDeletionFilter?: typeof readAccountDeletionFilter
   readonly chains: AddressGatedChainRegistry
   readonly isNetworkEnabled?: (
     scope: {
@@ -148,11 +152,18 @@ export class AccountNetworksCoordinator {
     return accountCanCompleteIncognitoSetup(account, DEFAULT_NETWORK, this.options.chains.list())
   }
 
-  requiresDeviceBinding(account: AccountNetworksSummary) {
-    return account.networks.some(entry => {
+  bindingTargets(account: AccountNetworksSummary) {
+    const targets = new Map<AccountNetworkFamily, Set<string>>()
+    for (const entry of account.networks) {
       const chain = this.options.chains.get(entry.chainId as ChainAccount['scope']['chainId'])
-      return chain && privateIdentityPolicy(chain)?.kind(account) === 'bound'
-    })
+      if (!chain) continue
+      const policy = privateIdentityPolicy(chain)
+      if (policy?.kind(account) !== 'bound' || !policy.canSetup(account, DEFAULT_NETWORK)) continue
+      const missing = targets.get(chain.family) ?? new Set<string>()
+      if (!entry.privateExecutionAddress) missing.add(entry.chainId)
+      targets.set(chain.family, missing)
+    }
+    return targets
   }
 
   async readActiveAccount(): Promise<WalletDAppActiveAccount | null> {
@@ -162,6 +173,8 @@ export class AccountNetworksCoordinator {
     })
     const selection = active?.catalog.activeAccount
     if (!selection) return null
+    const deleted = await this.options.readAccountDeletionFilter?.()
+    if (deleted?.(selection.keyDomainId, selection.accountId)) return null
     return {
       reference: { walletId: selection.keyDomainId, accountId: selection.accountId },
       chainIds: (
@@ -213,8 +226,10 @@ export class AccountNetworksCoordinator {
     const chainOrder = new Map(
       this.options.chains.list().map((chain, index) => [chain.id, index] as const)
     )
+    const deleted = await this.options.readAccountDeletionFilter?.()
+    const visible = snapshot.accounts.filter(account => !deleted?.(account.keyDomainId, account.id))
     const accounts = await Promise.all(
-      snapshot.accounts.map(async account => {
+      visible.map(async account => {
         const keyDomain = resolveKeyDomain(snapshot.keyDomains, account.keyDomainId)
         const seenChains = new Set<string>()
         const identityAccount = {
@@ -338,11 +353,14 @@ export class AccountNetworksCoordinator {
                 let privateExecutionAddress: string | undefined
                 const policy = privateIdentityPolicy(chain)
                 if (deriveMissingAddresses && policy?.kind(identityAccount) === 'bound') {
-                  privateExecutionAddress = await boundReader({
-                    chainAccount,
-                    keyDomainSource: keyDomain.source,
-                    generationId: pointer.generationId
-                  })
+                  privateExecutionAddress =
+                    chain.family === 'near'
+                      ? await this.options.readHardwarePrivateAddress?.(chainAccount)
+                      : await boundReader({
+                          chainAccount,
+                          keyDomainSource: keyDomain.source,
+                          generationId: pointer.generationId
+                        })
                 } else if (deriveMissingAddresses && policy?.kind(identityAccount) === 'derived') {
                   const key = JSON.stringify([
                     chain.family,
@@ -447,6 +465,7 @@ export function createBackgroundAccountNetworksCoordinator(
 ): AccountNetworksCoordinator {
   return new AccountNetworksCoordinator({
     repository: new IndexedDbStorageV2Repository(),
+    readAccountDeletionFilter,
     chains: createBuildAddressGatedChainRegistry(
       createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
     ),

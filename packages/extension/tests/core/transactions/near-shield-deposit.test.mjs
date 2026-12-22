@@ -1594,7 +1594,13 @@ test('Shield login keeps a NEAR principal off the legacy EVM session', async () 
   expect(chains).toEqual([evmChainId])
 })
 
-test('Ledger NEAR deposits use the public account and reject private execution', async () => {
+test('production Ledger NEAR deposits keep Public available when Private signing is disabled', async t => {
+  const channel = globalThis.__BUILD_CHANNEL__
+  t.after(() => {
+    if (channel === undefined) delete globalThis.__BUILD_CHANNEL__
+    else globalThis.__BUILD_CHANNEL__ = channel
+  })
+  globalThis.__BUILD_CHANNEL__ = 'production'
   const previousChrome = globalThis.chrome
   // Account-identifier resolution reads the access-key catalog.
   globalThis.chrome = {
@@ -1712,7 +1718,7 @@ test('Ledger NEAR deposits use the public account and reject private execution',
         kind: 'pea-near-transaction',
         prepared: depositPrepared()
       })
-    ).rejects.toThrow('Private execution cannot use a hardware signer')
+    ).rejects.toThrow('NEAR private execution is unavailable')
     expect(calls.prepare).toEqual([])
     expect(calls.cancel).toBe(0)
 

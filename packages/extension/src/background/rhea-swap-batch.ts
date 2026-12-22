@@ -1094,8 +1094,7 @@ export function createBatchExecution(options: BatchOptions) {
         })
         if (
           (command.execution.kind === 'external' &&
-            (identity.kind !== 'near-transaction' ||
-              command.execution.request.encoding !== 'base64')) ||
+            command.execution.request.encoding !== 'base64') ||
           command.summary.schema !== 'near.transaction.v1' ||
           command.summary.fields.signerId !== sender ||
           command.summary.fields.receiverId !== request.receiverId
@@ -1386,11 +1385,7 @@ export function createBatchExecution(options: BatchOptions) {
     const source = loaded.context.keyDomainSource
     let derived: Readonly<{ address: string }> | null = null
     if (
-      supportsNearPrivateExecution(
-        source.kind === 'private-key'
-          ? { ...source, accountIndex: loaded.context.accountIndex }
-          : source
-      ) &&
+      supportsNearPrivateExecution(source, loaded.context.accountIndex) &&
       options.deriveNearPea
     ) {
       try {

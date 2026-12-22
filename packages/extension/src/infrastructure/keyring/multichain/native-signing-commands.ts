@@ -11,6 +11,7 @@ import {
 import type { DeviceSigningBinding, SigningInteraction } from './signing-adapter-common'
 
 export interface DeviceAccount {
+  readonly mode?: 'main' | 'private'
   readonly bindingId?: string
   readonly accountId: string
   readonly path: string
@@ -22,7 +23,8 @@ export interface NativeDevice<Request, Response> {
   resolveAccount(
     domain: KeyDomainId,
     chainId: ChainId,
-    index: number
+    index: number,
+    mode?: 'main' | 'private'
   ): Promise<DeviceAccount | null>
   requestSignature(
     request: Request,
@@ -74,7 +76,8 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
     private readonly verify: (
       pending: Pending<Request>,
       response: Response
-    ) => Promise<SigningResult>
+    ) => Promise<SigningResult>,
+    private readonly mode: (payload: Payload) => 'main' | 'private' = () => 'main'
   ) {}
 
   private now() {
@@ -121,7 +124,8 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
     const account = await this.options.device?.resolveAccount(
       domain,
       payload.chainId,
-      payload.accountIndex
+      payload.accountIndex,
+      this.mode(payload)
     )
     if (!account || account.accountId !== accountId)
       throw new Error('Signing recovery binding: account changed')
@@ -200,7 +204,12 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
       const validate = async () => {
         controller.signal.throwIfAborted()
         await authorize?.()
-        const current = await device.resolveAccount(domain, prepared.chainId, accountIndex)
+        const current = await device.resolveAccount(
+          domain,
+          prepared.chainId,
+          accountIndex,
+          account.mode
+        )
         if (
           !current ||
           current.bindingId !== account.bindingId ||

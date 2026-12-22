@@ -241,13 +241,13 @@ for (const vendor of ['keystone', 'ledger'] as const) {
             accountId,
             storage,
             credentials,
-            retainedHardware: local[`hw_${walletId}`]
+            retainedHardware: `hw_${walletId}` in local
           }
         },
         { walletId: WALLET_ID, accountId: ACCOUNT_ID }
       )
 
-      expect(migrated.retainedHardware).toBeTruthy()
+      expect(migrated.retainedHardware).toBe(false)
       expect(migrated.storage.keyDomains).toEqual([
         expect.objectContaining({
           entity: expect.objectContaining({
@@ -314,7 +314,7 @@ for (const vendor of ['keystone', 'ledger'] as const) {
       )
       expect(changedPasswordUnlock).toMatchObject({
         success: true,
-        credentialStatus: 'already-migrated'
+        credentialStatus: 'already-synchronized'
       })
 
       const changed = await popup.evaluate(async () => {
@@ -374,7 +374,10 @@ for (const vendor of ['keystone', 'ledger'] as const) {
         password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
         NEW_PASSWORD
       )
-      expect(secondUnlock).toMatchObject({ success: true, credentialStatus: 'already-migrated' })
+      expect(secondUnlock).toMatchObject({
+        success: true,
+        credentialStatus: 'already-synchronized'
+      })
     } finally {
       await context?.close().catch(() => {})
       await rm(userDataDir, { recursive: true, force: true })

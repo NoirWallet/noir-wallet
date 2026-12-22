@@ -45,7 +45,7 @@ function list(overrides: Partial<ParsedNearAccessKeyList> = {}): ParsedNearAcces
       }
     ],
     securityStatus: 'classical',
-    addOptions: { available: false, reason: 'ledger' },
+    addOptions: { available: false, reason: 'hardware' },
     balanceCoversAdd: true,
     accountOnChain: true,
     otherWalletPrimaryPublicKeys: [],
@@ -76,7 +76,7 @@ test('a Ledger access-key page can add a key but cannot reveal secrets', () => {
       onAdd: () => undefined
     })
   )
-  assert.equal(html.includes('Ledger cannot add a quantum-resistant key yet'), false)
+  assert.equal(html.includes('This hardware wallet cannot add a quantum-resistant key yet'), false)
   assert.match(html, /Add New Access Key/)
   assert.match(html, /NEAR now supports ML-DSA-65/)
   assert.match(html, /Key #1/)
@@ -192,6 +192,7 @@ test('the unsupported-key hint links to access keys', () => {
   )
   assert.match(html, /Set an Ed25519 key as primary to use Shield/)
   assert.match(html, /Add key/)
+  assert.equal(html.includes('Switch key'), false)
   assert.equal(
     html.includes(
       'data-near-access-keys-path="/near-access-keys?walletId=wallet-1&amp;accountId=account-1"'
@@ -202,10 +203,47 @@ test('the unsupported-key hint links to access keys', () => {
   assert.equal(html.includes('sheet=add'), false)
   assert.equal(html.indexOf('Shield') < html.indexOf('Add key'), true)
 
+  const switched = markup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(NearKeyUnsupportedHint, {
+        walletId: 'wallet-1',
+        accountId: 'account-1',
+        hasEd25519Key: true
+      })
+    )
+  )
+  assert.match(switched, /Set the Ed25519 key as primary to use Shield/)
+  assert.match(switched, /Switch key/)
+  assert.equal(switched.includes('Add key'), false)
+  assert.equal(
+    switched.includes(
+      'data-near-access-keys-path="/near-access-keys?walletId=wallet-1&amp;accountId=account-1"'
+    ),
+    true
+  )
+  assert.equal(switched.includes('/near-access-keys/add'), false)
+  assert.equal(switched.includes('sheet=add'), false)
+  assert.equal(switched.indexOf('Shield') < switched.indexOf('Switch key'), true)
+
   const missing = markup(createElement(MemoryRouter, null, createElement(NearKeyUnsupportedHint)))
   assert.match(missing, /Set an Ed25519 key as primary to use Shield/)
   assert.equal(missing.includes('Add key'), false)
+  assert.equal(missing.includes('Switch key'), false)
   assert.equal(missing.includes('data-near-access-keys-path'), false)
+
+  const missingSwitch = markup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(NearKeyUnsupportedHint, { hasEd25519Key: true })
+    )
+  )
+  assert.match(missingSwitch, /Set the Ed25519 key as primary to use Shield/)
+  assert.equal(missingSwitch.includes('Add key'), false)
+  assert.equal(missingSwitch.includes('Switch key'), false)
+  assert.equal(missingSwitch.includes('data-near-access-keys-path'), false)
 })
 
 test('add is allowed only when an on-chain full-access key can sign', () => {

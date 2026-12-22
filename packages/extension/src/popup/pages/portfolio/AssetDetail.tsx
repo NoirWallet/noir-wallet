@@ -1293,6 +1293,7 @@ export function AssetDetail() {
                 className="pb-3"
                 walletId={effectiveWalletId}
                 accountId={effectiveAccountId}
+                hasEd25519Key={nearMessageKey?.ed25519KeyOnDevice === true}
               />
             ) : null}
           </>

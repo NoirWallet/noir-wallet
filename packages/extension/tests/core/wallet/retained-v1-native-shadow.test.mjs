@@ -77,8 +77,7 @@ it('reconciles retained software without treating a native Ledger Zcash projecti
     snapshot,
     retained,
     {},
-    'test-password',
-    { allowRemovedWallets: true }
+    'test-password'
   )
   assert.equal(
     inventoryAlreadyMatches(snapshot, retained, [

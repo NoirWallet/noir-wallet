@@ -6,8 +6,8 @@ import { type MnemonicWordCount } from '@/config/wallet'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { generateCanonicalMnemonic } from '@/infrastructure/keyring/multichain/canonical-mnemonic-generator'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
-import { credentialLifecycle } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
+import { credentialLifecycle } from './credential-lifecycle'
 import { restoreAccountIncognitoSetup } from './incognito-setup-retention'
 import { syncScheduler } from './sync-scheduler'
 import { normalizeAccountName } from '@/core/wallet/account-name'
@@ -373,7 +373,9 @@ async function requireProvisioningPassword(): Promise<string> {
 async function ensureBackgroundPassword(password: string): Promise<void> {
   await rehydrateWalletStore()
   await backgroundZcashWalletRuntime.initialize()
-  if (backgroundZcashWalletRuntime.getSessionPassword() !== null) return
+  const currentPassword = backgroundZcashWalletRuntime.getSessionPassword()
+  if (currentPassword === password) return
+  if (currentPassword !== null) throw new Error('Wallet provisioning session is invalid')
 
   if (useWalletStore.getState().wallets.length === 0) {
     backgroundZcashWalletRuntime.establishProvisioningPasswordForEmptyRetainedInventory(password)
@@ -478,6 +480,7 @@ export async function provisionPrimarySoftwareWallet(
   const accountName = normalizeAccountName(input.accountName)
   const selectedNetworkFamilies = importNetworkFamilies(input.selectedNetworkFamilies)
 
+  await credentialLifecycle.assertWalletSetupAvailable()
   syncScheduler.pauseForTx()
   syncScheduler.abortSync()
   let committedEpoch: string | null = null
@@ -487,7 +490,7 @@ export async function provisionPrimarySoftwareWallet(
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
     await rehydrateWalletStore()
     await backgroundZcashWalletRuntime.initialize()
-    const reimportedAccountId = await backgroundZcashWalletRuntime.importWallet(
+    await backgroundZcashWalletRuntime.importWallet(
       mnemonic,
       input.password,
       accountName,
@@ -496,7 +499,6 @@ export async function provisionPrimarySoftwareWallet(
       input.mode === 'create' ? 'created' : 'imported'
     )
 
-    const credentials = await credentialLifecycle.synchronizeRetainedV1(input.password)
     const descriptor = await credentialSession.unlock(input.password)
     if (!descriptor) throw new Error('Credential provisioning produced an empty session')
 
@@ -513,7 +515,7 @@ export async function provisionPrimarySoftwareWallet(
       throw new Error('Unable to bind the Zcash credential session')
     }
     committedEpoch = descriptor.globalUnlockEpoch
-    if (input.mode === 'import' && typeof reimportedAccountId !== 'string') {
+    if (input.mode === 'import') {
       await restoreImportedIncognitoAccount(currentWalletId)
     }
     stage = 'near-setup'
@@ -521,7 +523,7 @@ export async function provisionPrimarySoftwareWallet(
       mode: input.mode,
       mnemonic,
       selectedNetworkFamilies,
-      duplicate: typeof reimportedAccountId === 'string',
+      duplicate: false,
       walletId: currentWalletId,
       onStage: next => {
         stage = next
@@ -533,9 +535,8 @@ export async function provisionPrimarySoftwareWallet(
     })
     return Object.freeze({
       walletId: currentWalletId,
-      credentialStatus: credentials.status,
-      nearCreateRoute,
-      reimportedAccountId
+      credentialStatus: 'synchronized',
+      nearCreateRoute
     })
   } catch (error) {
     await logProvisioningFailure(stage, committedEpoch)
@@ -565,41 +566,36 @@ export async function addSoftwareWallet(
     const importChoice = input.mode === 'import' ? await takeNearMnemonicImportChoice() : null
     await ensureBackgroundPassword(password)
     const knownWalletIds = new Set(useWalletStore.getState().wallets.map(wallet => wallet.id))
-    const created =
-      input.mode === 'create'
-        ? await backgroundZcashWalletRuntime.addNewWallet(
-            mnemonic,
-            undefined,
-            accountName,
-            selectedNetworkFamilies
-          )
-        : await backgroundZcashWalletRuntime.addImportedWallet(
-            mnemonic,
-            undefined,
-            birthdayHeight,
-            accountName,
-            selectedNetworkFamilies
-          )
-    const walletId = created.walletId
-    const reimportedAccountId =
-      'reimportedAccountId' in created ? created.reimportedAccountId : undefined
+    let created: { walletId: string; reimportedAccountId?: string }
+    let descriptor: Awaited<ReturnType<typeof credentialSession.unlock>>
+    credentialSession.holdDescriptorRemoval()
+    try {
+      created =
+        input.mode === 'create'
+          ? await backgroundZcashWalletRuntime.addNewWallet(
+              mnemonic,
+              undefined,
+              accountName,
+              selectedNetworkFamilies
+            )
+          : await backgroundZcashWalletRuntime.addImportedWallet(
+              mnemonic,
+              undefined,
+              birthdayHeight,
+              accountName,
+              selectedNetworkFamilies
+            )
+      await backgroundZcashWalletRuntime.lock()
+      descriptor = await credentialSession.unlock(password)
+      if (!descriptor) throw new Error('Credential provisioning produced an empty session')
+    } finally {
+      credentialSession.releaseDescriptorRemoval()
+    }
+    const { walletId, reimportedAccountId } = created
     const duplicate =
       input.mode === 'create'
         ? knownWalletIds.has(created.walletId)
         : reimportedAccountId !== undefined
-
-    const { credentials, descriptor } = await (async () => {
-      credentialSession.holdDescriptorRemoval()
-      try {
-        const credentials = await credentialLifecycle.synchronizeRetainedV1(password)
-        await backgroundZcashWalletRuntime.lock()
-        const descriptor = await credentialSession.unlock(password)
-        return { credentials, descriptor }
-      } finally {
-        credentialSession.releaseDescriptorRemoval()
-      }
-    })()
-    if (!descriptor) throw new Error('Credential provisioning produced an empty session')
 
     const unlocked = await backgroundZcashWalletRuntime.unlock(password, { skipFailCount: true })
     if (!unlocked.success) throw new Error('Wallet provisioning could not restore the wallet')
@@ -636,7 +632,7 @@ export async function addSoftwareWallet(
     })
     return Object.freeze({
       walletId,
-      credentialStatus: credentials.status,
+      credentialStatus: duplicate ? 'already-synchronized' : 'synchronized',
       nearCreateRoute,
       reimportedAccountId
     })

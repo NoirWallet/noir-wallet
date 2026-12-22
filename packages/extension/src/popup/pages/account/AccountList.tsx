@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger
 } from '../../components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
+import { useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import { useZcashBalances } from '@/popup/hooks/usePortfolioSnapshot'
 import { useSettingsStore } from '@/store/settings-store'
@@ -57,7 +57,7 @@ import {
   type AddAccountZcashHistorySelection
 } from '../../components/account/AddAccountZcashHistoryContent'
 import type { AccountSwitchProps, AccountSwitchTarget } from '../../hooks/useAccountSwitch'
-import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { shouldSkipAccountListSwitch } from '@/popup/lib/effective-active-account'
 import {
   accountListKey,
   buildVisibleAccountList,
@@ -110,7 +110,7 @@ function AccountChainIcons({ networks }: { networks: readonly AccountNetworkView
 export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
   const { t } = useTranslation()
   const { navigate, replace } = useNavigate()
-  const { alert, confirm } = useDialog()
+  const { alert } = useDialog()
   const { wallets, accountDisplayNames, currentNetwork } = useWalletStore()
   const zecPrice = useZcashUsdPrice(currentNetwork)
   const portfolioValues = useAccountDataStore(state => state.portfolioValues)
@@ -182,18 +182,16 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
   )
 
   const [addingWalletId, setAddingWalletId] = useState<string | null>(null)
-  const [removingWalletId, setRemovingWalletId] = useState<string | null>(null)
 
   const handleAccountSelect = (target: AccountSwitchTarget) => {
     const { currentWalletId, currentAccountId } = useWalletStore.getState()
-    const activeAccount = resolveEffectiveActiveAccountIdentity({
-      currentWalletId,
-      currentAccountId,
-      nativeAccount: networkCatalog?.accounts.find(account => account.active) ?? null
-    })
     if (
-      activeAccount?.walletId === target.walletId &&
-      activeAccount.accountId === target.accountId
+      shouldSkipAccountListSwitch({
+        currentWalletId,
+        currentAccountId,
+        catalogActive: networkCatalog?.accounts.find(account => account.active) ?? null,
+        target
+      })
     ) {
       replace('/')
       return
@@ -226,39 +224,6 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
 
   const handleAccountRename = async (walletId: string, accountId: string, name: string) => {
     await zcashWalletRuntimeClient.renameAccount(walletId, accountId, name)
-  }
-
-  const handleNativeWalletRemove = async (account: AccountNetworksView) => {
-    const catalogAccounts = networkCatalog?.accounts
-    const removesLastWallet =
-      catalogAccounts != null &&
-      catalogAccounts.some(item => item.walletId === account.walletId) &&
-      !catalogAccounts.some(item => item.walletId !== account.walletId)
-    const ok = await confirm({
-      title: t('account.removeWallet'),
-      message: removesLastWallet
-        ? t('account.removeLastWalletWarning', { name: account.walletDisplayName })
-        : t('account.removeHardwareWarning', { name: account.walletDisplayName }),
-      confirmText: t('common.remove'),
-      variant: 'danger'
-    })
-    if (!ok) return
-    setRemovingWalletId(account.walletId)
-    try {
-      await nativeHardwareWalletClient.removeWallet(account.walletId)
-      await rehydrateWalletStore()
-      const retained = useWalletStore.getState().wallets.length > 0
-      const native = retained ? false : await accountNetworksClient.hasWallet()
-      if (!retained && !native) replace('/onboarding')
-      else await loadCatalog()
-    } catch (error) {
-      await alert({
-        title: t('account.removeWalletFailed'),
-        message: error instanceof Error ? error.message : t('account.walletNotRemoved')
-      })
-    } finally {
-      setRemovingWalletId(null)
-    }
   }
 
   const handleAddSoftwareAccount = async (walletId: string) => {
@@ -357,10 +322,8 @@ export function AccountList({ onSwitchAccount }: AccountSwitchProps) {
       <NativeAccountItem
         key={accountListKey(account.walletId, account.accountId)}
         account={account}
-        removing={removingWalletId === account.walletId}
         onSelect={handleAccountSelect}
         onRename={name => handleAccountRename(account.walletId, account.accountId, name)}
-        onRemove={handleNativeWalletRemove}
         portfolioValue={resolveAccountPortfolioValue(
           account.walletId,
           account.accountId,
@@ -742,33 +705,27 @@ function AccountMenuItems({
 
 function NativeAccountItem({
   account,
-  removing,
   onSelect,
   onRename,
-  onRemove,
   portfolioValue,
   balancesHidden
 }: {
   account: AccountNetworksView
-  removing: boolean
   onSelect: (target: AccountSwitchTarget) => void
   onRename: (name: string) => Promise<void>
-  onRemove: (account: AccountNetworksView) => void
   portfolioValue: AccountPortfolioValueSnapshot | null
   balancesHidden: boolean
 }) {
-  const { t } = useTranslation()
   const { navigate } = useNavigate()
   const isPrivateKey = account.walletSource.kind === 'private-key'
+  const isHardware = account.walletSource.kind === 'hardware'
   const hasNear = account.networks.some(network => network.chain.family === 'near')
-  const isLedger =
-    account.walletSource.kind === 'hardware' && account.walletSource.hardware.vendor === 'ledger'
+  const isLedger = isHardware && account.walletSource.hardware.vendor === 'ledger'
   return (
     <AccountRow
       name={account.accountDisplayName}
       networks={account.networks}
       active={account.active}
-      removing={removing}
       onSelect={() =>
         onSelect({
           accountId: account.accountId,
@@ -781,35 +738,11 @@ function NativeAccountItem({
       balancesHidden={balancesHidden}
       className={isPrivateKey ? 'min-h-[60px]' : 'min-h-[67px]'}
     >
-      {isPrivateKey ? (
-        <AccountMenuItems
-          target={{ kind: 'private-key', walletId: account.walletId, accountId: account.accountId }}
-        />
-      ) : (
-        <>
-          <DropdownMenuItem
-            onSelect={() =>
-              navigate(
-                `/addresses-list?${new URLSearchParams({ walletId: account.walletId, accountId: account.accountId })}`
-              )
-            }
-          >
-            <Icon icon="lucide:qr-code" className="mr-2 h-4 w-4" />
-            {t('account.addresses')}
-          </DropdownMenuItem>
-          {isLedger && (
-            <LedgerNetworksMenuItem walletId={account.walletId} accountId={account.accountId} />
-          )}
-          <DropdownMenuItem
-            className="text-danger focus:text-danger"
-            onSelect={() => onRemove(account)}
-          >
-            <Icon icon="lucide:trash-2" className="mr-2 h-4 w-4" />
-            {t('account.removeWallet')}
-          </DropdownMenuItem>
-        </>
-      )}
-      {(isPrivateKey || hasNear) && (
+      <AccountMenuItems
+        target={{ kind: 'catalog', walletId: account.walletId, accountId: account.accountId }}
+        ledger={isLedger}
+      />
+      {!isHardware && (isPrivateKey || hasNear) && (
         <DropdownMenuItem
           onSelect={() =>
             navigate(

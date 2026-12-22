@@ -1,5 +1,14 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { testDevice, testEvmCredential } from '../hardware/test-device.mjs'
+import { verifyMessage, verifyTypedData } from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 
 import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
@@ -1703,6 +1712,84 @@ test.describe('Background EVM dApp handler', () => {
       )
     ).rejects.toMatchObject({ code: 4100 })
     expect(state.rejectedTransfers).toEqual([`0x${'33'.repeat(32)}`])
+  })
+
+  test('binds both dApp message methods to the registered device identity and verifies the responses', async t => {
+    const channel = globalThis.__BUILD_CHANNEL__
+    t.after(() => {
+      globalThis.__BUILD_CHANNEL__ = channel
+    })
+    globalThis.__BUILD_CHANNEL__ = 'development'
+    const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)
+    const incognito = privateKeyToAccount(`0x${'22'.repeat(32)}`)
+    const context = {
+      ...account,
+      keyDomainSource: { kind: 'hardware', ...testDevice },
+      chainAccount: {
+        ...account.chainAccount,
+        identity: { kind: 'account-identifier', value: main.address.toLowerCase() }
+      }
+    }
+    const lookup = bindHardwareAdapters({
+      [testDevice.vendor]: {
+        evm: {
+          async sign(signer, payload, approval) {
+            await approval.validate()
+            const key =
+              signer.derivationPath === account.chainAccount.derivation.path ? main : incognito
+            const signatureHex =
+              payload.kind === 'personal-sign'
+                ? await key.signMessage({ message: { raw: payload.messageHex } })
+                : await key.signTypedData(payload.typedData)
+            return { signatureHex }
+          }
+        }
+      }
+    })
+    const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign)
+    const resolver = await testEvmCredential(context, main, incognito)
+    const hardware = bindEvmMessageDevice(resolver, async () => 'session', sign)
+    const loadActiveContext = async () => context
+    const execution = new EvmMessageExecution({ loadContext: loadActiveContext, hardware })
+    const typedData = {
+      types: {
+        EIP712Domain: [{ name: 'chainId', type: 'uint256' }],
+        Mail: [{ name: 'text', type: 'string' }]
+      },
+      primaryType: 'Mail',
+      domain: { chainId: 1 },
+      message: { text: 'Hello' }
+    }
+    for (const mode of ['main', 'private']) {
+      const address = (mode === 'private' ? incognito : main).address.toLowerCase()
+      const { handler } = harness({
+        loadActiveContext,
+        resolveExecutionIdentity: async () => ({
+          mode,
+          address: await execution.resolveAddress(context, mode)
+        }),
+        listAccounts: async () => [
+          {
+            id: 'public',
+            reference: { walletId: 'wallet-1', accountId: 'account-1' },
+            label: 'Account',
+            address: main.address.toLowerCase()
+          }
+        ],
+        messageExecution: {
+          prepare: execution.prepare.bind(execution),
+          confirm: execution.confirm.bind(execution),
+          cancel: execution.cancel.bind(execution)
+        }
+      })
+      const request = (method, params) =>
+        handler.request({ method, params }, 'https://dapp.example', {})
+      expect(await request('eth_requestAccounts')).toEqual([address])
+      const personal = await request('personal_sign', ['0x48656c6c6f', address])
+      expect(await verifyMessage({ address, message: 'Hello', signature: personal })).toBe(true)
+      const typed = await request('eth_signTypedData_v4', [address, JSON.stringify(typedData)])
+      expect(await verifyTypedData({ ...typedData, address, signature: typed })).toBe(true)
+    }
   })
 
   test('gates device signing by channel and only exposes the selected execution address', async () => {

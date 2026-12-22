@@ -385,7 +385,18 @@ test.describe('Background EVM transfer controller', () => {
     })
     expect(calls).toEqual([
       ['resolve', chainAccount],
-      ['prepare', { chainAccount, intent, signingMode: 'external', externalSigner }]
+      [
+        'prepare',
+        {
+          chainAccount,
+          intent,
+          signingMode: 'external',
+          externalSigner: {
+            address: externalSigner.address,
+            bindingId: expect.stringMatching(/^0x[0-9a-f]{64}$/)
+          }
+        }
+      ]
     ])
     await expect(controller.prepare(intent, undefined, undefined, 'private')).rejects.toThrow(
       /signer does not match/

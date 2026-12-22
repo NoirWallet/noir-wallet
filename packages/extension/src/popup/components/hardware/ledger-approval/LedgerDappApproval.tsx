@@ -9,12 +9,15 @@ import { LedgerDeviceSheets } from '@/popup/components/hardware/ledger-approval/
 import { LedgerSignDrawer } from '@/popup/components/hardware/ledger-approval/LedgerSignDrawer'
 import { useSettingsStore } from '@/store/settings-store'
 import {
+  initialLedgerAppAutoOpenEpisode,
   initialLedgerApprovalState,
   ledgerApprovalAppName,
   ledgerApprovalChooserRequested,
   ledgerApprovalHandoff,
   ledgerApprovalView,
+  reduceLedgerAppAutoOpen,
   reduceLedgerApproval,
+  type LedgerAppAutoOpenEpisode,
   type LedgerApprovalRead,
   type LedgerApprovalState
 } from '@/popup/services/ledger-approval-status'
@@ -67,6 +70,11 @@ export function LedgerDappApproval({
   const { t } = useTranslation()
   const tRef = useRef(t)
   const lifetime = useRef<AbortController>(new AbortController())
+  const autoOpenEpisode = useRef<LedgerAppAutoOpenEpisode>(initialLedgerAppAutoOpenEpisode())
+  const openAppFlight = useRef<{
+    readonly signal: AbortSignal
+    readonly promise: Promise<void>
+  } | null>(null)
   tRef.current = t
   onApproveRef.current = onApprove
   onApproveExternalRef.current = onApproveExternal
@@ -77,7 +85,18 @@ export function LedgerDappApproval({
     const next = reduceLedgerApproval(stateRef.current, event)
     stateRef.current = next
     setState(next)
+    considerAutoOpenApp(next)
     return next
+  }
+
+  function considerAutoOpenApp(state: LedgerApprovalState): void {
+    const reduced = reduceLedgerAppAutoOpen(autoOpenEpisode.current, { type: 'state', state })
+    autoOpenEpisode.current = reduced.episode
+    if (!reduced.shouldOpen || !reduced.episode.expectedApp) return
+    autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+      type: 'attempted'
+    }).episode
+    void openExpectedApp()
   }
 
   const presentation = ledgerApprovalView(state, 'Confirm')
@@ -145,6 +164,9 @@ export function LedgerDappApproval({
     }, POLL_MS)
     const followUsbRead = () => {
       if (stateRef.current.phase === 'signing' || stateRef.current.phase === 'rechecking') return
+      autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+        type: 'usb-replug'
+      }).episode
       void readDevice(false).then(result => {
         if (!result || lifetime.current.signal.aborted) return
         if (stateRef.current.phase === 'signing' || stateRef.current.phase === 'rechecking') return
@@ -310,20 +332,35 @@ export function LedgerDappApproval({
     await signRequest(signingRequest)
   }
 
-  async function openExpectedApp(): Promise<void> {
-    setSheetBusy(true)
-    try {
-      const api = await deviceApi()
-      const read = await api.openLedgerApprovalApp({
-        transport: APPROVAL_TRANSPORT,
-        device: deviceRef.current,
-        expectedApp,
-        signal: lifetime.current.signal
-      })
-      dispatch({ type: 'read', cause: 'retry', read })
-    } finally {
-      setSheetBusy(false)
+  function openExpectedApp(): Promise<void> {
+    const signal = lifetime.current.signal
+    if (openAppFlight.current?.signal === signal) return openAppFlight.current.promise
+    const flight = {
+      signal,
+      promise: Promise.resolve()
     }
+    openAppFlight.current = flight
+    flight.promise = (async () => {
+      setSheetBusy(true)
+      try {
+        const api = await deviceApi()
+        const read = await api.openLedgerApprovalApp({
+          transport: APPROVAL_TRANSPORT,
+          device: deviceRef.current,
+          expectedApp,
+          signal
+        })
+        if (signal.aborted || lifetime.current.signal !== signal) return
+        dispatch({ type: 'read', cause: 'retry', read })
+      } catch {
+        if (signal.aborted || lifetime.current.signal !== signal) return
+        dispatch({ type: 'read', cause: 'retry', read: { status: 'disconnected' } })
+      } finally {
+        if (openAppFlight.current === flight) openAppFlight.current = null
+        if (!openAppFlight.current) setSheetBusy(false)
+      }
+    })()
+    return flight.promise
   }
 
   async function handoffToSignTab(): Promise<void> {
@@ -447,7 +484,15 @@ export function LedgerDappApproval({
         onContinue={() => void continueConnect()}
         onRetry={() => void retryConnection()}
         onSignAgain={() => void signAgain()}
-        onOpenApp={() => void openExpectedApp()}
+        onOpenApp={() => {
+          autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+            type: 'retry'
+          }).episode
+          autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
+            type: 'attempted'
+          }).episode
+          void openExpectedApp()
+        }}
         onHandoff={() => void handoffToSignTab()}
         onReject={() => void reject()}
         error={inlineError}

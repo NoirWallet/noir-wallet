@@ -10,7 +10,7 @@ import { isRetryableWalletRpcError } from '@/core/zcash/wallet-core'
 import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
 import { getWorkerClient } from '@/core/worker/client'
 import { WALLET_CONFIG } from '@/config/wallet'
-import { prepareWalletStoreForUse, useWalletStore } from '@/store/wallet-store'
+import { waitForHydration, useWalletStore } from '@/store/wallet-store'
 import { useAccountDataStore } from '@/store/account-data-store'
 import type { SyncOutcome } from './zcash-wallet-runtime'
 import { hasPendingZcashTxForWallet } from '../core/wallet/pending-zcash-tx'
@@ -667,7 +667,7 @@ export class SyncScheduler {
         this.pendingPassiveRun = null
         const routine = passiveRun !== null
         this.runningRoutine = routine
-        await prepareWalletStoreForUse()
+        await waitForHydration()
         if (this.yieldToTxPause(routine)) return
         const scheduled = useWalletStore.getState()
         const scheduledWalletId = passiveRun?.walletId ?? scheduled.currentWalletId

@@ -3,7 +3,20 @@ import { expect } from '@playwright/test'
 import { hashTypedData, sha256, toBytes, verifyTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-import { EvmMessageExecution } from '../../../src/background/evm-message-execution.ts'
+import {
+  EvmMessageExecution,
+  bindEvmMessageDevice
+} from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
+import {
+  testDevice as device,
+  testEvmCredential,
+  transferDevice
+} from '../hardware/test-device.mjs'
+import {
+  registerHardwareProfile,
+  hardwareOperations
+} from '../../../src/core/keyring/domain/hardware-capabilities.ts'
 import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 import {
   createRheaOrderExecution,
@@ -16,6 +29,14 @@ const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const incognito = privateKeyToAccount(`0x${'22'.repeat(32)}`)
 const chainId = 'eip155:1'
 const quoteHandle = 'rhea-quote:signature-one'
+
+test('untrusted metadata cannot install a signer or replace a registered device', () => {
+  expect(() => registerHardwareProfile(device.vendor, {})).toThrow('duplicate')
+  expect(() => bindHardwareAdapters({ unknown: { evm: { sign: async () => {} } } })).toThrow(
+    'Unregistered'
+  )
+  expect(hardwareOperations({ ...device, capabilities: ['bitcoin'] }, 'evm')).toBeUndefined()
+})
 
 function order(signingAddress) {
   return {
@@ -73,9 +94,10 @@ function createHarness({ external = false, mode = 'main' } = {}) {
   const quote = binding(sender)
   const context = {
     generationId: 'generation-one',
-    keyDomainSource: { kind: external ? 'hardware' : 'software' },
+    keyDomainSource: external ? { kind: 'hardware', ...device } : { kind: 'software' },
     chainAccount: {
       id: 'chain-account-one',
+      createdAt: 1,
       scope: { keyDomainId: 'wallet:one', accountId: 'account:one', chainId },
       derivation: { scheme: 'bip44', path: "m/44'/60'/0'/0/0" },
       identity: { kind: 'account-identifier', value: main.address }
@@ -88,7 +110,10 @@ function createHarness({ external = false, mode = 'main' } = {}) {
     signerUnavailable: false,
     alarmUnavailable: false,
     discarded: false,
-    capabilities: { personalSign: true, typedData: true },
+    capabilities: {
+      personalSign: true,
+      typedData: hardwareOperations(device, 'evm').typedData === 'released'
+    },
     submissions: [],
     plan: {
       quoteHandle,
@@ -147,39 +172,36 @@ function createHarness({ external = false, mode = 'main' } = {}) {
       return commands.delete(commandId)
     }
   }
-  const sign = createEvmDeviceSigner(
+  const lookup = bindHardwareAdapters({
+    [device.vendor]: {
+      evm: {
+        async sign(signer, payload, approval) {
+          if (!external || state.signerUnavailable) throw new Error('Signer unavailable')
+          await approval.validate()
+          const account =
+            state.wrongKey || signer.derivationPath === context.chainAccount.derivation.path
+              ? main
+              : incognito
+          const signatureHex = await account.signTypedData(payload.typedData)
+          await state.afterSign?.(approval)
+          return { signatureHex }
+        }
+      }
+    }
+  })
+  const sign = createEvmDeviceSigner(vendor => lookup(vendor)?.evm?.sign, now)
+  let resolver
+  const hardware = bindEvmMessageDevice(
     {
-      async fixture(signer, payload, approval) {
-        if (!external || state.signerUnavailable) throw new Error('Signer unavailable')
-        await approval.validate()
-        const account = signer.address === incognito.address ? incognito : main
-        const signatureHex = await account.signTypedData(payload.typedData)
-        await state.afterSign?.(approval)
-        return { signatureHex }
+      async resolve(active, requestedMode) {
+        resolver ??= testEvmCredential(context, main, incognito)
+        return (await resolver).resolve(active, requestedMode)
       }
     },
+    async () => state.epoch,
+    sign,
     now
   )
-  const hardware = {
-    getUnlockEpoch: async () => state.epoch,
-    async resolve(_account, requestedMode) {
-      return {
-        vendor: 'fixture',
-        address: (requestedMode === 'private' ? incognito : main).address
-      }
-    },
-    async sign(request, approval) {
-      const signer = await hardware.resolve(request.chainAccount, request.mode)
-      return sign(
-        signer,
-        { kind: request.kind, typedData: JSON.parse(request.typedDataJson) },
-        {
-          ...approval,
-          scope: request.chainAccount.scope
-        }
-      )
-    }
-  }
   const records = new Map()
   const pending = {
     get: async handle => records.get(handle) ?? null,
@@ -255,9 +277,20 @@ test('checks the quoted signer and typed-data eligibility before exposing an app
   await expect(coordinator.readPlan(quoteHandle, 'private')).rejects.toThrow('active Account')
   expect(commands.size).toBe(0)
   const unsupported = createHarness({ external: true })
+  unsupported.context.keyDomainSource = { kind: 'hardware', ...transferDevice }
+  expect(hardwareOperations(unsupported.context.keyDomainSource, 'evm').transaction).toBe(true)
   await expect(unsupported.coordinator.readPlan(quoteHandle)).rejects.toThrow('unsupported')
-  unsupported.state.capabilities.typedData = false
-  await expect(unsupported.prepare()).rejects.toThrow('unsupported')
+  const disabled = createHarness({ external: true })
+  disabled.state.capabilities.typedData = false
+  await expect(disabled.prepare()).rejects.toThrow('unsupported')
+})
+
+test('a registered device cannot use its main key to settle a private order', async () => {
+  const harness = createHarness({ external: true, mode: 'private' })
+  harness.state.wrongKey = true
+  const review = await harness.prepare()
+  await expect(harness.confirm(review)).rejects.toThrow('does not match the reviewed message')
+  expect(harness.state.submissions).toEqual([])
 })
 
 test('recovers only a signed legacy order bound to the original generation and quote', async t => {
@@ -400,7 +433,7 @@ test('cancelling an unsigned review releases the command and invalidates the app
   const review = await harness.prepare()
   await harness.coordinator.cancel(quoteHandle)
   expect(harness.commands.size).toBe(0)
-  expect(harness.state.discarded).toBe(true)
+  expect(harness.state.discarded).toBe(false)
   await expect(harness.confirm(review)).rejects.toThrow('unavailable')
   expect(harness.state.submissions).toEqual([])
 })

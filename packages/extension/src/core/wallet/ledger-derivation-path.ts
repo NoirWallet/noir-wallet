@@ -107,3 +107,12 @@ export function validateLedgerNearDerivationPath(path: string): string {
   }
   return path
 }
+
+export function ledgerNearIncognitoPath(publicPath: string): string {
+  const parts = validateLedgerNearDerivationPath(publicPath).split('/')
+  const account = Number(parts[3].slice(0, -1))
+  const offset = 1_000_000
+  if (account >= offset) throw new Error('NEAR account outside the Incognito preview range')
+  parts[3] = `${account + offset}'`
+  return parts.join('/')
+}

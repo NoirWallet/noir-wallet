@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { getAccountDisplayName } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
-import type { KeySource, Network } from '@/types'
+import type { Network } from '@/types'
 import {
   accountNetworksClient,
   type AccountNetworksView
@@ -13,7 +13,7 @@ export function useNearAccessKeyRoute(): {
   readonly scope: NearAccessKeyScope | null
   readonly publicKey: string | null
   readonly displayName: string
-  readonly keySource: KeySource | undefined
+  readonly keySource: AccountNetworksView['walletSource']['kind'] | undefined
   readonly network: Network
   readonly accountIndex: number
   readonly sheet: 'add' | 'import' | null
@@ -60,6 +60,7 @@ export function useNearAccessKeyRoute(): {
       sheet
     }
   }
+  const source = wallet?.keySource
   const displayName =
     wallet && account
       ? getAccountDisplayName(wallet.id, account.id, account.name, accountDisplayNames)
@@ -68,15 +69,17 @@ export function useNearAccessKeyRoute(): {
     scope,
     publicKey,
     displayName,
-    keySource: wallet?.keySource ?? (catalogAccount ? catalogKeySource(catalogAccount) : undefined),
+    keySource:
+      source === undefined
+        ? catalogAccount?.accountId === scope.accountId &&
+          catalogAccount.walletId === scope.walletId
+          ? catalogAccount.walletSource.kind
+          : undefined
+        : source === 'software' || source === 'private-key'
+          ? source
+          : 'hardware',
     network,
     accountIndex: catalogAccount?.accountIndex ?? account?.derivationIndex ?? 0,
     sheet
   }
-}
-
-function catalogKeySource(account: AccountNetworksView): KeySource {
-  if (account.walletSource.kind === 'software') return 'software'
-  if (account.walletSource.kind === 'private-key') return 'private-key'
-  return account.walletSource.hardware.vendor === 'keystone' ? 'keystone' : 'ledger'
 }

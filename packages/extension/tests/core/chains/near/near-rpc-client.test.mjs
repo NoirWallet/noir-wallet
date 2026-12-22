@@ -3,6 +3,8 @@ import { expect } from '@playwright/test'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
 import { classifyTransportRequest } from '../../../../src/core/transport/route-policy.ts'
+import { createConfiguredNearRpcClient } from '../../../../src/infrastructure/chains/near/near-configured-rpc-client.ts'
+import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
 import {
   createNearRpcClient,
   NearRpcError
@@ -730,4 +732,73 @@ test.describe('NEAR JSON-RPC client', () => {
       new NearRpcError('invalid-response', 'Invalid NEAR RPC error response')
     )
   })
+})
+
+test('NEAR public send fails over a FastNEAR 429 to a bundled backup', async () => {
+  setActiveRpcRegistryDocument(null)
+  const calls = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const body = JSON.parse(init.body)
+    calls.push({ host: new URL(url).host, method: body.method, requestType: body.params?.request_type })
+    if (
+      url.includes('free.rpc.fastnear.com') &&
+      body.params?.request_type === 'view_access_key_list'
+    ) {
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    if (body.method === 'status') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          sync_info: { latest_block_hash: blockHash }
+        }
+      })
+    }
+    if (body.method === 'genesis_config') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          genesis_height: NEAR_NETWORKS.mainnet.genesisHeight,
+          genesis_time: NEAR_NETWORKS.mainnet.genesisTime
+        }
+      })
+    }
+    if (body.method === 'block') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          header: {
+            height: NEAR_NETWORKS.mainnet.genesisHeight,
+            hash: NEAR_NETWORKS.mainnet.genesisHash
+          }
+        }
+      })
+    }
+    if (body.params?.request_type === 'view_access_key_list') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: { block_hash: blockHash, block_height: 1, keys: [] }
+      })
+    }
+    return Response.json({ jsonrpc: '2.0', id: body.id, result: {} })
+  }
+
+  try {
+    const client = createConfiguredNearRpcClient({
+      chainId: NEAR_NETWORKS.mainnet.chainId,
+      rpcUrl: NEAR_NETWORKS.mainnet.rpcUrl
+    })
+    await expect(client.listAccessKeys('jimmygu1.near')).resolves.toMatchObject({ keys: [] })
+    expect(calls.some(call => call.host === 'nearinner.deltarpc.com')).toBe(true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

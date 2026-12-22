@@ -227,6 +227,10 @@ for (const scenario of [
       context = await launchProfile(userDataDir)
       const popup = await openExtensionPage(context, await extensionIdFor(context))
       await waitForBackgroundWalletInitialization(popup)
+      const hardwareEnvelope = await popup.evaluateHandle(async key => {
+        const stored = await chrome.storage.local.get(key)
+        return JSON.stringify(stored[key])
+      }, `hw_${HARDWARE_WALLET_ID}`)
       const unlock = (password: string) =>
         popup.evaluate(
           value => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password: value }),
@@ -237,33 +241,51 @@ for (const scenario of [
         failure: 'wrong_password'
       })
       await expect(unlock(PASSWORD)).resolves.toMatchObject(
-        hardwareOnly ? { success: false, needsWalletImport: true } : { success: true }
+        hardwareOnly ? { success: false, needsHardwareReconnect: true } : { success: true }
       )
-      const expectedWalletIds =
-        hardware === 'ledger'
-          ? [SOFTWARE_WALLET_ID, HARDWARE_WALLET_ID]
-          : hardwareOnly
-            ? []
-            : [SOFTWARE_WALLET_ID]
-      const retained = await popup.evaluate(async hardwareId => {
-        const stored = await chrome.storage.local.get(['wallet_state', `hw_${hardwareId}`])
-        return {
-          ids: stored.wallet_state.state.wallets.map((wallet: { id: string }) => wallet.id),
-          selected: stored.wallet_state.state.currentWalletId,
-          encryptedHardwareRetained: Boolean(stored[`hw_${hardwareId}`])
-        }
-      }, HARDWARE_WALLET_ID)
+      const retained = await popup.evaluate(
+        async ({ hardwareId, hardwareEnvelope }) => {
+          const key = `hw_${hardwareId}`
+          const stored = await chrome.storage.local.get(['wallet_state', 'wallet_deleted_ids', key])
+          const wallets: Array<{
+            id: string
+            needsReconnect?: boolean
+            accounts: { id: string }[]
+          }> = stored.wallet_state.state.wallets
+          const wallet = wallets.find(item => item.id === hardwareId)
+          return {
+            ids: wallets.map(item => item.id),
+            hardwareAccounts: wallet?.accounts.map(account => account.id),
+            needsReconnect: wallet?.needsReconnect === true,
+            deleted: stored.wallet_deleted_ids?.includes(hardwareId) ?? false,
+            hardwareCopy: !stored[key]
+              ? 'absent'
+              : JSON.stringify(stored[key]) === hardwareEnvelope
+                ? 'retained'
+                : 'changed'
+          }
+        },
+        { hardwareId: HARDWARE_WALLET_ID, hardwareEnvelope }
+      )
       expect(retained).toEqual({
-        ids: expectedWalletIds,
-        selected: hardwareOnly ? null : SOFTWARE_WALLET_ID,
-        encryptedHardwareRetained: true
+        ids: hardwareOnly ? [HARDWARE_WALLET_ID] : [SOFTWARE_WALLET_ID, HARDWARE_WALLET_ID],
+        hardwareAccounts: [HARDWARE_ACCOUNT_ID],
+        needsReconnect: hardware !== 'ledger',
+        deleted: false,
+        hardwareCopy: hardware === 'ledger' ? 'absent' : 'retained'
       })
       if (hardwareOnly) return
       const migrated = await inspectV2(popup)
       const migratedWalletIds = migrated.storage.keyDomains.map(
         record => (record as { entity: { id: string } }).entity.id
       )
-      expect(migratedWalletIds.sort()).toEqual([...expectedWalletIds].sort())
+      const expectedWalletIds =
+        hardware === 'ledger' ? [SOFTWARE_WALLET_ID, HARDWARE_WALLET_ID] : [SOFTWARE_WALLET_ID]
+      expect(migratedWalletIds.sort()).toEqual(expectedWalletIds.sort())
+      expect(migrated.activeAccount).toEqual({
+        keyDomainId: SOFTWARE_WALLET_ID,
+        accountId: SOFTWARE_ACCOUNT_ID
+      })
       await expect(unlock(PASSWORD)).resolves.toMatchObject({ success: true })
     } finally {
       await context?.close().catch(() => {})
@@ -335,7 +357,11 @@ async function inspectV2(page: Page) {
       'credentialRetirements',
       'credentialTransactionJournals'
     ])
-    return { storage, credentials }
+    const manifest = storage.metadata.find(record => {
+      const item = record as { generationId?: string; status?: string }
+      return item.generationId === activeGenerationId && item.status === 'verified'
+    }) as { activeAccount?: unknown } | undefined
+    return { storage, credentials, activeAccount: manifest?.activeAccount }
   })
 }
 

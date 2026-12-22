@@ -231,7 +231,7 @@ function sameScope(record: NearAccessKeyRecord, scope: NearAccessKeyScope): bool
 function readManagement(value: NearAccessKeyManagement): NearAccessKeyManagement {
   switch (value) {
     case 'software':
-    case 'ledger':
+    case 'hardware':
     case 'pea':
       return value
     default: {

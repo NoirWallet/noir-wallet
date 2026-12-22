@@ -4,7 +4,9 @@ import { Buffer } from 'buffer'
 import { UR } from '@ngraveio/bc-ur'
 import { keccak256, numberToHex, serializeTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { requestHardwareEvmMessageSignature } from '../../../src/background/hardware-evm-signing.ts'
+import { signingAdapter } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
+import { bindEvmMessageDevice } from '../../../src/infrastructure/keyring/evm-message-signing.ts'
 import { sha256 } from '../../../src/infrastructure/keyring/multichain/signing-adapter-common.ts'
 import { createEvmTypedDataSummary } from '../../../src/infrastructure/keyring/multichain/evm-typed-data-summary.ts'
 
@@ -21,7 +23,7 @@ import {
   registerKeystoneEvmSigningTabLifecycle,
   requestKeystoneEvmSignature,
   submitKeystoneEvmSigningResponse
-} from '../../../src/background/keystone-evm-message-signing.ts'
+} from '../../../src/background/hardware/keystone-evm-message-signing.ts'
 
 const requestId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
 const unsignedTransactionHex =
@@ -226,7 +228,9 @@ test.describe('Keystone signature-only session', () => {
       resolve: async (_, mode) =>
         mode === 'private' ? signer : { ...signer, address: otherAccount.address }
     }
-    const sign = () => requestHardwareEvmMessageSignature(resolver, request, binding)
+    const signDevice = createEvmDeviceSigner(vendor => signingAdapter(vendor)?.evm?.sign)
+    const device = bindEvmMessageDevice(resolver, async () => 'session', signDevice)
+    const sign = () => device.sign(request, binding)
     const session = await openSession(sign)
     const view = await getKeystoneEvmSigningRequest(session.id, session.tabId)
     const { CryptoKeypath, extend } = await registry()
@@ -254,22 +258,14 @@ test.describe('Keystone signature-only session', () => {
     signer = { ...signer, masterFingerprintHex: 'deadbeef' }
     await submit(stale, signature)
     await expect(stale.result).rejects.toThrow(/account changed/)
+    await expect(device.sign({ ...request, mode: 'main' }, binding)).rejects.toThrow(
+      /reviewed signer/
+    )
     await expect(
-      requestHardwareEvmMessageSignature(resolver, { ...request, mode: 'main' }, binding)
-    ).rejects.toThrow(/reviewed signer/)
-    await expect(
-      requestHardwareEvmMessageSignature(
-        resolver,
-        { ...request, typedDataJson: ` ${typedDataJson}` },
-        binding
-      )
+      device.sign({ ...request, typedDataJson: ` ${typedDataJson}` }, binding)
     ).rejects.toThrow(/review/)
     await expect(
-      requestHardwareEvmMessageSignature(
-        resolver,
-        { ...request, chainAccount: { scope: { chainId: 'eip155:10' } } },
-        binding
-      )
+      device.sign({ ...request, chainAccount: { scope: { chainId: 'eip155:10' } } }, binding)
     ).rejects.toThrow(/chainId/)
   })
 

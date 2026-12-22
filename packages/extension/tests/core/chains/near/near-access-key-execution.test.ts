@@ -11,6 +11,7 @@ import {
   parseNearAnyPublicKey
 } from '../../../../src/core/chains/near/keys/public-key.ts'
 import { NativeTransferProviderError } from '../../../../src/core/dapp/native-transfer-provider.ts'
+import { KeyringError } from '../../../../src/core/keyring/protocol/errors.ts'
 import { parseSigningCommandId } from '../../../../src/core/keyring/ports/signing.ts'
 import {
   estimateNearAccessKeyFee,
@@ -536,6 +537,41 @@ describe('NEAR access key execution', () => {
     assert.equal(timedOut.calls.includes('list'), false)
     assert.equal(timedOut.calls.includes('sign-message'), false)
     assert.equal(timedOut.statusRequests.length > 1, true)
+  })
+
+  it('classifies a retryable sign failure as rpc-failed and keeps other sign throws as signing-failed', async () => {
+    const rpcSign = world({
+      signTransaction: async () => {
+        throw new NearRpcError('rate-limited', 'NEAR RPC is rate limited')
+      }
+    })
+    assert.deepEqual(await rpcSign.executor.execute(addInput(ED25519_KEY, ML_DSA_KEY)), {
+      status: 'failed',
+      code: 'rpc-failed'
+    })
+    assert.equal(rpcSign.calls.includes('broadcast'), false)
+
+    const workerSign = world({
+      signTransaction: async () => {
+        throw new KeyringError('WORKER_UNAVAILABLE')
+      }
+    })
+    assert.deepEqual(await workerSign.executor.execute(addInput(ED25519_KEY, ML_DSA_KEY)), {
+      status: 'failed',
+      code: 'rpc-failed'
+    })
+    assert.equal(workerSign.calls.includes('broadcast'), false)
+
+    const genericSign = world({
+      signTransaction: async () => {
+        throw new Error('wasm-prepare-failed')
+      }
+    })
+    assert.deepEqual(await genericSign.executor.execute(addInput(ED25519_KEY, ML_DSA_KEY)), {
+      status: 'failed',
+      code: 'signing-failed'
+    })
+    assert.equal(genericSign.calls.includes('broadcast'), false)
   })
 
   it('runs two operations for one account one after another', async () => {
