@@ -346,27 +346,31 @@ function AccountDetails({
 
   async function removeAccount() {
     const removesWallet = !wallet || wallet.accounts.length === 1
-    const accountIds = removesWallet ? Object.freeze([accountId]) : null
+    let accountIds: readonly string[] | null = null
     let catalogWalletName = catalogAccount?.walletDisplayName ?? accountName
-    if (accountIds) {
+    if (removesWallet) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
         const currentCatalogAccount = catalog?.accounts.find(
           item => item.walletId === walletId && item.accountId === accountId
         )
-        const targets = catalog?.accounts.filter(item => item.walletId === walletId)
-        if (
-          !catalog ||
-          !currentCatalogAccount ||
-          targets?.length !== 1 ||
-          targets[0].accountId !== accountId
-        ) {
+        const walletCatalogAccountIds = (catalog?.accounts ?? [])
+          .filter(item => item.walletId === walletId)
+          .map(item => item.accountId)
+        if (!catalog || !currentCatalogAccount || walletCatalogAccountIds.length === 0) {
           throw new Error(t('account.inventoryUnavailable'))
         }
         catalogWalletName = currentCatalogAccount.walletDisplayName
         if (!catalog.accounts.some(item => item.walletId !== walletId)) {
           throw new Error(t('account.lastWallet'))
         }
+        const removalAccountIds = wallet
+          ? wallet.accounts.map(item => item.id)
+          : walletCatalogAccountIds
+        if (!removalAccountIds.includes(accountId)) {
+          throw new Error(t('account.inventoryUnavailable'))
+        }
+        accountIds = Object.freeze(removalAccountIds)
       } catch (error) {
         await refresh().catch(() => undefined)
         await alert({
@@ -375,6 +379,7 @@ function AccountDetails({
         })
         return
       }
+      if (!accountIds) return
       if (wallet && !isHardwareWallet) {
         setWalletRemovalAccountIds(accountIds)
         setRemoveWalletOpen(true)
