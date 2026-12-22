@@ -1,4 +1,4 @@
-import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
+import { inflateGasStationFunding } from '@/infrastructure/chains/evm/evm-fee-tier'
 
 export interface GasFundingRequirement {
   readonly nativeBalance: string
@@ -10,7 +10,7 @@ const NATIVE_AMOUNT = /^(0|[1-9]\d*)$/
 
 export function inflateGasStationGasAmount(amount: string): string {
   if (!NATIVE_AMOUNT.test(amount)) throw new Error('Invalid native asset amount')
-  return inflateGasStationGas(BigInt(amount)).toString()
+  return inflateGasStationFunding(BigInt(amount)).toString()
 }
 
 /** All amounts are native base units. Gas Station pays the full fee, never transaction principal. */
@@ -23,8 +23,8 @@ export function calculateGasFunding(input: GasFundingRequirement): string {
   const principal = parse(input.nativePrincipal)
   const fee = parse(input.maximumNetworkFee)
   if (balance < principal) throw new Error('Insufficient native balance for transaction principal')
-  // Quote and fund 10% above the estimated fee so the later transaction still has gas.
-  return inflateGasStationGas(fee).toString()
+  // Quote and fund 20% above the estimated fee so the later transaction still has gas.
+  return inflateGasStationFunding(fee).toString()
 }
 
 export function validateGasFundingRange(amount: string, minimum: string, maximum: string): boolean {

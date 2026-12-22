@@ -535,6 +535,7 @@ export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Pro
   }
   const rheaSwapService = createBackgroundRheaSwapService()
   if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
+  await chrome.alarms.create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   try {
     await rheaSwapService.recordTransactionSubmission(binding.quoteHandle, sourceHash)
     console.info('[RHEA Swap Monitor] Source submission recorded', {

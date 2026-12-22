@@ -1825,7 +1825,8 @@ export class EvmTransferOrchestrator {
       accepted = await this.rpc.hasTransaction(pending.transactionHash, signal).catch(() => false)
     }
     if (!accepted) {
-      await Promise.resolve(this.onPendingBroadcast?.()).catch(() => {})
+      // Scheduling recovery must not keep a signed transaction from returning to the caller.
+      void Promise.resolve(this.onPendingBroadcast?.()).catch(() => {})
       const result = { status: 'signed-pending-broadcast' as const, graph: signedGraph }
       return Object.freeze(Object.defineProperty(result, 'cause', { value: broadcastError }))
     }
@@ -1833,12 +1834,11 @@ export class EvmTransferOrchestrator {
       transactionHash: pending.transactionHash
     })
     await this.pendingStore.delete(pending.transactionId)
-    await Promise.all([
-      Promise.resolve(this.onBroadcastAccepted?.(graph, currentGraph === undefined)).catch(
-        () => {}
-      ),
-      Promise.resolve(this.onMonitoringRequired?.()).catch(() => {})
-    ])
+    // Combined Swap progress stays on Submitting until this method returns.
+    void Promise.resolve(this.onBroadcastAccepted?.(graph, currentGraph === undefined)).catch(
+      () => {}
+    )
+    void Promise.resolve(this.onMonitoringRequired?.()).catch(() => {})
     return Object.freeze({ status: 'broadcast', graph })
   }
 

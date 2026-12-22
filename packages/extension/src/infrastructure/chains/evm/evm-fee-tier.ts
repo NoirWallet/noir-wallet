@@ -14,6 +14,11 @@ export function inflateGasStationGas(gas: bigint): bigint {
   return gas === 0n ? 0n : (gas * 11n + 9n) / 10n
 }
 
+/** Fund 20% above the estimated fee so confirm-time gas and price movement still fit. */
+export function inflateGasStationFunding(amount: bigint): bigint {
+  return amount === 0n ? 0n : (amount * 12n + 9n) / 10n
+}
+
 interface FeeTierMultiplier {
   readonly baseFeeNumerator: bigint
   readonly priorityFeeNumerator: bigint

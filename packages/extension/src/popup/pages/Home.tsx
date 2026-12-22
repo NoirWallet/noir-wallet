@@ -356,9 +356,16 @@ export function Home({
     !storageV2Account &&
     isZcashHardwareKeySource(currentWallet?.keySource) &&
     (accountNetworksLoading || accountContextChanging)
-  const showGasStationEntry = storageV2Account
-    ? !catalogZcashOnlyAccount
-    : !localZcashOnlyAccount && !hardwareNetworksPending
+  // Gas Station identity signing is unavailable for Ledger accounts.
+  const ledgerAccount = storageV2Account
+    ? storageV2Account.walletSource.kind === 'hardware' &&
+      storageV2Account.walletSource.hardware.vendor === 'ledger'
+    : currentWallet?.keySource === 'ledger'
+  const showGasStationEntry =
+    !ledgerAccount &&
+    (storageV2Account
+      ? !catalogZcashOnlyAccount
+      : !localZcashOnlyAccount && !hardwareNetworksPending)
   const modeActionsReady =
     !accountContextChanging &&
     (hardwareWallet || !supportsEvmDAppExecutionMode || dappExecutionMode.ready)

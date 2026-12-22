@@ -752,7 +752,7 @@ export function ConfidentialSendForm({
       : null
   const fundingRequest =
     previewRequest && gasStationSupported
-      ? { ...previewRequest, feeSelection: evmMoveFee }
+      ? { ...previewRequest, feeSelection: evmMoveFee, stationPaysGas: true }
       : previewRequest
   const formNetworkFee = useBalanceTransferEstimate({
     enabled: Boolean(
@@ -792,7 +792,9 @@ export function ConfidentialSendForm({
     setError(null)
     try {
       const request =
-        gasStationSupported && previewRequest ? { ...previewRequest, feeSelection } : previewRequest
+        gasStationSupported && previewRequest
+          ? { ...previewRequest, feeSelection, stationPaysGas: true }
+          : previewRequest
       const fee = await confidentialFundingClient.previewSourceNetworkFee(request)
       if (!fee || !nativeFeeAsset || !sourceAddress) {
         setBusy(false)

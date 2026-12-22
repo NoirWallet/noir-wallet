@@ -86,11 +86,11 @@ test('Gas Station fee display rounds rates and USD to four decimals without floa
 test('Gas Station funds the full network fee regardless of native balance and never covers principal', () => {
   assert.equal(
     calculateGasFunding({ nativeBalance: '105', nativePrincipal: '100', maximumNetworkFee: '20' }),
-    '22'
+    '24'
   )
   assert.equal(
     calculateGasFunding({ nativeBalance: '120', nativePrincipal: '100', maximumNetworkFee: '20' }),
-    '22'
+    '24'
   )
   assert.equal(
     calculateGasFunding({
@@ -98,7 +98,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       nativePrincipal: '0',
       maximumNetworkFee: '20'
     }),
-    '22'
+    '24'
   )
   assert.throws(
     () =>
@@ -120,13 +120,13 @@ test('Gas Station funds the full network fee regardless of native balance and ne
     feeLoading: false,
     supported: true
   }
-  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '22')
+  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '24')
   assert.equal(resolveGasStationFunding([chain], { ...operation, chainId: 'eip155:2' }), null)
   assert.equal(
     resolveGasStationFunding([chain], { ...operation, nativeBalance: '125' })?.amount,
-    '22'
+    '24'
   )
-  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '8' }), null)
+  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '7' }), null)
   assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '28' }), null)
   const { chain: _chain, supported: _supported, ...input } = operation
   assert.deepEqual(createGasStationOperation(input, gasStationCatalog), operation)
@@ -268,7 +268,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       chainId: 'eip155:1',
       chain: 'eth',
       sourceAddress: '0xabc',
-      feeRaw: '22',
+      feeRaw: '24',
       feeKey: 'send:1:fast'
     })
   }
@@ -301,7 +301,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(baseOpened.ok, true)
   if (baseOpened.ok) {
     assert.equal(baseOpened.review.chain, 'base')
-    assert.equal(baseOpened.review.feeRaw, '26')
+    assert.equal(baseOpened.review.feeRaw, '28')
   }
 })
 
@@ -433,7 +433,7 @@ test('Gas Station quote requests only the chain and amount', async () => {
     }
   }
   assert.equal((await previewGasFunding(request, () => request, api)).estimated_freeze_usd, '1')
-  assert.deepEqual(calls, [['eth', '22']])
+  assert.deepEqual(calls, [['eth', '24']])
   await assert.rejects(
     previewGasFunding(request, () => ({ chain: 'eth', amount: '21' }), api),
     /changed/

@@ -25,6 +25,7 @@ import {
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferRouter } from './evm-transfer-router'
 import type { EvmTransferExecutionMode } from './evm-transfer-controller'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getErrorCause } from '@/lib/errors'
 
@@ -348,8 +349,13 @@ export class CombinedEvmSwap {
     const { input, scope } = record
     const readReviewed = async (id: string, fingerprint: string) => {
       const persisted = await this.options.readGraph(scope, id)
+      // Gas Station keeps a created placeholder under the reserved Swap ID until signing.
       const pending =
-        !persisted || persisted.root.status === 'prepared' || persisted.root.status === 'approved'
+        !persisted ||
+        persisted.root.status === 'created' ||
+        persisted.root.status === 'prepared' ||
+        persisted.root.status === 'approved' ||
+        isGasStationFundingActivityGraph(persisted)
           ? await router.readPendingGraph(scope, id, fingerprint)
           : null
       const graph = pending?.graph ?? persisted

@@ -149,6 +149,7 @@ function combinedSwapFixture(t, executionMode) {
     unlockEpoch: 'unlocked'
   }
   const graphs = new Map()
+  const placeholders = new Map()
   const storage = {}
   const calls = []
   let allowance = '0'
@@ -220,7 +221,10 @@ function combinedSwapFixture(t, executionMode) {
         }
       }
       calls.push('sign-swap')
-      assert.equal(id, swapId)
+      assert.equal(
+        id,
+        graphs.has('transaction:evm:gas-station') ? 'transaction:evm:gas-station' : swapId
+      )
       assert.ok(
         Object.values(storage).some(item => item.swap?.id === id),
         'the same swap ID is reserved before signing'
@@ -246,7 +250,7 @@ function combinedSwapFixture(t, executionMode) {
       calls.push('prepare-swap')
       if (preparationError) throw preparationError
       return {
-        graph: setStatus(swapId, 'swap', 'prepared'),
+        graph: setStatus(existingTransactionId ?? swapId, 'swap', 'prepared'),
         review: {
           payloadFingerprint: { digestHex: 'b'.repeat(64) },
           summary: summary(transaction, '450000', reviewedBudget?.maxFeePerGas.toString() ?? '2')
@@ -264,7 +268,10 @@ function combinedSwapFixture(t, executionMode) {
         calls.push('retry-same-signed-approval')
         return { status: 'broadcast', graph: setStatus(id, 'approve', 'broadcast', approvalHash) }
       }
-      assert.equal(id, swapId)
+      assert.equal(
+        id,
+        graphs.has('transaction:evm:gas-station') ? 'transaction:evm:gas-station' : swapId
+      )
       calls.push('retry-same-signed-swap')
       return { status: 'broadcast', graph: setStatus(id, 'swap', 'broadcast', swapHash) }
     }
@@ -302,7 +309,8 @@ function combinedSwapFixture(t, executionMode) {
     readGraph: async (_scope, id) => {
       if (id === approvalId && hideApprovalGraph) return null
       const graph = graphs.get(id)
-      return graph?.root.status === 'prepared' ? null : (graph ?? null)
+      if (graph && graph.root.status !== 'prepared' && graph.root.status !== 'approved') return graph
+      return placeholders.get(id) ?? null
     },
     validateQuote: async (_binding, mode) => assert.equal(mode, executionMode ?? 'main'),
     checkApproval: async () => {},
@@ -329,6 +337,19 @@ function combinedSwapFixture(t, executionMode) {
     },
     delayBroadcast: () => {
       delayedBroadcast = true
+    },
+    seedGasStationPlaceholder: () => {
+      placeholders.set('transaction:evm:gas-station', {
+        root: { id: 'transaction:evm:gas-station', scope, kind: 'swap', status: 'created' },
+        segments: [
+          {
+            id: 'segment:evm:gas-station',
+            role: 'origin',
+            status: 'created',
+            evidence: { externalReference: 'gas-station-funding:combined' }
+          }
+        ]
+      })
     },
     failPreparation: error => {
       preparationError = error
@@ -496,6 +517,25 @@ it('resumes an approved swap from background storage and retries only the same s
         'sign-swap',
         'retry-same-signed-swap'
       ])
+    })
+  }
+})
+
+it('signs the reserved Gas Station swap even when Activity still shows the funding placeholder', async t => {
+  for (const [name, mode] of [
+    ['Public', undefined],
+    ['Incognito', 'private']
+  ]) {
+    await t.test(name, async subtest => {
+      const fixture = combinedSwapFixture(subtest, mode)
+      fixture.seedGasStationPlaceholder()
+      const combined = fixture.create()
+      assert.equal((await combined.start(fixture.input)).status, 'approving')
+      fixture.setApprovalStatus('final')
+      fixture.setAllowance()
+      await combined.poll()
+      assert.equal((await combined.get(fixture.input.approvalId)).status, 'broadcast')
+      assert.deepEqual(fixture.calls, ['approve-token', 'prepare-swap', 'sign-swap'])
     })
   }
 })

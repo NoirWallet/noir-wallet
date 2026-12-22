@@ -118,13 +118,18 @@ export type QuoteDepositTransferSubmission =
 export async function loadQuoteDepositEvmFeePreviews(
   prepared: Extract<PreparedQuoteDepositTransfer, { family: 'evm' }>,
   executionMode: QuoteDepositExecutionMode,
-  reviewedTier?: NetworkFeeTier
+  reviewedTier?: NetworkFeeTier,
+  stationPaysGas = false
 ): Promise<NetworkFeePreviews> {
   const transaction = prepared.review.graph.root.intent?.evm?.unsignedTransaction
   if (!transaction) return {}
 
   const { source } = prepared
-  const options = { feeTier: reviewedTier ?? 'low', executionMode } as const
+  const options = {
+    feeTier: reviewedTier ?? ('low' as const),
+    executionMode,
+    ...(stationPaysGas ? { stationPaysGas: true } : {})
+  }
   const estimate =
     transaction.input === '0x' && source.asset.asset.kind === 'native'
       ? await evmWalletClient.estimateTransferFee(
@@ -163,6 +168,7 @@ export interface QuoteDepositTransferClient {
     readonly feeTier?: NetworkFeeTier
     readonly feeSelection?: EvmFeeSelection
     readonly executionMode?: QuoteDepositExecutionMode
+    readonly stationPaysGas?: boolean
     readonly evmTransaction?: RheaSwapEvmCallView
     readonly quotedAmountRaw?: string
   }) => Promise<QuoteDepositMaximum>
@@ -691,7 +697,8 @@ export function createQuoteDepositTransferClient(options: {
         const prepareOptions = {
           ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
           ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
-          ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode })
+          ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
         }
         const transaction = input.evmTransaction
         const quotedAmountRaw =

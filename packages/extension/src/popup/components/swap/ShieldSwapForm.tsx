@@ -660,7 +660,7 @@ export function ShieldSwapForm({
       : null
   const fundingRequest =
     previewRequest && gasStationSupported
-      ? { ...previewRequest, feeSelection: evmMoveFee }
+      ? { ...previewRequest, feeSelection: evmMoveFee, stationPaysGas: true }
       : previewRequest
   const formNetworkFee = useBalanceTransferEstimate({
     enabled: Boolean(
@@ -712,7 +712,7 @@ export function ShieldSwapForm({
         nativeZecFundingSource: nativeZecDestination ?? undefined,
         slippageBps
       })
-      const request = gasStationSupported ? { ...built, feeSelection } : built
+      const request = gasStationSupported ? { ...built, feeSelection, stationPaysGas: true } : built
       const fee = await confidentialFundingClient.previewSourceNetworkFee(request)
       if (!fee) {
         setBusy(false)

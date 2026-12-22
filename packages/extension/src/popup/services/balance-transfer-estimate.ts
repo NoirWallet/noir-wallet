@@ -79,6 +79,7 @@ export async function estimateDirectTransfer(input: {
   readonly slippageBps: number
   readonly quoteMode: RheaSwapQuoteMode
   readonly feeSelection?: EvmFeeSelection
+  readonly stationPaysGas?: boolean
   readonly signal: AbortSignal
 }): Promise<BalanceTransferEstimate> {
   const match = /^eip155:([1-9][0-9]*)$/.exec(input.chain.chain.id)
@@ -187,7 +188,8 @@ export async function estimateDirectTransfer(input: {
       const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
       const feeOptions = {
         executionMode: input.executionMode,
-        ...(input.feeSelection ? { feeSelection: input.feeSelection } : {})
+        ...(input.feeSelection ? { feeSelection: input.feeSelection } : {}),
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
       }
       const fees: EvmFeeEstimate[] = []
       for (const call of calls) {

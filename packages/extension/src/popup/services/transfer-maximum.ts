@@ -42,6 +42,7 @@ export async function estimateNativeTransferMaximum(
     readonly feeSelection?: EvmFeeSelection
     readonly feeTier?: 'low' | 'standard' | 'fast'
     readonly executionMode?: 'main' | 'private'
+    readonly stationPaysGas?: boolean
   },
   client: Pick<typeof quoteDepositTransferClient, 'estimateMaximum'> = quoteDepositTransferClient
 ) {
@@ -50,7 +51,8 @@ export async function estimateNativeTransferMaximum(
     depositAddress: input.recipient,
     feeSelection: input.feeSelection,
     feeTier: input.feeTier,
-    executionMode: input.executionMode
+    executionMode: input.executionMode,
+    ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
   })
 }
 

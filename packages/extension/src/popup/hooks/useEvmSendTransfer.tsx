@@ -325,7 +325,12 @@ export function useEvmSendTransfer({
     /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
   const isNative = asset.asset.kind === 'native'
   const usesBufferedMaximum = route === 'confidential' && isNative
-  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}`
+  const gasStationSupported = useGasStationSupport({
+    chainId: chain.chain.id,
+    family: chain.chain.family,
+    sourceDomain: 'public'
+  })
+  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}:${gasStationSupported}`
   const {
     maxSelected,
     selectedAmount,
@@ -377,7 +382,8 @@ export function useEvmSendTransfer({
           }),
           recipient,
           feeSelection,
-          executionMode: sourceMode
+          executionMode: sourceMode,
+          ...(gasStationSupported ? { stationPaysGas: true } : {})
         })
     }
   })
@@ -446,11 +452,6 @@ export function useEvmSendTransfer({
       asset.asset.kind === 'token' &&
       domainNativeAvailableRaw !== null &&
       BigInt(domainNativeAvailableRaw) === 0n
-  })
-  const gasStationSupported = useGasStationSupport({
-    chainId: chain.chain.id,
-    family: chain.chain.family,
-    sourceDomain: 'public'
   })
   const isHardwareWallet = catalogAccount.walletSource.kind === 'hardware'
   const isLedgerWallet =
@@ -610,7 +611,7 @@ export function useEvmSendTransfer({
     walletId,
     accountId,
     feeSelection,
-    stationPaysGas: gas.payer === 'station' && gasStationSupported,
+    stationPaysGas: gasStationSupported,
     isHardwareWallet,
     isLedgerWallet
   })
@@ -808,7 +809,7 @@ export function useEvmSendTransfer({
         {
           feeSelection: selection,
           executionMode: sourceMode,
-          ...(gas.payer === 'station' ? { stationPaysGas: true } : {})
+          ...(gasStationSupported ? { stationPaysGas: true } : {})
         }
       )
       return { amountRaw: estimate.maximumFeeWei, details: estimate }
@@ -816,7 +817,7 @@ export function useEvmSendTransfer({
     [
       amountRaw,
       asset.asset.id,
-      gas.payer,
+      gasStationSupported,
       recipient,
       sourceMode,
       route,
@@ -866,12 +867,12 @@ export function useEvmSendTransfer({
       Boolean(sourceAddress) &&
       validAmount &&
       validRecipient &&
-      (tokenFeeBalanceError === null || gas.payer === 'station') &&
+      (tokenFeeBalanceError === null || gas.payer === 'station' || gasStationSupported) &&
       !maximum.loading &&
       review === null &&
       !gas.review &&
       !gas.frozen,
-    requestKey: `${intentKey}:${JSON.stringify(feeSelection)}:${gas.payer}`,
+    requestKey: `${intentKey}:${JSON.stringify(feeSelection)}:${gas.payer}:${gasStationSupported}`,
     estimate: estimateFee
   })
   const onchainFeePreview = maximumFeeEstimate

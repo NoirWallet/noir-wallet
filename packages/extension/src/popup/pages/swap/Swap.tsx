@@ -293,7 +293,6 @@ import {
   gasStationSubmissionCopy,
   preferGasStationWhenNativeEmpty,
   supportsGasStation,
-  swapFormStationPaysGas,
   useGasStationCatalog,
   useGasStationPayment
 } from '@/popup/pages/gas-station/gas-panel'
@@ -3468,10 +3467,11 @@ function SwapWorkflow({
         ? loadQuoteDepositEvmFeePreviews(
             preparedQuoteTransfer,
             executionSourceMode,
-            reviewedFeeTier
+            reviewedFeeTier,
+            gasStationSupported
           )
         : Promise.resolve({}),
-    [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier]
+    [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier, gasStationSupported]
   )
   const formNetworkFee = useSwapFormNetworkFee({
     ordinarySwap: ordinarySwapRequested,
@@ -3493,11 +3493,7 @@ function SwapWorkflow({
     executionMode: executionSourceMode,
     feeTier: networkFeeTier,
     customFee: scopedCustomFee,
-    stationPaysGas: swapFormStationPaysGas({
-      supported: gasStationSupported,
-      payer: lockedWithdrawGasPayer ?? gas.payer,
-      nativeAvailableRaw: walletOwnedSource?.networkFeeAsset.balance.availableRaw
-    }),
+    stationPaysGas: gasStationSupported,
     gasStationSupported,
     gasStationCatalogLoading: gasStationCatalog.loading,
     isHardwareWallet,
@@ -4260,12 +4256,18 @@ function SwapWorkflow({
       viewStep !== 'input' ||
       !gasStationSupported ||
       gas.payer === 'station' ||
-      formNetworkFee.evm?.stationPaysGas !== true
+      walletOwnedSource?.networkFeeAsset.balance.availableRaw !== '0'
     ) {
       return
     }
     gas.setPayer('station')
-  }, [formNetworkFee.evm?.stationPaysGas, gas.payer, gas.setPayer, gasStationSupported, viewStep])
+  }, [
+    gas.payer,
+    gas.setPayer,
+    gasStationSupported,
+    viewStep,
+    walletOwnedSource?.networkFeeAsset.balance.availableRaw
+  ])
 
   const previousGasPayer = useRef(gas.payer)
   useEffect(() => {

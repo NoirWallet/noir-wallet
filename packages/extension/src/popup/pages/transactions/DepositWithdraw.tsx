@@ -138,6 +138,8 @@ import {
   GasStationFeeControl,
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
+  preferGasStationWhenNativeEmpty,
+  swapFormStationPaysGas,
   useGasStationPayment,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
@@ -2019,7 +2021,7 @@ function DepositWithdrawForm({
   const quoteClusterMethod = Boolean(canEstimateMethods && clusterAvailable && clusterSelected)
   const directEstimate = useBalanceTransferEstimate({
     enabled: quoteDirectMethod,
-    requestKey: `${methodEstimateKey}:${quoteMode}:${JSON.stringify(evmMoveFee)}`,
+    requestKey: `${methodEstimateKey}:${quoteMode}:${JSON.stringify(evmMoveFee)}:${gasStationSupported}`,
     estimate: signal =>
       estimateDirectTransfer({
         asset: selected!.asset,
@@ -2035,6 +2037,7 @@ function DepositWithdrawForm({
         slippageBps,
         quoteMode,
         feeSelection: evmMoveFee,
+        ...(gasStationSupported ? { stationPaysGas: true } : {}),
         signal
       })
   })
@@ -2111,33 +2114,44 @@ function DepositWithdrawForm({
   const gas = useGasStationPayment({
     active: Boolean(activeShieldReview || stationShieldDraft),
     intentKey: shieldReviewKey,
-    chainId: selected?.chain.chain.id ?? ''
+    chainId: selected?.chain.chain.id ?? '',
+    preferStation: preferGasStationWhenNativeEmpty({
+      family: selected?.chain.chain.family,
+      assetKind: selected?.asset.asset.kind,
+      nativeAvailableRaw: nativeFeeRaw
+    })
   })
+  const stationCoversGas = swapFormStationPaysGas({
+    supported: gasStationSupported,
+    payer: gas.payer,
+    nativeAvailableRaw: nativeFeeRaw
+  })
+  const stationCoversTokenFee = gasStationSupported && gas.payer === 'station'
   useEffect(() => {
-    setStationPaysGas(gasStationSupported && gas.payer === 'station')
-  }, [gas.payer, gasStationSupported])
+    setStationPaysGas(stationCoversGas)
+  }, [stationCoversGas])
   const clusterNetworkFee = useBalanceTransferEstimate({
     enabled:
       clusterQuoted &&
       Boolean(estimateAmountRaw) &&
       !preparingShield &&
       (gasStationSupported || clusterSelected),
-    requestKey: `${clusterEstimateKey}:${JSON.stringify(evmMoveFee)}:${gas.payer}`,
+    requestKey: `${clusterEstimateKey}:${JSON.stringify(evmMoveFee)}:${gas.payer}:${gasStationSupported}`,
     estimate: () =>
       confidentialFundingClient.previewClusterNetworkFee({
         ...buildClusterPreviewRequest(estimateAmountRaw!),
         feeSelection: evmMoveFee,
-        ...(stationPaysGas ? { stationPaysGas: true } : {})
+        ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
   }).value
   const depositNetworkFee = useBalanceTransferEstimate({
     enabled: depositQuoted && Boolean(estimateAmountRaw) && !preparingShield,
-    requestKey: `${depositEstimateKey}:${JSON.stringify(evmMoveFee)}:${gas.payer}`,
+    requestKey: `${depositEstimateKey}:${JSON.stringify(evmMoveFee)}:${gas.payer}:${gasStationSupported}`,
     estimate: () =>
       confidentialFundingClient.previewSourceNetworkFee({
         ...buildDepositPreviewRequest(estimateAmountRaw!),
         feeSelection: evmMoveFee,
-        ...(stationPaysGas ? { stationPaysGas: true } : {})
+        ...(gasStationSupported ? { stationPaysGas: true } : {})
       })
   }).value
   const formNetworkFee = clusterSelected
@@ -2187,7 +2201,9 @@ function DepositWithdrawForm({
     amountError ??
     quoteMinimumError ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
-      ? tokenFeeBalanceError
+      ? stationCoversTokenFee
+        ? null
+        : tokenFeeBalanceError
       : null) ??
     (transferUnavailable ? getSwapQuoteFailureMessage(selectedEstimate.errorMessage) : null)
   useEffect(() => {
@@ -2252,7 +2268,7 @@ function DepositWithdrawForm({
     methodAvailable &&
     (!clusterPair || method === 'directly') &&
     (!(clusterPair || crossChainPrivateTransfer) || directQuoted) &&
-    !tokenFeeBalanceError &&
+    (!tokenFeeBalanceError || stationCoversTokenFee) &&
     (direction === 'main-to-private' ? publicRaw !== null : privateRaw !== null) &&
     amountState?.amountRaw
   )
@@ -2268,7 +2284,7 @@ function DepositWithdrawForm({
     effective &&
     fundingReady &&
     shieldSourceRaw !== null &&
-    (!tokenFeeBalanceError || (gasStationSupported && gas.payer === 'station')) &&
+    (!tokenFeeBalanceError || stationCoversTokenFee) &&
     shieldAmountState?.amountRaw
   )
   const canPickAccountSide = (side: 'from' | 'to') =>
@@ -2729,7 +2745,10 @@ function DepositWithdrawForm({
               depositNetworkFee &&
               areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)
             ? depositNetworkFee
-            : await confidentialFundingClient.previewSourceNetworkFee(request)
+            : await confidentialFundingClient.previewSourceNetworkFee({
+                ...request,
+                ...(gasStationSupported ? { stationPaysGas: true } : {})
+              })
       const estimate = clusterSelected
         ? clusterEstimate.value
         : depositSelected
@@ -3209,7 +3228,7 @@ function DepositWithdrawForm({
                                   activeShieldReview,
                                   selected.asset.asset.id,
                                   evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined,
-                                  stationPaysGas
+                                  gasStationSupported
                                 )
                               : Promise.resolve({})
                           }
@@ -3766,7 +3785,7 @@ function DepositWithdrawForm({
                         ? previewClusterNetworkFeeTiers(
                             {
                               ...buildClusterPreviewRequest(estimateAmountRaw),
-                              ...(stationPaysGas ? { stationPaysGas: true } : {})
+                              ...(gasStationSupported ? { stationPaysGas: true } : {})
                             },
                             evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
                           )
@@ -3774,7 +3793,7 @@ function DepositWithdrawForm({
                           ? previewClusterNetworkFeeTiers(
                               {
                                 ...buildDepositPreviewRequest(estimateAmountRaw),
-                                ...(stationPaysGas ? { stationPaysGas: true } : {})
+                                ...(gasStationSupported ? { stationPaysGas: true } : {})
                               },
                               evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
                             )
@@ -3806,7 +3825,7 @@ function DepositWithdrawForm({
                         ? previewClusterNetworkFeeTiers(
                             {
                               ...buildClusterPreviewRequest(estimateAmountRaw),
-                              ...(stationPaysGas ? { stationPaysGas: true } : {})
+                              ...(gasStationSupported ? { stationPaysGas: true } : {})
                             },
                             evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
                           )
@@ -3814,7 +3833,7 @@ function DepositWithdrawForm({
                           ? previewClusterNetworkFeeTiers(
                               {
                                 ...buildDepositPreviewRequest(estimateAmountRaw),
-                                ...(stationPaysGas ? { stationPaysGas: true } : {})
+                                ...(gasStationSupported ? { stationPaysGas: true } : {})
                               },
                               evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
                             )
