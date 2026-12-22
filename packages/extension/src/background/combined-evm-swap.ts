@@ -75,6 +75,7 @@ export interface CombinedEvmSwapInput {
   readonly feeSelection: EvmFeeSelection
   readonly existingTransactionId?: string
   readonly existingSegmentId?: string
+  readonly gasStationBuffer?: boolean
 }
 
 interface AccountContext {
@@ -125,7 +126,8 @@ function parseInput(value: unknown): CombinedEvmSwapInput {
     (input.executionMode !== undefined &&
       input.executionMode !== 'main' &&
       input.executionMode !== 'private') ||
-    (input.existingTransactionId === undefined) !== (input.existingSegmentId === undefined)
+    (input.existingTransactionId === undefined) !== (input.existingSegmentId === undefined) ||
+    (input.gasStationBuffer !== undefined && typeof input.gasStationBuffer !== 'boolean')
   )
     throw new CombinedEvmSwapReviewError('invalid-input')
   return {
@@ -140,7 +142,8 @@ function parseInput(value: unknown): CombinedEvmSwapInput {
       : {
           existingTransactionId: parseTransactionId(input.existingTransactionId),
           existingSegmentId: parseTransactionSegmentId(input.existingSegmentId)
-        })
+        }),
+    ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
   }
 }
 
@@ -325,7 +328,12 @@ export class CombinedEvmSwap {
     const issue = getCombinedApprovalReviewIssue({ binding, quote: view, build, plan, summary })
     if (issue) throw new CombinedEvmSwapReviewError(issue)
     await this.options.validateQuote(binding, input.executionMode ?? 'main')
-    const limit = getReviewedCombinedSwapFeeLimit(plan, summary.fields, input.feeBudgetWei)
+    const limit = getReviewedCombinedSwapFeeLimit(
+      plan,
+      summary.fields,
+      input.feeBudgetWei,
+      input.gasStationBuffer === true
+    )
     if (!limit) throw new CombinedEvmSwapReviewError('fee-budget-changed')
     return {
       maxFeePerGasWei: limit.maxFeePerGasWei.toString(),
@@ -535,7 +543,8 @@ export class CombinedEvmSwap {
           maximumFee: BigInt(feeLimit.swapFeeWei)
         },
         input.existingTransactionId,
-        input.existingSegmentId
+        input.existingSegmentId,
+        input.gasStationBuffer === true
       )
     } catch (error) {
       if (error instanceof EvmTransactionError) {

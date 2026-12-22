@@ -1,4 +1,4 @@
-import { padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
+import { inflateGasStationGas, padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
 import {
   evmStationEstimateOverrideBalance,
   isEvmStateOverrideUnsupported,
@@ -60,9 +60,11 @@ async function estimateCallGas(
   const estimate = async (override?: EvmSenderBalanceOverride) => {
     if (preceding) {
       const sequential = await rpc.estimateGasAfterCall(preceding, call, undefined, override)
-      if (sequential) return BigInt(sequential)
+      if (sequential) return inflateGasStationGas(BigInt(sequential))
     }
-    return padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
+    return inflateGasStationGas(
+      padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
+    )
   }
   try {
     try {
@@ -73,7 +75,7 @@ async function estimateCallGas(
     }
   } catch (error) {
     if (BigInt(call.valueRaw) > 0n && isFourMemeInsufficientNativeFunds(error)) {
-      return padEvmGasEstimate(FOUR_MEME_VALUE_TX_FALLBACK_GAS)
+      return inflateGasStationGas(padEvmGasEstimate(FOUR_MEME_VALUE_TX_FALLBACK_GAS))
     }
     throw error
   }

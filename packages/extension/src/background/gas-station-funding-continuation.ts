@@ -1,3 +1,4 @@
+import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
 import { assessCombinedSwapFee } from '@/core/services/rhea-swap/combined-swap-review'
 import { parseTransactionId } from '@/core/transactions/domain'
 import type { BackgroundEvmTransferRouter } from './evm-transfer-router'
@@ -85,7 +86,8 @@ async function continuePublicSend(
       undefined,
       undefined,
       task.transactionId,
-      task.segmentId
+      task.segmentId,
+      true
     )
   let prepared
   try {
@@ -129,7 +131,8 @@ async function continueConfidential(
   if (!coordinator) throw new Error('Shield funding is unavailable')
   const request = {
     ...task.continuation.request,
-    reservedPlanId: task.continuation.planId
+    reservedPlanId: task.continuation.planId,
+    gasStationBuffer: true
   } as PrepareConfidentialFundingInput
   let review = await coordinator.prepare(request)
   if (review.phase !== 'prepared') review = await coordinator.prepare(request)
@@ -188,7 +191,8 @@ async function continueSwap(
         continuation.binding,
         undefined,
         task.transactionId,
-        task.segmentId
+        task.segmentId,
+        true
       )
     }
     return router.prepareContractCall(
@@ -204,7 +208,8 @@ async function continueSwap(
       undefined,
       undefined,
       task.transactionId,
-      task.segmentId
+      task.segmentId,
+      true
     )
   }
 
@@ -248,7 +253,12 @@ async function continueSwap(
     },
     continuation.feeSelection,
     undefined,
-    continuation.executionMode
+    continuation.executionMode,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    true
   )
   const summary = approvalReview.review.summary
   const combinedFee =
@@ -272,14 +282,18 @@ async function continueSwap(
       approvalFingerprint: approvalReview.review.payloadFingerprint.digestHex,
       binding: combined.binding,
       executionMode: continuation.executionMode,
-      feeBudgetWei: (combined.limit.approvalFeeWei + combined.limit.swapFeeWei).toString(),
+      feeBudgetWei: (
+        combined.limit.approvalFeeWei + inflateGasStationGas(combined.limit.swapFeeWei)
+      ).toString(),
       feeSelection: combined.feeSelection,
       existingTransactionId: task.transactionId,
-      existingSegmentId: task.segmentId
+      existingSegmentId: task.segmentId,
+      gasStationBuffer: true
     })
     return {
       kind: 'swap',
-      transactionId: task.transactionId,
+      // Combined progress is keyed by the approval transaction, not the Gas Station funding leg.
+      transactionId: approvalReview.graph.root.id,
       status: 'approving',
       combined: true
     }

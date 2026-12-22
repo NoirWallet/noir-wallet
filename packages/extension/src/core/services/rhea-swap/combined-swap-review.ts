@@ -1,4 +1,5 @@
 import type { EvmTransactionSummary } from '@/core/keyring/domain'
+import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain/protocol'
 import type { RheaSwapEvmTransactionPlan, RheaSwapQuoteView } from './rhea-swap-model'
 import type { SwapBuild } from './rhea-swap-protocol'
@@ -84,12 +85,14 @@ export function assessCombinedSwapFee(
 export function getReviewedCombinedSwapFeeLimit(
   plan: RheaSwapEvmTransactionPlan,
   approval: EvmTransactionSummary['fields'],
-  budgetWei: string
+  budgetWei: string,
+  gasStationBuffer = false
 ): CombinedSwapFeeLimit | null {
   const fee = assessCombinedSwapFee(plan, approval, budgetWei)
   if (fee.kind !== 'combined') return null
   const { limit } = fee
-  return limit.approvalFeeWei + limit.swapFeeWei === BigInt(budgetWei) ? limit : null
+  const swapFeeWei = gasStationBuffer ? inflateGasStationGas(limit.swapFeeWei) : limit.swapFeeWei
+  return limit.approvalFeeWei + swapFeeWei === BigInt(budgetWei) ? { ...limit, swapFeeWei } : null
 }
 
 function matchesReviewedEvmCall(

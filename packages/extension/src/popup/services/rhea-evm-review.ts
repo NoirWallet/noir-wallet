@@ -51,7 +51,11 @@ type RheaEvmReviewResult =
       transfer: PreparedEvmReview
       afterApproval: PendingRheaEvmAfterApproval | null
     }
-  | { kind: 'blocked'; notice: string }
+  | {
+      kind: 'blocked'
+      notice: string
+      reason?: 'insufficient-funds' | 'approval-fee-unavailable'
+    }
   | { kind: 'signature-required' }
   | { kind: 'cancelled' }
 
@@ -181,6 +185,7 @@ export async function prepareRheaEvmReview(
     await reject(transfer).catch(() => {})
     return {
       kind: 'blocked',
+      reason: fee?.reason,
       notice:
         fee?.reason === 'insufficient-funds'
           ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`
@@ -214,7 +219,11 @@ export async function estimateRheaEvmReview(
   }
 ): Promise<
   | { kind: 'estimated'; estimate: RheaEvmFeeEstimate }
-  | { kind: 'blocked'; notice: string }
+  | {
+      kind: 'blocked'
+      notice: string
+      reason?: 'insufficient-funds' | 'approval-fee-unavailable'
+    }
   | { kind: 'signature-required' }
   | { kind: 'cancelled' }
 > {
@@ -330,6 +339,7 @@ export async function estimateRheaEvmReview(
   if (!fee || fee.kind === 'blocked') {
     return {
       kind: 'blocked',
+      reason: fee?.reason,
       notice:
         fee?.reason === 'insufficient-funds'
           ? `Insufficient ${source.networkFeeAsset.metadata.symbol} to cover this swap and its network fees.`

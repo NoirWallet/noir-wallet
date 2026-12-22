@@ -144,6 +144,7 @@ export interface PrepareEvmTransferInput {
   readonly reviewedFeeBudget?: EvmReviewedFeeBudget
   readonly feeTier?: NetworkFeeTier
   readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
   readonly signingMode?: 'internal' | 'keystone' | 'ledger'
   readonly externalSigner?: Omit<EvmExternalSignerBinding, 'requestId'>
   readonly signal?: AbortSignal
@@ -747,6 +748,7 @@ export class EvmTransferOrchestrator {
       rpc: this.rpc,
       ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
       ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
+      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(nonceFloor === undefined ? {} : { nonceFloor }),
       signal: input.signal,
       now: this.now

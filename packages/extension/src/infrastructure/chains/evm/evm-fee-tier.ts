@@ -9,6 +9,11 @@ export function padEvmGasEstimate(gasEstimate: bigint): bigint {
   return (gasEstimate * 12n + 9n) / 10n
 }
 
+/** Extra headroom for Gas Station funded transactions so a tight estimate cannot fail the send. */
+export function inflateGasStationGas(gas: bigint): bigint {
+  return gas === 0n ? 0n : (gas * 11n + 9n) / 10n
+}
+
 interface FeeTierMultiplier {
   readonly baseFeeNumerator: bigint
   readonly priorityFeeNumerator: bigint

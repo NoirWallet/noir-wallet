@@ -8,6 +8,7 @@ import { createFourMemeBscRpc, type FourMemeBscRpc } from './bsc'
 import { finalizeFourMemeOmniTrade } from './finalize'
 import { FOUR_MEME_BSC_ZEC } from './origin'
 import { isZcashPaymentAddress } from '@/core/zcash/address'
+import { inflateGasStationGas, padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
 import { ensureFourMemeGas } from './gas-estimate'
 import type { FourMemeDirection } from './store'
 import type { Network } from '@/types'
@@ -117,14 +118,20 @@ async function fillAndSignTransaction(input: {
 }): Promise<string> {
   const nonce = await input.rpc.getTransactionCount(input.from, 'pending')
   const gasPrice = await input.rpc.getGasPrice()
-  const gas = await input.rpc.estimateGas({
-    from: input.from,
-    to: input.tx.to,
-    data: input.tx.data,
-    valueRaw: input.tx.value.startsWith('0x')
-      ? BigInt(input.tx.value).toString()
-      : BigInt(input.tx.value || '0').toString()
-  })
+  const gas = inflateGasStationGas(
+    padEvmGasEstimate(
+      BigInt(
+        await input.rpc.estimateGas({
+          from: input.from,
+          to: input.tx.to,
+          data: input.tx.data,
+          valueRaw: input.tx.value.startsWith('0x')
+            ? BigInt(input.tx.value).toString()
+            : BigInt(input.tx.value || '0').toString()
+        })
+      )
+    )
+  ).toString()
   const signed = await signFourMemeReceivingPayload({
     keyDomainId: input.keyDomainId,
     accountIndex: input.accountIndex,

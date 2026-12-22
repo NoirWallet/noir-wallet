@@ -50,7 +50,11 @@ import {
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import { FOREGROUND_ZCASH_PROBE_PORT, UI_CONFIG } from '@/config/extension'
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  FOREGROUND_ZCASH_PROBE_PORT,
+  UI_CONFIG
+} from '@/config/extension'
 import { WALLET_CONFIG, ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import {
   DEFAULT_NETWORK,
@@ -4866,31 +4870,34 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                 data,
                                 valueRaw: value
                               })
-                              return withFetchBatchTimeout(5_000, async signal => {
-                                const preceding = toCall(approval.transaction)
-                                const swap = toCall(transaction)
-                                const nativeBalance = BigInt(
-                                  await rpc.getNativeBalance(sender, signal)
-                                )
-                                const stateOverride = {
-                                  address: sender,
-                                  balanceRaw: evmStationEstimateOverrideBalance(
-                                    nativeBalance,
-                                    BigInt(transaction.value)
+                              return withFetchBatchTimeout(
+                                DEFAULT_REQUEST_TIMEOUT_MS,
+                                async signal => {
+                                  const preceding = toCall(approval.transaction)
+                                  const swap = toCall(transaction)
+                                  const nativeBalance = BigInt(
+                                    await rpc.getNativeBalance(sender, signal)
                                   )
+                                  const stateOverride = {
+                                    address: sender,
+                                    balanceRaw: evmStationEstimateOverrideBalance(
+                                      nativeBalance,
+                                      BigInt(transaction.value)
+                                    )
+                                  }
+                                  try {
+                                    return await rpc.estimateGasAfterCall(
+                                      preceding,
+                                      swap,
+                                      signal,
+                                      stateOverride
+                                    )
+                                  } catch (error) {
+                                    if (!isEvmStateOverrideUnsupported(error)) throw error
+                                    return rpc.estimateGasAfterCall(preceding, swap, signal)
+                                  }
                                 }
-                                try {
-                                  return await rpc.estimateGasAfterCall(
-                                    preceding,
-                                    swap,
-                                    signal,
-                                    stateOverride
-                                  )
-                                } catch (error) {
-                                  if (!isEvmStateOverrideUnsupported(error)) throw error
-                                  return rpc.estimateGasAfterCall(preceding, swap, signal)
-                                }
-                              })
+                              )
                             }
                           )
                         : rheaSwapService.readEvmTransactionPlan(quoteHandle),

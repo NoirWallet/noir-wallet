@@ -164,7 +164,8 @@ export class BackgroundEvmTransferController {
     debugRequestId?: string,
     ignoredPendingTransactionIdValue?: string,
     existingTransactionIdValue?: string,
-    existingSegmentIdValue?: string
+    existingSegmentIdValue?: string,
+    gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const nearIntentsBinding =
@@ -186,6 +187,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM transfer execution account is ambiguous')
+    }
+    if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
+      throw new Error('Invalid EVM Gas Station buffer flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -237,7 +241,8 @@ export class BackgroundEvmTransferController {
               : { existingTransactionId: parseTransactionId(existingTransactionIdValue) }),
             ...(existingSegmentIdValue === undefined
               ? {}
-              : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) })
+              : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {})
           })
         )
       )
@@ -337,7 +342,8 @@ export class BackgroundEvmTransferController {
     reviewedFeeBudget?: EvmReviewedFeeBudget,
     ignoredPendingTransactionIdValue?: string,
     existingTransactionIdValue?: string,
-    existingSegmentIdValue?: string
+    existingSegmentIdValue?: string,
+    gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const rheaSwapBinding =
@@ -356,6 +362,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM contract call execution account is ambiguous')
+    }
+    if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
+      throw new Error('Invalid EVM Gas Station buffer flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -399,6 +408,7 @@ export class BackgroundEvmTransferController {
             ...(existingSegmentIdValue === undefined
               ? {}
               : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {}),
             ...(context.keyDomainSource.kind === 'hardware'
               ? {
                   signingMode:

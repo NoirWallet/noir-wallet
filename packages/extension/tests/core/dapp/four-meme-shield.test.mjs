@@ -229,7 +229,7 @@ test('pre-funding gas estimates use a temporary native balance before the fixed 
   const fee = await estimateFourMemeReceivingGasFee(rpc, from, [
     { to: '0x2222222222222222222222222222222222222222', data: '0x', value: '5' }
   ])
-  assert.equal(fee, 25200n * 2n)
+  assert.equal(fee, ((25200n * 11n + 9n) / 10n) * 2n)
   assert.deepEqual(estimates, [
     { address: from, balanceRaw: (100n * 10n ** 18n + 5n).toString() }
   ])
@@ -250,7 +250,7 @@ test('pre-funding gas estimates use a temporary native balance before the fixed 
     { to: '0x2222222222222222222222222222222222222222', data: '0x', value: '5' }
   ])
   assert.deepEqual(fallbacks, [true, false])
-  assert.equal(fallbackFee, ((500_000n * 12n + 9n) / 10n) * 2n)
+  assert.equal(fallbackFee, ((((500_000n * 12n + 9n) / 10n) * 11n + 9n) / 10n) * 2n)
 })
 
 test('MCA channel parsers accept scoped approval, signing, and funding payloads', () => {

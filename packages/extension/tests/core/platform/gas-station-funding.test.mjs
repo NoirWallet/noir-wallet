@@ -10,8 +10,10 @@ import {
 } from '../../../src/popup/pages/gas-station/gas-panel/operation.ts'
 import {
   defaultGasPayer,
+  preferGasStationWhenNativeEmpty,
   resolveGasStationFamily,
-  supportsGasStation
+  supportsGasStation,
+  swapFormStationPaysGas
 } from '../../../src/popup/pages/gas-station/gas-panel/dispatch.ts'
 import { previewGasFunding } from '../../../src/popup/pages/gas-station/gas-panel/funding.ts'
 import {
@@ -57,7 +59,7 @@ function catalogChain(chain, chainId, extras = {}) {
 }
 
 const gasStationCatalog = [
-  catalogChain('eth', 1, { gas_min_amount: '10', gas_max_amount: '20' }),
+  catalogChain('eth', 1, { gas_min_amount: '10', gas_max_amount: '30' }),
   catalogChain('bnb', 56),
   catalogChain('base', 8453),
   catalogChain('op', 10)
@@ -84,11 +86,11 @@ test('Gas Station fee display rounds rates and USD to four decimals without floa
 test('Gas Station funds the full network fee regardless of native balance and never covers principal', () => {
   assert.equal(
     calculateGasFunding({ nativeBalance: '105', nativePrincipal: '100', maximumNetworkFee: '20' }),
-    '20'
+    '22'
   )
   assert.equal(
     calculateGasFunding({ nativeBalance: '120', nativePrincipal: '100', maximumNetworkFee: '20' }),
-    '20'
+    '22'
   )
   assert.equal(
     calculateGasFunding({
@@ -96,7 +98,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       nativePrincipal: '0',
       maximumNetworkFee: '20'
     }),
-    '20'
+    '22'
   )
   assert.throws(
     () =>
@@ -118,14 +120,14 @@ test('Gas Station funds the full network fee regardless of native balance and ne
     feeLoading: false,
     supported: true
   }
-  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '20')
+  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '22')
   assert.equal(resolveGasStationFunding([chain], { ...operation, chainId: 'eip155:2' }), null)
   assert.equal(
     resolveGasStationFunding([chain], { ...operation, nativeBalance: '125' })?.amount,
-    '20'
+    '22'
   )
-  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '9' }), null)
-  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '21' }), null)
+  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '8' }), null)
+  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '28' }), null)
   const { chain: _chain, supported: _supported, ...input } = operation
   assert.deepEqual(createGasStationOperation(input, gasStationCatalog), operation)
   assert.equal(
@@ -192,6 +194,62 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: true }), 'station')
   assert.equal(defaultGasPayer({ priority: false, supported: false }), 'token')
+  assert.equal(
+    preferGasStationWhenNativeEmpty({
+      family: 'evm',
+      assetKind: 'token',
+      nativeAvailableRaw: '0'
+    }),
+    true
+  )
+  assert.equal(
+    preferGasStationWhenNativeEmpty({
+      family: 'evm',
+      assetKind: 'native',
+      nativeAvailableRaw: '0'
+    }),
+    false
+  )
+  assert.equal(
+    preferGasStationWhenNativeEmpty({
+      family: 'evm',
+      assetKind: 'token',
+      nativeAvailableRaw: '1'
+    }),
+    false
+  )
+  assert.equal(
+    swapFormStationPaysGas({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '0'
+    }),
+    true
+  )
+  assert.equal(
+    swapFormStationPaysGas({
+      supported: true,
+      payer: 'station',
+      nativeAvailableRaw: '5'
+    }),
+    true
+  )
+  assert.equal(
+    swapFormStationPaysGas({
+      supported: false,
+      payer: 'station',
+      nativeAvailableRaw: '0'
+    }),
+    false
+  )
+  assert.equal(
+    swapFormStationPaysGas({
+      supported: true,
+      payer: 'token',
+      nativeAvailableRaw: '5'
+    }),
+    false
+  )
   const opened = openEvmGasStationReview({
     intentKey: 'send:1',
     sourceAddress: '0xabc',
@@ -210,7 +268,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       chainId: 'eip155:1',
       chain: 'eth',
       sourceAddress: '0xabc',
-      feeRaw: '20',
+      feeRaw: '22',
       feeKey: 'send:1:fast'
     })
   }
@@ -243,7 +301,7 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(baseOpened.ok, true)
   if (baseOpened.ok) {
     assert.equal(baseOpened.review.chain, 'base')
-    assert.equal(baseOpened.review.feeRaw, '23')
+    assert.equal(baseOpened.review.feeRaw, '26')
   }
 })
 
@@ -375,7 +433,7 @@ test('Gas Station quote requests only the chain and amount', async () => {
     }
   }
   assert.equal((await previewGasFunding(request, () => request, api)).estimated_freeze_usd, '1')
-  assert.deepEqual(calls, [['eth', '20']])
+  assert.deepEqual(calls, [['eth', '22']])
   await assert.rejects(
     previewGasFunding(request, () => ({ chain: 'eth', amount: '21' }), api),
     /changed/
@@ -882,6 +940,8 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
           assert.equal(input.executionMode, 'private')
           assert.equal(input.existingTransactionId, 'transaction:evm:gas-station')
           assert.equal(input.existingSegmentId, 'segment:evm:gas-station')
+          assert.equal(input.gasStationBuffer, true)
+          assert.equal(input.feeBudgetWei, '600000')
           calls.push('start-combined')
           return { status: 'approving', approvalId }
         }
@@ -892,7 +952,7 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
   )
   assert.deepEqual(result, {
     kind: 'swap',
-    transactionId: 'transaction:evm:gas-station',
+    transactionId: approvalId,
     status: 'approving',
     combined: true
   })

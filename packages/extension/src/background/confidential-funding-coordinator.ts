@@ -261,6 +261,7 @@ interface ConfidentialFundingRouteInput {
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
   readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
   readonly dedupKey?: string
   readonly externalRecipient?: string
   readonly confidentialRecipient?: string
@@ -2358,7 +2359,8 @@ export class ConfidentialFundingCoordinator {
         amountRaw: input.source.amountRaw
       },
       rpc: this.requireRpc(input.source.chainId),
-      ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
+      ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier }),
+      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
     })
     const signing = await this.options.signer.prepareTransaction({
       identity: sourceIdentity,
@@ -2617,7 +2619,8 @@ export class ConfidentialFundingCoordinator {
           rpc: this.requireRpc(input.source.chainId),
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier })
+            : { feeTier: input.feeTier }),
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
         })
       : null
     const signing = prepared
@@ -2783,7 +2786,8 @@ export class ConfidentialFundingCoordinator {
           rpc: this.requireRpc(input.source.chainId),
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier })
+            : { feeTier: input.feeTier }),
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
         })
       : null
     const signing = prepared
@@ -4297,6 +4301,7 @@ export class ConfidentialFundingCoordinator {
       (value.feeSelection !== undefined &&
         (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||
       (value.stationPaysGas !== undefined && typeof value.stationPaysGas !== 'boolean') ||
+      (value.gasStationBuffer !== undefined && typeof value.gasStationBuffer !== 'boolean') ||
       (value.dedupKey !== undefined && !isBoundedLabel(value.dedupKey, 160)) ||
       (value.swapType !== undefined &&
         (value.operation !== 'withdraw' ||
@@ -4349,6 +4354,7 @@ export class ConfidentialFundingCoordinator {
       ...(value.feeTier ? { feeTier: value.feeTier } : {}),
       ...(value.feeSelection ? { feeSelection: parseEvmFeeSelection(value.feeSelection) } : {}),
       ...(value.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(value.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
       ...(value.swapType ? { swapType: value.swapType } : {}),
       ...(typeof value.reservedPlanId === 'string' &&

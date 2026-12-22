@@ -26,6 +26,7 @@ import {
   retrySwapRead,
   rheaSwapClient
 } from '@/popup/services/rhea-swap-client'
+import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
@@ -72,6 +73,7 @@ export interface SwapFormEvmFeePreview {
   readonly feeEstimate: EvmFeeEstimate
   readonly afterApproval: PendingRheaEvmAfterApproval | null
   readonly estimate: RheaEvmFeeEstimate
+  readonly stationPaysGas: boolean
 }
 
 export interface SwapFormBitcoinFeePreview {
@@ -139,6 +141,7 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
+  readonly allowStationFallback?: boolean
   readonly allowCombinedApproval?: boolean
   readonly isCurrent: () => boolean
 }): Promise<
@@ -147,35 +150,60 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
   | { kind: 'signature-required' }
   | { kind: 'cancelled' }
 > {
-  if (
-    input.review.execution.kind !== 'evm-transaction' &&
-    input.review.execution.kind !== 'evm-signature'
-  ) {
+  const execution = input.review.execution.kind
+  if (execution !== 'evm-transaction' && execution !== 'evm-signature') {
     return { kind: 'signature-required' }
   }
-  const estimated = await estimateRheaEvmReview({
-    source: input.source,
-    execution: input.review.execution.kind,
-    binding: input.binding,
-    executionMode: input.executionMode,
-    isHardwareWallet: input.isHardwareWallet,
-    isLedgerWallet: input.isLedgerWallet,
-    allowCombinedApproval: input.allowCombinedApproval !== false,
-    feeTier: input.feeTier,
-    feeEdit: undefined,
-    customFee: input.customFee,
-    debugRequestId: 'swap-form-fee',
-    isCurrent: input.isCurrent,
-    measure: async (_stage, operation) => operation(),
-    measureRead: async (_stage, operation) => operation(),
-    stationPaysGas: input.stationPaysGas
-  })
+  const estimate = (stationPaysGas: boolean) =>
+    estimateRheaEvmReview({
+      source: input.source,
+      execution,
+      binding: input.binding,
+      executionMode: input.executionMode,
+      isHardwareWallet: input.isHardwareWallet,
+      isLedgerWallet: input.isLedgerWallet,
+      allowCombinedApproval: input.allowCombinedApproval !== false,
+      feeTier: input.feeTier,
+      feeEdit: undefined,
+      customFee: input.customFee,
+      debugRequestId: 'swap-form-fee',
+      isCurrent: input.isCurrent,
+      measure: async (_stage, operation) => operation(),
+      measureRead: async (_stage, operation) => operation(),
+      stationPaysGas
+    })
+  let usedStationPaysGas = input.stationPaysGas
+  let estimated
+  try {
+    estimated = await estimate(input.stationPaysGas)
+  } catch (error) {
+    if (
+      input.stationPaysGas ||
+      input.allowStationFallback !== true ||
+      !(error instanceof EvmWalletClientError) ||
+      error.code !== 'insufficient-funds'
+    ) {
+      throw error
+    }
+    estimated = await estimate(true)
+    usedStationPaysGas = true
+  }
+  // Combined Approve + Swap checks return blocked instead of throwing when leftover native cannot cover both fees.
+  if (
+    estimated.kind === 'blocked' &&
+    estimated.reason === 'insufficient-funds' &&
+    !usedStationPaysGas &&
+    input.allowStationFallback === true
+  ) {
+    estimated = await estimate(true)
+    usedStationPaysGas = true
+  }
   if (estimated.kind !== 'estimated') return estimated
   return {
     kind: 'estimated',
     preview: {
       amount: formatBaseUnitAmount(
-        estimated.estimate.feeEstimate.maximumFeeWei,
+        estimated.estimate.maximumNetworkFee,
         input.source.networkFeeAsset.metadata.decimals
       ),
       symbol: input.source.networkFeeAsset.metadata.symbol,
@@ -183,7 +211,8 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
       feeSelection: estimated.estimate.feeSelection,
       feeEstimate: estimated.estimate.feeEstimate,
       afterApproval: estimated.estimate.afterApproval,
-      estimate: estimated.estimate
+      estimate: estimated.estimate,
+      stationPaysGas: usedStationPaysGas
     }
   }
 }

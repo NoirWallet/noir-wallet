@@ -96,6 +96,16 @@ it('keeps a simple native transfer at 21000 and pads dynamic native and ERC-20 e
     rpc: rpc({ estimateGas: async () => '65000' })
   })
   assert.equal(token.transaction.gasLimit, '78000')
+
+  const buffered = await buildEvmTransfer({
+    chainId,
+    chainAccount,
+    assets,
+    intent: { assetId: `${chainId}/erc20:${usdc}`, recipient, amountRaw: '1' },
+    rpc: rpc({ estimateGas: async () => '65000' }),
+    gasStationBuffer: true
+  })
+  assert.equal(buffered.transaction.gasLimit, '85800')
 })
 
 it('checks funds against the padded maximum and rejects gas limits beyond the signer range', async () => {

@@ -12,6 +12,7 @@ import { parseEvmAccountBinding } from './evm-account'
 import {
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
+  inflateGasStationGas,
   padEvmGasEstimate,
   type EvmFeeSelection,
   type EvmFeeTierQuote
@@ -166,6 +167,7 @@ export interface BuildEvmTransferInput {
   readonly signal?: AbortSignal
   readonly now?: () => number
   readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
 }
 
 export interface EvmReviewedFeeBudget {
@@ -187,6 +189,7 @@ export interface BuildEvmContractCallInput {
   readonly signal?: AbortSignal
   readonly now?: () => number
   readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
 }
 
 export interface EvmFeeEstimate {
@@ -938,6 +941,7 @@ async function estimatePreparedCallFee(
     | 'signal'
     | 'reviewedFeeBudget'
     | 'stationPaysGas'
+    | 'gasStationBuffer'
   >,
   transactionCall: PreparedEvmCall,
   includeTiers = false,
@@ -1069,6 +1073,14 @@ async function estimatePreparedCallFee(
   if (gasLimit < estimatedGas) {
     throw new EvmTransactionError('invalid-intent', 'Gas limit is below the estimated gas required')
   }
+  let bufferedDefaultGasLimit = defaultGasLimit
+  if (input.gasStationBuffer === true) {
+    gasLimit = inflateGasStationGas(gasLimit)
+    bufferedDefaultGasLimit = inflateGasStationGas(defaultGasLimit)
+    if (gasLimit > MAXIMUM_UINT64 || bufferedDefaultGasLimit > MAXIMUM_UINT64) {
+      throw new EvmTransactionError('fee-overflow', 'EVM gas limit exceeds signer limits')
+    }
+  }
   const blockNumber = parseRpcUint64(blockFee.blockNumber, 'EVM block number')
   const transactionType: 'legacy' | 'eip1559' =
     blockFee.baseFeePerGas === null ? 'legacy' : 'eip1559'
@@ -1180,7 +1192,7 @@ async function estimatePreparedCallFee(
   if (includeTiers) {
     for (const tier of NETWORK_FEE_TIERS) {
       const { maxFeePerGas } = quoteFee({ tier })
-      const fee = defaultGasLimit * maxFeePerGas
+      const fee = bufferedDefaultGasLimit * maxFeePerGas
       if (
         maxFeePerGas > 0n &&
         maxFeePerGas <= MAXIMUM_UINT64 &&
@@ -1258,6 +1270,8 @@ async function buildPreparedEvmTransaction(
     | 'nonceFloor'
     | 'signal'
     | 'now'
+    | 'stationPaysGas'
+    | 'gasStationBuffer'
   >,
   preparedCall: (from: string) => PreparedEvmCall
 ): Promise<PreparedEvmTransfer> {

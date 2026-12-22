@@ -9,6 +9,7 @@ import { createGasStationQuote, type GasStationQuoteTarget } from './operation'
 import { useGasFundingPreview } from './use-funding-preview'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
 import { exceedsGasStationBalance, gasTokenUsd, indicativeFreezeUsd } from './fee-display'
+import { inflateGasStationGasAmount } from './requirement'
 
 export interface GasStationFeeView {
   readonly selectedSpeed: 'low' | 'standard' | 'fast' | 'custom'
@@ -103,6 +104,7 @@ export function GasStationPanel({
         : {})
   }
   const feeWithL1 = (amount: string) => addEvmL1FeeWei(amount, operation.l1FeeWei)
+  const stationAmount = (amount: string) => inflateGasStationGasAmount(feeWithL1(amount))
   const tierCosts = Object.fromEntries(
     tiers.flatMap(tier => {
       const amount = stableTiers[tier]
@@ -111,7 +113,12 @@ export function GasStationPanel({
         quote && stableAmount
           ? tier === selectedSpeed && !operation.feeLoading
             ? quote.estimated_freeze_usd
-            : indicativeFreezeUsd(feeWithL1(amount), stableAmount, quote, nativeDecimals)
+            : indicativeFreezeUsd(
+                stationAmount(amount),
+                inflateGasStationGasAmount(stableAmount),
+                quote,
+                nativeDecimals
+              )
           : null
       return cost ? [[tier, cost]] : []
     })

@@ -87,7 +87,7 @@ export function GasStationHistoryItem({
       content={failureReason}
       side="top"
       sideOffset={6}
-      className="max-w-[min(280px,calc(100vw-2rem))] rounded-md bg-[#313141] px-2 py-1.5 text-xs font-normal leading-[18px] text-white"
+      className="rounded-md bg-[#313141] px-2 py-1.5 text-xs font-normal leading-[18px] text-white"
     >
       {item}
     </Tooltip>

@@ -49,7 +49,8 @@ export interface BackgroundEvmTransferRouteController {
     debugRequestId?: string,
     ignoredPendingTransactionId?: string,
     existingTransactionId?: string,
-    existingSegmentId?: string
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly prepareContractCall: (
     intentValue: unknown,
@@ -61,7 +62,8 @@ export interface BackgroundEvmTransferRouteController {
     reviewedFeeBudget?: EvmReviewedFeeBudget,
     ignoredPendingTransactionId?: string,
     existingTransactionId?: string,
-    existingSegmentId?: string
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly getTokenAllowance: (
     token: string,
@@ -230,7 +232,8 @@ export class BackgroundEvmTransferRouter {
     rheaSwapBindingValue?: unknown,
     debugRequestId?: string,
     existingTransactionId?: string,
-    existingSegmentId?: string
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const chainId = parseAssetId(intent.assetId).chainId
@@ -245,7 +248,8 @@ export class BackgroundEvmTransferRouter {
       debugRequestId,
       undefined,
       existingTransactionId,
-      existingSegmentId
+      existingSegmentId,
+      gasStationBuffer
     )
     if (result.review.chainId !== chainId) {
       throw new Error('Prepared EVM transfer was returned by the wrong network controller')
@@ -261,7 +265,8 @@ export class BackgroundEvmTransferRouter {
     debugRequestId?: string,
     reviewedFeeBudget?: EvmReviewedFeeBudget,
     existingTransactionId?: string,
-    existingSegmentId?: string
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const controller = this.requireController(intent.chainId)
@@ -275,7 +280,8 @@ export class BackgroundEvmTransferRouter {
       reviewedFeeBudget,
       undefined,
       existingTransactionId,
-      existingSegmentId
+      existingSegmentId,
+      gasStationBuffer
     )
     if (result.review.chainId !== intent.chainId) {
       throw new Error('Prepared EVM contract call was returned by the wrong network controller')

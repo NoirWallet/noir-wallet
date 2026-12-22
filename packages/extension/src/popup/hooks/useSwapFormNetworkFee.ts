@@ -66,6 +66,8 @@ export function useSwapFormNetworkFee(input: {
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
+  readonly gasStationSupported?: boolean
+  readonly gasStationCatalogLoading?: boolean
   readonly isHardwareWallet: boolean
   readonly isLedgerWallet: boolean
   readonly confidentiality?: 'basic'
@@ -83,6 +85,8 @@ export function useSwapFormNetworkFee(input: {
     input.feeTier,
     input.customFee,
     input.stationPaysGas,
+    input.gasStationSupported === true,
+    input.gasStationCatalogLoading === true,
     input.executionMode,
     input.walletOwnedSource?.family ?? (input.isZecSource ? 'zcash' : null)
   ])
@@ -125,6 +129,12 @@ export function useSwapFormNetworkFee(input: {
       error: null,
       ready: false
     }))
+
+    if (input.walletOwnedSource?.family === 'evm' && input.gasStationCatalogLoading === true) {
+      return () => {
+        sequence.current += 1
+      }
+    }
 
     void (async () => {
       try {
@@ -188,6 +198,7 @@ export function useSwapFormNetworkFee(input: {
             feeTier: input.feeTier,
             customFee: input.customFee,
             stationPaysGas: input.stationPaysGas,
+            allowStationFallback: input.gasStationSupported === true,
             isCurrent
           })
           if (!isCurrent() || estimated.kind === 'cancelled') return
@@ -312,6 +323,8 @@ export function useSwapFormNetworkFee(input: {
     input.feeTier,
     input.customFee,
     input.stationPaysGas,
+    input.gasStationSupported,
+    input.gasStationCatalogLoading,
     input.isHardwareWallet,
     input.isLedgerWallet,
     input.confidentiality,

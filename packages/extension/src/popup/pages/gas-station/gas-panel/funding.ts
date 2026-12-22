@@ -1,4 +1,5 @@
 import type { GasStationApi, GasQuote } from '../api/endpoints'
+import { inflateGasStationGasAmount } from './requirement'
 
 export interface GasStationQuoteRequest {
   readonly chain: string
@@ -12,7 +13,7 @@ export async function previewGasFunding(
   api: Pick<GasStationApi, 'quote'>,
   signal?: AbortSignal
 ): Promise<GasQuote> {
-  const quote = await api.quote(request.chain, request.amount, signal)
+  const quote = await api.quote(request.chain, inflateGasStationGasAmount(request.amount), signal)
   const latest = current()
   if (signal?.aborted || latest?.chain !== request.chain || latest.amount !== request.amount) {
     throw new Error('The transaction changed. Refresh the Gas Station quote.')
