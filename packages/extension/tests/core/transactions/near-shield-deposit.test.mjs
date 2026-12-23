@@ -763,6 +763,195 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
   }
 })
 
+test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is ML-DSA-65', async t => {
+  const peaAccount = 'b'.repeat(64)
+  const previousFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near']
+  const chains = createInitialProductChainRegistry('mainnet')
+  const assets = createAssetRegistry(chains, getBundledInitialProductAssetDefinitions('mainnet'))
+  const now = 1_000_000
+  const state = {
+    quotes: [],
+    walletSource: { kind: 'software' }
+  }
+  const coordinator = new ConfidentialFundingCoordinator({
+    network: 'mainnet',
+    api: {
+      async quote(input) {
+        state.quotes.push(input)
+        const deadline = new Date(now + 60_000).toISOString()
+        return {
+          correlationId: 'near-cluster-viewer',
+          quoteRequest: {
+            swapType: 'EXACT_INPUT',
+            confidentiality: 'basic',
+            originAsset: input.originAsset,
+            destinationAsset: input.destinationAsset,
+            amount: input.amountRaw,
+            refundTo: input.refundTo ?? input.signerId,
+            depositType: input.depositType,
+            refundType: input.refundType,
+            recipient: input.recipient,
+            recipientType: input.recipientType,
+            slippageTolerance: input.slippageBps,
+            deadline,
+            dry: input.dry
+          },
+          quote: {
+            amountIn: input.amountRaw,
+            amountOut: input.amountRaw,
+            minAmountOut: input.amountRaw,
+            depositAddress: nearAccount,
+            deadline
+          }
+        }
+      }
+    },
+    store: {
+      async getSession() {
+        return null
+      },
+      async putPlan() {},
+      async listPlans() {
+        return []
+      }
+    },
+    signer: {
+      async nearShieldLoginKind() {
+        return state.walletSource.kind === 'private-key' &&
+          state.walletSource.chainFamily === 'near'
+          ? 'near'
+          : 'evm'
+      },
+      async resolveIdentity(chainId) {
+        const evm = String(chainId).startsWith('eip155:')
+        return {
+          kind: evm ? 'evm' : 'near',
+          address: evm ? lowercaseRecipient : nearAccount,
+          peaAddress: evm ? lowercaseRecipient : peaAccount,
+          addressIndex: 0,
+          context: { chainAccount: { scope: { ...scope, chainId } } }
+        }
+      }
+    },
+    repository: new InMemoryTransactionRepository(),
+    assets,
+    evmNetworks: [getEvmNetworkConfigs('mainnet')[0]],
+    assetMappings: Object.freeze([
+      { assetId: 'near:mainnet/slip44:397', protocolAssetId: 'nep141:wrap.near' }
+    ]),
+    now: () => now,
+    nearDeposit: {
+      async resolveAccount() {
+        return {
+          accountIndex: 0,
+          mainAccountId: nearAccount,
+          publicKey: 'ed25519:11111111111111111111111111111111',
+          peaAccountId: peaAccount,
+          walletSource: state.walletSource
+        }
+      },
+      adapter: {
+        kind: 'near',
+        async prepareDeposit() {
+          throw new Error('cluster fee preview must not prepare a deposit')
+        },
+        async estimateNetworkFee() {
+          return '2100000000000000000000'
+        },
+        async confirmDeposit() {
+          throw new Error('cluster fee preview must not confirm a deposit')
+        },
+        async cancelDeposit() {}
+      },
+      async broadcastSignedTransaction() {
+        throw new Error('cluster fee preview must not broadcast')
+      },
+      async getTransactionStatus() {
+        return { status: 'unknown' }
+      }
+    }
+  })
+  const publicRoute = {
+    network: 'mainnet',
+    ...scope,
+    operation: 'cluster',
+    sourceDomain: 'public',
+    destinationDomain: 'private',
+    source: {
+      chainId: 'near:mainnet',
+      chainName: 'near',
+      assetId: 'near:mainnet/slip44:397',
+      protocolAssetId: 'nep141:wrap.near',
+      amountRaw: '1000'
+    },
+    destination: {
+      chainId: 'near:mainnet',
+      chainName: 'near',
+      assetId: 'near:mainnet/slip44:397',
+      protocolAssetId: 'nep141:wrap.near'
+    },
+    slippageBps: 50
+  }
+  const liveQuote = () => state.quotes.filter(quote => quote.dry === false).at(-1)
+  const storedNear = activeNearStorage({ kind: 'software' })
+  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getActivePointer', () =>
+    storedNear.getActivePointer()
+  )
+  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', () => storedNear.getSnapshot())
+  const previousChrome = globalThis.chrome
+  try {
+    installNearKeyCatalog(nearAccessKeyCatalog('ml-dsa-65'))
+    await coordinator.preview(publicRoute, true)
+    expect(liveQuote()).toMatchObject({
+      refundTo: nearAccount,
+      viewer: evmPrincipalViewer
+    })
+
+    state.quotes.length = 0
+    await coordinator.preview(
+      {
+        ...publicRoute,
+        sourceDomain: 'private',
+        destinationDomain: 'public',
+        source: { ...publicRoute.source, amountRaw: '1001' }
+      },
+      true
+    )
+    expect(liveQuote()).toMatchObject({
+      refundTo: peaAccount,
+      viewer: evmPrincipalViewer
+    })
+
+    installNearKeyCatalog(nearAccessKeyCatalog('ed25519'))
+    state.quotes.length = 0
+    await coordinator.preview(
+      { ...publicRoute, source: { ...publicRoute.source, amountRaw: '1002' } },
+      true
+    )
+    expect(liveQuote()).toMatchObject({
+      refundTo: nearAccount,
+      viewer: { chainFamily: 'near', walletAddress: nearAccount }
+    })
+
+    state.walletSource = { kind: 'private-key', chainFamily: 'near', accountIndex: 0 }
+    installNearKeyCatalog(nearAccessKeyCatalog('ml-dsa-65'))
+    state.quotes.length = 0
+    await coordinator.preview(
+      { ...publicRoute, source: { ...publicRoute.source, amountRaw: '1003' } },
+      true
+    )
+    expect(liveQuote()).toMatchObject({
+      refundTo: nearAccount,
+      viewer: { chainFamily: 'near', walletAddress: nearAccount }
+    })
+  } finally {
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+    globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previousFlags
+  }
+})
+
 test('NEAR Incognito cluster preview accepts wNEAR and rejects a wNEAR shield deposit', async () => {
   const wrappedAssetId = 'near:mainnet/nep141:wrap.near'
   const protocolAssetId = 'nep141:wrap.near'

@@ -2618,6 +2618,27 @@ export class ConfidentialFundingCoordinator {
     const principal = await this.resolveShieldAccountIdentity()
     const binding = clusterDepositBinding(input, identity, near, principal)
     const referral = NOIR_RECEIVE_REFERRAL
+    const principalViewer = shieldPrincipalViewer(principal)
+    let depositViewer: OneClickViewer
+    if (!near) {
+      depositViewer = await shieldDepositQuoteViewer(
+        { keyDomainId: input.keyDomainId, accountId: input.accountId },
+        principal
+      )
+    } else if (principalViewer.chainFamily === 'evm') {
+      // A PEA refundTo is never remapped to EVM, so a blocked NEAR key must
+      // quote the EVM confidential principal as the 1Click order owner.
+      const choice = await loadConfidentialViewerChoice({
+        walletId: input.keyDomainId,
+        accountId: input.accountId,
+        nearAccountId: identity.kind === 'near' ? identity.address : null
+      }).catch(() => null)
+      depositViewer = choice?.blocked
+        ? principalViewer
+        : { chainFamily: 'near', walletAddress: binding.refundTo }
+    } else {
+      depositViewer = { chainFamily: 'near', walletAddress: binding.refundTo }
+    }
     const key = await fingerprintConfidentialValue({
       network: input.network,
       keyDomainId: input.keyDomainId,
@@ -2628,7 +2649,8 @@ export class ConfidentialFundingCoordinator {
       destinationDomain: input.destinationDomain,
       addressIndex: identity.addressIndex,
       binding,
-      referral
+      referral,
+      viewer: depositViewer
     })
     const validate = (quote: ConfidentialQuote) => {
       this.assertQuoteBinding(quote, binding)
@@ -2649,12 +2671,6 @@ export class ConfidentialFundingCoordinator {
       }
       return quote
     }
-    const depositViewer = near
-      ? { chainFamily: 'near' as const, walletAddress: binding.refundTo }
-      : await shieldDepositQuoteViewer(
-          { keyDomainId: input.keyDomainId, accountId: input.accountId },
-          principal
-        )
     const fetchQuote = () =>
       this.quoteBound({
         ...binding,
