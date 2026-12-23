@@ -2,7 +2,7 @@ import { PRIVACY_WALLET, ZCASH_WALLET, type SeoPage } from '../seo'
 import { Site, SiteFooter, SiteHeader } from './Site'
 import { IMG, PHONES, type PhoneShot } from './content'
 import { useReveals } from './motion'
-import { docsLinkProps, walletLinkProps } from './walletStore'
+import { GET_WALLET, docsLinkProps, walletLinkProps } from './walletStore'
 
 const guide = `${docsLinkProps.href}wallet-guide`
 
@@ -127,7 +127,7 @@ function ProductPage({ product }: { product: WalletProduct }) {
           <div className="cta-row">
             <a className="btn" {...walletLinkProps}>
               <img className="btn-chrome" src={IMG.chrome} width={20} height={20} alt="" />
-              Get Noir Wallet
+              {GET_WALLET}
             </a>
             <a className="wallet-link" href={product.href}>
               {product.action}

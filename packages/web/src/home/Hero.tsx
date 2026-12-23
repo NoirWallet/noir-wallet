@@ -10,7 +10,7 @@
  */
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { AppsComingSoon } from './ComingSoon'
-import { walletLinkProps } from './walletStore'
+import { GET_WALLET, walletLinkProps } from './walletStore'
 import { IMG, PHONE_WIDTH, PHONES, frameStyle } from './content'
 import { loadDemo } from './demoLoader'
 import { Icon } from './Icon'
@@ -439,7 +439,7 @@ export function Hero({ onTry }: { onTry: () => void }) {
               <div className="cta-row" data-reveal="up">
                 <a className="btn" {...walletLinkProps}>
                   <img className="btn-chrome" src={IMG.chrome} width={20} height={20} alt="" />
-                  Get Noir Wallet
+                  {GET_WALLET}
                 </a>
                 <AppsComingSoon />
               </div>

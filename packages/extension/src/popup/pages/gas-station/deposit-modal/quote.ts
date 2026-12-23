@@ -16,11 +16,11 @@ import type { Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import { resolveProtocolAssetIdForWalletAsset } from '@/popup/services/portfolio-token-swap-icon'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
+import { getRheaAccessTokens, RHEA_API_URL } from '@/config/intents'
 
 // Temporary Gas Station quote override for the private indexer.
-const GAS_STATION_QUOTE_API_URL = 'https://privateindexer.refburrow.top'
-const GAS_STATION_QUOTE_ACCESS_TOKEN =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJha18zMzE1NWM2ZmU0Yzc0ZWJjIiwiaWF0IjoxNzkwNjY5NDkxLCJqdGkiOiI1NDQwYjQ3ZGQxMjBlYzg1NTQ4OWZlMzMwMzYwOTdiMSJ9.GGGMPYKOia5znNnbWOYeJg8jf7B7CFklSVopxKslc6o'
+const GAS_STATION_QUOTE_API_URL = RHEA_API_URL
+const GAS_STATION_QUOTE_ACCESS_TOKEN = getRheaAccessTokens().swap
 export const GAS_STATION_QUOTE_ENDPOINT = Object.freeze({
   apiUrl: GAS_STATION_QUOTE_API_URL,
   accessToken: GAS_STATION_QUOTE_ACCESS_TOKEN

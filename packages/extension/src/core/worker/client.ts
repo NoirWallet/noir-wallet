@@ -32,7 +32,7 @@ import type {
 } from './types'
 import type { Network } from '@/types'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
-import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
+import { DedupPromise, ReadyFlag, TimeoutError, waitForSharedPromise } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import {
@@ -144,6 +144,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.interruptSyncBatch': LIGHT,
   'wallet.processTransparentHistory': WASM_HEAVY,
   'wallet.cancelTransparentHistory': LIGHT,
+  'credential.cancelBonsaiReceiveAddresses': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
   'wallet.dbToBytes': WASM_HEAVY,
@@ -972,13 +973,47 @@ export class ZcashWorkerClient {
     return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
   }
 
-  async getBonsaiReceiveAddresses(network: Network, globalUnlockEpoch: string) {
-    await this.ensureInitialized()
-    return this.request('credential.getBonsaiReceiveAddresses', {
-      walletId: this.wid(),
-      network,
-      globalUnlockEpoch
-    })
+  async getBonsaiReceiveAddresses(
+    network: Network,
+    globalUnlockEpoch: string,
+    signal: AbortSignal
+  ): Promise<RPCSchema['credential.getBonsaiReceiveAddresses']['response']> {
+    if (signal.aborted) return []
+    await waitForSharedPromise(this.ensureInitialized(), signal)
+    const method = 'credential.getBonsaiReceiveAddresses'
+    const target = { walletId: this.wid(), requestId: crypto.randomUUID() }
+    const payload = { ...target, network, globalUnlockEpoch }
+    return forwardToOffscreen(
+      method,
+      payload,
+      undefined,
+      async timeout => {
+        if (signal.aborted) return { result: [] }
+        const request = sendOffscreenRpcOnce(method, payload, timeout)
+        const cancelMethod = 'credential.cancelBonsaiReceiveAddresses'
+        let cancellation: Promise<unknown> | undefined
+        const cancel = () => {
+          cancellation ??= sendOffscreenRpcOnce(
+            cancelMethod,
+            target,
+            getRpcTimeout(cancelMethod)
+          ).catch(() => {})
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+          const response = await request
+          return signal.aborted ? { result: [] } : response
+        } catch (error) {
+          cancel()
+          await cancellation
+          if (signal.aborted) return { result: [] }
+          throw error
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      },
+      this.lightwalletdFallbackUrls.length
+    )
   }
 
   async getBonsaiAccountPage(

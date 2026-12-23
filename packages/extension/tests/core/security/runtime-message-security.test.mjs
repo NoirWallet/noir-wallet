@@ -968,6 +968,29 @@ test.describe('Runtime message security', () => {
     ).toThrow(/limits/i)
   })
 
+  test('restricts Bonsai receive probes and cancellation to validated internal requests', () => {
+    const target = { walletId: 'wallet', requestId: crypto.randomUUID() }
+    const probe = { ...target, network: 'mainnet', globalUnlockEpoch: 'global-unlock:test' }
+    for (const [method, payload] of [
+      ['credential.getBonsaiReceiveAddresses', probe],
+      ['credential.cancelBonsaiReceiveAddresses', target]
+    ]) {
+      const message = { type: 'KEYRING_WORKER_RPC', method, payload }
+      expect(parseKeyringWorkerRpcRuntimeMessage(message).method).toBe(method)
+      expect(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'WORKER_RPC' })).toThrow(
+        /invalid/i
+      )
+      for (const invalid of [
+        { ...payload, requestId: '' },
+        { ...payload, extra: true }
+      ]) {
+        expect(() => parseKeyringWorkerRpcRuntimeMessage({ ...message, payload: invalid })).toThrow(
+          /invalid/i
+        )
+      }
+    }
+  })
+
   test('keeps the public and Background-to-Offscreen Worker routes distinct', () => {
     const publicMessage = {
       type: 'WORKER_RPC',

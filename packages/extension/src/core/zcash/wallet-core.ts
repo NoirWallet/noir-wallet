@@ -316,8 +316,8 @@ export class ZcashWalletCore {
     return this.client.getBonsaiStatus()
   }
 
-  getBonsaiReceiveAddresses(globalUnlockEpoch: string) {
-    return this.client.getBonsaiReceiveAddresses(this.network, globalUnlockEpoch)
+  getBonsaiReceiveAddresses(globalUnlockEpoch: string, signal: AbortSignal) {
+    return this.client.getBonsaiReceiveAddresses(this.network, globalUnlockEpoch, signal)
   }
 
   getBonsaiAccountPage(

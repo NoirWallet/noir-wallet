@@ -8,7 +8,7 @@ import {
   roundAt,
   scheduleFrom
 } from '../src/feedback-api.ts'
-import { FeedbackStore, NOTICES_PER_HOUR, SENDER_LIMITS } from '../src/feedback-store.ts'
+import { FeedbackStore, NOTICES_PER_HOUR, SENDER_LIMITS, senderOf } from '../src/feedback-store.ts'
 import { isSlackWebhook, postToSlack, slackMessage } from '../src/slack.ts'
 import { checkShieldedAddress, decodeBech32 } from '../src/zcash-address.ts'
 
@@ -148,17 +148,25 @@ test('a letter is kept with its round and number, and the answer tells neither t
   assert.notEqual(letters[0].sender, letters[1].sender)
 })
 
-test('the same letter sent twice is kept once', async t => {
+test('the same letter sent again is kept once, with what the writer added to it', async t => {
   const { store } = createStore(t)
-  for (const ip of ['198.51.100.7', '203.0.113.9']) {
+  const kept = async (changes, ip = '198.51.100.7') => {
     const response = await handleFeedbackRequest(
-      post(LETTER, { 'cf-connecting-ip': ip }),
+      post({ ...LETTER, ...changes }, { 'cf-connecting-ip': ip }),
       store,
       settings()
     )
     assert.deepEqual(await response.json(), { ok: true, round: 1 })
+    const letters = await store.letters(null)
+    assert.equal(letters.length, 1)
+    return [letters[0].number, letters[0].persona, letters[0].link, letters[0].contact]
   }
-  assert.equal((await store.letters(null)).length, 1)
+  const bare = { persona: null, link: '', contact: '' }
+  assert.deepEqual(await kept(bare), [1, null, null, null])
+  assert.deepEqual(await kept({ ...bare, link: LETTER.link }), [1, null, LETTER.link, null])
+  assert.deepEqual(await kept({}, '203.0.113.9'), [1, 'zcash', LETTER.link, '@alice'])
+  // A retry without them takes nothing away
+  assert.deepEqual(await kept(bare), [1, 'zcash', LETTER.link, '@alice'])
 })
 
 test('letters count toward the round that is open, and are refused outside the rounds', async t => {
@@ -339,6 +347,31 @@ test('one sender can send a few letters an hour and a day', async t => {
   at += HOUR + 1
   assert.equal((await send(100, at)).status, 429)
   assert.equal((await send(101, at + DAY)).status, 200)
+})
+
+test('an IPv6 connection is one sender, whichever of its addresses it uses', async t => {
+  for (const [ip, sender] of [
+    ['198.51.100.7', '198.51.100.7'],
+    ['::ffff:198.51.100.7', '198.51.100.7'],
+    ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::/64'],
+    ['2001:0DB8:0001:0002::9', '2001:db8:1:2::/64'],
+    ['2001:db8::a:b:c:d:e', '2001:db8:0:a::/64'],
+    ['2001:db8::1', '2001:db8:0:0::/64']
+  ]) {
+    assert.equal(senderOf(ip), sender, ip)
+  }
+  const { store } = createStore(t)
+  const send = async (index, ip) => {
+    const body = { ...LETTER, letter: `${LETTER.letter} Note ${index}.` }
+    return handleFeedbackRequest(post(body, { 'cf-connecting-ip': ip }), store, settings())
+  }
+  for (let index = 0; index < SENDER_LIMITS.hour; index++) {
+    assert.equal((await send(index, `2001:db8:1:2::${index + 1}`)).status, 200)
+  }
+  assert.equal((await send(98, '2001:db8:1:2:ffff::1')).status, 429)
+  assert.equal((await send(99, '2001:db8:1:3::1')).status, 200)
+  const senders = new Set((await store.letters(null)).map(letter => letter.sender))
+  assert.equal(senders.size, 2)
 })
 
 test('the config tells the form whether to show Turnstile, and nothing about the letters', async t => {
@@ -531,9 +564,15 @@ test('shielded addresses pass and everything else is turned away with the reason
   ]) {
     assert.deepEqual(checkShieldedAddress(transparent), { ok: false, problem: 'transparent' })
   }
+  assert.deepEqual(checkShieldedAddress(encode('tu', bytes(48, 5), 'bech32m')), {
+    ok: false,
+    problem: 'quantumSafe'
+  })
   for (const testnet of [
     encode('utest', bytes(61, 7), 'bech32m'),
-    encode('ztestsapling', bytes(43, 1), 'bech32')
+    encode('ztestsapling', bytes(43, 1), 'bech32'),
+    encode('tutest', bytes(48, 5), 'bech32m'),
+    't2HifwjUj9uyxr9bknR8LFuQbc98c3iacNq'
   ]) {
     assert.deepEqual(checkShieldedAddress(testnet), { ok: false, problem: 'testnet' })
   }

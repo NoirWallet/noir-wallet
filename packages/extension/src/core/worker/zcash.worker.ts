@@ -288,6 +288,15 @@ async function estimateFeeSelection(
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
 const walletOperationQueue = new WalletOperationQueue()
 const activeSyncBatches = new Map<string, { batchId: string; controller: AbortController }>()
+const bonsaiReceiveProbes = new Map<
+  string,
+  {
+    requestId: string
+    globalUnlockEpoch: string
+    controller: AbortController
+    work: Promise<unknown>
+  }
+>()
 const transparentHistorySlices = new Map<
   string,
   { sliceId: string; controller: AbortController; work?: Promise<TransparentHistorySliceResult> }
@@ -881,6 +890,15 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
   try {
     // Ensure WASM is initialized for all methods
+    if (
+      !isWasmInitialized &&
+      (method === 'credential.getBonsaiReceiveAddresses' ||
+        method === 'credential.cancelBonsaiReceiveAddresses')
+    ) {
+      const result = method === 'credential.getBonsaiReceiveAddresses' ? [] : true
+      self.postMessage({ id, method, result } satisfies RPCResponse<RPCMethod>)
+      return
+    }
     if (!isWasmInitialized) {
       await initializeWasm()
     }
@@ -906,9 +924,13 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       return wallet
     }
 
-    function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+    function runForWallet<T>(
+      walletId: string,
+      operation: () => Promise<T>,
+      signal?: AbortSignal
+    ): Promise<T> {
       return CONCURRENT_WALLET_READS.has(method)
-        ? walletOperationQueue.runRead(walletId, operation)
+        ? walletOperationQueue.runRead(walletId, operation, signal)
         : walletOperationQueue.run(walletId, operation)
     }
 
@@ -1028,22 +1050,54 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             : 'locked'
         break
       }
+      case 'credential.cancelBonsaiReceiveAddresses': {
+        const { walletId, requestId } =
+          payload as RPCSchema['credential.cancelBonsaiReceiveAddresses']['request']
+        const probe = bonsaiReceiveProbes.get(walletId)
+        if (probe && probe.requestId === requestId) {
+          probe.controller.abort()
+          await probe.work.catch(() => {})
+        }
+        result = true
+        break
+      }
       case 'credential.getBonsaiReceiveAddresses': {
-        const { walletId, network, globalUnlockEpoch } =
+        const { walletId, network, globalUnlockEpoch, requestId } =
           payload as RPCSchema['credential.getBonsaiReceiveAddresses']['request']
-        result = await runForWallet(walletId, async () => {
-          const entry = wallets.get(walletId)
-          if (entry?.network !== network || !(await entry.instance.bonsai_receive_ready()))
-            return []
-          const receivers: RPCSchema['credential.getBonsaiReceiveAddresses']['response'] = []
-          for (const [id, keys] of sessionPublicKeys) {
-            if (keys.network !== network || keys.globalUnlockEpoch !== globalUnlockEpoch) continue
-            for (const [accountIndex, { bonsai }] of keys.accounts) {
-              if (bonsai) receivers.push({ walletId: id, accountIndex, bonsai })
+        if (bonsaiReceiveProbes.has(walletId)) {
+          result = []
+          break
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        const work = runForWallet(
+          walletId,
+          async () => {
+            const entry = wallets.get(walletId)
+            if (entry?.network !== network) return []
+            const ready = await entry.instance.bonsai_receive_ready_interruptible(signal)
+            if (!ready || signal.aborted || wallets.get(walletId) !== entry) return []
+            const receivers: RPCSchema['credential.getBonsaiReceiveAddresses']['response'] = []
+            for (const [id, keys] of sessionPublicKeys) {
+              if (keys.network !== network || keys.globalUnlockEpoch !== globalUnlockEpoch) continue
+              for (const [accountIndex, { bonsai }] of keys.accounts) {
+                if (bonsai) receivers.push({ walletId: id, accountIndex, bonsai })
+              }
             }
-          }
-          return receivers
-        })
+            return receivers
+          },
+          signal
+        )
+        bonsaiReceiveProbes.set(walletId, { requestId, globalUnlockEpoch, controller, work })
+        try {
+          result = await work
+          if (signal.aborted) result = []
+        } catch (error) {
+          if (!signal.aborted) throw error
+          result = []
+        } finally {
+          bonsaiReceiveProbes.delete(walletId)
+        }
         break
       }
       case 'credential.getBonsaiAccountPage': {
@@ -1135,6 +1189,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'credential.lockAll': {
         mempool.stop()
         const { globalUnlockEpoch } = payload as RPCSchema['credential.lockAll']['request']
+        for (const probe of bonsaiReceiveProbes.values()) {
+          if (probe.globalUnlockEpoch === globalUnlockEpoch) probe.controller.abort()
+        }
         for (const [walletId, keys] of sessionPublicKeys) {
           if (keys.globalUnlockEpoch === globalUnlockEpoch) sessionPublicKeys.delete(walletId)
         }
@@ -1382,6 +1439,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'wallet.reset': {
         const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
+          bonsaiReceiveProbes.get(resetId)?.controller.abort()
           result = await walletOperationQueue.runLifecycle(resetId, async () => {
             await stopTransparentHistory(resetId)
             const entry = wallets.get(resetId)
@@ -1397,6 +1455,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             return true
           })
         } else {
+          for (const probe of bonsaiReceiveProbes.values()) probe.controller.abort()
           result = await walletOperationQueue.runGlobalLifecycle(async () => {
             console.warn('[Worker] Global reset: clearing ALL wallets')
             await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))

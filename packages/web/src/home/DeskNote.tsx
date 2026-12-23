@@ -5,9 +5,10 @@ export function DeskNote({ dim = false }: { dim?: boolean }) {
   const [copied, setCopied] = useState(false)
 
   const copy = () => {
-    const done = () => setCopied(true)
-    if (navigator.clipboard) navigator.clipboard.writeText(window.location.href).then(done, done)
-    else done()
+    navigator.clipboard?.writeText(window.location.href).then(
+      () => setCopied(true),
+      () => undefined
+    )
   }
 
   return (
