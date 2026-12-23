@@ -1,7 +1,6 @@
 import type { MessageCatalog } from '../translator'
 
 export const votingMessages = {
-  refreshRounds: ['Refresh voting rounds', '투표 목록 새로고침', '重新整理投票輪次'],
   loadingRounds: ['Loading voting rounds', '투표 목록 불러오는 중', '正在載入投票輪次'],
   noRounds: [
     'No voting rounds are available.',
@@ -15,21 +14,17 @@ export const votingMessages = {
   completed: ['Completed', '완료', '已完成'],
   closed: ['Closed', '종료', '已結束'],
   tallying: ['Tallying', '집계 중', '計票中'],
-  viewResults: ['View results', '결과 보기', '查看結果'],
   poll: ['Coinholder poll', '코인 보유자 투표', '持幣者投票'],
   roundUnavailable: [
     'Voting round is unavailable.',
     '이 투표에 접근할 수 없습니다.',
     '目前無法存取此輪投票。'
   ],
-  refreshRound: ['Refresh round', '투표 새로고침', '重新整理此輪投票'],
   loadingPoll: ['Loading poll', '투표 불러오는 중', '正在載入投票'],
   ends: ['Ends {date}', '{date} 종료 예정', '截止時間：{date}'],
   ended: ['Closed {date}', '{date} 종료', '已於 {date} 結束'],
-  snapshotBlock: ['Snapshot block {height}', '스냅샷 블록 {height}', '快照區塊 {height}'],
   pollDetails: ['Poll details', '투표 상세 정보', '投票詳情'],
   votingPower: ['Voting power', '투표권', '投票權重'],
-  snapshotBalance: ['Balance at snapshot', '스냅샷 시점 잔액', '快照時的餘額'],
   lowSnapshotBalance: [
     'Balance at snapshot is below {minimum} ZEC.',
     '스냅샷 시점 잔액이 {minimum} ZEC 미만입니다.',
@@ -45,11 +40,6 @@ export const votingMessages = {
     '{count}/{total} votes confirmed',
     '투표 확인: {count}/{total}',
     '已確認票數：{count}/{total}'
-  ],
-  sharesConfirmed: [
-    'Vote shares confirmed: {count}/{total}',
-    '투표 조각 확인: {count}/{total}',
-    '已確認的選票分片：{count}/{total}'
   ],
   proposals: ['{count} proposals', '제안 {count}개', '{count} 項提案'],
   answered: ['{count}/{total} answered', '{count}/{total} 응답 완료', '已回答 {count}/{total}'],
@@ -80,7 +70,6 @@ export const votingMessages = {
   refresh: ['Refresh', '새로고침', '重新整理'],
   backToVote: ['Back to vote', '투표로 돌아가기', '返回投票'],
   viewVotes: ['View your votes', '내 투표 보기', '查看我的選票'],
-  yourVotes: ['Your votes', '내 투표', '我的選票'],
   paused: [
     'Voting paused. Continue to check your vote.',
     '진행 상황이 업데이트되지 않았습니다. 투표를 재개해 상태를 확인하세요.',
@@ -101,7 +90,6 @@ export const votingMessages = {
     '正在傳送加密的選票分片…'
   ],
   confirmingShares: ['Confirming vote shares…', '투표 조각 확인 중…', '正在確認選票分片…'],
-  waitingFinal: ['Waiting for final confirmation…', '최종 확인 대기 중…', '正在等待最終確認…'],
   waitingConfirmation: ['Waiting for confirmation…', '확인 대기 중…', '正在等待確認…'],
   submitting: ['Submitting vote…', '투표 제출 중…', '正在提交選票…'],
   syncingTree: ['Syncing vote tree…', '투표 트리 동기화 중…', '正在同步投票樹…'],

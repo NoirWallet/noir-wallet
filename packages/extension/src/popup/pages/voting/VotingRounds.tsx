@@ -2,18 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { Button } from '@/popup/components/ui/button'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { ListSkeleton } from '@/popup/components/ui/skeleton'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { useWalletStore } from '@/store/wallet-store'
 import { useNavigate } from '@/popup/provider/Router'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { discoverVotingRounds, readVotingPreview } from '@/popup/services/voting-discovery'
 import { readVotingRecord } from '@/lib/voting-draft'
 import {
   getVotingDisplayStatus,
   parseVotingDate,
-  parseVotingDiscovery,
   parseVotingRoundStatus,
   votingErrorKey
 } from '@/lib/voting'
@@ -64,51 +63,54 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
   const [discovery, setDiscovery] = useState<VotingDiscovery | null>(null)
   const [statuses, setStatuses] = useState<Record<string, PollStatus>>({})
   const [error, setError] = useState<MessageKey | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const sequence = useRef(0)
 
-  const refresh = useCallback(async () => {
-    const request = ++sequence.current
-    setLoading(true)
-    setError(null)
-    try {
-      const raw = await zcashWalletRuntimeClient.voting<unknown>({
-        walletId,
-        accountId,
-        action: 'discoverRounds'
-      })
-      const result = parseVotingDiscovery(raw)
-      if (request !== sequence.current) return
-      setDiscovery(result)
-      const entries = await Promise.all(
-        result.accepted.map(async round => {
-          try {
-            const scope = { walletId, accountId, roundId: round.roundId }
-            const value = await zcashWalletRuntimeClient.voting<unknown>({
-              ...scope,
-              action: 'roundStatus'
-            })
-            const status = parseVotingRoundStatus(value, round.roundId)
-            const used =
-              status.nextAction === 'delegation_rejected' &&
-              (await readVotingRecord(scope))?.kind === 'used'
-            return [round.roundId, getVotingDisplayStatus(round, status, used)] as const
-          } catch {
-            return [round.roundId, getVotingDisplayStatus(round, null)] as const
-          }
+  const refresh = useCallback(
+    async (initial = false) => {
+      const request = ++sequence.current
+      setLoading(true)
+      setError(null)
+      if (initial) {
+        void readVotingPreview().then(preview => {
+          if (request === sequence.current && preview) setDiscovery(current => current ?? preview)
         })
-      )
-      if (request !== sequence.current) return
-      setStatuses(Object.fromEntries(entries))
-    } catch (cause) {
-      if (request === sequence.current) setError(votingErrorKey(cause))
-    } finally {
-      if (request === sequence.current) setLoading(false)
-    }
-  }, [walletId, accountId])
+      }
+      try {
+        const result = await discoverVotingRounds(walletId, accountId)
+        if (request !== sequence.current) return
+        setDiscovery(result)
+        const entries = await Promise.all(
+          result.accepted.map(async round => {
+            try {
+              const scope = { walletId, accountId, roundId: round.roundId }
+              const value = await zcashWalletRuntimeClient.voting<unknown>({
+                ...scope,
+                action: 'roundStatus'
+              })
+              const status = parseVotingRoundStatus(value, round.roundId)
+              const used =
+                status.nextAction === 'delegation_rejected' &&
+                (await readVotingRecord(scope))?.kind === 'used'
+              return [round.roundId, getVotingDisplayStatus(round, status, used)] as const
+            } catch {
+              return [round.roundId, getVotingDisplayStatus(round, null)] as const
+            }
+          })
+        )
+        if (request !== sequence.current) return
+        setStatuses(Object.fromEntries(entries))
+      } catch (cause) {
+        if (request === sequence.current) setError(votingErrorKey(cause))
+      } finally {
+        if (request === sequence.current) setLoading(false)
+      }
+    },
+    [walletId, accountId]
+  )
 
   useEffect(() => {
-    void refresh()
+    void refresh(true)
     return () => {
       sequence.current++
     }
@@ -119,26 +121,7 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
 
   return (
     <div className="page-container">
-      <PageHeader
-        title={t('settings.voting')}
-        showBack
-        rightContent={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('voting.refreshRounds')}
-            onClick={() => void refresh()}
-            disabled={loading}
-          >
-            <Icon
-              icon="lucide:refresh-cw"
-              width={16}
-              height={16}
-              className={loading ? 'animate-spin' : ''}
-            />
-          </Button>
-        }
-      />
+      <PageHeader title={t('settings.voting')} showBack />
       <div className="page-content space-y-3">
         {error && <InlineError message={t(error)} onRetry={refresh} retrying={loading} />}
         {loading && !discovery && <ListSkeleton rows={3} label={t('voting.loadingRounds')} card />}
@@ -180,12 +163,6 @@ function VotingRoundsContent({ walletId, accountId }: { walletId: string; accoun
               <div className="mt-3 flex items-center justify-between gap-3 text-xs text-muted">
                 {!history && <span>{t('voting.proposals', { count: round.proposalCount })}</span>}
                 <span>{t(history ? 'voting.ended' : 'voting.ends', { date })}</span>
-                {history && (
-                  <span className="inline-flex items-center gap-1 text-primary">
-                    {t(displayStatus === 'closed' ? 'voting.viewResults' : 'voting.pollDetails')}
-                    <Icon icon="lucide:external-link" width={12} />
-                  </span>
-                )}
               </div>
             </>
           )

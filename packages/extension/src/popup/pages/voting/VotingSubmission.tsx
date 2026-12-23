@@ -1,11 +1,9 @@
 import { Icon } from '@iconify/react'
-import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { Button } from '@/popup/components/ui/button'
 import type { useVotingRound } from '@/popup/hooks/useVotingRound'
-import { VoteSummary } from './VotingBallot'
 
 type Ballot = ReturnType<typeof useVotingRound>
 type SubmissionProps = { ballot: Ballot; done: () => void }
@@ -150,76 +148,34 @@ export function VotingSubmission({ ballot, done }: SubmissionProps) {
 
 export function VotingReceipt({ ballot, done }: SubmissionProps) {
   const { t } = useTranslation()
-  const [viewVotes, setViewVotes] = useState(false)
-  const { status, proposals, savedChoices } = ballot
+  const { status, savedChoices, confirmation, round } = ballot
   if (!status) return null
-  const final = status.phase === 'shares_confirmed'
   const hasVotes = status.totalVotes > 0
-  const canView =
-    hasVotes &&
-    proposals.length > 0 &&
-    proposals.every(({ proposalId, options }) => {
-      const choice = savedChoices[proposalId]
-      return choice === 'skip' || (typeof choice === 'number' && !!options[choice])
-    }) &&
-    proposals.some(item => typeof savedChoices[item.proposalId] === 'number')
-  const viewing = canView && viewVotes
   return (
     <div className="page-container">
-      <PageHeader
-        title={t(viewing ? 'voting.yourVotes' : 'voting.poll')}
-        showBack
-        onBack={viewing ? () => setViewVotes(false) : done}
-      />
-      {viewing ? (
-        <VoteSummary ballot={ballot} choices={savedChoices} />
-      ) : (
-        <div className="page-content flex flex-col text-center">
-          <section className="my-auto space-y-3 py-4">
-            {hasVotes && (
-              <Icon icon="lucide:circle-check" width={48} className="mx-auto text-primary" />
-            )}
-            <h2 role="status" className="text-xl font-medium">
-              {t(
-                !hasVotes
-                  ? 'voting.noVotesSubmitted'
-                  : final
-                    ? 'voting.voteConfirmed'
-                    : 'voting.voteSubmitted'
-              )}
-            </h2>
-            <p className="text-sm text-wallet-secondary [overflow-wrap:anywhere]">
-              {ballot.round?.name}
+      <PageHeader title={t('voting.poll')} showBack onBack={done} />
+      <div className="page-content flex flex-col text-center">
+        <section className="my-auto space-y-3 py-4">
+          {hasVotes && (
+            <Icon icon="lucide:circle-check" width={48} className="mx-auto text-primary" />
+          )}
+          <h2 role="status" className="text-xl font-medium">
+            {confirmation}
+          </h2>
+          <p className="text-sm text-wallet-secondary [overflow-wrap:anywhere]">{round?.name}</p>
+          {hasVotes && (
+            <p className="text-sm tabular-nums">
+              {t('voting.votesConfirmed', {
+                count: status.confirmedVotes,
+                total: status.totalVotes
+              })}
             </p>
-            {hasVotes && (
-              <p className="text-sm tabular-nums">
-                {t('voting.votesConfirmed', {
-                  count: status.confirmedVotes,
-                  total: status.totalVotes
-                })}
-              </p>
-            )}
-            {status.requiredHelpers > 0 && (
-              <details className="group space-y-2 text-xs text-wallet-secondary">
-                <summary className="mx-auto flex w-fit cursor-pointer items-center gap-1">
-                  {t('voting.showDetails')}
-                  <Icon icon="lucide:chevron-down" width={14} className="group-open:rotate-180" />
-                </summary>
-                {!final && status.trackingPending && <p>{t('voting.waitingFinal')}</p>}
-                <p>
-                  {t('voting.sharesConfirmed', {
-                    count: status.confirmedHelpers,
-                    total: status.requiredHelpers
-                  })}
-                </p>
-              </details>
-            )}
-          </section>
-        </div>
-      )}
+          )}
+        </section>
+      </div>
       <div className="page-footer grid gap-2">
-        {canView && !viewing && (
-          <Button variant="ghost" onClick={() => setViewVotes(true)}>
+        {savedChoices && (
+          <Button variant="ghost" onClick={ballot.viewVotes}>
             {t('voting.viewVotes')}
           </Button>
         )}

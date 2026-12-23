@@ -2,7 +2,7 @@ import { Icon } from '@iconify/react'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { formatVotingZec, type VotingChoices } from '@/lib/voting'
+import { formatVotingDescription, formatVotingZec, type VotingChoices } from '@/lib/voting'
 import { Button } from '@/popup/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { useVotingRound } from '@/popup/hooks/useVotingRound'
@@ -11,7 +11,8 @@ type Ballot = ReturnType<typeof useVotingRound>
 
 export function VotingQuestions({ ballot }: { ballot: Ballot }) {
   const { t } = useTranslation()
-  const { proposals, proposalDescriptions, controls, choices, choose, canEdit } = ballot
+  const { proposals, proposalDescriptions, controls, choose, canEdit, confirmation } = ballot
+  const choices = controls.canChoose ? ballot.choices : ballot.savedChoices
   const descriptions = new Map(
     proposalDescriptions.map(item => [item.proposalId, item.description])
   )
@@ -21,6 +22,18 @@ export function VotingQuestions({ ballot }: { ballot: Ballot }) {
         <h3 className="text-sm font-medium">
           {t('voting.proposals', { count: proposals.length })}
         </h3>
+        {confirmation && (
+          <span
+            role="status"
+            className={cn(
+              'flex items-center gap-1 text-xs',
+              ballot.status?.totalVotes ? 'text-primary' : 'text-muted'
+            )}
+          >
+            {!!ballot.status?.totalVotes && <Icon icon="lucide:circle-check" width={15} />}
+            {confirmation}
+          </span>
+        )}
         {controls.canChoose && (
           <span role="status" className="text-xs tabular-nums text-muted">
             {t('voting.answered', { count: controls.answered, total: proposals.length })}
@@ -28,7 +41,9 @@ export function VotingQuestions({ ballot }: { ballot: Ballot }) {
         )}
       </div>
       {proposals.map(({ proposalId, title, options }, index) => {
-        const description = descriptions.get(proposalId)?.trim()
+        const text = descriptions.get(proposalId)?.trim()
+        const description = text && text !== title.trim() ? formatVotingDescription(text) : null
+        const choice = choices?.[proposalId]
         return (
           <section
             key={proposalId}
@@ -37,52 +52,58 @@ export function VotingQuestions({ ballot }: { ballot: Ballot }) {
             <h4 className="font-medium leading-5">
               <span className="mr-2 text-muted">{index + 1}.</span>
               {title}
+              {choice === 'skip' && (
+                <span className="ml-2 text-xs font-normal text-muted">{t('voting.skipped')}</span>
+              )}
             </h4>
-            {description && description !== title.trim() && (
-              <details className="group text-xs text-wallet-secondary">
-                <summary className="flex w-fit cursor-pointer items-center gap-1 text-primary">
-                  {t('voting.showDetails')}
-                  <Icon icon="lucide:chevron-down" className="group-open:rotate-180" width={14} />
-                </summary>
-                <p className="mt-2 whitespace-pre-wrap leading-5">{description}</p>
-              </details>
-            )}
-            {controls.canChoose ? (
-              <div
-                role="group"
-                aria-label={title}
-                className={cn(
-                  'grid gap-2',
-                  options.length <= 3 && options.every(option => option.length <= 10)
-                    ? 'grid-flow-col auto-cols-fr'
-                    : 'grid-cols-1'
+            {description && (
+              <p className="whitespace-pre-wrap text-xs leading-5 text-wallet-secondary">
+                {description.text}
+                {description.issue && (
+                  <a
+                    className="inline-flex items-center gap-1 text-primary hover:underline"
+                    href={description.issue.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {description.issue.label}
+                    <Icon icon="lucide:external-link" width={12} />
+                  </a>
                 )}
-              >
-                {options.map((option, optionIndex) => {
-                  const selected = choices[proposalId] === optionIndex
-                  return (
-                    <button
-                      key={optionIndex}
-                      type="button"
-                      aria-pressed={selected}
-                      disabled={!canEdit}
-                      onClick={() => choose(proposalId, optionIndex)}
-                      className={cn(
-                        'flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
-                        selected
-                          ? 'border-primary bg-primary/10 text-primary'
-                          : 'border-border hover:bg-card'
-                      )}
-                    >
-                      {selected && <Icon icon="lucide:check" width={14} className="shrink-0" />}
-                      <span>{option}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : (
-              <p className="text-xs text-muted">{options.join(' · ')}</p>
+              </p>
             )}
+            <div
+              role="group"
+              aria-label={title}
+              className={cn(
+                'grid gap-2',
+                options.length <= 3 && options.every(option => option.length <= 10)
+                  ? 'grid-flow-col auto-cols-fr'
+                  : 'grid-cols-1'
+              )}
+            >
+              {options.map((option, optionIndex) => {
+                const selected = choice === optionIndex
+                return (
+                  <button
+                    key={optionIndex}
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={!canEdit}
+                    onClick={canEdit ? () => choose(proposalId, optionIndex) : undefined}
+                    className={cn(
+                      'flex min-h-9 min-w-0 items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default',
+                      selected
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border enabled:hover:bg-card'
+                    )}
+                  >
+                    {selected && <Icon icon="lucide:check" width={14} className="shrink-0" />}
+                    <span>{option}</span>
+                  </button>
+                )
+              })}
+            </div>
           </section>
         )
       })}

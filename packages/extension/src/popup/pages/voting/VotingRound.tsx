@@ -48,7 +48,7 @@ function VotingRoundContent({
   walletId: string
   accountId: string
 }) {
-  const { t, locale } = useTranslation()
+  const { t } = useTranslation()
   const { goBackIfPrevious, replace } = useNavigate()
   const ballot = useVotingRound({ roundId, walletId, accountId })
   const {
@@ -67,7 +67,7 @@ function VotingRoundContent({
   const done = () => {
     if (!goBackIfPrevious('/voting')) replace('/voting')
   }
-  if (controls.complete && status) return <VotingReceipt ballot={ballot} done={done} />
+  if (ballot.showReceipt) return <VotingReceipt ballot={ballot} done={done} />
   if (ballot.showSubmission) return <VotingSubmission ballot={ballot} done={done} />
   if (review) {
     return (
@@ -89,26 +89,7 @@ function VotingRoundContent({
 
   return (
     <div className="page-container">
-      <PageHeader
-        title={t('voting.poll')}
-        showBack
-        rightContent={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('voting.refreshRound')}
-            onClick={() => void refresh()}
-            disabled={busy}
-          >
-            <Icon
-              icon="lucide:refresh-cw"
-              width={16}
-              height={16}
-              className={loading ? 'animate-spin' : ''}
-            />
-          </Button>
-        }
-      />
+      <PageHeader title={t('voting.poll')} showBack />
       <div className="page-content space-y-4 [overflow-wrap:anywhere]">
         {readError && (
           <InlineError
@@ -124,15 +105,10 @@ function VotingRoundContent({
           <>
             <section className="space-y-2">
               <h2 className="text-lg font-medium">{round.name}</h2>
-              <p className="text-xs text-muted">
-                {t(controls.closed ? 'voting.ended' : 'voting.ends', {
-                  date: formatVotingDate(round.endsAt)
-                })}
-              </p>
               <div className="flex items-center justify-between gap-3 text-xs text-muted">
                 <span>
-                  {t('voting.snapshotBlock', {
-                    height: round.snapshotHeight.toLocaleString(locale)
+                  {t(controls.closed ? 'voting.ended' : 'voting.ends', {
+                    date: formatVotingDate(round.endsAt)
                   })}
                 </span>
                 <a
@@ -146,43 +122,57 @@ function VotingRoundContent({
                 </a>
               </div>
             </section>
-            <section className="space-y-2 border-y border-border py-3 text-sm">
-              {eligibility ? (
-                <>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-muted">{t('voting.votingPower')}</span>
-                    <strong className="break-all text-right">
-                      {formatVotingZec(eligibility.votingPower)} ZEC
-                    </strong>
-                  </div>
-                  <div className="flex justify-between gap-3 text-xs">
-                    <span className="text-muted">{t('voting.snapshotBalance')}</span>
-                    <span className="break-all text-right">
-                      {formatVotingZec(eligibility.snapshotVotingValueZats)} ZEC
-                    </span>
-                  </div>
-                  {!eligibility.eligible && (
-                    <p className="text-xs text-warning">
-                      {t(
-                        eligibility.reasonCode === 'INSUFFICIENT_SNAPSHOT_VALUE'
-                          ? 'voting.lowSnapshotBalance'
-                          : 'voting.lowVotingPower',
-                        { minimum: formatVotingZec(eligibility.minimumRequiredZats) }
-                      )}
-                    </p>
+            {!readError && (
+              <section className="space-y-2 border-b border-border pb-3 text-sm">
+                {eligibility ? (
+                  <>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted">{t('voting.votingPower')}</span>
+                      <strong className="break-all text-right">
+                        {formatVotingZec(eligibility.votingPower)} ZEC
+                      </strong>
+                    </div>
+                    {!eligibility.eligible && (
+                      <p className="text-xs text-warning">
+                        {t(
+                          eligibility.reasonCode === 'INSUFFICIENT_SNAPSHOT_VALUE'
+                            ? 'voting.lowSnapshotBalance'
+                            : 'voting.lowVotingPower',
+                          { minimum: formatVotingZec(eligibility.minimumRequiredZats) }
+                        )}
+                      </p>
+                    )}
+                  </>
+                ) : eligibilityError ? (
+                  <InlineError message={eligibilityError} onRetry={refresh} retrying={busy} />
+                ) : (
+                  <span className="text-muted">{t('voting.checkingPower')}</span>
+                )}
+              </section>
+            )}
+            {!controls.complete &&
+              (status?.phase === 'round_rejected' || ballot.powerAlreadyUsed) && (
+                <div className="flex items-center justify-between gap-2 text-sm text-wallet-secondary">
+                  <span>
+                    {t(ballot.powerAlreadyUsed ? 'voting.usedPower' : 'voting.unknownStatus')}
+                  </span>
+                  {!ballot.powerAlreadyUsed && !readError && (
+                    <button
+                      type="button"
+                      className="text-primary"
+                      disabled={busy}
+                      onClick={refresh}
+                    >
+                      {t('voting.checkStatus')}
+                    </button>
                   )}
-                </>
-              ) : eligibilityError ? (
-                <InlineError message={eligibilityError} onRetry={refresh} retrying={busy} />
-              ) : (
-                <span className="text-muted">{t('voting.checkingPower')}</span>
+                </div>
               )}
-            </section>
             {ballot.proposals.length > 0 && <VotingQuestions ballot={ballot} />}
           </>
         )}
       </div>
-      {controls.canResume ? (
+      {controls.canCheckDelegation ? (
         <div className="page-footer">
           <Button className="w-full" disabled={busy} onClick={ballot.retry}>
             {t('common.continue')}

@@ -3,7 +3,6 @@ import { expect } from '@playwright/test'
 import { validateVotingCheckpoint } from '../../../../src/lib/indexed-db.ts'
 import {
   advanceVotingBallot,
-  createVotingBallot,
   getVotingDisplayStatus,
   getVotingErrorCode,
   getVotingRoundControls,
@@ -118,12 +117,10 @@ test('one reviewed ballot runs through preparation and share confirmation withou
   const finishing = { ...reviewed, status: observed.at(-1) }
   expect(getVotingRoundControls(finishing)).toMatchObject({
     autoResume: true,
-    canResume: false,
     canChoose: false
   })
   expect(getVotingRoundControls({ ...finishing, submissionFailed: true })).toMatchObject({
     autoResume: false,
-    canResume: true,
     canChoose: false
   })
   t.mock.timers.tick(15_000)
@@ -131,8 +128,7 @@ test('one reviewed ballot runs through preparation and share confirmation withou
   expect(confirmed).toMatchObject({ phase: 'shares_confirmed', confirmedHelpers: 16 })
   expect(getVotingRoundControls({ ...reviewed, status: confirmed })).toMatchObject({
     complete: true,
-    autoResume: false,
-    canResume: false
+    autoResume: false
   })
   expect(submissions).toEqual([decisions])
   expect([...stages]).toEqual(['preparing', 'casting', 'finalizing'])
@@ -163,6 +159,14 @@ test('a paused draft requires review and an explicit submit action before broadc
     onStatus: () => {}
   }
   const pending = roundStatus({ phase: 'delegation_pending', nextAction: 'submit_delegation' })
+  const registration = { ...reviewed, choices: {}, status: pending }
+  expect(getVotingRoundControls(registration).canCheckDelegation).toBe(false)
+  expect(
+    getVotingRoundControls({
+      ...registration,
+      status: { ...pending, nextAction: 'poll_delegation' }
+    }).canCheckDelegation
+  ).toBe(true)
   await advanceVotingBallot({
     ...resume,
     decisions: null,
@@ -175,10 +179,9 @@ test('a paused draft requires review and an explicit submit action before broadc
   expect(idle).toEqual(withoutBallot)
   expect(getVotingRoundControls({ ...reviewed, status: idle, paused: true })).toMatchObject({
     canSubmit: true,
-    autoResume: false,
-    canResume: true
+    autoResume: false
   })
-  const decisions = createVotingBallot(reviewed.proposals, reviewed.choices)
+  const { decisions } = reviewVotingChoices(reviewed.proposals, reviewed.choices)
   const continueVote = () => advanceVotingBallot({ ...resume, decisions })
   withoutBallot.nextAction = 'poll_vote'
   const unknown = await continueVote().catch(error => error)
@@ -217,7 +220,7 @@ test('a rejected registration is not a pending delegation or a submitted ballot 
     submitted: false,
     autoResume: false,
     canSubmit: false,
-    canResume: false
+    canCheckDelegation: false
   })
 })
 
@@ -269,10 +272,7 @@ test('a stalled submission pauses without releasing the pending ballot or replay
   report('checkpoint')
   t.mock.timers.tick(1)
   await expect(submission).rejects.toMatchObject({ name: 'TimeoutError' })
-  expect(getVotingRoundControls({ ...reviewed, status, paused: true })).toMatchObject({
-    autoResume: false,
-    canResume: true
-  })
+  expect(getVotingRoundControls({ ...reviewed, status, paused: true }).autoResume).toBe(false)
   await expect(advanceVotingBallot(input)).rejects.toMatchObject({ name: 'TimeoutError' })
   expect(actions).toEqual(['roundStatus', 'submitBallot', 'roundStatus'])
 
@@ -295,7 +295,6 @@ test('a stalled submission pauses without releasing the pending ballot or replay
     complete: true,
     tracking: true,
     autoResume: false,
-    canResume: false,
     canChoose: false
   })
   expect(() => parseVotingRoundStatus({ ...submitted, foregroundComplete: 'true' })).toThrow()
@@ -382,13 +381,6 @@ test('ballot validation requires one allowed choice or skip for every proposal',
       { kind: 'skip', proposalId: 9 }
     ])
   ).toThrow(/decision is invalid/i)
-
-  expect(() => createVotingBallot(proposals, { 4: 1 })).toThrow(/choose an option or skip/i)
-  expect(() => createVotingBallot(proposals, { 4: 'skip', 9: 'skip' })).toThrow(/at least one/i)
-  expect(createVotingBallot(proposals, { 4: 0, 9: 'skip' })).toEqual([
-    { kind: 'choice', proposalId: 4, option: 0 },
-    { kind: 'skip', proposalId: 9 }
-  ])
 })
 
 test('sparse answers become complete decisions only at review and keep Abstain as a vote', () => {
@@ -404,7 +396,7 @@ test('sparse answers become complete decisions only at review and keep Abstain a
     canSubmit: true
   })
   const review = reviewVotingChoices(proposals, choices)
-  const ballot = createVotingBallot(proposals, review)
+  const ballot = review.decisions
   expect(ballot.filter(item => item.kind === 'choice')).toEqual([
     { kind: 'choice', proposalId: 17, option: 1 }
   ])
@@ -415,8 +407,8 @@ test('sparse answers become complete decisions only at review and keep Abstain a
   ).toMatchObject({ answered: 0, canSubmit: false })
   expect(() => reviewVotingChoices(proposals, cleared)).toThrow(/at least one/i)
   const changed = toggleVotingChoice(proposals, choices, 17, 0)
-  expect(reviewVotingChoices(proposals, changed)[17]).toBe(0)
-  expect(review[17]).toBe(1)
+  expect(reviewVotingChoices(proposals, changed).choices[17]).toBe(0)
+  expect(review.choices[17]).toBe(1)
 })
 
 test('discovery separates read-only history and filters test rounds before wallet lookups', () => {
