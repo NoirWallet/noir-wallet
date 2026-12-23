@@ -1,59 +1,23 @@
-import type {
-  RheaSwapQuoteView,
-  RheaSwapReviewView,
-  RheaSwapToken
-} from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView, RheaSwapReviewView } from '@/core/services/rhea-swap'
 import type { NetworkFeeTier, RheaSwapTransactionBinding } from '@/core/transactions/domain'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
-import type { PortfolioReadModel } from '@/core/portfolio'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
-  type PendingRheaEvmAfterApproval,
-  type RheaEvmFeeEstimate
+  type PendingRheaEvmAfterApproval
 } from '@/popup/services/rhea-evm-review'
 import {
-  createRheaSwapBinding,
   quoteDepositTransferClient,
-  resolveRheaSwapDestinationIdentity,
   type PreparedQuoteDepositTransfer,
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
-import {
-  getRheaSwapErrorMessage,
-  retrySwapRead,
-  rheaSwapClient
-} from '@/popup/services/rhea-swap-client'
-import { EvmWalletClientError } from '@/popup/services/evm-wallet-client'
+import { retrySwapRead, rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
 } from '@/popup/services/network-fee-presentation'
-
-export function swapFormFeeEnabled(input: {
-  readonly ordinarySwap: boolean
-  readonly crossChainSend?: boolean
-  readonly shieldConfidentialSwap: boolean
-  readonly viewStep: 'input' | 'review' | 'approval-pending'
-  readonly recoveringApproval: boolean
-  readonly preparingReview: boolean
-}): boolean {
-  return (
-    (input.ordinarySwap || input.crossChainSend === true) &&
-    !input.shieldConfidentialSwap &&
-    input.viewStep === 'input' &&
-    !input.recoveringApproval &&
-    !input.preparingReview
-  )
-}
-
-export function ordinarySwapFormFeeEnabled(
-  input: Parameters<typeof swapFormFeeEnabled>[0]
-): boolean {
-  return swapFormFeeEnabled(input)
-}
 
 export function swapFormFeeRequired(
   executionKind: RheaSwapReviewView['execution']['kind'] | null
@@ -72,8 +36,6 @@ export interface SwapFormEvmFeePreview {
   readonly feeSelection: EvmFeeSelection
   readonly feeEstimate: EvmFeeEstimate
   readonly afterApproval: PendingRheaEvmAfterApproval | null
-  readonly estimate: RheaEvmFeeEstimate
-  readonly stationPaysGas: boolean
 }
 
 export interface SwapFormBitcoinFeePreview {
@@ -82,56 +44,39 @@ export interface SwapFormBitcoinFeePreview {
   readonly prepared: Extract<PreparedQuoteDepositTransfer, { family: 'bitcoin' }>
 }
 
-export async function prepareOrdinarySwapFormReview(input: {
+interface SwapReviewRequest {
   readonly quote: RheaSwapQuoteView
-  readonly tokenIn: RheaSwapToken
-  readonly tokenOut: RheaSwapToken
   readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT'
   readonly requestedAmount: string
-  readonly isCurrent: () => boolean
-}): Promise<RheaSwapReviewView | null> {
+}
+
+export function assertSwapReviewMatchesRequest(
+  review: RheaSwapReviewView,
+  input: SwapReviewRequest
+): void {
+  const amount = input.swapType === 'EXACT_OUTPUT' ? review.estimatedOut : review.amountIn
+  if (
+    review.quoteHandle !== input.quote.quoteHandle ||
+    review.recipient !== input.quote.recipient ||
+    amount !== input.requestedAmount
+  ) {
+    throw new Error('Swap review does not match the requested transfer.')
+  }
+}
+
+export async function prepareSwapFormReview(
+  input: SwapReviewRequest & { readonly isCurrent: () => boolean }
+): Promise<RheaSwapReviewView | null> {
   const review = await retrySwapRead(
     () => rheaSwapClient.prepare(input.quote.quoteHandle),
     input.isCurrent
   )
   if (!input.isCurrent()) return null
-  const quotedAmountMatches =
-    input.swapType === 'EXACT_OUTPUT'
-      ? review.estimatedOut === input.requestedAmount
-      : review.amountIn === input.requestedAmount
-  if (
-    review.quoteHandle !== input.quote.quoteHandle ||
-    review.recipient !== input.quote.recipient ||
-    !quotedAmountMatches
-  ) {
-    throw new Error('Swap review does not match the requested transfer.')
-  }
+  assertSwapReviewMatchesRequest(review, input)
   return review
 }
 
-export function createOrdinarySwapFormBinding(input: {
-  readonly source: WalletOwnedQuoteAsset
-  readonly tokenIn: RheaSwapToken
-  readonly tokenOut: RheaSwapToken
-  readonly quote: RheaSwapQuoteView
-  readonly review: RheaSwapReviewView
-  readonly portfolio: PortfolioReadModel | null
-  readonly confidentiality?: 'basic'
-}): RheaSwapTransactionBinding {
-  const destination = resolveRheaSwapDestinationIdentity(input.tokenOut, input.portfolio)
-  return createRheaSwapBinding({
-    source: input.source,
-    destinationAssetId: destination.assetId,
-    destinationChainId: destination.chainId,
-    tokenIn: input.tokenIn,
-    tokenOut: input.tokenOut,
-    quote: input.quote,
-    review: input.review,
-    ...(input.confidentiality === undefined ? {} : { confidentiality: input.confidentiality })
-  })
-}
-
-export async function estimateOrdinarySwapFormEvmFee(input: {
+export async function estimateSwapFormEvmFee(input: {
   readonly source: Extract<WalletOwnedQuoteAsset, { family: 'evm' }>
   readonly review: RheaSwapReviewView
   readonly binding: RheaSwapTransactionBinding
@@ -141,8 +86,7 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
-  readonly allowStationFallback?: boolean
-  readonly allowCombinedApproval?: boolean
+  readonly allowCombinedApproval: boolean
   readonly isCurrent: () => boolean
 }): Promise<
   | { kind: 'estimated'; preview: SwapFormEvmFeePreview }
@@ -154,50 +98,23 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
   if (execution !== 'evm-transaction' && execution !== 'evm-signature') {
     return { kind: 'signature-required' }
   }
-  const estimate = (stationPaysGas: boolean) =>
-    estimateRheaEvmReview({
-      source: input.source,
-      execution,
-      binding: input.binding,
-      executionMode: input.executionMode,
-      isHardwareWallet: input.isHardwareWallet,
-      isLedgerWallet: input.isLedgerWallet,
-      allowCombinedApproval: input.allowCombinedApproval !== false,
-      feeTier: input.feeTier,
-      feeEdit: undefined,
-      customFee: input.customFee,
-      debugRequestId: 'swap-form-fee',
-      isCurrent: input.isCurrent,
-      measure: async (_stage, operation) => operation(),
-      measureRead: async (_stage, operation) => operation(),
-      stationPaysGas
-    })
-  let usedStationPaysGas = input.stationPaysGas
-  let estimated
-  try {
-    estimated = await estimate(input.stationPaysGas)
-  } catch (error) {
-    if (
-      input.stationPaysGas ||
-      input.allowStationFallback !== true ||
-      !(error instanceof EvmWalletClientError) ||
-      error.code !== 'insufficient-funds'
-    ) {
-      throw error
-    }
-    estimated = await estimate(true)
-    usedStationPaysGas = true
-  }
-  // Combined Approve + Swap checks return blocked instead of throwing when leftover native cannot cover both fees.
-  if (
-    estimated.kind === 'blocked' &&
-    estimated.reason === 'insufficient-funds' &&
-    !usedStationPaysGas &&
-    input.allowStationFallback === true
-  ) {
-    estimated = await estimate(true)
-    usedStationPaysGas = true
-  }
+  const estimated = await estimateRheaEvmReview({
+    source: input.source,
+    execution,
+    binding: input.binding,
+    executionMode: input.executionMode,
+    isHardwareWallet: input.isHardwareWallet,
+    isLedgerWallet: input.isLedgerWallet,
+    allowCombinedApproval: input.allowCombinedApproval,
+    feeTier: input.feeTier,
+    feeEdit: undefined,
+    customFee: input.customFee,
+    debugRequestId: 'swap-form-fee',
+    isCurrent: input.isCurrent,
+    measure: async (_stage, operation) => operation(),
+    measureRead: async (_stage, operation) => operation(),
+    stationPaysGas: input.stationPaysGas
+  })
   if (estimated.kind !== 'estimated') return estimated
   return {
     kind: 'estimated',
@@ -210,14 +127,12 @@ export async function estimateOrdinarySwapFormEvmFee(input: {
       amountRaw: estimated.estimate.maximumNetworkFee,
       feeSelection: estimated.estimate.feeSelection,
       feeEstimate: estimated.estimate.feeEstimate,
-      afterApproval: estimated.estimate.afterApproval,
-      estimate: estimated.estimate,
-      stationPaysGas: usedStationPaysGas
+      afterApproval: estimated.estimate.afterApproval
     }
   }
 }
 
-export async function prepareOrdinarySwapFormBitcoinFee(input: {
+export async function prepareSwapFormBitcoinFee(input: {
   readonly source: Extract<WalletOwnedQuoteAsset, { family: 'bitcoin' }>
   readonly review: RheaSwapReviewView
   readonly binding: RheaSwapTransactionBinding
@@ -289,8 +204,4 @@ export function swapFormEvmTierPreviews(
     { decimals, symbol },
     reviewedTier
   )
-}
-
-export function swapFormFeeErrorMessage(error: unknown): string {
-  return getRheaSwapErrorMessage(error)
 }

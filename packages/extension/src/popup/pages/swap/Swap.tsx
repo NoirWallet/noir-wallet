@@ -103,6 +103,7 @@ import {
 import { useResumeRheaSwapReview, useRheaSwapQuote } from '@/popup/hooks/useRheaSwapQuote'
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
 import {
+  assertSwapReviewMatchesRequest,
   swapFormEvmTierMaximumFeeWei,
   swapFormEvmTierPreviews
 } from '@/popup/services/swap-form-network-fee'
@@ -1627,9 +1628,7 @@ function SwapWorkflow({
               ? 'public-cross-chain-send'
               : isPrivateFunding
                 ? privateFundingQuotePurpose
-                : ordinarySwapRequested
-                  ? 'wallet-swap'
-                  : undefined
+                : 'wallet-swap'
   const zcashQuoteFundingSource =
     swap.isZecSource &&
     (quotePurpose === 'wallet-swap' ||
@@ -3474,12 +3473,14 @@ function SwapWorkflow({
     [preparedQuoteTransfer, executionSourceMode, reviewedFeeTier, gasStationSupported]
   )
   const formNetworkFee = useSwapFormNetworkFee({
-    ordinarySwap: ordinarySwapRequested,
-    crossChainSend: crossChainSendRequested,
-    shieldConfidentialSwap: confidentialShieldSwapActive,
-    viewStep,
-    recoveringApproval,
-    preparingReview: isPreparingReview,
+    purpose:
+      (ordinarySwapRequested || crossChainSendRequested) &&
+      !confidentialShieldSwapActive &&
+      viewStep === 'input' &&
+      !recoveringApproval &&
+      !isPreparingReview
+        ? quotePurpose
+        : null,
     quote: quoteResult,
     quoteKey: liveQuoteRequest?.key ?? null,
     liveQuoteKey,
@@ -3494,7 +3495,6 @@ function SwapWorkflow({
     feeTier: networkFeeTier,
     customFee: scopedCustomFee,
     stationPaysGas: gasStationSupported,
-    gasStationSupported,
     gasStationCatalogLoading: gasStationCatalog.loading,
     isHardwareWallet,
     isLedgerWallet,
@@ -3791,17 +3791,11 @@ function SwapWorkflow({
           if (newlyQuoted) await rheaSwapClient.discard(result.quoteHandle).catch(() => {})
           return
         }
-        const quotedAmountMatches =
-          liveQuoteRequest.request.swapType === 'EXACT_OUTPUT'
-            ? review.estimatedOut === liveQuoteRequest.amount
-            : review.amountIn === liveQuoteRequest.amount
-        if (
-          review.quoteHandle !== result.quoteHandle ||
-          review.recipient !== result.recipient ||
-          !quotedAmountMatches
-        ) {
-          throw new Error('Swap review does not match the requested transfer.')
-        }
+        assertSwapReviewMatchesRequest(review, {
+          quote: result,
+          swapType: liveQuoteRequest.request.swapType ?? 'EXACT_INPUT',
+          requestedAmount: liveQuoteRequest.amount
+        })
         if (
           isPrivateFunding &&
           privateFundingMinimumRaw &&
@@ -3846,19 +3840,15 @@ function SwapWorkflow({
           }
         } else {
           if (!walletOwnedSource) throw new Error('The selected source asset is unavailable')
-          const destination = resolveRheaSwapDestinationIdentity(tokenOut, portfolio)
           const binding = createRheaSwapBinding({
             source: walletOwnedSource,
-            destinationAssetId: destination.assetId,
-            destinationChainId: destination.chainId,
+            portfolio,
+            purpose: quotePurpose,
             tokenIn,
             tokenOut,
             quote: result,
             review,
-            ...(ordinarySwapRequested ? {} : { userAction: 'transfer' as const }),
-            ...(liveQuoteRequest.request.confidentiality === undefined
-              ? {}
-              : { confidentiality: liveQuoteRequest.request.confidentiality })
+            confidentiality: liveQuoteRequest.request.confidentiality
           })
           if (privateBalanceTransferRequested) {
             preparedBalanceTransferReview = createPrivateBalanceTransferReview({
@@ -5119,28 +5109,20 @@ function SwapWorkflow({
             if (!tokenIn || !tokenOut || !rheaReview) {
               throw new Error('Swap review does not match the requested transfer.')
             }
-            const destination = resolveRheaSwapDestinationIdentity(tokenOut, portfolio)
+            const binding = createRheaSwapBinding({
+              source: walletOwnedSource,
+              portfolio,
+              purpose: quotePurpose,
+              tokenIn,
+              tokenOut,
+              quote: quoteResult,
+              review: rheaReview,
+              confidentiality: liveQuoteRequest?.request.confidentiality
+            })
             return {
               kind: 'swap' as const,
               quoteHandle: quoteResult.quoteHandle,
-              binding: createRheaSwapBinding({
-                source: walletOwnedSource,
-                destinationAssetId: destination.assetId,
-                destinationChainId: destination.chainId,
-                tokenIn,
-                tokenOut,
-                quote: quoteResult,
-                review: rheaReview,
-                ...(isPrivateFunding ||
-                privateTransferRequested ||
-                privateBalanceTransferRequested ||
-                crossChainSendRequested
-                  ? { userAction: 'transfer' as const }
-                  : {}),
-                ...(liveQuoteRequest?.request.confidentiality === undefined
-                  ? {}
-                  : { confidentiality: liveQuoteRequest.request.confidentiality })
-              }),
+              binding,
               executionMode: executionSourceMode,
               feeSelection: stationEvmEstimate.feeSelection,
               allowCombinedApproval: ordinarySwapRequested || crossChainSendRequested,
@@ -5152,7 +5134,7 @@ function SwapWorkflow({
               sourceAssetKind: walletOwnedSource.asset.asset.kind === 'native' ? 'native' : 'token',
               nativeBalanceRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
               amountIn: swap.amountIn,
-              destinationAssetId: destination.assetId,
+              destinationAssetId: binding.destination.assetId,
               recipientAddress: resolvedRecipientAddress ?? quoteResult.recipient,
               destinationMode,
               customRecipient: requiresRecipientAddress,
@@ -5448,6 +5430,7 @@ function SwapWorkflow({
     isSending,
     liveQuoteKey,
     liveQuoteRequest,
+    quotePurpose,
     ordinarySwapRequested,
     crossChainSendRequested,
     publicPrivacySendRequested,

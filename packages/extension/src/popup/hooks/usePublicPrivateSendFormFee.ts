@@ -9,15 +9,15 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import {
+  createRheaSwapBinding,
   resolveWalletOwnedQuoteAsset,
   selectWalletOwnedQuoteAssetExecution
 } from '@/popup/services/quote-deposit-transfer-client'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
+import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import {
-  createOrdinarySwapFormBinding,
-  estimateOrdinarySwapFormEvmFee,
-  prepareOrdinarySwapFormReview,
-  swapFormFeeErrorMessage,
+  estimateSwapFormEvmFee,
+  prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormEvmFeePreview
 } from '@/popup/services/swap-form-network-fee'
@@ -109,10 +109,8 @@ export function usePublicPrivateSendFormFee(input: {
           reviewCache.current?.quoteHandle === quote.quoteHandle ? reviewCache.current.review : null
         const review =
           cached ??
-          (await prepareOrdinarySwapFormReview({
+          (await prepareSwapFormReview({
             quote,
-            tokenIn,
-            tokenOut,
             swapType: input.swapType,
             requestedAmount,
             isCurrent
@@ -124,15 +122,14 @@ export function usePublicPrivateSendFormFee(input: {
           review.execution.kind !== 'evm-transaction' &&
           review.execution.kind !== 'evm-signature'
         ) {
+          const required = swapFormFeeRequired(review.execution.kind)
           settledKey.current = feeKey
           setState({
             evm: null,
             loading: false,
-            required: swapFormFeeRequired(review.execution.kind),
-            ready: !swapFormFeeRequired(review.execution.kind),
-            error: swapFormFeeRequired(review.execution.kind)
-              ? 'Could not estimate the network fee.'
-              : null
+            required,
+            ready: !required,
+            error: required ? 'Could not estimate the network fee.' : null
           })
           return
         }
@@ -151,10 +148,11 @@ export function usePublicPrivateSendFormFee(input: {
           throw new Error('The selected source asset is unavailable')
         }
 
-        const estimated = await estimateOrdinarySwapFormEvmFee({
+        const estimated = await estimateSwapFormEvmFee({
           source,
           review,
-          binding: createOrdinarySwapFormBinding({
+          binding: createRheaSwapBinding({
+            purpose: 'public-private-send',
             source,
             tokenIn,
             tokenOut,
@@ -211,7 +209,7 @@ export function usePublicPrivateSendFormFee(input: {
           loading: false,
           required: true,
           ready: false,
-          error: swapFormFeeErrorMessage(error)
+          error: getRheaSwapErrorMessage(error)
         })
       }
     })()

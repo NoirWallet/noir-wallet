@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type {
+  PrivateQuotePurpose,
   RheaSwapQuoteView,
   RheaSwapReviewView,
   RheaSwapToken
@@ -9,17 +10,16 @@ import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { isRheaSwapQuoteFresh } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
 import {
+  createRheaSwapBinding,
   quoteDepositTransferClient,
   type QuoteDepositExecutionMode,
   type WalletOwnedQuoteAsset
 } from '@/popup/services/quote-deposit-transfer-client'
+import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import {
-  createOrdinarySwapFormBinding,
-  estimateOrdinarySwapFormEvmFee,
-  swapFormFeeEnabled,
-  prepareOrdinarySwapFormBitcoinFee,
-  prepareOrdinarySwapFormReview,
-  swapFormFeeErrorMessage,
+  estimateSwapFormEvmFee,
+  prepareSwapFormBitcoinFee,
+  prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormBitcoinFeePreview,
   type SwapFormEvmFeePreview
@@ -46,12 +46,7 @@ const idleState: SwapFormNetworkFeeState = {
 }
 
 export function useSwapFormNetworkFee(input: {
-  readonly ordinarySwap: boolean
-  readonly crossChainSend?: boolean
-  readonly shieldConfidentialSwap: boolean
-  readonly viewStep: 'input' | 'review' | 'approval-pending'
-  readonly recoveringApproval: boolean
-  readonly preparingReview: boolean
+  readonly purpose: PrivateQuotePurpose | null
   readonly quote: RheaSwapQuoteView | null
   readonly quoteKey: string | null
   readonly liveQuoteKey: string | null
@@ -66,14 +61,13 @@ export function useSwapFormNetworkFee(input: {
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
-  readonly gasStationSupported?: boolean
   readonly gasStationCatalogLoading?: boolean
   readonly isHardwareWallet: boolean
   readonly isLedgerWallet: boolean
   readonly confidentiality?: 'basic'
   readonly setDepositAddress: (address: string) => void
 }): SwapFormNetworkFeeState {
-  const enabled = swapFormFeeEnabled(input)
+  const purpose = input.purpose
   const [state, setState] = useState<SwapFormNetworkFeeState>(idleState)
   const sequence = useRef(0)
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
@@ -85,7 +79,6 @@ export function useSwapFormNetworkFee(input: {
     input.feeTier,
     input.customFee,
     input.stationPaysGas,
-    input.gasStationSupported === true,
     input.gasStationCatalogLoading === true,
     input.executionMode,
     input.walletOwnedSource?.family ?? (input.isZecSource ? 'zcash' : null)
@@ -99,7 +92,7 @@ export function useSwapFormNetworkFee(input: {
     }
 
     if (
-      !enabled ||
+      !purpose ||
       !input.quote ||
       !input.quoteKey ||
       input.quoteKey !== input.liveQuoteKey ||
@@ -142,10 +135,8 @@ export function useSwapFormNetworkFee(input: {
           reviewCache.current?.quoteHandle === quote.quoteHandle ? reviewCache.current.review : null
         const review =
           cached ??
-          (await prepareOrdinarySwapFormReview({
+          (await prepareSwapFormReview({
             quote,
-            tokenIn,
-            tokenOut,
             swapType,
             requestedAmount,
             isCurrent
@@ -175,12 +166,11 @@ export function useSwapFormNetworkFee(input: {
           throw new Error('The selected source asset is unavailable')
         }
 
-        if (
-          input.walletOwnedSource.family === 'evm' &&
-          (review.execution.kind === 'evm-transaction' || review.execution.kind === 'evm-signature')
-        ) {
-          const binding = createOrdinarySwapFormBinding({
-            source: input.walletOwnedSource,
+        const source = input.walletOwnedSource
+        const createBinding = () =>
+          createRheaSwapBinding({
+            source,
+            purpose,
             tokenIn,
             tokenOut,
             quote,
@@ -188,17 +178,21 @@ export function useSwapFormNetworkFee(input: {
             portfolio: input.portfolio,
             confidentiality: input.confidentiality
           })
-          const estimated = await estimateOrdinarySwapFormEvmFee({
-            source: input.walletOwnedSource,
+        if (
+          source.family === 'evm' &&
+          (review.execution.kind === 'evm-transaction' || review.execution.kind === 'evm-signature')
+        ) {
+          const estimated = await estimateSwapFormEvmFee({
+            source,
             review,
-            binding,
+            binding: createBinding(),
             executionMode: input.executionMode,
             isHardwareWallet: input.isHardwareWallet,
             isLedgerWallet: input.isLedgerWallet,
             feeTier: input.feeTier,
             customFee: input.customFee,
             stationPaysGas: input.stationPaysGas,
-            allowStationFallback: input.gasStationSupported === true,
+            allowCombinedApproval: true,
             isCurrent
           })
           if (!isCurrent() || estimated.kind === 'cancelled') return
@@ -239,24 +233,12 @@ export function useSwapFormNetworkFee(input: {
           return
         }
 
-        if (
-          input.walletOwnedSource.family === 'bitcoin' &&
-          review.execution.kind === 'bitcoin-transfer'
-        ) {
-          const binding = createOrdinarySwapFormBinding({
-            source: input.walletOwnedSource,
-            tokenIn,
-            tokenOut,
-            quote,
-            review,
-            portfolio: input.portfolio,
-            confidentiality: input.confidentiality
-          })
+        if (source.family === 'bitcoin' && review.execution.kind === 'bitcoin-transfer') {
           discardBitcoin()
-          const bitcoin = await prepareOrdinarySwapFormBitcoinFee({
-            source: input.walletOwnedSource,
+          const bitcoin = await prepareSwapFormBitcoinFee({
+            source,
             review,
-            binding,
+            binding: createBinding(),
             feeTier: input.feeTier,
             executionMode: input.executionMode,
             isCurrent
@@ -298,7 +280,7 @@ export function useSwapFormNetworkFee(input: {
           loading: false,
           required: true,
           ready: false,
-          error: swapFormFeeErrorMessage(error)
+          error: getRheaSwapErrorMessage(error)
         })
       }
     })()
@@ -307,7 +289,7 @@ export function useSwapFormNetworkFee(input: {
       sequence.current += 1
     }
   }, [
-    enabled,
+    purpose,
     feeKey,
     input.quote,
     input.quoteKey,
@@ -323,7 +305,6 @@ export function useSwapFormNetworkFee(input: {
     input.feeTier,
     input.customFee,
     input.stationPaysGas,
-    input.gasStationSupported,
     input.gasStationCatalogLoading,
     input.isHardwareWallet,
     input.isLedgerWallet,
@@ -340,7 +321,7 @@ export function useSwapFormNetworkFee(input: {
     []
   )
 
-  if (!enabled) return idleState
+  if (!purpose) return idleState
   if (input.isZecSource) {
     return {
       ...state,

@@ -13,6 +13,7 @@ import {
 } from '@/core/transactions/domain'
 import type { QuoteResult, SwapToken } from '@/core/services/intents-api'
 import type {
+  PrivateQuotePurpose,
   RheaSwapQuoteView,
   RheaSwapEvmCallView,
   RheaSwapReviewView,
@@ -21,6 +22,7 @@ import type {
 import {
   getRheaSwapQuoteDeadline,
   RHEA_SWAP_CHAIN_CATALOG,
+  rheaFeePurpose,
   resolveRheaSwapCanonicalAssetId
 } from '@/core/services/rhea-swap'
 import {
@@ -191,15 +193,15 @@ type NearIntentsQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult'
 
 export function createRheaSwapBinding(input: {
   readonly source: WalletOwnedQuoteAsset
-  readonly destinationAssetId: string
-  readonly destinationChainId: string
+  readonly portfolio: PortfolioReadModel | null
+  readonly purpose: PrivateQuotePurpose
   readonly tokenIn: RheaSwapToken
   readonly tokenOut: RheaSwapToken
   readonly quote: RheaSwapQuoteView
   readonly review: RheaSwapReviewView
   readonly confidentiality?: 'basic'
-  readonly userAction?: 'transfer'
 }): RheaSwapTransactionBinding {
+  const destination = resolveRheaSwapDestinationIdentity(input.tokenOut, input.portfolio)
   const sourceTarget =
     input.review.execution.kind === 'evm-signature' ||
     input.review.execution.kind === 'solana-transaction'
@@ -222,7 +224,7 @@ export function createRheaSwapBinding(input: {
     schemaVersion: 1,
     provider: 'rhea-cross-chain-dex',
     kind: 'swap',
-    ...(input.userAction === undefined ? {} : { userAction: input.userAction }),
+    ...(rheaFeePurpose(input.purpose) === 'send' ? { userAction: 'transfer' } : {}),
     quoteHandle: input.quote.quoteHandle,
     executionId: input.review.executionId,
     router: input.review.router,
@@ -240,8 +242,8 @@ export function createRheaSwapBinding(input: {
       protocolAssetId: input.tokenIn.assetId
     },
     destination: {
-      chainId: input.destinationChainId,
-      assetId: input.destinationAssetId,
+      chainId: destination.chainId,
+      assetId: destination.assetId,
       protocolChainId: input.tokenOut.rheaChainId,
       protocolAssetId: input.tokenOut.assetId,
       recipient: input.quote.recipient,
