@@ -195,6 +195,8 @@ test('a letter is checked before it goes, with a message for each field', () => 
   assert.match(problems.letter, /at least 30 characters/)
   assert.equal(letterProblems({ ...DRAFT, letter: '' }).letter, 'Write your letter first.')
   assert.match(letterProblems({ ...DRAFT, address: '' }).address, /Add the shielded ZEC address/)
+  assert.match(letterProblems({ ...DRAFT, address: 'tu1exampleaddress' }).address, /Quantum-Safe/)
+  assert.match(letterProblems({ ...DRAFT, address: 'tutest1exampleaddress' }).address, /testnet/)
   assert.match(letterProblems({ ...DRAFT, address: `${SAPLING.slice(0, -1)}q` }).address, /typos/)
   assert.deepEqual(letterProblems({ ...DRAFT, link: 'docs.google.com/document/d/1' }), {})
 })
@@ -205,10 +207,13 @@ test('a contact says whether it is on X or Telegram, or is an email address', ()
     ['x: @noir_fan', 'X-noir_fan'],
     ['Twitter noir_fan', 'X-noir_fan'],
     ['https://x.com/noir_fan', 'X-noir_fan'],
+    ['https://x.com/noir_fan?s=21', 'X-noir_fan'],
+    ['x.com/noir_fan/?t=abc', 'X-noir_fan'],
     ['TG-noir_fan', 'TG-noir_fan'],
     ['tg@noir_fan', 'TG-noir_fan'],
     ['Telegram：@noir_fan', 'TG-noir_fan'],
     ['t.me/noir_fan', 'TG-noir_fan'],
+    ['https://t.me/noir_fan?start=1', 'TG-noir_fan'],
     ['fan@example.com', 'fan@example.com'],
     ['X-noir_fan, TG-fan_noir', 'X-noir_fan, TG-fan_noir'],
     // Leaving it out is fine
@@ -219,7 +224,15 @@ test('a contact says whether it is on X or Telegram, or is an email address', ()
     assert.equal(letterPayload({ ...DRAFT, contact: typed }, null).contact, sent, typed)
   }
   // Nobody could tell where these belong
-  for (const typed of ['@noir_fan', 'noir_fan', 'xavier', 'X-', 'X-noir_fan, @fan_noir']) {
+  for (const typed of [
+    '@noir_fan',
+    'noir_fan',
+    'xavier',
+    'X-',
+    'X-noir_fan?',
+    'https://x.com/noir_fan/status/123',
+    'X-noir_fan, @fan_noir'
+  ]) {
     assert.equal(contactOf(typed), null, typed)
     assert.match(letterProblems({ ...DRAFT, contact: typed }).contact, /X-name or TG-name/, typed)
   }

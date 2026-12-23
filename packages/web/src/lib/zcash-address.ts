@@ -10,7 +10,7 @@
 
 export type AddressCheck =
   | { ok: true; address: string }
-  | { ok: false; problem: 'empty' | 'transparent' | 'testnet' | 'invalid' }
+  | { ok: false; problem: 'empty' | 'transparent' | 'quantumSafe' | 'testnet' | 'invalid' }
 
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
@@ -83,9 +83,14 @@ export function checkShieldedAddress(input: string): AddressCheck {
   if (text === '') return { ok: false, problem: 'empty' }
   const lower = text.toLowerCase()
   if (/^(?:t1|t3|tex1)/.test(lower)) return { ok: false, problem: 'transparent' }
-  if (/^(?:utest1|uregtest1|ztestsapling1|zregtestsapling1|tm|textest1)/.test(lower)) {
+  if (
+    /^(?:utest1|uregtest1|ztestsapling1|zregtestsapling1|tm|t2|textest1|tutest1|turegtest1)/.test(
+      lower
+    )
+  ) {
     return { ok: false, problem: 'testnet' }
   }
+  if (lower.startsWith('tu1')) return { ok: false, problem: 'quantumSafe' }
   if (lower.startsWith('u1')) {
     const decoded = decodeBech32(text, 'bech32m', UNIFIED_MAX_LENGTH)
     const bytes = decoded?.prefix === 'u' ? toBytes(decoded.words) : null
