@@ -183,7 +183,11 @@ export type VotingErrorCode =
   | 'NETWORK_MISMATCH'
   | 'WALLET_NOT_SYNCED'
   | 'NOT_ELIGIBLE'
+  | 'SNAPSHOT_FETCH_FAILED'
+  | 'SNAPSHOT_VALIDATION_FAILED'
+  | 'PIR_UNAVAILABLE'
   | 'PIR_SNAPSHOT_MISMATCH'
+  | 'PIR_QUERY_FAILED'
   | 'PROOF_FAILED'
   | 'PERSISTENCE_FAILED'
   | 'SUBMISSION_REJECTED'
@@ -225,9 +229,24 @@ export interface VotingProposal {
   title: string
   options: string[]
 }
+export interface VotingHistoryRound {
+  roundId: string
+  name: string
+  description: string
+  endsAt: string
+  proposalCount: number
+  status: 'tallying' | 'closed'
+}
+export interface VotingRoundDisplay {
+  roundId: string
+  description: string
+  proposalDescriptions: { proposalId: number; description: string }[]
+}
 export interface VotingDiscovery {
   accepted: VotingRoundSummary[]
   rejected: VotingRejectedRound[]
+  history: VotingHistoryRound[]
+  display: VotingRoundDisplay[]
   configFingerprint: string
 }
 export type VotingEligibilityReason = 'INSUFFICIENT_SNAPSHOT_VALUE' | 'INSUFFICIENT_VOTING_POWER'
@@ -498,7 +517,8 @@ export class WebVotingSession {
   submitDelegation(
     round_id: string,
     usk: UnifiedSpendingKey,
-    seed_fingerprint: SeedFingerprint
+    seed_fingerprint: SeedFingerprint,
+    retry_rejected?: boolean | null
   ): Promise<VotingActionResult>
   readonly storageKey: string
 }
@@ -1603,7 +1623,8 @@ export interface InitOutput {
     b: number,
     c: number,
     d: number,
-    e: number
+    e: number,
+    f: number
   ) => number
   readonly webwallet_bench_download_range: (a: number, b: number, c: number) => number
   readonly webwallet_bench_prepare_sync_batch_timed: (a: number, b: number, c: number) => number
@@ -1942,11 +1963,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22251: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22268: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14281: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22253: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14205: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22261: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22278: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14291: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22263: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14215: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

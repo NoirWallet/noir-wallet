@@ -186,7 +186,12 @@ export function createZcashVotingRuntime({
         throw error
       }
       setStage('wasm-call')
-      return session.submitDelegation(roundId, spendingKey, seedFingerprint)
+      return session.submitDelegation(
+        roundId,
+        spendingKey,
+        seedFingerprint,
+        request.retryRejected === true
+      )
     })
   }
 
