@@ -541,6 +541,23 @@ test('loads history for a runtime-discovered Token using its trusted CoinGecko I
   expect(requests[0].searchParams.get('days')).toBe('1')
 })
 
+test('offers the All range only where keyless history reaches past one year', () => {
+  const mappings = createMappings()
+  const service = new AssetMarketHistoryService({
+    mappings,
+    cache: { get: async () => null, put: async () => {} }
+  })
+  const ranges = marketAssetId =>
+    service.getAvailableRanges(
+      mappings.find(mapping => mapping.marketAssetId === marketAssetId).assetId
+    )
+
+  expect(ranges('zcash')).toContain('all')
+  for (const marketAssetId of ['solana', 'near']) {
+    expect(ranges(marketAssetId)).toEqual(['1d', '1w', '1m', '3m', '1y'])
+  }
+})
+
 test('returns stale cache on a provider failure and expires it at the safety boundary', async () => {
   const mapping = createMappings()[0]
   let now = 10_000

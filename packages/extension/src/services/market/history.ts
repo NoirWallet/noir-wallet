@@ -44,7 +44,7 @@ const COIN_GECKO_RANGE_QUERY: Readonly<
   '1m': Object.freeze({ days: '30', interval: 'daily' }),
   '3m': Object.freeze({ days: '90', interval: 'daily' }),
   '1y': Object.freeze({ days: '365', interval: 'daily' }),
-  all: Object.freeze({ days: 'max', interval: 'daily' })
+  all: Object.freeze({ days: '365', interval: 'daily' })
 })
 
 const GECKO_RANGE_QUERY: Readonly<
@@ -313,7 +313,7 @@ export class MarketHistoryProvider {
       `${COIN_GECKO_MARKET_CHART_URL}/${encodeURIComponent(platformId)}/contract/${encodeURIComponent(mapping.fallback.contractAddress)}/market_chart`
     )
     url.searchParams.set('vs_currency', 'usd')
-    url.searchParams.set('days', range === 'all' ? '365' : COIN_GECKO_RANGE_QUERY[range].days)
+    url.searchParams.set('days', COIN_GECKO_RANGE_QUERY[range].days)
     url.searchParams.set('precision', 'full')
     try {
       return parseCoinGeckoMarketChartResponse(await request(url, this.options))
