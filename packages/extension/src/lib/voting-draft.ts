@@ -60,7 +60,11 @@ async function activeAccount() {
   return { network: DEFAULT_NETWORK, walletId: state.currentWalletId, accountId: account.id }
 }
 
-function validChoices(proposals: readonly VotingProposal[], value: unknown): VotingChoices {
+function validChoices(
+  proposals: readonly VotingProposal[],
+  value: unknown,
+  saved: boolean
+): VotingChoices {
   if (!isRuntimeRecord(value)) return {}
   const choices: Record<number, number | 'skip'> = {}
   const seen = new Set<number>()
@@ -69,7 +73,7 @@ function validChoices(proposals: readonly VotingProposal[], value: unknown): Vot
     seen.add(proposalId)
     const choice = value[proposalId]
     if (
-      choice === 'skip' ||
+      (saved && choice === 'skip') ||
       (typeof choice === 'number' &&
         Number.isSafeInteger(choice) &&
         choice >= 0 &&
@@ -80,11 +84,17 @@ function validChoices(proposals: readonly VotingProposal[], value: unknown): Vot
   return choices
 }
 
-export function votingSessionEpoch(walletId: string) {
+function votingSessionEpoch(walletId: string) {
   return chrome.storage.session
     .get(CREDENTIAL_SESSION_DESCRIPTOR_KEY)
     .then(data => sessionEpoch(data[CREDENTIAL_SESSION_DESCRIPTOR_KEY], walletId))
     .catch(() => null)
+}
+
+export async function activeVotingEpoch(scope: VotingDraftScope) {
+  const active = await activeAccount()
+  if (!active || !matchesAccount(active, scope)) return null
+  return votingSessionEpoch(scope.walletId)
 }
 
 async function accessDraft(
@@ -117,7 +127,7 @@ async function accessDraft(
       if (!isRuntimeRecord(draft)) return null
       if (draft.kind === 'used') return { kind: 'used' }
       if (draft.roster !== roster || (draft.kind !== 'draft' && draft.kind !== 'saved')) return null
-      const choices = validChoices(proposals, draft.choices)
+      const choices = validChoices(proposals, draft.choices, draft.kind === 'saved')
       if (draft.kind === 'saved' && Object.keys(choices).length !== proposals.length) return null
       return { kind: draft.kind, choices }
     }
@@ -141,23 +151,24 @@ async function accessDraft(
 
 export async function readVotingRecord(
   scope: VotingDraftScope,
-  proposals: readonly VotingProposal[] = []
+  proposals: readonly VotingProposal[] = [],
+  epoch?: string
 ): Promise<VotingRecord | null> {
-  return accessDraft(scope, proposals).catch(() => null)
+  return accessDraft(scope, proposals, undefined, epoch).catch(() => null)
 }
 
 export async function saveVotingRecord(
   scope: VotingDraftScope,
   proposals: readonly VotingProposal[],
   record: VotingRecord,
-  epoch?: string | null
+  epoch: string
 ): Promise<void> {
-  if (!epoch && record.kind !== 'draft') return
+  if (!epoch) return
   const update =
     record.kind === 'used'
       ? record
-      : { ...record, choices: validChoices(proposals, record.choices) }
-  await accessDraft(scope, proposals, update, epoch ?? undefined)
+      : { ...record, choices: validChoices(proposals, record.choices, record.kind === 'saved') }
+  await accessDraft(scope, proposals, update, epoch)
 }
 
 export async function clearVotingDraft(scope: VotingDraftScope): Promise<void> {

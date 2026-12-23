@@ -537,11 +537,11 @@ export const rustsecp256k1_v0_14_default_error_callback_fn: (a: number, b: numbe
 export const rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
 export const rustsecp256k1_v0_14_context_create: (a: number) => number
 export const rustsecp256k1_v0_14_context_destroy: (a: number) => void
-export const __wasm_bindgen_func_elem_22243: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_22260: (a: number, b: number, c: number, d: number) => void
-export const __wasm_bindgen_func_elem_14273: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_22245: (a: number, b: number, c: number) => void
-export const __wasm_bindgen_func_elem_14197: (a: number, b: number) => void
+export const __wasm_bindgen_func_elem_22251: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_22268: (a: number, b: number, c: number, d: number) => void
+export const __wasm_bindgen_func_elem_14281: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_22253: (a: number, b: number, c: number) => void
+export const __wasm_bindgen_func_elem_14205: (a: number, b: number) => void
 export const memory: WebAssembly.Memory
 export const __wbindgen_export: (a: number, b: number) => number
 export const __wbindgen_export2: (a: number, b: number, c: number, d: number) => number
