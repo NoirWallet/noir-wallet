@@ -1,5 +1,5 @@
 import { request } from '@/lib/fetch'
-import { NOIR_API_ORIGIN } from '@/services/noir-api-client'
+import { NOIR_API_URL } from '@/services/noir-api-client'
 
 type LoginProof = {
   family?: 'zec' | 'evm'
@@ -16,7 +16,7 @@ const EVM_LOGIN_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
 /** The proof is created by the trusted keyring/Worker; this module never receives a private key. */
 export class AccountTokenClient {
   constructor(
-    private readonly origin: string = NOIR_API_ORIGIN,
+    private readonly origin: string = NOIR_API_URL,
     private readonly fetcher?: typeof fetch
   ) {
     const url = new URL(origin)

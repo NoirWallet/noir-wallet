@@ -26,7 +26,7 @@ async function readPopupAccountToken(): Promise<string | null> {
   return response.result
 }
 
-/** Shared popup client. Origin defaults to NOIR_API_ORIGIN; tokenProvider supplies the Bearer token. */
+/** Shared popup client. Origin defaults to NOIR_API_URL; tokenProvider supplies the Bearer token. */
 export const gasStationApi = new GasStationApi({
   tokenProvider: readPopupAccountToken
 })

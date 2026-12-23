@@ -1,10 +1,9 @@
 import { request } from '@/lib/fetch'
 
-/** Backend service selection follows build channel, never wallet Mainnet/Testnet Mode. */
-export const NOIR_API_ORIGIN =
-  typeof __BUILD_CHANNEL__ !== 'undefined' && __BUILD_CHANNEL__ === 'production'
-    ? 'https://api.zknoir.com'
-    : 'https://apinoir.refburrow.top'
+/** Backend service selection follows NOIR_API_URL, never wallet Mainnet/Testnet Mode. */
+const configuredNoirApiUrl =
+  typeof __NOIR_API_URL__ === 'string' ? __NOIR_API_URL__.trim().replace(/\/+$/, '') : ''
+export const NOIR_API_URL = configuredNoirApiUrl || 'https://api.zknoir.com'
 
 /** Shared transport; feature clients restrict paths and authentication. */
 export type TokenProvider = () => string | null | undefined | Promise<string | null | undefined>
@@ -75,7 +74,7 @@ export class NoirApiClient {
   private readonly tokenProvider: TokenProvider | undefined
 
   constructor(options: NoirApiClientOptions = {}) {
-    const url = new URL(options.baseUrl ?? NOIR_API_ORIGIN)
+    const url = new URL(options.baseUrl ?? NOIR_API_URL)
     if (
       !['https:', 'http:'].includes(url.protocol) ||
       url.username ||

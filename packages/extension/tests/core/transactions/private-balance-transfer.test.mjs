@@ -354,6 +354,14 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
   let isCrossChain = true
   let transactionChain = 1
   const discarded = []
+  const estimated = []
+  const nativeFee = {
+    chainId: 'eip155:1',
+    maximumFeeWei: '21000000000000',
+    maxFeePerGasWei: '1000000000',
+    maxPriorityFeePerGasWei: '100000000',
+    gasLimit: '21000'
+  }
   const originalChrome = globalThis.chrome
   globalThis.chrome = {
     runtime: {
@@ -380,7 +388,7 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
                   kind: 'evm-transaction',
                   chain: '1',
                   approvalRequired: false,
-                  target: null,
+                  target: recipient,
                   amountRaw: amountIn
                 }
               }
@@ -398,11 +406,14 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
                   from: sender,
                   to: recipient,
                   value: amountIn,
-                  data: '0x1234'
+                  data: '0x'
                 },
                 approval: null
               }
             }
+          case 'ESTIMATE_EVM_TRANSFER_FEE':
+            estimated.push(message)
+            return { result: nativeFee }
           default:
             throw new Error(`Unexpected runtime message ${message.type}`)
         }
@@ -413,7 +424,7 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
     const input = {
       ...ethereum,
       destinationAsset: arbitrum.asset,
-      nativeFeeAsset: null,
+      nativeFeeAsset: ethereum.asset,
       amountRaw: amountIn,
       sender,
       recipient,
@@ -422,7 +433,21 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
       quoteMode: 'fast',
       signal: new AbortController().signal
     }
-    await expect(estimateDirectTransfer(input)).resolves.toMatchObject({ routeFeeRaw: null })
+    await expect(estimateDirectTransfer(input)).resolves.toMatchObject({
+      routeFeeRaw: null,
+      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: {
+          assetId: ethereum.asset.asset.id,
+          recipient,
+          amountRaw: amountIn
+        },
+        executionMode: 'main'
+      }
+    ])
     expect(request).toMatchObject({
       fromChain: '1',
       toChain: '42161',
@@ -436,8 +461,23 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
       confidentiality: 'basic'
     })
     purpose = 'private-cross-chain-withdraw'
+    estimated.length = 0
     const withdraw = { ...input, executionMode: 'private' }
-    await expect(estimateDirectTransfer(withdraw)).resolves.toMatchObject({ routeFeeRaw: null })
+    await expect(estimateDirectTransfer(withdraw)).resolves.toMatchObject({
+      routeFeeRaw: null,
+      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: {
+          assetId: ethereum.asset.asset.id,
+          recipient,
+          amountRaw: amountIn
+        },
+        executionMode: 'private'
+      }
+    ])
     transactionChain = 42161
     await expect(estimateDirectTransfer(withdraw)).rejects.toThrow('Cross-chain transfer execution')
     isCrossChain = false

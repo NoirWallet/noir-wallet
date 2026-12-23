@@ -16,8 +16,13 @@ import {
   createGasStationPreview,
   gasStationSubmissionCopy,
   useGasStationCatalog,
+  useGasStationFormFeeBalance,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
+import {
+  getEvmSendNativeFeeError,
+  resolveEvmSendNetworkFeeNotice
+} from '@/popup/services/evm-send-validation'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import {
   SendFormActions,
@@ -60,6 +65,28 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
     family: state.chain.chain.family,
     sourceDomain: 'public'
   })
+  const nativeFeeError = getEvmSendNativeFeeError({
+    assetKind: state.asset.asset.kind,
+    payer: state.gasPayer,
+    tokenFeeBalanceError: state.tokenFeeBalanceError,
+    previewBalanceError: state.previewBalanceError
+  })
+  const stationFee = useGasStationFormFeeBalance({
+    enabled: gasStation.supported && nativeFeeError !== null,
+    walletId: state.walletId,
+    networkMode: state.networkMode,
+    chainId: state.chain.chain.id,
+    feeAmountRaw: state.feePreview.amountRaw,
+    feeLoading: state.feePreview.loading,
+    l1FeeWei: state.feePreview.details?.l1FeeWei
+  })
+  const networkFeeMessage = resolveEvmSendNetworkFeeNotice({
+    nativeFeeError,
+    nativeSymbol: state.nativeSymbol,
+    gasStationSupported: gasStation.supported,
+    stationAvailable: stationFee.available,
+    stationFreezeUsd: stationFee.freezeUsd
+  })
   return (
     <SendTransferScreen
       form={{
@@ -71,12 +98,8 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
           <EvmSendRouteDetails
             state={state}
             networkFeeNotice={
-              !fields.recipient.invalid &&
-              state.gasPayer !== 'station' &&
-              state.tokenFeeBalanceError &&
-              !gasStation.loading &&
-              !gasStation.supported
-                ? { message: state.tokenFeeBalanceError }
+              !fields.recipient.invalid && networkFeeMessage
+                ? { message: networkFeeMessage }
                 : state.sendPrivately && state.privateFormFeeError
                   ? { message: state.privateFormFeeError, tone: 'warning' }
                   : null
@@ -119,7 +142,7 @@ function getEvmSendFields(state: EvmSendTransferState, t: Translator): SendFormA
   const recipientInvalid = Boolean(state.recipient && !state.validRecipient)
   const insufficientBalance =
     state.coverDebitExceedsBalance ||
-    Boolean(state.previewBalanceError) ||
+    (asset.asset.kind === 'native' && Boolean(state.previewBalanceError)) ||
     (state.domainAvailableRaw !== null &&
       state.amountRaw !== null &&
       !(sendPrivately && state.feeCoverage === 'cover') &&

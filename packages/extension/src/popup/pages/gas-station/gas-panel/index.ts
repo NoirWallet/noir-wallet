@@ -14,6 +14,7 @@ export {
   useGasStationPayment,
   useGasStationSupport
 } from './use-gas-station-payment'
+export { useGasStationFormFeeBalance } from './use-form-fee-balance'
 export { confirmWithGasStation } from './confirm'
 export { gasStationSubmissionCopy } from './submission'
 export { GasStationFeeControl, GasStationFeeDisplay } from './fee-control'

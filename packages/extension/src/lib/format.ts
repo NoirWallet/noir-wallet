@@ -94,6 +94,13 @@ export function formatInsufficientBalance(symbol?: string): string {
   return displaySymbol ? `Insufficient ${displaySymbol} balance` : 'Insufficient balance'
 }
 
+export function formatInsufficientNativeAndGasStationBalance(symbol?: string): string {
+  const displaySymbol = formatSymbol(symbol)
+  return displaySymbol
+    ? `Insufficient ${displaySymbol} and Gas Station balance.`
+    : 'Insufficient Gas Station balance.'
+}
+
 const explorerUrls: Record<string, string> = {
   near: 'https://nearblocks.io',
   solana: 'https://solscan.io',
