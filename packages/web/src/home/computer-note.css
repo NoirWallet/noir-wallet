@@ -1,0 +1,101 @@
+/* The note an install link opens on a phone or tablet (ComputerNote.tsx): a native dialog over a
+   dimmed, blurred page, in the look of the Public Review on /feedback. It sits outside the pages, so
+   it sets its own type. */
+.cn {
+  width: min(400px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid #34343d;
+  border-radius: 4px;
+  background: #16161d;
+  color: #fff;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-variation-settings: 'opsz' 14;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.cn::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.cn[open] {
+  animation: cn-rise 0.3s ease-out;
+}
+@keyframes cn-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+/* The note takes focus itself when it opens, without an outline */
+.cn:focus {
+  outline: none;
+}
+.cn-in {
+  position: relative;
+  padding: 28px 22px 24px;
+}
+.cn h2 {
+  margin: 0;
+  padding-right: 36px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.cn p {
+  margin: 10px 0 0;
+  font-size: 16px;
+  font-weight: 300;
+  line-height: 1.55;
+  color: #d9d9d9;
+}
+.cn b {
+  font-weight: 600;
+  color: #fff;
+}
+.cn .btn {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 20px;
+  font-size: 16px;
+}
+.cn .cn-fine {
+  margin-top: 16px;
+  font-size: 14px;
+  color: var(--mute-2);
+}
+/* Close: no outline, just a soft round backdrop on hover and keyboard focus */
+.cn-close {
+  position: absolute;
+  top: 18px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.cn-close:hover,
+.cn-close:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.12);
+}
+.cn-close svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn[open] {
+    animation: none;
+  }
+}

@@ -32,7 +32,7 @@ No. When you send from your Incognito account, or use **Send privately**, the pa
 
 ### Which chains does Noir support?
 
-Noir V2 supports Zcash and EVM networks, including Ethereum, BNB Chain, Base and Arbitrum. Bitcoin, NEAR and Solana are coming next.
+Noir V2 supports Zcash and EVM networks, including Ethereum, BNB Chain, Base, Arbitrum and Polygon. Bitcoin, NEAR and Solana accounts are coming next.
 
 ### Is there a mobile app?
 
@@ -42,11 +42,11 @@ A mobile version is planned for Q1 2027. Only install Noir from links shared on 
 
 ### How is Noir different from a privacy pool or mixer?
 
-Noir is a wallet, not a single privacy protocol. It sends each transaction through the right privacy partner (NEAR Intents, Zama, Zcash, Railgun or Tacit), and you keep a normal Public account alongside it.
+Noir is a wallet, not a single privacy protocol. It sends each transaction through the right privacy partner, Zcash or NEAR Intents today, and you keep a normal Public account alongside it. Railgun, Privacy Pool and Zama are coming next.
 
 ### Is Noir compliant?
 
-Noir is a self-custodial wallet that works with established privacy partners: NEAR Intents, Zama, Zcash, Railgun and Tacit. Each transaction goes through the partner best suited to it, and your Public account works like any regular wallet.
+Noir is a self-custodial wallet that works with established privacy partners, Zcash and NEAR Intents today. Each transaction goes through the partner best suited to it, and your Public account works like any regular wallet.
 
 ## Wallet and addresses
 
@@ -60,7 +60,7 @@ No. Shielding moves funds into the shielded pool, but the original transparent t
 
 ### Why did my shielded (u1) address change? Can I get the old one back?
 
-Zcash wallets can rotate shielded addresses to improve privacy. Noir rotates your shielded address only when you click **Rotate**. Your previous addresses still belong to the same wallet, and any funds sent to them arrive in the same balance.
+Zcash wallets can rotate shielded addresses to improve privacy. Noir changes yours only when you select **Generate new shielded address** in the account's **Zcash settings**. Your previous addresses still belong to the same wallet, and any funds sent to them arrive in the same balance.
 
 You can also choose a previously generated address from your account's shielded-address history. Your transparent (t1) address never changes.
 
@@ -76,11 +76,11 @@ Yes. Noir supports both 12-word and 24-word recovery phrases. With a 12-word phr
 
 The birthday height is the block where your wallet was created, so Noir knows where to start scanning. Pick the date you first used the wallet, or an earlier date if you're not sure. If the date is too late, some funds may not show up. If it's too early, syncing just takes longer.
 
-You set it with **Restore Zcash history** when you import the phrase. See [Install and set up](/wallet-guide/install-and-setup).
+You set it with **Restore Zcash Account** when you import the phrase. See [Install and set up](/wallet-guide/install-and-setup).
 
 ### Why does my Incognito account have no gas?
 
-Your Incognito account starts empty, so it has none of the network's native token, such as ETH, to pay fees with. Use **Shield** to move gas into it. **Don't send to it directly from your Public account, because that links the two accounts on-chain.**
+Your Incognito account starts empty, so it has none of the network's native token, such as ETH, to pay fees with. To add some, open **Incognito** and choose **Deposit**. **Don't send to it directly from your Public account, because that links the two accounts on-chain.** If you enter your own Incognito address in **Send**, Noir stops the payment and offers **Deposit** instead.
 
 ## Balances, sending and swaps
 
@@ -92,7 +92,7 @@ Usually your wallet hasn't finished syncing. Use Noir on a desktop or laptop, ke
 
 Restoring requires scanning Zcash history to discover notes and transactions. Keep the browser available until the initial scan catches up. If sync pauses, check the connection.
 
-If local sync data is quarantined because it cannot be recovered, automatic synchronization pauses until you use **Resync Zcash** under **Actions** in the current account's details or in its Zcash settings. Resync rebuilds that wallet's local Zcash scan data and leaves its credentials and other chains' data unchanged.
+If local sync data is quarantined because it cannot be recovered, automatic synchronization pauses until you use **Resync Zcash** in the current account's **Zcash settings**. Resync rebuilds that wallet's local Zcash scan data and leaves its credentials and other chains' data unchanged.
 
 ### What does "unspendable" mean?
 

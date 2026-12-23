@@ -2,9 +2,14 @@
 
 Verify Noir Wallet Zcash messages offline in Node.js or a browser. No wallet, RPC endpoint or CDN is required.
 
+It is not on npm yet. Build the package in a checkout of the [wallet repository](https://github.com/NoirWallet/noir-wallet):
+
 ```sh
-npm install @noir-wallet/zcash-verify
+pnpm install --frozen-lockfile
+pnpm --filter @noir-wallet/zcash-verify pack
 ```
+
+Then add the tarball to your application with `npm install <path-to-tarball>`.
 
 ```ts
 import { verifyMessage } from '@noir-wallet/zcash-verify'

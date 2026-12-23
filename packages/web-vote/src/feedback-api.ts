@@ -43,7 +43,7 @@ export interface StoredLetter extends LetterEntry {
   /** The letter's place in its round, from 1: the team's reference, never shown to the writer */
   number: number
   createdAt: number
-  /** A short hash of the sender's IP address, to spot one sender behind several addresses */
+  /** A short hash of the sender's network (senderOf), to spot one sender behind several addresses */
   sender: string
 }
 

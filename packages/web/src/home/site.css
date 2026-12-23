@@ -250,7 +250,7 @@
 /* The hero's column is narrow: the Soon buttons size to their content so all three fit a row */
 .hero .cta-row .btn.btn-soon {
   min-width: 0;
-  padding: 0 16px;
+  padding: 0 12px;
 }
 .btn-soon em {
   padding: 0 7px;
@@ -271,6 +271,12 @@
     flex: 1;
     min-width: 0;
     padding: 0 12px;
+  }
+}
+/* The narrowest phones: without their icons the two still fit side by side */
+@media (max-width: 359px) {
+  .btn-soon svg {
+    display: none;
   }
 }
 .btn-sm {
