@@ -6,11 +6,5 @@ export async function connectNoirWallet() {
     throw new Error('Install Noir Wallet to continue')
   }
 
-  const connection = await wallet.zcash.connect()
-
-  return {
-    wallet,
-    primaryShieldedAddress: connection.shielded,
-    authorizedAccounts: connection.accounts
-  }
+  return wallet.zcash.connect()
 }

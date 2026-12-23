@@ -1,11 +1,12 @@
 ---
 title: Provider API
-description: Typed reference for Noir Wallet's Zcash API and EVM network requests.
+description: Typed reference for Zcash, EVM network requests, and multichain wallet pages.
 icon: Braces
 ---
 
 The Zcash methods below are available on `wallet.zcash`. Detecting the provider does not connect an
-account or open the wallet. EVM network requests are covered at the end of this guide.
+account or open the wallet. For network management, choose between [custom EVM chains](#evm-network-requests)
+and [Add Networks](#account-networks).
 
 ```ts
 import { getNoirWallet } from '@noir-wallet/sdk'
@@ -359,19 +360,8 @@ export a retained UFVK. Older extensions may reject the method as unsupported.
 <Accordions type="single">
   <Accordion title="accountsChanged — Refresh account-scoped state" id="accountschanged">
 
-```ts
-const handleAccountsChanged = () => {
-  void refreshConnectedState()
-}
-
-wallet.zcash.on('accountsChanged', handleAccountsChanged)
-
-// Component cleanup:
-wallet.zcash.removeListener('accountsChanged', handleAccountsChanged)
-```
-
 After the event, call `getAccounts()` again instead of trusting cached authorization. See
-[Accounts and events](/developers/accounts-and-events) for payload states.
+[Accounts and events](/developers/accounts-and-events#account-changes) for subscription, cleanup, and payload states.
 
   </Accordion>
 
@@ -512,3 +502,12 @@ Call `wallet.multichain.openTokenManager()` from a user action to open the exist
 management page; it resolves to `null`. These methods are also available through `request()`
 as `wallet_getTokenList` and `wallet_openTokenManager`, without parameters. Older providers may
 not support them; feature-detect the convenience methods before rendering the action.
+
+## Account networks
+
+With an active multichain session, call `await wallet.multichain.openNetworkManager()` from a user
+action to open **Add Networks** for the current unlocked software account. The equivalent request is
+`wallet_openNetworkManager` with no parameters. Check that the method exists before showing the
+button, especially with the original 2.2.0 types. It resolves to `null` when the
+wallet opens the page, not when the user saves a selection. Only the user can enable networks here.
+Use `wallet_addEthereumChain` instead to propose a custom EVM chain.

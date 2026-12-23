@@ -40,40 +40,36 @@ yarn add @noir-wallet/sdk@2.2.0 --exact
   </Tab>
 </Tabs>
 
-## Connect from a user action
-
-Call `getNoirWallet()` in the browser. `wallet.zcash.connect()` opens the wallet authorization flow, so invoke it from a deliberate button click.
-
-<include cwd lang="ts" meta='title="sdk-quick-start.ts"'>
-  ./examples/sdk-quick-start.ts
-</include>
-
-`connect()` returns the primary account's top-level `transparent` and `shielded` addresses. Its `accounts` array contains every account the user authorized for read access.
-
 ## Check an existing connection silently
 
-Use `getAccounts()` during application startup. It does not open the wallet and returns `null` when the origin is not connected.
+Call `getNoirWallet()` in the browser. If the provider is available, use `getAccounts()` at startup. It returns `null` when there is no active connection and never opens an approval window.
 
 <include cwd lang="ts" meta='title="silent-connection.ts"'>
   ./examples/silent-connection.ts
 </include>
 
+## Connect from a user action
+
+If the wallet is installed but there is no active connection, call `connectNoirWallet()` from a **Connect** button.
+
+<include cwd lang="ts" meta='title="sdk-quick-start.ts"'>
+  ./examples/sdk-quick-start.ts
+</include>
+
+Both paths return the primary account's `transparent`, `shielded`, and optional `bonsai` addresses. The `accounts` array lists every account authorized for read access.
+
 ## Read balances
 
-```ts
-const balance = await wallet.zcash.getBalance()
+<include cwd lang="ts" meta='title="provider-account-balances.ts"'>
+  ./examples/provider-account-balances.ts
+</include>
 
-console.log(balance.available)
-console.log(balance.shielded)
-console.log(balance.accounts)
-```
-
-`available` excludes pending funds but does not account for destination-specific fees. Use `getMaxTransfer()` after the recipient, memo, funding source, and fee tier are known; a different fee tier during approval can change the final maximum.
+Treat `synced: false` as an unavailable balance, not zero. `available` excludes pending and Quantum-Safe funds. For a **Max** payment, use [getMaxTransfer()](/developers/provider-api#getmaxtransferparams) with the same recipient, memo, and funding source as the send. A different fee tier during approval can change the maximum.
 
 ## Send a transaction
 
-Call `wallet.zcash.sendTransaction()`. The destination property is `to`, and amounts are decimal
-ZEC strings.
+Call `sendZec()` from a **Send** button with the recipient, a decimal ZEC string, and the funding
+source (`'shielded'`, `'transparent'`, or `'bonsai'`). The active authorized account sends the payment.
 
 <include cwd lang="ts" meta='title="send-transaction.ts"'>
   ./examples/send-transaction.ts
@@ -89,7 +85,7 @@ ZEC strings.
 
 <Cards>
   <Card title="Provider API" href="/developers/provider-api">
-    Review balances, max transfer, addresses, signatures, shielding, history, and disconnect.
+    Review balances, Max estimates, signatures, shielding, and wallet pages.
   </Card>
   <Card title="Accounts and events" href="/developers/accounts-and-events">
     Handle authorized account sets and `accountsChanged`.
