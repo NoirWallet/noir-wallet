@@ -59,6 +59,8 @@ export type LetterField = 'letter' | 'link' | 'address' | 'contact'
 const ADDRESS_PROBLEMS = {
   empty: 'Add the shielded ZEC address a prize should go to.',
   transparent: 'That’s a transparent address. Use a shielded one: it starts with u1 or zs1.',
+  quantumSafe:
+    'That’s a public Quantum-Safe address. Use a shielded one: it starts with u1 or zs1.',
   testnet: 'That’s a testnet address. Use a mainnet shielded address: it starts with u1 or zs1.',
   invalid:
     'That doesn’t look like a shielded ZEC address. Check it for typos: it starts with u1 or zs1.'
@@ -97,6 +99,8 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // Where the name is ("X", "tg", "t.me"), something between the two, then the name
 const PROFILE =
   /^(?:https?:\/\/)?(?:www\.)?(x|x\.com|twitter|twitter\.com|tg|telegram|t\.me)(?:\s*[-:：/]\s*@?|\s+@?|@)(\w+)\/?$/i
+// Mobile apps append share query strings ("?s=21") or fragments to profile links
+const PROFILE_URL = /^(?:https?:\/\/)?(?:www\.)?(?:x\.com|twitter\.com|t\.me)\//i
 
 /**
  * A contact the way the team reads it: "X-name", "TG-name" or an email address, or several of them
@@ -110,7 +114,8 @@ export function contactOf(typed: string): string | null {
     .filter(part => part !== '')
     .map(part => {
       if (EMAIL.test(part)) return part
-      const profile = PROFILE.exec(part)
+      const normalized = PROFILE_URL.test(part) ? part.replace(/[?#].*$/, '') : part
+      const profile = PROFILE.exec(normalized)
       if (!profile) return null
       return `${/^(x|twitter)/i.test(profile[1]) ? 'X' : 'TG'}-${profile[2]}`
     })
@@ -168,6 +173,11 @@ export class LetterError extends Error {
 
 const TRY_AGAIN = 'Your letter couldn’t be sent. Please try again in a moment.'
 
+/** The Worker wants a Turnstile token, and the letter's was missing or no longer good */
+export const NOT_CHECKED = new LetterError(
+  'We couldn’t check that a person sent this. Please try again.'
+)
+
 /** What the Worker's error codes mean to the writer */
 const ERRORS: Record<string, LetterError> = {
   INVALID_LETTER: new LetterError(
@@ -182,7 +192,7 @@ const ERRORS: Record<string, LetterError> = {
   RATE_LIMITED: new LetterError(
     'You’ve sent several letters in a short time. Please send this one in an hour.'
   ),
-  TURNSTILE_FAILED: new LetterError('We couldn’t check that a person sent this. Please try again.'),
+  TURNSTILE_FAILED: NOT_CHECKED,
   ROUND_FULL: new LetterError('We can’t take more letters right now. Please try again later.')
 }
 

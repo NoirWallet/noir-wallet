@@ -28,8 +28,9 @@ export const PRIZES = [
 /** How long the winners stay posted before their ZEC goes out, for objections */
 export const OBJECTION_HOURS = 48
 
-/** The HackenProof bug bounty, where security issues are reported instead */
+/** Where security issues go instead, never in public (SECURITY.md): the HackenProof bug bounty, or email */
 export const BUG_BOUNTY_URL: string | null = 'https://hackenproof.com/programs/noirwallet'
+export const SECURITY_EMAIL = 'support@zknoir.com'
 
 export const PERSONAS: readonly { id: Persona; label: string }[] = [
   { id: 'evm', label: 'an EVM user' },
@@ -116,6 +117,12 @@ const longDayFormat = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   timeZone: 'UTC'
 })
+const longDateFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC'
+})
 const shortDayFormat = new Intl.DateTimeFormat('en-US', {
   month: 'short',
   day: 'numeric',
@@ -134,9 +141,9 @@ function utcTime(date: Date): string {
   return `${hours}:${minutes} UTC`
 }
 
-/** "January 4, 00:00 UTC" */
+/** "January 4, 2027, 00:00 UTC" */
 export function longMoment(date: Date): string {
-  return `${longDay(date)}, ${utcTime(date)}`
+  return `${longDateFormat.format(date)}, ${utcTime(date)}`
 }
 
 /** The hero's last sentence: when the round closes, or when letters open */

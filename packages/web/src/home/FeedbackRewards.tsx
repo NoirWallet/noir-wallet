@@ -10,17 +10,20 @@ import './feedback-rewards.css'
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import {
   LetterError,
+  NOT_CHECKED,
   TEST_ROUND,
   isPreviewHost,
   letterPayload,
   letterProblems,
   sendLetter,
   turnstileSiteKey,
+  type LetterDraft,
   type LetterField,
   type Persona,
   type PromptId
 } from '../lib/feedback-letter'
 import { useTurnstile } from '../lib/turnstile'
+import { checkShieldedAddress } from '../lib/zcash-address'
 import { FEEDBACK_REWARDS } from '../seo'
 import { SOCIAL } from './content'
 import {
@@ -31,6 +34,7 @@ import {
   PRIZES,
   PROMPTS,
   ROUND_POOL,
+  SECURITY_EMAIL,
   changeoverLine,
   longMoment,
   programState,
@@ -219,15 +223,26 @@ function Rules({ onReview }: { onReview: () => void }) {
           Public review
           <Icon name="arrow" />
         </button>
-        {BUG_BOUNTY_URL && (
-          <span>
-            Security issue?{' '}
-            <a className="fr-link" href={BUG_BOUNTY_URL} target="_blank" rel="noopener noreferrer">
-              HackenProof
-              <Icon name="external" />
-            </a>
-          </span>
-        )}
+        <span>
+          Security issue? Report it privately:{' '}
+          {BUG_BOUNTY_URL && (
+            <>
+              <a
+                className="fr-link"
+                href={BUG_BOUNTY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                HackenProof
+                <Icon name="external" />
+              </a>{' '}
+              or{' '}
+            </>
+          )}
+          <a className="fr-link" href={`mailto:${SECURITY_EMAIL}`}>
+            {SECURITY_EMAIL}
+          </a>
+        </span>
       </p>
     </aside>
   )
@@ -389,6 +404,23 @@ function LetterForm({
     })
   }
 
+  /** Sends the letter, with a Turnstile token when the Worker wants one (key) */
+  const send = async (letter: LetterDraft, key: string | null) => {
+    // The token takes a few seconds if it isn't there yet
+    const token = key === null ? null : await turnstile.nextToken(10_000)
+    if (key !== null && token === null) {
+      throw new LetterError(
+        'We couldn’t check that a person is writing. If there’s a box to tick above, tick it and send again. If not, copy your letter and reload the page.'
+      )
+    }
+    try {
+      return await sendLetter(letterPayload(letter, token))
+    } finally {
+      // Each token works once
+      if (key !== null) turnstile.reset()
+    }
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!open || sending) return
@@ -403,14 +435,13 @@ function LetterForm({
     setSending(true)
     setError(null)
     try {
-      // With Turnstile on, the letter waits a few seconds for its token if it isn't there yet
-      const token = siteKey ? await turnstile.nextToken(10_000) : null
-      if (siteKey && token === null) {
-        setError('We couldn’t check that a person is writing. Reload the page and try again.')
-        setSending(false)
-        return
-      }
-      const { round } = await sendLetter(letterPayload(letter, token))
+      const { round } = await send(letter, siteKey).catch(async (refusal: unknown) => {
+        // Turnstile went on after this page was opened: load it, and send the letter again
+        const key = refusal === NOT_CHECKED && siteKey === null ? await turnstileSiteKey() : null
+        if (key === null) throw refusal
+        setSiteKey(key)
+        return send(letter, key)
+      })
       onSent(round)
     } catch (caught) {
       const failure = caught instanceof LetterError ? caught : new LetterError(TRY_AGAIN)
@@ -421,10 +452,14 @@ function LetterForm({
         setError(failure.message)
       }
       setSending(false)
-    } finally {
-      // Each token works once
-      if (siteKey) turnstile.reset()
     }
+  }
+
+  /** Tells the writer about a wrong address as they leave the field: a prize would be lost on it */
+  const checkAddress = () => {
+    if (draft.address.trim() === '') return
+    const { address: found } = letterProblems({ ...draft, prompts: [] })
+    if (found) setProblems(current => ({ ...current, address: found }))
   }
 
   const problem = (field: LetterField) =>
@@ -513,11 +548,23 @@ function LetterForm({
           placeholder="my shielded address, u1… or zs1…"
           value={draft.address}
           aria-invalid={problems.address ? true : undefined}
-          aria-describedby={describedBy('address')}
+          aria-describedby={describedBy('address') ?? `${id}-address-hint`}
           onChange={event => edit('address', event.target.value)}
+          onBlur={checkAddress}
         />
       </div>
-      {problem('address')}
+      {problem('address') ?? (
+        <p className="fr-hint" id={`${id}-address-hint`}>
+          {checkShieldedAddress(draft.address).ok ? (
+            <>
+              <Icon name="check" />
+              That’s a shielded address.
+            </>
+          ) : (
+            'In Noir, find it under Receive, ZEC, Zcash Shield.'
+          )}
+        </p>
+      )}
       <div className="fr-line">
         <label htmlFor={`${id}-contact`}>P.S. You can reach me at</label>
         <input
@@ -571,7 +618,7 @@ function LetterForm({
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
             Tell us on Telegram
           </a>
-          .
+          , but never a security issue.
         </p>
       </div>
       <p className="fr-error" role="alert">

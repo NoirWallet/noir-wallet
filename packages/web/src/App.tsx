@@ -8,6 +8,7 @@ import {
   type ComponentType
 } from 'react'
 import { ZendeskControls } from './components/ZendeskControls'
+import { ComputerNote } from './home/ComputerNote'
 import { FeedbackEntry } from './home/FeedbackEntry'
 import { WalletPage } from './home/WalletPage'
 import { currentAddress } from './moved'
@@ -153,6 +154,7 @@ export default function App() {
     <>
       {page}
       {path !== '/feedback' && <FeedbackEntry />}
+      <ComputerNote />
       <ZendeskControls />
     </>
   )

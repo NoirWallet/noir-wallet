@@ -89,13 +89,13 @@ test('six rounds run back to back for two weeks each', () => {
 
 test('the hero says when the round closes, or when letters open', () => {
   const at = iso => roundLine(programState(rounds, new Date(iso)))
-  assert.equal(at('2026-12-20T12:00:00Z'), 'Round 1 opens December 21, 00:00 UTC.')
-  assert.equal(at('2026-12-21T00:00:00Z'), 'Round 1 closes January 4, 00:00 UTC.')
-  assert.equal(at('2027-01-04T00:00:00Z'), 'Round 2 closes January 18, 00:00 UTC.')
-  assert.equal(at('2027-03-14T23:59:00Z'), 'Round 6 closes March 15, 00:00 UTC.')
-  assert.equal(at('2027-03-15T00:00:00Z'), 'The last round closed March 15, 00:00 UTC.')
+  assert.equal(at('2026-12-20T12:00:00Z'), 'Round 1 opens December 21, 2026, 00:00 UTC.')
+  assert.equal(at('2026-12-21T00:00:00Z'), 'Round 1 closes January 4, 2027, 00:00 UTC.')
+  assert.equal(at('2027-01-04T00:00:00Z'), 'Round 2 closes January 18, 2027, 00:00 UTC.')
+  assert.equal(at('2027-03-14T23:59:00Z'), 'Round 6 closes March 15, 2027, 00:00 UTC.')
+  assert.equal(at('2027-03-15T00:00:00Z'), 'The last round closed March 15, 2027, 00:00 UTC.')
   assert.equal(roundLine(programState([], new Date())), 'Round dates are coming soon.')
-  assert.equal(longMoment(new Date('2027-01-04T00:00:00Z')), 'January 4, 00:00 UTC')
+  assert.equal(longMoment(new Date('2027-01-04T00:00:00Z')), 'January 4, 2027, 00:00 UTC')
 })
 
 test('the small print and the sent letter follow the schedule', () => {
@@ -123,7 +123,7 @@ test('a round’s review is to be held while it is open, then in review until it
   assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-22T00:00:00Z')), 'open')
   assert.equal(
     reviewNote(rounds[0], undefined, at('2026-12-22T00:00:00Z')),
-    'Round 1 closes January 4, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
+    'Round 1 closes January 4, 2027, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
   )
   assert.equal(reviewPhase(rounds[0], undefined, at('2027-01-05T00:00:00Z')), 'in-review')
   const review = {
@@ -139,7 +139,7 @@ test('a round’s review is to be held while it is open, then in review until it
   assert.equal(reviewPhase(rounds[0], review, at('2027-01-08T00:00:00Z')), 'posted')
   assert.equal(
     reviewNote(rounds[0], review, at('2027-01-08T00:00:00Z')),
-    'Objections are open until January 9, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
+    'Objections are open until January 9, 2027, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
   )
   const paid = {
     ...review,
@@ -195,6 +195,8 @@ test('a letter is checked before it goes, with a message for each field', () => 
   assert.match(problems.letter, /at least 30 characters/)
   assert.equal(letterProblems({ ...DRAFT, letter: '' }).letter, 'Write your letter first.')
   assert.match(letterProblems({ ...DRAFT, address: '' }).address, /Add the shielded ZEC address/)
+  assert.match(letterProblems({ ...DRAFT, address: 'tu1exampleaddress' }).address, /Quantum-Safe/)
+  assert.match(letterProblems({ ...DRAFT, address: 'tutest1exampleaddress' }).address, /testnet/)
   assert.match(letterProblems({ ...DRAFT, address: `${SAPLING.slice(0, -1)}q` }).address, /typos/)
   assert.deepEqual(letterProblems({ ...DRAFT, link: 'docs.google.com/document/d/1' }), {})
 })
@@ -205,10 +207,13 @@ test('a contact says whether it is on X or Telegram, or is an email address', ()
     ['x: @noir_fan', 'X-noir_fan'],
     ['Twitter noir_fan', 'X-noir_fan'],
     ['https://x.com/noir_fan', 'X-noir_fan'],
+    ['https://x.com/noir_fan?s=21', 'X-noir_fan'],
+    ['x.com/noir_fan/?t=abc', 'X-noir_fan'],
     ['TG-noir_fan', 'TG-noir_fan'],
     ['tg@noir_fan', 'TG-noir_fan'],
     ['Telegram：@noir_fan', 'TG-noir_fan'],
     ['t.me/noir_fan', 'TG-noir_fan'],
+    ['https://t.me/noir_fan?start=1', 'TG-noir_fan'],
     ['fan@example.com', 'fan@example.com'],
     ['X-noir_fan, TG-fan_noir', 'X-noir_fan, TG-fan_noir'],
     // Leaving it out is fine
@@ -219,7 +224,15 @@ test('a contact says whether it is on X or Telegram, or is an email address', ()
     assert.equal(letterPayload({ ...DRAFT, contact: typed }, null).contact, sent, typed)
   }
   // Nobody could tell where these belong
-  for (const typed of ['@noir_fan', 'noir_fan', 'xavier', 'X-', 'X-noir_fan, @fan_noir']) {
+  for (const typed of [
+    '@noir_fan',
+    'noir_fan',
+    'xavier',
+    'X-',
+    'X-noir_fan?',
+    'https://x.com/noir_fan/status/123',
+    'X-noir_fan, @fan_noir'
+  ]) {
     assert.equal(contactOf(typed), null, typed)
     assert.match(letterProblems({ ...DRAFT, contact: typed }).contact, /X-name or TG-name/, typed)
   }
@@ -289,6 +302,7 @@ test('the Worker’s refusals become messages for the writer, on the right field
   await fail(answer(400, { error: 'INVALID_ADDRESS' }), 'address', /shielded ZEC address/)
   await fail(answer(400, { error: 'INVALID_LETTER' }), 'letter', /30 to 5,000 characters/)
   await fail(answer(429, { error: 'RATE_LIMITED' }), null, /in an hour/)
+  await fail(answer(403, { error: 'TURNSTILE_FAILED' }), null, /a person sent this/)
   await fail(answer(409, { error: 'CLOSED' }), null, /closed/)
   await fail(answer(503, { error: 'FEEDBACK_UNAVAILABLE' }), null, /try again in a moment/)
   await fail(answer(200, { ok: true }), null, /try again in a moment/)

@@ -888,8 +888,12 @@ export default function PrivacyDashboard() {
   const listRef = useRef<HTMLElement>(null)
   // A link to a row (/BN254Monitor#railgun) opens it; the rankings open rows the same way
   const [open, setOpen] = useState<string | null>(() => {
-    const id = decodeURIComponent(window.location.hash.slice(1))
-    return NAMES.has(id) ? id : null
+    try {
+      const id = decodeURIComponent(window.location.hash.slice(1))
+      return NAMES.has(id) ? id : null
+    } catch {
+      return null
+    }
   })
   const [scrollTo, setScrollTo] = useState<{ id: string; smooth: boolean } | null>(() =>
     open ? { id: open, smooth: false } : null

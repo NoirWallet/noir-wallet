@@ -1,6 +1,6 @@
 /**
- * Ledger Supported (design mock): the supported hardware wallets next to the title, then three
- * steps, each with a mint icon. The icons are drawn after the mock's: a USB stick, a "Shield"
+ * Ledger & Keystone Supported (design mock): the supported hardware wallets next to the title, then
+ * three steps, each with a mint icon. The icons are drawn after the mock's: a USB stick, a "Shield"
  * card with an arrow going in, and a screen with transfer arrows. Where an arrow crosses a shape
  * it keeps a gap in the card's background color, as in the mock.
  */
@@ -86,7 +86,7 @@ export function Hardware() {
               Hardware Wallets
             </p>
             <h2 className="h2" id="hardware-title" data-reveal="up">
-              Ledger Supported
+              Ledger & Keystone Supported
             </h2>
           </div>
           <ul className="hw-brands" aria-label="Supported hardware wallets">

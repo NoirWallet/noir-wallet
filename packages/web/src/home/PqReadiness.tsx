@@ -51,7 +51,7 @@ import { docsUrlFor, walletLinkProps } from './walletStore'
 const EXTERNAL = { target: '_blank', rel: 'noopener noreferrer' } as const
 const GOOGLE_ESTIMATE =
   'https://research.google/blog/safeguarding-cryptocurrency-by-disclosing-quantum-vulnerabilities-responsibly/'
-const DOCS_FAQ = `${docsUrlFor(typeof window === 'undefined' ? '' : window.location.hostname)}faq/`
+const DOCS_FAQ = `${docsUrlFor(typeof window === 'undefined' ? 'www.zknoir.com' : window.location.hostname)}faq/`
 
 /** The networks the wallet lists from the start; the board links to the rest */
 const BUILT_IN = NOIR_PQ.filter(chain => !SWAP_PQ.includes(chain))
