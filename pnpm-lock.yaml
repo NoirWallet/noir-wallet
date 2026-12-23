@@ -396,6 +396,9 @@ importers:
       '@noir-wallet/zcash-verify':
         specifier: workspace:*
         version: link:../../zcash-verify
+      lucide-react:
+        specifier: 0.468.0
+        version: 0.468.0(react@19.2.3)
       react:
         specifier: ^19.2.3
         version: 19.2.3
@@ -10327,6 +10330,10 @@ snapshots:
       yallist: 3.1.1
 
   lru_map@0.4.1: {}
+
+  lucide-react@0.468.0(react@19.2.3):
+    dependencies:
+      react: 19.2.3
 
   lucide-react@0.468.0(react@19.2.8):
     dependencies:

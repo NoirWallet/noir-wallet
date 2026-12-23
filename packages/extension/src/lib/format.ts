@@ -272,7 +272,8 @@ export function getChainFromAssetId(assetId: string): string {
     if (tokenId.startsWith('zec.')) return 'zcash'
     const prefix = tokenId.split(/[.-]/)[0]
     if (prefix && assetChainMap[prefix]) return assetChainMap[prefix]
-    if (tokenId.endsWith('.near')) return 'near'
+    // NEP-141 contracts live on NEAR, including implicit accounts with no .near suffix.
+    if (parts[0] === 'nep141' || tokenId.endsWith('.near')) return 'near'
   }
   return assetChainMap[parts[0]] || parts[0]
 }
