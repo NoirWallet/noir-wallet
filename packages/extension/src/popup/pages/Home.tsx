@@ -811,6 +811,7 @@ export function Home({
   return (
     <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
       {defaultProvider && <TransportIntroSheet eligible={Boolean(currentWallet)} />}
+      <ExtensionUpdateBanner inert={Boolean(switchingTo)} />
       <Header
         scopeKey={modeScopeKey}
         switching={Boolean(switchingTo)}
@@ -889,8 +890,6 @@ export function Home({
             onOpen={openTaskWorkbench}
           />
         )}
-
-        <ExtensionUpdateBanner />
 
         <div
           data-testid="home-mode-content"
