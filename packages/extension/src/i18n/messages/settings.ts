@@ -15,23 +15,19 @@ export const settingsMessages = {
   help: ['Help', '도움말', '說明'],
   about: ['About', '정보', '關於'],
   updateAvailable: ['Update available', '업데이트 가능', '有可用的更新'],
+  whatsNew: ["What's new", '업데이트 내용', '更新內容'],
   loadingUpdate: ['Loading update information', '업데이트 정보 불러오는 중', '正在載入更新資訊'],
   versionReady: [
-    'Version {version} is ready.',
-    '{version} 버전으로 업데이트할 수 있습니다.',
-    '可更新至 {version} 版。'
-  ],
-  restartToUpdate: [
-    'Restart Noir Wallet to update',
-    'Noir Wallet을 다시 시작하여 업데이트하세요',
-    '重新啟動 Noir Wallet 以更新'
+    'Version {version} is ready',
+    '{version} 버전으로 업데이트 가능',
+    '可更新至 {version} 版'
   ],
   finishBeforeRestart: [
     'Finish any transaction before restarting.',
     '진행 중인 거래를 모두 완료한 후 다시 시작하세요.',
     '重新啟動前，請先完成所有進行中的交易。'
   ],
-  restart: ['Restart', '다시 시작', '重新啟動'],
+  restart: ['Restart now', '지금 다시 시작', '立即重新啟動'],
   upToDate: [
     'Noir Wallet is up to date',
     'Noir Wallet이 최신 버전입니다',

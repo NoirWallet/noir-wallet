@@ -165,31 +165,49 @@ async function getBlockTime(base: string, height: number, options: RequestOption
   return uint32(time)
 }
 
-const PROBE_SPACING_SECONDS = 75
+const INITIAL_BLOCK_SECONDS = 75
 const HOUR_SECONDS = 3600
 
-async function probeRecoveryHeight(
+async function findRecoveryHeight(
   timestamp: number,
   floor: number,
   tip: number,
-  tipTime: number,
   time: (height: number) => Promise<number>
 ) {
+  if (tip < floor) return 0
+  const tipTime = await time(tip)
+  if (timestamp >= tipTime) return timestamp <= (await time(floor)) ? 0 : tip
+
   const target = timestamp - 6 * HOUR_SECONDS
+  let lower = floor
+  let upper = tip
   let height = tip
   let blockTime = tipTime
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const candidate = height + Math.floor((target - blockTime) / PROBE_SPACING_SECONDS)
-    if (candidate <= floor || candidate >= tip) break
+  let spacing = INITIAL_BLOCK_SECONDS
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const estimate = height + Math.floor((target - blockTime) / spacing)
+    const candidate = Math.max(estimate, floor)
+    if (candidate >= upper || candidate === height || candidate < lower) break
     const observed = await time(candidate)
     if (observed >= tipTime) break
-    if (candidate < height ? observed >= blockTime : observed <= blockTime) break
+    spacing = (observed - blockTime) / (candidate - height)
+    if (spacing <= 0) break
+    if (candidate === floor && timestamp <= observed) return 0
     const lead = timestamp - observed
     if (lead >= 2 * HOUR_SECONDS && lead <= 12 * HOUR_SECONDS) return candidate
+    if (observed < target) lower = candidate
+    if (observed >= timestamp) upper = candidate
     height = candidate
     blockTime = observed
   }
-  return null
+
+  if (lower === floor && timestamp <= (await time(floor))) return 0
+  while (upper - lower > 1) {
+    const middle = lower + Math.floor((upper - lower) / 2)
+    if ((await time(middle)) < timestamp) lower = middle
+    else upper = middle
+  }
+  return upper
 }
 
 interface AttestZcashLightwalletdEndpointInput extends Readonly<ReadOptions> {
@@ -335,23 +353,13 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
       const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
       return read(
         async (url, request) => {
-          const time = (height: number) => getBlockTime(url, height, request)
-          let lower = getFullZcashRecoveryBirthdayHeight(pool.id)
-          let upper = await getLatestBlockHeight(pool.id, url, request)
-          if (upper < lower) return 0
-          const tipTime = await time(upper)
-          if (timestamp < tipTime) {
-            const verified = await probeRecoveryHeight(timestamp, lower, upper, tipTime, time)
-            if (verified !== null) return verified
-          }
-          if (timestamp <= (await time(lower))) return 0
-          if (timestamp >= tipTime) return upper
-          while (upper - lower > 1) {
-            const middle = lower + Math.floor((upper - lower) / 2)
-            if ((await time(middle)) < timestamp) lower = middle
-            else upper = middle
-          }
-          return upper
+          const tip = await getLatestBlockHeight(pool.id, url, request)
+          return findRecoveryHeight(
+            timestamp,
+            getFullZcashRecoveryBirthdayHeight(pool.id),
+            tip,
+            height => getBlockTime(url, height, request)
+          )
         },
         { ...options, signal }
       )
