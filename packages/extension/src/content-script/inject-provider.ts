@@ -141,6 +141,7 @@ interface MultichainProvider {
   getSession: () => Promise<unknown>
   getTokenList: () => Promise<unknown>
   openTokenManager: () => Promise<null>
+  openNetworkManager: () => Promise<null>
   invokeMethod: (params: Readonly<Record<string, unknown>>) => Promise<unknown>
   revokeSession: () => Promise<null>
   on: (event: 'wallet_sessionChanged', handler: ProviderListener) => MultichainProvider
@@ -308,6 +309,8 @@ function createMultichainProvider(): MultichainProvider {
     getTokenList: () => requestProvider('multichain', { method: 'wallet_getTokenList' }),
     openTokenManager: () =>
       requestProvider('multichain', { method: 'wallet_openTokenManager' }) as Promise<null>,
+    openNetworkManager: () =>
+      requestProvider('multichain', { method: 'wallet_openNetworkManager' }) as Promise<null>,
     invokeMethod: params =>
       requestProvider('multichain', { method: 'wallet_invokeMethod', params }),
     revokeSession: () =>

@@ -2,6 +2,7 @@ import '@/lib/buffer-polyfill'
 import { lookupTokenContractIcon } from './token-contract-icon'
 import {
   handleWalletSurfaceReadyMessage,
+  openNetworkManager,
   openTokenManager,
   openWalletActivity
 } from './wallet-surface'
@@ -1811,6 +1812,7 @@ async function reloadMultichainRuntime(
     ? resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
     : undefined
   multichainSessionDAppHandler = new BackgroundMultichainSessionDAppHandler({
+    openNetworkManager,
     openTokenManager,
     readTokenList: async scope => {
       const model = await balanceStore.readCachedActive()

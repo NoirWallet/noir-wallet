@@ -143,6 +143,7 @@ export interface BackgroundMultichainSessionDAppHandlerOptions {
     }>[]
   >
   readonly openTokenManager?: (windowId?: number) => Promise<void>
+  readonly openNetworkManager?: (account: AccountRef, windowId?: number) => Promise<void>
   readonly network: Network
   readonly evmNetworks: readonly EvmNetworkConfig[]
   readonly manager: Pick<
@@ -406,8 +407,9 @@ export class BackgroundMultichainSessionDAppHandler {
         return this.getSession(origin, tabInfo)
       case 'wallet_getTokenList':
       case 'wallet_openTokenManager':
+      case 'wallet_openNetworkManager':
         parseCaip25NoParams(request.params)
-        return this.handleTokenAccess(origin, request.method === 'wallet_openTokenManager', tabInfo)
+        return this.handleWalletAccess(origin, request.method, tabInfo)
       case 'wallet_revokeSession':
         parseCaip25NoParams(request.params)
         await this.options.zcash.revokeAllPermissions(origin, 'site')
@@ -429,9 +431,9 @@ export class BackgroundMultichainSessionDAppHandler {
     )
   }
 
-  private async handleTokenAccess(
+  private async handleWalletAccess(
     origin: string,
-    openManager: boolean,
+    method: 'wallet_getTokenList' | 'wallet_openTokenManager' | 'wallet_openNetworkManager',
     tabInfo: MultichainSessionTabInfo
   ): Promise<unknown> {
     const session = await this.getSession(origin, tabInfo)
@@ -456,20 +458,28 @@ export class BackgroundMultichainSessionDAppHandler {
     if (chainIds.length === 0) {
       throw new Caip25ProviderError(4100, 'The current wallet account is not authorized.')
     }
-    const result = openManager
-      ? null
-      : await this.options.readTokenList?.({
-          keyDomainId: active.walletId,
-          accountId: active.accountId,
-          chainIds
-        })
+    const result =
+      method === 'wallet_getTokenList'
+        ? await this.options.readTokenList?.({
+            keyDomainId: active.walletId,
+            accountId: active.accountId,
+            chainIds
+          })
+        : null
+    await tabInfo.sourceDocument?.check()
     if (
       (await this.options.readFirstPartySnapshot?.())?.identity !== snapshot.identity ||
       (await this.options.manager.getAuthorizationRevision(origin)) !== revision
     ) {
       throw new Caip25ProviderError(4100, 'Wallet authorization changed. Try again.')
     }
-    if (openManager) {
+    if (method === 'wallet_openNetworkManager') {
+      if (!snapshot.canManageNetworks || !this.options.openNetworkManager)
+        throw new Caip25ProviderError(4200, 'Network Manager is unavailable.')
+      await this.options.openNetworkManager(active, tabInfo.windowId)
+      return null
+    }
+    if (method === 'wallet_openTokenManager') {
       if (!this.options.openTokenManager)
         throw new Caip25ProviderError(4200, 'Token Manager is unavailable.')
       await this.options.openTokenManager(tabInfo.windowId)
