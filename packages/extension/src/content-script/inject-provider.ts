@@ -738,6 +738,55 @@ function createSolanaProvider(): SolanaProvider {
   return Object.freeze(provider)
 }
 
+function omitUndefinedNearValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitUndefinedNearValue)
+  if (!value || typeof value !== 'object' || value instanceof Uint8Array) return value
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => [key, omitUndefinedNearValue(item)])
+  )
+}
+
+function readNearRequestRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${label} must be an object.`)
+  }
+  return omitUndefinedNearValue(value) as Record<string, unknown>
+}
+
+function assertNearSignerId(signerId: unknown, accountId: string | null): void {
+  if (signerId === undefined) return
+  if (typeof signerId !== 'string' || signerId.length === 0 || signerId.length > 128) {
+    throw new TypeError('NEAR signer account ID is invalid.')
+  }
+  if (accountId === null || signerId !== accountId) {
+    throw new Error('The requested NEAR signer is not authorized.')
+  }
+}
+
+function normalizeNearTransactionRequest(
+  params: unknown,
+  accountId: string | null
+): Readonly<Record<string, unknown>> {
+  const record = readNearRequestRecord(params, 'NEAR transaction')
+  assertNearSignerId(record.signerId, accountId)
+  return Object.freeze({
+    receiverId: record.receiverId,
+    actions: record.actions,
+    ...(typeof record.signerId === 'string' ? { signerId: record.signerId } : {})
+  })
+}
+
+function normalizeNearBatchRequest(
+  params: unknown,
+  accountId: string | null
+): Readonly<{ readonly transactions: unknown }> {
+  const record = readNearRequestRecord(params, 'NEAR batch request')
+  assertNearSignerId(record.signerId, accountId)
+  return Object.freeze({ transactions: record.transactions })
+}
+
 function createNearProvider(): NearProvider {
   const request = (method: string, params: readonly unknown[] = []) =>
     requestProvider('near', { method, params })
@@ -747,6 +796,15 @@ function createNearProvider(): NearProvider {
     const changed = next !== accountId
     accountId = next
     if (changed) emitProviderEvent('near', 'accountChanged', next ?? '')
+  }
+  const currentAccountId = async (params: unknown) => {
+    const signerId =
+      params && typeof params === 'object' && !Array.isArray(params)
+        ? Reflect.get(params, 'signerId')
+        : undefined
+    if (signerId === undefined) return accountId
+    updateAccount(await request('getAccounts'))
+    return accountId
   }
   const provider: NearProvider = {
     async requestSignIn() {
@@ -770,17 +828,28 @@ function createNearProvider(): NearProvider {
     },
     isSignedIn: () => accountId !== null,
     getAccountId: () => accountId,
-    signTransaction: params => request('signTransaction', [params]) as Promise<string>,
-    requestSignTransactions: params =>
-      request('requestSignTransactions', [params]) as Promise<{
+    async signTransaction(params) {
+      return request('signTransaction', [
+        normalizeNearTransactionRequest(params, await currentAccountId(params))
+      ]) as Promise<string>
+    },
+    async requestSignTransactions(params) {
+      return request('requestSignTransactions', [
+        normalizeNearBatchRequest(params, await currentAccountId(params))
+      ]) as Promise<{
         readonly txs: readonly { readonly signedTx: string }[]
-      }>,
-    signAndSendTransaction: params =>
-      request('signAndSendTransaction', [params]) as Promise<Readonly<Record<string, unknown>>>,
-    signAndSendTransactions: params =>
-      request('signAndSendTransactions', [params]) as Promise<
-        readonly Readonly<Record<string, unknown>>[]
-      >,
+      }>
+    },
+    async signAndSendTransaction(params) {
+      return request('signAndSendTransaction', [
+        normalizeNearTransactionRequest(params, await currentAccountId(params))
+      ]) as Promise<Readonly<Record<string, unknown>>>
+    },
+    async signAndSendTransactions(params) {
+      return request('signAndSendTransactions', [
+        normalizeNearBatchRequest(params, await currentAccountId(params))
+      ]) as Promise<readonly Readonly<Record<string, unknown>>[]>
+    },
     async signMessage(params) {
       if (!params || typeof params !== 'object') {
         throw new TypeError('NEAR message parameters are required.')

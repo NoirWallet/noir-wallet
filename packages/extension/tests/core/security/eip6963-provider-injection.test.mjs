@@ -87,6 +87,7 @@ function createHarness(
   let deferredResponse
   let activeEvmChainId = '0x1'
   let activeEvmAccounts = authorizedEvmAccounts
+  let nearAccounts = []
   const existingEthereum = Object.freeze({ name: 'Existing wallet' })
   const windowMock = {
     ...(includeExistingEthereum ? { ethereum: existingEthereum } : {}),
@@ -115,6 +116,9 @@ function createHarness(
       if (message.target !== 'noir-content-script') return
       pageRequests.push(message)
       const method = message.payload.method
+      if (method === 'connect' && message.chainId === 'near') {
+        nearAccounts = ['named-account.near']
+      }
       const response =
         method === 'wallet_createSession'
           ? {
@@ -134,7 +138,7 @@ function createHarness(
                   requestId: message.requestId,
                   error: { code: 4001, message: 'User rejected the signature request.' }
                 }
-              : method === 'connect'
+                : method === 'connect'
                 ? {
                     target: 'noir-provider',
                     requestId: message.requestId,
@@ -146,6 +150,12 @@ function createHarness(
                             publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
                           }
                   }
+                : method === 'getAccounts' && message.chainId === 'near'
+                  ? {
+                      target: 'noir-provider',
+                      requestId: message.requestId,
+                      result: nearAccounts
+                    }
                 : method === 'getNetwork' && message.chainId === 'near'
                   ? {
                       target: 'noir-provider',
@@ -697,4 +707,63 @@ test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => 
       }),
     /invalid NEAR message signature/
   )
+})
+
+test('NEAR batch signing accepts Wallet Selector extras and posts the internal schema', async () => {
+  const harness = createHarness(['chain.near'])
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await harness.nearConnectWallets[0].signIn()
+
+  const transactions = [
+    {
+      receiverId: 'wrap.near',
+      actions: [
+        {
+          type: 'FunctionCall',
+          params: {
+            methodName: 'near_deposit',
+            args: {},
+            gas: '50000000000000',
+            deposit: '1'
+          }
+        }
+      ]
+    }
+  ]
+
+  await harness.nearConnectWallets[0].signAndSendTransactions({
+    network: 'mainnet',
+    signerId: 'named-account.near',
+    callbackUrl: undefined,
+    transactions
+  })
+  expect(harness.pageRequests.at(-1)).toMatchObject({
+    chainId: 'near',
+    payload: {
+      method: 'signAndSendTransactions',
+      params: [{ transactions }]
+    }
+  })
+  expect(harness.pageRequests.at(-1).payload.params[0]).toEqual({ transactions })
+
+  await harness.windowMock.noirwallet.near.signAndSendTransactions({
+    signerId: 'named-account.near',
+    callbackUrl: undefined,
+    transactions
+  })
+  expect(harness.pageRequests.at(-1).payload.params[0]).toEqual({ transactions })
+
+  const signedBatchRequests = () =>
+    harness.pageRequests.filter(request => request.payload.method === 'signAndSendTransactions')
+  const batchesBeforeMismatch = signedBatchRequests().length
+  await assert.rejects(
+    () =>
+      harness.nearConnectWallets[0].signAndSendTransactions({
+        network: 'mainnet',
+        signerId: 'other.near',
+        transactions
+      }),
+    /signer/
+  )
+  expect(signedBatchRequests()).toHaveLength(batchesBeforeMismatch)
 })
