@@ -191,6 +191,15 @@ export type ClusterNetworkFee = Readonly<{
   l1FeeWei?: string
 }>
 
+export function previewClusterFeeTier(
+  fee: ClusterNetworkFee | null,
+  selection: EvmFeeSelection
+): ClusterNetworkFee | null {
+  if (!fee || selection.kind !== 'tier') return fee
+  const raw = fee.tierMaximumFeeWei?.[selection.tier]
+  return raw ? { ...fee, raw } : selection.tier === 'standard' ? fee : null
+}
+
 function parseOptionalFeeWei(value: unknown): string | null | undefined {
   if (value === undefined) return undefined
   if (value === null) return null

@@ -104,6 +104,7 @@ import { useResumeRheaSwapReview, useRheaSwapQuote } from '@/popup/hooks/useRhea
 import { useSwapFormNetworkFee } from '@/popup/hooks/useSwapFormNetworkFee'
 import {
   assertSwapReviewMatchesRequest,
+  previewSwapFormEvmTier,
   swapFormEvmTierMaximumFeeWei,
   swapFormEvmTierPreviews
 } from '@/popup/services/swap-form-network-fee'
@@ -292,7 +293,6 @@ import {
   GasStationFeeControl,
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
-  preferGasStationWhenNativeEmpty,
   resolveGasPayerBalanceNotice,
   supportsGasStation,
   useGasStationFormFeeBalance,
@@ -1671,13 +1671,6 @@ function SwapWorkflow({
         viewStep === 'input'),
     intentKey: quoteResult?.quoteHandle ?? liveQuoteKey ?? '',
     chainId: gasStationChainId,
-    preferStation:
-      lockedWithdrawGasPayer === 'station' ||
-      preferGasStationWhenNativeEmpty({
-        family: walletOwnedSource?.family,
-        assetKind: walletOwnedSource?.asset.asset.kind,
-        nativeAvailableRaw: walletOwnedSource?.networkFeeAsset.balance.availableRaw
-      }),
     requestedPayer: lockedWithdrawGasPayer,
     initialPayer: publicPrivacySendGasPayer
   })
@@ -3503,31 +3496,46 @@ function SwapWorkflow({
     confidentiality: liveQuoteRequest?.request.confidentiality,
     setDepositAddress: swap.setDepositAddress
   })
+  const previewFormEvmFee =
+    formNetworkFee.evm && walletOwnedSource?.family === 'evm'
+      ? previewSwapFormEvmTier(
+          formNetworkFee.evm,
+          networkFeeTier,
+          walletOwnedSource.networkFeeAsset.metadata.decimals
+        )
+      : formNetworkFee.evm
   const swapStationFee = useGasStationFormFeeBalance({
     enabled:
       (ordinarySwapRequested || crossChainSendRequested) &&
       gasStationSupported &&
       walletOwnedSource?.family === 'evm' &&
-      formNetworkFee.evm !== null,
+      previewFormEvmFee !== null,
     walletId: effectiveWalletId,
     networkMode: currentNetwork,
     chainId: gasStationChainId,
-    feeAmountRaw: formNetworkFee.evm?.amountRaw ?? null,
+    feeAmountRaw: previewFormEvmFee?.amountRaw ?? null,
+    standardFeeAmountRaw: formNetworkFee.evm
+      ? (swapFormEvmTierMaximumFeeWei(formNetworkFee.evm)?.standard ?? null)
+      : null,
+    nativeDecimals:
+      walletOwnedSource?.family === 'evm'
+        ? walletOwnedSource.networkFeeAsset.metadata.decimals
+        : undefined,
     feeLoading: formNetworkFee.loading,
-    l1FeeWei: formNetworkFee.evm?.feeEstimate.l1FeeWei
+    l1FeeWei: previewFormEvmFee?.feeEstimate.l1FeeWei
   })
   const swapGasBalanceNotice =
     (ordinarySwapRequested || crossChainSendRequested) &&
     walletOwnedSource?.family === 'evm' &&
-    formNetworkFee.evm &&
+    previewFormEvmFee &&
     !formNetworkFee.loading &&
     formNetworkFee.review?.quoteHandle === quoteResult?.quoteHandle
       ? resolveGasPayerBalanceNotice({
           payer: gasStationSupported ? gas.payer : 'token',
           nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
           nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
-          feeRaw: formNetworkFee.evm.amountRaw,
-          l1FeeWei: formNetworkFee.evm.feeEstimate.l1FeeWei,
+          feeRaw: previewFormEvmFee.amountRaw,
+          l1FeeWei: previewFormEvmFee.feeEstimate.l1FeeWei,
           stationAvailable: swapStationFee.available,
           stationFreezeUsd: swapStationFee.freezeUsd
         })
@@ -3975,68 +3983,32 @@ function SwapWorkflow({
               const estimated = await applyEstimate(true)
               if (estimated === 'cancelled') return
             } else {
-              try {
-                const evmReview = await prepareRheaEvmReview(evmReviewInput)
-                if (evmReview.kind === 'cancelled') return
-                if (evmReview.kind === 'blocked') {
-                  if (
-                    evmReview.reason === 'insufficient-funds' &&
-                    review.execution.kind === 'evm-transaction' &&
-                    supportsGasStation(
-                      {
-                        chainId: walletOwnedSource.chain.chain.id,
-                        family: walletOwnedSource.family
-                      },
-                      currentGasStationChains()
-                    )
-                  ) {
-                    gas.setPayer('station')
-                    const estimated = await applyEstimate(true)
-                    if (estimated === 'cancelled') return
-                  } else {
-                    preparationNotice = evmReview.notice
-                  }
-                } else if (evmReview.kind === 'prepared') {
-                  prepared = evmReview.transfer
-                  pendingEvmAfterApproval = evmReview.afterApproval
-                  setStationEvmEstimate(null)
-                } else {
-                  if (requestSequence !== quoteRequestSequence.current) return
-                  const signatureReview = await measure('rhea-prepare-evm-signature', () =>
-                    rheaSwapClient.prepareEvmSignature(
-                      result.quoteHandle,
-                      binding,
-                      executionSourceMode
-                    )
+              const evmReview = await prepareRheaEvmReview(evmReviewInput)
+              if (evmReview.kind === 'cancelled') return
+              if (evmReview.kind === 'blocked') {
+                preparationNotice = evmReview.notice
+              } else if (evmReview.kind === 'prepared') {
+                prepared = evmReview.transfer
+                pendingEvmAfterApproval = evmReview.afterApproval
+                setStationEvmEstimate(null)
+              } else {
+                if (requestSequence !== quoteRequestSequence.current) return
+                const signatureReview = await measure('rhea-prepare-evm-signature', () =>
+                  rheaSwapClient.prepareEvmSignature(
+                    result.quoteHandle,
+                    binding,
+                    executionSourceMode
                   )
-                  if (requestSequence !== quoteRequestSequence.current) {
-                    await rheaSwapClient.cancelEvmSignature(result.quoteHandle).catch(() => {})
-                    return
-                  }
-                  pendingRheaSigningQuote.current = {
-                    kind: 'evm-signature',
-                    quoteHandle: result.quoteHandle
-                  }
-                  setRheaSigningReview({ kind: 'evm-signature', review: signatureReview })
+                )
+                if (requestSequence !== quoteRequestSequence.current) {
+                  await rheaSwapClient.cancelEvmSignature(result.quoteHandle).catch(() => {})
+                  return
                 }
-              } catch (error) {
-                if (
-                  review.execution.kind === 'evm-transaction' &&
-                  supportsGasStation(
-                    {
-                      chainId: walletOwnedSource.chain.chain.id,
-                      family: walletOwnedSource.family
-                    },
-                    currentGasStationChains()
-                  ) &&
-                  error instanceof EvmWalletClientError &&
-                  error.code === 'insufficient-funds'
-                ) {
-                  const estimated = await applyEstimate(true)
-                  if (estimated === 'cancelled') return
-                } else {
-                  throw error
+                pendingRheaSigningQuote.current = {
+                  kind: 'evm-signature',
+                  quoteHandle: result.quoteHandle
                 }
+                setRheaSigningReview({ kind: 'evm-signature', review: signatureReview })
               }
             }
           } else if (
@@ -4265,30 +4237,11 @@ function SwapWorkflow({
       lockedAssetFlowRequested,
       zcashFundingBalance.available,
       gas.payer,
-      gas.setPayer,
       formNetworkFee.review,
       lockedWithdrawFeeSelection,
       lockedWithdrawGasPayer
     ]
   )
-
-  useEffect(() => {
-    if (
-      viewStep !== 'input' ||
-      !gasStationSupported ||
-      gas.payer === 'station' ||
-      walletOwnedSource?.networkFeeAsset.balance.availableRaw !== '0'
-    ) {
-      return
-    }
-    gas.setPayer('station')
-  }, [
-    gas.payer,
-    gas.setPayer,
-    gasStationSupported,
-    viewStep,
-    walletOwnedSource?.networkFeeAsset.balance.availableRaw
-  ])
 
   const previousGasPayer = useRef(gas.payer)
   useEffect(() => {
@@ -7404,7 +7357,7 @@ function SwapWorkflow({
         crossChainSendScopeMatches && crossChainSendMode === 'public'
           ? crossChainSend?.localDestination
           : undefined
-      const formEvmFee = formNetworkFee.evm
+      const formEvmFee = previewFormEvmFee
       const formFeeSelection = formEvmFee?.feeSelection ?? {
         kind: 'tier' as const,
         tier: networkFeeTier
@@ -7701,7 +7654,7 @@ function SwapWorkflow({
     }
     const providerQuote = liveQuoteRequest?.key === liveQuoteKey ? quoteResult : null
     const ordinarySwapFeeForm = inputFormFee
-    const formEvmFee = formNetworkFee.evm
+    const formEvmFee = previewFormEvmFee
     const formBitcoinFee = formNetworkFee.bitcoin
     const formFeeSelection = formEvmFee?.feeSelection ??
       reviewedEvmFeeSelection ?? { kind: 'tier' as const, tier: networkFeeTier }

@@ -36,20 +36,9 @@ export function defaultGasPayer(input: {
   return input.priority && input.supported ? 'station' : 'token'
 }
 
-/** Token swaps cannot pay Gas from a zero native balance, including Incognito PEA accounts. */
-export function preferGasStationWhenNativeEmpty(input: {
-  readonly family?: string | null
-  readonly assetKind?: string | null
-  readonly nativeAvailableRaw?: string | null
-}): boolean {
-  return input.family === 'evm' && input.assetKind === 'token' && input.nativeAvailableRaw === '0'
-}
-
 export function swapFormStationPaysGas(input: {
   readonly supported: boolean
   readonly payer: 'token' | 'station'
-  readonly nativeAvailableRaw?: string | null
 }): boolean {
-  if (!input.supported) return false
-  return input.payer === 'station' || input.nativeAvailableRaw === '0'
+  return input.supported && input.payer === 'station'
 }

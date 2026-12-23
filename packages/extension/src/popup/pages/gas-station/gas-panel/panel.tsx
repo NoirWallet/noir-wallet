@@ -8,8 +8,7 @@ import { GasStationPanelTabs } from './components/tabs'
 import { createGasStationQuote, type GasStationQuoteTarget } from './operation'
 import { useGasFundingPreview } from './use-funding-preview'
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
-import { exceedsGasStationBalance, gasTokenUsd, indicativeFreezeUsd } from './fee-display'
-import { inflateGasStationGasAmount } from './requirement'
+import { exceedsGasStationBalance, gasTokenUsd, referenceTierFreezeUsd } from './fee-display'
 
 export interface GasStationFeeView {
   readonly selectedSpeed: 'low' | 'standard' | 'fast' | 'custom'
@@ -51,25 +50,10 @@ export function GasStationPanel({
     nativeDecimals,
     customFee
   } = fee
-  const feeSnapshot = useRef({
-    amount: operation.amount,
-    tierAmounts,
-    gasLimit,
-    selectedFeePerGasWei
-  })
-  if (!operation.feeLoading && operation.amount) {
-    feeSnapshot.current = { amount: operation.amount, tierAmounts, gasLimit, selectedFeePerGasWei }
-  }
-  const feePending = !operation.amount || operation.feeLoading
-  const stableAmount = operation.amount ?? feeSnapshot.current.amount
-  const stableTiers = Object.keys(tierAmounts).length
-    ? tierAmounts
-    : feePending
-      ? feeSnapshot.current.tierAmounts
-      : tierAmounts
-  const stableGasLimit = gasLimit ?? (feePending ? feeSnapshot.current.gasLimit : null)
-  const stableFeePerGas =
-    selectedFeePerGasWei ?? (feePending ? feeSnapshot.current.selectedFeePerGasWei : null)
+  const feePending = operation.feeLoading
+  const stableTiers = feePending ? {} : tierAmounts
+  const stableGasLimit = feePending ? null : gasLimit
+  const stableFeePerGas = feePending ? null : selectedFeePerGasWei
   const { balance } = useBalance(gasStationApi, balanceScope)
   const { chains } = useChains(gasStationApi)
   const resolvedOperation = {
@@ -82,10 +66,11 @@ export function GasStationPanel({
     }),
     l1FeeWei: operation.l1FeeWei
   }
+  const standardAmount = stableTiers.standard
   const { quote, error, loading } = useGasFundingPreview({
     ...resolvedOperation,
-    amount: stableAmount,
-    feeLoading: resolvedOperation.feeLoading && !stableAmount
+    amount: standardAmount ? addEvmL1FeeWei(standardAmount, operation.l1FeeWei) : null,
+    feeLoading: operation.feeLoading
   })
   const tierRates = Object.fromEntries(
     tiers.flatMap(tier => {
@@ -104,21 +89,18 @@ export function GasStationPanel({
         : {})
   }
   const feeWithL1 = (amount: string) => addEvmL1FeeWei(amount, operation.l1FeeWei)
-  const stationAmount = (amount: string) => inflateGasStationGasAmount(feeWithL1(amount))
   const tierCosts = Object.fromEntries(
     tiers.flatMap(tier => {
       const amount = stableTiers[tier]
-      if (!amount) return []
       const cost =
-        quote && stableAmount
-          ? tier === selectedSpeed && !operation.feeLoading
-            ? quote.estimated_freeze_usd
-            : indicativeFreezeUsd(
-                stationAmount(amount),
-                inflateGasStationGasAmount(stableAmount),
-                quote,
-                nativeDecimals
-              )
+        quote && standardAmount && amount
+          ? referenceTierFreezeUsd(
+              amount,
+              standardAmount,
+              operation.l1FeeWei,
+              quote,
+              nativeDecimals
+            )
           : null
       return cost ? [[tier, cost]] : []
     })
@@ -132,11 +114,17 @@ export function GasStationPanel({
     })
   )
   const customCost =
-    selectedSpeed === 'custom' && stableAmount
-      ? payer === 'station' && quote
-        ? quote.estimated_freeze_usd
-        : payer === 'token' && quote
-          ? gasTokenUsd(stableAmount, nativeDecimals, quote.price)
+    selectedSpeed === 'custom' && operation.amount && quote
+      ? payer === 'station' && standardAmount
+        ? referenceTierFreezeUsd(
+            operation.amount,
+            standardAmount,
+            operation.l1FeeWei,
+            quote,
+            nativeDecimals
+          )
+        : payer === 'token'
+          ? gasTokenUsd(operation.amount, nativeDecimals, quote.price)
           : null
       : null
   const available = balance?.available ?? null

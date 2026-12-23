@@ -1,6 +1,5 @@
 export {
   defaultGasPayer,
-  preferGasStationWhenNativeEmpty,
   resolveGasStationFamily,
   supportsGasStation,
   swapFormStationPaysGas,

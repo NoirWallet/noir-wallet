@@ -35,6 +35,8 @@ export interface SwapFormEvmFeePreview {
   readonly amountRaw: string
   readonly feeSelection: EvmFeeSelection
   readonly feeEstimate: EvmFeeEstimate
+  /** Tier totals captured from the original estimate (including swap gas when combined). */
+  readonly tierMaximumFeeWei?: Partial<Record<NetworkFeeTier, string>>
   readonly afterApproval: PendingRheaEvmAfterApproval | null
 }
 
@@ -116,18 +118,22 @@ export async function estimateSwapFormEvmFee(input: {
     stationPaysGas: input.stationPaysGas
   })
   if (estimated.kind !== 'estimated') return estimated
+  const preview: SwapFormEvmFeePreview = {
+    amount: formatBaseUnitAmount(
+      estimated.estimate.maximumNetworkFee,
+      input.source.networkFeeAsset.metadata.decimals
+    ),
+    symbol: input.source.networkFeeAsset.metadata.symbol,
+    amountRaw: estimated.estimate.maximumNetworkFee,
+    feeSelection: estimated.estimate.feeSelection,
+    feeEstimate: estimated.estimate.feeEstimate,
+    afterApproval: estimated.estimate.afterApproval
+  }
   return {
     kind: 'estimated',
     preview: {
-      amount: formatBaseUnitAmount(
-        estimated.estimate.maximumNetworkFee,
-        input.source.networkFeeAsset.metadata.decimals
-      ),
-      symbol: input.source.networkFeeAsset.metadata.symbol,
-      amountRaw: estimated.estimate.maximumNetworkFee,
-      feeSelection: estimated.estimate.feeSelection,
-      feeEstimate: estimated.estimate.feeEstimate,
-      afterApproval: estimated.estimate.afterApproval
+      ...preview,
+      tierMaximumFeeWei: combinedSwapFormTierFees(preview)
     }
   }
 }
@@ -171,7 +177,43 @@ export async function prepareSwapFormBitcoinFee(input: {
   return { amount: fee.amount, symbol: fee.symbol, prepared }
 }
 
+export function previewSwapFormEvmTier(
+  preview: SwapFormEvmFeePreview,
+  tier: NetworkFeeTier,
+  decimals: number
+): SwapFormEvmFeePreview {
+  if (preview.feeSelection.kind !== 'tier' || preview.feeSelection.tier === tier) return preview
+  const approvalFee = preview.feeEstimate.tierMaximumFeeWei?.[tier]
+  if (!approvalFee) return preview
+  const amountRaw = swapFormEvmTierMaximumFeeWei(preview)?.[tier]
+  if (!amountRaw) return preview
+  // The approval fee estimate remains an approval estimate; the displayed total includes the swap.
+  const gasLimit = BigInt(preview.feeEstimate.gasLimit)
+  const nextRate =
+    gasLimit > 0n ? BigInt(approvalFee) / gasLimit : BigInt(preview.feeEstimate.maxFeePerGasWei)
+  return {
+    ...preview,
+    amountRaw,
+    amount: formatBaseUnitAmount(amountRaw, decimals),
+    feeSelection: { kind: 'tier', tier },
+    feeEstimate: {
+      ...preview.feeEstimate,
+      maximumFeeWei: approvalFee,
+      maxFeePerGasWei: nextRate.toString(),
+      ...(preview.feeEstimate.transactionType === 'legacy'
+        ? { gasPriceWei: nextRate.toString() }
+        : {})
+    }
+  }
+}
+
 export function swapFormEvmTierMaximumFeeWei(
+  preview: SwapFormEvmFeePreview
+): Partial<Record<NetworkFeeTier, string>> | undefined {
+  return preview.tierMaximumFeeWei ?? combinedSwapFormTierFees(preview)
+}
+
+function combinedSwapFormTierFees(
   preview: SwapFormEvmFeePreview
 ): Partial<Record<NetworkFeeTier, string>> | undefined {
   const approvalTiers = preview.feeEstimate.tierMaximumFeeWei
@@ -187,7 +229,8 @@ export function swapFormEvmTierMaximumFeeWei(
     const fee = approvalTiers[tier]
     if (!fee) continue
     const approvalFee = BigInt(fee)
-    tiers[tier] = (approvalFee + swapGasLimit * (approvalFee / approvalGasLimit)).toString()
+    const rate = approvalFee / approvalGasLimit
+    tiers[tier] = (approvalFee + swapGasLimit * rate).toString()
   }
   return Object.keys(tiers).length > 0 ? tiers : approvalTiers
 }

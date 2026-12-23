@@ -17,6 +17,7 @@ import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import {
   estimateSwapFormEvmFee,
+  previewSwapFormEvmTier,
   prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormEvmFeePreview
@@ -65,7 +66,10 @@ export function usePublicPrivateSendFormFee(input: {
       : { approval: state.evm?.afterApproval != null, selection: input.feeSelection }
   const feeKey = JSON.stringify([
     input.quote?.quoteHandle ?? null,
-    input.feeSelection,
+    input.requestedAmount ?? null,
+    input.walletId,
+    input.accountId,
+    input.feeSelection.kind === 'tier' ? 'tier' : input.feeSelection,
     input.stationPaysGas,
     customFee?.approval ?? false
   ])
@@ -96,12 +100,7 @@ export function usePublicPrivateSendFormFee(input: {
     const walletId = input.walletId
     const accountId = input.accountId
     const isCurrent = () => requestSequence === sequence.current
-    setState(current => ({
-      ...current,
-      loading: true,
-      error: null,
-      ready: false
-    }))
+    setState({ ...idleState, loading: true, ready: false, required: true })
 
     void (async () => {
       try {
@@ -164,7 +163,7 @@ export function usePublicPrivateSendFormFee(input: {
           executionMode: 'main',
           isHardwareWallet: input.isHardwareWallet,
           isLedgerWallet: input.isLedgerWallet,
-          feeTier,
+          feeTier: 'standard',
           customFee,
           stationPaysGas: input.stationPaysGas,
           allowCombinedApproval: false,
@@ -219,7 +218,6 @@ export function usePublicPrivateSendFormFee(input: {
     }
   }, [
     feeKey,
-    feeTier,
     input.accountId,
     input.enabled,
     input.isHardwareWallet,
@@ -237,12 +235,24 @@ export function usePublicPrivateSendFormFee(input: {
   if (!input.enabled) return idleState
   if (settledKey.current !== feeKey) {
     return {
-      evm: state.evm,
+      evm: null,
       loading: true,
       required: true,
       ready: false,
       error: null
     }
+  }
+  if (state.evm && input.feeSelection.kind === 'tier' && state.evm.feeSelection.kind === 'tier') {
+    const decimals =
+      input.portfolio.assets.find(
+        asset =>
+          asset.asset.chainId === state.evm!.feeEstimate.chainId && asset.asset.kind === 'native'
+      )?.metadata.decimals ?? 18
+    const preview = previewSwapFormEvmTier(state.evm, feeTier, decimals)
+    const hasTier =
+      feeTier === 'standard' ||
+      (preview.feeSelection.kind === 'tier' && preview.feeSelection.tier === feeTier)
+    return { ...state, evm: hasTier ? preview : null, ready: hasTier }
   }
   return state
 }

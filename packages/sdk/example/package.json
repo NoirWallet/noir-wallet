@@ -9,7 +9,7 @@
     "dev": "pnpm run build:deps && vite",
     "build": "pnpm run build:deps && tsc && vite build",
     "preview": "vite preview",
-    "type-check": "tsc --noEmit"
+    "type-check": "pnpm run build:deps && tsc --noEmit"
   },
   "dependencies": {
     "@noir-wallet/sdk": "workspace:*",

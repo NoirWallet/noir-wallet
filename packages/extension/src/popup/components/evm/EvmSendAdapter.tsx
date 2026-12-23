@@ -72,11 +72,14 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
     previewBalanceError: state.previewBalanceError
   })
   const stationFee = useGasStationFormFeeBalance({
-    enabled: gasStation.supported && state.feePreview.amountRaw !== null,
+    enabled:
+      gasStation.supported && !state.feePreview.loading && state.feePreview.amountRaw !== null,
     walletId: state.walletId,
     networkMode: state.networkMode,
     chainId: state.chain.chain.id,
     feeAmountRaw: state.feePreview.amountRaw,
+    standardFeeAmountRaw: state.feePreview.details?.tierMaximumFeeWei?.standard ?? null,
+    nativeDecimals: state.nativeDecimals,
     feeLoading: state.feePreview.loading,
     l1FeeWei: state.feePreview.details?.l1FeeWei
   })

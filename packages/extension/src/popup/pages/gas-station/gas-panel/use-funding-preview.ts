@@ -20,7 +20,6 @@ export function useGasFundingPreview(operation: GasStationQuoteTarget | null) {
   const request = quoteRequest(operation)
   const current = useRef(request)
   current.current = request
-  const lastQuote = useRef<{ chain: string; quote: GasQuote } | null>(null)
   const [state, setState] = useState<{
     key: string
     quote: GasQuote | null
@@ -37,23 +36,17 @@ export function useGasFundingPreview(operation: GasStationQuoteTarget | null) {
     const requested = current.current
     if (!requested) return
     const controller = new AbortController()
-    setState(currentState => ({
-      key,
-      quote: currentState.quote ?? lastQuote.current?.quote ?? null,
-      error: null,
-      loading: true
-    }))
+    setState({ key, quote: null, error: null, loading: true })
     void previewGasFunding(requested, () => current.current, gasStationApi, controller.signal).then(
       quote => {
         if (controller.signal.aborted) return
-        lastQuote.current = { chain: requested.chain, quote }
         setState({ key, quote, error: null, loading: false })
       },
       cause => {
         if (!controller.signal.aborted)
           setState({
             key,
-            quote: lastQuote.current?.chain === requested.chain ? lastQuote.current.quote : null,
+            quote: null,
             error: cause instanceof Error ? cause.message : 'Gas Station quote unavailable',
             loading: false
           })
@@ -61,16 +54,7 @@ export function useGasFundingPreview(operation: GasStationQuoteTarget | null) {
     )
     return () => controller.abort()
   }, [key])
-  const cachedQuote =
-    lastQuote.current && operation?.chain === lastQuote.current.chain
-      ? lastQuote.current.quote
-      : null
-  if (request === null) {
-    // Keep the last same-chain quote while the next request is still forming.
-    return cachedQuote
-      ? { key, quote: cachedQuote, error: null, loading: Boolean(operation?.feeLoading) }
-      : { key, quote: null, error: null, loading: false }
-  }
+  if (request === null) return { key, quote: null, error: null, loading: false }
   if (state.key === key) return state
-  return { key, quote: state.quote ?? cachedQuote, error: null, loading: true }
+  return { key, quote: null, error: null, loading: true }
 }

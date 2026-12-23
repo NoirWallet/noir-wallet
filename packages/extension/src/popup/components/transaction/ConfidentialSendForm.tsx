@@ -58,6 +58,7 @@ import {
   CONFIDENTIAL_PREVIEW_CONNECTION_ERROR,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
+  previewClusterFeeTier,
   previewClusterNetworkFeeTiers,
   type PrepareConfidentialFundingRequest
 } from '@/popup/services/confidential-funding-client'
@@ -756,13 +757,28 @@ export function ConfidentialSendForm({
     previewRequest && gasStationSupported
       ? { ...previewRequest, feeSelection: evmMoveFee, stationPaysGas: true }
       : previewRequest
+  // Input-page fee is only a standard-tier indication; selected fees are estimated on review.
+  const formFeeRequest =
+    previewRequest && gasStationSupported
+      ? {
+          ...previewRequest,
+          feeSelection:
+            evmMoveFee.kind === 'tier'
+              ? { kind: 'tier' as const, tier: 'standard' as const }
+              : evmMoveFee,
+          stationPaysGas: true
+        }
+      : previewRequest
   const formNetworkFee = useBalanceTransferEstimate({
     enabled: Boolean(
-      gasStationSupported && fundingRequest && preview && !prepared && !stationDraft
+      gasStationSupported && formFeeRequest && preview && !prepared && !stationDraft
     ),
-    requestKey: `${JSON.stringify(fundingRequest)}:${JSON.stringify(evmMoveFee)}`,
-    estimate: () => confidentialFundingClient.previewSourceNetworkFee(fundingRequest!)
+    requestKey: JSON.stringify(formFeeRequest),
+    estimate: () => confidentialFundingClient.previewSourceNetworkFee(formFeeRequest!)
   })
+  const selectedFormFee = previewClusterFeeTier(formNetworkFee.value, evmMoveFee)
+  const currentFormFee =
+    formNetworkFee.loading || !preview || previewLoading ? null : selectedFormFee
   const nativeFeeRaw = nativeFeeAsset
     ? (getTransferDomainBalanceRaw(nativeFeeAsset, 'public') ??
       getTransferDomainBalanceRaw(nativeFeeAsset, 'private') ??
@@ -780,11 +796,13 @@ export function ConfidentialSendForm({
     chainId: source?.chain.chain.id ?? ''
   })
   const stationFee = useGasStationFormFeeBalance({
-    enabled: gasStationSupported && Boolean(formNetworkFee.value),
+    enabled: gasStationSupported && Boolean(currentFormFee),
     walletId: account?.walletId ?? null,
     networkMode: network,
     chainId: source?.chain.chain.id ?? '',
-    feeAmountRaw: formNetworkFee.value?.raw ?? null,
+    feeAmountRaw: currentFormFee?.raw ?? null,
+    standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
+    nativeDecimals: nativeFeeAsset?.metadata.decimals,
     feeLoading: formNetworkFee.loading,
     l1FeeWei: formNetworkFee.value?.l1FeeWei
   })
@@ -792,12 +810,13 @@ export function ConfidentialSendForm({
     source?.asset.asset.kind === 'token' &&
     nativeFeeAsset &&
     previewRequest &&
-    !formNetworkFee.loading
+    !formNetworkFee.loading &&
+    currentFormFee !== null
       ? resolveGasPayerBalanceNotice({
           payer: gasStationSupported ? gas.payer : 'token',
           nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
           nativeAvailableRaw: nativeFeeRaw,
-          feeRaw: formNetworkFee.value?.raw ?? null,
+          feeRaw: currentFormFee.raw,
           l1FeeWei: formNetworkFee.value?.l1FeeWei,
           stationAvailable: stationFee.available,
           stationFreezeUsd: stationFee.freezeUsd
@@ -1830,7 +1849,7 @@ export function ConfidentialSendForm({
                 chainId: source!.chain.chain.id,
                 feeSelection: evmMoveFee,
                 feePreview: {
-                  amountRaw: formNetworkFee.value?.raw ?? null,
+                  amountRaw: currentFormFee?.raw ?? null,
                   loading: previewLoading || formNetworkFee.loading,
                   details: clusterNetworkFeeDetails(formNetworkFee.value)
                 },
@@ -1844,8 +1863,8 @@ export function ConfidentialSendForm({
             >
               <GasStationFeeDisplay
                 amount={
-                  formNetworkFee.value
-                    ? formatBaseUnitAmount(formNetworkFee.value.raw, formNetworkFee.value.decimals)
+                  currentFormFee
+                    ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
                     : '—'
                 }
                 symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
@@ -1854,14 +1873,6 @@ export function ConfidentialSendForm({
                 loading={previewLoading || formNetworkFee.loading}
                 onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
                 onSelectionChange={setEvmMoveFee}
-                loadTierPreviews={() =>
-                  fundingRequest
-                    ? previewClusterNetworkFeeTiers(
-                        fundingRequest,
-                        evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
-                      )
-                    : Promise.resolve({})
-                }
               />
             </GasStationFeeControl>
           </div>

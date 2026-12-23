@@ -10,7 +10,6 @@ import {
 } from '../../../src/popup/pages/gas-station/gas-panel/operation.ts'
 import {
   defaultGasPayer,
-  preferGasStationWhenNativeEmpty,
   resolveGasStationFamily,
   supportsGasStation,
   swapFormStationPaysGas
@@ -25,10 +24,11 @@ import {
   feeGwei,
   fixedFour,
   gasTokenUsd,
-  indicativeFreezeUsd
+  indicativeFreezeUsd,
+  referenceTierFreezeUsd
 } from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
 import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
-import { openEvmGasStationReview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import { openEvmGasStationReview, createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
 import { ensureGasStationAddressBound } from '../../../src/popup/pages/gas-station/ensure-binding.ts'
@@ -140,8 +140,40 @@ test('Gas Station fee display rounds rates and USD to four decimals without floa
   }
   assert.equal(indicativeFreezeUsd('20000000000000000', '10000000000000000', quote, 18), '0.0458')
   assert.equal(indicativeFreezeUsd('5000000000000000', '10000000000000000', quote, 18), '0.0149')
+  const reference = referenceTierFreezeUsd('10000000000000000', '10000000000000000', null, quote, 18)
+  assert.equal(reference, quote.estimated_freeze_usd)
+  assert.equal(
+    referenceTierFreezeUsd('20000000000000000', '10000000000000000', null, quote, 18),
+    indicativeFreezeUsd('24000000000000000', '12000000000000000', quote, 18)
+  )
+  assert.equal(referenceTierFreezeUsd('invalid', '100', null, quote, 18), null)
   assert.equal(exceedsGasStationBalance('0.0253', '0.0252'), true)
   assert.equal(exceedsGasStationBalance('0.0252', '0.0252'), false)
+})
+
+test('Gas Station tier amounts do not inherit the currently selected fee', () => {
+  const input = {
+    walletId: 'wallet',
+    accountId: 'account',
+    networkMode: 'mainnet',
+    chainId: 'eip155:1',
+    feeSelection: { kind: 'tier', tier: 'fast' },
+    feePreview: {
+      amountRaw: '500',
+      loading: false,
+      details: { tierMaximumFeeWei: { low: '100', standard: '200', fast: '300' } }
+    },
+    nativeDecimals: 18,
+    nativeSymbol: 'ETH',
+    payer: 'station',
+    onPayerChange: () => undefined,
+    onSelectSpeed: () => undefined,
+    onFeeSelectionChange: () => undefined,
+    chains: gasStationCatalog
+  }
+  const preview = createEvmGasStationPreview(input)
+  assert.equal(preview.operation.amount, '500')
+  assert.deepEqual(preview.fee.tierAmounts, { low: '100', standard: '200', fast: '300' })
 })
 
 test('Gas Station funds the full network fee regardless of native balance and never covers principal', () => {
@@ -255,62 +287,9 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
   assert.equal(defaultGasPayer({ priority: true, supported: true }), 'station')
   assert.equal(defaultGasPayer({ priority: false, supported: false }), 'token')
-  assert.equal(
-    preferGasStationWhenNativeEmpty({
-      family: 'evm',
-      assetKind: 'token',
-      nativeAvailableRaw: '0'
-    }),
-    true
-  )
-  assert.equal(
-    preferGasStationWhenNativeEmpty({
-      family: 'evm',
-      assetKind: 'native',
-      nativeAvailableRaw: '0'
-    }),
-    false
-  )
-  assert.equal(
-    preferGasStationWhenNativeEmpty({
-      family: 'evm',
-      assetKind: 'token',
-      nativeAvailableRaw: '1'
-    }),
-    false
-  )
-  assert.equal(
-    swapFormStationPaysGas({
-      supported: true,
-      payer: 'token',
-      nativeAvailableRaw: '0'
-    }),
-    true
-  )
-  assert.equal(
-    swapFormStationPaysGas({
-      supported: true,
-      payer: 'station',
-      nativeAvailableRaw: '5'
-    }),
-    true
-  )
-  assert.equal(
-    swapFormStationPaysGas({
-      supported: false,
-      payer: 'station',
-      nativeAvailableRaw: '0'
-    }),
-    false
-  )
-  assert.equal(
-    swapFormStationPaysGas({
-      supported: true,
-      payer: 'token',
-      nativeAvailableRaw: '5'
-    }),
-    false
-  )
+  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'token' }), false)
+  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'station' }), true)
+  assert.equal(swapFormStationPaysGas({ supported: false, payer: 'station' }), false)
   const opened = openEvmGasStationReview({
     intentKey: 'send:1',
     sourceAddress: '0xabc',

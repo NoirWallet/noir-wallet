@@ -30,11 +30,12 @@ export function useGasStationPayment(input: {
   readonly active: boolean
   readonly intentKey: string
   readonly chainId: string
-  readonly preferStation?: boolean
   readonly requestedPayer?: 'token' | 'station' | null
   readonly initialPayer?: 'token' | 'station' | null
 }) {
-  const [payer, setPayerState] = useState<'token' | 'station'>(input.requestedPayer ?? 'token')
+  const [payer, setPayerState] = useState<'token' | 'station'>(
+    input.requestedPayer ?? input.initialPayer ?? 'token'
+  )
   const [review, setReview] = useState<GasStationReview | null>(null)
   const [fundingPhase, setFundingPhase] = useState<'funding' | 'submitting' | null>(null)
   const [fundingStatus, setFundingStatus] = useState<string | null>(null)
@@ -53,7 +54,9 @@ export function useGasStationPayment(input: {
   const reviewRef = useRef(review)
   reviewRef.current = review
   const userPayer = useRef<'token' | 'station' | null>(null)
-  const { chains } = useChains(gasStationApi)
+  const initializedScope = useRef<string | null>(null)
+  const incomingPayer = useRef<'token' | 'station' | null>(null)
+  const { chains, loading: chainsLoading } = useChains(gasStationApi)
   const supported = supportsGasStation({ chainId: input.chainId }, chains)
   const frozen = fundingPhase !== null
 
@@ -78,45 +81,33 @@ export function useGasStationPayment(input: {
   }, [])
   useEffect(() => {
     if (input.active) return
-    if (!input.requestedPayer) userPayer.current = null
     if (!fundingTask.current) dismiss()
-  }, [input.active, input.requestedPayer])
+  }, [input.active])
   useEffect(() => {
-    if (review || frozen) return
-    if (!supported) {
-      setPayerState('token')
+    if (review || frozen || !settingsHydrated || !priorityScope || chainsLoading || !input.chainId)
+      return
+    const scope = `${priorityScope}:${input.chainId}`
+    if (initializedScope.current === scope) {
+      const incoming = input.requestedPayer ?? input.initialPayer ?? null
+      if (incoming && !incomingPayer.current && !userPayer.current) {
+        incomingPayer.current = incoming
+        setPayerState(incoming)
+      }
       return
     }
-    if (input.requestedPayer) {
-      userPayer.current = input.requestedPayer
-      setPayerState(input.requestedPayer)
-      return
-    }
-    if (input.initialPayer && !userPayer.current) {
-      userPayer.current = input.initialPayer
-      setPayerState(input.initialPayer)
-      return
-    }
-    if (userPayer.current) {
-      setPayerState(userPayer.current)
-      return
-    }
-    if (!settingsHydrated) {
-      setPayerState('token')
-      return
-    }
-    setPayerState(
-      defaultGasPayer({
-        priority: priorityUse || input.preferStation === true,
-        supported: true
-      })
-    )
+    // A new account or chain gets a fresh default; never override a user's choice on this scope.
+    if (initializedScope.current !== null) userPayer.current = null
+    initializedScope.current = scope
+    incomingPayer.current = input.requestedPayer ?? input.initialPayer ?? null
+    if (userPayer.current) return
+    setPayerState(incomingPayer.current ?? defaultGasPayer({ priority: priorityUse, supported }))
   }, [
+    priorityScope,
+    input.chainId,
     priorityUse,
     settingsHydrated,
+    chainsLoading,
     supported,
-    input.active,
-    input.preferStation,
     input.requestedPayer,
     input.initialPayer,
     review,

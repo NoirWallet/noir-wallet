@@ -125,12 +125,7 @@ export function createEvmGasStationPreview(input: {
     onPayerChange: input.onPayerChange,
     fee: {
       selectedSpeed: input.feeSelection.kind === 'tier' ? input.feeSelection.tier : 'custom',
-      tierAmounts: {
-        ...tiers,
-        ...(input.feeSelection.kind === 'tier' && input.feePreview.amountRaw
-          ? { [input.feeSelection.tier]: input.feePreview.amountRaw }
-          : {})
-      },
+      tierAmounts: tiers ?? {},
       gasLimit: input.feePreview.details?.gasLimit ?? null,
       selectedFeePerGasWei: input.feePreview.details?.maxFeePerGasWei ?? null,
       nativeDecimals: input.nativeDecimals,

@@ -73,10 +73,13 @@ export function useSwapFormNetworkFee(input: {
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
   const setDepositAddress = input.setDepositAddress
+  const feeTier = useRef(input.feeTier)
+  feeTier.current = input.feeTier
   const feeKey = JSON.stringify([
     input.quote?.quoteHandle ?? null,
     input.liveQuoteKey,
-    input.feeTier,
+    // EVM estimates include all three tier quotes; Bitcoin preparation remains tier-specific.
+    input.walletOwnedSource?.family === 'bitcoin' ? input.feeTier : null,
     input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading === true,
@@ -189,7 +192,7 @@ export function useSwapFormNetworkFee(input: {
             executionMode: input.executionMode,
             isHardwareWallet: input.isHardwareWallet,
             isLedgerWallet: input.isLedgerWallet,
-            feeTier: input.feeTier,
+            feeTier: feeTier.current,
             customFee: input.customFee,
             stationPaysGas: input.stationPaysGas,
             allowCombinedApproval: true,
@@ -239,7 +242,7 @@ export function useSwapFormNetworkFee(input: {
             source,
             review,
             binding: createBinding(),
-            feeTier: input.feeTier,
+            feeTier: feeTier.current,
             executionMode: input.executionMode,
             isCurrent
           })
@@ -302,7 +305,6 @@ export function useSwapFormNetworkFee(input: {
     input.walletOwnedSource,
     input.isZecSource,
     input.executionMode,
-    input.feeTier,
     input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading,
