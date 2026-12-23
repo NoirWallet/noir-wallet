@@ -173,6 +173,11 @@ export class LetterError extends Error {
 
 const TRY_AGAIN = 'Your letter couldn’t be sent. Please try again in a moment.'
 
+/** The Worker wants a Turnstile token, and the letter's was missing or no longer good */
+export const NOT_CHECKED = new LetterError(
+  'We couldn’t check that a person sent this. Please try again.'
+)
+
 /** What the Worker's error codes mean to the writer */
 const ERRORS: Record<string, LetterError> = {
   INVALID_LETTER: new LetterError(
@@ -187,7 +192,7 @@ const ERRORS: Record<string, LetterError> = {
   RATE_LIMITED: new LetterError(
     'You’ve sent several letters in a short time. Please send this one in an hour.'
   ),
-  TURNSTILE_FAILED: new LetterError('We couldn’t check that a person sent this. Please try again.'),
+  TURNSTILE_FAILED: NOT_CHECKED,
   ROUND_FULL: new LetterError('We can’t take more letters right now. Please try again later.')
 }
 

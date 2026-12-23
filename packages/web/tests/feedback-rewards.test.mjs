@@ -302,6 +302,7 @@ test('the Worker’s refusals become messages for the writer, on the right field
   await fail(answer(400, { error: 'INVALID_ADDRESS' }), 'address', /shielded ZEC address/)
   await fail(answer(400, { error: 'INVALID_LETTER' }), 'letter', /30 to 5,000 characters/)
   await fail(answer(429, { error: 'RATE_LIMITED' }), null, /in an hour/)
+  await fail(answer(403, { error: 'TURNSTILE_FAILED' }), null, /a person sent this/)
   await fail(answer(409, { error: 'CLOSED' }), null, /closed/)
   await fail(answer(503, { error: 'FEEDBACK_UNAVAILABLE' }), null, /try again in a moment/)
   await fail(answer(200, { ok: true }), null, /try again in a moment/)
