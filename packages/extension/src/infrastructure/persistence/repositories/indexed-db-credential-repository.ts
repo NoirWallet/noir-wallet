@@ -271,6 +271,12 @@ export class IndexedDbCredentialRepository implements CredentialRepository {
     })
   }
 
+  readInventory<T>(
+    read: (state: Pick<CredentialRepositoryState, 'validateForActivation' | 'getEnvelope'>) => T
+  ): Promise<T> {
+    return this.readState(read)
+  }
+
   private async readState<T>(read: (state: CredentialRepositoryState) => T): Promise<T> {
     return runWithDatabase(
       this.databaseName,

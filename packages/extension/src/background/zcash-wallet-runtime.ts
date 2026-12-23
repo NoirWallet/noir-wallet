@@ -2931,7 +2931,8 @@ export class BackgroundZcashWalletRuntime {
    */
   async deriveSoftwareWalletAddresses(
     walletId: string,
-    network: Network
+    network: Network,
+    accountIds?: ReadonlySet<string>
   ): Promise<Readonly<Record<string, AccountAddresses>>> {
     const wallet = this.store.getWallet(walletId)
     if (!wallet || isZcashHardwareKeySource(wallet.keySource)) {
@@ -2946,6 +2947,7 @@ export class BackgroundZcashWalletRuntime {
 
     const derived: Record<string, AccountAddresses> = {}
     for (const account of wallet.accounts) {
+      if (accountIds && !accountIds.has(account.id)) continue
       if (credential.kind === 'seed') {
         derived[account.id] = await this.getOrCreateWalletCore(walletId).getAddresses(
           credential.seedPhrase,

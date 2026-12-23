@@ -10,6 +10,7 @@ import type { RPCSchema } from '@/core/worker/types'
 import { SETTINGS_STORAGE_KEY, resolvePersistedAutoLockMs } from '@/lib/wallet-settings-storage'
 import { credentialLifecycle } from './credential-lifecycle'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
+import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import type { Network } from '@/types'
 
 const MAX_PROVISIONING_PASSWORD_BYTES = 1024 * 1024
@@ -60,22 +61,27 @@ export async function readAutoLockMs(): Promise<number> {
 }
 
 export class CredentialSessionCoordinator {
-  private operation: Promise<void> = Promise.resolve()
+  private readonly operations = new SerialTaskQueue()
+  private statusCheck = new DedupPromise<boolean>()
   private descriptorRemovalHolds = 0
 
   unlock(
     password: string,
-    lastUserActivityAt = Date.now()
+    lastUserActivityAt = Date.now(),
+    mark?: (stage: string) => void
   ): Promise<KeyringSessionDescriptor | null> {
     return this.enqueue(async () => {
+      mark?.('session-queue')
       const { softwareCredentials: inventory, hardwareCredentialCount } =
         await credentialLifecycle.getActiveCredentialSessionInventory(password)
+      mark?.('credential-inventory')
       if (inventory.length === 0 && hardwareCredentialCount === 0) {
         await chrome.storage.session.remove(CREDENTIAL_SESSION_DESCRIPTOR_KEY)
         await forwardKeyringRpcToOffscreen<boolean>('session.lock', {}).catch(() => {})
         return null
       }
       const autoLockMs = await readAutoLockMs()
+      mark?.('auto-lock-settings')
       let descriptor: KeyringSessionDescriptor
       try {
         descriptor = parseKeyringSessionDescriptor(
@@ -88,12 +94,14 @@ export class CredentialSessionCoordinator {
             }
           })
         )
+        mark?.('offscreen-session-unlock')
         if (!inventoryMatchesDescriptor(inventory, descriptor)) {
           throw new Error('Credential session inventory mismatch')
         }
         // Removing a descriptor signals a lock to every open extension page.
         // Publish a successful renewal by replacing it in one storage operation.
         await chrome.storage.session.set({ [CREDENTIAL_SESSION_DESCRIPTOR_KEY]: descriptor })
+        mark?.('session-publish')
         return descriptor
       } catch (error) {
         await forwardKeyringRpcToOffscreen<boolean>('session.lock', {}).catch(() => {})
@@ -165,14 +173,15 @@ export class CredentialSessionCoordinator {
   }
 
   hasUnlockSession(): Promise<boolean> {
-    return this.enqueue(async () => {
-      try {
-        return (await this.attestDescriptor()) !== null
-      } catch {
-        if (await this.clearPersistedDescriptor()) return false
-        return true
-      }
-    })
+    return this.statusCheck.run(() =>
+      this.operations.run(async () => {
+        try {
+          return (await this.attestDescriptor()) !== null
+        } catch {
+          return !(await this.clearPersistedDescriptor())
+        }
+      })
+    )
   }
 
   getUnlockEpoch(): Promise<string | null> {
@@ -257,6 +266,7 @@ export class CredentialSessionCoordinator {
   }
 
   holdDescriptorRemoval(): void {
+    this.invalidateStatusCheck()
     this.descriptorRemovalHolds += 1
   }
 
@@ -264,6 +274,7 @@ export class CredentialSessionCoordinator {
     if (this.descriptorRemovalHolds === 0) {
       throw new Error('Credential session descriptor removal hold is not active')
     }
+    this.invalidateStatusCheck()
     this.descriptorRemovalHolds -= 1
   }
 
@@ -322,13 +333,13 @@ export class CredentialSessionCoordinator {
     return true
   }
 
+  private invalidateStatusCheck(): void {
+    if (this.statusCheck.isPending) this.statusCheck = new DedupPromise<boolean>()
+  }
+
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operation.catch(() => {}).then(operation)
-    this.operation = result.then(
-      () => undefined,
-      () => undefined
-    )
-    return result
+    this.invalidateStatusCheck()
+    return this.operations.run(operation)
   }
 }
 

@@ -2225,28 +2225,56 @@ async function refreshDetectedEvmAssetsForActiveAccount(
   )
 }
 
-async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<void> {
+async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<string | undefined> {
   await rehydrateWalletStore()
   const wallets = useWalletStore
     .getState()
     .wallets.filter(wallet => !isZcashHardwareKeySource(wallet.keySource))
   const nearChainId = getNearNetworkConfig(target).chainId
-  const nearChainsByAccount = nearBetaEnabled
-    ? await credentialLifecycle.readNearChainIdsByAccount()
-    : new Map<string, readonly string[]>()
+  const switching =
+    target !== DEFAULT_NETWORK || target !== useWalletStore.getState().currentNetwork
+  if (!wallets.length) {
+    if (switching) {
+      useWalletStore.getState().setCurrentNetwork(target)
+      await flushWalletStore()
+    }
+    return
+  }
+  const inventory = await credentialLifecycle.readNetworkMetadataInventory(target)
   const nearIdentityPins =
     nearBetaEnabled && target === 'mainnet' ? createExtensionNearIdentityPinStore() : null
   const metadata: NetworkAccountMetadataInput[] = []
+  let boundWalletId: string | undefined
+  let projectionChanged = switching
 
   for (const wallet of wallets) {
+    const pending = []
+    for (const account of wallet.accounts) {
+      const { nearChainIds, complete } = inventory(wallet.id, account)
+      const nearEnabled = nearBetaEnabled && isAccountNetworkEnabled(account, target, 'near')
+      const nearIdentityPin =
+        nearEnabled && nearIdentityPins
+          ? await nearIdentityPins.read({
+              network: 'mainnet',
+              walletId: wallet.id,
+              accountId: account.id
+            })
+          : null
+      if (!switching && complete(solanaBetaEnabled, nearEnabled, nearIdentityPin)) continue
+      const nearPresence = softwareNearAccountPresence(nearChainIds, nearChainId)
+      pending.push({ account, nearPresence, nearIdentityPin, nearEnabled })
+    }
+    if (!pending.length) continue
     if (!(await credentialSession.bindZcashCredential(wallet.id))) {
       throw new Error('The Wallet credential session expired. Unlock and try again.')
     }
+    boundWalletId = wallet.id
     const zcashAddresses = await backgroundZcashWalletRuntime.deriveSoftwareWalletAddresses(
       wallet.id,
-      target
+      target,
+      new Set(pending.map(item => item.account.id))
     )
-    for (const account of wallet.accounts) {
+    for (const { account, nearPresence, nearIdentityPin, nearEnabled } of pending) {
       const zcash = zcashAddresses[account.id]
       if (!zcash) throw new Error('Unable to derive the target Zcash Account')
       const bitcoin = await networkSwitchBitcoinDerivation.deriveAddress(
@@ -2259,26 +2287,12 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
           addressIndex: 0
         }
       )
-      const nearPresence = softwareNearAccountPresence(
-        nearChainsByAccount.get(`${wallet.id}:${account.id}`) ?? [],
-        nearChainId
-      )
-      const nearIdentityPin = nearIdentityPins
-        ? await nearIdentityPins.read({
-            network: 'mainnet',
-            walletId: wallet.id,
-            accountId: account.id
-          })
-        : null
       const ed25519 = await deriveSoftwareEd25519NetworkMetadata({
         keyDomainId: wallet.id,
         accountIndex: account.derivationIndex,
         network: target,
         solanaEnabled: solanaBetaEnabled,
-        nearEnabled:
-          nearBetaEnabled &&
-          isAccountNetworkEnabled(account, target, 'near') &&
-          (nearPresence !== 'current' || nearIdentityPin !== null),
+        nearEnabled: nearEnabled && (nearPresence !== 'current' || nearIdentityPin !== null),
         nearAccountPresence: nearPresence,
         nearIdentityPin
       })
@@ -2292,7 +2306,28 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
         bitcoin,
         ...ed25519
       })
-      useWalletStore.getState().updateAccountInWallets(wallet.id, account.id, {
+    }
+  }
+  if (metadata.length > 0) {
+    const result = await credentialLifecycle.synchronizeNetworkAccountMetadata(metadata)
+    if (result.status === 'storage-v2-inactive') throw new Error('Storage V2 is not active')
+    for (const { keyDomainId, accountId, accountIndex, zcashAddresses: zcash } of metadata) {
+      const account = useWalletStore.getState().getAccount(keyDomainId, accountId)
+      if (!account || account.derivationIndex !== accountIndex)
+        throw new Error('Wallet account changed during metadata synchronization')
+      const existing = account.networkAddresses?.[target]
+      if (
+        existing &&
+        existing.fullUnified === zcash.fullUnified &&
+        existing.shielded === zcash.shielded &&
+        existing.transparent === zcash.transparent &&
+        existing.transparentAddressIndex === zcash.transparentAddressIndex &&
+        existing.bonsai === zcash.bonsai &&
+        account.networkBirthdayHeights?.[target] !== undefined
+      )
+        continue
+      projectionChanged = true
+      useWalletStore.getState().updateAccountInWallets(keyDomainId, accountId, {
         networkAddresses: {
           ...account.networkAddresses,
           [target]: zcash
@@ -2304,11 +2339,11 @@ async function prepareSoftwareWalletNetworkMetadata(target: Network): Promise<vo
       })
     }
   }
-  if (metadata.length > 0) {
-    await credentialLifecycle.synchronizeNetworkAccountMetadata(metadata)
+  if (projectionChanged) {
+    useWalletStore.getState().setCurrentNetwork(target)
+    await flushWalletStore()
   }
-  useWalletStore.getState().setCurrentNetwork(target)
-  await flushWalletStore()
+  return boundWalletId
 }
 
 async function writeChosenNearChainAccount(input: {
@@ -2404,8 +2439,9 @@ async function synchronizeCurrentSoftwareWalletNetworkMetadata(): Promise<void> 
     await credentialLifecycle.reconcileImportedNearAccounts(DEFAULT_NETWORK)
   }
   if (!solanaBetaEnabled && !nearBetaEnabled) return
-  await prepareSoftwareWalletNetworkMetadata(DEFAULT_NETWORK)
+  const boundWalletId = await prepareSoftwareWalletNetworkMetadata(DEFAULT_NETWORK)
   const currentWalletId = useWalletStore.getState().currentWalletId
+  if (!boundWalletId || boundWalletId === currentWalletId) return
   const currentWallet = currentWalletId
     ? useWalletStore.getState().getWallet(currentWalletId)
     : null
@@ -4323,10 +4359,23 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   }
 
   if (message.type === 'WALLET_UNLOCK') {
-    handleWalletUnlock(message.password)
-      .then(sendResponse)
+    const debugTimings: Record<string, number> = {}
+    let previous = __DEBUG_LOGS__ ? performance.now() : 0
+    const mark = (stage: string) => {
+      const now = performance.now()
+      debugTimings[stage] = Math.round(now - previous)
+      previous = now
+    }
+    const reply = (result: Record<string, unknown>) => {
+      if (__DEBUG_LOGS__) {
+        mark('finish')
+        sendResponse({ ...result, debugTimings })
+      } else sendResponse(result)
+    }
+    handleWalletUnlock(message.password, __DEBUG_LOGS__ ? mark : undefined)
+      .then(reply)
       .catch(error => {
-        sendResponse({ error: error.message })
+        reply({ error: error.message })
       })
     return true
   }
@@ -7675,17 +7724,23 @@ function enqueueWalletSessionTransition<T>(operation: () => Promise<T>): Promise
   return result
 }
 
-function handleWalletUnlock(password: string): Promise<any> {
+type UnlockMark = (stage: string) => void
+
+function handleWalletUnlock(password: string, mark?: UnlockMark): Promise<any> {
   return enqueueWalletSessionTransition(async () => {
+    mark?.('queue')
     const result = await withSyncPriority(async () => {
       syncScheduler.abortSync()
       if (!(await syncScheduler.waitForActiveSyncIdle(30_000))) {
         throw new Error('Wallet sync is still stopping. Please try unlocking again.')
       }
-      return accountContextTransition.runActiveOperation(() => performWalletUnlock(password))
+      mark?.('sync-idle')
+      return accountContextTransition.runActiveOperation(() => performWalletUnlock(password, mark))
     })
     if (result?.success) {
+      mark?.('finalize')
       await walletCleanupCoordinator.resumePendingCleanup()
+      mark?.('cleanup')
     }
     return result
   })
@@ -7724,14 +7779,18 @@ function restoreZcashDAppPermissionsAfterUnlock(): void {
     })
 }
 
-async function performWalletUnlock(password: string): Promise<any> {
+async function performWalletUnlock(password: string, mark?: UnlockMark): Promise<any> {
   try {
+    mark?.('account-queue')
     await walletMetadataReady
     await waitForHydration()
     await rehydrateWalletStore()
+    mark?.('wallet-store')
     await backgroundZcashWalletRuntime.lock()
+    mark?.('runtime-lock')
 
     const attempt = await SecureStorage.getLoginAttempts()
+    mark?.('login-check')
     if (attempt.isLocked)
       return {
         success: false,
@@ -7739,9 +7798,10 @@ async function performWalletUnlock(password: string): Promise<any> {
         remainingAttempts: 0,
         lockRemainingMs: attempt.lockRemainingMs
       }
-    if (walletUpgrade) return await walletUpgrade.unlock(password, () => unlockV2(password))
-    return await unlockV2(password)
+    if (walletUpgrade) return await walletUpgrade.unlock(password, () => unlockV2(password, mark))
+    return await unlockV2(password, mark)
   } catch (error) {
+    mark?.('failed')
     await performWalletLockState().catch(() => {})
     if (!(error instanceof CredentialAuthenticationError)) throw error
     const failed = await SecureStorage.recordFailedAttempt()
@@ -7755,8 +7815,10 @@ async function performWalletUnlock(password: string): Promise<any> {
   }
 }
 
-async function unlockV2(password: string) {
+async function unlockV2(password: string, mark?: UnlockMark) {
+  mark?.('upgrade-check')
   const credentialStatus = await credentialLifecycle.prepareUnlock(password)
+  mark?.('prepare-credentials')
   const walletState = useWalletStore.getState()
   const unlockPath = resolveWalletUnlockPath(
     await credentialLifecycle.getActiveWalletSetMode(),
@@ -7765,14 +7827,16 @@ async function unlockV2(password: string) {
       wallet => wallet.id === walletState.currentWalletId || wallet.accounts.length > 0
     )
   )
+  mark?.('resolve-path')
   if (unlockPath.kind === 'native-v2') {
     if (unlockPath.restoreZcashRuntime) {
       const restored = await backgroundZcashWalletRuntime.unlock(password, {
         allowMissingCredentialRecovery: true
       })
+      mark?.('zcash-unlock')
       if (!restored.success) return restored
     }
-    const descriptor = await credentialSession.unlock(password, Date.now())
+    const descriptor = await credentialSession.unlock(password, Date.now(), mark)
     if (!descriptor) throw new Error('No active Wallet credential was found')
     await Promise.all([SecureStorage.resetLoginAttempts(), SecureStorage.saveLastActivityTime()])
     await Promise.allSettled([
@@ -7790,6 +7854,7 @@ async function unlockV2(password: string) {
   const result = await backgroundZcashWalletRuntime.unlock(password, {
     allowMissingCredentialRecovery: true
   })
+  mark?.('zcash-unlock')
   if (!result.success) return result
   if (result.recoveredWalletId && result.recoveredAccountId) {
     const selection = await credentialLifecycle.selectActiveAccount(
@@ -7799,10 +7864,11 @@ async function unlockV2(password: string) {
     if (selection.status === 'storage-v2-inactive') {
       throw new Error('Recovered wallet storage is unavailable')
     }
+    mark?.('recover-selection')
   }
   const lastUserActivityAt = Date.now()
   try {
-    if (!(await credentialSession.unlock(password, lastUserActivityAt)))
+    if (!(await credentialSession.unlock(password, lastUserActivityAt, mark)))
       throw new Error('No active Wallet credential was found')
   } catch (error) {
     if (error instanceof CredentialAuthenticationError) throw new Error(error.message)
@@ -7820,7 +7886,9 @@ async function unlockV2(password: string) {
     await performWalletLockState()
     throw new Error('Unable to bind the Zcash credential session')
   }
+  mark?.('zcash-binding-check')
   await synchronizeCurrentSoftwareWalletNetworkMetadata()
+  mark?.('network-metadata')
 
   restoreZcashDAppPermissionsAfterUnlock()
 

@@ -195,17 +195,8 @@ before(async () => {
   mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', (id: string) =>
     storage.getSnapshot(id)
   )
-  mock.method(
-    IndexedDbCredentialRepository.prototype,
-    'validateForActivation',
-    (...args: Parameters<InMemoryCredentialRepository['validateForActivation']>) =>
-      credentials.validateForActivation(...args)
-  )
-  mock.method(
-    IndexedDbCredentialRepository.prototype,
-    'getEnvelope',
-    (...args: Parameters<InMemoryCredentialRepository['getEnvelope']>) =>
-      credentials.getEnvelope(...args)
+  mock.method(IndexedDbCredentialRepository.prototype, 'readInventory', async read =>
+    read(credentials['state'])
   )
 
   let clock = 1_700_000_000_000
@@ -350,6 +341,17 @@ after(() => {
   runtime?.dispose()
   mock.restoreAll()
   restoreGlobals.reverse().forEach(restore => restore())
+})
+
+test('session inventory returns only the active software bindings and hardware count', async () => {
+  const inventory = await coordinator.getActiveCredentialSessionDescriptorInventory()
+  expect(inventory).toEqual({
+    hardwareCredentialCount: 1,
+    softwareCredentials: [mnemonicAccount0, importedKey].map(({ binding }) => ({
+      keyDomainId: binding.keyDomainId,
+      credentialGenerationId: binding.credentialGenerationId
+    }))
+  })
 })
 
 test('a private-key export returns the key of the Account it names', async () => {

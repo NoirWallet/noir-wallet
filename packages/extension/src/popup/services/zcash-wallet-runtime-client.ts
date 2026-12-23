@@ -1,4 +1,5 @@
 import { withTimeout } from '@/lib/async-utils'
+import { logDebugDuration } from '@/lib/logger'
 import { ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
 import { isSoftwareAccountIndex } from '@/core/wallet/account-index'
@@ -377,8 +378,16 @@ export const zcashWalletRuntimeClient = Object.freeze({
     }
   },
 
-  async unlock(password: string): Promise<UnlockResult> {
+  async unlock(password: string, debugRequestId?: string): Promise<UnlockResult> {
     const response = await send({ type: 'WALLET_UNLOCK', password })
+    if (debugRequestId && __DEBUG_LOGS__) {
+      const timings = responseRecord(response.debugTimings)
+      for (const [stage, ms] of Object.entries(timings ?? {})) {
+        if (/^[a-z-]+$/.test(stage) && typeof ms === 'number') {
+          logDebugDuration(debugRequestId, `background.${stage}`, ms)
+        }
+      }
+    }
     if (
       response.failure === 'network_initialization_failed' ||
       (typeof response.error === 'string' && response.success !== false)
