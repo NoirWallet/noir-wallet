@@ -247,8 +247,8 @@ export function LedgerDappApproval({
       const client = await import('@/popup/services/ledger-signing-client')
       const view = await client.loadLedgerSigningView({ requestId: signingRequest })
       await client.submitLedgerSigningView(view, result.response)
+      signingFlight.current = false
       useSettingsStore.getState().setLedgerSigningTransport(walletId, APPROVAL_TRANSPORT)
-      window.close()
     } catch (error) {
       if (signal.aborted) return
       dispatch({

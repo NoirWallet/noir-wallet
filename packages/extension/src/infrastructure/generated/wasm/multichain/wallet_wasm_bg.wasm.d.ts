@@ -9,6 +9,7 @@ export const walletengine_confirmDashPsbt: (a: number, b: number, c: number, d: 
 export const walletengine_confirmEvmPersonalMessage: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmEvmTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmEvmTypedData: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_confirmNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmNearMessage: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmNearTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmSolanaMessage: (a: number, b: number, c: number, d: number) => void;
@@ -41,7 +42,9 @@ export const walletengine_prepareDashPsbt: (a: number, b: number, c: number, d: 
 export const walletengine_prepareEvmPersonalMessage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const walletengine_prepareEvmTransaction: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const walletengine_prepareEvmTypedData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const walletengine_prepareNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearMessage: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_prepareNearMlDsa65DelegateAction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearMlDsa65Message: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearMlDsa65Transaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearTransaction: (a: number, b: number, c: number, d: number) => void;

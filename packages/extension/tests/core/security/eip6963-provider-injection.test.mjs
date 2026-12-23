@@ -162,33 +162,57 @@ function createHarness(
                       requestId: message.requestId,
                       result: 'near:mainnet'
                     }
-                  : method === 'signMessage' && message.chainId === 'near'
+                  : method === 'getDelegateActionSupport' && message.chainId === 'near'
                     ? {
                         target: 'noir-provider',
                         requestId: message.requestId,
-                        result: nearOverride.signMessage
+                        result: nearOverride.delegateActionSupport === true
                       }
-                    : method === 'signAndSendTransaction'
+                    : method === 'signDelegateActions' && message.chainId === 'near'
                       ? {
                           target: 'noir-provider',
                           requestId: message.requestId,
-                          result:
-                            message.chainId === 'near'
-                              ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
-                              : '1'.repeat(64)
+                          result: nearOverride.signDelegateActions ?? {
+                            signedDelegateActions: ['signed-delegate']
+                          }
                         }
-                      : {
-                          target: 'noir-provider',
-                          requestId: message.requestId,
-                          result:
-                            method === 'eth_chainId'
-                              ? activeEvmChainId
-                              : method === 'wallet_switchEthereumChain'
-                                ? null
-                                : method === 'eth_accounts' || method === 'eth_requestAccounts'
-                                  ? authorizedEvmAccounts
-                                  : []
-                        }
+                      : method === 'getAccounts' && message.chainId === 'near'
+                        ? {
+                            target: 'noir-provider',
+                            requestId: message.requestId,
+                            result: ['named-account.near']
+                          }
+                        : method === 'signMessage' && message.chainId === 'near'
+                          ? {
+                              target: 'noir-provider',
+                              requestId: message.requestId,
+                              result: nearOverride.signMessage
+                            }
+                          : method === 'signAndSendTransaction'
+                            ? {
+                                target: 'noir-provider',
+                                requestId: message.requestId,
+                                result:
+                                  message.chainId === 'near'
+                                    ? {
+                                        transaction: { hash: 'near-hash' },
+                                        status: { SuccessValue: '' }
+                                      }
+                                    : '1'.repeat(64)
+                              }
+                            : {
+                                target: 'noir-provider',
+                                requestId: message.requestId,
+                                result:
+                                  method === 'eth_chainId'
+                                    ? activeEvmChainId
+                                    : method === 'wallet_switchEthereumChain'
+                                      ? null
+                                      : method === 'eth_accounts' ||
+                                          method === 'eth_requestAccounts'
+                                        ? authorizedEvmAccounts
+                                        : []
+                              }
       const sendResponse = () => {
         for (const listener of [...(listeners.get('message') ?? [])]) {
           listener({ source: windowMock, data: response })
@@ -530,6 +554,8 @@ test.describe('EIP-6963 provider injection', () => {
       payload: { method: 'getNetwork', params: [] }
     })
     expect(harness.windowMock.noirwallet.near.getBalance).toBeUndefined()
+    expect(harness.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+    expect(harness.windowMock.noirwallet.near.getDelegateActionSupport).toBeUndefined()
 
     harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
     expect(harness.nearConnectWallets).toHaveLength(1)
@@ -651,6 +677,45 @@ test.describe('EIP-6963 provider injection', () => {
       payload: { method: 'disconnect', params: [] }
     })
   })
+})
+
+test('NEAR Connect exposes a dynamic signDelegateActions feature without changing the public provider', async () => {
+  const unsupported = createHarness(['chain.near'])
+  unsupported.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  expect(unsupported.nearConnectWallets[0].manifest.features.signDelegateActions).toBe(false)
+  expect(unsupported.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+
+  const supported = createHarness(['chain.near'], [], true, { delegateActionSupport: true })
+  supported.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await supported.nearConnectWallets[0].signIn()
+  expect(supported.nearConnectWallets[0].manifest.features.signDelegateActions).toBe(true)
+  expect(
+    await supported.nearConnectWallets[0].signDelegateActions({
+      signerId: 'named-account.near',
+      delegateActions: []
+    })
+  ).toEqual({ signedDelegateActions: ['signed-delegate'] })
+  expect(supported.pageRequests.at(-1)).toMatchObject({
+    chainId: 'near',
+    payload: { method: 'signDelegateActions' }
+  })
+  expect(supported.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+
+  supported.windowMock.dispatchEvent({
+    type: 'message',
+    source: supported.windowMock,
+    data: {
+      target: 'noir-provider',
+      type: 'NOIR_EVENT',
+      chainId: 'near',
+      eventName: 'accountsChanged',
+      data: ['named-account.near']
+    }
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(
+    supported.pageRequests.some(request => request.payload.method === 'getDelegateActionSupport')
+  ).toBe(true)
 })
 
 test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {

@@ -6,7 +6,7 @@ import { bytesToBase64 } from '@/lib/bytes'
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
 
-interface NearFunctionCall {
+export interface NearFunctionCall {
   readonly type: 'functionCall'
   readonly methodName: string
   readonly args: Readonly<Record<string, unknown>> | readonly number[]
@@ -14,9 +14,23 @@ interface NearFunctionCall {
   readonly deposit: string
 }
 
-interface NearTransfer {
+export interface NearTransfer {
   readonly type: 'transfer'
   readonly deposit: string
+}
+
+export interface NearDelegateActionItem {
+  readonly receiverId: string
+  readonly actions: readonly (NearFunctionCall | NearTransfer)[]
+  readonly nonce?: string
+  readonly maxBlockHeight?: string
+  readonly signerId?: string
+}
+
+export interface NearDelegateActionsRequest {
+  readonly signerId?: string
+  readonly network?: 'mainnet' | 'testnet'
+  readonly delegateActions: readonly NearDelegateActionItem[]
 }
 
 export interface NearTransactionRequest {
@@ -84,8 +98,32 @@ function parseUnsigned(value: unknown, maximum: bigint, label: string): string {
   return normalized
 }
 
+function copyNearFunctionCallValue(value: unknown, depth = 0): unknown {
+  if (depth > 20) {
+    throw new NativeTransferProviderError(
+      -32602,
+      'NEAR function-call arguments are too deeply nested.'
+    )
+  }
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map(item => copyNearFunctionCallValue(item, depth + 1)))
+  }
+  if (value && typeof value === 'object') {
+    return Object.freeze(
+      Object.fromEntries(
+        Object.entries(readRecord(value, 'NEAR function-call arguments')).map(([key, item]) => [
+          key,
+          copyNearFunctionCallValue(item, depth + 1)
+        ])
+      )
+    )
+  }
+  return value
+}
+
 function parseFunctionCallArgs(
-  value: unknown
+  value: unknown,
+  copy = false
 ): Readonly<Record<string, unknown>> | readonly number[] {
   if (Array.isArray(value)) {
     if (
@@ -97,97 +135,144 @@ function parseFunctionCallArgs(
         'NEAR function-call argument bytes are invalid.'
       )
     }
-    return Object.freeze(value as number[])
+    return Object.freeze([...(value as number[])])
   }
-  return Object.freeze(readRecord(value, 'NEAR function-call arguments'))
+  const record = readRecord(value, 'NEAR function-call arguments')
+  return copy
+    ? (copyNearFunctionCallValue(record) as Readonly<Record<string, unknown>>)
+    : Object.freeze(record)
+}
+
+function parsePositiveDecimal(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !/^[1-9][0-9]*$/.test(value)) {
+    throw new NativeTransferProviderError(-32602, `${label} must be a positive decimal string.`)
+  }
+  if (BigInt(value) > MAXIMUM_U64) {
+    throw new NativeTransferProviderError(-32602, `${label} exceeds the protocol limit.`)
+  }
+  return value
+}
+
+function parseNearSignerId(value: unknown): string {
+  try {
+    if (typeof value !== 'string') throw new TypeError('Invalid signer')
+    return parseNearAccountId(value)
+  } catch {
+    throw new NativeTransferProviderError(-32602, 'NEAR signer account ID is invalid.')
+  }
+}
+
+function parseNearReceiverId(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new NativeTransferProviderError(-32602, 'NEAR receiver account ID is invalid.')
+  }
+  try {
+    return parseNearAccountId(value)
+  } catch {
+    throw new NativeTransferProviderError(-32602, 'NEAR receiver account ID is invalid.')
+  }
+}
+
+function parseNearActions(
+  value: unknown,
+  copyArgs: boolean
+): readonly (NearFunctionCall | NearTransfer)[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 100) {
+    throw new NativeTransferProviderError(-32602, 'NEAR actions must contain 1 to 100 calls.')
+  }
+  return Object.freeze(
+    value.map((item, index): NearFunctionCall | NearTransfer => {
+      const action = readRecord(item, `NEAR action ${index + 1}`)
+      if (action.type === 'Transfer' || action.enum === 'transfer') {
+        const modern = action.enum === 'transfer'
+        assertExactKeys(
+          action,
+          modern ? ['enum', 'transfer'] : ['type', 'params'],
+          [],
+          'NEAR transfer'
+        )
+        const params = readRecord(
+          modern ? action.transfer : action.params,
+          'NEAR transfer parameters'
+        )
+        assertExactKeys(params, ['deposit'], [], 'NEAR transfer parameters')
+        return Object.freeze({
+          type: 'transfer',
+          deposit: parseUnsigned(params.deposit, MAXIMUM_U128, 'NEAR deposit')
+        })
+      }
+      const modern = action.enum === 'functionCall'
+      if (action.type === 'FunctionCall' || modern) {
+        assertExactKeys(
+          action,
+          modern ? ['enum', 'functionCall'] : ['type', 'params'],
+          [],
+          'NEAR function call'
+        )
+      } else if (copyArgs) {
+        throw new NativeTransferProviderError(
+          -32602,
+          'NEAR delegate actions support Transfer and FunctionCall only.'
+        )
+      }
+      const functionCall = modern
+        ? readRecord(action.functionCall, 'NEAR function-call parameters')
+        : action.type === 'FunctionCall'
+          ? readRecord(action.params, 'NEAR function-call parameters')
+          : action
+      assertExactKeys(
+        functionCall,
+        ['methodName', 'args', 'gas', 'deposit'],
+        [],
+        'NEAR function call'
+      )
+      if (
+        typeof functionCall.methodName !== 'string' ||
+        functionCall.methodName.length === 0 ||
+        functionCall.methodName.length > 256
+      ) {
+        throw new NativeTransferProviderError(-32602, 'NEAR method name is invalid.')
+      }
+      return Object.freeze({
+        type: 'functionCall',
+        methodName: functionCall.methodName,
+        args: parseFunctionCallArgs(functionCall.args, copyArgs),
+        gas: parseUnsigned(functionCall.gas, MAXIMUM_U64, 'NEAR gas'),
+        deposit: parseUnsigned(functionCall.deposit, MAXIMUM_U128, 'NEAR deposit')
+      })
+    })
+  )
 }
 
 function parseTransaction(value: unknown): NearTransactionRequest {
   const record = readRecord(value, 'NEAR transaction')
   assertExactKeys(record, ['receiverId', 'actions'], ['signerId'], 'NEAR transaction')
-  if (
-    !Array.isArray(record.actions) ||
-    record.actions.length === 0 ||
-    record.actions.length > 100
-  ) {
-    throw new NativeTransferProviderError(-32602, 'NEAR actions must contain 1 to 100 calls.')
-  }
-  const actions = record.actions.map((value, index): NearFunctionCall | NearTransfer => {
-    const action = readRecord(value, `NEAR action ${index + 1}`)
-    if (action.type === 'Transfer' || action.enum === 'transfer') {
-      const modern = action.enum === 'transfer'
-      assertExactKeys(
-        action,
-        modern ? ['enum', 'transfer'] : ['type', 'params'],
-        [],
-        'NEAR transfer'
-      )
-      const params = readRecord(
-        modern ? action.transfer : action.params,
-        'NEAR transfer parameters'
-      )
-      assertExactKeys(params, ['deposit'], [], 'NEAR transfer parameters')
-      return Object.freeze({
-        type: 'transfer',
-        deposit: parseUnsigned(params.deposit, MAXIMUM_U128, 'NEAR deposit')
-      })
-    }
-    const modern = action.enum === 'functionCall'
-    if (action.type === 'FunctionCall' || modern) {
-      assertExactKeys(
-        action,
-        modern ? ['enum', 'functionCall'] : ['type', 'params'],
-        [],
-        'NEAR function call'
-      )
-    }
-    const functionCall = modern
-      ? readRecord(action.functionCall, 'NEAR function-call parameters')
-      : action.type === 'FunctionCall'
-        ? readRecord(action.params, 'NEAR function-call parameters')
-        : action
-    assertExactKeys(
-      functionCall,
-      ['methodName', 'args', 'gas', 'deposit'],
-      [],
-      'NEAR function call'
-    )
-    if (
-      typeof functionCall.methodName !== 'string' ||
-      functionCall.methodName.length === 0 ||
-      functionCall.methodName.length > 256
-    ) {
-      throw new NativeTransferProviderError(-32602, 'NEAR method name is invalid.')
-    }
-    return Object.freeze({
-      type: 'functionCall',
-      methodName: functionCall.methodName,
-      args: parseFunctionCallArgs(functionCall.args),
-      gas: parseUnsigned(functionCall.gas, MAXIMUM_U64, 'NEAR gas'),
-      deposit: parseUnsigned(functionCall.deposit, MAXIMUM_U128, 'NEAR deposit')
-    })
-  })
-  if (typeof record.receiverId !== 'string') {
-    throw new NativeTransferProviderError(-32602, 'NEAR receiver account ID is invalid.')
-  }
-  let receiverId: string
-  try {
-    receiverId = parseNearAccountId(record.receiverId)
-  } catch {
-    throw new NativeTransferProviderError(-32602, 'NEAR receiver account ID is invalid.')
-  }
-  let signerId: string | undefined
-  try {
-    if (record.signerId !== undefined && typeof record.signerId !== 'string') {
-      throw new TypeError('Invalid signer')
-    }
-    signerId = record.signerId === undefined ? undefined : parseNearAccountId(record.signerId)
-  } catch {
-    throw new NativeTransferProviderError(-32602, 'NEAR signer account ID is invalid.')
-  }
+  const signerId = record.signerId === undefined ? undefined : parseNearSignerId(record.signerId)
   return Object.freeze({
-    receiverId,
-    actions: Object.freeze(actions),
+    receiverId: parseNearReceiverId(record.receiverId),
+    actions: parseNearActions(record.actions, false),
+    ...(signerId === undefined ? {} : { signerId })
+  })
+}
+
+function parseDelegateActionItem(value: unknown): NearDelegateActionItem {
+  const record = readRecord(value, 'NEAR delegate action')
+  assertExactKeys(
+    record,
+    ['receiverId', 'actions'],
+    ['nonce', 'maxBlockHeight', 'signerId'],
+    'NEAR delegate action'
+  )
+  const signerId = record.signerId === undefined ? undefined : parseNearSignerId(record.signerId)
+  return Object.freeze({
+    receiverId: parseNearReceiverId(record.receiverId),
+    actions: parseNearActions(record.actions, true),
+    ...(record.nonce === undefined
+      ? {}
+      : { nonce: parsePositiveDecimal(record.nonce, 'NEAR delegate nonce') }),
+    ...(record.maxBlockHeight === undefined
+      ? {}
+      : { maxBlockHeight: parsePositiveDecimal(record.maxBlockHeight, 'NEAR max block height') }),
     ...(signerId === undefined ? {} : { signerId })
   })
 }
@@ -217,6 +302,39 @@ export function parseNearDAppTransactionBatch(
     throw new NativeTransferProviderError(-32602, 'NEAR batch size must be between 1 and 16.')
   }
   return Object.freeze(request.transactions.map(parseTransaction))
+}
+
+export function parseNearDAppDelegateActions(
+  params: readonly unknown[] | undefined
+): NearDelegateActionsRequest {
+  if (!Array.isArray(params) || params.length !== 1) {
+    throw new NativeTransferProviderError(-32602, 'NEAR delegate signing requires one request.')
+  }
+  const request = readRecord(params[0], 'NEAR delegate request')
+  assertExactKeys(request, ['delegateActions'], ['signerId', 'network'], 'NEAR delegate request')
+  if (
+    !Array.isArray(request.delegateActions) ||
+    request.delegateActions.length === 0 ||
+    request.delegateActions.length > 16
+  ) {
+    throw new NativeTransferProviderError(
+      -32602,
+      'NEAR delegate batch size must be between 1 and 16.'
+    )
+  }
+  if (
+    request.network !== undefined &&
+    request.network !== 'mainnet' &&
+    request.network !== 'testnet'
+  ) {
+    throw new NativeTransferProviderError(-32602, 'NEAR network is invalid.')
+  }
+  const signerId = request.signerId === undefined ? undefined : parseNearSignerId(request.signerId)
+  return Object.freeze({
+    delegateActions: Object.freeze(request.delegateActions.map(parseDelegateActionItem)),
+    ...(signerId === undefined ? {} : { signerId }),
+    ...(request.network === undefined ? {} : { network: request.network })
+  })
 }
 
 export function parseNearDAppMessage(params: readonly unknown[] | undefined): NearMessageRequest {

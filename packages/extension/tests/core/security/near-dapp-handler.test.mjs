@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { BackgroundNearDAppHandler } from '../../../src/background/near-dapp-handler.ts'
+import { NativeTransferProviderError } from '../../../src/core/dapp/native-transfer-provider.ts'
+import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-types.ts'
 
 const chainId = 'near:testnet'
 const address = 'alice.testnet'
@@ -9,7 +11,56 @@ const publicKey = `ed25519:${'1'.repeat(32)}`
 const incognitoAddress = 'a'.repeat(64)
 const incognitoPublicKey = `ed25519:${'2'.repeat(32)}`
 
-function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
+function nearCostConfig() {
+  return {
+    chainId,
+    minGasPurchasePriceRaw: '1000000000',
+    accountCreationChargeRaw: '0',
+    storageAmountPerByteRaw: '10000000000000000000',
+    actionReceiptCreation: {
+      executionGas: '108059500000',
+      sendNotSirGas: '108059500000',
+      sendSirGas: '108059500000'
+    },
+    transfer: {
+      executionGas: '115123062500',
+      sendNotSirGas: '115123062500',
+      sendSirGas: '115123062500'
+    },
+    createAccount: {
+      executionGas: '7200000000000',
+      sendNotSirGas: '500000000000',
+      sendSirGas: '500000000000'
+    },
+    addFullAccessKey: {
+      executionGas: '101765125000',
+      sendNotSirGas: '101765125000',
+      sendSirGas: '101765125000'
+    },
+    functionCall: {
+      executionGas: '780000000000',
+      sendNotSirGas: '200000000000',
+      sendSirGas: '200000000000'
+    },
+    functionCallPerByte: {
+      executionGas: '2171284',
+      sendNotSirGas: '2171284',
+      sendSirGas: '2171284'
+    }
+  }
+}
+
+function harness({
+  approved = true,
+  executionIdentity,
+  nativeAccounts,
+  onApproval,
+  accountAmountRaw = '1000000000000000000000000000000',
+  accountMissing = false,
+  broadcastError,
+  finishInlinePrompt,
+  failConfirm = false
+} = {}) {
   const calls = []
   let authorized = true
   const active = {
@@ -27,13 +78,21 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
     address,
     publicKey
   }
+  const preparedPayloads = new Map()
   const signer = {
     async prepare(keyDomainId, payload) {
       calls.push(['prepare', keyDomainId, payload])
       const message = payload.kind === 'near-nep413-message' || payload.kind === 'pea-near-message'
-      const signerId = message ? payload.request.accountId : payload.transaction.signerId
+      const delegate = payload.kind === 'near-delegate-action'
+      const signerId = message
+        ? payload.request.accountId
+        : delegate
+          ? payload.delegateAction.signerId
+          : payload.transaction.signerId
+      const commandId = `signing-command:near:${message ? 'message' : delegate ? 'delegate' : 'transaction'}:${calls.length}`
+      preparedPayloads.set(commandId, payload)
       return {
-        commandId: `signing-command:near:${message ? 'message' : 'transaction'}:${calls.length}`,
+        commandId,
         chainId,
         operation: message ? 'message' : 'transaction',
         summary: {
@@ -45,7 +104,25 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
                 schema: 'near.nep413-message.v1',
                 fields: { signerId }
               }
-            : { schema: 'near.transaction.v1', fields: { signerId } })
+            : delegate
+              ? {
+                  schema: 'near.delegate-action.v1',
+                  fields: {
+                    signerId,
+                    publicKey,
+                    items: [
+                      {
+                        receiverId: payload.delegateAction.receiverId,
+                        nonce: payload.delegateAction.nonce,
+                        maxBlockHeight: payload.delegateAction.maxBlockHeight,
+                        signingHash: `0x${'11'.repeat(32)}`,
+                        totalDepositYocto: '0',
+                        actions: [{ kind: 'transfer', depositYocto: '1' }]
+                      }
+                    ]
+                  }
+                }
+              : { schema: 'near.transaction.v1', fields: { signerId } })
         },
         payloadFingerprint: { algorithm: 'sha256', digestHex: '11'.repeat(32) },
         execution: { kind: 'internal' },
@@ -54,9 +131,13 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
     },
     async confirm(keyDomainId, commandId) {
       calls.push(['confirm', keyDomainId, commandId])
-      const prepared = [...calls].reverse().find(call => call[0] === 'prepare')?.[2]
+      if (failConfirm) throw new Error('Ledger signing failed')
+      const prepared = preparedPayloads.get(commandId)
       const signedAddress =
-        prepared?.request?.accountId ?? prepared?.transaction?.signerId ?? address
+        prepared?.request?.accountId ??
+        prepared?.transaction?.signerId ??
+        prepared?.delegateAction?.signerId ??
+        address
       return commandId.includes(':message:')
         ? {
             kind: 'signature',
@@ -66,8 +147,13 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
           }
         : {
             kind: 'signed-payload',
-            payload: { encoding: 'base64', value: 'Ag==' },
-            transactionId: 'hash'
+            payload: {
+              encoding: 'base64',
+              value: commandId.includes(':delegate:')
+                ? `signed-${prepared?.delegateAction?.receiverId ?? 'delegate'}`
+                : 'Ag=='
+            },
+            ...(commandId.includes(':delegate:') ? {} : { transactionId: 'hash' })
           }
     },
     async cancel(keyDomainId, commandId) {
@@ -97,7 +183,12 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
     ...(executionIdentity === undefined ? {} : { resolveExecutionIdentity: executionIdentity }),
     requestApproval: async (_origin, action, data) => {
       calls.push(['approval', action, data])
-      return { approved, requestId: 'approval:1' }
+      if (onApproval) await onApproval()
+      return {
+        approved,
+        requestId: 'approval:1',
+        ...(finishInlinePrompt === undefined ? {} : { finishInlinePrompt })
+      }
     },
     runActiveOperation: operation => operation(),
     signer,
@@ -113,8 +204,39 @@ function harness({ approved = true, executionIdentity, nativeAccounts } = {}) {
           permission: { kind: 'full-access' }
         }
       },
+      async getFinalBlock() {
+        calls.push(['finalBlock'])
+        return {
+          hash: '11111111111111111111111111111111',
+          height: 100,
+          timestampNanosec: '1',
+          gasPriceRaw: '1'
+        }
+      },
+      async getAccount() {
+        calls.push(['account'])
+        if (accountMissing) return null
+        return {
+          accountId: address,
+          amountRaw: accountAmountRaw,
+          lockedRaw: '0',
+          storageUsage: 1000,
+          codeHash: '11111111111111111111111111111111',
+          blockHash: '11111111111111111111111111111111',
+          blockHeight: 100
+        }
+      },
+      async getGasPrice() {
+        calls.push(['gasPrice'])
+        return '100000000'
+      },
+      async getNativeTransferCostConfig() {
+        calls.push(['costs'])
+        return nearCostConfig()
+      },
       async broadcastSignedTransactionAndWait(transaction) {
         calls.push(['broadcast', transaction])
+        if (broadcastError) throw broadcastError
         return { transaction: { hash: 'hash' }, status: { SuccessValue: '' } }
       }
     }
@@ -261,6 +383,59 @@ test('signs and broadcasts a Near Connect transaction after approval', async () 
     gas: '300000000000000',
     depositYocto: '0'
   })
+})
+
+test('rejects a NEAR sign-and-send when native balance cannot cover the batch', async () => {
+  const state = harness({ accountAmountRaw: '1' })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signAndSendTransaction',
+        params: [
+          {
+            receiverId: 'contract.testnet',
+            actions: [
+              {
+                methodName: 'ft_transfer_call',
+                args: { amount: '1' },
+                gas: '600000000000000',
+                deposit: '1'
+              }
+            ]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toBeInstanceOf(NativeTransferProviderError)
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('maps a NEAR broadcast RPC failure to a provider error with the RPC message', async () => {
+  const state = harness({
+    broadcastError: new NearRpcError('rpc-error', 'NEAR RPC request failed')
+  })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signAndSendTransaction',
+        params: [
+          {
+            receiverId: 'recipient.testnet',
+            actions: [{ type: 'Transfer', params: { deposit: '1' } }]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({
+    name: 'NativeTransferProviderError',
+    message: 'NEAR RPC request failed'
+  })
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(true)
 })
 
 test('does not broadcast a signed NEAR transaction after site authorization is revoked', async () => {
@@ -444,6 +619,241 @@ test('private mode exposes the Incognito NEAR account and signs with the PEA key
     kind: 'pea-near-message',
     request: { accountId: incognitoAddress }
   })
+})
+
+const delegateRequest = {
+  method: 'signDelegateActions',
+  params: [
+    {
+      signerId: address,
+      delegateActions: [
+        {
+          receiverId: 'one.testnet',
+          nonce: '10',
+          maxBlockHeight: '2100',
+          actions: [
+            {
+              type: 'FunctionCall',
+              params: { methodName: 'one', args: { n: 1 }, gas: '1', deposit: '0' }
+            }
+          ]
+        },
+        {
+          receiverId: 'two.testnet',
+          nonce: '11',
+          maxBlockHeight: '2100',
+          actions: [{ enum: 'transfer', transfer: { deposit: '1' } }]
+        }
+      ]
+    }
+  ]
+}
+
+test('signs a NEAR delegate action batch in request order without broadcasting', async () => {
+  const state = harness()
+  await expect(state.handler.request(delegateRequest, 'https://dapp.example', {})).resolves.toEqual(
+    {
+      signedDelegateActions: ['signed-one.testnet', 'signed-two.testnet']
+    }
+  )
+  expect(
+    state.calls.filter(call => call[0] === 'prepare').map(call => call[2].delegateAction.nonce)
+  ).toEqual(['10', '11'])
+  expect(state.calls.filter(call => call[0] === 'approval')).toHaveLength(1)
+  expect(state.calls.find(call => call[0] === 'approval')[1]).toBe('nearDelegateAction')
+  expect(
+    state.calls.find(call => call[0] === 'approval')[2].review.summary.fields.items
+  ).toHaveLength(2)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('closes a kept inline prompt once after a NEAR delegate batch finishes', async () => {
+  for (const failConfirm of [false, true]) {
+    const calls = []
+    const state = harness({
+      failConfirm,
+      finishInlinePrompt: () => {
+        calls.push([
+          'finishInlinePrompt',
+          state.calls.filter(call => call[0] === 'confirm').length
+        ])
+      }
+    })
+    if (failConfirm) {
+      await expect(
+        state.handler.request(delegateRequest, 'https://dapp.example', {})
+      ).rejects.toThrow('Ledger signing failed')
+    } else {
+      await expect(
+        state.handler.request(delegateRequest, 'https://dapp.example', {})
+      ).resolves.toEqual({
+        signedDelegateActions: ['signed-one.testnet', 'signed-two.testnet']
+      })
+    }
+    expect(calls).toEqual([['finishInlinePrompt', failConfirm ? 1 : 2]])
+  }
+})
+
+test('rejects a NEAR delegate action batch without confirming or broadcasting', async () => {
+  const state = harness({ approved: false })
+  await expect(
+    state.handler.request(delegateRequest, 'https://dapp.example', {})
+  ).rejects.toMatchObject({
+    code: 4001
+  })
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect([
+    ...new Set(state.calls.filter(call => call[0] === 'cancel').map(call => call[2]))
+  ]).toHaveLength(2)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('does not confirm NEAR delegate actions after site authorization is revoked', async () => {
+  const state = harness({
+    onApproval: () => {
+      state.revoke()
+    }
+  })
+  await expect(state.handler.request(delegateRequest, 'https://dapp.example', {})).rejects.toThrow(
+    'Site connection was revoked'
+  )
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(true)
+  expect(state.calls.some(call => call[0] === 'confirm')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'cancel')).toBe(true)
+})
+
+test('rejects illegal NEAR delegate nonces and expiry without preparing', async () => {
+  const state = harness()
+  await expect(
+    state.handler.request(
+      {
+        method: 'signDelegateActions',
+        params: [
+          {
+            delegateActions: [
+              {
+                receiverId: 'one.testnet',
+                nonce: '7',
+                maxBlockHeight: '2100',
+                actions: [{ type: 'Transfer', params: { deposit: '1' } }]
+              }
+            ]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({ code: -32602 })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signDelegateActions',
+        params: [
+          {
+            delegateActions: [
+              {
+                receiverId: 'one.testnet',
+                nonce: '10',
+                maxBlockHeight: '100',
+                actions: [{ type: 'Transfer', params: { deposit: '1' } }]
+              }
+            ]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({ code: -32602 })
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+})
+
+test('signs NEAR delegate actions for Ledger Full Access accounts and rejects PEA accounts', async () => {
+  const hardware = harness()
+  hardware.handler = new BackgroundNearDAppHandler({
+    native: {
+      async request() {
+        return [address]
+      },
+      async notifyAccountsChanged() {},
+      async getSessionAccounts() {
+        return [address]
+      }
+    },
+    network: { chainId, displayName: 'NEAR Testnet' },
+    loadAuthorizedAccount: async () => ({
+      context: {
+        chainAccount: {
+          id: 'chain-account:near:test',
+          scope: { keyDomainId: 'key-domain:near:test', accountId: 'account:test', chainId },
+          identity: { kind: 'account-identifier', value: address }
+        },
+        accountIndex: 0,
+        publicKey,
+        keyDomainSource: {
+          kind: 'hardware',
+          vendor: 'ledger',
+          firmwareProfile: 'near',
+          capabilities: ['near']
+        }
+      },
+      reference: { walletId: 'key-domain:near:test', accountId: 'account:test' },
+      address,
+      publicKey,
+      authorizationRevision: 1
+    }),
+    requestApproval: async () => ({ approved: true, requestId: 'approval:1' }),
+    runActiveOperation: operation => operation(),
+    signer: hardware.signer,
+    rpc: {
+      async assertExpectedChain() {},
+      async getAccessKey() {
+        return { nonce: '7', permission: { kind: 'full-access' } }
+      },
+      async getFinalBlock() {
+        return { height: 100 }
+      },
+      async broadcastSignedTransactionAndWait() {
+        throw new Error('broadcast')
+      }
+    }
+  })
+  await expect(
+    hardware.handler.request(delegateRequest, 'https://dapp.example', {})
+  ).resolves.toEqual({
+    signedDelegateActions: ['signed-one.testnet', 'signed-two.testnet']
+  })
+  expect(
+    await hardware.handler.request(
+      { method: 'getDelegateActionSupport', params: [] },
+      'https://dapp.example',
+      {}
+    )
+  ).toBe(true)
+
+  const pea = harness({
+    executionIdentity: async () => ({
+      mode: 'private',
+      address: incognitoAddress,
+      publicKey: incognitoPublicKey,
+      signingKind: 'pea-near-transaction',
+      revision: 1
+    })
+  })
+  await expect(
+    pea.handler.request(
+      {
+        method: 'signDelegateActions',
+        params: [{ delegateActions: delegateRequest.params[0].delegateActions }]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({
+    code: 4200
+  })
+  expect(pea.calls.some(call => call[0] === 'prepare')).toBe(false)
 })
 
 test('failed PEA derivation rejects without signing as the public NEAR account', async () => {

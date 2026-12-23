@@ -11,6 +11,7 @@ export class WalletEngine {
     confirmEvmPersonalMessage(session_id: number, request_id: number): any;
     confirmEvmTransaction(session_id: number, request_id: number): any;
     confirmEvmTypedData(session_id: number, request_id: number): any;
+    confirmNearDelegateAction(session_id: number, request_id: number): any;
     confirmNearMessage(session_id: number, request_id: number): any;
     confirmNearTransaction(session_id: number, request_id: number): any;
     confirmSolanaMessage(session_id: number, request_id: number): any;
@@ -43,7 +44,9 @@ export class WalletEngine {
     prepareEvmPersonalMessage(session_id: number, chain_id: string, address_index: number, message: Uint8Array): any;
     prepareEvmTransaction(session_id: number, chain_id: string, address_index: number, request: any): any;
     prepareEvmTypedData(session_id: number, chain_id: string, address_index: number, typed_data_json: string): any;
+    prepareNearDelegateAction(session_id: number, request: any): any;
     prepareNearMessage(session_id: number, request: any): any;
+    prepareNearMlDsa65DelegateAction(session_id: number, request: any): any;
     prepareNearMlDsa65Message(session_id: number, request: any): any;
     prepareNearMlDsa65Transaction(session_id: number, request: any): any;
     prepareNearTransaction(session_id: number, request: any): any;
@@ -84,6 +87,7 @@ export interface InitOutput {
     readonly walletengine_confirmEvmPersonalMessage: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmEvmTransaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmEvmTypedData: (a: number, b: number, c: number, d: number) => void;
+    readonly walletengine_confirmNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmNearMessage: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmNearTransaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_confirmSolanaMessage: (a: number, b: number, c: number, d: number) => void;
@@ -116,7 +120,9 @@ export interface InitOutput {
     readonly walletengine_prepareEvmPersonalMessage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
     readonly walletengine_prepareEvmTransaction: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly walletengine_prepareEvmTypedData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+    readonly walletengine_prepareNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_prepareNearMessage: (a: number, b: number, c: number, d: number) => void;
+    readonly walletengine_prepareNearMlDsa65DelegateAction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_prepareNearMlDsa65Message: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_prepareNearMlDsa65Transaction: (a: number, b: number, c: number, d: number) => void;
     readonly walletengine_prepareNearTransaction: (a: number, b: number, c: number, d: number) => void;

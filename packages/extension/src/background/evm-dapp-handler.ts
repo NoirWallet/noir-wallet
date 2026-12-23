@@ -973,6 +973,7 @@ export class BackgroundEvmDAppHandler {
     }
     let submitted = false
     let reportSigningFailure: ((error: unknown) => Promise<void>) | undefined
+    let finishInlinePrompt: (() => void) | undefined
     let approvalActive = true
     let sendPrivately = false
     let transferPrivacyRevision = 0
@@ -1244,6 +1245,7 @@ export class BackgroundEvmDAppHandler {
         throw new Eip1193ProviderError(4001, 'User rejected the transaction request.')
       }
       reportSigningFailure = decision.reportSigningFailure
+      finishInlinePrompt = decision.finishInlinePrompt
       if (privateTransferInput && decision.transferPrivacyRevision !== transferPrivacyRevision) {
         throw new Eip1193ProviderError(-32000, 'The transfer review changed. Review it again.')
       }
@@ -1309,6 +1311,7 @@ export class BackgroundEvmDAppHandler {
         await this.options.transferController.reject(prepared.graph.root.id).catch(() => {})
         await this.options.operationStore.delete(prepared.graph.root.id).catch(() => {})
       }
+      finishInlinePrompt?.()
     }
   }
 
@@ -1339,6 +1342,7 @@ export class BackgroundEvmDAppHandler {
     const execution = this.options.messageExecution
     const prepared = await execution.prepare(payload)
     let confirmed = false
+    let finishInlinePrompt: (() => void) | undefined
     try {
       const { summary, payloadFingerprint, expiresAt } = prepared
       const validate = async () => {
@@ -1373,6 +1377,7 @@ export class BackgroundEvmDAppHandler {
       if (!decision.approved) {
         throw new Eip1193ProviderError(4001, 'User rejected the signature request.')
       }
+      finishInlinePrompt = decision.finishInlinePrompt
       try {
         await validate()
       } catch (error) {
@@ -1389,6 +1394,7 @@ export class BackgroundEvmDAppHandler {
       return signature
     } finally {
       if (!confirmed) await execution.cancel(prepared).catch(() => {})
+      finishInlinePrompt?.()
     }
   }
 }

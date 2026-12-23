@@ -169,6 +169,20 @@ interface DAppApprovalDecision {
   transferPrivacyRevision?: number
   signingHostTabId?: number
   signingHostDocumentId?: string
+  finishInlinePrompt?: () => void
+}
+
+type InlineSigningHost = {
+  readonly hostTabId?: number
+  readonly hostDocumentId?: string
+}
+
+let cancelDismissedInlineSigning: ((host: InlineSigningHost) => void) | undefined
+
+export function setDismissedInlineSigningCanceller(
+  cancel: ((host: InlineSigningHost) => void) | undefined
+): void {
+  cancelDismissedInlineSigning = cancel
 }
 
 const CONNECT_APPROVAL_ACTIONS = new Set([
@@ -193,7 +207,7 @@ const APPROVAL_ACTION_PREFIXES = Object.freeze({
   ]),
   bitcoin: Object.freeze(['bitcoinConnect', 'bitcoinTransaction', 'bitcoinMessage']),
   solana: Object.freeze(['solanaConnect', 'solanaTransaction', 'solanaMessage']),
-  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage']),
+  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage', 'nearDelegateAction']),
   multichain: Object.freeze([
     'multichainConnect',
     'taskAuthorization',
@@ -2061,6 +2075,7 @@ export class DAppHandler {
     readonly transferPrivacyRevision?: number
     readonly signingHost?: { readonly hostTabId?: number; readonly hostDocumentId?: string }
     readonly reportSigningFailure?: (error: unknown) => Promise<void>
+    readonly finishInlinePrompt?: () => void
   }> {
     const result = await this.requestUserApprovalWithId(origin, action, data, options)
     const { signingHostTabId: hostTabId, signingHostDocumentId: hostDocumentId } = result
@@ -2084,7 +2099,10 @@ export class DAppHandler {
             ),
             reportSigningFailure: (error: unknown) =>
               reportInlineSigningFailure(hostTabId, error, hostDocumentId)
-          })
+          }),
+      ...(result.finishInlinePrompt === undefined
+        ? {}
+        : { finishInlinePrompt: result.finishInlinePrompt })
     })
   }
 
@@ -2264,6 +2282,7 @@ export class DAppHandler {
             let submitInFlight = false
             let timeoutId: ReturnType<typeof setTimeout>
             let removeCancellationListener = () => {}
+            let keptInlineHost: InlineSigningHost | undefined
 
             const onSourceLeft = () => finish(false)
             const shieldDeposit = options?.shieldDeposit
@@ -2300,6 +2319,27 @@ export class DAppHandler {
                 reject(failure)
                 return
               }
+              const keptInline =
+                approved &&
+                (extras?.signingHostTabId !== undefined ||
+                  extras?.signingHostDocumentId !== undefined)
+              let finishInlinePrompt: (() => void) | undefined
+              if (keptInline) {
+                keptInlineHost = {
+                  ...(extras?.signingHostTabId === undefined
+                    ? {}
+                    : { hostTabId: extras.signingHostTabId }),
+                  ...(extras?.signingHostDocumentId === undefined
+                    ? {}
+                    : { hostDocumentId: extras.signingHostDocumentId })
+                }
+                let inlinePromptFinished = false
+                finishInlinePrompt = () => {
+                  if (inlinePromptFinished) return
+                  inlinePromptFinished = true
+                  session.finish()
+                }
+              }
               resolve({
                 approved,
                 requestId,
@@ -2314,7 +2354,8 @@ export class DAppHandler {
                 selectedScopes: extras?.selectedScopes,
                 transferPrivacyRevision: extras?.transferPrivacyRevision,
                 signingHostTabId: extras?.signingHostTabId,
-                signingHostDocumentId: extras?.signingHostDocumentId
+                signingHostDocumentId: extras?.signingHostDocumentId,
+                finishInlinePrompt
               })
             }
 
@@ -2653,7 +2694,14 @@ export class DAppHandler {
             }
 
             chrome.runtime.onMessage.addListener(messageListener)
-            void session.dismissed.then(() => finish(false))
+            void session.dismissed.then(() => {
+              if (!finished) {
+                finish(false)
+                return
+              }
+              if (!keptInlineHost) return
+              cancelDismissedInlineSigning?.(keptInlineHost)
+            })
 
             timeoutId = setTimeout(
               () => {

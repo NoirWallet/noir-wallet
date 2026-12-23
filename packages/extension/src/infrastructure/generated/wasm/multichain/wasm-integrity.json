@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "engine": "multichain",
   "packageVersion": "0.1.0",
-  "abiVersion": "wallet-engine-3910be7-v1",
-  "sourceCommit": "3910be7ad0a80a135e278d312cacdfc5c5614d45",
+  "abiVersion": "wallet-engine-6fd4a4e-v1",
+  "sourceCommit": "6fd4a4e95decbe58d9bfe40d122ff052ce00c7a3",
   "artifacts": [
     {
       "path": "package.json",
@@ -14,26 +14,26 @@
     {
       "path": "wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 15779,
-      "sha256": "cf236c55939bc5e2d52cf40bf266a78460e833384ca628266c9cfcdbb6eef563"
+      "bytes": 16330,
+      "sha256": "42029da5c556cf540862daec5579cc1c55010259eb572e3e0dc3ed85766ae1ca"
     },
     {
       "path": "wallet_wasm.js",
       "role": "loader",
-      "bytes": 82231,
-      "sha256": "c0e5af00e8fc5b925580d10a59eb1b356be4534239705de6558dc66ca6950fd1"
+      "bytes": 84780,
+      "sha256": "428f90643ed2e41079c0c4671ce01a8220604ac712d64125fa016b59c8ac50a8"
     },
     {
       "path": "wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 2521500,
-      "sha256": "224be9ef1d7e4453c3146c117ff96528e99e909da98e5cbb5d494b2abf32a13a"
+      "bytes": 2540586,
+      "sha256": "ff025825efe4b160d369d0efd46850814f400980ad792fd912bc3d40bd052135"
     },
     {
       "path": "wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
-      "bytes": 8828,
-      "sha256": "8e62ed5e7c2b89a2482af01564a7da79113b02389b853e60cccca9ee2aa6c4bc"
+      "bytes": 9156,
+      "sha256": "3b680caafcc6c3c7f4a32db98ca6cf1a52fe0334c11272e495b061ba6e55e5fd"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/multichain-wallet-wasm.git",
@@ -80,6 +80,8 @@
     "evm.pea-v1.eip712.sign",
     "evm.pea-v1.transaction.sign",
     "evm.transaction.sign",
+    "near.delegate-action.sign",
+    "near.ml-dsa-65.delegate-action.sign",
     "near.ml-dsa-65.message.sign",
     "near.ml-dsa-65.pea.derive",
     "near.ml-dsa-65.transaction.sign",

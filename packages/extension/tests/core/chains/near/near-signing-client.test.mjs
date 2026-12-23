@@ -520,6 +520,128 @@ test('signs an attached key from the unlocked session when the stored signer has
   await client.destroy()
 })
 
+const delegateAction = {
+  chainId,
+  accountIndex: 0,
+  signerId: signer,
+  receiverId: 'alice.near',
+  nonce: '1',
+  maxBlockHeight: '2000',
+  actions: [{ type: 'transfer', depositYocto: '1' }]
+}
+const delegatePayload = {
+  kind: 'near-delegate-action',
+  chainId,
+  accountIndex: 0,
+  delegateAction
+}
+
+function preparedDelegateValue(commandId) {
+  return {
+    commandId,
+    chainId,
+    operation: 'transaction',
+    summary: {
+      schema: 'near.delegate-action.v1',
+      chainId,
+      operation: 'transaction',
+      review: { level: 'standard', issues: [] },
+      fields: {
+        signerId: signer,
+        publicKey,
+        items: [
+          {
+            receiverId: 'alice.near',
+            nonce: '1',
+            maxBlockHeight: '2000',
+            signingHash: `0x${'1'.repeat(64)}`,
+            totalDepositYocto: '1',
+            actions: [{ kind: 'transfer', depositYocto: '1' }]
+          }
+        ]
+      }
+    },
+    payloadFingerprint: { algorithm: 'sha256', digestHex: '1'.repeat(64) },
+    execution: { kind: 'internal' },
+    expiresAt: 1_800_000_000_000
+  }
+}
+
+test('prepares and confirms a NEAR delegate action without a transaction hash', async () => {
+  const calls = []
+  const client = new NearMultichainSigningClient({
+    credentials: {
+      getCredentialBinding: async requested => (calls.push(['binding', requested]), binding)
+    },
+    device: {
+      resolveAccount: async () => null,
+      requestSignature: async () => {
+        throw new Error('Software delegate signing must not prompt a device')
+      }
+    },
+    now: () => 1_000,
+    createCommandId: () => 'keyring-command:test:delegate',
+    forward: async (_method, forwardedPayload) => {
+      const command = parseKeyringCommand(decodeChromeRuntimeCommand(forwardedPayload.command))
+      calls.push([command.operation, command.payload])
+      if (command.operation === 'signing.prepare') {
+        return createKeyringCommandSuccess(
+          command.commandId,
+          preparedDelegateValue('signing-command:near:delegate')
+        )
+      }
+      return createKeyringCommandSuccess(command.commandId, {
+        kind: 'signed-payload',
+        payload: { encoding: 'base64', value: 'AQ==' }
+      })
+    }
+  })
+  const prepared = await client.prepare(keyDomainId, delegatePayload)
+  expect(prepared.summary.schema).toBe('near.delegate-action.v1')
+  await expect(
+    client.confirm(keyDomainId, parseSigningCommandId('signing-command:near:delegate'))
+  ).resolves.toEqual({
+    kind: 'signed-payload',
+    payload: { encoding: 'base64', value: 'AQ==' }
+  })
+  expect(calls[1][1]).toMatchObject({ kind: 'near-delegate-action' })
+  await client.destroy()
+})
+
+test('prepares a hardware NEAR delegate action through the device signer', async () => {
+  const requests = []
+  const client = new NearMultichainSigningClient({
+    credentials: { getCredentialBinding: async () => binding },
+    device: {
+      resolveAccount: async () => ({
+        mode: 'main',
+        bindingId: 'ledger',
+        path: "44'/397'/0'/0'/0'",
+        publicKey,
+        address: signer
+      }),
+      requestSignature: async request => {
+        requests.push(request)
+        throw new Error('prepare must not prompt the device')
+      }
+    },
+    resolveSigner: async () => ({
+      resolved: {
+        scheme: 'ed25519',
+        signer: { kind: 'hardware', vendor: 'ledger', derivationPath: "44'/397'/0'/0'/0'" },
+        publicKey
+      },
+      walletKind: 'hardware'
+    })
+  })
+  const prepared = await client.prepare(keyDomainId, delegatePayload)
+  expect(prepared.summary.schema).toBe('near.delegate-action.v1')
+  expect(prepared.execution.kind).toBe('external')
+  expect(prepared.summary.fields.items).toHaveLength(1)
+  expect(requests).toEqual([])
+  await client.destroy()
+})
+
 test('the near signing client does not dynamically import inside the service worker', () => {
   const source = readFileSync(
     fileURLToPath(

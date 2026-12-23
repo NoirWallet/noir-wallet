@@ -6,6 +6,7 @@ import {
   type NativeTransferDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
 import type { KeyDomainId, KeyDomainSource } from '@/core/keyring/domain'
+import { parseSigningSummary } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
 import type { SigningInteraction } from '@/infrastructure/keyring/multichain/signing-adapter-common'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
@@ -194,6 +195,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
   let confirmed = false
+  let finishInlinePrompt: (() => void) | undefined
   try {
     if (
       !request.matchesSigner ||
@@ -217,6 +219,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
     })
     if (!decision.approved)
       throw new NativeTransferProviderError(4001, `User rejected the ${operation} request.`)
+    finishInlinePrompt = decision.finishInlinePrompt
     const confirm = async () => {
       try {
         await validate()
@@ -236,6 +239,141 @@ export async function confirmNativeDAppSigning<Action extends string>(
     return await (request.inActiveOperation ? confirm() : options.runActiveOperation(confirm))
   } finally {
     if (!confirmed) await options.signer.cancel(walletId, commandId).catch(() => {})
+    finishInlinePrompt?.()
+  }
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function confirmNativeDAppSigningBatch<Action extends string>(
+  options: NativeDAppSigningOptions<ActiveNativeTransferContext, Action>,
+  active: AuthorizedNativeAccount,
+  prepared: readonly PreparedSigningCommand[],
+  request: {
+    origin: string
+    tabInfo: NativeTransferDAppTabInfo
+    action: Action
+    matchesSigner: boolean
+    inActiveOperation?: boolean
+    executionMode?: DAppExecutionMode
+  }
+) {
+  if (prepared.length === 0) {
+    throw new NativeTransferProviderError(
+      4100,
+      'The signing review does not match the active account or chain.'
+    )
+  }
+  const { walletId } = active.reference
+  const { origin, tabInfo, action } = request
+  const first = prepared[0]
+  const expiresAt = Math.min(...prepared.map(item => item.expiresAt))
+  const validate = async () => {
+    assertNativeAuthorization(active, await options.loadAuthorizedAccount(origin))
+    if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt)
+      throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
+  }
+  const confirmed = new Set<SigningCommandId>()
+  let finishInlinePrompt: (() => void) | undefined
+  try {
+    if (
+      !request.matchesSigner ||
+      prepared.some(
+        item =>
+          item.chainId !== options.network.chainId ||
+          item.chainId !== active.context.chainAccount.scope.chainId ||
+          item.summary.review.level === 'blocked' ||
+          item.summary.chainId !== item.chainId ||
+          item.summary.operation !== item.operation ||
+          item.operation !== first.operation
+      )
+    )
+      throw new NativeTransferProviderError(
+        4100,
+        'The signing review does not match the active account or chain.'
+      )
+    const items = prepared.map(item => {
+      if (
+        item.summary.schema !== 'near.delegate-action.v1' ||
+        item.summary.fields.items.length !== 1
+      ) {
+        throw new NativeTransferProviderError(
+          4100,
+          'The signing review does not match the active account or chain.'
+        )
+      }
+      return item.summary.fields.items[0]
+    })
+    const summary = parseSigningSummary(
+      {
+        schema: 'near.delegate-action.v1',
+        chainId: first.chainId,
+        operation: first.operation,
+        review: first.summary.review,
+        fields: {
+          signerId:
+            first.summary.schema === 'near.delegate-action.v1' ? first.summary.fields.signerId : '',
+          publicKey:
+            first.summary.schema === 'near.delegate-action.v1'
+              ? first.summary.fields.publicKey
+              : '',
+          items
+        }
+      },
+      { family: 'near', chainId: first.chainId, operation: first.operation }
+    )
+    const payloadFingerprint = Object.freeze({
+      algorithm: 'sha256' as const,
+      digestHex: await sha256Hex(prepared.map(item => item.payloadFingerprint.digestHex).join(''))
+    })
+    await validate()
+    const decision = await options.requestApproval(origin, action, {
+      chainName: options.network.displayName,
+      review: {
+        chainId: first.chainId,
+        operation: first.operation,
+        summary,
+        payloadFingerprint,
+        expiresAt
+      },
+      ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
+      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
+      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+    })
+    if (!decision.approved)
+      throw new NativeTransferProviderError(4001, `User rejected the ${first.operation} request.`)
+    finishInlinePrompt = decision.finishInlinePrompt
+    const confirm = async () => {
+      const results: SigningResult[] = []
+      for (const item of prepared) {
+        try {
+          await validate()
+        } catch (error) {
+          await decision.reportSigningFailure?.(error)
+          throw error
+        }
+        const result = await options.signer.confirm(walletId, item.commandId, undefined, {
+          origin,
+          ...decision.signingHost,
+          validate
+        })
+        confirmed.add(item.commandId)
+        await validate()
+        results.push(result)
+      }
+      return Object.freeze(results)
+    }
+    return await (request.inActiveOperation ? confirm() : options.runActiveOperation(confirm))
+  } finally {
+    await Promise.all(
+      prepared
+        .filter(item => !confirmed.has(item.commandId))
+        .map(item => options.signer.cancel(walletId, item.commandId).catch(() => {}))
+    )
+    finishInlinePrompt?.()
   }
 }
 

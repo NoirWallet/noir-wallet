@@ -81,3 +81,57 @@ export function nearExpectedNetworkFeeFromConfig(input: {
     extraExecutionGas: input.extraExecutionGas ?? 0n
   })
 }
+
+type NearSignedBatchAction =
+  | Readonly<{ type: 'transfer'; deposit: string }>
+  | Readonly<{
+      type: 'functionCall'
+      methodName: string
+      args: Readonly<Record<string, unknown>> | readonly number[]
+      gas: string
+      deposit: string
+    }>
+
+function signedBatchActionGas(cost: NearProtocolGasCost, senderIsReceiver: boolean): bigint {
+  return (senderIsReceiver ? cost.sendSirGas : cost.sendNotSirGas) + cost.executionGas
+}
+
+export function nearSignedBatchNativeRequiredYocto(input: {
+  readonly signerId: string
+  readonly transactions: readonly Readonly<{
+    receiverId: string
+    actions: readonly NearSignedBatchAction[]
+  }>[]
+  readonly gasPriceYocto: bigint
+  readonly costs: NearNativeTransferCostConfig
+  readonly extraExecutionGas: bigint
+  readonly storageReserveYocto: bigint
+}): bigint {
+  if (input.gasPriceYocto < 0n || input.extraExecutionGas < 0n || input.storageReserveYocto < 0n) {
+    throw new Error('NEAR signed batch gas price is invalid')
+  }
+  const costs = nearProtocolFeeCosts(input.costs)
+  const gasPriceYocto =
+    input.gasPriceYocto > costs.minimumGasPurchasePriceYocto
+      ? input.gasPriceYocto
+      : costs.minimumGasPurchasePriceYocto
+  let required = input.storageReserveYocto
+  for (const transaction of input.transactions) {
+    required += input.extraExecutionGas * gasPriceYocto
+    const senderIsReceiver = input.signerId === transaction.receiverId
+    required += signedBatchActionGas(costs.actionReceiptCreation, senderIsReceiver) * gasPriceYocto
+    for (const action of transaction.actions) {
+      required += parseGas(action.deposit, 'NEAR attached deposit')
+      if (action.type === 'transfer') {
+        required += signedBatchActionGas(costs.transfer, senderIsReceiver) * gasPriceYocto
+        continue
+      }
+      const bytes = BigInt(nearFunctionCallArgBytes(action.methodName, action.args))
+      required += signedBatchActionGas(costs.functionCall, senderIsReceiver) * gasPriceYocto
+      required +=
+        signedBatchActionGas(costs.functionCallPerByte, senderIsReceiver) * bytes * gasPriceYocto
+      required += parseGas(action.gas, 'NEAR attached gas') * gasPriceYocto
+    }
+  }
+  return required
+}

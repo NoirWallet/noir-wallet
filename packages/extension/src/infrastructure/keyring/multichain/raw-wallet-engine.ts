@@ -131,6 +131,9 @@ export interface RawWalletEngine {
   prepareNearMlDsa65Transaction(sessionId: number, request: unknown): unknown
   preparePeaNearTransaction(sessionId: number, peaRequestJson: string, request: unknown): unknown
   confirmNearTransaction(sessionId: number, requestId: number): unknown
+  prepareNearDelegateAction(sessionId: number, request: unknown): unknown
+  prepareNearMlDsa65DelegateAction(sessionId: number, request: unknown): unknown
+  confirmNearDelegateAction(sessionId: number, requestId: number): unknown
   prepareNearMessage(sessionId: number, request: unknown): unknown
   prepareNearMlDsa65Message(sessionId: number, request: unknown): unknown
   preparePeaNearMessage(sessionId: number, peaRequestJson: string, request: unknown): unknown
@@ -1333,6 +1336,24 @@ export function parseRawSignedNearTransaction(value: unknown) {
       'SignedNearTransaction.transactionHash'
     ),
     signature
+  })
+}
+
+export function parseRawSignedNearDelegateAction(value: unknown) {
+  const record = readRecord(value, 'SignedNearDelegateAction')
+  assertExactKeys(
+    record,
+    ['signedDelegateAction', 'signingHash', 'signature'],
+    [],
+    'SignedNearDelegateAction'
+  )
+  return Object.freeze({
+    signedDelegateAction: readBase64(
+      record.signedDelegateAction,
+      'SignedNearDelegateAction.signedDelegateAction'
+    ),
+    signingHash: readString(record.signingHash, 'SignedNearDelegateAction.signingHash', 66),
+    signature: readNearTransactionSignature(record.signature)
   })
 }
 

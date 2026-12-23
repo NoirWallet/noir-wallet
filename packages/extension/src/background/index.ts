@@ -40,7 +40,7 @@ import { resolveEvmAddressRole } from '@/core/accounts/evm-address-role'
 import { parseEvmTransferIntent } from '@/infrastructure/chains/evm'
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
 
-import { dappHandler } from './dapp-handler'
+import { dappHandler, setDismissedInlineSigningCanceller } from './dapp-handler'
 import {
   attachShieldFundingRuntime,
   createBackgroundShieldFundingRuntime,
@@ -532,6 +532,7 @@ import {
   submitLedgerSigningResponse,
   cancelLedgerSigning,
   cancelAllLedgerSigning,
+  cancelLedgerSigningForHost,
   openLedgerSigningTab
 } from './hardware/ledger-signing-coordinator'
 import {
@@ -2704,6 +2705,9 @@ configureLedgerSigningCoordinator(async scope => {
   )
 })
 registerLedgerSigningTabLifecycle()
+setDismissedInlineSigningCanceller(host => {
+  void cancelLedgerSigningForHost(host)
+})
 registerKeystoneEvmSigningTabLifecycle()
 registerIncognitoDeviceTabLifecycle()
 

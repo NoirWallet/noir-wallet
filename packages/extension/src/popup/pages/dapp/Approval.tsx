@@ -338,6 +338,7 @@ export function Approval() {
   const isNearConnect = action === 'nearConnect'
   const isNearTransaction = action === 'nearTransaction'
   const isNearMessage = action === 'nearMessage'
+  const isNearDelegateAction = action === 'nearDelegateAction'
   const isMultichainConnect = action === 'multichainConnect'
   const requiresZcashAccountReady =
     action === 'connect' ||
@@ -404,7 +405,7 @@ export function Approval() {
           'solana',
           isSolanaMessage ? 'message' : 'transaction'
         )
-      : isNearTransaction || isNearMessage
+      : isNearTransaction || isNearMessage || isNearDelegateAction
         ? parseNativeSigningSummary(
             data.review?.summary,
             'near',
@@ -1552,6 +1553,7 @@ export function Approval() {
       case 'solanaMessage':
       case 'nearTransaction':
       case 'nearMessage':
+      case 'nearDelegateAction':
         return renderInvalidSigningRequest(
           t('dapp.invalidSummary'),
           action === 'solanaMessage' || action === 'nearMessage'
@@ -2113,7 +2115,11 @@ export function Approval() {
                 (isEvmNetwork && data.action === 'add' && evmAddNetwork === null) ||
                 (isEvmMessage && evmMessageSummary === null) ||
                 ((isBitcoinTransaction || isBitcoinMessage) && bitcoinSigningSummary === null) ||
-                ((isSolanaTransaction || isSolanaMessage || isNearTransaction || isNearMessage) &&
+                ((isSolanaTransaction ||
+                  isSolanaMessage ||
+                  isNearTransaction ||
+                  isNearMessage ||
+                  isNearDelegateAction) &&
                   nativeSigningSummary === null) ||
                 (MULTI_ACCOUNT_CONNECT_ACTIONS.has(action) &&
                   (data.accounts?.length ?? 0) > 0 &&

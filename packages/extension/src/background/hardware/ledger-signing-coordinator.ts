@@ -91,6 +91,19 @@ export async function cancelAllLedgerSigning(reason: string): Promise<void> {
   // Native EVM/Bitcoin tabs resume durable transfer records without an in-memory request.
   await chrome.runtime.sendMessage({ type: 'LEDGER_SIGNING_CANCELLED' }).catch(() => {})
 }
+export async function cancelLedgerSigningForHost(
+  host: { readonly hostTabId?: number; readonly hostDocumentId?: string },
+  reason = 'Ledger approval was closed'
+): Promise<void> {
+  if (host.hostTabId === undefined && host.hostDocumentId === undefined) return
+  const ids = [...waiting.entries()]
+    .filter(([, item]) => {
+      if (host.hostTabId !== undefined && item.record.tabId === host.hostTabId) return true
+      return host.hostDocumentId !== undefined && item.record.hostDocumentId === host.hostDocumentId
+    })
+    .map(([id]) => id)
+  await Promise.all(ids.map(id => cancelLedgerSigning(id, reason)))
+}
 
 export function requestLedgerSignature(
   request: LedgerEvmSigningRequest,
