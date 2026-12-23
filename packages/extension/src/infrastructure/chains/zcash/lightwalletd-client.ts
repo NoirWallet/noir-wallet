@@ -165,6 +165,33 @@ async function getBlockTime(base: string, height: number, options: RequestOption
   return uint32(time)
 }
 
+const PROBE_SPACING_SECONDS = 75
+const HOUR_SECONDS = 3600
+
+async function probeRecoveryHeight(
+  timestamp: number,
+  floor: number,
+  tip: number,
+  tipTime: number,
+  time: (height: number) => Promise<number>
+) {
+  const target = timestamp - 6 * HOUR_SECONDS
+  let height = tip
+  let blockTime = tipTime
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const candidate = height + Math.floor((target - blockTime) / PROBE_SPACING_SECONDS)
+    if (candidate <= floor || candidate >= tip) break
+    const observed = await time(candidate)
+    if (observed >= tipTime) break
+    if (candidate < height ? observed >= blockTime : observed <= blockTime) break
+    const lead = timestamp - observed
+    if (lead >= 2 * HOUR_SECONDS && lead <= 12 * HOUR_SECONDS) return candidate
+    height = candidate
+    blockTime = observed
+  }
+  return null
+}
+
 interface AttestZcashLightwalletdEndpointInput extends Readonly<ReadOptions> {
   readonly network: Network
   readonly baseUrl: string
@@ -311,8 +338,14 @@ export function lightwalletd(pool: LightwalletdPool, options: ReadOptions = {}) 
           const time = (height: number) => getBlockTime(url, height, request)
           let lower = getFullZcashRecoveryBirthdayHeight(pool.id)
           let upper = await getLatestBlockHeight(pool.id, url, request)
-          if (upper < lower || timestamp <= (await time(lower))) return 0
-          if (timestamp >= (await time(upper))) return upper
+          if (upper < lower) return 0
+          const tipTime = await time(upper)
+          if (timestamp < tipTime) {
+            const verified = await probeRecoveryHeight(timestamp, lower, upper, tipTime, time)
+            if (verified !== null) return verified
+          }
+          if (timestamp <= (await time(lower))) return 0
+          if (timestamp >= tipTime) return upper
           while (upper - lower > 1) {
             const middle = lower + Math.floor((upper - lower) / 2)
             if ((await time(middle)) < timestamp) lower = middle

@@ -53,6 +53,35 @@ function blockRpc(latestHeight, blockTime = height => height * 10) {
 }
 
 test.describe('worker-free birthday lookup', () => {
+  test('only accepts RPC-verified early birthdays and falls back on large drift', async () => {
+    const timestamp = Date.UTC(2026, 9, 1) / 1000
+    const boundary = 3_000_000
+    for (const [spacing, expectedRequests] of [
+      [75, 3],
+      [74, 4],
+      [150, null]
+    ]) {
+      const blockTime = height => timestamp + (height - boundary) * spacing
+      const rpc = blockRpc(boundary + 50_000, blockTime)
+      let requests = 0
+      const client = lightwalletd(getNetworkConfig('mainnet'), {
+        fetcher: async (url, options) => {
+          requests++
+          return rpc.fetchFunction(url, options)
+        }
+      })
+      const height = await client.getBlockHeightByTime(timestamp)
+      assert.ok(rpc.requestedHeights.includes(height))
+      if (expectedRequests === null) {
+        assert.equal(height, boundary)
+      } else {
+        assert.equal(requests, expectedRequests)
+        const lead = timestamp - blockTime(height)
+        assert.ok(lead >= 7200 && lead <= 43200)
+      }
+    }
+  })
+
   test('preserves Sapling and tip boundaries on both networks', async () => {
     for (const [network, activationHeight] of [
       ['mainnet', 419_200],
