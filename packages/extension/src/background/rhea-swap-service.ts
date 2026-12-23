@@ -389,6 +389,10 @@ export class RheaSwapService {
     return Object.freeze({ request: record.request, scope: record.privateSwapScope ?? null })
   }
 
+  async readQuoteSession(quoteHandle: string): Promise<RheaSwapQuoteSessionRecord> {
+    return this.requireSession(quoteHandle)
+  }
+
   async readQuoteView(quoteHandle: string): Promise<RheaSwapQuoteView> {
     const record = await this.requireSession(quoteHandle)
     const quote = normalizeQuote(record.request, record.quoteRaw, record.receivedAt)

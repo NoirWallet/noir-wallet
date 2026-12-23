@@ -306,7 +306,7 @@ export const hardwareMessages = {
     'NEAR Confidential 승인',
     '授權 NEAR Confidential'
   ],
-  authorizeTracking: ['Authorize swap status tracking', '스왑 상태 추적 승인', '授權追蹤兌換狀態'],
+  authorizeTracking: ['Authorize status tracking', '상태 추적 승인', '授權追蹤狀態'],
   loadingRequest: ['Loading signing request', '서명 요청 불러오는 중', '正在載入簽署請求'],
   requestExpired: [
     'Request expired. Review this action again.',

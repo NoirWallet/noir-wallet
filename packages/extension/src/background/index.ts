@@ -274,6 +274,10 @@ import {
 import { prepareRheaSwapZcashDestinationCatchUp } from './rhea-swap-zcash-sync'
 import { createBackgroundRheaSwapEvmSignatureCoordinator } from './rhea-swap-evm-signature'
 import {
+  authorizePublicPrivateSendOrderStatus,
+  needsPublicPrivateSendOrderStatusAuth
+} from './public-private-send-order-auth'
+import {
   createBackgroundRheaSwapSolanaCoordinator,
   type RheaSwapSolanaCoordinator
 } from './rhea-swap-solana'
@@ -4837,6 +4841,41 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             message.type === 'CANCEL_RHEA_SWAP_EVM_SIGNATURE' ||
             message.type === 'CANCEL_RHEA_SWAP_SOLANA' ||
             message.type === 'CANCEL_RHEA_SWAP_NEAR'
+            ? { success: true }
+            : { result }
+        )
+      })
+      .catch(error => {
+        const safeMessage = getSafeRheaSwapRuntimeErrorMessage(error)
+        if (!(error instanceof RheaSwapHttpError)) console.error(getErrorCause(error))
+        sendResponse({ error: safeMessage })
+      })
+    return true
+  }
+
+  if (
+    message.type === 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS' ||
+    message.type === 'GET_PUBLIC_PRIVATE_SEND_ORDER_STATUS_AUTH'
+  ) {
+    if (!rheaSwapService) {
+      const error = 'RHEA Swap is unavailable in this build or network'
+      console.error(error)
+      sendResponse({ error })
+      return true
+    }
+    const quoteHandle = message.quoteHandle as string
+    const operation = accountContextTransition.runActiveOperation(async () => {
+      await requireCurrentPrivateSwapQuote(quoteHandle)
+      if (message.type === 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS') {
+        await authorizePublicPrivateSendOrderStatus(quoteHandle)
+        return true
+      }
+      return needsPublicPrivateSendOrderStatusAuth(quoteHandle)
+    })
+    void operation
+      .then(result => {
+        sendResponse(
+          message.type === 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS'
             ? { success: true }
             : { result }
         )

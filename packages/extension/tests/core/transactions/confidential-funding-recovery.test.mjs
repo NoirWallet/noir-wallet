@@ -732,6 +732,167 @@ test.describe('confidential funding persisted recovery', () => {
     expect(harness.state.submissions).toBe(1)
   })
 
+  test('authorizes Ledger Shield deposits and finishes a receive that already arrived', async () => {
+    const planId = 'hardware-direct-deposit'
+    const transactionId = `tx:confidential:${planId}`
+    const protocolAssetId = 'nep141:eth.omft.near'
+    const depositAddress = '0x3333333333333333333333333333333333333333'
+    const transactionHash = `0x${'cd'.repeat(32)}`
+    const state = { orderAuthorized: false, orderSignatures: 0 }
+    let plan = serializeConfidentialFundingPlan({
+      schemaVersion: 1,
+      planId,
+      transactionId,
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      phase: 'deposit-confirming',
+      source: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        amountRaw: '1000',
+        address: signerId
+      },
+      destination: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        address: signerId
+      },
+      signerId,
+      addressIndex: 0,
+      slippageBps: 100,
+      requiresDeposit: true,
+      confidentialBaselineRaw: '0',
+      depositQuote: {
+        correlationId: 'quote-one',
+        oneClickOrder: ownerOrder(depositAddress),
+        quoteRequest: {},
+        quote: {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980',
+          depositAddress,
+          deadline: new Date(60_000).toISOString()
+        }
+      },
+      preparedDeposit: {
+        commandId: 'command-one',
+        payloadFingerprint: 'a'.repeat(64),
+        expiresAt: 60_000,
+        preparedTransfer: {},
+        rawTransaction: '0xdeadbeef',
+        transactionHash
+      },
+      approvalFingerprint: 'b'.repeat(64),
+      approvalExpiresAt: 60_000,
+      expectedOutputRaw: '990',
+      minimumOutputRaw: '980',
+      splitSourceAmounts: [],
+      withdraws: [],
+      createdAt: now,
+      updatedAt: now
+    })
+    const repository = new SignedTransactionRepository()
+    const graph = createConfidentialFundingGraph({
+      planId,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      scope,
+      source: { ...plan.source, transactionHash },
+      destination: { ...plan.destination, expectedAmountRaw: plan.expectedOutputRaw },
+      withdrawDepositAddresses: [],
+      requiresDeposit: true,
+      now
+    })
+    await repository.create({
+      ...graph,
+      root: { ...graph.root, status: 'confirming' },
+      segments: graph.segments.map(segment =>
+        segment.role === 'origin'
+          ? { ...segment, status: 'final' }
+          : segment.role === 'relay'
+            ? { ...segment, status: 'confirming' }
+            : segment
+      )
+    })
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      authorizeOneClickOrderOwner: async (account, sign) => {
+        expect(account.viewer.walletAddress).toBe(signerId)
+        await sign({ message: 'order status', expiresAt: now + 60_000 })
+        state.orderAuthorized = true
+      },
+      queryOneClickOrderStatus: async ({ requireAuthorization }) => {
+        if (!state.orderAuthorized) {
+          if (requireAuthorization) throw new OneClickAuthorizationRequired()
+          return null
+        }
+        return ownerStatus({ status: 'SUCCESS', settledAmountOutRaw: '980' })
+      },
+      api: {
+        getBalances: async () => [
+          { tokenId: confidentialPrivateTokenId(protocolAssetId), available: '980' }
+        ]
+      },
+      store: {
+        getPlan: async () => structuredClone(plan),
+        putPlan: async next => {
+          plan = serializeConfidentialFundingPlan(next)
+        },
+        getSession: async () => ({
+          accessToken: 'session',
+          refreshToken: 'refresh',
+          expiresAt: 1_000_000,
+          refreshExpiresAt: 2_000_000
+        }),
+        putBalances: async () => {}
+      },
+      signer: {
+        resolveIdentity: async () => ({
+          address: signerId,
+          addressIndex: 0,
+          context: {
+            keyDomainSource: { kind: 'hardware', vendor: 'ledger' },
+            chainAccount: { scope: { ...scope, chainId: 'eip155:1' } }
+          }
+        }),
+        signHardwarePersonalMessage: async input => {
+          await input.hardwareReview.validate()
+          expect(input.hardwareReview.purpose).toBe('confidential-order-status')
+          state.orderSignatures += 1
+          return new Uint8Array(65)
+        }
+      },
+      repository,
+      assets: {},
+      evmNetworks: [],
+      assetMappings: [],
+      now: () => now,
+      scheduleMonitoring: async () => {}
+    })
+
+    await expect(coordinator.continuePlan(planId)).resolves.toMatchObject({
+      phase: 'needs-auth',
+      resumePhase: 'deposit-confirming'
+    })
+    expect(state.orderSignatures).toBe(0)
+    expect((await repository.get(scope, transactionId)).root.status).not.toBe('final')
+
+    await coordinator.confirm(planId, plan.approvalFingerprint)
+    await expect(coordinator.continuePlan(planId)).resolves.toMatchObject({ phase: 'ready' })
+    expect(state.orderSignatures).toBe(1)
+    const settled = await repository.get(scope, transactionId)
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('final')
+    expect(settled.root.status).toBe('final')
+  })
+
   test('waits for a user before resuming an unsigned hardware Shield intent', async () => {
     const h = directPreparationHarness()
     h.state.hardware = true

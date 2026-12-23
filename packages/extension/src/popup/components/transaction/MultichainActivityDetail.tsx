@@ -61,6 +61,8 @@ import { resolveScopedZcashActivityTransaction } from '@/popup/services/zcash-ac
 import { InlineError } from '../common/InlineError'
 import { useTranslation } from '@/i18n'
 import { swapApprovalContinuationClient } from '@/popup/services/swap-approval-continuation-client'
+import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { supportsEvmConfidentialShield } from '@/core/chains/evm'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
@@ -100,6 +102,8 @@ export function MultichainActivityDetail({
   const [zcashRecord, setZcashRecord] = useState<Transaction | null>(null)
   const [swapApprovalAvailable, setSwapApprovalAvailable] = useState(false)
   const [swapApprovalNotice, setSwapApprovalNotice] = useState<string | null>(null)
+  const [publicPrivateSendNeedsAuth, setPublicPrivateSendNeedsAuth] = useState(false)
+  const [authorizingPublicPrivateSend, setAuthorizingPublicPrivateSend] = useState(false)
   const { activeAccount: activeSwapAccount } = useActiveAccountNetworks()
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const {
@@ -282,6 +286,26 @@ export function MultichainActivityDetail({
     visibleItem.status !== 'final' &&
     visibleItem.status !== 'failed'
   const protocol = visibleItem.snapshot?.protocol
+  const rheaQuoteHandle =
+    protocol?.provider === 'rhea-cross-chain-dex' ? protocol.quoteHandle : undefined
+  const originSegment = visibleItem.segments.find(segment => segment.role === 'origin')
+  const relaySegment = visibleItem.segments.find(segment => segment.role === 'relay')
+  const originProgressed =
+    originSegment?.status === 'broadcast' ||
+    originSegment?.status === 'confirming' ||
+    originSegment?.status === 'final'
+  const relayWaiting =
+    relaySegment !== undefined &&
+    relaySegment.status !== 'final' &&
+    relaySegment.status !== 'failed' &&
+    visibleItem.status !== 'final' &&
+    visibleItem.status !== 'failed'
+  const hardwarePublicPrivateSendAccount =
+    activeSwapAccount?.walletSource.kind === 'hardware' &&
+    supportsEvmConfidentialShield(activeSwapAccount.walletSource) &&
+    activeSwapAccount.walletId === visibleItem.scope.keyDomainId &&
+    activeSwapAccount.accountId === visibleItem.scope.accountId &&
+    currentNetwork === network
   const pendingSameChainSwap =
     visibleItem.kind === 'swap' &&
     visibleItem.status !== 'final' &&
@@ -500,6 +524,36 @@ export function MultichainActivityDetail({
     network
   ])
 
+  useEffect(() => {
+    let cancelled = false
+    setPublicPrivateSendNeedsAuth(false)
+    if (
+      !rheaQuoteHandle ||
+      !originProgressed ||
+      !relayWaiting ||
+      !hardwarePublicPrivateSendAccount
+    ) {
+      return
+    }
+    void rheaSwapClient
+      .needsPublicPrivateSendOrderStatusAuth(rheaQuoteHandle)
+      .then(needsAuth => {
+        if (!cancelled) setPublicPrivateSendNeedsAuth(needsAuth)
+      })
+      .catch(() => {
+        if (!cancelled) setPublicPrivateSendNeedsAuth(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    hardwarePublicPrivateSendAccount,
+    originProgressed,
+    relayWaiting,
+    rheaQuoteHandle,
+    visibleItem.updatedAt
+  ])
+
   const handleRetryBroadcast = async () => {
     setRetrying(true)
     setRetryFailed(false)
@@ -583,6 +637,19 @@ export function MultichainActivityDetail({
       toast.error(t('activity.resumeFailed'))
     } finally {
       setResumingPrivateFunding(false)
+    }
+  }
+
+  const handleAuthorizePublicPrivateSend = async () => {
+    if (!rheaQuoteHandle || authorizingPublicPrivateSend) return
+    setAuthorizingPublicPrivateSend(true)
+    try {
+      await rheaSwapClient.authorizePublicPrivateSendOrderStatus(rheaQuoteHandle)
+      setPublicPrivateSendNeedsAuth(false)
+    } catch {
+      toast.error(t('activity.resumeFailed'))
+    } finally {
+      setAuthorizingPublicPrivateSend(false)
     }
   }
 
@@ -738,6 +805,15 @@ export function MultichainActivityDetail({
           }
           isLoading={resumingPrivateFunding}
           onClick={handleResumePrivateFunding}
+        >
+          {t('common.continue')}
+        </Button>
+      )}
+      {publicPrivateSendNeedsAuth && hardwarePublicPrivateSendAccount && (
+        <Button
+          className="mt-4 h-[45px] w-full"
+          isLoading={authorizingPublicPrivateSend}
+          onClick={() => void handleAuthorizePublicPrivateSend()}
         >
           {t('common.continue')}
         </Button>

@@ -226,6 +226,10 @@ function isDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
   )
 }
 
+function needsOneClickOwnerStatus(plan: ConfidentialFundingPlan): boolean {
+  return isDirectWithdraw(plan) || plan.operation === 'deposit' || plan.operation === 'cluster'
+}
+
 function isUnsignedDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
   return (
     isDirectWithdraw(plan) &&
@@ -1185,6 +1189,26 @@ export class ConfidentialFundingCoordinator {
     }
     setStage('authorization')
     await this.ensureSession(currentIdentity, true, expiresAt)
+    if (
+      currentIdentity.context.keyDomainSource.kind === 'hardware' &&
+      quote.oneClickOrder?.viewer?.chainFamily === 'evm' &&
+      quote.oneClickOrder.viewer.walletAddress.toLowerCase() ===
+        currentIdentity.address.toLowerCase()
+    ) {
+      await this.authorizeHardwareOrder(currentIdentity, expiresAt, async () => {
+        const signingIdentity = await this.options.signer.resolveIdentity(
+          parseChainId(identityChain).id
+        )
+        if (
+          signingIdentity.context.chainAccount.scope.keyDomainId !== input.keyDomainId ||
+          signingIdentity.context.chainAccount.scope.accountId !== input.accountId ||
+          signingIdentity.address !== currentIdentity.address ||
+          signingIdentity.addressIndex !== currentIdentity.addressIndex
+        ) {
+          throw new Error('External Shield deposit Account changed after authorization')
+        }
+      })
+    }
     setStage('account')
     const activeIdentity = await this.options.signer.resolveIdentity(parseChainId(identityChain).id)
     if (
@@ -2861,7 +2885,7 @@ export class ConfidentialFundingCoordinator {
       plan.phase === 'prepared' || resumingUnsigned ? plan.approvalExpiresAt : undefined
     diagnostic.stage = 'session-authorization'
     await this.ensureSession(identity, true, hardware ? approvalExpiresAt : undefined)
-    if (hardware && isDirectWithdraw(plan)) {
+    if (hardware && needsOneClickOwnerStatus(plan)) {
       diagnostic.stage = 'order-status-authorization'
       const reviewed = plan
       const validateReview = async () => {
@@ -5837,7 +5861,9 @@ export class ConfidentialFundingCoordinator {
       return await this.readOwnerStatus(
         plan,
         order,
-        isDirectWithdraw(plan) && plan.phase !== 'needs-auth' && !isTerminalPhase(plan.phase)
+        needsOneClickOwnerStatus(plan) &&
+          plan.phase !== 'needs-auth' &&
+          !isTerminalPhase(plan.phase)
       )
     } catch (error) {
       if (error instanceof OneClickAuthorizationRequired) {

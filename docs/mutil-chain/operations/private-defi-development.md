@@ -64,7 +64,7 @@ In Private/Confidential mode, native-asset sends, ERC-20 `transfer`, and support
 | Main/PEA on-chain balance, nonce, and confirmation | Current EVM RPC registry | Standard EVM JSON-RPC                                                             |
 | PEA Swap and dApp Confidential transfer            | RHEA Cross-chain SDK/API | Quote, prepare, submit, and order status                                          |
 
-Shield order tracking requires a separate read-only authorization. If a hardware swap needs this authorization, open the original order in Activity and select **Continue**. Do not start another swap.
+Shield and public Send privately order tracking require a separate read-only authorization. Hardware Shield deposits, withdrawals, swaps, clusters, EVM receive addresses, and public Send privately request that authorization while the account is confirming. If a hardware order is waiting for this authorization, open the original order in Activity and select **Continue**. Do not start another transfer.
 
 ## 4. Local Setup
 

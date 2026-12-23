@@ -657,6 +657,20 @@ test.describe('Runtime message security', () => {
     ).toBe(true)
     expect(isTrustedRuntimeMessageSender('QUOTE_RHEA_SWAP', popupSender, extensionId)).toBe(true)
     expect(
+      isTrustedRuntimeMessageSender(
+        'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS',
+        popupSender,
+        extensionId
+      )
+    ).toBe(true)
+    expect(
+      isTrustedRuntimeMessageSender(
+        'GET_PUBLIC_PRIVATE_SEND_ORDER_STATUS_AUTH',
+        contentScriptSender,
+        extensionId
+      )
+    ).toBe(false)
+    expect(
       isTrustedRuntimeMessageSender('PREPARE_RHEA_SWAP_EVM_SIGNATURE', popupSender, extensionId)
     ).toBe(true)
     expect(
@@ -2249,6 +2263,23 @@ test.describe('Runtime message security', () => {
         quoteHandle: 'rhea-quote:session_1'
       })
     ).toMatchObject({ type: 'PREPARE_RHEA_SWAP' })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS',
+        quoteHandle: 'rhea-quote:session_1'
+      })
+    ).toMatchObject({ type: 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS' })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'GET_PUBLIC_PRIVATE_SEND_ORDER_STATUS_AUTH',
+        quoteHandle: 'rhea-quote:session_1'
+      })
+    ).toMatchObject({ type: 'GET_PUBLIC_PRIVATE_SEND_ORDER_STATUS_AUTH' })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS'
+      })
+    ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
         type: 'GET_RHEA_SWAP_EVM_PLAN',

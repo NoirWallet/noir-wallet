@@ -4792,6 +4792,16 @@ function SwapWorkflow({
           setViewStep('approval-pending')
           return
         }
+        if (
+          isHardwareWallet &&
+          publicPrivacySendRequested &&
+          preparedQuoteTransfer.family === 'evm' &&
+          !pendingRheaEvmAfterApproval
+        ) {
+          const quoteHandle = quoteResult?.quoteHandle
+          if (!quoteHandle) throw new Error('Public Send privately quote is unavailable')
+          await rheaSwapClient.authorizePublicPrivateSendOrderStatus(quoteHandle)
+        }
         const submission = await quoteDepositTransferClient.approve(preparedQuoteTransfer)
         pendingQuoteTransfer.current = null
         setPreparedQuoteTransfer(null)

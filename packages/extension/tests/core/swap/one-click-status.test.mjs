@@ -145,6 +145,7 @@ function fixture() {
     })
   return {
     client,
+    tokens,
     signatures: () => signatures,
     requests: () => requests,
     reject: token => {
@@ -220,6 +221,155 @@ test('1Click polls with explicit device authorization without invoking the devic
   await assert.rejects(client.query(scope, order, { requireAuthorization: true }), /authorization/)
   assert.equal(await client.query(scope, order), null)
   assert.deepEqual(signedChallenges, [message])
+})
+
+test('hardware public Send privately needs explicit 1Click authorization before later status reads', async () => {
+  const { createPublicPrivateSendOrderAuth } = await import(
+    '../../../src/background/public-private-send-order-auth.ts'
+  )
+  const harness = fixture()
+  const client = harness.client(true)
+  const sender = scope.viewer.walletAddress
+  const quoteHandle = 'rhea-quote:public_private_send_1'
+  const nowMs = Date.now()
+  const session = {
+    schemaVersion: 1,
+    quoteHandle,
+    request: {
+      fromChain: '1',
+      toChain: '8453',
+      tokenIn: { chain: '1', address: '0x0000000000000000000000000000000000000000' },
+      tokenOut: { chain: '8453', address: '0x0000000000000000000000000000000000000000' },
+      amountIn: '1000',
+      slippageBps: 50,
+      sender,
+      recipient: sender,
+      confidentiality: 'basic'
+    },
+    privateSwapScope: {
+      walletId: scope.walletId,
+      accountId: scope.accountId,
+      purpose: 'public-private-send'
+    },
+    quoteRaw: {},
+    receivedAt: nowMs,
+    expiresAt: nowMs + 60_000,
+    build: {
+      executionId: 'execution-1',
+      request: {},
+      raw: {
+        deposit: {
+          depositAddress: order.depositAddress,
+          viewer: scope.viewer
+        }
+      }
+    }
+  }
+  let signatures = 0
+  const createAuth = (activeClient, currentSession) =>
+    createPublicPrivateSendOrderAuth({
+      endpoint: scope.endpoint,
+      readSession: async handle => {
+        assert.equal(handle, quoteHandle)
+        return currentSession
+      },
+      readHardwareAccount: async chainId => {
+        assert.equal(chainId, 'eip155:1')
+        return {
+          network: 'mainnet',
+          walletId: scope.walletId,
+          accountId: scope.accountId,
+          chainId,
+          address: sender,
+          vendor: 'ledger',
+          chainAccount: {}
+        }
+      },
+      readToken: account => harness.tokens.read(account),
+      authorizeOwner: async (account, sign) => {
+        assert.equal(
+          await activeClient.authorizeOwner(
+            { ...account, endpoint: scope.endpoint },
+            async challenge => {
+              const proof = await sign(challenge)
+              assert.equal(typeof proof.signature, 'string')
+              return { signature: 'test-signature' }
+            }
+          ),
+          true
+        )
+      },
+      signPersonalMessage: async input => {
+        signatures += 1
+        assert.equal(input.account.address, sender)
+        return '0x' + '11'.repeat(65)
+      },
+      recoverSigner: () => sender,
+      scheduleMonitor: async () => {},
+      now: () => nowMs
+    })
+  const auth = createAuth(client, session)
+
+  assert.equal(await client.query(scope, order), null)
+  assert.equal(await auth.needsAuth(quoteHandle), true)
+  await auth.authorize(quoteHandle)
+  assert.equal(signatures, 1)
+  assert.equal(await auth.needsAuth(quoteHandle), false)
+  assert.deepEqual(await harness.client(true).query(scope, order), { status: 'SUCCESS' })
+  await auth.authorize(quoteHandle)
+  assert.equal(signatures, 1)
+
+  session.privateSwapScope.purpose = 'wallet-swap'
+  assert.equal(await auth.needsAuth(quoteHandle), false)
+
+  const expiredHarness = fixture()
+  const expiredClient = expiredHarness.client(true)
+  const expiredSession = {
+    ...session,
+    privateSwapScope: { ...session.privateSwapScope, purpose: 'public-private-send' },
+    receivedAt: nowMs - 10 * 60_000,
+    expiresAt: nowMs - 1
+  }
+  const expiredAuth = createPublicPrivateSendOrderAuth({
+    endpoint: scope.endpoint,
+    readSession: async () => expiredSession,
+    readHardwareAccount: async chainId => ({
+      network: 'mainnet',
+      walletId: scope.walletId,
+      accountId: scope.accountId,
+      chainId,
+      address: sender,
+      vendor: 'ledger',
+      chainAccount: {}
+    }),
+    readToken: account => expiredHarness.tokens.read(account),
+    authorizeOwner: async (account, sign) => {
+      assert.equal(
+        await expiredClient.authorizeOwner(
+          { ...account, endpoint: scope.endpoint },
+          async challenge => {
+            const proof = await sign(challenge)
+            assert.equal(typeof proof.signature, 'string')
+            return { signature: 'test-signature' }
+          }
+        ),
+        true
+      )
+    },
+    signPersonalMessage: async () => {
+      signatures += 1
+      return '0x' + '11'.repeat(65)
+    },
+    recoverSigner: () => sender,
+    scheduleMonitor: async () => {},
+    now: () => nowMs
+  })
+  assert.equal(await expiredAuth.needsAuth(quoteHandle), false)
+  await assert.rejects(expiredAuth.authorize(quoteHandle), /unavailable/)
+  expiredSession.submission = { sourceHash: '0xabc' }
+  assert.equal(await expiredAuth.needsAuth(quoteHandle), true)
+  await expiredAuth.authorize(quoteHandle)
+  assert.deepEqual(await expiredHarness.client(true).query(scope, order), { status: 'SUCCESS' })
 })
 
 test('1Click signs only the documented challenge and decodes a NEAR nonce without rewriting the message', () => {

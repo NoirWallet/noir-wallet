@@ -452,7 +452,19 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       requireSuccess(
         { type: 'DISCARD_RHEA_SWAP', quoteHandle },
         'Could not discard the swap quote.'
-      )
+      ),
+    authorizePublicPrivateSendOrderStatus: (quoteHandle: string): Promise<void> =>
+      requireSuccess(
+        { type: 'AUTHORIZE_PUBLIC_PRIVATE_SEND_ORDER_STATUS', quoteHandle },
+        'Could not authorize order status tracking.'
+      ),
+    needsPublicPrivateSendOrderStatusAuth: async (quoteHandle: string): Promise<boolean> =>
+      request({ type: 'GET_PUBLIC_PRIVATE_SEND_ORDER_STATUS_AUTH', quoteHandle }, value => {
+        if (typeof value !== 'boolean') {
+          throw new Error('RHEA Swap returned an invalid response')
+        }
+        return value
+      })
   })
 }
 
