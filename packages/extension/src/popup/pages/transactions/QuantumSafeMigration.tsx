@@ -1,5 +1,5 @@
 import { Icon } from '@iconify/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { getZcashChainId } from '@/core/chains/registry'
@@ -30,6 +30,7 @@ import { useNavigate } from '@/popup/provider/Router'
 import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import {
   migrationAddresses,
+  type migrationEntryState,
   migrationSubmissionParams,
   parseMigrationAmount,
   quoteMigration,
@@ -56,12 +57,23 @@ export function QuantumSafeMigrationPage() {
   const account = useWalletStore(state => state.getCurrentAccount())
   const { goBackIfPrevious, replace } = useNavigate()
   const home = source === 'shielded' ? '/?domain=shield' : '/'
-  const origin = location.state?.backgroundLocation
+  const entry = location.state as ReturnType<typeof migrationEntryState> | null
+  const origin = entry?.backgroundLocation
+  const unshield = entry?.unshield
   const leave = () => {
     if (!origin || !goBackIfPrevious(origin.pathname + origin.search)) replace(home)
   }
   const context = source && migrationAddresses(network, wallet, account, source)
-  if (!context) {
+  if (
+    !context ||
+    (unshield &&
+      (source !== 'shielded' ||
+        unshield.context.network !== context.network ||
+        unshield.context.walletId !== context.walletId ||
+        unshield.context.accountId !== context.accountId ||
+        unshield.context.from !== context.from ||
+        unshield.context.to !== context.to))
+  ) {
     return (
       <Dialog open onOpenChange={leave}>
         <DialogContent position="bottom" aria-describedby={undefined}>
@@ -71,24 +83,22 @@ export function QuantumSafeMigrationPage() {
       </Dialog>
     )
   }
-  const entryAmount: unknown = location.state?.amount
   return (
     <MigrationForm
-      key={JSON.stringify(context)}
+      key={JSON.stringify([context, location.key])}
       context={context}
-      initialDraft={{
-        kind: typeof entryAmount === 'string' && location.state?.kind === 'max' ? 'max' : 'exact',
-        amount: typeof entryAmount === 'string' ? entryAmount : ''
-      }}
+      unshieldDraft={unshield?.draft}
       onBack={leave}
     />
   )
 }
 
-function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft) {
+function useMigrationForm(scope: MigrationContext, unshieldDraft?: MigrationDraft) {
   const { t } = useTranslation()
   const [error, setError] = useState<string | null>(null)
-  const [{ kind, amount }, setDraft] = useState(initialDraft)
+  const [{ kind, amount }, setDraft] = useState<MigrationDraft>(
+    unshieldDraft ?? { kind: 'exact', amount: '' }
+  )
   const [attempt, setAttempt] = useState(0)
   const [review, setReview] = useState<MigrationQuote | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -153,8 +163,29 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
           ? t('swap.insufficientAsset', { symbol: 'ZEC' })
           : undefined
   const canReview = Boolean(
-    amountZats && !amountError && (scope.source !== 'shielded' || acknowledged)
+    amountZats && !amountError && (unshieldDraft || scope.source !== 'shielded' || acknowledged)
   )
+  const canConfirm = Boolean(
+    review && (!unshieldDraft || !amountError) && (scope.source !== 'shielded' || acknowledged)
+  )
+  const openReview = () =>
+    void run('review', async () => {
+      if (!canReview) return
+      if (unshieldDraft) setAcknowledged(false)
+      const quote = await quoteMigration(scope, { kind, amount })
+      if (!mounted.current) return
+      setDraft({ kind, amount: formatZec(quote.amountZats) })
+      if (scope.source === 'shielded' && amountZats !== quote.amountZats) {
+        setAcknowledged(false)
+        setError(t('transaction.amountChanged'))
+        if (!unshieldDraft || kind !== 'max') return
+      }
+      setReview(quote)
+    })
+  const reviewOnEntry = useEffectEvent(openReview)
+  useEffect(() => {
+    if (unshieldDraft) reviewOnEntry()
+  }, [unshieldDraft])
   return {
     amount,
     maximum: kind === 'max',
@@ -167,11 +198,14 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
     result,
     attempt,
     canReview,
+    canConfirm,
+    openReview,
     setAcknowledged,
     cancelReview,
     retry: () => {
       setResult(null)
       cancelReview()
+      if (unshieldDraft) openReview()
     },
     edit: (value: string) => {
       setDraft({ kind: 'exact', amount: value })
@@ -185,22 +219,9 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
         setDraft({ kind: 'max', amount: formatZec(quote.amountZats) })
         setAcknowledged(false)
       }),
-    openReview: () =>
-      void run('review', async () => {
-        if (!canReview) return
-        const quote = await quoteMigration(scope, { kind, amount })
-        if (!mounted.current) return
-        setDraft({ kind, amount: formatZec(quote.amountZats) })
-        if (scope.source === 'shielded' && amountZats !== quote.amountZats) {
-          setAcknowledged(false)
-          setError(t('transaction.amountChanged'))
-          return
-        }
-        setReview(quote)
-      }),
     confirm: () =>
       void run('submit', async () => {
-        if (!review || (scope.source === 'shielded' && !acknowledged)) return
+        if (!review || !canConfirm) return
         const params = migrationSubmissionParams(scope, review, acknowledged)
         const outcome = await sendTransaction({
           ...params,
@@ -213,6 +234,7 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
         if (outcome.step === 'sync-required') {
           setResult(null)
           setReview(null)
+          setAcknowledged(false)
           return
         }
         setAttempt(current => current + 1)
@@ -223,15 +245,15 @@ function useMigrationForm(scope: MigrationContext, initialDraft: MigrationDraft)
 
 function MigrationForm({
   context,
-  initialDraft,
+  unshieldDraft,
   onBack
 }: {
   context: MigrationContext
-  initialDraft: MigrationDraft
+  unshieldDraft?: MigrationDraft
   onBack: () => void
 }) {
   const { t } = useTranslation()
-  const form = useMigrationForm(context, initialDraft)
+  const form = useMigrationForm(context, unshieldDraft)
   const [editingAmount, setEditingAmount] = useState(false)
   const amountError = editingAmount ? undefined : form.amountError
   const { busy, review, result, amount, balance, attempt } = form
@@ -256,7 +278,7 @@ function MigrationForm({
   const hasSubmission = Boolean(txHash || transaction?.submissionUnknown)
   const retry = failed && !hasSubmission && attempt < maxAttempts
   const heading = shield ? 'Quantum-Safe' : t('transaction.upgradeQuantum')
-  const close = review && !showingResult ? form.cancelReview : onBack
+  const close = review && !showingResult && !unshieldDraft ? form.cancelReview : onBack
   const parties = [
     { label: 'swap.from', address: context.from },
     { label: 'swap.to', address: context.to }
@@ -291,7 +313,7 @@ function MigrationForm({
         overlayClassName="bg-black/50 backdrop-blur-none"
         className={cn(
           'max-h-[calc(100dvh-12px)]! gap-0 bg-popover px-4 pb-7 pt-5',
-          review ? 'h-[526px]' : shield ? 'h-[598px] pb-5' : 'h-[434px]'
+          review || unshieldDraft ? 'h-[526px]' : shield ? 'h-[598px] pb-5' : 'h-[434px]'
         )}
       >
         <div
@@ -381,9 +403,14 @@ function MigrationForm({
           ) : (
             <>
               <DialogTitle className="pr-9 font-medium leading-6">{heading}</DialogTitle>
-              {review ? (
+              {review || unshieldDraft ? (
                 <>
-                  <div className="mb-3 mt-14 flex flex-col items-center gap-1.5">
+                  <div
+                    className={cn(
+                      'mb-3 flex flex-col items-center gap-1.5',
+                      unshieldDraft ? 'mt-5' : 'mt-14'
+                    )}
+                  >
                     <TokenIcon {...zec} size={46} />
                     <div
                       className={cn(
@@ -395,7 +422,13 @@ function MigrationForm({
                     </div>
                     {price > 0 && <span className="text-xs text-muted">{fiat(amount)}</span>}
                   </div>
-                  {details}
+                  {busy === 'review' ? (
+                    <p role="status" className="mt-6 text-center text-sm text-muted">
+                      {t('common.loading')}
+                    </p>
+                  ) : (
+                    details
+                  )}
                 </>
               ) : (
                 <>
@@ -446,31 +479,35 @@ function MigrationForm({
                     }}
                   />
                   {shield && (
-                    <>
-                      <div className="wallet-warning-panel mt-3 p-2.5 text-[13px] leading-[17px] text-muted">
-                        <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warning">
-                          <Icon icon="lucide:info" />
-                          {t('transaction.privacyWarning')}
-                        </h3>
-                        {t('transaction.migrationPublic')}
-                        <strong className="block font-medium text-warning">
-                          {t('transaction.noLongerShielded')}
-                        </strong>
-                      </div>
-                      <label className="mt-3 flex cursor-pointer items-start gap-2 text-[13px] leading-[17px] text-muted">
-                        <Checkbox
-                          checked={form.acknowledged}
-                          disabled={Boolean(busy)}
-                          onCheckedChange={checked => form.setAcknowledged(checked === true)}
-                        />
-                        {t('transaction.acknowledgeMigration')}
-                      </label>
-                    </>
+                    <div className="wallet-warning-panel mt-3 p-2.5 text-[13px] leading-[17px] text-muted">
+                      <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-warning">
+                        <Icon icon="lucide:info" />
+                        {t('transaction.privacyWarning')}
+                      </h3>
+                      {t('transaction.migrationPublic')}
+                      <strong className="block font-medium text-warning">
+                        {t('transaction.noLongerShielded')}
+                      </strong>
+                    </div>
                   )}
                 </>
               )}
               {(amountError || form.error) && (
                 <TransactionNotice message={amountError || form.error} />
+              )}
+              {shield && (unshieldDraft ? review : !review) && (
+                <label className="mt-3 flex cursor-pointer items-start gap-2 text-[13px] leading-[17px] text-muted">
+                  <Checkbox
+                    checked={form.acknowledged}
+                    disabled={Boolean(busy)}
+                    onCheckedChange={checked => form.setAcknowledged(checked === true)}
+                  />
+                  {t(
+                    unshieldDraft
+                      ? 'transaction.acknowledgeUnshield'
+                      : 'transaction.acknowledgeMigration'
+                  )}
+                </label>
               )}
             </>
           )}
@@ -492,16 +529,18 @@ function MigrationForm({
           <Button
             size="wallet"
             className="mt-3"
-            disabled={Boolean(busy) || (!review && !form.canReview)}
+            disabled={Boolean(busy) || (review ? !form.canConfirm : !form.canReview)}
             isLoading={busy === 'review'}
             onClick={review ? form.confirm : form.openReview}
           >
             {t(
               review
                 ? 'common.confirm'
-                : shield
-                  ? 'transaction.migrateFunds'
-                  : 'transaction.upgradeQuantum'
+                : unshieldDraft
+                  ? 'common.retry'
+                  : shield
+                    ? 'transaction.migrateFunds'
+                    : 'transaction.upgradeQuantum'
             )}
           </Button>
         )}

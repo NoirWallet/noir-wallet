@@ -548,13 +548,16 @@ function NativeZcashMoveForm({
   const maxSelected = migration?.maximum.maxSelected ?? false
   const loadingMaximum = migration?.maximum.estimation.loading ?? false
   const maximumError = maxSelected ? migration?.maximum.estimation.error : null
+  const migrationAmountError = migration && !maxSelected ? transfer.amountError : undefined
   const amount = selectedAmount ?? amountField.value
   const notice = migration
     ? maximumError
       ? {
           message: maximumError instanceof Error ? maximumError.message : t('swap.maxFailed')
         }
-      : transfer.balanceError
+      : migrationAmountError
+        ? { message: migrationAmountError }
+        : transfer.balanceError
     : (transfer.depositErrors.find(Boolean) ??
       transfer.balanceError ??
       route.maximumError ??
@@ -579,7 +582,7 @@ function NativeZcashMoveForm({
               ...amountField,
               ...(migration && {
                 value: amount,
-                invalid: false,
+                invalid: Boolean(migrationAmountError),
                 disabled: loadingMaximum,
                 onChange: value => {
                   migration.maximum.clearMaximum()
@@ -610,7 +613,10 @@ function NativeZcashMoveForm({
           size="wallet"
           disabled={
             migration
-              ? loadingMaximum || migration.maximum.maximumPending || !parseMigrationAmount(amount)
+              ? loadingMaximum ||
+                migration.maximum.maximumPending ||
+                Boolean(migrationAmountError) ||
+                !parseMigrationAmount(amount)
               : action.disabled
           }
           isLoading={!migration && action.loading}
@@ -3548,7 +3554,7 @@ function DepositWithdrawForm({
                   open: draft => {
                     if (scopeStillCurrent()) {
                       navigate(migrationPath('shielded'), {
-                        state: migrationEntryState(location, draft)
+                        state: migrationEntryState(location, { draft, context: unshieldMigration })
                       })
                     }
                   }

@@ -21,9 +21,9 @@ export type MigrationDraft = Readonly<{ kind: 'exact' | 'max'; amount: string }>
 
 export function migrationEntryState(
   backgroundLocation: { pathname: string; search: string },
-  draft: MigrationDraft = { kind: 'exact', amount: '' }
+  unshield?: { draft: MigrationDraft; context: MigrationContext }
 ) {
-  return { backgroundLocation, ...draft }
+  return { backgroundLocation, unshield }
 }
 
 export function readMigrationSource(params: URLSearchParams): MigrationSource | null {
