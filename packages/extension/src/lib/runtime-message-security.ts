@@ -2,6 +2,7 @@ import { EVM_DAPP_RUNTIME_METHODS } from '@/core/dapp/eip1193'
 import { parseDAppExecutionModeScope } from '@/core/dapp/dapp-execution-mode'
 import { isDappPageUrl } from '@/core/dapp/site-scope'
 import { BITCOIN_DAPP_RUNTIME_METHODS } from '@/core/dapp/bitcoin-provider'
+import { parseGlobalUnlockEpoch } from '@/core/keyring/protocol/session'
 import {
   NEAR_DAPP_RUNTIME_METHODS,
   SOLANA_DAPP_RUNTIME_METHODS
@@ -1888,6 +1889,32 @@ function parseWorkerRpcMessage(
     !isRuntimeRecord(value.payload)
   ) {
     throw new Error('Invalid Worker RPC message')
+  }
+
+  if (
+    value.method === 'credential.getBonsaiReceiveAddresses' ||
+    value.method === 'credential.cancelBonsaiReceiveAddresses'
+  ) {
+    const probe = value.method === 'credential.getBonsaiReceiveAddresses'
+    const { walletId, requestId, network, globalUnlockEpoch } = value.payload
+    if (
+      expectedType !== 'KEYRING_WORKER_RPC' ||
+      !hasExactRuntimeKeys(
+        value.payload,
+        probe
+          ? ['walletId', 'requestId', 'network', 'globalUnlockEpoch']
+          : ['walletId', 'requestId']
+      ) ||
+      typeof walletId !== 'string' ||
+      !/^[^\s\x00-\x1f\x7f]{1,256}$/.test(walletId) ||
+      typeof requestId !== 'string' ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId) ||
+      (probe &&
+        (!isNetworkMode(network) ||
+          !/^global-unlock:[^\s\x00-\x1f\x7f]+$/.test(parseGlobalUnlockEpoch(globalUnlockEpoch))))
+    ) {
+      throw new Error('Invalid Bonsai receive request')
+    }
   }
 
   let transactionContext: ZcashTransactionContext | undefined

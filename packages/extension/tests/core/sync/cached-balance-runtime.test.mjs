@@ -97,7 +97,13 @@ function createRuntime(overrides = {}) {
     '@/core/zcash/transfer-result': { ZcashSyncRequiredError },
     '@/lib/errors': { isRpcEndpointError },
     '@/lib/async-utils': { waitForSharedPromise },
-    '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
+    '@/infrastructure/chains/rpc-endpoints': {
+      async ensureRpcEndpointPreferencesLoaded() {},
+      ensureBonsaiEnabled: async () => true,
+      isBonsaiEnabled: () => true
+    },
+    './credential-session': { credentialSession: overrides.credentialSession },
+    '@/core/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
       lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
     },
@@ -148,6 +154,59 @@ function createRuntime(overrides = {}) {
   runtime.broadcastSyncProgress = () => {}
   return { runtime, walletState, accountData, oldBalance, events }
 }
+
+test('Bonsai receive results only fill original targets across wallets in the live unlock session', async () => {
+  let epoch = 'first'
+  const { runtime, walletState } = createRuntime({
+    credentialSession: {
+      getCredentialBinding: async () => ({ globalUnlockEpoch: epoch }),
+      getUnlockEpoch: async () => epoch
+    }
+  })
+  const wallet = walletState.wallets[0]
+  wallet.accounts[0].networkAddresses = { mainnet: { bonsai: 'existing' } }
+  wallet.accounts.push({ id: 'second', derivationIndex: 1 })
+  walletState.wallets.push({ id: 'other', accounts: [{ id: 'third', derivationIndex: 0 }] })
+  walletState.getWallet = id => walletState.wallets.find(candidate => candidate.id === id)
+  const writes = []
+  walletState.updateAccountInWallets = (...args) => writes.push(args)
+  runtime.sessionCredentialWalletId = wallet.id
+  runtime.hasPendingJournal = async () => false
+  const probe = async change => {
+    const controller = new AbortController()
+    runtime.walletCores.set(wallet.id, {
+      getBonsaiReceiveAddresses: async (binding, signal) => {
+        assert.equal(binding, epoch)
+        assert.equal(signal, controller.signal)
+        change(controller)
+        return [
+          { walletId: 'other', accountIndex: 0, bonsai: 'foreign' },
+          { walletId: wallet.id, accountIndex: 0, bonsai: 'current' },
+          { walletId: wallet.id, accountIndex: 1, bonsai: 'second' }
+        ]
+      }
+    })
+    await runtime.initializeBonsaiAddresses(wallet.id, 'account', controller.signal, new Set())
+  }
+  await probe(controller => controller.abort())
+  await probe(() => {
+    epoch = 'next'
+  })
+  await probe(() => runtime.advanceWalletRuntimeGeneration(wallet.id))
+  wallet.accounts.pop()
+  await probe(() => runtime.advanceWalletRuntimeGeneration('other'))
+  await probe(() => {
+    walletState.wallets[1].seedPhraseKey = 'replacement'
+  })
+  assert.deepEqual(writes, [])
+  await probe(() => {})
+  wallet.accounts.push({ id: 'second', derivationIndex: 1 })
+  await probe(() => {
+    wallet.accounts[1] = { id: 'replacement', derivationIndex: 1 }
+    walletState.wallets.pop()
+  })
+  assert.deepEqual(writes, [['other', 'third', { addresses: { bonsai: 'foreign' } }]])
+})
 
 test('a mined Bonsai credit survives a history outage until discovery reconciles all receivers', async () => {
   const fixture = createRuntime()

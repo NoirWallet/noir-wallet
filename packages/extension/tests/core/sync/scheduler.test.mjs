@@ -370,7 +370,7 @@ function createPauseScheduler(overrides = {}) {
   }
   const noop = () => {}
   const wallets = [
-    { id: 'wallet', accounts: [{ id: 'account' }] },
+    { id: 'wallet', accounts: [overrides.account ?? { id: 'account' }] },
     { id: 'wallet-other', accounts: [{ id: 'other-account' }] }
   ]
   return loadScheduler({
@@ -848,6 +848,52 @@ test('a pause during balance refresh prevents later history I/O', async () => {
   assert.equal(await task, 'completed')
   assert.equal(historyRefreshes, 0)
   assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
+})
+
+test('scans and transparent history proceed while removal waits for the scoped Bonsai probe to exit', async () => {
+  const release = deferred()
+  const probes = []
+  const account = { id: 'account' }
+  const transparent = deferred()
+  let balance = 0
+  const scheduler = createPauseScheduler({
+    account,
+    runtime: {
+      syncBlocks: async (_wallet, _account, options) => {
+        options.scheduleBonsaiAddresses()
+        return { status: 'completed' }
+      },
+      initializeBonsaiAddresses: async (_wallet, _account, signal) => {
+        probes.push(signal)
+        await release.promise
+      },
+      refreshBonsaiBalance: async () => {
+        balance++
+      },
+      backfillTransparentHistory: async () => {
+        transparent.resolve()
+      }
+    }
+  })
+  await scheduler.run()
+  await transparent.promise
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(balance, 0)
+  account.networkAddresses = { testnet: { bonsai: 'existing' } }
+  await scheduler.run()
+  assert.equal(probes.length, 1)
+  assert.equal(balance, 1)
+  scheduler.pauseForTx()
+  await scheduler.prepareAccountRemoval('wallet-other')
+  await scheduler.prepareWalletRemoval('wallet-other')
+  assert.equal(probes[0].aborted, false)
+  const removal = scheduler.prepareWalletRemoval('wallet')
+  assert.equal(probes[0].aborted, true)
+  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 10), false)
+  release.resolve()
+  await removal
+  scheduler.resumeAfterTx()
+  assert.equal(await scheduler.waitForActiveSyncIdle(100), true)
 })
 
 test('wallet removal leaves another scan alone and rejects a target that cannot stop', async () => {

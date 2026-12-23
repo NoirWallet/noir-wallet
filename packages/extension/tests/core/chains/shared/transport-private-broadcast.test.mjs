@@ -164,6 +164,7 @@ test('sync reads go direct only during sync without queued or running sends', as
   await assert.rejects(
     adapter.duringWalletSync(async () => {
       await read()
+      await assert.rejects(runtime.fetch(service + 'GetTaddressTransactions'), blocked)
       await assert.rejects(runtime.fetch(send()), blocked)
       await assert.rejects(runtime.fetch(service + 'GetStandardFee'), blocked)
       const first = adapter.beginSend()

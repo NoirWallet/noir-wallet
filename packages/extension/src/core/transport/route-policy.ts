@@ -246,8 +246,9 @@ export function lightwalletdKind(
       if (syncing || purpose === 'metadata') return null
       return purpose === 'history' ? 'transparentHistory' : 'transactionLookup'
     case 'GetTaddressTxids':
-    case 'GetTaddressTransactions':
       return syncing ? null : 'transparentHistory'
+    case 'GetTaddressTransactions':
+      return 'transparentHistory'
     default:
       return null
   }

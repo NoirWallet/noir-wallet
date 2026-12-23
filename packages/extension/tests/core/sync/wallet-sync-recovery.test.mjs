@@ -2,7 +2,7 @@ import { test as it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { ZcashWorkerClient } from '../../../src/core/worker/client.ts'
+import { getRpcTimeout, ZcashWorkerClient } from '../../../src/core/worker/client.ts'
 import { isValidZcashBirthdayHeight } from '../../../src/core/wallet/birthday-height.ts'
 
 const describe = it.describe
@@ -78,6 +78,57 @@ it('targets only a dispatched batch and preserves its committed response on a la
       respond({ result: { rangeStart: 100, rangeEnd: 5100, journalSize: 32 } })
     }
     assert.deepEqual(await batch, { rangeStart: 100, rangeEnd: 5100, journalSize: 32 })
+  } finally {
+    globalThis.chrome = savedChrome
+  }
+})
+
+it('cancels the dispatched Bonsai probe on abort or timeout and discards late addresses', async context => {
+  const savedChrome = globalThis.chrome
+  let dispatched = Promise.withResolvers()
+  const requests = []
+  globalThis.chrome = {
+    offscreen: { hasDocument: async () => true, createDocument() {} },
+    runtime: {
+      sendMessage(message, respond) {
+        requests.push(message)
+        if (message.method === 'credential.getBonsaiReceiveAddresses') dispatched.resolve(respond)
+        else respond({ result: true })
+      }
+    }
+  }
+  const client = Object.create(ZcashWorkerClient.prototype)
+  client.walletId = 'wallet'
+  client.lightwalletdFallbackUrls = []
+  client.ensureInitialized = async () => {}
+  const probe = signal => client.getBonsaiReceiveAddresses('mainnet', 'global-unlock:test', signal)
+  try {
+    assert.deepEqual(await probe(AbortSignal.abort()), [])
+    assert.deepEqual(requests, [])
+    const controller = new AbortController()
+    const pending = probe(controller.signal)
+    const respond = await dispatched.promise
+    controller.abort()
+    respond({ result: [{ walletId: 'wallet', accountIndex: 0, bonsai: 'late' }] })
+    assert.deepEqual(await pending, [])
+    const [start, cancel] = requests
+    assert.equal(typeof start.payload.requestId, 'string')
+    assert.deepEqual(cancel, {
+      type: 'KEYRING_WORKER_RPC',
+      method: 'credential.cancelBonsaiReceiveAddresses',
+      payload: { walletId: 'wallet', requestId: start.payload.requestId }
+    })
+
+    context.mock.timers.enable({ apis: ['setTimeout'] })
+    dispatched = Promise.withResolvers()
+    const timeout = probe(new AbortController().signal)
+    await dispatched.promise
+    context.mock.timers.tick(getRpcTimeout(start.method))
+    await assert.rejects(timeout, /Offscreen RPC timeout/)
+    const [, , retry, stopRetry] = requests
+    assert.notEqual(retry.payload.requestId, start.payload.requestId)
+    assert.equal(stopRetry.method, cancel.method)
+    assert.equal(stopRetry.payload.requestId, retry.payload.requestId)
   } finally {
     globalThis.chrome = savedChrome
   }
@@ -398,7 +449,7 @@ describe('Wallet sync recovery', () => {
     assert.ok(walletRemovalSource.includes('waitForWalletSyncIdle(walletId, 15_000)'))
     assert.ok(!metadataRemovalSource.includes('waitForActiveSyncIdle'))
     assert.ok(metadataRemovalSource.includes('waitForWalletSyncIdle(walletId, 15_000)'))
-    assert.ok(accountRemovalSource.includes('waitForActiveSyncIdle(15_000)'))
+    assert.ok(accountRemovalSource.includes('waitForActiveSyncIdle(15_000, walletId)'))
     assert.ok(accountRemovalSource.includes('waitForWalletSyncIdle(walletId, 15_000)'))
     assert.ok(
       walletCleanupSource.includes('syncScheduler.prepareMetadataOnlyWalletRemoval(walletId)')
