@@ -27,6 +27,7 @@ import {
   gasTokenUsd,
   indicativeFreezeUsd
 } from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
+import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
 import { openEvmGasStationReview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
@@ -64,6 +65,66 @@ const gasStationCatalog = [
   catalogChain('base', 8453),
   catalogChain('op', 10)
 ]
+
+test('fee payer balance notices distinguish native gas from Gas Station funding', () => {
+  const base = {
+    payer: 'token',
+    nativeSymbol: 'BNB',
+    nativeAvailableRaw: '0',
+    feeRaw: '100',
+    stationAvailable: null,
+    stationFreezeUsd: null
+  }
+  assert.equal(resolveGasPayerBalanceNotice(base), 'Insufficient BNB balance')
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '0' }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '0.5', stationFreezeUsd: '0.6' }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '1', stationFreezeUsd: '0.6' }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, payer: 'station', stationAvailable: '0' }),
+    'No balance in the Gas Station'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    }),
+    'Insufficient Gas Station balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    null
+  )
+  assert.equal(resolveGasPayerBalanceNotice({ ...base, feeRaw: null }), null)
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100', l1FeeWei: '1' }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      nativeAvailableRaw: null,
+      stationAvailable: '0'
+    }),
+    'No balance in the Gas Station'
+  )
+})
 
 test('Gas Station fee display rounds rates and USD to four decimals without floating-point loss', () => {
   assert.equal(feeGwei('23190000000000', '100000'), '0.2319 Gwei')

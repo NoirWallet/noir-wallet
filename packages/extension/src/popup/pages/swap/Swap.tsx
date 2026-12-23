@@ -293,7 +293,9 @@ import {
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
   preferGasStationWhenNativeEmpty,
+  resolveGasPayerBalanceNotice,
   supportsGasStation,
+  useGasStationFormFeeBalance,
   useGasStationCatalog,
   useGasStationPayment
 } from '@/popup/pages/gas-station/gas-panel'
@@ -3501,6 +3503,35 @@ function SwapWorkflow({
     confidentiality: liveQuoteRequest?.request.confidentiality,
     setDepositAddress: swap.setDepositAddress
   })
+  const swapStationFee = useGasStationFormFeeBalance({
+    enabled:
+      (ordinarySwapRequested || crossChainSendRequested) &&
+      gasStationSupported &&
+      walletOwnedSource?.family === 'evm' &&
+      formNetworkFee.evm !== null,
+    walletId: effectiveWalletId,
+    networkMode: currentNetwork,
+    chainId: gasStationChainId,
+    feeAmountRaw: formNetworkFee.evm?.amountRaw ?? null,
+    feeLoading: formNetworkFee.loading,
+    l1FeeWei: formNetworkFee.evm?.feeEstimate.l1FeeWei
+  })
+  const swapGasBalanceNotice =
+    (ordinarySwapRequested || crossChainSendRequested) &&
+    walletOwnedSource?.family === 'evm' &&
+    formNetworkFee.evm &&
+    !formNetworkFee.loading &&
+    formNetworkFee.review?.quoteHandle === quoteResult?.quoteHandle
+      ? resolveGasPayerBalanceNotice({
+          payer: gasStationSupported ? gas.payer : 'token',
+          nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
+          nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
+          feeRaw: formNetworkFee.evm.amountRaw,
+          l1FeeWei: formNetworkFee.evm.feeEstimate.l1FeeWei,
+          stationAvailable: swapStationFee.available,
+          stationFreezeUsd: swapStationFee.freezeUsd
+        })
+      : null
   const applyFormEvmFeeSelection = (selection: EvmFeeSelection) => {
     const approval = formNetworkFee.evm?.afterApproval != null
     if (selection.kind === 'tier') {
@@ -7239,7 +7270,8 @@ function SwapWorkflow({
         quoteResult !== null &&
         (!publicCrossChainCover || Boolean(quoteResult.amountIn)) &&
         !swap.isQuoting &&
-        !ordinaryFormFeePending
+        !ordinaryFormFeePending &&
+        !swapGasBalanceNotice
     const currentSwapFeeError =
       swapFeeError && canGetQuote && swapFeeError.quoteHandle === quoteResult?.quoteHandle
         ? swapFeeError
@@ -7648,7 +7680,9 @@ function SwapWorkflow({
           onReview={() => void reviewLiveQuote()}
           networkFee={crossChainNetworkFee}
           networkFeeNotice={
-            formNetworkFee.error ? { message: formNetworkFee.error, tone: 'warning' } : null
+            swapGasBalanceNotice || formNetworkFee.error
+              ? { message: swapGasBalanceNotice ?? formNetworkFee.error!, tone: 'warning' }
+              : null
           }
           feeCoverage={
             crossChainSendMode === 'public'
@@ -7935,7 +7969,9 @@ function SwapWorkflow({
                       ? t('swap.increaseAmount', { symbol: swap.tokenOut?.symbol ?? 'Gas' })
                       : (reverseError ??
                         currentSwapFeeError?.message ??
-                        (ordinarySwapFeeForm ? formNetworkFee.error : null) ??
+                        (ordinarySwapFeeForm
+                          ? (swapGasBalanceNotice ?? formNetworkFee.error)
+                          : null) ??
                         inputQuoteError)
         }
         onEnableReceiveNetwork={

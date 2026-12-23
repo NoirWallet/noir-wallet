@@ -139,7 +139,9 @@ import {
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
   preferGasStationWhenNativeEmpty,
+  resolveGasPayerBalanceNotice,
   swapFormStationPaysGas,
+  useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
@@ -2164,6 +2166,38 @@ function DepositWithdrawForm({
     : depositSelected
       ? clusterNetworkFeeDetails(depositNetworkFee)
       : (directEstimate.value?.sourceEvmFee ?? null)
+  const depositStationFee = useGasStationFormFeeBalance({
+    enabled: gasStationSupported && from !== 'shield' && Boolean(formNetworkFee),
+    walletId: effective?.walletId ?? null,
+    networkMode: currentNetwork,
+    chainId: selected?.chain.chain.id ?? '',
+    feeAmountRaw: formNetworkFee?.raw ?? null,
+    feeLoading: clusterSelected
+      ? clusterEstimate.loading
+      : depositSelected
+        ? depositEstimate.loading
+        : directEstimate.loading,
+    l1FeeWei: formNetworkFeeDetails?.l1FeeWei
+  })
+  const depositGasBalanceNotice =
+    from !== 'shield' &&
+    selected?.asset.asset.kind === 'token' &&
+    nativeFeeRaw !== null &&
+    !(clusterSelected
+      ? clusterEstimate.loading
+      : depositSelected
+        ? depositEstimate.loading
+        : directEstimate.loading)
+      ? resolveGasPayerBalanceNotice({
+          payer: gasStationSupported ? gas.payer : 'token',
+          nativeSymbol: formatSymbol(nativeFeeAsset?.metadata.symbol ?? ''),
+          nativeAvailableRaw: nativeFeeRaw,
+          feeRaw: formNetworkFee?.raw ?? null,
+          l1FeeWei: formNetworkFeeDetails?.l1FeeWei,
+          stationAvailable: depositStationFee.available,
+          stationFreezeUsd: depositStationFee.freezeUsd
+        })
+      : null
   const clusterEstimateWithFee =
     clusterEstimate.value && clusterNetworkFee
       ? { ...clusterEstimate.value, sourceNetworkFee: clusterNetworkFee }
@@ -2200,6 +2234,7 @@ function DepositWithdrawForm({
   const transferError =
     amountError ??
     quoteMinimumError ??
+    depositGasBalanceNotice ??
     ((fundingRoute ? shieldAmountState?.amountRaw : amountState?.amountRaw)
       ? stationCoversTokenFee
         ? null
@@ -2269,6 +2304,7 @@ function DepositWithdrawForm({
     (!clusterPair || method === 'directly') &&
     (!(clusterPair || crossChainPrivateTransfer) || directQuoted) &&
     (!tokenFeeBalanceError || stationCoversTokenFee) &&
+    !depositGasBalanceNotice &&
     (direction === 'main-to-private' ? publicRaw !== null : privateRaw !== null) &&
     amountState?.amountRaw
   )
@@ -2285,6 +2321,7 @@ function DepositWithdrawForm({
     fundingReady &&
     shieldSourceRaw !== null &&
     (!tokenFeeBalanceError || stationCoversTokenFee) &&
+    !depositGasBalanceNotice &&
     shieldAmountState?.amountRaw
   )
   const canPickAccountSide = (side: 'from' | 'to') =>

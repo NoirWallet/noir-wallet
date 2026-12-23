@@ -78,6 +78,8 @@ import {
   GasStationFeeControl,
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
+  resolveGasPayerBalanceNotice,
+  useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
@@ -685,6 +687,30 @@ export function ShieldSwapForm({
     intentKey: previewRequest ? JSON.stringify(previewRequest) : '',
     chainId: from?.chain.chain.id ?? ''
   })
+  const stationFee = useGasStationFormFeeBalance({
+    enabled: gasStationSupported && Boolean(formNetworkFee.value),
+    walletId: account?.walletId ?? null,
+    networkMode: network,
+    chainId: from?.chain.chain.id ?? '',
+    feeAmountRaw: formNetworkFee.value?.raw ?? null,
+    feeLoading: formNetworkFee.loading,
+    l1FeeWei: formNetworkFee.value?.l1FeeWei
+  })
+  const gasBalanceNotice =
+    from?.asset.asset.kind === 'token' &&
+    nativeFeeAsset &&
+    previewRequest &&
+    !formNetworkFee.loading
+      ? resolveGasPayerBalanceNotice({
+          payer: gasStationSupported ? gas.payer : 'token',
+          nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
+          nativeAvailableRaw: nativeFeeRaw,
+          feeRaw: formNetworkFee.value?.raw ?? null,
+          l1FeeWei: formNetworkFee.value?.l1FeeWei,
+          stationAvailable: stationFee.available,
+          stationFreezeUsd: stationFee.freezeUsd
+        })
+      : null
   const openStationReview = async (feeSelection: EvmFeeSelection = evmMoveFee) => {
     if (
       !account ||
@@ -1626,6 +1652,8 @@ export function ShieldSwapForm({
             role="alert"
             message={visibleAmountError}
           />
+        ) : gasBalanceNotice ? (
+          <TransactionNotice className="mt-3" tone="warning" message={gasBalanceNotice} />
         ) : !previewLoading && (noRoute || previewError) ? (
           <TransactionNotice
             className="mt-3"
@@ -1663,6 +1691,7 @@ export function ShieldSwapForm({
             !from ||
             !to ||
             !validAmount ||
+            Boolean(gasBalanceNotice) ||
             !previewRequest ||
             !preview ||
             previewLoading ||

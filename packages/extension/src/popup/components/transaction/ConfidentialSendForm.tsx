@@ -95,6 +95,8 @@ import {
   GasStationFeeControl,
   GasStationFeeDisplay,
   gasStationSubmissionCopy,
+  resolveGasPayerBalanceNotice,
+  useGasStationFormFeeBalance,
   useGasStationPayment,
   useGasStationSupport
 } from '@/popup/pages/gas-station/gas-panel'
@@ -777,6 +779,30 @@ export function ConfidentialSendForm({
     intentKey: previewRequest ? JSON.stringify(previewRequest) : '',
     chainId: source?.chain.chain.id ?? ''
   })
+  const stationFee = useGasStationFormFeeBalance({
+    enabled: gasStationSupported && Boolean(formNetworkFee.value),
+    walletId: account?.walletId ?? null,
+    networkMode: network,
+    chainId: source?.chain.chain.id ?? '',
+    feeAmountRaw: formNetworkFee.value?.raw ?? null,
+    feeLoading: formNetworkFee.loading,
+    l1FeeWei: formNetworkFee.value?.l1FeeWei
+  })
+  const gasBalanceNotice =
+    source?.asset.asset.kind === 'token' &&
+    nativeFeeAsset &&
+    previewRequest &&
+    !formNetworkFee.loading
+      ? resolveGasPayerBalanceNotice({
+          payer: gasStationSupported ? gas.payer : 'token',
+          nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
+          nativeAvailableRaw: nativeFeeRaw,
+          feeRaw: formNetworkFee.value?.raw ?? null,
+          l1FeeWei: formNetworkFee.value?.l1FeeWei,
+          stationAvailable: stationFee.available,
+          stationFreezeUsd: stationFee.freezeUsd
+        })
+      : null
   const openStationReview = async (feeSelection: EvmFeeSelection = evmMoveFee) => {
     if (
       !account ||
@@ -1663,6 +1689,8 @@ export function ConfidentialSendForm({
         onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
         retrying: retryingBalance
       }
+    } else if (gasBalanceNotice) {
+      globalNotice = { message: gasBalanceNotice, tone: 'warning' }
     } else if (!previewLoading && previewError) {
       const needsBalanceRefresh = previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
       globalNotice = {
@@ -1778,6 +1806,7 @@ export function ConfidentialSendForm({
               !preview ||
               previewLoading ||
               coverInputExceedsBalance ||
+              Boolean(gasBalanceNotice) ||
               recoveryPending ||
               Boolean(error) ||
               Boolean(balanceErrorCode)
