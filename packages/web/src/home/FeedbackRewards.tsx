@@ -21,6 +21,7 @@ import {
   type PromptId
 } from '../lib/feedback-letter'
 import { useTurnstile } from '../lib/turnstile'
+import { checkShieldedAddress } from '../lib/zcash-address'
 import { FEEDBACK_REWARDS } from '../seo'
 import { SOCIAL } from './content'
 import {
@@ -31,6 +32,7 @@ import {
   PRIZES,
   PROMPTS,
   ROUND_POOL,
+  SECURITY_EMAIL,
   changeoverLine,
   longMoment,
   programState,
@@ -219,15 +221,26 @@ function Rules({ onReview }: { onReview: () => void }) {
           Public review
           <Icon name="arrow" />
         </button>
-        {BUG_BOUNTY_URL && (
-          <span>
-            Security issue?{' '}
-            <a className="fr-link" href={BUG_BOUNTY_URL} target="_blank" rel="noopener noreferrer">
-              HackenProof
-              <Icon name="external" />
-            </a>
-          </span>
-        )}
+        <span>
+          Security issue? Report it privately:{' '}
+          {BUG_BOUNTY_URL && (
+            <>
+              <a
+                className="fr-link"
+                href={BUG_BOUNTY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                HackenProof
+                <Icon name="external" />
+              </a>{' '}
+              or{' '}
+            </>
+          )}
+          <a className="fr-link" href={`mailto:${SECURITY_EMAIL}`}>
+            {SECURITY_EMAIL}
+          </a>
+        </span>
       </p>
     </aside>
   )
@@ -427,6 +440,13 @@ function LetterForm({
     }
   }
 
+  /** Tells the writer about a wrong address as they leave the field: a prize would be lost on it */
+  const checkAddress = () => {
+    if (draft.address.trim() === '') return
+    const { address: found } = letterProblems({ ...draft, prompts: [] })
+    if (found) setProblems(current => ({ ...current, address: found }))
+  }
+
   const problem = (field: LetterField) =>
     problems[field] ? (
       <p className="fr-problem" id={`${id}-${field}-problem`}>
@@ -513,11 +533,23 @@ function LetterForm({
           placeholder="my shielded address, u1… or zs1…"
           value={draft.address}
           aria-invalid={problems.address ? true : undefined}
-          aria-describedby={describedBy('address')}
+          aria-describedby={describedBy('address') ?? `${id}-address-hint`}
           onChange={event => edit('address', event.target.value)}
+          onBlur={checkAddress}
         />
       </div>
-      {problem('address')}
+      {problem('address') ?? (
+        <p className="fr-hint" id={`${id}-address-hint`}>
+          {checkShieldedAddress(draft.address).ok ? (
+            <>
+              <Icon name="check" />
+              That’s a shielded address.
+            </>
+          ) : (
+            'In Noir, find it under Receive, ZEC, Zcash Shield.'
+          )}
+        </p>
+      )}
       <div className="fr-line">
         <label htmlFor={`${id}-contact`}>P.S. You can reach me at</label>
         <input
@@ -571,7 +603,7 @@ function LetterForm({
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
             Tell us on Telegram
           </a>
-          .
+          , but never a security issue.
         </p>
       </div>
       <p className="fr-error" role="alert">
