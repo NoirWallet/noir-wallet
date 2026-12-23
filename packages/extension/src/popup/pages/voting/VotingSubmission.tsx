@@ -12,8 +12,8 @@ const stages = ['preparing', 'casting', 'finalizing'] as const
 
 function recoveryLabel({ paused, readPaused, errorCode, controls, submissionError }: Ballot) {
   if (paused || readPaused) return 'common.continue'
+  if (controls.registrationRejected) return 'voting.backToVote'
   if (
-    controls.registrationRejected ||
     errorCode === 'SUBMISSION_UNKNOWN' ||
     errorCode === 'RECOVERY_CONFLICT' ||
     errorCode === 'SUBMISSION_REJECTED'
@@ -45,7 +45,7 @@ export function VotingSubmission({ ballot, done }: SubmissionProps) {
     ? t('voting.usedPower')
     : submissionError ||
       readError ||
-      (ballot.controls.registrationRejected && t('voting.unknownStatus'))
+      (ballot.controls.registrationRejected && t('voting.submissionRejected'))
   const { count, total } = working ?? {}
   const measured =
     count !== undefined && total !== undefined && total > 0 && count >= 0 && count <= total

@@ -748,6 +748,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
           readonly accountId: string
           readonly roundId: string
           readonly decisions?: readonly BallotDecision[]
+          readonly retryRejected?: true
         },
     onProgress?: (progress: VotingProgress) => void,
     signal?: AbortSignal

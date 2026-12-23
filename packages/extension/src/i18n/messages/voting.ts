@@ -9,7 +9,6 @@ export const votingMessages = {
   ],
   active: ['Active', '진행 중', '進行中'],
   voting: ['Voting', '투표 중', '投票中'],
-  unverified: ['Unknown', '미확인', '未確認'],
   voted: ['Voted', '투표함', '已投票'],
   completed: ['Completed', '완료', '已完成'],
   closed: ['Closed', '종료', '已結束'],
@@ -43,23 +42,21 @@ export const votingMessages = {
   ],
   proposals: ['{count} proposals', '제안 {count}개', '{count} 項提案'],
   answered: ['{count}/{total} answered', '{count}/{total} 응답 완료', '已回答 {count}/{total}'],
-  reviewAnswers: ['Review answers', '응답 검토', '檢查回答'],
-  skipTitle: ['Skip unanswered proposals?', '미응답 제안을 건너뛸까요?', '略過未回答的提案？'],
+  submitAnswers: ['Submit ({count}/{total})', '제출 ({count}/{total})', '提交（{count}/{total}）'],
+  skipOneTitle: ['Skip 1 proposal?', '제안 1개를 건너뛸까요?', '略過 1 項提案？'],
+  skipTitle: ['Skip {count} proposals?', '제안 {count}개를 건너뛸까요?', '略過 {count} 項提案？'],
+  skipOneAnswerDescription: [
+    'Only 1 answer will be submitted.',
+    '선택한 답변 1개만 제출됩니다.',
+    '只會提交你選擇的 1 個答案。'
+  ],
   skipDescription: [
-    "You haven't answered {count} of {total} proposals. Skipped proposals won't be submitted.",
-    '제안 {total}개 중 {count}개에 응답하지 않았습니다. 건너뛴 제안은 제출되지 않습니다.',
-    '共 {total} 項提案，尚有 {count} 項未回答。略過的提案不會送出。'
+    'Only your {count} selected answers will be submitted.',
+    '선택한 답변 {count}개만 제출됩니다.',
+    '只會提交你選擇的 {count} 個答案。'
   ],
-  continueReview: ['Continue to review', '검토하기', '繼續檢查'],
   keepVoting: ['Keep voting', '계속 투표하기', '繼續投票'],
-  reviewVote: ['Review vote', '투표 검토', '檢查選票'],
-  selected: ['Selected', '선택함', '已選擇'],
   skipped: ['Skipped', '건너뜀', '已略過'],
-  skippedProposals: [
-    'Skipped proposals ({count})',
-    '건너뛴 제안 ({count})',
-    '略過的提案（{count}）'
-  ],
   showDetails: ['Show details', '상세 보기', '顯示詳細資訊'],
   submittingVotes: ['Submitting votes', '투표 제출 중', '正在提交選票'],
   preparing: ['Preparing voting power', '투표권 준비 중', '正在準備投票權重'],
@@ -146,7 +143,6 @@ export const votingMessages = {
   submissionRejected: ['Submission rejected', '제출 거부됨', '提交遭拒'],
   powerAlreadyUsed: ['Used', '사용됨', '已使用'],
   usedPower: ['Voting power already used', '이미 사용한 투표권입니다.', '投票權重已使用'],
-  unknownStatus: ['Vote status unknown', '투표 상태 미확인', '投票狀態不明'],
   snapshotUnavailable: ['Snapshot unavailable', '스냅샷을 불러올 수 없습니다.', '無法取得快照'],
   pirQueryFailed: [
     "Couldn't query the voting snapshot.",

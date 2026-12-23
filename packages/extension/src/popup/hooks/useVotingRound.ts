@@ -10,6 +10,7 @@ import type {
 import { TimeoutError, waitForDelayOrAbort, waitForSharedPromise } from '@/lib/async-utils'
 import {
   advanceVotingBallot,
+  buildVotingBallot,
   getVotingErrorCode,
   getVotingRoundControls,
   isVotingPause,
@@ -17,7 +18,6 @@ import {
   parseVotingEligibility,
   parseVotingProposals,
   parseVotingRoundStatus,
-  reviewVotingChoices,
   toggleVotingChoice,
   VOTING_CONFIRMATION_INTERVAL_MS,
   VOTING_IDLE_TIMEOUT_MS,
@@ -35,7 +35,7 @@ import {
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { discoverVotingRounds } from '@/popup/services/voting-discovery'
 
-type ReviewedBallot = ReturnType<typeof reviewVotingChoices>
+type BallotSubmission = ReturnType<typeof buildVotingBallot> & { retryRejected: boolean }
 
 interface VotingRoundScope {
   roundId: string
@@ -52,7 +52,6 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     VotingDiscovery['display'][number]['proposalDescriptions']
   >([])
   const [epoch, setEpoch] = useState<string | null>(null)
-  const [review, setReview] = useState<ReviewedBallot | null>(null)
   const [eligibility, setEligibility] = useState<VotingEligibility | null>(null)
   const [status, setStatus] = useState<VotingRoundStatus | null>(null)
   const [record, setRecord] = useState<VotingRecord | null>(null)
@@ -78,7 +77,6 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     const timer = setTimeout(() => controller.abort(new TimeoutError()), VOTING_IDLE_TIMEOUT_MS)
     setLoading(true)
     setSubmissionStarted(false)
-    setReview(null)
     setErrorCode(undefined)
     setSubmissionError(null)
     setPaused(false)
@@ -194,11 +192,12 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
   }, [walletId, accountId, roundId, scope])
 
   const advance = useCallback(
-    (signal: AbortSignal, ballot: ReviewedBallot | null, tracking: boolean) => {
+    (signal: AbortSignal, ballot: BallotSubmission | null, tracking: boolean) => {
       let verifiedRoster = false
       return advanceVotingBallot({
         ...scope,
         decisions: ballot?.decisions ?? null,
+        retryRejected: ballot?.retryRejected,
         tracking,
         signal,
         t,
@@ -249,13 +248,12 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
   )
 
   const perform = useCallback(
-    async (ballot: ReviewedBallot | null) => {
+    async (ballot: BallotSubmission | null) => {
       if (submission.current || refreshRequest.current) return
       const controller = new AbortController()
       const { signal } = controller
       submission.current = controller
       setSubmissionStarted(true)
-      setReview(null)
       setErrorCode(undefined)
       setWorking({ stage, message: t('voting.checkingVote') })
       setPaused(false)
@@ -313,7 +311,6 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
   useEffect(() => {
     if (closed) {
       setRecord(null)
-      setReview(null)
       void clearVotingDraft(scope).catch(() => {})
       return
     }
@@ -324,7 +321,6 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     const checkExpiry = () => {
       const remaining = endsAt - Date.now()
       if (remaining <= 0) {
-        setReview(null)
         setRecord(null)
       } else timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647))
     }
@@ -362,7 +358,7 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     !savedConflict &&
     errorCode !== 'RECOVERY_CONFLICT'
   const choose = (proposalId: number, choice: number) => {
-    if (!canEdit || !epoch || review) return
+    if (!canEdit || !epoch) return
     const updated = {
       kind: 'draft',
       choices: toggleVotingChoice(proposals, choices, proposalId, choice)
@@ -371,30 +367,20 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     void saveVotingRecord(scope, proposals, updated, epoch).catch(() => {})
   }
 
-  const openReview = () => {
-    if (!canEdit || !controls.canSubmit || submissionError || paused) return
-    setReview(reviewVotingChoices(proposals, choices))
+  const submit = () => {
+    if (!canEdit || !controls.canSubmit || submissionError || paused || !round) return
+    if (parseVotingDate(round.endsAt).getTime() <= Date.now()) return
+    void perform({
+      ...buildVotingBallot(proposals, choices),
+      retryRejected: controls.retryRegistration
+    })
   }
   const editAnswers = () => {
     if (!canEdit) return
     setSubmissionStarted(false)
-    setReview(null)
     setPaused(false)
     setSubmissionError(null)
     setErrorCode(undefined)
-  }
-  const submitReview = () => {
-    if (!review || !canEdit || !controls.canSubmit || !round) return
-    if (
-      parseVotingDate(round.endsAt).getTime() <= Date.now() ||
-      proposals.some(
-        ({ proposalId }) => review.choices[proposalId] !== (choices[proposalId] ?? 'skip')
-      )
-    ) {
-      setReview(null)
-      return
-    }
-    void perform(review)
   }
   const retry = () => {
     if (busy || powerAlreadyUsed) return
@@ -439,10 +425,8 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
         : null,
     refresh,
     controls,
-    review,
-    openReview,
+    submit,
     editAnswers,
-    submitReview,
     retry,
     stage,
     errorCode: savedConflict ? ('RECOVERY_CONFLICT' as const) : errorCode,

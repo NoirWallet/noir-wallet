@@ -9,7 +9,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useVotingRound } from '@/popup/hooks/useVotingRound'
 import { formatVotingDate, formatVotingZec } from '@/lib/voting'
 import { useNavigate } from '@/popup/provider/Router'
-import { ReviewAction, VoteSummary, VotingQuestions } from './VotingBallot'
+import { SubmitAction, VotingQuestions } from './VotingBallot'
 import { VotingReceipt, VotingSubmission } from './VotingSubmission'
 
 export function VotingRound() {
@@ -61,31 +61,13 @@ function VotingRoundContent({
     readError,
     eligibilityError,
     refresh,
-    controls,
-    review
+    controls
   } = ballot
   const done = () => {
     if (!goBackIfPrevious('/voting')) replace('/voting')
   }
   if (ballot.showReceipt) return <VotingReceipt ballot={ballot} done={done} />
   if (ballot.showSubmission) return <VotingSubmission ballot={ballot} done={done} />
-  if (review) {
-    return (
-      <div className="page-container">
-        <PageHeader title={t('voting.reviewVote')} showBack onBack={ballot.editAnswers} />
-        <VoteSummary ballot={ballot} choices={review.choices} />
-        <div className="page-footer">
-          <Button
-            className="w-full"
-            disabled={!ballot.canEdit || !controls.canSubmit}
-            onClick={() => void ballot.submitReview()}
-          >
-            {t('voting.submit')}
-          </Button>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="page-container">
@@ -150,23 +132,16 @@ function VotingRoundContent({
                 )}
               </section>
             )}
-            {!controls.complete &&
-              (status?.phase === 'round_rejected' || ballot.powerAlreadyUsed) && (
-                <div className="flex items-center justify-between gap-2 text-sm text-wallet-secondary">
-                  <span>
-                    {t(ballot.powerAlreadyUsed ? 'voting.usedPower' : 'voting.unknownStatus')}
-                  </span>
-                  {!ballot.powerAlreadyUsed && !readError && (
-                    <button
-                      type="button"
-                      className="text-primary"
-                      disabled={busy}
-                      onClick={refresh}
-                    >
-                      {t('voting.checkStatus')}
-                    </button>
-                  )}
-                </div>
+            {!controls.complete && ballot.powerAlreadyUsed && (
+              <p className="text-sm text-wallet-secondary">{t('voting.usedPower')}</p>
+            )}
+            {!readError &&
+              status?.phase === 'round_rejected' &&
+              !controls.canChoose &&
+              !ballot.powerAlreadyUsed &&
+              !loading &&
+              eligibility?.eligible && (
+                <p className="text-sm text-wallet-secondary">{t('voting.submissionRejected')}</p>
               )}
             {ballot.proposals.length > 0 && <VotingQuestions ballot={ballot} />}
           </>
@@ -179,7 +154,7 @@ function VotingRoundContent({
           </Button>
         </div>
       ) : controls.canChoose ? (
-        <ReviewAction ballot={ballot} />
+        <SubmitAction ballot={ballot} />
       ) : null}
     </div>
   )

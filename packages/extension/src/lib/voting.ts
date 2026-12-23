@@ -157,21 +157,30 @@ function isForegroundComplete(status: VotingRoundStatus) {
   )
 }
 
+function canRetryRegistration(status: VotingRoundStatus): boolean {
+  return (
+    status.phase === 'round_rejected' &&
+    status.nextAction === 'delegation_rejected' &&
+    status.totalVotes === 0 &&
+    status.confirmedVotes === 0 &&
+    status.requiredHelpers === 0 &&
+    status.confirmedHelpers === 0 &&
+    !status.trackingPending &&
+    status.completedBundles < status.totalBundles
+  )
+}
+
 export function getVotingDisplayStatus(
   round: VotingDiscovery['accepted'][number],
   status: VotingRoundStatus | null,
   powerAlreadyUsed = false
-): 'active' | 'voting' | 'voted' | 'completed' | 'closed' | 'unverified' | 'powerAlreadyUsed' {
+): 'active' | 'voting' | 'voted' | 'completed' | 'closed' | 'powerAlreadyUsed' {
   if (status && isForegroundComplete(status)) return status.totalVotes > 0 ? 'voted' : 'completed'
   if (status?.phase === 'expired' || parseVotingDate(round.endsAt).getTime() <= Date.now()) {
     return 'closed'
   }
-  if (!status) return 'unverified'
-  if (status.phase === 'round_rejected') {
-    return powerAlreadyUsed && status.nextAction === 'delegation_rejected'
-      ? 'powerAlreadyUsed'
-      : 'unverified'
-  }
+  if (!status) return 'active'
+  if (powerAlreadyUsed && canRetryRegistration(status)) return 'powerAlreadyUsed'
   return hasVotingWorkToResume(status) ? 'voting' : 'active'
 }
 
@@ -222,11 +231,11 @@ export function toggleVotingChoice(
   return updated
 }
 
-export function reviewVotingChoices(proposals: readonly VotingProposal[], choices: VotingChoices) {
-  const reviewed: Record<number, number | 'skip'> = {}
+export function buildVotingBallot(proposals: readonly VotingProposal[], choices: VotingChoices) {
+  const ballotChoices: Record<number, number | 'skip'> = {}
   const decisions = proposals.map<BallotDecision>(({ proposalId }) => {
     const choice = choices[proposalId] ?? 'skip'
-    reviewed[proposalId] = choice
+    ballotChoices[proposalId] = choice
     return choice === 'skip'
       ? { kind: 'skip', proposalId }
       : { kind: 'choice', proposalId, option: choice }
@@ -235,11 +244,12 @@ export function reviewVotingChoices(proposals: readonly VotingProposal[], choice
   if (!decisions.some(decision => decision.kind === 'choice')) {
     throw new Error('Choose an option for at least one proposal.')
   }
-  return { choices: Object.freeze(reviewed), decisions: Object.freeze(decisions) }
+  return { choices: Object.freeze(ballotChoices), decisions: Object.freeze(decisions) }
 }
 
 type VotingSubmissionAction =
-  | { action: 'prepareRound' | 'submitDelegation' | 'resumeRound' }
+  | { action: 'prepareRound' | 'resumeRound' }
+  | { action: 'submitDelegation'; retryRejected?: true }
   | { action: 'submitBallot'; decisions: readonly BallotDecision[] }
 
 type VotingSubmissionRequest = (VotingSubmissionAction | { action: 'roundStatus' }) & {
@@ -300,15 +310,16 @@ export function getVotingRoundControls({
   const closed =
     phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
   const registrationRejected =
-    (phase === 'round_rejected' && status?.nextAction === 'delegation_rejected') ||
-    (submissionRejected && (phase === 'delegation_pending' || phase === 'round_prepared'))
+    submissionRejected &&
+    (phase === 'round_rejected' || phase === 'delegation_pending' || phase === 'round_prepared')
+  const retryRegistration = status !== null && canRetryRegistration(status)
   const active =
     round !== null &&
     status !== null &&
     !closed &&
     !complete &&
     !registrationRejected &&
-    !isVotingTerminal(status.phase)
+    (!isVotingTerminal(status.phase) || retryRegistration)
   const autoResume = active && status.totalVotes > 0 && !submissionFailed && !paused
   const canChoose = active && !submitted && eligibility?.eligible === true && proposals.length > 0
   const answered = proposals.filter(
@@ -322,6 +333,7 @@ export function getVotingRoundControls({
     submitted,
     closed,
     registrationRejected,
+    retryRegistration,
     canChoose,
     canSubmit,
     answered,
@@ -396,6 +408,7 @@ export async function advanceVotingBallot({
   walletId,
   accountId,
   decisions,
+  retryRejected = false,
   tracking = false,
   request,
   onProgress,
@@ -407,6 +420,7 @@ export async function advanceVotingBallot({
   walletId?: string
   accountId?: string
   decisions: readonly BallotDecision[] | null
+  retryRejected?: boolean
   tracking?: boolean
   request: (
     input: VotingSubmissionRequest,
@@ -488,11 +502,22 @@ export async function advanceVotingBallot({
       await send({ action: 'resumeRound', roundId })
       return await readStatus()
     }
-    let reviewedBallot = decisions
+    let pendingDecisions = decisions
+    if (
+      retryRejected &&
+      (!decisions?.some(decision => decision.kind === 'choice') || !canRetryRegistration(status))
+    ) {
+      throw new Error('RECOVERY_CONFLICT')
+    }
     while (true) {
       signal.throwIfAborted()
-      if (hasVotingBallot(status)) reviewedBallot = null
-      const step = nextVotingAction(status, reviewedBallot)
+      if (hasVotingBallot(status)) pendingDecisions = null
+      if (status.phase === 'round_rejected' && !retryRejected && pendingDecisions)
+        throw new Error('SUBMISSION_REJECTED')
+      const step: VotingSubmissionAction | null = retryRejected
+        ? { action: 'submitDelegation', retryRejected: true }
+        : nextVotingAction(status, pendingDecisions)
+      retryRejected = false
       if (!step) return status
 
       const message = t(votingActionProgress(step.action, status))
@@ -515,6 +540,7 @@ export async function advanceVotingBallot({
       }
       const next = await readStatus()
       if (isForegroundComplete(next)) return next
+      if (next.phase === 'round_rejected') throw new Error('SUBMISSION_REJECTED')
       if (
         step.action === 'submitBallot' &&
         next.totalVotes === 0 &&

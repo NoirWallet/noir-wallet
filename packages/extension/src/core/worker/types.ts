@@ -589,6 +589,7 @@ export interface RPCSchema {
     request: WalletRouted & {
       accountId: number
       roundId: string
+      retryRejected?: boolean
       credentialGenerationId: string
       globalUnlockEpoch: string
       progressId?: string

@@ -78,7 +78,7 @@ await Promise.all([
     moduleName: 'zcash_wallet_wasm',
     engine: 'zcash',
     schemaVersion: 3,
-    sourceCommit: 'a21218d7db1acace9ad1c1aae438178b9ef997c5'
+    sourceCommit: '62a0238656e1c4b6b7c8138b4c9044d10a8928ed'
   }),
   verifyPackagedWasm({
     directory: path.join(extensionDirectory, 'src/infrastructure/generated/wasm/multichain'),

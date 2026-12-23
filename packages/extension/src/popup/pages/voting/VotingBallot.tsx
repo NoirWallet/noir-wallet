@@ -2,7 +2,7 @@ import { Icon } from '@iconify/react'
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { formatVotingDescription, formatVotingZec, type VotingChoices } from '@/lib/voting'
+import { formatVotingDescription } from '@/lib/voting'
 import { Button } from '@/popup/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import type { useVotingRound } from '@/popup/hooks/useVotingRound'
@@ -111,10 +111,10 @@ export function VotingQuestions({ ballot }: { ballot: Ballot }) {
   )
 }
 
-export function ReviewAction({ ballot }: { ballot: Ballot }) {
+export function SubmitAction({ ballot }: { ballot: Ballot }) {
   const { t } = useTranslation()
   const [confirm, setConfirm] = useState(false)
-  const { controls, proposals, canEdit, openReview } = ballot
+  const { controls, proposals, canEdit, submit } = ballot
   const skipped = proposals.length - controls.answered
   const disabled = !canEdit || !controls.canSubmit
   return (
@@ -122,22 +122,24 @@ export function ReviewAction({ ballot }: { ballot: Ballot }) {
       <Button
         className="w-full"
         disabled={disabled}
-        onClick={() => (skipped ? setConfirm(true) : openReview())}
+        onClick={() => (skipped ? setConfirm(true) : submit())}
       >
-        {t('voting.reviewAnswers')}
+        {t('voting.submitAnswers', { count: controls.answered, total: proposals.length })}
       </Button>
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent showCloseButton={false} className="sm:max-w-[343px] p-5">
           <DialogTitle className="flex items-center gap-2 leading-6">
             <Icon icon="lucide:circle-alert" width={20} className="shrink-0 text-warning" />
-            {t('voting.skipTitle')}
+            {skipped === 1 ? t('voting.skipOneTitle') : t('voting.skipTitle', { count: skipped })}
           </DialogTitle>
           <DialogDescription className="leading-5 text-wallet-secondary">
-            {t('voting.skipDescription', { count: skipped, total: proposals.length })}
+            {controls.answered === 1
+              ? t('voting.skipOneAnswerDescription')
+              : t('voting.skipDescription', { count: controls.answered })}
           </DialogDescription>
           <div className="grid gap-2">
-            <Button disabled={disabled} onClick={openReview}>
-              {t('voting.continueReview')}
+            <Button disabled={disabled} onClick={submit}>
+              {t('voting.submit')}
             </Button>
             <Button variant="ghost" onClick={() => setConfirm(false)}>
               {t('voting.keepVoting')}
@@ -145,60 +147,6 @@ export function ReviewAction({ ballot }: { ballot: Ballot }) {
           </div>
         </DialogContent>
       </Dialog>
-    </div>
-  )
-}
-
-export function VoteSummary({ ballot, choices }: { ballot: Ballot; choices: VotingChoices }) {
-  const { t } = useTranslation()
-  const { proposals, eligibility, round } = ballot
-  const entries = proposals.map((proposal, index) => ({
-    ...proposal,
-    number: index + 1,
-    choice: choices[proposal.proposalId]
-  }))
-  const selected = entries.filter(item => typeof item.choice === 'number')
-  const skipped = entries.filter(item => item.choice === 'skip')
-  return (
-    <div className="page-content space-y-4 text-sm [overflow-wrap:anywhere]">
-      <h2 className="text-base font-medium">{round?.name}</h2>
-      <dl className="grid grid-cols-[1fr_auto] gap-2 border-y border-border py-3 text-wallet-secondary [&>dd]:text-right [&>dd]:font-medium [&>dd]:text-foreground">
-        {eligibility && (
-          <>
-            <dt>{t('voting.votingPower')}</dt>
-            <dd>{formatVotingZec(eligibility.votingPower)} ZEC</dd>
-          </>
-        )}
-        <dt>{t('voting.selected')}</dt>
-        <dd>{selected.length}</dd>
-        <dt>{t('voting.skipped')}</dt>
-        <dd>{skipped.length}</dd>
-      </dl>
-      {selected.map(({ proposalId, number, title, options, choice }) => (
-        <section key={proposalId} className="space-y-2">
-          <h3 className="font-medium">
-            <span className="mr-2 text-muted">{number}.</span>
-            {title}
-          </h3>
-          <p className="flex items-start gap-1.5 text-primary">
-            <Icon icon="lucide:check" width={16} className="mt-0.5 shrink-0" />
-            {typeof choice === 'number' && options[choice]}
-          </p>
-        </section>
-      ))}
-      {skipped.length > 0 && (
-        <details className="group space-y-3 border-t border-border pt-3 text-wallet-secondary">
-          <summary className="flex cursor-pointer items-center justify-between gap-2">
-            {t('voting.skippedProposals', { count: skipped.length })}
-            <Icon icon="lucide:chevron-down" width={16} className="group-open:rotate-180" />
-          </summary>
-          {skipped.map(({ proposalId, number, title }) => (
-            <p key={proposalId}>
-              {number}. {title}
-            </p>
-          ))}
-        </details>
-      )}
     </div>
   )
 }
