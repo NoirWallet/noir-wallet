@@ -10,8 +10,13 @@ import { displayedTransactionNetworkFee } from '@/core/transactions/domain'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
+import { toast } from '@/store/toast-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { homeActivityPath } from '@/lib/wallet-entry'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
+import { runWalletConfirm, usesWalletSigning } from '@/popup/services/wallet-signing'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import {
@@ -108,6 +113,7 @@ export function ConfidentialActivityView({
   const targetRef = useRef('')
   const depositStatusPlanId = useRef<string | null>(null)
   const [stillLoading, setStillLoading] = useState(false)
+  const [resumingPrivateFunding, setResumingPrivateFunding] = useState(false)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const catalog = useMemo(
     () =>
@@ -338,6 +344,36 @@ export function ConfidentialActivityView({
         : origin?.evidence?.transactionHash
           ? t('activity.sourcePending')
           : t('send.submitting')
+  const needsAuth = scopedPlan?.phase === 'needs-auth' && matchesAccount
+
+  const handleResumePrivateFunding = async () => {
+    if (!scopedPlan || resumingPrivateFunding || !needsAuth) return
+    setResumingPrivateFunding(true)
+    try {
+      const current = await confidentialFundingClient.get(scopedPlan.planId)
+      if (
+        !activeAccount ||
+        current.phase !== 'needs-auth' ||
+        current.network !== currentNetwork ||
+        current.keyDomainId !== activeAccount.walletId ||
+        current.accountId !== activeAccount.accountId ||
+        current.transactionId !== plan.transactionId
+      )
+        return
+      if (needsShieldHardwareTab(requiresSigningInteraction(activeAccount.walletSource))) {
+        await openShieldHardwareTab(homeActivityPath('shield', current.transactionId))
+        return
+      }
+      const resumed = await runWalletConfirm(usesWalletSigning(activeAccount.walletSource), () =>
+        confidentialFundingClient.confirm(current.planId, current.approvalFingerprint)
+      )
+      setConfidentialPlan(resumed)
+    } catch {
+      toast.error(t('activity.resumeFailed'))
+    } finally {
+      setResumingPrivateFunding(false)
+    }
+  }
 
   return (
     <>
@@ -399,6 +435,30 @@ export function ConfidentialActivityView({
               <Button onClick={onDone} className="h-[45px] w-full">
                 {t('common.done')}
               </Button>
+            ) : needsAuth ? (
+              <>
+                <Button
+                  className="h-[45px] w-full"
+                  disabled={
+                    activeAccount?.walletId !== scopedPlan?.keyDomainId ||
+                    activeAccount.accountId !== scopedPlan.accountId
+                  }
+                  isLoading={resumingPrivateFunding}
+                  onClick={() => void handleResumePrivateFunding()}
+                >
+                  {t('common.continue')}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-[45px] w-full"
+                  onClick={() => {
+                    onDone()
+                    onViewActivity()
+                  }}
+                >
+                  {t('send.viewActivity')}
+                </Button>
+              </>
             ) : stillLoading ? (
               <Button
                 variant="outline"

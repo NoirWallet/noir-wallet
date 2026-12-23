@@ -433,6 +433,7 @@ export class ConfidentialFundingSigner {
   async signNearOrderStatus(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly chainId: ChainId
+    readonly accountId?: string
     readonly message: string
     readonly recipient: string
     readonly nonce: Uint8Array
@@ -441,8 +442,14 @@ export class ConfidentialFundingSigner {
   }): Promise<{ accountId: string; publicKey: string; signature: string }> {
     const near = this.nearChain
     if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
+    const accountId = input.accountId ?? input.identity.address
+    const signingPea =
+      input.identity.peaAddress !== undefined &&
+      accountId === input.identity.peaAddress &&
+      accountId !== input.identity.address
     if (
       input.identity.kind !== 'near' ||
+      (accountId !== input.identity.address && !signingPea) ||
       input.message.length === 0 ||
       input.message.length > 512 ||
       !/^[a-z0-9._-]{2,64}$/.test(input.recipient) ||
@@ -459,13 +466,13 @@ export class ConfidentialFundingSigner {
       const prepared = await near.client.prepare(
         input.identity.context.chainAccount.scope.keyDomainId,
         {
-          kind: 'near-nep413-message',
+          kind: signingPea ? 'pea-near-message' : 'near-nep413-message',
           chainId: input.chainId,
           accountIndex: input.identity.addressIndex,
           request: Object.freeze({
             chainId: input.chainId,
             accountIndex: input.identity.addressIndex,
-            accountId: input.identity.address,
+            accountId,
             message: input.message,
             recipient: input.recipient,
             nonce: Array.from(input.nonce),
@@ -486,7 +493,7 @@ export class ConfidentialFundingSigner {
           throw new Error('Confidential order status challenge cannot be signed')
         }
         if (
-          summary.fields.signerId !== input.identity.address ||
+          summary.fields.signerId !== accountId ||
           summary.fields.recipient !== input.recipient ||
           summary.fields.nonceBase64 !== bytesToBase64(input.nonce) ||
           summary.fields.message.encoding !== 'utf8' ||
@@ -511,7 +518,7 @@ export class ConfidentialFundingSigner {
         if (
           result.kind !== 'signature' ||
           result.signature.encoding !== 'base64' ||
-          result.address !== input.identity.address ||
+          result.address !== accountId ||
           !result.publicKey
         ) {
           throw new Error('Confidential order status signature is invalid')
@@ -521,7 +528,7 @@ export class ConfidentialFundingSigner {
           throw new Error('Confidential order status signature is invalid')
         }
         return {
-          accountId: input.identity.address,
+          accountId,
           publicKey: result.publicKey,
           signature: result.signature.value
         }

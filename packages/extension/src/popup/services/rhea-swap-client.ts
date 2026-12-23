@@ -23,7 +23,10 @@ import {
   type RheaSwapSubmissionView
 } from '@/core/services/rhea-swap'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain'
+import type { ActivityItem } from '@/core/activity'
+import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
 import type { FundingSource } from '@/types/wallet'
+import type { Network } from '@/types'
 import { EVM_MINIMUM_RETURN_NOTICE } from '@/core/chains/evm/runtime-contract'
 import { classifyError, isRpcEndpointError } from '@/lib/errors'
 import { withNearNativeCatalogToken } from '@/core/services/rhea-swap/rhea-swap-near-wrap'
@@ -605,3 +608,32 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
 }
 
 export const rheaSwapClient = createRheaSwapClient(message => chrome.runtime.sendMessage(message))
+
+export function pendingHardwareRheaOrderId(
+  item: ActivityItem | null | undefined,
+  account:
+    | {
+        readonly walletId: string
+        readonly accountId: string
+        readonly walletSource?: Parameters<typeof requiresSigningInteraction>[0]
+      }
+    | null
+    | undefined,
+  currentNetwork: Network,
+  network: Network
+): string | null {
+  const originChainId = item?.snapshot?.protocol?.origin.chainId
+  if (
+    !item ||
+    item.source !== 'wallet-v2' ||
+    (item.status !== 'broadcast' && item.status !== 'confirming') ||
+    item.snapshot?.protocol?.provider !== 'rhea-cross-chain-dex' ||
+    (originChainId !== 'near:mainnet' && !originChainId?.startsWith('eip155:')) ||
+    !requiresSigningInteraction(account?.walletSource) ||
+    account?.walletId !== item.scope.keyDomainId ||
+    account.accountId !== item.scope.accountId ||
+    currentNetwork !== network
+  )
+    return null
+  return item.id
+}

@@ -22,6 +22,7 @@ import {
   planNearIncognitoCluster,
   resolveNearIncognitoMove,
   selectBalanceTransferMethod,
+  NEAR_MOVE_CANNOT_SIGN,
   NEAR_MOVE_DEPOSIT_ADDRESS,
   NEAR_MOVE_MEMO,
   NEAR_MOVE_NO_PEA
@@ -465,6 +466,57 @@ test('private NEAR moves bind the signer index and enforce the imported key rest
   })
   expect(imported.ok).toBe(false)
   if (!imported.ok) expect(imported.method).toBe('directly')
+})
+
+test('Ledger NEAR Incognito withdraw accepts a catalog hardware source only on development', () => {
+  const catalogSource = {
+    kind: 'hardware',
+    hardware: {
+      vendor: 'ledger',
+      firmwareProfile: 'ledger',
+      capabilities: ['evm', 'near']
+    }
+  }
+  const previousChannel = globalThis.__BUILD_CHANNEL__
+  try {
+    globalThis.__BUILD_CHANNEL__ = 'development'
+    const allowed = resolveNearIncognitoMove({
+      ...clusterInput({
+        from: 'private',
+        to: 'public',
+        walletSource: catalogSource
+      }),
+      method: 'directly'
+    })
+    expect(allowed.ok).toBe(true)
+    if (allowed.ok) expect(allowed.signingKind).toBe('pea-near-transaction')
+
+    const stripped = resolveNearIncognitoMove({
+      ...clusterInput({
+        from: 'private',
+        to: 'public',
+        walletSource: { kind: 'hardware' }
+      }),
+      method: 'directly'
+    })
+    expect(stripped.ok).toBe(false)
+    if (!stripped.ok) expect(stripped.error).toBe(NEAR_MOVE_CANNOT_SIGN)
+
+    globalThis.__BUILD_CHANNEL__ = 'production'
+    const production = resolveNearIncognitoMove({
+      ...clusterInput({
+        from: 'private',
+        to: 'public',
+        walletSource: catalogSource
+      }),
+      method: 'directly'
+    })
+    expect(production.ok).toBe(false)
+    if (!production.ok) expect(production.error).toBe(NEAR_MOVE_CANNOT_SIGN)
+  } finally {
+    if (previousChannel === undefined) delete globalThis.__BUILD_CHANNEL__
+    else globalThis.__BUILD_CHANNEL__ = previousChannel
+  }
 })
 
 test('direct quotes keep native NEAR and wNEAR distinct from other NEP-141 assets', () => {

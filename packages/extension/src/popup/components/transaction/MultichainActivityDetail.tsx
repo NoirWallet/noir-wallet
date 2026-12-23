@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { mapTransactionGraphToActivityItem, type ActivityItem } from '@/core/activity'
 import { getBitcoinNetworkConfig } from '@/config/networks'
-import { requiresSigningInteraction } from '@/core/chains/evm/execution-capability'
 import { getZcashChainId } from '@/core/chains/registry'
 import { displayedTransactionNetworkFee, parseTransactionId } from '@/core/transactions/domain'
 import { loadTransactions } from '@/lib/indexed-db'
@@ -43,7 +42,7 @@ import {
   getActivityInteractionPresentation
 } from '@/popup/services/activity-interaction-adapters'
 import { resolveActivityChainId } from '@/core/activity/activity-chain'
-import { rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import {
   getActivityDetailTitle,
   getActivityRouteTitle,
@@ -286,17 +285,12 @@ export function MultichainActivityDetail({
     visibleItem.status !== 'final' &&
     visibleItem.status !== 'failed'
   const protocol = visibleItem.snapshot?.protocol
-  const pendingOrder =
-    visibleItem.source === 'wallet-v2' &&
-    (visibleItem.status === 'broadcast' || visibleItem.status === 'confirming') &&
-    protocol?.provider === 'rhea-cross-chain-dex' &&
-    protocol.origin.chainId.startsWith('eip155:') &&
-    requiresSigningInteraction(activeSwapAccount?.walletSource) &&
-    activeSwapAccount?.walletId === visibleItem.scope.keyDomainId &&
-    activeSwapAccount.accountId === visibleItem.scope.accountId &&
-    currentNetwork === network
-      ? visibleItem.id
-      : null
+  const pendingOrder = pendingHardwareRheaOrderId(
+    visibleItem,
+    activeSwapAccount,
+    currentNetwork,
+    network
+  )
   const pendingSameChainSwap =
     visibleItem.kind === 'swap' &&
     visibleItem.status !== 'final' &&

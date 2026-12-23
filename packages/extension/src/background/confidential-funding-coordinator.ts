@@ -3619,9 +3619,14 @@ export class ConfidentialFundingCoordinator {
       plan.phase === 'prepared' || resumingUnsigned ? plan.approvalExpiresAt : undefined
     diagnostic.stage = 'session-authorization'
     await this.ensureSession(identity, true, needsInteraction ? approvalExpiresAt : undefined)
-    const authorizeAfterBroadcast =
-      plan.phase === 'prepared' && this.nearHardwareDepositViewer(plan, depositIdentity) !== null
-    if (needsInteraction && needsOneClickOwnerStatus(plan) && !authorizeAfterBroadcast) {
+    const hardwareDepositViewer = this.nearHardwareDepositViewer(plan, depositIdentity)
+    const authorizeAfterBroadcast = plan.phase === 'prepared' && hardwareDepositViewer !== null
+    if (
+      needsInteraction &&
+      needsOneClickOwnerStatus(plan) &&
+      !authorizeAfterBroadcast &&
+      hardwareDepositViewer === null
+    ) {
       diagnostic.stage = 'order-status-authorization'
       const reviewed = plan
       const validateReview = async () => {
@@ -3683,6 +3688,14 @@ export class ConfidentialFundingCoordinator {
         await this.scheduleMonitoring()
         void this.continuePlan(plan.planId)
         return plan
+      }
+      if (
+        needsInteraction &&
+        (resumePhase === 'deposit-signed' || resumePhase === 'deposit-confirming') &&
+        this.nearHardwareDepositViewer(plan, depositIdentity)
+      ) {
+        diagnostic.stage = 'order-status-authorization'
+        await this.authorizeNearHardwareDepositStatus(plan, depositIdentity)
       }
       plan = await this.updatePlan(plan, {
         phase: resumePhase,
@@ -3829,8 +3842,9 @@ export class ConfidentialFundingCoordinator {
       requiresSigningInteraction(depositIdentity.context.keyDomainSource) ||
       !this.isNearShieldDepositObservingPhase(plan)
     ) {
-      // Software NEAR deposits already poll from the monitor. Hardware cannot
-      // prove an Incognito viewer, so that cluster keeps its saved deposit.
+      // Software NEAR deposits already poll from the monitor. A hardware
+      // cluster whose viewer is neither the main account nor the PEA keeps
+      // its saved deposit.
       return plan
     }
     return this.continuePlan(plan.planId)
@@ -7333,7 +7347,7 @@ export class ConfidentialFundingCoordinator {
       viewer.chainFamily !== 'near' ||
       order.depositAddress !== quote.quote.depositAddress ||
       (order.depositMemo !== undefined && order.depositMemo !== quote.quote.depositMemo) ||
-      viewer.walletAddress !== identity.address ||
+      (viewer.walletAddress !== identity.address && viewer.walletAddress !== identity.peaAddress) ||
       plan.source.address !== viewer.walletAddress
     ) {
       return null
@@ -7367,6 +7381,7 @@ export class ConfidentialFundingCoordinator {
         return this.options.signer.signNearOrderStatus({
           identity,
           chainId,
+          accountId: viewer.walletAddress,
           message: challenge.message,
           recipient: challenge.near.recipient,
           nonce: challenge.near.nonce,

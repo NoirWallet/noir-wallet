@@ -4491,7 +4491,7 @@ test.describe('confidential funding persisted recovery', () => {
     )
   })
 
-  test('hardware NEAR cluster deposits authorize owner status only with the main viewer', async () => {
+  test('hardware NEAR cluster deposits authorize owner status for the main or PEA viewer', async () => {
     const planId = 'near-hardware-cluster-deposit'
     const transactionId = `tx:confidential:${planId}`
     const nearAccount = 'ab'.repeat(32)
@@ -4538,20 +4538,21 @@ test.describe('confidential funding persisted recovery', () => {
       expect(path).toBe('/proxy/1click/v0/status/owner')
       return ownerStatus({ status: 'PROCESSING' })
     }
-    const statusClient = new OneClickStatusClient({
-      tokens: {
-        saved: new Map(),
-        async read(scope) {
-          return this.saved.get(JSON.stringify(scope.viewer)) ?? null
-        },
-        async write(scope, token) {
-          this.saved.set(JSON.stringify(scope.viewer), token)
-        },
-        async invalidate(scope, rejected) {
-          const key = JSON.stringify(scope.viewer)
-          if (this.saved.get(key) === rejected) this.saved.delete(key)
-        }
+    const statusTokens = {
+      saved: new Map(),
+      async read(scope) {
+        return this.saved.get(JSON.stringify(scope.viewer)) ?? null
       },
+      async write(scope, token) {
+        this.saved.set(JSON.stringify(scope.viewer), token)
+      },
+      async invalidate(scope, rejected) {
+        const key = JSON.stringify(scope.viewer)
+        if (this.saved.get(key) === rejected) this.saved.delete(key)
+      }
+    }
+    const statusClient = new OneClickStatusClient({
+      tokens: statusTokens,
       resolveSigner: async () => null,
       request
     })
@@ -4657,6 +4658,7 @@ test.describe('confidential funding persisted recovery', () => {
     const identity = {
       kind: 'near',
       address: nearAccount,
+      peaAddress: peaAccount,
       addressIndex: 0,
       context: {
         chainAccount: { scope: { ...scope, chainId: 'near:mainnet' } },
@@ -4718,7 +4720,11 @@ test.describe('confidential funding persisted recovery', () => {
             expect(input.message).toBe(statement)
             expect(Buffer.from(input.nonce).equals(nonce)).toBe(true)
             expect(input.chainId).toBe('near:mainnet')
-            return proof
+            expect([nearAccount, peaAccount]).toContain(input.accountId ?? input.identity.address)
+            return {
+              ...proof,
+              accountId: input.accountId ?? input.identity.address
+            }
           }
         },
         repository,
@@ -4737,8 +4743,28 @@ test.describe('confidential funding persisted recovery', () => {
 
     signs = 0
     await coordinatorFor(peaPlan).ensureDepositOrderStatus(planId)
+    expect(signs).toBe(1)
+    expect(http.filter(call => call.path.endsWith('/status/owner'))).toHaveLength(2)
+
+    const foreignAccount = '11'.repeat(32)
+    signs = 0
+    await coordinatorFor(
+      buildPlan({ chainFamily: 'near', walletAddress: foreignAccount }, peaAccount)
+    ).ensureDepositOrderStatus(planId)
     expect(signs).toBe(0)
-    expect(http.filter(call => call.path.endsWith('/status/owner'))).toHaveLength(1)
+    expect(http.filter(call => call.path.endsWith('/status/owner'))).toHaveLength(2)
+
+    const stuckPeaPlan = serializeConfidentialFundingPlan({
+      ...peaPlan,
+      phase: 'needs-auth',
+      resumePhase: 'deposit-confirming'
+    })
+    statusTokens.saved.clear()
+    signs = 0
+    const challengesBefore = http.filter(call => call.path.endsWith('/challenge')).length
+    await coordinatorFor(stuckPeaPlan).confirm(planId, stuckPeaPlan.approvalFingerprint)
+    expect(signs).toBe(1)
+    expect(http.filter(call => call.path.endsWith('/challenge')).length).toBe(challengesBefore + 1)
   })
 
   test('recovers one approved Shield withdraw without signing again or expanding the amount', async () => {

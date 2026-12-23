@@ -74,6 +74,9 @@ interface SwapStatusDisplayProps {
   confidentialPlan?: ConfidentialFundingPlan | null
   onResumeConfidentialFunding?: () => void
   resumingConfidentialFunding?: boolean
+  orderAuthorizationRequired?: boolean
+  authorizingOrder?: boolean
+  onAuthorizeOrder?: () => void
   onClose: () => void
   onViewActivity: () => void
   viewActivityDisabled?: boolean
@@ -132,6 +135,9 @@ export function SwapStatusDisplay({
   confidentialPlan,
   onResumeConfidentialFunding,
   resumingConfidentialFunding,
+  orderAuthorizationRequired,
+  authorizingOrder,
+  onAuthorizeOrder,
   onClose,
   onViewActivity,
   viewActivityDisabled,
@@ -445,6 +451,24 @@ export function SwapStatusDisplay({
           >
             {t('common.continue')}
           </Button>
+        ) : orderAuthorizationRequired && onAuthorizeOrder ? (
+          <div className="w-full space-y-2">
+            <Button
+              className="h-[45px] w-full"
+              isLoading={authorizingOrder}
+              onClick={onAuthorizeOrder}
+            >
+              {t('activity.check')}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={onViewActivity}
+              disabled={viewActivityDisabled}
+              className="h-[45px] w-full"
+            >
+              {t('send.viewActivity')}
+            </Button>
+          </div>
         ) : (
           <Button
             onClick={resultAction === 'done' ? onClose : onViewActivity}

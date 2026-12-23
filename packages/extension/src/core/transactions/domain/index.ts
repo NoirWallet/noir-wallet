@@ -65,6 +65,7 @@ export {
 export {
   assertNearIntentsTransferBinding,
   getTransactionProtocolIntentKind,
+  isPrivateWithdrawWalletChainId,
   isRheaIntentsRoute,
   parseNearIntentsTransactionBinding,
   parseRheaSwapTransactionBinding,

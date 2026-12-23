@@ -1648,9 +1648,7 @@ function DepositWithdrawForm({
         walletSource:
           activeAccount?.walletSource.kind === 'private-key'
             ? { ...activeAccount.walletSource, accountIndex: activeAccount.accountIndex }
-            : activeAccount
-              ? { kind: activeAccount.walletSource.kind }
-              : null
+            : (activeAccount?.walletSource ?? null)
       })
     : null
   const source =

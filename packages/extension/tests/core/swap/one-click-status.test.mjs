@@ -353,6 +353,162 @@ test('only an explicit 1Click review can authorize the bound sender or Shield re
   assert.deepEqual(write.mock.calls[0].arguments[0].viewer, scope.viewer)
 })
 
+test('Ledger NEAR Incognito orders need an explicit 1Click status authorization', async t => {
+  setupWallet(t)
+  const { rheaOrderStatusAuthorization, ChromeRheaSwapQuoteStore } =
+    await import('../../../src/background/rhea-swap.ts')
+  const { resolveOneClickSigner } =
+    await import('../../../src/background/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+  const { oneClickStatusTokens } =
+    await import('../../../src/background/one-click-status-tokens.ts')
+  const { IndexedDbStorageV2Repository, IndexedDbTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/index.ts')
+  const { NearMultichainSigningClient } =
+    await import('../../../src/infrastructure/keyring/multichain/near-signing-client.ts')
+  const active = { keyDomainId: scope.walletId, accountId: scope.accountId }
+  const pointer = { generationId: 'generation', sourceFingerprint: 'fingerprint' }
+  const chainId = 'near:mainnet'
+  const source = { kind: 'hardware', vendor: 'ledger', capabilities: ['evm', 'near'] }
+  const publicAccount = 'a'.repeat(64)
+  const peaAccount = 'b'.repeat(64)
+  const depositAddress = 'c'.repeat(64)
+  const hash = 'A'.repeat(44)
+  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getActivePointer', async () => pointer)
+  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', async () => ({
+    manifest: { ...pointer, status: 'verified', activeAccount: active },
+    keyDomains: [{ id: scope.walletId, source }],
+    accounts: [{ id: scope.accountId, keyDomainId: scope.walletId, accountIndex: 0 }],
+    chainAccounts: [
+      {
+        scope: { ...active, chainId },
+        identity: { kind: 'account-identifier', value: publicAccount }
+      }
+    ]
+  }))
+  t.mock.method(credentialSession, 'getCredentialBinding', async () => ({}))
+  t.mock.method(credentialSession, 'getUnlockEpoch', async () => 'unlocked')
+  t.mock.method(NearMultichainSigningClient.prototype, 'deriveNearPea', async () => ({
+    address: peaAccount
+  }))
+  const token = { address: 'native', symbol: 'NEAR', decimals: 24 }
+  const protocol = {
+    provider: 'rhea-cross-chain-dex',
+    router: 'nearintents',
+    quoteHandle: 'rhea-quote:near-status',
+    executionId: 'near-execution',
+    sender: publicAccount,
+    originAmountRaw: '1000',
+    origin: { chainId, protocolChainId: 'near' },
+    destination: { chainId, protocolChainId: 'near', recipient: peaAccount }
+  }
+  const request = {
+    fromChain: 'near',
+    toChain: 'near',
+    sender: publicAccount,
+    recipient: peaAccount,
+    amountIn: '1000',
+    confidentiality: 'basic',
+    referral: 'noir_move',
+    router: 'nearintents',
+    tokenIn: token.address,
+    tokenOut: token.address,
+    expectedOut: '990',
+    minAmountOut: '980',
+    bridge: { provider: 'noir-1click-confidential' }
+  }
+  const deposit = {
+    depositAddress,
+    viewer: { chainFamily: 'near', walletAddress: publicAccount }
+  }
+  const submission = { orderId: depositAddress, sourceHash: hash }
+  const privateSwapScope = {
+    walletId: scope.walletId,
+    accountId: scope.accountId,
+    purpose: 'public-private-move'
+  }
+  const id = 'tx:near-status'
+  const root = {
+    id,
+    scope: active,
+    status: 'confirming',
+    intent: { protocol, sender: { address: publicAccount } }
+  }
+  t.mock.method(IndexedDbTransactionRepository.prototype, 'get', async () => ({
+    root,
+    segments: [
+      {
+        role: 'origin',
+        target: { kind: 'onchain', chainId },
+        status: 'final',
+        evidence: { transactionHash: hash }
+      }
+    ]
+  }))
+  t.mock.method(ChromeRheaSwapQuoteStore.prototype, 'get', async () => ({
+    quoteHandle: protocol.quoteHandle,
+    request: { ...request, extensions: { referral: request.referral } },
+    quoteRaw: {
+      bestQuote: { bridge: { provider: 'noir-1click-confidential' } }
+    },
+    privateSwapScope,
+    submission,
+    build: {
+      executionId: protocol.executionId,
+      request,
+      raw: {
+        ...request,
+        deposit,
+        router: protocol.router,
+        isCrossChain: false,
+        chainType: 'near',
+        tokenIn: token,
+        tokenOut: token,
+        estimatedOut: '990',
+        minAmountOut: '980',
+        tx: {
+          receiverId: depositAddress,
+          signerId: request.sender,
+          actions: [{ type: 'Transfer', params: { deposit: '1000' } }]
+        }
+      }
+    }
+  }))
+  let refundViewer = { chainFamily: 'near', walletAddress: publicAccount }
+  const authorize = (interactive = true) =>
+    rheaOrderStatusAuthorization(id, interactive, async () => refundViewer)
+  let cached = null
+  t.mock.method(oneClickStatusTokens, 'read', async () => cached)
+  assert.equal(
+    await resolveOneClickSigner({
+      ...scope,
+      viewer: { chainFamily: 'near', walletAddress: publicAccount }
+    }),
+    null
+  )
+  assert.equal(await authorize(false), true)
+  cached = 'cached-token'
+  assert.equal(await authorize(false), false)
+  cached = null
+  privateSwapScope.purpose = 'private-transfer'
+  protocol.balanceTransfer = 'withdraw'
+  protocol.refundDomain = 'shield'
+  protocol.sender = peaAccount
+  protocol.destination.recipient = publicAccount
+  request.sender = peaAccount
+  request.recipient = publicAccount
+  request.referral = 'noir_swap'
+  root.intent.sender.address = peaAccount
+  deposit.viewer = { chainFamily: 'near', walletAddress: publicAccount }
+  refundViewer = deposit.viewer
+  assert.equal(await authorize(false), true)
+  deposit.viewer = { chainFamily: 'near', walletAddress: peaAccount }
+  assert.equal(await authorize(false), false)
+  deposit.viewer = { chainFamily: 'near', walletAddress: publicAccount }
+  refundViewer = { chainFamily: 'near', walletAddress: peaAccount }
+  assert.equal(await authorize(false), false)
+})
+
 function fixture() {
   const saved = new Map()
   const tokens = {

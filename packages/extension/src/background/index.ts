@@ -284,6 +284,7 @@ import {
   type RheaSwapToken
 } from '@/core/services/rhea-swap/rhea-swap-model'
 import {
+  isPrivateWithdrawWalletChainId,
   isRheaIntentsRoute,
   parseRheaSwapTransactionBinding,
   parseTransactionId,
@@ -1015,10 +1016,14 @@ async function requireCurrentPrivateSwapQuote(
       (isSameChainWithdraw &&
         (binding.origin.protocolChainId !== quote.request.fromChain ||
           binding.destination.protocolChainId !== quote.request.toChain ||
-          !binding.origin.chainId.startsWith('eip155:') ||
+          !isPrivateWithdrawWalletChainId(binding.origin.chainId) ||
           binding.origin.chainId !== binding.destination.chainId ||
           binding.origin.assetId !== binding.destination.assetId ||
-          binding.sender.toLowerCase() === binding.destination.recipient.toLowerCase())) ||
+          sameQuotedAccount(
+            binding.sender,
+            binding.destination.recipient,
+            quote.request.fromChain
+          ))) ||
       ((isWithdraw ||
         quote.scope.purpose === 'private-cross-chain-send' ||
         quote.scope.purpose === 'private-dapp-transfer' ||

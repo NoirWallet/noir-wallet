@@ -204,6 +204,15 @@ export function parseNearIntentsTransactionBinding(value: unknown): NearIntentsT
   })
 }
 
+export function isPrivateWithdrawWalletChainId(chainId: string): boolean {
+  if (chainId.startsWith('eip155:')) return true
+  try {
+    return parseChainId(chainId).namespace === 'near'
+  } catch {
+    return false
+  }
+}
+
 function parseRheaAssetBinding(value: unknown, label: string): RheaSwapAssetBinding {
   if (!isRecord(value)) throw new Error(`${label} must be an object`)
   assertExactKeys(value, ['chainId', 'assetId', 'protocolChainId', 'protocolAssetId'], label)
@@ -301,8 +310,8 @@ export function parseRheaSwapTransactionBinding(value: unknown): RheaSwapTransac
   const destination = parseRheaDestinationBinding(value.destination)
   if (
     value.balanceTransfer === 'withdraw' &&
-    (!origin.chainId.startsWith('eip155:') ||
-      !destination.chainId.startsWith('eip155:') ||
+    (!isPrivateWithdrawWalletChainId(origin.chainId) ||
+      !isPrivateWithdrawWalletChainId(destination.chainId) ||
       (origin.chainId === destination.chainId
         ? origin.assetId !== destination.assetId
         : !value.isCrossChain))

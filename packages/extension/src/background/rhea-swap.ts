@@ -38,12 +38,14 @@ import {
 } from './rhea-swap-pending-store'
 import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
+import { getEvmNetworkConfigs } from '@/config/networks'
 import {
   getConfidentialFundingNetworkConfig,
   getRheaAccessTokens,
   NOIR_SWAP_REFERRAL
 } from '@/config/intents'
 import { RHEA_SWAP_TRANSACTION_MONITOR_ALARM } from './rhea-swap-transaction-monitor'
+import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
@@ -510,6 +512,19 @@ export async function recoverRheaWithdrawActivity(
   )
 }
 
+async function ownsRheaOrderViewer(
+  account: NonNullable<Awaited<ReturnType<typeof readInteractiveOneClickAccount>>>,
+  originChainId: string,
+  viewer: OneClickViewer
+) {
+  if (viewer.chainFamily === 'near') return account.owns(originChainId, viewer)
+  if (viewer.chainFamily !== 'evm') return false
+  for (const config of getEvmNetworkConfigs('mainnet')) {
+    if (await account.owns(config.chainId, viewer)) return true
+  }
+  return false
+}
+
 async function readRheaOrderOwner(
   transactionId: string,
   resolvePrivateWithdrawViewer: ResolvePrivateWithdrawViewer,
@@ -602,18 +617,14 @@ async function readRheaOrderOwner(
       deposit.depositMemo ||
       !/^[a-f0-9]{64}$/.test(deposit.depositAddress) ||
       order?.orderId !== submission.orderId ||
-      deposit.depositAddress !== submission.orderId ||
-      isPrivateWithdrawPurpose(scope.purpose) ||
-      binding.refundDomain === 'shield'
+      deposit.depositAddress !== submission.orderId
     )
       return null
-    const viewer = deposit.viewer ?? publicConfidentialRefundViewer('near', sender, scope.purpose)
-    if (
-      viewer?.chainFamily !== 'near' ||
-      viewer.walletAddress !== sender ||
-      !(await account.owns(binding.origin.chainId, viewer))
-    )
-      return null
+    const withdraw = isPrivateWithdrawPurpose(scope.purpose)
+    const source = publicConfidentialRefundViewer('near', sender, scope.purpose)
+    if (!source) return null
+    const viewer = deposit.viewer ?? (withdraw ? undefined : source)
+    if (!viewer) return null
     const owner = {
       network: 'mainnet' as const,
       walletId: scope.walletId,
@@ -621,6 +632,34 @@ async function readRheaOrderOwner(
       viewer
     }
     if (checkCache && !(await needsOneClickOrderAuthorization(owner))) return null
+    if (!(await account.owns(binding.origin.chainId, source))) return null
+    if (withdraw) {
+      if (
+        binding.balanceTransfer !== 'withdraw' ||
+        binding.refundDomain !== 'shield' ||
+        (viewer.chainFamily === 'evm'
+          ? viewer.signingMode !== 'public'
+          : viewer.chainFamily !== 'near')
+      )
+        return null
+      const expected = await resolvePrivateWithdrawViewer(scope)
+      if (
+        expected.chainFamily !== viewer.chainFamily ||
+        expected.signingMode !== viewer.signingMode ||
+        (viewer.chainFamily === 'evm'
+          ? expected.walletAddress.toLowerCase() !== viewer.walletAddress.toLowerCase()
+          : expected.walletAddress !== viewer.walletAddress) ||
+        !(await ownsRheaOrderViewer(account, binding.origin.chainId, viewer))
+      )
+        return null
+    } else if (
+      binding.balanceTransfer !== undefined ||
+      binding.refundDomain !== undefined ||
+      viewer.chainFamily !== 'near' ||
+      viewer.walletAddress !== sender ||
+      !(await account.owns(binding.origin.chainId, viewer))
+    )
+      return null
     return {
       ...owner,
       generationId,

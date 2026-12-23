@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { PageHeader } from '../../components/common/PageHeader'
 import { StandardTransactionResult } from '../../components/transaction/StandardTransactionResult'
 import { SwapStatusDisplay } from '../../components/swap/SwapStatus'
@@ -34,6 +35,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { offerSaveRecipient } from '@/popup/services/save-recipient-prompt'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { resolveSwapStatusPollingProvider } from '@/popup/services/swap-page-model'
+import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/popup/services/rhea-swap-client'
 import { homeActivityPath } from '@/lib/wallet-entry'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
@@ -88,6 +90,9 @@ export function TransactionOutcome() {
   const [confidentialPlan, setConfidentialPlan] = useState<ConfidentialFundingPlan | null>(null)
   const [originActivity, setOriginActivity] = useState<ActivityItem | null>(null)
   const [originActivityNetwork, setOriginActivityNetwork] = useState<string | null>(null)
+  const [orderToAuthorize, setOrderToAuthorize] = useState<string | null>(null)
+  const [authorizingOrder, setAuthorizingOrder] = useState(false)
+  const { t } = useTranslation()
   const originActivityRef = useRef<ActivityItem | null>(null)
   const currentNetwork = useWalletStore(state => state.currentNetwork)
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -175,6 +180,12 @@ export function TransactionOutcome() {
           data.initialActivity.snapshot?.protocol?.provider === 'rhea-cross-chain-dex'
         ? data.initialActivity
         : null
+  const pendingOrder = pendingHardwareRheaOrderId(
+    scopedOriginActivity,
+    activeAccount,
+    currentNetwork,
+    currentNetwork
+  )
   const scopedConfidentialPlan =
     confidentialPlan &&
     confidentialPlan.planId === confidentialFundingPlanId &&
@@ -336,6 +347,28 @@ export function TransactionOutcome() {
       navigate('/', { replace: true })
     }
   }, [data, navigate])
+
+  useEffect(() => {
+    if (!pendingOrder) {
+      setOrderToAuthorize(null)
+      return
+    }
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refreshAuthorization = async () => {
+      try {
+        const required = await rheaSwapClient.getOrderAuthorization(pendingOrder).catch(() => false)
+        if (active) setOrderToAuthorize(required ? pendingOrder : null)
+      } finally {
+        if (active) timer = setTimeout(() => void refreshAuthorization(), 15_000)
+      }
+    }
+    void refreshAuthorization()
+    return () => {
+      active = false
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }, [pendingOrder, authorizingOrder])
 
   useEffect(() => {
     setConfidentialPlan(null)
@@ -632,6 +665,21 @@ export function TransactionOutcome() {
     if (saveRecipient) void offerSaveRecipient(saveRecipient)
   }
 
+  const handleAuthorizeOrder = async () => {
+    if (!pendingOrder || pendingOrder !== orderToAuthorize || authorizingOrder) return
+    setAuthorizingOrder(true)
+    try {
+      if ((await rheaSwapClient.authorizeOrderStatus(pendingOrder)) !== false) {
+        throw new Error('1Click authorization unavailable')
+      }
+      setOrderToAuthorize(null)
+    } catch {
+      toast.error(t('activity.unavailable'))
+    } finally {
+      setAuthorizingOrder(false)
+    }
+  }
+
   const handleViewActivity = () => {
     if (data.type !== 'swap') return
     const transactionId = data.activityTransactionId ?? data.zcashTransactionId
@@ -899,6 +947,9 @@ export function TransactionOutcome() {
           activeAccount={activeAccount}
           onResumeConfidentialFunding={handleResumeConfidentialFunding}
           resumingConfidentialFunding={resumingConfidentialFunding}
+          orderAuthorizationRequired={Boolean(pendingOrder && orderToAuthorize === pendingOrder)}
+          authorizingOrder={authorizingOrder}
+          onAuthorizeOrder={handleAuthorizeOrder}
           onClose={handleDone}
           onViewActivity={handleViewActivity}
           viewActivityDisabled={
