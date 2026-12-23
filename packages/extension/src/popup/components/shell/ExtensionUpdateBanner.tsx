@@ -3,7 +3,7 @@ import { useTranslation } from '@/i18n'
 import { useExtensionUpdate } from '../../hooks/useExtensionUpdate'
 import { useNavigate } from '../../provider/Router'
 
-export function ExtensionUpdateBanner() {
+export function ExtensionUpdateBanner({ inert }: { inert: boolean }) {
   const { t } = useTranslation()
   const { state, isLoading } = useExtensionUpdate()
   const { navigate } = useNavigate()
@@ -11,24 +11,17 @@ export function ExtensionUpdateBanner() {
   if (isLoading || state?.status !== 'available') return null
 
   return (
-    <div className="px-4 pb-2">
+    <div inert={inert} className="home-wallet-header shrink-0 px-4 pt-2">
       <button
         type="button"
         onClick={() => navigate('/update')}
-        className="w-full rounded-xl border border-primary/25 bg-primary/10 px-3 py-2.5 text-left hover:bg-primary/15 transition-colors"
+        className="flex min-h-10 w-full items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-primary/15"
       >
-        <div className="flex items-center gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-            <Icon icon="lucide:download" width={16} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">
-              {t('settings.versionReady', { version: state.version })}
-            </p>
-            <p className="text-xs text-muted">{t('settings.restartToUpdate')}</p>
-          </div>
-          <Icon icon="lucide:chevron-right" width={16} className="shrink-0 text-muted" />
-        </div>
+        <Icon icon="lucide:circle-arrow-up" width={18} className="shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">
+          {t('settings.versionReady', { version: state.version })}
+        </span>
+        <Icon icon="lucide:chevron-right" width={16} className="shrink-0 text-primary" />
       </button>
     </div>
   )
