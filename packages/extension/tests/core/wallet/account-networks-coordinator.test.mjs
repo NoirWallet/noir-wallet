@@ -7,7 +7,8 @@ import {
   isAccountChainEnabled,
   isAccountNetworkEnabled,
   parseSelectedChainIds,
-  parseSelectedNetworkFamilies
+  parseSelectedNetworkFamilies,
+  resolveNetworkChanges
 } from '../../../src/core/wallet/account-network-selection.ts'
 import {
   createAddressGatedChainRegistry,
@@ -171,6 +172,20 @@ function repository(value = snapshot()) {
 }
 
 test.describe('Account networks coordinator', () => {
+  test('adding Zcash does not reinitialize an already enabled NEAR account', () => {
+    const account = { networkSelections: { mainnet: ['evm', 'near'], testnet: ['zcash', 'evm'] } }
+    expect(resolveNetworkChanges(account, 'mainnet', ['zcash', 'evm', 'near'])).toEqual({
+      added: new Set(['zcash']),
+      removed: new Set(),
+      needsSoftwareMetadataSync: false
+    })
+    expect(resolveNetworkChanges(account, 'testnet', ['evm', 'near'])).toEqual({
+      added: new Set(['near']),
+      removed: new Set(['zcash']),
+      needsSoftwareMetadataSync: true
+    })
+  })
+
   test('uses 12-word defaults and hides unselected Zcash from catalog and dApp chains', async () => {
     const defaults = getDefaultImportNetworkFamilies(12, ['zcash', 'evm', 'bitcoin'])
     expect(defaults).toEqual(['evm', 'bitcoin'])
@@ -185,34 +200,12 @@ test.describe('Account networks coordinator', () => {
     expect(isAccountNetworkEnabled(account, 'testnet', 'zcash')).toBe(false)
     expect(isAccountNetworkEnabled({}, 'testnet', 'zcash')).toBe(true)
     expect(isAccountNetworkEnabled({}, 'testnet', 'near')).toBe(false)
-    expect(
-      isAccountNetworkEnabled(
-        { networkSelections: { mainnet: ['zcash', 'evm'] } },
-        'mainnet',
-        'near'
-      )
-    ).toBe(false)
-    expect(
-      isAccountNetworkEnabled(
-        { networkSelections: { mainnet: ['zcash', 'evm'] } },
-        'testnet',
-        'zcash'
-      )
-    ).toBe(true)
-    expect(
-      isAccountNetworkEnabled(
-        { networkSelections: { mainnet: ['zcash', 'evm'] } },
-        'testnet',
-        'near'
-      )
-    ).toBe(false)
-    expect(
-      isAccountNetworkEnabled(
-        { networkSelections: { mainnet: ['zcash', 'near'] } },
-        'mainnet',
-        'near'
-      )
-    ).toBe(true)
+    const mainnetOnly = { networkSelections: { mainnet: ['zcash', 'evm'] } }
+    expect(isAccountNetworkEnabled(mainnetOnly, 'mainnet', 'near')).toBe(false)
+    expect(isAccountNetworkEnabled(mainnetOnly, 'testnet', 'zcash')).toBe(true)
+    expect(isAccountNetworkEnabled(mainnetOnly, 'testnet', 'near')).toBe(false)
+    const withNear = { networkSelections: { mainnet: ['zcash', 'near'] } }
+    expect(isAccountNetworkEnabled(withNear, 'mainnet', 'near')).toBe(true)
     expect(() => isAccountNetworkEnabled({ networkSelections: null }, 'mainnet', 'near')).toThrow(
       'Invalid account network selection'
     )

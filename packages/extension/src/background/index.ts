@@ -20,7 +20,8 @@ import {
   isAccountChainEnabled,
   isAccountNetworkEnabled,
   parseSelectedChainIds,
-  parseSelectedNetworkFamilies
+  parseSelectedNetworkFamilies,
+  resolveNetworkChanges
 } from '@/core/wallet/account-network-selection'
 import { readWalletMetadata, setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
 import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
@@ -6631,19 +6632,22 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           throw new Error('Wallet is locked. Please unlock and try again.')
         }
 
-        const zcashWasEnabled = isAccountNetworkEnabled(account, DEFAULT_NETWORK, 'zcash')
-        const enableZcash = !zcashWasEnabled && families.includes('zcash')
-        const disableZcash = zcashWasEnabled && !families.includes('zcash')
+        const { added, removed, needsSoftwareMetadataSync } = resolveNetworkChanges(
+          account,
+          DEFAULT_NETWORK,
+          families
+        )
         const existingBirthday = account.networkBirthdayHeights?.[DEFAULT_NETWORK] ?? 0
         const zcashHistoryConfigured =
           existingBirthday > 0 || account.networkZcashHistoryConfigured?.[DEFAULT_NETWORK] === true
-        if (message.birthdayHeight !== undefined && (!enableZcash || zcashHistoryConfigured)) {
+        const needsZcashBirthday = added.has('zcash') && !zcashHistoryConfigured
+        if (message.birthdayHeight !== undefined && !needsZcashBirthday) {
           throw new Error('Zcash birthday height is only used when first enabling Zcash')
         }
 
         pendingRequestsManager.cancelContext(walletId, accountId)
         await cancelDeviceInteractions('Account network changed. Review this action again.')
-        const zcashChanged = disableZcash || enableZcash
+        const zcashChanged = added.has('zcash') || removed.has('zcash')
         if (zcashChanged) syncScheduler.pauseForTx()
         try {
           if (zcashChanged) {
@@ -6651,12 +6655,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               throw new Error('Wallet sync did not stop before changing networks')
             }
           }
-          const birthdayHeight = enableZcash
-            ? zcashHistoryConfigured
-              ? undefined
-              : message.birthdayHeight === undefined
-                ? await backgroundZcashWalletRuntime.resolveNewZcashBirthdayHeight()
-                : (message.birthdayHeight as number)
+          const birthdayHeight = needsZcashBirthday
+            ? message.birthdayHeight === undefined
+              ? await backgroundZcashWalletRuntime.resolveNewZcashBirthdayHeight()
+              : (message.birthdayHeight as number)
             : undefined
           if (selectedChainIds.some(chainId => chainId.startsWith('eip155:'))) {
             await credentialLifecycle.synchronizeEvmNetworkMetadata(
@@ -6672,11 +6674,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             selectedChainIds
           )
           await rehydrateWalletStore()
-          if (families.includes('near')) {
+          if (needsSoftwareMetadataSync) {
             await synchronizeCurrentSoftwareWalletNetworkMetadata()
           }
-          if (disableZcash) syncScheduler.onZcashAccountUnavailable()
-          if (enableZcash) syncScheduler.onRequestSync()
+          if (removed.has('zcash')) syncScheduler.onZcashAccountUnavailable()
+          if (added.has('zcash')) syncScheduler.onRequestSync()
           void handleAccountSwitched({ refreshPortfolio: false }).catch(error => {
             console.warn('[Background] Account network notification failed:', error)
           })

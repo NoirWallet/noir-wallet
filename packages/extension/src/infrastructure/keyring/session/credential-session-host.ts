@@ -341,23 +341,30 @@ export class CredentialSessionHost {
         ) {
           throw new Error('Credential capsule binding mismatch')
         }
-        if (capsule && credential.zcashAccounts?.accountIndexes.length) {
-          await this.options.zcash.preparePublicKeys({
+        const publicKeys =
+          capsule && credential.zcashAccounts?.accountIndexes.length
+            ? this.options.zcash.preparePublicKeys({
+                keyDomainId: credential.keyDomainId,
+                credentialGenerationId: credential.credentialGenerationId,
+                globalUnlockEpoch,
+                masterKey,
+                capsule,
+                ...credential.zcashAccounts
+              })
+            : undefined
+        const results = await Promise.allSettled([
+          publicKeys,
+          this.options.multichain.unlock({
             keyDomainId: credential.keyDomainId,
             credentialGenerationId: credential.credentialGenerationId,
             globalUnlockEpoch,
-            masterKey,
-            capsule,
-            ...credential.zcashAccounts
+            vault: credential.multichainVault,
+            password: input.password
           })
+        ])
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason
         }
-        await this.options.multichain.unlock({
-          keyDomainId: credential.keyDomainId,
-          credentialGenerationId: credential.credentialGenerationId,
-          globalUnlockEpoch,
-          vault: credential.multichainVault,
-          password: input.password
-        })
       }
       const startedAt = this.now()
       const descriptor = parseKeyringSessionDescriptor({

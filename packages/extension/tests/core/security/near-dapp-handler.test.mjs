@@ -235,6 +235,42 @@ test('signs a Wallet Selector transfer action without exposing a fixed transfer 
   expect(payload.transaction.actions).toEqual([{ type: 'transfer', depositYocto: '1' }])
 })
 
+test('rejects a NEAR batch request that still carries Wallet Selector extras', async () => {
+  const state = harness()
+  await expect(
+    state.handler.request(
+      {
+        method: 'signAndSendTransactions',
+        params: [
+          {
+            signerId: address,
+            callbackUrl: undefined,
+            transactions: [
+              {
+                receiverId: 'contract.testnet',
+                actions: [
+                  {
+                    type: 'FunctionCall',
+                    params: {
+                      methodName: 'ping',
+                      args: {},
+                      gas: '1',
+                      deposit: '0'
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      'https://x.rhea.finance',
+      {}
+    )
+  ).rejects.toThrow(/invalid fields/)
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+})
+
 test('signs and broadcasts a Near Connect transaction after approval', async () => {
   const state = harness()
   await expect(
