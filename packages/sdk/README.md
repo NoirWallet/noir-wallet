@@ -9,12 +9,12 @@
 Install [Noir Wallet](https://chromewebstore.google.com/detail/noir-wallet/mfoghjbpfanobmnoemoepenjjcmfpmdn) in the browser running your app. Select Mainnet or Testnet Mode in the wallet's Developer Settings. Changing mode locks and reloads the wallet. A dApp cannot change this setting.
 
 ```bash
-pnpm add @noir-wallet/sdk@2.2.0 --save-exact
+pnpm add @noir-wallet/sdk@2.2.1 --save-exact
 ```
 
-With npm, use `npm install @noir-wallet/sdk@2.2.0 --save-exact`.
+With npm, use `npm install @noir-wallet/sdk@2.2.1 --save-exact`.
 
-**New in 2.2.0:** With a compatible extension, Zcash supports Quantum-Safe (Bonsai) addresses and balances, Max estimates, transfers, shielding, and message signing.
+SDK 2.2.0 and later support Quantum-Safe (Bonsai) addresses and balances, Max estimates, transfers, shielding, and message signing with a compatible extension.
 
 ## Connect and read balances
 
@@ -136,7 +136,7 @@ Refresh on `wallet_sessionChanged` and use `revokeSession()` to disconnect. Expl
 
 ### Open Add Networks
 
-To let the user enable a network such as Zcash on the current unlocked software account, call this from a button after establishing a session. The original 2.2.0 types do not declare `openNetworkManager`, so check the installed provider at runtime:
+To let the user enable a network such as Zcash on the current unlocked software account, call this from a button after establishing a session. SDK 2.2.1 adds types for `openNetworkManager`. Check the installed provider at runtime because older extensions may not expose it:
 
 ```ts
 async function openAddNetworks(provider: MultichainProvider) {
