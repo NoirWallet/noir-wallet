@@ -210,13 +210,14 @@ test.describe('WASM package integrity', () => {
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: 'zcash-wallet-75e571e-v1',
-        sourceCommit: '75e571eb7c3ddd50c81628efec179089b9abd47f',
+        abiVersion: 'zcash-wallet-a21218d-v1',
+        sourceCommit: 'a21218d7db1acace9ad1c1aae438178b9ef997c5',
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
     expect(zcashManifest.capabilities).toContain('credential.validate-12')
     expect(zcashManifest.capabilities).not.toContain('credential.create-12')
+    expect(zcashManifest.capabilities).toContain('zcash.bonsai.interruptible-receive')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.mainnet')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
     expect(zcashManifest.capabilities).toContain('zcash.message.bonsai.sign')
@@ -252,7 +253,7 @@ test.describe('WASM package integrity', () => {
     const source = await readFile(zcashSyncScript, 'utf8')
     const ignoredPaths = await readFile(prettierIgnore, 'utf8')
 
-    expect(source).toContain("const SOURCE_COMMIT = '75e571eb7c3ddd50c81628efec179089b9abd47f'")
+    expect(source).toContain("const SOURCE_COMMIT = 'a21218d7db1acace9ad1c1aae438178b9ef997c5'")
     expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
     expect(source).toContain("const WASM_OPT_VERSION = '117'")
     expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')
