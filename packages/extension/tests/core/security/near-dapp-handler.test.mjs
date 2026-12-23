@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { BackgroundNearDAppHandler } from '../../../src/background/near-dapp-handler.ts'
+import { NativeTransferProviderError } from '../../../src/core/dapp/native-transfer-provider.ts'
+import { NearRpcError } from '../../../src/infrastructure/chains/near/near-rpc-types.ts'
 
 const chainId = 'near:testnet'
 const address = 'alice.testnet'
@@ -9,7 +11,54 @@ const publicKey = `ed25519:${'1'.repeat(32)}`
 const incognitoAddress = 'a'.repeat(64)
 const incognitoPublicKey = `ed25519:${'2'.repeat(32)}`
 
-function harness({ approved = true, executionIdentity, nativeAccounts, onApproval } = {}) {
+function nearCostConfig() {
+  return {
+    chainId,
+    minGasPurchasePriceRaw: '1000000000',
+    accountCreationChargeRaw: '0',
+    storageAmountPerByteRaw: '10000000000000000000',
+    actionReceiptCreation: {
+      executionGas: '108059500000',
+      sendNotSirGas: '108059500000',
+      sendSirGas: '108059500000'
+    },
+    transfer: {
+      executionGas: '115123062500',
+      sendNotSirGas: '115123062500',
+      sendSirGas: '115123062500'
+    },
+    createAccount: {
+      executionGas: '7200000000000',
+      sendNotSirGas: '500000000000',
+      sendSirGas: '500000000000'
+    },
+    addFullAccessKey: {
+      executionGas: '101765125000',
+      sendNotSirGas: '101765125000',
+      sendSirGas: '101765125000'
+    },
+    functionCall: {
+      executionGas: '780000000000',
+      sendNotSirGas: '200000000000',
+      sendSirGas: '200000000000'
+    },
+    functionCallPerByte: {
+      executionGas: '2171284',
+      sendNotSirGas: '2171284',
+      sendSirGas: '2171284'
+    }
+  }
+}
+
+function harness({
+  approved = true,
+  executionIdentity,
+  nativeAccounts,
+  onApproval,
+  accountAmountRaw = '1000000000000000000000000000000',
+  accountMissing = false,
+  broadcastError
+} = {}) {
   const calls = []
   let authorized = true
   const active = {
@@ -157,8 +206,30 @@ function harness({ approved = true, executionIdentity, nativeAccounts, onApprova
           gasPriceRaw: '1'
         }
       },
+      async getAccount() {
+        calls.push(['account'])
+        if (accountMissing) return null
+        return {
+          accountId: address,
+          amountRaw: accountAmountRaw,
+          lockedRaw: '0',
+          storageUsage: 1000,
+          codeHash: '11111111111111111111111111111111',
+          blockHash: '11111111111111111111111111111111',
+          blockHeight: 100
+        }
+      },
+      async getGasPrice() {
+        calls.push(['gasPrice'])
+        return '100000000'
+      },
+      async getNativeTransferCostConfig() {
+        calls.push(['costs'])
+        return nearCostConfig()
+      },
       async broadcastSignedTransactionAndWait(transaction) {
         calls.push(['broadcast', transaction])
+        if (broadcastError) throw broadcastError
         return { transaction: { hash: 'hash' }, status: { SuccessValue: '' } }
       }
     }
@@ -305,6 +376,59 @@ test('signs and broadcasts a Near Connect transaction after approval', async () 
     gas: '300000000000000',
     depositYocto: '0'
   })
+})
+
+test('rejects a NEAR sign-and-send when native balance cannot cover the batch', async () => {
+  const state = harness({ accountAmountRaw: '1' })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signAndSendTransaction',
+        params: [
+          {
+            receiverId: 'contract.testnet',
+            actions: [
+              {
+                methodName: 'ft_transfer_call',
+                args: { amount: '1' },
+                gas: '600000000000000',
+                deposit: '1'
+              }
+            ]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toBeInstanceOf(NativeTransferProviderError)
+  expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
+})
+
+test('maps a NEAR broadcast RPC failure to a provider error with the RPC message', async () => {
+  const state = harness({
+    broadcastError: new NearRpcError('rpc-error', 'NEAR RPC request failed')
+  })
+  await expect(
+    state.handler.request(
+      {
+        method: 'signAndSendTransaction',
+        params: [
+          {
+            receiverId: 'recipient.testnet',
+            actions: [{ type: 'Transfer', params: { deposit: '1' } }]
+          }
+        ]
+      },
+      'https://dapp.example',
+      {}
+    )
+  ).rejects.toMatchObject({
+    name: 'NativeTransferProviderError',
+    message: 'NEAR RPC request failed'
+  })
+  expect(state.calls.some(call => call[0] === 'broadcast')).toBe(true)
 })
 
 test('does not broadcast a signed NEAR transaction after site authorization is revoked', async () => {

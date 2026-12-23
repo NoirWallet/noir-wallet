@@ -3,18 +3,25 @@ import {
   supportsNativeMessage,
   supportsNearDelegateAction
 } from '@/core/wallet/execution-capability'
-import { parseNearAnyPublicKey } from '@/core/chains/near'
+import { nearAccountStorageReserveYocto, parseNearAnyPublicKey } from '@/core/chains/near'
 import {
   NativeTransferProviderError,
   parseNativeTransferNoParams,
   type NativeTransferDAppRuntimeMethod,
   type NearDAppRuntimeMethod
 } from '@/core/dapp/native-transfer-provider'
-import type {
-  NearCommitBroadcastRpc,
-  NearReadRpc
+import {
+  nearMlDsaExtraExecutionGas,
+  nearSignedBatchNativeRequiredYocto
+} from '@/infrastructure/chains/near/near-network-fee'
+import { formatNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
+import {
+  NearRpcError,
+  type NearCommitBroadcastRpc,
+  type NearReadRpc
 } from '@/infrastructure/chains/near/near-rpc-types'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import type { PreparedSigningCommand } from '@/core/keyring/ports'
 import {
   assertNativeAuthorization,
   confirmNativeDAppSigning,
@@ -56,7 +63,15 @@ export interface BackgroundNearDAppHandlerOptions extends NativeDAppSigningOptio
   'nearTransaction' | 'nearMessage' | 'nearDelegateAction'
 > {
   readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
-  readonly rpc: Pick<NearReadRpc, 'assertExpectedChain' | 'getAccessKey' | 'getFinalBlock'> &
+  readonly rpc: Pick<
+    NearReadRpc,
+    | 'assertExpectedChain'
+    | 'getAccessKey'
+    | 'getFinalBlock'
+    | 'getAccount'
+    | 'getGasPrice'
+    | 'getNativeTransferCostConfig'
+  > &
     NearCommitBroadcastRpc
   readonly resolveExecutionIdentity?: (
     account: AuthorizedNativeAccount<ActiveNearTransferContext>
@@ -175,7 +190,8 @@ export class BackgroundNearDAppHandler {
   private async signTransactions(
     requests: readonly NearTransactionRequest[],
     origin: string,
-    tabInfo: NativeTransferDAppTabInfo
+    tabInfo: NativeTransferDAppTabInfo,
+    broadcast = false
   ): Promise<
     Readonly<{
       signed: readonly string[]
@@ -201,6 +217,9 @@ export class BackgroundNearDAppHandler {
           4200,
           'NEAR dApp transactions require a full-access key.'
         )
+      }
+      if (broadcast) {
+        await this.assertNativeBalanceForBroadcast(active, requests)
       }
       const baseNonce = BigInt(accessKey.nonce)
       if (baseNonce + BigInt(requests.length) > MAXIMUM_U64) {
@@ -268,18 +287,58 @@ export class BackgroundNearDAppHandler {
     })
   }
 
+  private async assertNativeBalanceForBroadcast(
+    active: AuthorizedNativeAccount<ActiveNearTransferContext> & {
+      readonly executionIdentity: NearDAppExecutionIdentity
+    },
+    requests: readonly NearTransactionRequest[]
+  ): Promise<void> {
+    const [account, gasPriceRaw, costs] = await Promise.all([
+      this.options.rpc.getAccount(active.address),
+      this.options.rpc.getGasPrice(),
+      this.options.rpc.getNativeTransferCostConfig()
+    ])
+    if (!account) {
+      throw new NativeTransferProviderError(4100, 'The active NEAR account is unavailable.')
+    }
+    const required = nearSignedBatchNativeRequiredYocto({
+      signerId: active.address,
+      transactions: requests,
+      gasPriceYocto: BigInt(gasPriceRaw),
+      costs,
+      extraExecutionGas: nearMlDsaExtraExecutionGas(active.executionIdentity.publicKey),
+      storageReserveYocto: nearAccountStorageReserveYocto(
+        BigInt(account.storageUsage),
+        BigInt(costs.storageAmountPerByteRaw)
+      )
+    })
+    if (BigInt(account.amountRaw) < required) {
+      throw new NativeTransferProviderError(
+        -32603,
+        formatNearBalanceShortage(account.amountRaw, required.toString())
+      )
+    }
+  }
+
   private async signAndSendTransactions(
     requests: readonly NearTransactionRequest[],
     origin: string,
     tabInfo: NativeTransferDAppTabInfo
   ): Promise<readonly Readonly<Record<string, unknown>>[]> {
-    const { signed, account } = await this.signTransactions(requests, origin, tabInfo)
+    const { signed, account } = await this.signTransactions(requests, origin, tabInfo, true)
     const results: Readonly<Record<string, unknown>>[] = []
     for (const transaction of signed) {
       const result = await this.options.runActiveOperation(async () => {
         const current = await this.loadExecutionAccount(origin)
         assertNativeAuthorization(account, current)
-        return this.options.rpc.broadcastSignedTransactionAndWait(transaction)
+        try {
+          return await this.options.rpc.broadcastSignedTransactionAndWait(transaction)
+        } catch (error) {
+          if (error instanceof NearRpcError) {
+            throw new NativeTransferProviderError(-32603, error.message)
+          }
+          throw error
+        }
       })
       results.push(result)
     }
@@ -388,7 +447,7 @@ export class BackgroundNearDAppHandler {
         previousNonce = nonce
         seenNonces.add(item.nonce)
       }
-      const prepared = []
+      const prepared: PreparedSigningCommand[] = []
       try {
         for (const item of filled) {
           const delegateAction = Object.freeze({
