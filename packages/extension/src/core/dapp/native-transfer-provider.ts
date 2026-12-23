@@ -19,7 +19,9 @@ export const NEAR_DAPP_RUNTIME_METHODS = Object.freeze([
   'requestSignTransactions',
   'signAndSendTransaction',
   'signAndSendTransactions',
-  'signMessage'
+  'signMessage',
+  'signDelegateActions',
+  'getDelegateActionSupport'
 ] as const)
 
 export type NativeTransferDAppRuntimeMethod = (typeof NATIVE_TRANSFER_DAPP_RUNTIME_METHODS)[number]

@@ -154,6 +154,20 @@ const baseSummaries = [
     nonceBase64: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     recipient: 'example.com',
     callbackUrl: null
+  }),
+  summary('near.delegate-action.v1', 'near:mainnet', 'transaction', {
+    signerId: 'alice.near',
+    publicKey: 'ed25519:public-key',
+    items: [
+      {
+        receiverId: 'bob.near',
+        nonce: '1',
+        maxBlockHeight: '2000',
+        signingHash: `0x${digest}`,
+        totalDepositYocto: '1',
+        actions: [{ kind: 'transfer', depositYocto: '1' }]
+      }
+    ]
   })
 ]
 

@@ -882,6 +882,22 @@ test.describe('Runtime message security', () => {
         request: { method: 'signTransaction', params: [{ receiverId: 'app.near', actions: [] }] }
       })
     ).toMatchObject({ chainId: 'near', request: { method: 'signTransaction' } })
+    expect(
+      parseDAppRuntimeRequestMessage({
+        type: 'DAPP_REQUEST',
+        requestId: 'request-5b',
+        chainId: 'near',
+        request: { method: 'signDelegateActions', params: [{ delegateActions: [] }] }
+      })
+    ).toMatchObject({ chainId: 'near', request: { method: 'signDelegateActions' } })
+    expect(
+      parseDAppRuntimeRequestMessage({
+        type: 'DAPP_REQUEST',
+        requestId: 'request-5c',
+        chainId: 'near',
+        request: { method: 'getDelegateActionSupport', params: [] }
+      })
+    ).toMatchObject({ chainId: 'near', request: { method: 'getDelegateActionSupport' } })
     for (const [chainId, method] of [
       ['solana', 'getBalance'],
       ['solana', 'sendTransfer'],

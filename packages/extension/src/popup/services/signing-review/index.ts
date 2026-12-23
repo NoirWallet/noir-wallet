@@ -7,6 +7,7 @@ import {
   evmTransactionReview,
   evmTypedDataReview,
   type EvmReviewPresentationOptions,
+  nearDelegateActionReview,
   nearMessageReview,
   nearTransactionReview,
   solanaMessageReview,
@@ -57,6 +58,8 @@ function presentSigningSummary(
       return nearTransactionReview(summary, t)
     case 'near.nep413-message.v1':
       return nearMessageReview(summary, t)
+    case 'near.delegate-action.v1':
+      return nearDelegateActionReview(summary, t)
     default:
       return assertNever(summary)
   }

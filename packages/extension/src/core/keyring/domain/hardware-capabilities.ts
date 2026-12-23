@@ -16,6 +16,7 @@ type HardwareOperations = Readonly<{
   pcztFormat?: 'ledger' | 'keystone'
   accountDiscovery?: boolean
   accessKey?: boolean
+  delegateAction?: boolean
   transfer?: 'inline' | 'qr'
 }>
 
@@ -38,7 +39,13 @@ export const hardwareProfiles = {
       privateAccount: true,
       transfer: 'inline'
     },
-    near: { transaction: true, message: true, accessKey: true, privateAccount: 'development' },
+    near: {
+      transaction: true,
+      message: true,
+      accessKey: true,
+      delegateAction: false,
+      privateAccount: 'development'
+    },
     solana: { transaction: true },
     bitcoin: { transaction: true, message: true, accountDiscovery: true, transfer: 'inline' },
     zcash: {

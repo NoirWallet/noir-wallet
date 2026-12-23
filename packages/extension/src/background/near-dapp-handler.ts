@@ -1,5 +1,8 @@
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
-import { supportsNativeMessage } from '@/core/wallet/execution-capability'
+import {
+  supportsNativeMessage,
+  supportsNearDelegateAction
+} from '@/core/wallet/execution-capability'
 import { parseNearAnyPublicKey } from '@/core/chains/near'
 import {
   NativeTransferProviderError,
@@ -15,6 +18,7 @@ import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multi
 import {
   assertNativeAuthorization,
   confirmNativeDAppSigning,
+  confirmNativeDAppSigningBatch,
   type NativeDAppSigningOptions,
   type AuthorizedNativeAccount,
   type NativeTransferDAppTabInfo
@@ -31,9 +35,11 @@ import type {
 } from './dapp-session-accounts'
 import {
   encodeNearDAppFunctionArgs,
+  parseNearDAppDelegateActions,
   parseNearDAppMessage,
   parseNearDAppTransaction,
   parseNearDAppTransactionBatch,
+  type NearDelegateActionsRequest,
   type NearMessageRequest,
   type NearTransactionRequest
 } from './near-dapp-codecs'
@@ -47,10 +53,11 @@ export interface NearDAppRequest {
 
 export interface BackgroundNearDAppHandlerOptions extends NativeDAppSigningOptions<
   ActiveNearTransferContext,
-  'nearTransaction' | 'nearMessage'
+  'nearTransaction' | 'nearMessage' | 'nearDelegateAction'
 > {
   readonly signer: Pick<NearMultichainSigningClient, 'prepare' | 'confirm' | 'cancel'>
-  readonly rpc: Pick<NearReadRpc, 'assertExpectedChain' | 'getAccessKey'> & NearCommitBroadcastRpc
+  readonly rpc: Pick<NearReadRpc, 'assertExpectedChain' | 'getAccessKey' | 'getFinalBlock'> &
+    NearCommitBroadcastRpc
   readonly resolveExecutionIdentity?: (
     account: AuthorizedNativeAccount<ActiveNearTransferContext>
   ) => Promise<NearDAppExecutionIdentity>
@@ -105,6 +112,13 @@ export class BackgroundNearDAppHandler {
     }
     if (request.method === 'signMessage') {
       return this.signMessage(parseNearDAppMessage(request.params), origin, tabInfo)
+    }
+    if (request.method === 'getDelegateActionSupport') {
+      parseNativeTransferNoParams(request.params)
+      return this.getDelegateActionSupport(origin)
+    }
+    if (request.method === 'signDelegateActions') {
+      return this.signDelegateActions(parseNearDAppDelegateActions(request.params), origin, tabInfo)
     }
     return this.options.native.request(
       { ...request, method: request.method as NativeTransferDAppRuntimeMethod },
@@ -270,6 +284,167 @@ export class BackgroundNearDAppHandler {
       results.push(result)
     }
     return Object.freeze(results)
+  }
+
+  private async getDelegateActionSupport(origin: string): Promise<boolean> {
+    try {
+      const active = await this.loadExecutionAccount(origin)
+      if (active.executionIdentity.mode !== 'main') return false
+      await this.options.rpc.assertExpectedChain()
+      const accessKey = await this.options.rpc.getAccessKey(
+        active.address,
+        active.executionIdentity.publicKey
+      )
+      return supportsNearDelegateAction({
+        mode: active.executionIdentity.mode,
+        source: active.context.keyDomainSource,
+        publicKey: active.executionIdentity.publicKey,
+        permissionKind: accessKey?.permission.kind
+      })
+    } catch {
+      return false
+    }
+  }
+
+  private encodeDelegateActions(
+    actions: NearTransactionRequest['actions']
+  ): readonly Readonly<Record<string, unknown>>[] {
+    return Object.freeze(
+      actions.map(action =>
+        action.type === 'transfer'
+          ? Object.freeze({ type: 'transfer' as const, depositYocto: action.deposit })
+          : Object.freeze({
+              type: 'functionCall' as const,
+              methodName: action.methodName,
+              args: encodeNearDAppFunctionArgs(action.args),
+              gas: action.gas,
+              depositYocto: action.deposit
+            })
+      )
+    )
+  }
+
+  private async signDelegateActions(
+    request: NearDelegateActionsRequest,
+    origin: string,
+    tabInfo: NativeTransferDAppTabInfo
+  ): Promise<Readonly<{ signedDelegateActions: readonly string[] }>> {
+    return this.options.runActiveOperation(async () => {
+      const active = await this.loadExecutionAccount(origin)
+      if (request.signerId !== undefined && request.signerId !== active.address) {
+        throw new NativeTransferProviderError(4100, 'The requested NEAR signer is not active.')
+      }
+      if (
+        request.network !== undefined &&
+        request.network !==
+          (active.context.chainAccount.scope.chainId === 'near:mainnet' ? 'mainnet' : 'testnet')
+      ) {
+        throw new NativeTransferProviderError(4200, 'The requested NEAR network is not active.')
+      }
+      const supported = await this.getDelegateActionSupport(origin)
+      if (!supported) {
+        throw new NativeTransferProviderError(
+          4200,
+          'NEAR delegate actions are not available for this account.'
+        )
+      }
+      const publicKey = active.executionIdentity.publicKey
+      await this.options.rpc.assertExpectedChain()
+      const accessKey = await this.options.rpc.getAccessKey(active.address, publicKey)
+      if (!accessKey) {
+        throw new NativeTransferProviderError(4100, 'The active NEAR access key is not registered.')
+      }
+      if (accessKey.permission.kind !== 'full-access') {
+        throw new NativeTransferProviderError(
+          4200,
+          'NEAR delegate actions require a full-access key.'
+        )
+      }
+      const finalBlock = await this.options.rpc.getFinalBlock()
+      const currentHeight = BigInt(finalBlock.height)
+      const baseNonce = BigInt(accessKey.nonce)
+      const filled = request.delegateActions.map((item, index) => {
+        if (item.signerId !== undefined && item.signerId !== active.address) {
+          throw new NativeTransferProviderError(4100, 'The requested NEAR signer is not active.')
+        }
+        const nonce = item.nonce ?? (baseNonce + BigInt(index) + 1n).toString()
+        const maxBlockHeight = item.maxBlockHeight ?? (currentHeight + 2000n).toString()
+        return Object.freeze({ ...item, nonce, maxBlockHeight })
+      })
+      let previousNonce = baseNonce
+      const seenNonces = new Set<string>()
+      for (const item of filled) {
+        const nonce = BigInt(item.nonce)
+        const maxBlockHeight = BigInt(item.maxBlockHeight)
+        if (nonce <= baseNonce || nonce <= previousNonce || seenNonces.has(item.nonce)) {
+          throw new NativeTransferProviderError(-32602, 'NEAR delegate nonce is invalid.')
+        }
+        if (maxBlockHeight <= currentHeight || maxBlockHeight > currentHeight + 10000n) {
+          throw new NativeTransferProviderError(
+            -32602,
+            'NEAR delegate max block height is invalid.'
+          )
+        }
+        previousNonce = nonce
+        seenNonces.add(item.nonce)
+      }
+      const prepared = []
+      try {
+        for (const item of filled) {
+          const delegateAction = Object.freeze({
+            chainId: active.context.chainAccount.scope.chainId,
+            accountIndex: active.context.accountIndex,
+            signerId: active.address,
+            receiverId: item.receiverId,
+            actions: this.encodeDelegateActions(item.actions),
+            nonce: item.nonce,
+            maxBlockHeight: item.maxBlockHeight
+          })
+          prepared.push(
+            await this.options.signer.prepare(active.reference.walletId, {
+              kind: 'near-delegate-action',
+              chainId: active.context.chainAccount.scope.chainId,
+              accountIndex: active.context.accountIndex,
+              delegateAction
+            })
+          )
+        }
+        const results = await confirmNativeDAppSigningBatch(
+          {
+            ...this.options,
+            loadAuthorizedAccount: origin => this.loadExecutionAccount(origin)
+          },
+          active,
+          prepared,
+          {
+            origin,
+            tabInfo,
+            action: 'nearDelegateAction',
+            inActiveOperation: true,
+            executionMode: active.executionIdentity.mode,
+            matchesSigner: prepared.every(
+              command =>
+                command.summary.schema === 'near.delegate-action.v1' &&
+                command.summary.fields.signerId === active.address
+            )
+          }
+        )
+        const signedDelegateActions = results.map(result => {
+          if (result.kind !== 'signed-payload' || result.payload.encoding !== 'base64') {
+            throw new Error('NEAR signer returned an invalid delegate action result')
+          }
+          return result.payload.value
+        })
+        return Object.freeze({ signedDelegateActions: Object.freeze(signedDelegateActions) })
+      } catch (error) {
+        await Promise.all(
+          prepared.map(command =>
+            this.options.signer.cancel(active.reference.walletId, command.commandId).catch(() => {})
+          )
+        )
+        throw error
+      }
+    })
   }
 
   private async signMessage(

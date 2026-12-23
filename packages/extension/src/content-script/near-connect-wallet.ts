@@ -30,6 +30,10 @@ interface RegisterNearConnectWalletOptions {
   readonly signAndSendTransactions: (
     input: Readonly<Record<string, unknown>>
   ) => Promise<readonly Readonly<Record<string, unknown>>[]>
+  readonly signDelegateActions: (
+    input: Readonly<Record<string, unknown>>
+  ) => Promise<Readonly<{ signedDelegateActions: readonly string[] }>>
+  readonly supportsDelegateActions: () => boolean
 }
 
 interface NearConnectNetworkInput {
@@ -77,10 +81,6 @@ function normalizeNearConnectRequest(
   )
 }
 
-function unsupportedNearConnectDelegateAction(): never {
-  throw new Error('Noir Wallet does not support NEAR delegate actions.')
-}
-
 function assertNetwork(
   requested: 'mainnet' | 'testnet' | undefined,
   active: 'mainnet' | 'testnet'
@@ -119,7 +119,9 @@ export function registerNearConnectWallet(options: RegisterNearConnectWalletOpti
         signInWithoutAddKey: true,
         signInAndSignMessage: true,
         signInWithFunctionCallKey: false,
-        signDelegateActions: false,
+        get signDelegateActions() {
+          return options.supportsDelegateActions()
+        },
         mainnet: options.network === 'mainnet',
         testnet: options.network === 'testnet'
       })
@@ -156,6 +158,20 @@ export function registerNearConnectWallet(options: RegisterNearConnectWalletOpti
       const { network: _network, ...request } = input
       return options.signAndSendTransactions(normalizeNearConnectRequest(request))
     },
+    async signDelegateActions(input: NearConnectNetworkInput & Record<string, unknown>) {
+      assertNetwork(input.network, options.network)
+      const accounts = await options.getAccounts()
+      if (typeof input.signerId === 'string' && !accounts.includes(input.signerId)) {
+        throw new Error('The requested NEAR signer is not authorized.')
+      }
+      const { network, ...request } = input
+      return options.signDelegateActions(
+        normalizeNearConnectRequest({
+          ...request,
+          ...(network === undefined ? {} : { network })
+        })
+      )
+    },
     async signMessage(input: NearConnectMessageInput) {
       assertNetwork(input.network, options.network)
       if (!(input.nonce instanceof Uint8Array)) {
@@ -166,8 +182,7 @@ export function registerNearConnectWallet(options: RegisterNearConnectWalletOpti
         throw new Error('The requested NEAR signer is not authorized.')
       }
       return options.signMessage(input)
-    },
-    signDelegateActions: unsupportedNearConnectDelegateAction
+    }
   })
 
   const announce = () => {

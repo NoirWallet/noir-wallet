@@ -193,7 +193,7 @@ const APPROVAL_ACTION_PREFIXES = Object.freeze({
   ]),
   bitcoin: Object.freeze(['bitcoinConnect', 'bitcoinTransaction', 'bitcoinMessage']),
   solana: Object.freeze(['solanaConnect', 'solanaTransaction', 'solanaMessage']),
-  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage']),
+  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage', 'nearDelegateAction']),
   multichain: Object.freeze([
     'multichainConnect',
     'taskAuthorization',

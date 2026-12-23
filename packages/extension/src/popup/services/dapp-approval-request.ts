@@ -32,6 +32,7 @@ const SUPPORTED_APPROVAL_ACTIONS = [
   'nearConnect',
   'nearTransaction',
   'nearMessage',
+  'nearDelegateAction',
   'shieldReceive',
   'shieldTransfer',
   'taskAuthorization',

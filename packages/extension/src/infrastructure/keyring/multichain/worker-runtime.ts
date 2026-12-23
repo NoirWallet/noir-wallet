@@ -1625,6 +1625,14 @@ export class MultichainWorkerRuntime {
           payload.scheme === 'ml-dsa-65'
             ? this.engine.prepareNearMlDsa65Message(session.rawSessionId, payload.request)
             : this.engine.prepareNearMessage(session.rawSessionId, payload.request)
+      } else if (payload.kind === 'near-delegate-action') {
+        raw =
+          payload.scheme === 'ml-dsa-65'
+            ? this.engine.prepareNearMlDsa65DelegateAction(
+                session.rawSessionId,
+                payload.delegateAction
+              )
+            : this.engine.prepareNearDelegateAction(session.rawSessionId, payload.delegateAction)
       } else {
         raw = this.engine.prepareBitcoinMessage(session.rawSessionId, {
           chainId: payload.chainId,
@@ -1689,7 +1697,9 @@ export class MultichainWorkerRuntime {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
     }
     if (
-      (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') ||
+      (payload.kind !== 'near-transaction' &&
+        payload.kind !== 'near-nep413-message' &&
+        payload.kind !== 'near-delegate-action') ||
       payload.attachedKey === undefined
     ) {
       throw new KeyringError('UNSUPPORTED_PAYLOAD')
@@ -1713,6 +1723,14 @@ export class MultichainWorkerRuntime {
             payload.scheme === 'ml-dsa-65'
               ? this.engine.prepareNearMlDsa65Transaction(session.rawSessionId, payload.transaction)
               : this.engine.prepareNearTransaction(session.rawSessionId, payload.transaction)
+        } else if (payload.kind === 'near-delegate-action') {
+          raw =
+            payload.scheme === 'ml-dsa-65'
+              ? this.engine.prepareNearMlDsa65DelegateAction(
+                  session.rawSessionId,
+                  payload.delegateAction
+                )
+              : this.engine.prepareNearDelegateAction(session.rawSessionId, payload.delegateAction)
         } else {
           raw =
             payload.scheme === 'ml-dsa-65'
@@ -1925,6 +1943,9 @@ export class MultichainWorkerRuntime {
           case 'near-nep413-message':
           case 'pea-near-message':
             raw = this.engine.confirmNearMessage(pending.rawSessionId, pending.rawRequestId)
+            break
+          case 'near-delegate-action':
+            raw = this.engine.confirmNearDelegateAction(pending.rawSessionId, pending.rawRequestId)
             break
         }
       } catch (error) {

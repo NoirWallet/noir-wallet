@@ -825,6 +825,20 @@ const ethereumProvider = evmProvider
   : null
 const bitcoinProvider = bitcoinProviderEnabled ? createBitcoinProvider() : null
 const solanaProvider = solanaProviderEnabled ? createSolanaProvider() : null
+let nearDelegateActionSupport = false
+async function refreshNearDelegateActionSupport(): Promise<void> {
+  if (!nearProviderEnabled) {
+    nearDelegateActionSupport = false
+    return
+  }
+  try {
+    nearDelegateActionSupport =
+      (await requestProvider('near', { method: 'getDelegateActionSupport', params: [] })) === true
+  } catch {
+    nearDelegateActionSupport = false
+  }
+}
+
 const nearProvider = nearProviderEnabled ? createNearProvider() : null
 const multichainProvider = createMultichainProvider()
 const noirWalletProvider: NoirWalletProvider = Object.freeze({
@@ -860,6 +874,18 @@ window.addEventListener('message', event => {
   if (event.data.chainId === 'evm') {
     evmProvider?.handleEvent(event.data.eventName, event.data.data)
     return
+  }
+  if (event.data.chainId === 'near' && event.data.eventName === 'accountsChanged') {
+    void refreshNearDelegateActionSupport().finally(() => {
+      emitProviderEvent(event.data.chainId, event.data.eventName, event.data.data)
+    })
+    return
+  }
+  if (
+    event.data.chainId === 'near' &&
+    (event.data.eventName === 'networkChanged' || event.data.eventName === 'signOut')
+  ) {
+    nearDelegateActionSupport = false
   }
   emitProviderEvent(event.data.chainId, event.data.eventName, event.data.data)
 })
@@ -904,16 +930,29 @@ if (nearProvider) {
     version: appVersion,
     connect: async () => {
       const connection = await nearProvider.requestSignIn()
+      await refreshNearDelegateActionSupport()
       return Object.freeze({
         accountId: connection.accountId,
         publicKey: connection.accessKey.publicKey
       })
     },
-    disconnect: () => nearProvider.signOut(),
-    getAccounts: () => nearProvider.getAccounts(),
+    disconnect: async () => {
+      nearDelegateActionSupport = false
+      await nearProvider.signOut()
+    },
+    getAccounts: async () => {
+      const accounts = await nearProvider.getAccounts()
+      await refreshNearDelegateActionSupport()
+      return accounts
+    },
     signAndSendTransaction: input => nearProvider.signAndSendTransaction(input),
     signAndSendTransactions: input => nearProvider.signAndSendTransactions(input),
-    signMessage: input => nearProvider.signMessage(input)
+    signMessage: input => nearProvider.signMessage(input),
+    signDelegateActions: input =>
+      requestProvider('near', { method: 'signDelegateActions', params: [input] }) as Promise<
+        Readonly<{ signedDelegateActions: readonly string[] }>
+      >,
+    supportsDelegateActions: () => nearDelegateActionSupport
   })
 }
 

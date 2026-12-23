@@ -329,7 +329,8 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
     record.kind === 'near-transaction' ||
     record.kind === 'pea-near-transaction' ||
     record.kind === 'near-nep413-message' ||
-    record.kind === 'pea-near-message'
+    record.kind === 'pea-near-message' ||
+    record.kind === 'near-delegate-action'
   ) {
     return parseNearSigningPreparePayload(record)
   }
@@ -1260,6 +1261,7 @@ export async function adaptPreparedSigning(
     case 'pea-near-transaction':
     case 'near-nep413-message':
     case 'pea-near-message':
+    case 'near-delegate-action':
       return adaptNearPreparedSigning(raw, payload, signingCommandId, expiresAt, imported, nearPea)
   }
 }
@@ -1331,6 +1333,7 @@ export function adaptSignedResult(
     case 'pea-near-transaction':
     case 'near-nep413-message':
     case 'pea-near-message':
+    case 'near-delegate-action':
       if (isNearMlDsaAccount(account)) {
         if (kind === 'pea-near-transaction' || kind === 'pea-near-message') {
           throw new Error('NEAR signing account is missing')

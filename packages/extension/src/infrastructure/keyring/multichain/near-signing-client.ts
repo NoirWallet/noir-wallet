@@ -94,7 +94,11 @@ export interface NearPeaAccount {
 }
 
 function nearSigningOperation(kind: NearSigningPreparePayload['kind']): 'transaction' | 'message' {
-  return kind === 'near-transaction' || kind === 'pea-near-transaction' ? 'transaction' : 'message'
+  return kind === 'near-transaction' ||
+    kind === 'pea-near-transaction' ||
+    kind === 'near-delegate-action'
+    ? 'transaction'
+    : 'message'
 }
 
 export interface NearSigningCredentialBindingProvider {
@@ -255,6 +259,22 @@ function parsePreparedNearSigning(
   })
 }
 
+function parseSignedNearDelegateAction(value: unknown): SigningResult {
+  const record = readRecord(value, 'Signed NEAR delegate action')
+  assertExactKeys(record, ['kind', 'payload'], [], 'Signed NEAR delegate action')
+  readLiteral(record.kind, ['signed-payload'], 'signed NEAR result kind')
+  const payload = readRecord(record.payload, 'Signed NEAR delegate action payload')
+  assertExactKeys(payload, ['encoding', 'value'], [], 'Signed NEAR delegate action payload')
+  readLiteral(payload.encoding, ['base64'], 'signed NEAR payload encoding')
+  return Object.freeze({
+    kind: 'signed-payload' as const,
+    payload: Object.freeze({
+      encoding: 'base64' as const,
+      value: parseCanonicalBase64(payload.value, 'signed NEAR delegate action')
+    })
+  })
+}
+
 function parseSignedNearTransaction(value: unknown): SigningResult {
   const record = readRecord(value, 'Signed NEAR transaction')
   assertExactKeys(record, ['kind', 'payload', 'transactionId'], [], 'Signed NEAR transaction')
@@ -306,9 +326,11 @@ function readSignedNearMessagePublicKey(value: unknown): string {
 
 function parseSignedNearResult(value: unknown): SigningResult {
   const record = readRecord(value, 'Signed NEAR result')
-  return record.kind === 'signature'
-    ? parseSignedNearMessage(value)
-    : parseSignedNearTransaction(value)
+  if (record.kind === 'signature') return parseSignedNearMessage(value)
+  if (record.kind === 'signed-payload' && record.transactionId === undefined) {
+    return parseSignedNearDelegateAction(value)
+  }
+  return parseSignedNearTransaction(value)
 }
 
 function parseCancelledSigning(value: unknown): boolean {
@@ -330,6 +352,9 @@ export class NearMultichainSigningClient {
       async (payload, account) => {
         if ((account.mode ?? 'main') !== signingMode(payload))
           throw new Error('NEAR execution identity changed')
+        if (payload.kind === 'near-delegate-action') {
+          throw new Error('NEAR delegate action signing is not available for this account.')
+        }
         const transaction =
           payload.kind === 'near-transaction' || payload.kind === 'pea-near-transaction'
         const built = transaction
@@ -468,6 +493,12 @@ export class NearMultichainSigningClient {
     const located = await this.locateSigner(keyDomainId, payload)
     const selected = located?.resolved.signer
     if (selected?.kind !== 'attached-key') {
+      if (
+        payload.kind === 'near-delegate-action' &&
+        (selected?.kind === 'hardware' || located?.walletKind === 'hardware')
+      ) {
+        throw new Error('NEAR delegate action signing is not available for this account.')
+      }
       const account = await this.options.device?.resolveAccount(
         keyDomainId,
         payload.chainId,
@@ -483,7 +514,12 @@ export class NearMultichainSigningClient {
           account.publicKey !== located.resolved.publicKey)
       )
         throw new Error('NEAR signing account changed')
-      if (account) return this.commands.prepare(keyDomainId, payload, account)
+      if (account) {
+        if (payload.kind === 'near-delegate-action') {
+          throw new Error('NEAR delegate action signing is not available for this account.')
+        }
+        return this.commands.prepare(keyDomainId, payload, account)
+      }
     }
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
     const signingPayload = await this.dispatchNearSigner(
@@ -508,7 +544,11 @@ export class NearMultichainSigningClient {
     keyDomainId: KeyDomainId,
     payload: NearSigningPreparePayload
   ): Promise<NearStoredSigner | null> {
-    if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') {
+    if (
+      payload.kind !== 'near-transaction' &&
+      payload.kind !== 'near-nep413-message' &&
+      payload.kind !== 'near-delegate-action'
+    ) {
       return Promise.resolve(null)
     }
     if (this.options.resolveSigner === undefined) {
@@ -532,7 +572,11 @@ export class NearMultichainSigningClient {
     credentialGenerationId: string,
     signal?: AbortSignal
   ): Promise<NearSigningPreparePayload> {
-    if (payload.kind !== 'near-transaction' && payload.kind !== 'near-nep413-message') {
+    if (
+      payload.kind !== 'near-transaction' &&
+      payload.kind !== 'near-nep413-message' &&
+      payload.kind !== 'near-delegate-action'
+    ) {
       return payload
     }
     const attached = located?.resolved.signer.kind === 'attached-key'
@@ -571,6 +615,25 @@ export class NearMultichainSigningClient {
         chainId: payload.chainId,
         accountIndex,
         transaction,
+        ...(located.resolved.scheme === 'ml-dsa-65'
+          ? {
+              scheme: 'ml-dsa-65' as const,
+              signingPublicKey: located.resolved.publicKey
+            }
+          : {}),
+        ...(attachedKey === undefined ? {} : { attachedKey })
+      }
+    }
+    if (payload.kind === 'near-delegate-action') {
+      const delegateAction =
+        payload.delegateAction.accountIndex === accountIndex
+          ? payload.delegateAction
+          : { ...payload.delegateAction, accountIndex }
+      return {
+        kind: payload.kind,
+        chainId: payload.chainId,
+        accountIndex,
+        delegateAction,
         ...(located.resolved.scheme === 'ml-dsa-65'
           ? {
               scheme: 'ml-dsa-65' as const,
@@ -782,10 +845,17 @@ async function defaultLoadNearAttachedKey(
 }
 
 function nearPayloadAccountId(
-  payload: Extract<NearSigningPreparePayload, { kind: 'near-transaction' | 'near-nep413-message' }>
+  payload: Extract<
+    NearSigningPreparePayload,
+    { kind: 'near-transaction' | 'near-nep413-message' | 'near-delegate-action' }
+  >
 ): string {
   const accountId =
-    payload.kind === 'near-transaction' ? payload.transaction.signerId : payload.request.accountId
+    payload.kind === 'near-transaction'
+      ? payload.transaction.signerId
+      : payload.kind === 'near-delegate-action'
+        ? payload.delegateAction.signerId
+        : payload.request.accountId
   if (typeof accountId !== 'string' || accountId.length === 0) {
     throw new Error('NEAR signer account is missing')
   }

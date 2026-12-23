@@ -53,6 +53,8 @@ export {
   type EvmTypedDataValue,
   type NearAccessKeyPermissionSummary,
   type NearActionSummary,
+  type NearDelegateActionItemSummary,
+  type NearDelegateActionSummary,
   type NearNep413MessageSummary,
   type NearTransactionSummary,
   type PayloadDigest,

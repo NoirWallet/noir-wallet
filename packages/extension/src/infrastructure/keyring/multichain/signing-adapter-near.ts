@@ -17,6 +17,7 @@ import {
   parseRawEd25519Account,
   parseRawNearMlDsaAccessKey,
   parseRawPreparedValue,
+  parseRawSignedNearDelegateAction,
   parseRawSignedNearMessage,
   parseRawSignedNearTransaction,
   readArray,
@@ -83,6 +84,15 @@ export type NearSigningPreparePayload =
       accountIndex: number
       request: UnknownRecord
     }>
+  | Readonly<{
+      kind: 'near-delegate-action'
+      chainId: ChainId
+      accountIndex: number
+      delegateAction: UnknownRecord
+      scheme?: 'ml-dsa-65'
+      signingPublicKey?: string
+      attachedKey?: NearAttachedKeySigningMaterial
+    }>
 
 export type NearPendingSigningKind = NearSigningPreparePayload['kind']
 
@@ -116,9 +126,71 @@ export function parseNearSigningPreparePayload(value: unknown): NearSigningPrepa
   const record = readRecord(value, 'signing.prepare payload')
   const kind = readLiteral(
     record.kind,
-    ['near-transaction', 'pea-near-transaction', 'near-nep413-message', 'pea-near-message'],
+    [
+      'near-transaction',
+      'pea-near-transaction',
+      'near-nep413-message',
+      'pea-near-message',
+      'near-delegate-action'
+    ],
     'signing.prepare kind'
   )
+  if (kind === 'near-delegate-action') {
+    const mlDsa = readMlDsaSigningFields(record)
+    assertExactKeys(
+      record,
+      mlDsa
+        ? ['kind', 'chainId', 'accountIndex', 'delegateAction', 'scheme', 'signingPublicKey']
+        : ['kind', 'chainId', 'accountIndex', 'delegateAction'],
+      ['attachedKey'],
+      'payload'
+    )
+    const chainId = readChainId(record.chainId)
+    const delegateAction = readRecord(record.delegateAction, 'delegateAction')
+    assertExactKeys(
+      delegateAction,
+      ['chainId', 'accountIndex', 'signerId', 'receiverId', 'actions', 'nonce', 'maxBlockHeight'],
+      [],
+      'delegateAction'
+    )
+    if (Object.prototype.hasOwnProperty.call(delegateAction, 'blockHash')) {
+      throw new Error('NEAR delegate actions cannot include blockHash')
+    }
+    const accountIndex = readSafeInteger(
+      record.accountIndex,
+      'accountIndex',
+      MAX_SIGNING_ACCOUNT_INDEX
+    )
+    if (delegateAction.chainId !== chainId || delegateAction.accountIndex !== accountIndex) {
+      throw new Error('NEAR delegate action account binding does not match the command')
+    }
+    readArray(
+      delegateAction.actions,
+      'delegateAction.actions',
+      item => readRecord(item, 'NEAR action'),
+      100
+    )
+    const parsedDelegateAction = Object.freeze(delegateAction)
+    const attachedKey = readAttachedKeySigningMaterial(record)
+    if (mlDsa) {
+      return Object.freeze({
+        kind: 'near-delegate-action' as const,
+        chainId,
+        accountIndex,
+        delegateAction: parsedDelegateAction,
+        scheme: 'ml-dsa-65' as const,
+        signingPublicKey: mlDsa,
+        ...(attachedKey === undefined ? {} : { attachedKey })
+      })
+    }
+    return Object.freeze({
+      kind: 'near-delegate-action' as const,
+      chainId,
+      accountIndex,
+      delegateAction: parsedDelegateAction,
+      ...(attachedKey === undefined ? {} : { attachedKey })
+    })
+  }
   if (kind === 'near-transaction' || kind === 'pea-near-transaction') {
     const mlDsa = kind === 'near-transaction' && readMlDsaSigningFields(record)
     assertExactKeys(
@@ -782,6 +854,136 @@ async function adaptMlDsaMessage(
   })
 }
 
+async function adaptNearDelegateAction(
+  raw: unknown,
+  payload: Extract<NearSigningPreparePayload, { kind: 'near-delegate-action' }>,
+  commandId: SigningCommandId,
+  expiresAt: number,
+  imported: boolean
+): Promise<AdaptedNearPreparedSigning> {
+  const prepared = parseRawPreparedValue(raw, 'PreparedNearDelegateAction')
+  assertExactKeys(prepared.value, ['requestId', 'account', 'summary'], [], 'prepared')
+  const mlDsa = payload.scheme === 'ml-dsa-65'
+  let account: RawDerivedEd25519Account | RawNearMlDsaAccessKey
+  if (mlDsa) {
+    const mlDsaAccount = parseRawNearMlDsaAccessKey(prepared.value.account)
+    if (payload.signingPublicKey === undefined || mlDsaAccount.chainId !== payload.chainId) {
+      throw new Error('Prepared NEAR delegate action signer does not match')
+    }
+    account = mlDsaAccount
+  } else {
+    const ed25519Account = parseRawEd25519Account(prepared.value.account, 'near')
+    assertPreparedNearAccount(
+      ed25519Account,
+      payload.chainId,
+      payload.accountIndex,
+      imported,
+      undefined
+    )
+    account = ed25519Account
+  }
+  const rawSummary = readRecord(prepared.value.summary, 'PreparedNearDelegateAction.summary')
+  if (mlDsa) {
+    assertNearMlDsaSummaryBinding({
+      accountKeyBinding: rawSummary.accountKeyBinding,
+      signingImplicitAccountIdPresent: Object.prototype.hasOwnProperty.call(
+        rawSummary,
+        'signingImplicitAccountId'
+      ),
+      summaryPublicKey: rawSummary.signingPublicKey,
+      primaryPublicKey: payload.signingPublicKey as string
+    })
+    assertExactKeys(
+      rawSummary,
+      [
+        'chainId',
+        'signerId',
+        'receiverId',
+        'signingPublicKey',
+        'accountKeyBinding',
+        'nonce',
+        'maxBlockHeight',
+        'signingHash',
+        'totalDepositYocto',
+        'actions'
+      ],
+      [],
+      'NEAR delegate summary'
+    )
+  } else {
+    assertExactKeys(
+      rawSummary,
+      [
+        'chainId',
+        'signerId',
+        'receiverId',
+        'signingPublicKey',
+        'signingImplicitAccountId',
+        'accountKeyBinding',
+        'nonce',
+        'maxBlockHeight',
+        'signingHash',
+        'totalDepositYocto',
+        'actions'
+      ],
+      [],
+      'NEAR delegate summary'
+    )
+    if (rawSummary.signingImplicitAccountId !== (account as RawDerivedEd25519Account).address) {
+      throw new Error('Prepared NEAR delegate action signer does not match')
+    }
+  }
+  if (
+    rawSummary.chainId !== payload.chainId ||
+    rawSummary.signingPublicKey !== account.publicKey ||
+    rawSummary.signerId !== payload.delegateAction.signerId ||
+    rawSummary.receiverId !== payload.delegateAction.receiverId ||
+    rawSummary.nonce !== payload.delegateAction.nonce ||
+    rawSummary.maxBlockHeight !== payload.delegateAction.maxBlockHeight
+  ) {
+    throw new Error('Prepared NEAR delegate action signer does not match')
+  }
+  const actions = await Promise.all(
+    readArray(rawSummary.actions, 'actions', item => item, 100).map(nearAction)
+  )
+  const summary = parseSigningSummary(
+    {
+      schema: 'near.delegate-action.v1',
+      chainId: payload.chainId,
+      operation: 'transaction',
+      review: { level: 'standard', issues: [] },
+      fields: {
+        signerId: rawSummary.signerId,
+        publicKey: account.publicKey,
+        items: [
+          {
+            receiverId: rawSummary.receiverId,
+            nonce: rawSummary.nonce,
+            maxBlockHeight: rawSummary.maxBlockHeight,
+            signingHash: rawSummary.signingHash,
+            totalDepositYocto: rawSummary.totalDepositYocto,
+            actions
+          }
+        ]
+      }
+    },
+    { family: 'near', chainId: payload.chainId, operation: 'transaction' }
+  )
+  return Object.freeze({
+    rawRequestId: prepared.requestId,
+    kind: payload.kind,
+    account,
+    prepared: preparedCommand(
+      commandId,
+      payload.chainId,
+      'transaction',
+      summary,
+      await sha256(utf8Bytes(JSON.stringify(payload.delegateAction))),
+      expiresAt
+    )
+  })
+}
+
 export async function adaptNearPreparedSigning(
   raw: unknown,
   payload: NearSigningPreparePayload,
@@ -800,6 +1002,8 @@ export async function adaptNearPreparedSigning(
     case 'near-nep413-message':
     case 'pea-near-message':
       return adaptNearMessage(raw, payload, commandId, expiresAt, imported, pea)
+    case 'near-delegate-action':
+      return adaptNearDelegateAction(raw, payload, commandId, expiresAt, imported)
   }
 }
 
@@ -828,6 +1032,13 @@ export function adaptNearSignedResult(
         signature: Object.freeze({ encoding: 'base64', value: signed.signature }),
         publicKey: signed.publicKey,
         address: signed.accountId
+      })
+    }
+    case 'near-delegate-action': {
+      const signed = parseRawSignedNearDelegateAction(raw)
+      return Object.freeze({
+        kind: 'signed-payload',
+        payload: Object.freeze({ encoding: 'base64', value: signed.signedDelegateAction })
       })
     }
   }

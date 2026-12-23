@@ -1,7 +1,9 @@
 import type { ChainFamily } from '@/core/chains/registry'
+import { parseNearAnyPublicKey } from '@/core/chains/near'
 import type { HardwareCredentialMetadata, KeyDomainSource } from '@/core/keyring/domain'
 import { hardwareOperations, type DeviceFacts } from '@/core/keyring/domain/hardware-capabilities'
 import { readHardwarePrincipal } from '@/core/keyring/domain/hardware-credential'
+import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { KeySource } from '@/types/wallet'
 import { isZcashHardwareKeySource } from './hardware-wallet-data'
 
@@ -41,6 +43,30 @@ export function hardwareSupportsChainFamily(source: HardwareSource, family: Chai
 export function supportsNativeMessage(source: KeyDomainSource, family: 'near' | 'solana') {
   if (source.kind === 'hardware') return hardwareOperations(source, family)?.message === true
   return source.kind === 'software' || source.chainFamily === family
+}
+
+export function supportsNearDelegateAction(input: {
+  readonly mode: DAppExecutionMode
+  readonly source: KeyDomainSource
+  readonly publicKey: string | undefined
+  readonly permissionKind: string | undefined
+}): boolean {
+  if (input.mode !== 'main') return false
+  if (input.source.kind === 'hardware') {
+    if (hardwareOperations(input.source, 'near')?.delegateAction !== true) return false
+  } else if (
+    input.source.kind !== 'software' &&
+    !(input.source.kind === 'private-key' && input.source.chainFamily === 'near')
+  ) {
+    return false
+  }
+  if (input.permissionKind !== 'full-access' || input.publicKey === undefined) return false
+  try {
+    const scheme = parseNearAnyPublicKey(input.publicKey).scheme
+    return scheme === 'ed25519' || scheme === 'ml-dsa-65'
+  } catch {
+    return false
+  }
 }
 
 export function requiresSigningInteraction(source: AccountExecutionSource): boolean {

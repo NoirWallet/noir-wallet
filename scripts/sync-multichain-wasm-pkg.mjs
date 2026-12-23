@@ -14,8 +14,8 @@ import {
 } from './lib/wasm-package-integrity.mjs'
 
 const SOURCE_REPOSITORY = 'https://github.com/NoirWallet/multichain-wallet-wasm.git'
-const SOURCE_COMMIT = '3910be7ad0a80a135e278d312cacdfc5c5614d45'
-const ABI_VERSION = 'wallet-engine-3910be7-v1'
+const SOURCE_COMMIT = '6fd4a4e95decbe58d9bfe40d122ff052ce00c7a3'
+const ABI_VERSION = 'wallet-engine-6fd4a4e-v1'
 const RUST_TOOLCHAIN = '1.96.1'
 const WASM_PACK_VERSION = '0.14.0'
 const WASM_BINDGEN_VERSION = '0.2.126'
@@ -57,6 +57,8 @@ const CAPABILITIES = Object.freeze(
     'evm.pea-v1.eip712.sign',
     'evm.pea-v1.transaction.sign',
     'evm.transaction.sign',
+    'near.delegate-action.sign',
+    'near.ml-dsa-65.delegate-action.sign',
     'near.ml-dsa-65.message.sign',
     'near.ml-dsa-65.pea.derive',
     'near.ml-dsa-65.transaction.sign',

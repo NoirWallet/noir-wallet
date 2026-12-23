@@ -1,6 +1,7 @@
 import type {
   NearAccessKeyPermissionSummary,
   NearActionSummary,
+  NearDelegateActionSummary,
   NearNep413MessageSummary,
   NearTransactionSummary,
   SigningSummary
@@ -13,6 +14,7 @@ import {
   readArray,
   readBase58,
   readCanonicalContent,
+  readHex,
   readLiteral,
   readNullableString,
   readPayloadDigest,
@@ -212,9 +214,77 @@ function parseNearNep413Message(envelope: ParsedSigningSummaryEnvelope): NearNep
   })
 }
 
+function parseNearDelegateAction(
+  envelope: ParsedSigningSummaryEnvelope
+): NearDelegateActionSummary {
+  assertReviewIssuesAllowed(envelope.review, ['unrecognized-action'])
+  const fields = envelope.fields
+  assertExactKeys(
+    fields,
+    ['signerId', 'publicKey', 'items'],
+    [],
+    'NearDelegateActionSummary.fields'
+  )
+  const items = readArray(
+    fields.items,
+    'NearDelegateActionSummary.fields.items',
+    (value, itemIndex) => {
+      const label = `NearDelegateActionSummary.fields.items[${itemIndex}]`
+      const record = readRecord(value, label)
+      assertExactKeys(
+        record,
+        ['receiverId', 'nonce', 'maxBlockHeight', 'signingHash', 'totalDepositYocto', 'actions'],
+        [],
+        label
+      )
+      const actions = readArray(record.actions, `${label}.actions`, readNearAction)
+      actions.forEach((action, index) => {
+        if (action.kind === 'unrecognized') {
+          requireBlockedReview(envelope.review, 'unrecognized-action', index)
+        }
+      })
+      const nonce = readUnsignedDecimal(record.nonce, `${label}.nonce`)
+      const maxBlockHeight = readUnsignedDecimal(record.maxBlockHeight, `${label}.maxBlockHeight`)
+      if (nonce === '0' || maxBlockHeight === '0') {
+        throw new Error(`${label} nonce and maxBlockHeight must be positive`)
+      }
+      return Object.freeze({
+        receiverId: parseNearAccountId(record.receiverId, `${label}.receiverId`),
+        nonce,
+        maxBlockHeight,
+        signingHash: readHex(record.signingHash, `${label}.signingHash`, {
+          bytes: 32,
+          prefix: true
+        }),
+        totalDepositYocto: readUnsignedDecimal(
+          record.totalDepositYocto,
+          `${label}.totalDepositYocto`
+        ),
+        actions
+      })
+    },
+    { maximum: 16 }
+  )
+  return Object.freeze({
+    schema: 'near.delegate-action.v1',
+    chainId: envelope.chainId,
+    operation: 'transaction',
+    review: envelope.review,
+    fields: Object.freeze({
+      signerId: parseNearAccountId(fields.signerId, 'NearDelegateActionSummary.fields.signerId'),
+      publicKey: readNearSigningPublicKey(
+        fields.publicKey,
+        'NearDelegateActionSummary.fields.publicKey'
+      ),
+      items
+    })
+  })
+}
+
 export function parseNearSummary(envelope: ParsedSigningSummaryEnvelope): SigningSummary {
   if (envelope.schema === 'near.transaction.v1') return parseNearTransaction(envelope)
   if (envelope.schema === 'near.nep413-message.v1') return parseNearNep413Message(envelope)
+  if (envelope.schema === 'near.delegate-action.v1') return parseNearDelegateAction(envelope)
   throw new Error('Signing summary schema is not valid for NEAR')
 }
 
