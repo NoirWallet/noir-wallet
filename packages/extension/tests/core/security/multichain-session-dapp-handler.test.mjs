@@ -40,6 +40,7 @@ function createHandler({
   readFirstPartySnapshot,
   readTokenList,
   openTokenManager,
+  openNetworkManager,
   readZcashAccounts = async () => [],
   executionAccounts = [address]
 } = {}) {
@@ -51,6 +52,7 @@ function createHandler({
     network: 'mainnet',
     readTokenList,
     openTokenManager,
+    openNetworkManager,
     ...(readFirstPartySnapshot === undefined ? {} : { readFirstPartySnapshot }),
     evmNetworks: [ethereum, custom].map(chainId => ({
       networkMode: 'mainnet',
@@ -137,16 +139,18 @@ function createHandler({
   return { handler, approvals, events, invocations, getStored: () => stored }
 }
 
-test('token metadata and manager require the current authorized account and reject context changes', async () => {
+test('token metadata and wallet managers require the current authorized account and reject context changes', async () => {
   const initialSnapshot = {
     identity: 'one',
     activeReference: reference,
+    canManageNetworks: true,
     executionMode: 'main',
     accounts: { [ethereum]: [{ reference, address, label: 'Account 1' }] }
   }
   let snapshot = initialSnapshot
   let reads = 0
   let opens = 0
+  const networkOpens = []
   let changeDuringRead = false
   const metadata = [
     {
@@ -172,10 +176,14 @@ test('token metadata and manager require the current authorized account and reje
     },
     openTokenManager: async () => {
       opens++
+    },
+    openNetworkManager: async (account, windowId) => {
+      networkOpens.push({ account, windowId })
     }
   })
   const origin = 'https://dapp.example'
-  for (const method of ['wallet_getTokenList', 'wallet_openTokenManager']) {
+  const networkRequest = { method: 'wallet_openNetworkManager' }
+  for (const method of ['wallet_getTokenList', 'wallet_openTokenManager', networkRequest.method]) {
     await expect(handler.request({ method }, origin, {})).rejects.toMatchObject({ code: 4100 })
   }
   expect(reads).toBe(0)
@@ -195,7 +203,15 @@ test('token metadata and manager require the current authorized account and reje
     handler.request({ method: 'wallet_openTokenManager' }, origin, {})
   ).resolves.toBeNull()
   expect(opens).toBe(1)
-  snapshot = { ...snapshot, activeReference: { walletId: 'other', accountId: 'other' } }
+  await expect(
+    handler.request({ ...networkRequest, params: { accountId: 'other' } }, origin, {})
+  ).rejects.toMatchObject({ code: -32602 })
+  await expect(handler.request(networkRequest, origin, { windowId: 7 })).resolves.toBeNull()
+  snapshot = { ...initialSnapshot, canManageNetworks: false }
+  await expect(handler.request(networkRequest, origin, {})).rejects.toMatchObject({ code: 4200 })
+  snapshot = { ...initialSnapshot, activeReference: { walletId: 'other', accountId: 'other' } }
+  await expect(handler.request(networkRequest, origin, {})).rejects.toMatchObject({ code: 4100 })
+  expect(networkOpens).toEqual([{ account: reference, windowId: 7 }])
   await expect(
     handler.request({ method: 'wallet_getTokenList' }, origin, {})
   ).rejects.toMatchObject({ code: 4100 })
