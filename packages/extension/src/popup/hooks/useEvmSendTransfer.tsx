@@ -998,7 +998,7 @@ export function useEvmSendTransfer({
       else setError(null)
       return
     }
-    if (tokenFeeBalanceError) {
+    if (tokenFeeBalanceError && gas.payer !== 'station') {
       setError(tokenFeeBalanceError)
       return
     }
@@ -1014,10 +1014,6 @@ export function useEvmSendTransfer({
         }
         if (!walletId || !accountId) return
         if (privateFormFee.loading || (privateFormFee.required && !privateFormFee.ready)) return
-        if (tokenFeeBalanceError && gas.payer !== 'station') {
-          setError(tokenFeeBalanceError)
-          return
-        }
         navigate(
           carryQuotePreview(
             buildPublicPrivateSendPath({
