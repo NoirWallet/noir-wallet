@@ -5,7 +5,13 @@
   "compatibility_date": "2026-09-07",
   "compatibility_flags": ["nodejs_compat"],
   "secrets": {
-    "required": ["SMTP_USER", "SMTP_APP_PASSWORD", "SIGNUP_MAIL_CONFIG", "FEEDBACK_EXPORT_TOKEN"]
+    "required": [
+      "SMTP_USER",
+      "SMTP_APP_PASSWORD",
+      "SIGNUP_MAIL_CONFIG",
+      "FEEDBACK_EXPORT_TOKEN",
+      "TURNSTILE_SECRET"
+    ]
   },
   "workers_dev": false,
   "cache": {
@@ -23,7 +29,7 @@
     "FEEDBACK_ROUND_DAYS": "14",
     "FEEDBACK_ROUND_COUNT": "6",
     "FEEDBACK_PREVIEW_SUFFIX": ".noir-wallet.pages.dev",
-    "TURNSTILE_SITE_KEY": ""
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAG9tZGZ_3S79gu1O"
   },
   "durable_objects": {
     "bindings": [
