@@ -1,6 +1,11 @@
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { english, type MessageKey, type Translator } from '@/i18n/translator'
-import { waitForDelayOrAbort } from './async-utils'
+import {
+  InFlightRequests,
+  TimeoutError,
+  waitForDelayOrAbort,
+  waitForSharedPromise
+} from './async-utils'
 import { formatBaseUnitAmount } from './number-format'
 import type {
   BallotDecision,
@@ -17,8 +22,9 @@ const votingProgressLabels = {
   'delegation-proof': 'voting.generatingPowerProof',
   'vote-proof': 'voting.generatingProofs',
   broadcast: 'voting.broadcasting',
-  confirm: 'voting.waitingConfirmation',
-  checkpoint: null
+  'deliver-shares': 'voting.deliveringShares',
+  'confirm-immediate': 'voting.confirmingShares',
+  confirm: 'voting.waitingConfirmation'
 } as const
 
 function isVotingProgressStage(stage: string): stage is keyof typeof votingProgressLabels {
@@ -37,15 +43,7 @@ export function parseVotingProgress(value: unknown) {
   if (!isVotingProgressStage(value.stage)) return null
   if (!('proof' in value) || !('total' in value)) return null
   const { proof, total } = value
-  if (
-    typeof proof !== 'number' ||
-    !Number.isSafeInteger(proof) ||
-    proof < 0 ||
-    typeof total !== 'number' ||
-    !Number.isSafeInteger(total) ||
-    total < proof
-  )
-    return null
+  if (!isNonNegativeInteger(proof) || !isNonNegativeInteger(total) || total < proof) return null
   return {
     type: value.type,
     progressId: value.progressId,
@@ -55,15 +53,12 @@ export function parseVotingProgress(value: unknown) {
   }
 }
 
-export function votingProgressMessage(
-  progress: NonNullable<ReturnType<typeof parseVotingProgress>>,
-  t: Translator = english
-) {
-  if (progress.stage === 'vote-proof' && progress.proof > 0) {
-    return t('voting.generatingProof', { proof: progress.proof, total: progress.total })
-  }
-  const key = votingProgressLabels[progress.stage]
-  return key && t(key)
+export type VotingProgress = NonNullable<ReturnType<typeof parseVotingProgress>>
+
+export interface VotingWork {
+  message: string
+  count?: number
+  total?: number
 }
 
 const VOTING_PHASES: readonly VotingRoundPhase[] = [
@@ -92,6 +87,7 @@ const VOTING_ERROR_CODES: readonly VotingErrorCode[] = [
   'PROOF_FAILED',
   'PERSISTENCE_FAILED',
   'SUBMISSION_REJECTED',
+  'VOTING_POWER_ALREADY_USED',
   'SUBMISSION_UNKNOWN',
   'OPERATION_IN_PROGRESS',
   'RECOVERY_CONFLICT'
@@ -107,6 +103,14 @@ export function getVotingErrorCode(error: unknown): VotingErrorCode | undefined 
   if (typeof message !== 'string') return undefined
   const code = message.split(':', 1)[0]
   return isVotingErrorCode(code) ? code : undefined
+}
+
+export function isVotingPause(error: unknown): boolean {
+  return (
+    error instanceof TimeoutError ||
+    getVotingErrorCode(error) === 'OPERATION_IN_PROGRESS' ||
+    (error instanceof Error && /^(Offscreen|Worker) RPC timeout: voting\./.test(error.message))
+  )
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
@@ -130,7 +134,7 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function parseVotingDate(value: string): Date {
+export function parseVotingDate(value: string): Date {
   const numeric = Number(value)
   const normalized =
     /^\d+$/.test(value) && Number.isSafeInteger(numeric)
@@ -141,15 +145,29 @@ function parseVotingDate(value: string): Date {
   return new Date(normalized)
 }
 
+function isForegroundComplete(status: VotingRoundStatus) {
+  return (
+    status.phase === 'shares_confirmed' ||
+    (status.foregroundComplete === true && status.totalVotes > 0)
+  )
+}
+
 export function getVotingDisplayStatus(
   round: VotingDiscovery['accepted'][number],
-  status: VotingRoundStatus | null
-): 'active' | 'voted' | 'completed' | 'closed' {
-  if (status?.phase === 'shares_confirmed') return status.totalVotes > 0 ? 'voted' : 'completed'
+  status: VotingRoundStatus | null,
+  powerAlreadyUsed = false
+): 'active' | 'voting' | 'voted' | 'completed' | 'closed' | 'unverified' | 'powerAlreadyUsed' {
+  if (status && isForegroundComplete(status)) return status.totalVotes > 0 ? 'voted' : 'completed'
   if (status?.phase === 'expired' || parseVotingDate(round.endsAt).getTime() <= Date.now()) {
     return 'closed'
   }
-  return 'active'
+  if (!status) return 'unverified'
+  if (status.phase === 'round_rejected') {
+    return powerAlreadyUsed && status.nextAction === 'delegation_rejected'
+      ? 'powerAlreadyUsed'
+      : 'unverified'
+  }
+  return hasVotingWorkToResume(status) ? 'voting' : 'active'
 }
 
 export function formatVotingDate(value: string): string {
@@ -162,26 +180,6 @@ export function formatVotingDate(value: string): string {
 export function formatVotingZec(valueZats: string | undefined): string {
   if (!valueZats || !/^\d+$/.test(valueZats)) return '—'
   return formatBaseUnitAmount(BigInt(valueZats).toString(), ZEC_DECIMALS)
-}
-
-export function votingStatusLabel(status: VotingRoundStatus, t: Translator = english): string {
-  const labels: Record<VotingRoundPhase, MessageKey> = {
-    uninitialized: 'voting.checkingPoll',
-    config_authenticated: 'voting.readyToVote',
-    eligible: 'voting.readyToVote',
-    round_prepared: 'voting.powerPrepared',
-    delegation_pending: 'voting.registeringPower',
-    delegation_confirmed: hasSavedVotingBallot(status)
-      ? 'voting.voteSaved'
-      : 'voting.readyToSubmit',
-    vote_pending: 'voting.confirmingVote',
-    vote_confirmed: 'voting.voteSubmitted',
-    shares_confirmed: status.totalVotes > 0 ? 'voting.voteConfirmed' : 'voting.noVotesSubmitted',
-    not_eligible: 'voting.notEligible',
-    round_rejected: 'voting.pollUnavailable',
-    expired: 'voting.pollEnded'
-  }
-  return t(labels[status.phase])
 }
 
 export function votingErrorKey(error: unknown): MessageKey {
@@ -201,16 +199,13 @@ export function votingErrorKey(error: unknown): MessageKey {
     OPERATION_IN_PROGRESS: 'voting.inProgress',
     SUBMISSION_UNKNOWN: 'voting.submissionUnknown',
     SUBMISSION_REJECTED: 'voting.submissionRejected',
+    VOTING_POWER_ALREADY_USED: 'voting.powerAlreadyUsed',
     PIR_SNAPSHOT_MISMATCH: 'voting.snapshotMismatch',
     PROOF_FAILED: 'voting.proofFailed',
     PERSISTENCE_FAILED: 'voting.persistenceFailed',
     RECOVERY_CONFLICT: 'voting.recoveryConflict'
   }
   return code ? messages[code] : 'voting.failed'
-}
-
-export function votingErrorMessage(error: unknown, t: Translator = english): string {
-  return t(votingErrorKey(error))
 }
 
 export type VotingChoices = Readonly<Record<number, number | 'skip' | undefined>>
@@ -227,7 +222,9 @@ type VotingSubmissionRequest = (VotingSubmissionAction | { action: 'roundStatus'
   roundId: string
 }
 
-const VOTING_CONFIRMATION_INTERVAL_MS = 15_000
+export const VOTING_CONFIRMATION_INTERVAL_MS = 15_000
+export const VOTING_IDLE_TIMEOUT_MS = 120_000
+const votingRequests = new InFlightRequests<unknown>()
 
 function isVotingTerminal(phase: VotingRoundPhase): boolean {
   return (
@@ -238,12 +235,20 @@ function isVotingTerminal(phase: VotingRoundPhase): boolean {
   )
 }
 
-function isVotingPending(phase: VotingRoundPhase): boolean {
-  return phase === 'delegation_pending' || phase === 'vote_pending' || phase === 'vote_confirmed'
+function isVotePending(phase: VotingRoundPhase): boolean {
+  return phase === 'vote_pending' || phase === 'vote_confirmed'
+}
+
+function hasVotingBallot(status: VotingRoundStatus): boolean {
+  return hasSavedVotingBallot(status) || isVotePending(status.phase)
 }
 
 function hasVotingWorkToResume(status: VotingRoundStatus): boolean {
-  return hasSavedVotingBallot(status) || isVotingPending(status.phase)
+  return status.phase === 'delegation_pending' || hasVotingBallot(status)
+}
+
+function needsVotingTracking(status: VotingRoundStatus) {
+  return isForegroundComplete(status) && status.trackingPending && !isVotingTerminal(status.phase)
 }
 
 type VotingFooterAction = { kind: 'submit'; disabled: boolean } | { kind: 'resume' } | null
@@ -254,7 +259,9 @@ export function getVotingRoundControls({
   eligibility,
   proposals,
   choices,
-  submissionFailed
+  submissionFailed,
+  submissionRejected = false,
+  paused = false
 }: {
   round: VotingDiscovery['accepted'][number] | null
   status: VotingRoundStatus | null
@@ -262,17 +269,27 @@ export function getVotingRoundControls({
   proposals: readonly VotingProposal[]
   choices: VotingChoices
   submissionFailed: boolean
+  submissionRejected?: boolean
+  paused?: boolean
 }) {
   const phase = status?.phase
   const savedBallot = status !== null && hasSavedVotingBallot(status)
-  const complete = phase === 'shares_confirmed'
-  const submitted =
-    complete || savedBallot || phase === 'vote_pending' || phase === 'vote_confirmed'
+  const complete = status !== null && isForegroundComplete(status)
+  const submitted = complete || (status !== null && hasVotingBallot(status))
   const closed =
     phase === 'expired' || (round !== null && parseVotingDate(round.endsAt).getTime() <= Date.now())
-  const active = round !== null && status !== null && !closed && !isVotingTerminal(status.phase)
+  const registrationRejected =
+    (phase === 'round_rejected' && status?.nextAction === 'delegation_rejected') ||
+    (submissionRejected && (phase === 'delegation_pending' || phase === 'round_prepared'))
+  const active =
+    round !== null &&
+    status !== null &&
+    !closed &&
+    !complete &&
+    !registrationRejected &&
+    !isVotingTerminal(status.phase)
   const resumable = active && hasVotingWorkToResume(status)
-  const autoResume = resumable && savedBallot && !submissionFailed
+  const autoResume = active && savedBallot && !submissionFailed && !paused
   const canChoose = active && !submitted && eligibility?.eligible === true && proposals.length > 0
   const answered = proposals.filter(proposal => choices[proposal.proposalId] !== undefined).length
   const hasSelection = proposals.some(proposal => typeof choices[proposal.proposalId] === 'number')
@@ -280,21 +297,18 @@ export function getVotingRoundControls({
   const canSubmit = canChoose && allAnswered && hasSelection
   let footerAction: VotingFooterAction = null
   if (!autoResume) {
-    if (canSubmit) footerAction = { kind: 'submit', disabled: false }
-    else if (resumable) footerAction = { kind: 'resume' }
-    else if (canChoose) footerAction = { kind: 'submit', disabled: true }
+    if ((paused && active) || (resumable && !canSubmit)) footerAction = { kind: 'resume' }
+    else if (canChoose) footerAction = { kind: 'submit', disabled: !canSubmit }
   }
 
   return {
     complete,
+    tracking: !closed && status !== null && needsVotingTracking(status),
     submitted,
     closed,
-    showStatus:
-      submitted ||
-      phase === 'delegation_pending' ||
-      phase === 'round_prepared' ||
-      phase === 'delegation_confirmed',
+    registrationRejected,
     canChoose,
+    canSubmit,
     answered,
     allSkipped: canChoose && allAnswered && !hasSelection,
     autoResume,
@@ -307,8 +321,12 @@ function nextVotingAction(
   decisions: readonly BallotDecision[] | null
 ): VotingSubmissionAction | null {
   const { phase, nextAction } = status
-  if (isVotingTerminal(phase)) return null
-  if (!decisions && !hasVotingWorkToResume(status)) return null
+  if (isVotingTerminal(phase) || isForegroundComplete(status)) return null
+  if (phase === 'delegation_pending') {
+    return { action: nextAction === 'submit_delegation' ? 'submitDelegation' : 'resumeRound' }
+  }
+  if (hasVotingBallot(status)) return { action: 'resumeRound' }
+  if (!decisions) return null
 
   switch (phase) {
     case 'uninitialized':
@@ -317,13 +335,11 @@ function nextVotingAction(
       return { action: 'prepareRound' }
     case 'round_prepared':
       return { action: 'submitDelegation' }
-    case 'delegation_pending':
-      return { action: nextAction === 'submit_delegation' ? 'submitDelegation' : 'resumeRound' }
     case 'delegation_confirmed':
-      if (hasSavedVotingBallot(status)) return { action: 'resumeRound' }
-      return decisions ? { action: 'submitBallot', decisions } : null
+      if (nextAction !== 'submit_ballot') throw new Error('SUBMISSION_UNKNOWN')
+      return { action: 'submitBallot', decisions }
     default:
-      return { action: 'resumeRound' }
+      return null
   }
 }
 
@@ -334,7 +350,7 @@ function votingActionProgress(
   if (action === 'prepareRound') return 'voting.preparingPower'
   if (action === 'submitDelegation') return 'voting.registering'
   if (status.nextAction === 'submit_shares') return 'voting.deliveringShares'
-  if (status.phase === 'vote_confirmed') return 'voting.waitingFinal'
+  if (status.phase === 'vote_confirmed') return 'voting.confirmingShares'
   if (['poll_delegation', 'poll_vote', 'poll_vote_batch'].includes(status.nextAction)) {
     return 'voting.waitingConfirmation'
   }
@@ -343,49 +359,141 @@ function votingActionProgress(
 
 export async function advanceVotingBallot({
   roundId,
+  walletId,
+  accountId,
   decisions,
+  tracking = false,
   request,
   onProgress,
   onStatus,
   t = english,
-  signal
+  signal: parentSignal
 }: {
   roundId: string
+  walletId?: string
+  accountId?: string
   decisions: readonly BallotDecision[] | null
-  request: (input: VotingSubmissionRequest) => Promise<unknown>
-  onProgress: (message: string) => void
+  tracking?: boolean
+  request: (
+    input: VotingSubmissionRequest,
+    report: (progress: VotingProgress) => void,
+    signal: AbortSignal
+  ) => Promise<unknown>
+  onProgress: (work: VotingWork) => void
   onStatus: (status: VotingRoundStatus) => void
   t?: Translator
   signal?: AbortSignal
 }): Promise<VotingRoundStatus> {
+  parentSignal?.throwIfAborted()
+  const controller = new AbortController()
+  const { signal } = controller
+  const abort = () => controller.abort(parentSignal?.reason)
+  parentSignal?.addEventListener('abort', abort, { once: true })
+  const scope = JSON.stringify([walletId, accountId, roundId])
+  const milestones = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const markProgress = (milestone: string) => {
+    if (milestones.has(milestone)) return
+    milestones.add(milestone)
+    clearTimeout(timer)
+    timer = setTimeout(() => controller.abort(new TimeoutError()), VOTING_IDLE_TIMEOUT_MS)
+  }
+  const report = (progress: VotingProgress) => {
+    if (signal.aborted) return
+    markProgress(progress.stage === 'vote-proof' ? `proof:${progress.proof}` : progress.stage)
+    const message = t(votingProgressLabels[progress.stage])
+    if (progress.stage === 'vote-proof' && progress.proof > 0) {
+      onProgress({ message, count: progress.proof, total: progress.total })
+    } else {
+      onProgress({ message })
+    }
+  }
+  const send = (input: VotingSubmissionRequest) => {
+    signal.throwIfAborted()
+    const key = input.action === 'roundStatus' ? `${scope}:status` : scope
+    const pending = votingRequests.get(key)
+    if (pending && input.action !== 'roundStatus') throw new TimeoutError()
+    const operation =
+      pending ??
+      votingRequests.start([key], () => {
+        signal.throwIfAborted()
+        return request(input, report, signal)
+      })
+    return waitForSharedPromise(operation, signal)
+  }
   const readStatus = async () => {
-    signal?.throwIfAborted()
-    const status = parseVotingRoundStatus(await request({ action: 'roundStatus', roundId }))
-    signal?.throwIfAborted()
+    const status = parseVotingRoundStatus(await send({ action: 'roundStatus', roundId }), roundId)
+    signal.throwIfAborted()
+    markProgress(JSON.stringify(status))
     onStatus(status)
     return status
   }
-  let status = await readStatus()
-  let reviewedBallot = decisions
-  while (true) {
-    const step = nextVotingAction(status, reviewedBallot)
-    if (!step) return status
+  try {
+    markProgress('start')
+    const outstanding = votingRequests.get(scope)
+    let status = await readStatus()
+    if (outstanding) {
+      if (votingRequests.get(scope)) {
+        if (isForegroundComplete(status)) return status
+        throw new TimeoutError()
+      }
+      status = await readStatus()
+    }
+    if (tracking) {
+      if (!needsVotingTracking(status)) return status
+      await send({ action: 'resumeRound', roundId })
+      return await readStatus()
+    }
+    let reviewedBallot = decisions
+    while (true) {
+      signal.throwIfAborted()
+      if (hasVotingBallot(status)) reviewedBallot = null
+      const step = nextVotingAction(status, reviewedBallot)
+      if (!step) return status
 
-    signal?.throwIfAborted()
-    onProgress(t(votingActionProgress(step.action, status)))
-    await request({ ...step, roundId })
-    const next = await readStatus()
-    if (step.action === 'submitBallot') {
-      reviewedBallot = null
-      if (!hasSavedVotingBallot(next) && !isVotingTerminal(next.phase)) {
+      const message = t(votingActionProgress(step.action, status))
+      if (step.action === 'submitDelegation' && status.totalBundles > 0) {
+        onProgress({ message, count: status.completedBundles, total: status.totalBundles })
+      } else if (status.phase === 'vote_pending' && status.totalVotes > 0) {
+        onProgress({ message, count: status.confirmedVotes, total: status.totalVotes })
+      } else {
+        onProgress({ message })
+      }
+      try {
+        await send({ ...step, roundId })
+      } catch (cause) {
+        signal.throwIfAborted()
+        const latest = await readStatus().catch(() => null)
+        signal.throwIfAborted()
+        if (latest && isForegroundComplete(latest)) return latest
+        throw cause
+      }
+      const next = await readStatus()
+      if (isForegroundComplete(next)) return next
+      if (
+        step.action === 'submitBallot' &&
+        !hasSavedVotingBallot(next) &&
+        !isVotingTerminal(next.phase)
+      ) {
         throw new Error('SUBMISSION_UNKNOWN')
       }
+      if (next.phase === status.phase && next.nextAction === status.nextAction) {
+        if (
+          step.action === 'submitDelegation' &&
+          next.completedBundles <= status.completedBundles
+        ) {
+          throw new Error('SUBMISSION_UNKNOWN')
+        }
+        if (next.phase !== 'delegation_pending' && !isVotePending(next.phase))
+          throw new Error('SUBMISSION_UNKNOWN')
+        await waitForDelayOrAbort(VOTING_CONFIRMATION_INTERVAL_MS, signal)
+      }
+      status = next
     }
-    if (next.phase === status.phase && next.nextAction === status.nextAction) {
-      if (!isVotingPending(next.phase)) throw new Error('SUBMISSION_UNKNOWN')
-      await waitForDelayOrAbort(VOTING_CONFIRMATION_INTERVAL_MS, signal)
-    }
-    status = next
+  } finally {
+    clearTimeout(timer)
+    parentSignal?.removeEventListener('abort', abort)
+    controller.abort()
   }
 }
 
@@ -475,16 +583,36 @@ export function parseVotingEligibility(value: unknown): VotingEligibility {
   }
 }
 
-export function parseVotingRoundStatus(value: unknown): VotingRoundStatus {
+export function parseVotingRoundStatus(
+  value: unknown,
+  expectedRoundId?: string
+): VotingRoundStatus {
   const input = record(value, 'voting status')
+  const roundId = requiredString(input.roundId, 'round ID')
+  if (expectedRoundId !== undefined && roundId !== expectedRoundId)
+    throw new Error('RECOVERY_CONFLICT')
+  const phase = parsePhase(input.phase)
+  const { foregroundComplete, trackingPending } = input
+  const confirmedVotes = requiredSafeInteger(input.confirmedVotes, 'confirmed vote count')
+  const totalVotes = requiredSafeInteger(input.totalVotes, 'total vote count')
+  if (
+    typeof foregroundComplete !== 'boolean' ||
+    typeof trackingPending !== 'boolean' ||
+    ((foregroundComplete || phase === 'shares_confirmed') && confirmedVotes !== totalVotes) ||
+    (phase === 'shares_confirmed' && trackingPending)
+  ) {
+    throw new Error('Invalid voting completion status')
+  }
   return {
-    roundId: requiredString(input.roundId, 'round ID'),
-    phase: parsePhase(input.phase),
+    roundId,
+    phase,
+    foregroundComplete,
+    trackingPending,
     completedBundles: requiredSafeInteger(input.completedBundles, 'completed bundle count'),
     totalBundles: requiredSafeInteger(input.totalBundles, 'total bundle count'),
     nextAction: requiredString(input.nextAction, 'next voting action'),
-    confirmedVotes: requiredSafeInteger(input.confirmedVotes, 'confirmed vote count'),
-    totalVotes: requiredSafeInteger(input.totalVotes, 'total vote count'),
+    confirmedVotes,
+    totalVotes,
     confirmedHelpers: requiredSafeInteger(input.confirmedHelpers, 'confirmed helper count'),
     requiredHelpers: requiredSafeInteger(input.requiredHelpers, 'required helper count')
   }

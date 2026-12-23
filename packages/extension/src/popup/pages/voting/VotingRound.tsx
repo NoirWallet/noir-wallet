@@ -1,4 +1,5 @@
 import { Icon } from '@iconify/react'
+import { useLayoutEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useTranslation } from '@/i18n'
 import { Button } from '@/popup/components/ui/button'
@@ -8,7 +9,96 @@ import { PageHeader } from '@/popup/components/common/PageHeader'
 import { useWalletStore } from '@/store/wallet-store'
 import { useVotingRound } from '@/popup/hooks/useVotingRound'
 import { cn } from '@/lib/utils'
-import { formatVotingDate, formatVotingZec, votingStatusLabel } from '@/lib/voting'
+import { formatVotingDate, formatVotingZec, type VotingWork } from '@/lib/voting'
+import { useNavigate } from '@/popup/provider/Router'
+import type { VotingRoundStatus } from '@/core/worker/types'
+
+function VotingProgress({ work }: { work: VotingWork }) {
+  const { message, count, total } = work
+  const measured = count !== undefined && total !== undefined && total > 0 && count <= total
+  return (
+    <div role="status" className="space-y-2 py-1 text-sm font-medium">
+      <div
+        className={cn('flex items-center gap-2', measured ? 'justify-between' : 'justify-center')}
+      >
+        {!measured && (
+          <Icon
+            icon="lucide:loader-circle"
+            width={16}
+            className="shrink-0 animate-spin text-primary"
+          />
+        )}
+        <span>{message}</span>
+        {measured && (
+          <span className="text-xs tabular-nums text-wallet-secondary">
+            {count}/{total}
+          </span>
+        )}
+      </div>
+      {measured && (
+        <div
+          role="progressbar"
+          aria-label={message}
+          aria-valuenow={count}
+          aria-valuemin={0}
+          aria-valuemax={total}
+          className="h-1 overflow-hidden rounded-full bg-card"
+        >
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${(count / total) * 100}%` }}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
+
+function VotingReceipt({ status }: { status: VotingRoundStatus }) {
+  const { t } = useTranslation()
+  if (!status.totalVotes)
+    return (
+      <p role="status" className="text-sm text-muted">
+        {t('voting.noVotesSubmitted')}
+      </p>
+    )
+  const final = status.phase === 'shares_confirmed'
+  const summary = (
+    <span className="flex items-center gap-3">
+      <Icon icon="lucide:circle-check" width={22} className="shrink-0 text-primary" />
+      <span className="flex-1 space-y-1" role="status">
+        <span className="block text-sm font-medium text-primary">
+          {t(final ? 'voting.voteConfirmed' : 'voting.voteSubmitted')}
+        </span>
+        <span className="block text-xs text-wallet-secondary">
+          {t('voting.votesConfirmed', { count: status.confirmedVotes, total: status.totalVotes })}
+        </span>
+      </span>
+      {status.requiredHelpers > 0 && (
+        <Icon
+          icon="lucide:chevron-down"
+          width={16}
+          className="text-wallet-secondary group-open:rotate-180"
+        />
+      )}
+    </span>
+  )
+  if (!status.requiredHelpers) return summary
+  return (
+    <details className="group rounded-xl bg-primary/10 p-3">
+      <summary className="cursor-pointer list-none">{summary}</summary>
+      <div className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-wallet-secondary">
+        {!final && status.trackingPending && <p>{t('voting.waitingFinal')}</p>}
+        <p>
+          {t('voting.sharesConfirmed', {
+            count: status.confirmedHelpers,
+            total: status.requiredHelpers
+          })}
+        </p>
+      </div>
+    </details>
+  )
+}
 
 export function VotingRound() {
   const { t } = useTranslation()
@@ -47,33 +137,40 @@ function VotingRoundContent({
   accountId: string
 }) {
   const { t, locale } = useTranslation()
+  const { goBackIfPrevious, replace } = useNavigate()
   const {
     round,
     proposals,
     eligibility,
     status,
     choices,
-    setChoices,
+    savedChoices,
+    choose,
     loading,
     working,
+    paused,
     busy,
+    readPaused,
     readError,
     eligibilityError,
+    registrationStatus,
     submissionError,
     refresh,
     controls,
     runFooterAction
   } = useVotingRound({ roundId, walletId, accountId })
-  const phase = status?.phase
-  const { complete, submitted, closed, showStatus, canChoose, answered, allSkipped, footerAction } =
-    controls
+  const { complete, submitted, closed, canChoose, answered, allSkipped, footerAction } = controls
+  const showPaused = paused && footerAction?.kind === 'resume'
+  const content = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (complete) content.current?.scrollTo({ top: 0 })
+  }, [complete])
 
   return (
     <div className="page-container">
       <PageHeader
         title={t('voting.poll')}
         showBack
-        backDisabled={working !== null && !submitted}
         rightContent={
           <Button
             variant="ghost"
@@ -91,9 +188,16 @@ function VotingRoundContent({
           </Button>
         }
       />
-      <div className="page-content space-y-4">
-        {readError && <InlineError message={readError} onRetry={refresh} retrying={busy} />}
-        {submissionError && !complete && <InlineError message={submissionError} />}
+      <div ref={content} className="page-content space-y-4">
+        {readError && (
+          <InlineError
+            message={readError}
+            tone={readPaused ? 'muted' : 'error'}
+            retryLabel={readPaused ? t('voting.resume') : undefined}
+            onRetry={refresh}
+            retrying={busy}
+          />
+        )}
         {loading && !round && <ListSkeleton rows={3} label={t('voting.loadingPoll')} card />}
         {round && (
           <>
@@ -153,118 +257,96 @@ function VotingRoundContent({
                 <span className="text-muted">{t('voting.checkingPower')}</span>
               )}
             </section>
-            {(working || showStatus) && (
-              <section className="space-y-2 rounded-xl border border-border p-3" aria-live="polite">
-                <div className={cn('text-sm font-medium', complete && 'text-primary')}>
-                  {phase === 'vote_confirmed' && status
-                    ? votingStatusLabel(status, t)
-                    : (working ?? (status && votingStatusLabel(status, t)))}
-                </div>
-                {phase === 'vote_confirmed' && !submissionError && (
-                  <p className="text-xs text-muted">{working ?? t('voting.waitingFinal')}</p>
-                )}
-                {status &&
-                  (phase === 'delegation_pending' || phase === 'round_prepared') &&
-                  status.totalBundles > 0 && (
-                    <p className="text-xs text-muted">
-                      {t('voting.powerRegistered', {
-                        count: status.completedBundles,
-                        total: status.totalBundles
-                      })}
-                    </p>
-                  )}
-                {submitted && status && status.totalVotes > 0 && (
-                  <p className="text-xs text-muted">
-                    {t('voting.votesConfirmed', {
-                      count: status.confirmedVotes,
-                      total: status.totalVotes
-                    })}
-                  </p>
-                )}
-                {phase === 'vote_confirmed' && status && status.requiredHelpers > 0 && (
-                  <p className="text-xs text-muted">
-                    {t('voting.sharesConfirmed', {
-                      count: status.confirmedHelpers,
-                      total: status.requiredHelpers
-                    })}
-                  </p>
-                )}
-              </section>
-            )}
+            {complete && status && <VotingReceipt status={status} />}
             <div className="flex items-center justify-between gap-2 text-sm">
               <h3 className="font-medium">
                 {t('voting.proposals', { count: proposals.length || round.proposalCount })}
               </h3>
+              {registrationStatus && (
+                <span role="status" className="text-right text-xs text-muted">
+                  {registrationStatus}
+                </span>
+              )}
               {canChoose && (
                 <span className="text-xs text-muted">
                   {t('voting.answered', { count: answered, total: proposals.length })}
                 </span>
               )}
             </div>
-            {proposals.map((proposal, index) => (
-              <section
-                key={proposal.proposalId}
-                className="space-y-3 rounded-xl border border-border p-3"
-              >
-                <h4 className="text-sm font-medium leading-5">
-                  <span className="mr-2 text-muted">{index + 1}.</span>
-                  {proposal.title}
-                </h4>
-                {canChoose ? (
-                  <div role="radiogroup" aria-label={proposal.title} className="space-y-2">
-                    <div
-                      className={cn(
-                        'grid gap-2',
-                        proposal.options.length <= 3 ? 'grid-cols-3' : 'grid-cols-1'
-                      )}
-                    >
-                      {proposal.options.map((option, optionIndex) => (
-                        <button
-                          key={optionIndex}
-                          type="button"
-                          role="radio"
-                          aria-checked={choices[proposal.proposalId] === optionIndex}
-                          disabled={busy}
-                          onClick={() =>
-                            setChoices(current => ({
-                              ...current,
-                              [proposal.proposalId]: optionIndex
-                            }))
-                          }
-                          className={cn(
-                            'flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-2 text-xs hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
-                            choices[proposal.proposalId] === optionIndex &&
-                              'border-primary bg-primary/10 text-primary'
-                          )}
-                        >
-                          {choices[proposal.proposalId] === optionIndex && (
-                            <Icon icon="lucide:check" width={12} className="shrink-0" />
-                          )}
-                          {option}
-                        </button>
-                      ))}
+            {proposals.map((proposal, index) => {
+              const saved = savedChoices[proposal.proposalId]
+              return (
+                <section
+                  key={proposal.proposalId}
+                  className="space-y-3 rounded-xl border border-border p-3"
+                >
+                  <h4 className="text-sm font-medium leading-5">
+                    <span className="mr-2 text-muted">{index + 1}.</span>
+                    {proposal.title}
+                  </h4>
+                  {canChoose ? (
+                    <div role="radiogroup" aria-label={proposal.title} className="space-y-2">
+                      <div
+                        className={cn(
+                          'grid gap-2',
+                          proposal.options.length <= 3 ? 'grid-cols-3' : 'grid-cols-1'
+                        )}
+                      >
+                        {proposal.options.map((option, optionIndex) => (
+                          <button
+                            key={optionIndex}
+                            type="button"
+                            role="radio"
+                            aria-checked={choices[proposal.proposalId] === optionIndex}
+                            disabled={busy}
+                            onClick={() => choose(proposal.proposalId, optionIndex)}
+                            className={cn(
+                              'flex min-h-9 items-center justify-center gap-1 rounded-lg border border-border px-2 py-2 text-xs hover:bg-card focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50',
+                              choices[proposal.proposalId] === optionIndex &&
+                                'border-primary bg-primary/10 text-primary'
+                            )}
+                          >
+                            {choices[proposal.proposalId] === optionIndex && (
+                              <Icon icon="lucide:check" width={12} className="shrink-0" />
+                            )}
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={choices[proposal.proposalId] === 'skip'}
+                        disabled={busy}
+                        onClick={() => choose(proposal.proposalId, 'skip')}
+                        className="inline-flex items-center gap-1 py-1 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                      >
+                        {choices[proposal.proposalId] === 'skip' && (
+                          <Icon icon="lucide:check" width={12} />
+                        )}
+                        {t('voting.skipProposal')}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={choices[proposal.proposalId] === 'skip'}
-                      disabled={busy}
-                      onClick={() =>
-                        setChoices(current => ({ ...current, [proposal.proposalId]: 'skip' }))
-                      }
-                      className="inline-flex items-center gap-1 py-1 text-xs text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
-                    >
-                      {choices[proposal.proposalId] === 'skip' && (
-                        <Icon icon="lucide:check" width={12} />
-                      )}
-                      {t('voting.skipProposal')}
-                    </button>
-                  </div>
-                ) : (
-                  !submitted && <p className="text-xs text-muted">{proposal.options.join(' · ')}</p>
-                )}
-              </section>
-            ))}
+                  ) : submitted ? (
+                    saved === 'skip' ? (
+                      <p className="text-xs text-muted">{t('voting.skipped')}</p>
+                    ) : (
+                      saved !== undefined &&
+                      proposal.options[saved] && (
+                        <p className="flex items-start gap-1.5 text-xs text-primary">
+                          <Icon icon="lucide:check" width={14} className="shrink-0" />
+                          {proposal.options[saved]}
+                        </p>
+                      )
+                    )
+                  ) : (
+                    !controls.registrationRejected && (
+                      <p className="text-xs text-muted">{proposal.options.join(' · ')}</p>
+                    )
+                  )}
+                </section>
+              )
+            })}
             {allSkipped && (
               <p role="status" className="text-xs text-warning">
                 {t('voting.chooseAtLeastOne')}
@@ -273,16 +355,40 @@ function VotingRoundContent({
           </>
         )}
       </div>
-      {!busy && footerAction && (
+      {complete ? (
         <div className="page-footer">
           <Button
             className="w-full"
-            onClick={runFooterAction}
-            disabled={footerAction.kind === 'submit' && footerAction.disabled}
+            onClick={() => {
+              if (!goBackIfPrevious('/voting')) replace('/voting')
+            }}
           >
-            {t(footerAction.kind === 'resume' ? 'voting.resume' : 'voting.submit')}
+            {t('common.done')}
           </Button>
         </div>
+      ) : (
+        (working || (!busy && (footerAction || submissionError))) && (
+          <div className="page-footer space-y-2">
+            {working ? (
+              <VotingProgress work={working} />
+            ) : showPaused ? (
+              <p role="status" className="text-xs text-muted">
+                {t('voting.paused')}
+              </p>
+            ) : submissionError ? (
+              <InlineError message={submissionError} />
+            ) : null}
+            {!busy && footerAction && (
+              <Button
+                className="w-full"
+                onClick={runFooterAction}
+                disabled={footerAction.kind === 'submit' && footerAction.disabled}
+              >
+                {t(footerAction.kind === 'resume' ? 'voting.resume' : 'voting.submit')}
+              </Button>
+            )}
+          </div>
+        )
       )}
     </div>
   )
