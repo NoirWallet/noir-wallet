@@ -12,6 +12,7 @@ import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { startUnlockTiming, type UnlockTiming } from '@/popup/services/unlock-timing'
 import {
   getUnlockFailureFeedback,
   type UnlockFeedback
@@ -20,7 +21,7 @@ import { useTranslation } from '@/i18n'
 import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 
 interface UnlockFormProps {
-  onUnlockSuccess?: () => void | Promise<void>
+  onUnlockSuccess?: (timing: UnlockTiming) => void | Promise<void>
   onSessionRestored?: () => void
   onCancel?: () => void
   showCancelButton?: boolean
@@ -120,11 +121,13 @@ export function UnlockForm({
       return
     }
 
+    const timing = startUnlockTiming()
     setIsLoading(true)
     setFeedback(null)
 
     try {
-      const result = await zcashWalletRuntimeClient.unlock(password)
+      const result = await zcashWalletRuntimeClient.unlock(password, timing?.id)
+      timing?.mark(result.success ? 'background-roundtrip' : 'background-rejected')
       if (result.needsHardwareReconnect) {
         window.location.reload()
         return
@@ -138,10 +141,11 @@ export function UnlockForm({
       }
       if (result.success) {
         await rehydrateWalletStore()
+        timing?.mark('page-store')
         setPassword('')
 
         if (onUnlockSuccess) {
-          await onUnlockSuccess()
+          await onUnlockSuccess(timing)
         }
       } else if (result.isLocked) {
         setIsAccountLocked(true)
@@ -150,6 +154,7 @@ export function UnlockForm({
         setFeedback(getUnlockFailureFeedback(result))
       }
     } catch (err) {
+      timing?.mark('failed')
       setFeedback({ kind: 'form', message: classifyError(err).userMessage })
     } finally {
       setIsLoading(false)

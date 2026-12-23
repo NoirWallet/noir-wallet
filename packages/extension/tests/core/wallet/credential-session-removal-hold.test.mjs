@@ -78,15 +78,43 @@ async function storedDescriptor() {
   return (await chrome.storage.session.get(DESCRIPTOR_KEY))[DESCRIPTOR_KEY]
 }
 
-test('a credential rotation hold keeps a mismatched session, and lock still clears it', async t => {
-  t.mock.method(
+test('concurrent session checks share attestation only until a lock is queued', async context => {
+  const session = new CredentialSessionCoordinator()
+  const current = descriptor('generation-1')
+  await chrome.storage.session.set({ [DESCRIPTOR_KEY]: current })
+  const inventory = context.mock.method(
     credentialLifecycle,
     'getActiveCredentialSessionDescriptorInventory',
     async () => ({
-      softwareCredentials: [{ keyDomainId: 'wallet-1', credentialGenerationId: 'generation-2' }],
+      softwareCredentials: current.unlockedCredentials,
       hardwareCredentialCount: 0
     })
   )
+  context.mock.method(chrome.runtime, 'sendMessage', (message, callback) => {
+    callback({ result: message.method === 'session.attest' ? current : true })
+  })
+  const first = session.hasUnlockSession()
+  const second = session.hasUnlockSession()
+  const lock = session.lock()
+  const afterLock = session.hasUnlockSession()
+  assert.deepEqual(await Promise.all([first, second, lock, afterLock]), [
+    true,
+    true,
+    undefined,
+    false
+  ])
+  assert.equal(inventory.mock.callCount(), 1)
+  await chrome.storage.session.set({ [DESCRIPTOR_KEY]: current })
+  assert.equal(await session.hasUnlockSession(), true)
+  assert.equal(inventory.mock.callCount(), 2)
+  await session.lock()
+})
+
+test('a credential rotation hold keeps a mismatched session, and lock still clears it', async t => {
+  t.mock.method(credentialLifecycle, 'getActiveCredentialSessionDescriptorInventory', async () => ({
+    softwareCredentials: [{ keyDomainId: 'wallet-1', credentialGenerationId: 'generation-2' }],
+    hardwareCredentialCount: 0
+  }))
 
   const mismatched = new CredentialSessionCoordinator()
   await chrome.storage.session.set({ [DESCRIPTOR_KEY]: descriptor('generation-1') })

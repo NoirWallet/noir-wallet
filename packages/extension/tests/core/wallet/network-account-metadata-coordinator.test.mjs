@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { NetworkAccountMetadataCoordinator } from '../../../src/infrastructure/keyring/network-account-metadata-coordinator.ts'
+import {
+  NetworkAccountMetadataCoordinator,
+  networkMetadataInventory
+} from '../../../src/infrastructure/keyring/network-account-metadata-coordinator.ts'
 import { parseStorageV2Snapshot } from '../../../src/infrastructure/persistence/schema/storage-v2-validation.ts'
 
 const source = parseStorageV2Snapshot({
@@ -119,6 +122,32 @@ test.describe('Network Account metadata coordinator', () => {
       addedChainAccounts: 4
     })
     const active = repository.readActive()
+    const local = {
+      id: input.accountId,
+      derivationIndex: input.accountIndex,
+      networkAddresses: { testnet: input.zcashAddresses },
+      networkBirthdayHeights: { testnet: 0 }
+    }
+    const check = networkMetadataInventory(active, 'testnet')
+    const entry = check(input.keyDomainId, local)
+    expect(entry.complete(true, true, null)).toBe(true)
+    expect(
+      entry.complete(true, true, {
+        address: 'other.testnet',
+        implicitAddress: input.near.implicitAddress
+      })
+    ).toBe(false)
+    expect(
+      check(input.keyDomainId, { ...local, derivationIndex: 1 }).complete(true, true, null)
+    ).toBe(false)
+    const missingBitcoin = networkMetadataInventory(
+      {
+        ...active,
+        addresses: active.addresses.filter(address => address.scheme !== 'bitcoin-p2wpkh')
+      },
+      'testnet'
+    )
+    expect(missingBitcoin(input.keyDomainId, local).complete(true, true, null)).toBe(false)
     expect(active.chainAccounts.map(account => account.scope.chainId).sort()).toEqual([
       'bip122:000000000933ea01ad0ee984209779ba',
       'bip122:05a60a92d99d85997cce3b87616c089f',

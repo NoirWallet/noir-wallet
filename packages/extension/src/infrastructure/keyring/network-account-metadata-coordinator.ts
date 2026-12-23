@@ -9,9 +9,9 @@ import {
 import { bytesToHex } from '@/lib/bytes'
 import { commitCredentialBoundStorageV2Pointer } from '@/core/keyring/application'
 import { parseKeyDomainId, type KeyDomainId } from '@/core/keyring/domain'
-import { parseChainId } from '@/core/chains/registry'
+import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/registry'
 import type { DerivedBitcoinAddress } from '@/core/chains/bitcoin'
-import { getNearNetworkConfig } from '@/config/networks'
+import { getNearNetworkConfig, getSolanaNetworkConfig } from '@/config/networks'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearAccountId,
@@ -19,7 +19,7 @@ import {
 } from '@/core/chains/near'
 import { applyPinnedNearIdentity } from '@/infrastructure/chains/near'
 import { parseSolanaPublicKey } from '@/core/chains/solana'
-import type { AccountAddresses, Network } from '@/types'
+import type { AccountAddresses, AccountData, Network } from '@/types'
 import {
   parseStorageV2GenerationId,
   parseStorageV2Snapshot,
@@ -29,6 +29,7 @@ import {
   STORAGE_V2_SCHEMA_VERSION,
   type CredentialRepository,
   type StorageV2GenerationId,
+  type StorageV2Snapshot,
   type StorageV2Repository
 } from '@/ports/repositories'
 
@@ -89,6 +90,143 @@ export interface SynchronizeNetworkAccountMetadataResult {
 const MAX_COMMIT_ATTEMPTS = 3
 const NEAR_MAINNET_CHAIN_ID = getNearNetworkConfig('mainnet').chainId
 const TEXT_ENCODER = new TextEncoder()
+
+function ed25519Path(family: 'near' | 'solana', index: number) {
+  return family === 'solana' ? `m/44'/501'/${index}'/0'` : `m/44'/397'/${index}'`
+}
+
+function zcashPath(network: Network, index: number) {
+  return `m/32'/${network === 'mainnet' ? 133 : 1}'/${index}'`
+}
+
+export function networkMetadataInventory(snapshot: StorageV2Snapshot, network: Network) {
+  const software = new Set<string>(
+    snapshot.keyDomains.filter(domain => domain.source.kind === 'software').map(domain => domain.id)
+  )
+  const scope = (walletId: string, accountId: string) => JSON.stringify([walletId, accountId])
+  const accounts = new Map(
+    snapshot.accounts.map(account => [scope(account.keyDomainId, account.id), account.accountIndex])
+  )
+  const chains = new Map<string, ChainAccount[]>()
+  const addresses = new Map<string, Address[]>()
+  for (const chain of snapshot.chainAccounts) {
+    const key = scope(chain.scope.keyDomainId, chain.scope.accountId)
+    const list = chains.get(key) ?? []
+    list.push(chain)
+    chains.set(key, list)
+  }
+  for (const address of snapshot.addresses) {
+    const list = addresses.get(address.chainAccountId) ?? []
+    list.push(address)
+    addresses.set(address.chainAccountId, list)
+  }
+  return (walletId: string, account: AccountData) => {
+    const key = scope(walletId, account.id)
+    const index = account.derivationIndex
+    const entries = chains.get(key) ?? []
+    const nearChainIds = entries
+      .map(entry => entry.scope.chainId)
+      .filter(id => id.startsWith('near:'))
+    function matches(
+      chainId: string,
+      scheme: string,
+      path: string,
+      addressScheme: string,
+      expected?: string
+    ) {
+      const chain = entries.find(entry => entry.scope.chainId === chainId)
+      if (
+        !chain ||
+        chain.derivation.scheme !== scheme ||
+        chain.derivation.path !== path ||
+        chain.identity.kind !== 'account-identifier' ||
+        (expected !== undefined && chain.identity.value !== expected)
+      )
+        return false
+      const identity = chain.identity.value
+      return (
+        addresses
+          .get(chain.id)
+          ?.some(
+            address =>
+              address.scheme === addressScheme &&
+              address.value === identity &&
+              (addressScheme === 'near'
+                ? address.preferredForReceive
+                : address.derivation?.scheme === scheme && address.derivation.path === path)
+          ) === true
+      )
+    }
+    function complete(solana: boolean, near: boolean, pin: PinnedNearIdentitySource | null) {
+      const local = account.networkAddresses?.[network]
+      if (
+        !software.has(walletId) ||
+        accounts.get(key) !== index ||
+        !local?.shielded ||
+        !local.transparent ||
+        account.networkBirthdayHeights?.[network] === undefined
+      )
+        return false
+      const zcashId = getZcashChainId(network)
+      const zcash = entries.find(entry => entry.scope.chainId === zcashId)
+      const receivers = zcash && addresses.get(zcash.id)
+      if (
+        !matches(
+          zcashId,
+          'zip32-unified',
+          zcashPath(network, index),
+          'zcash-full-unified',
+          local.fullUnified ?? local.shielded
+        ) ||
+        !receivers?.some(
+          address =>
+            address.scheme === 'zcash-transparent-p2pkh' && address.value === local.transparent
+        ) ||
+        !receivers.some(
+          address => address.scheme === 'zcash-shielded-unified' && address.value === local.shielded
+        )
+      )
+        return false
+      if (
+        !matches(
+          getBitcoinChainId(network),
+          'bip84',
+          `m/84'/${network === 'mainnet' ? 0 : 1}'/${index}'/0/0`,
+          'bitcoin-p2wpkh'
+        )
+      )
+        return false
+      if (
+        solana &&
+        !matches(
+          getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId,
+          'slip10',
+          ed25519Path('solana', index),
+          'solana'
+        )
+      )
+        return false
+      if (!near) return true
+      const nearId = getNearNetworkConfig(network).chainId
+      const chain = entries.find(entry => entry.scope.chainId === nearId)
+      const path = ed25519Path('near', index)
+      return (
+        !!chain &&
+        matches(nearId, 'slip10', path, 'near', pin?.address) &&
+        addresses
+          .get(chain.id)
+          ?.some(
+            address =>
+              address.scheme === 'near' &&
+              address.derivation?.scheme === 'slip10' &&
+              address.derivation.path === path &&
+              (!pin?.implicitAddress || pin.implicitAddress === address.value)
+          ) === true
+      )
+    }
+    return { nearChainIds, complete }
+  }
+}
 
 interface NetworkAddressDefinition {
   readonly role: string
@@ -175,8 +313,7 @@ function normalizeEd25519Account(
   if (chainId.namespace !== family) {
     throw new Error(`Network Account metadata requires a ${family} chain`)
   }
-  const expectedPath =
-    family === 'solana' ? `m/44'/501'/${accountIndex}'/0'` : `m/44'/397'/${accountIndex}'`
+  const expectedPath = ed25519Path(family, accountIndex)
   if (value.derivationPath !== expectedPath) {
     throw new Error(`Network Account metadata ${family} derivation index mismatch`)
   }
@@ -316,7 +453,7 @@ export class NetworkAccountMetadataCoordinator {
           throw new Error('Network Account metadata derivation index mismatch')
         }
         const scope = `${input.keyDomainId}:${input.accountId}`
-        const coinType = input.zcashNetwork === 'mainnet' ? 133 : 1
+        const path = zcashPath(input.zcashNetwork, input.accountIndex)
         const zcashIdentity = input.zcashAddresses.fullUnified ?? input.zcashAddresses.shielded
         const near = await this.nearAccountForSync(input)
         const definitions: NetworkChainAccountDefinition[] = [
@@ -325,7 +462,7 @@ export class NetworkAccountMetadataCoordinator {
             role: `zcash:${input.zcashChainId}`,
             derivation: {
               scheme: 'zip32-unified',
-              path: `m/32'/${coinType}'/${input.accountIndex}'`
+              path
             },
             identity: zcashIdentity,
             addresses: [
@@ -336,7 +473,7 @@ export class NetworkAccountMetadataCoordinator {
                 purpose: 'identity' as const,
                 derivation: {
                   scheme: 'zip32-unified',
-                  path: `m/32'/${coinType}'/${input.accountIndex}'`
+                  path
                 },
                 rotatable: false,
                 preferredForReceive: false,

@@ -118,6 +118,7 @@ import {
   withTaskWalletsTotal
 } from '../services/task-wallets-presentation'
 import { TaskWalletsHomeRow } from '../components/portfolio/TaskWalletsHomeRow'
+import { finishUnlockTiming } from '@/popup/services/unlock-timing'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
@@ -129,6 +130,7 @@ export function Home({
   onSwitchAccount,
   onSwitchSettled
 }: ReturnType<typeof useAccountSwitch>) {
+  useEffect(finishUnlockTiming, [])
   const { t } = useTranslation()
   const { confirm } = useDialog()
   const navigate = useNavigate()

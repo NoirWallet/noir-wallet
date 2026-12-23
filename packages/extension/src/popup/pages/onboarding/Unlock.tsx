@@ -10,6 +10,7 @@ import {
   readRecoverableNamedAccount
 } from '@/popup/pages/near/near-named-account-client'
 import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
+import type { UnlockTiming } from '@/popup/services/unlock-timing'
 
 export function Unlock() {
   const { replace } = useNavigate()
@@ -28,24 +29,32 @@ export function Unlock() {
   const targetUrl = requestId
     ? `${redirect}${redirect.includes('?') ? '&' : '?'}requestId=${requestId}`
     : redirect
-  const resumeWallet = useCallback(() => {
-    void (async () => {
-      const recovery = await readRecoverableNamedAccount()
-      const recovered = namedAccountRecoveryPath(recovery, redirect)
-      if (recovered) {
-        replace(recovered)
-        return
-      }
-      if ((await readNearImportAccountPage()) !== null) {
-        replace(NEAR_NAMED_ACCOUNT_PATH)
-        return
-      }
-      replace(targetUrl)
-    })()
-  }, [redirect, replace, targetUrl])
+  const resumeWallet = useCallback(
+    (timing?: UnlockTiming) => {
+      void (async () => {
+        const recovery = await readRecoverableNamedAccount()
+        const recovered = namedAccountRecoveryPath(recovery, redirect)
+        if (recovered) {
+          timing?.mark('redirect-recovery')
+          replace(recovered)
+          return
+        }
+        if ((await readNearImportAccountPage()) !== null) {
+          timing?.mark('redirect-import')
+          replace(NEAR_NAMED_ACCOUNT_PATH)
+          return
+        }
+        if (targetUrl.split('?')[0] === '/') timing?.navigateHome()
+        else timing?.mark('redirect')
+        replace(targetUrl)
+      })()
+    },
+    [redirect, replace, targetUrl]
+  )
 
-  const handleUnlockSuccess = async () => {
+  const handleUnlockSuccess = async (timing: UnlockTiming) => {
     await SecureStorage.saveLastActivityTime()
+    timing?.mark('page-activity')
 
     // For dApp unlock windows, close after sending success message
     if (fromDapp) {
@@ -55,11 +64,12 @@ export function Unlock() {
         console.warn('[Unlock] Failed to send message:', error)
       }
       // Close the unlock window, dApp will retry its request
+      timing?.mark('close-prompt')
       finishExtensionPrompt()
       return
     }
 
-    resumeWallet()
+    resumeWallet(timing)
   }
 
   return (

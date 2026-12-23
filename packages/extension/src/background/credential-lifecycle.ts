@@ -78,7 +78,10 @@ import {
   SETTINGS_STORAGE_KEY,
   resolvePersistedNetworkChainEndpointSettings
 } from '@/lib/wallet-settings-storage'
-import { NetworkAccountMetadataCoordinator } from '@/infrastructure/keyring/network-account-metadata-coordinator'
+import {
+  NetworkAccountMetadataCoordinator,
+  networkMetadataInventory
+} from '@/infrastructure/keyring/network-account-metadata-coordinator'
 import type {
   NearIdentityChange,
   NetworkAccountMetadataInput
@@ -456,20 +459,10 @@ export class CredentialLifecycleCoordinator {
     return operation
   }
 
-  async readNearChainIdsByAccount(): Promise<ReadonlyMap<string, readonly string[]>> {
-    const pointer = await this.storageRepository.getActivePointer()
-    if (!pointer) return new Map()
-    const snapshot = await this.storageRepository.getSnapshot(pointer.generationId)
-    if (!snapshot) return new Map()
-    const chains = new Map<string, string[]>()
-    for (const chainAccount of snapshot.chainAccounts) {
-      if (!chainAccount.scope.chainId.startsWith('near:')) continue
-      const key = `${chainAccount.scope.keyDomainId}:${chainAccount.scope.accountId}`
-      const current = chains.get(key)
-      if (current) current.push(chainAccount.scope.chainId)
-      else chains.set(key, [chainAccount.scope.chainId])
-    }
-    return chains
+  async readNetworkMetadataInventory(network: Network) {
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    if (!snapshot) throw new Error('Storage V2 is not active')
+    return networkMetadataInventory(snapshot, network)
   }
 
   synchronizeNetworkAccountMetadata(values: readonly NetworkAccountMetadataInput[]) {
@@ -779,31 +772,16 @@ export class CredentialLifecycleCoordinator {
     return journal?.phase === 'committing' || journal?.phase === 'committed-pending-cleanup'
   }
 
-  async getActiveSoftwareCredentialDescriptorInventory(): Promise<
-    readonly Readonly<{ keyDomainId: string; credentialGenerationId: string }>[]
-  > {
-    const records = await this.loadActiveSoftwareCredentialRecords()
-    return Object.freeze(
-      records.map(record =>
-        Object.freeze({
-          keyDomainId: record.keyDomainId,
-          credentialGenerationId: record.manifest.credentialGenerationId
-        })
-      )
-    )
-  }
-
   async getActiveCredentialSessionDescriptorInventory(): Promise<ActiveCredentialSessionDescriptorInventory> {
-    const { snapshot, softwareRecords } = await this.loadActiveCredentialState()
+    const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
+    const softwareCredentials = await this.readCredentialInventory(snapshot, record =>
+      Object.freeze({
+        keyDomainId: record.keyDomainId,
+        credentialGenerationId: record.manifest.credentialGenerationId
+      })
+    )
     return Object.freeze({
-      softwareCredentials: Object.freeze(
-        softwareRecords.map(record =>
-          Object.freeze({
-            keyDomainId: record.keyDomainId,
-            credentialGenerationId: record.manifest.credentialGenerationId
-          })
-        )
-      ),
+      softwareCredentials,
       hardwareCredentialCount:
         snapshot?.keyDomains.filter(keyDomain => keyDomain.source.kind === 'hardware').length ?? 0
     })
@@ -1114,51 +1092,64 @@ export class CredentialLifecycleCoordinator {
     }>
   > {
     const snapshot = await readActiveStorageV2Snapshot(this.storageRepository)
-    if (!snapshot) return Object.freeze({ snapshot: null, softwareRecords: Object.freeze([]) })
-    const records: ActiveMultichainCredentialRecord[] = []
-    for (const keyDomain of snapshot.keyDomains) {
-      if (walletId && keyDomain.id !== walletId) continue
-      if (keyDomain.source.kind !== 'software' && keyDomain.source.kind !== 'private-key') continue
-      const activation = await this.credentialRepository.validateForActivation(
-        keyDomain.credentialRef,
-        keyDomain.id
-      )
-      if (activation.status !== 'active' || !activation.record) {
-        throw new Error(`CredentialSet is not active: ${activation.status}`)
-      }
-      const { manifest } = activation.record
-      if (manifest.source !== keyDomain.source.kind || manifest.keyDomainId !== keyDomain.id) {
-        throw new Error('Active Multichain CredentialSet binding mismatch')
-      }
-      const zcashMetadata = manifest.source === 'software' ? manifest.engines.zcash : undefined
-      const [zcashEnvelope, multichainEnvelope] = await Promise.all([
-        zcashMetadata
-          ? this.credentialRepository.getEnvelope(zcashMetadata.credentialRef)
-          : Promise.resolve(undefined),
-        this.credentialRepository.getEnvelope(manifest.engines.multichain.credentialRef)
-      ])
-      if ((zcashMetadata && !zcashEnvelope) || !multichainEnvelope) {
-        throw new Error('Active Multichain CredentialSet is missing an engine envelope')
-      }
-      if (
-        (zcashEnvelope && zcashEnvelope.aad.keyDomainId !== keyDomain.id) ||
-        multichainEnvelope.aad.keyDomainId !== keyDomain.id ||
-        (zcashEnvelope &&
-          zcashEnvelope.aad.credentialGenerationId !== manifest.credentialGenerationId) ||
-        multichainEnvelope.aad.credentialGenerationId !== manifest.credentialGenerationId
-      ) {
-        throw new Error('Active credential envelope binding mismatch')
-      }
-      records.push(
-        Object.freeze({
-          keyDomainId: keyDomain.id,
-          manifest,
-          ...(zcashEnvelope == null ? {} : { zcashEnvelope }),
-          multichainEnvelope
+    const softwareRecords = await this.readCredentialInventory(snapshot, record => record, walletId)
+    return Object.freeze({ snapshot, softwareRecords })
+  }
+
+  private async readCredentialInventory<T>(
+    snapshot: StorageV2Snapshot | null,
+    project: (record: ActiveMultichainCredentialRecord) => T,
+    walletId?: string
+  ): Promise<readonly T[]> {
+    const domains = snapshot?.keyDomains.filter(
+      domain =>
+        (!walletId || domain.id === walletId) &&
+        (domain.source.kind === 'software' || domain.source.kind === 'private-key')
+    )
+    if (!domains?.length) return Object.freeze([])
+    return this.credentialRepository.readInventory(state =>
+      Object.freeze(
+        domains.map(keyDomain => {
+          const activation = state.validateForActivation(keyDomain.credentialRef, keyDomain.id)
+          if (activation.status !== 'active' || !activation.record) {
+            throw new Error(`CredentialSet is not active: ${activation.status}`)
+          }
+          const { manifest } = activation.record
+          if (
+            (manifest.source !== 'software' && manifest.source !== 'private-key') ||
+            manifest.source !== keyDomain.source.kind ||
+            manifest.keyDomainId !== keyDomain.id
+          ) {
+            throw new Error('Active Multichain CredentialSet binding mismatch')
+          }
+          const zcashMetadata = manifest.source === 'software' ? manifest.engines.zcash : undefined
+          const zcashEnvelope = zcashMetadata
+            ? state.getEnvelope(zcashMetadata.credentialRef)
+            : null
+          const multichainEnvelope = state.getEnvelope(manifest.engines.multichain.credentialRef)
+          if ((zcashMetadata && !zcashEnvelope) || !multichainEnvelope) {
+            throw new Error('Active Multichain CredentialSet is missing an engine envelope')
+          }
+          if (
+            (zcashEnvelope && zcashEnvelope.aad.keyDomainId !== keyDomain.id) ||
+            multichainEnvelope.aad.keyDomainId !== keyDomain.id ||
+            (zcashEnvelope &&
+              zcashEnvelope.aad.credentialGenerationId !== manifest.credentialGenerationId) ||
+            multichainEnvelope.aad.credentialGenerationId !== manifest.credentialGenerationId
+          ) {
+            throw new Error('Active credential envelope binding mismatch')
+          }
+          return project(
+            Object.freeze({
+              keyDomainId: keyDomain.id,
+              manifest,
+              ...(zcashEnvelope == null ? {} : { zcashEnvelope }),
+              multichainEnvelope
+            })
+          )
         })
       )
-    }
-    return Object.freeze({ snapshot, softwareRecords: Object.freeze(records) })
+    )
   }
 
   private async upgradeLegacyCredentialAuthentication(password: string): Promise<string | null> {

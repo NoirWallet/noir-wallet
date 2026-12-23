@@ -61,7 +61,12 @@ export function logDebugTiming(
   startedAt: number
 ): void {
   if (!debugLogsEnabled || !requestId) return
-  console.log(`[Timing] ${requestId} ${stage} ${Math.round(performance.now() - startedAt)}ms`)
+  logDebugDuration(requestId, stage, performance.now() - startedAt)
+}
+
+export function logDebugDuration(requestId: string, stage: string, durationMs: number): void {
+  if (!debugLogsEnabled) return
+  console.log(`[Timing] ${requestId} ${stage} ${Math.round(durationMs)}ms`)
 }
 
 const MAX_DEPTH = 4
