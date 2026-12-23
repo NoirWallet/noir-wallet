@@ -7,7 +7,7 @@ import type {
   SubmitOutcome
 } from './feedback-api'
 
-/** Letters one sender (one IP address) can send per hour and per day */
+/** Letters one sender (senderOf) can send per hour and per day */
 export const SENDER_LIMITS = { hour: 5, day: 20 } as const
 /** Letters one round can take: a backstop against a flood */
 export const ROUND_CAPACITY = 10_000
@@ -48,6 +48,22 @@ type LetterRow = {
   sender: string
 }
 
+/**
+ * What counts as one sender: an IPv4 address, or the /64 network of an IPv6 one. A connection gets
+ * a whole /64, and its devices change their address within it.
+ */
+export function senderOf(ip: string): string {
+  const mapped = /^::ffff:([\d.]+)$/i.exec(ip)
+  if (mapped) return mapped[1]
+  if (!ip.includes(':')) return ip
+  const [head, tail = ''] = ip.split('::')
+  const before = head.split(':').filter(group => group !== '')
+  const after = tail.split(':').filter(group => group !== '')
+  const zeros = Array<string>(Math.max(0, 8 - before.length - after.length)).fill('0')
+  const network = [...before, ...zeros, ...after].slice(0, 4)
+  return `${network.map(group => parseInt(group, 16).toString(16)).join(':')}::/64`
+}
+
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -75,14 +91,24 @@ export class FeedbackStore implements FeedbackRepository {
 
   async submit(entry: LetterEntry, round: number, ip: string, now: number): Promise<SubmitResult> {
     // The IP address is kept only as a salted hash: enough to limit and group senders
-    const sender = await sha256Hex(`${this.salt()}:${ip}`)
+    const sender = await sha256Hex(`${this.salt()}:${senderOf(ip)}`)
     const fingerprint = await sha256Hex(JSON.stringify([round, entry.address, entry.letter]))
     return this.transaction((): SubmitResult => {
-      // The same letter sent again (a double click, a retry) is already in
+      // The same letter sent again is already in: a double click, a retry, or a writer adding the
+      // link or contact they left out. What it brings is kept, and what it leaves out stays.
       const sent = this.sql
         .exec<{ id: number }>('SELECT id FROM feedback_letters WHERE fingerprint = ?', fingerprint)
         .toArray()
-      if (sent.length) return { ok: true, notice: null }
+      if (sent.length) {
+        this.sql.exec(
+          'UPDATE feedback_letters SET persona = COALESCE(?, persona), link = COALESCE(?, link), contact = COALESCE(?, contact) WHERE id = ?',
+          entry.persona,
+          entry.link,
+          entry.contact,
+          sent[0].id
+        )
+        return { ok: true, notice: null }
+      }
       const recent = this.sql
         .exec<{
           hour: number

@@ -89,13 +89,13 @@ test('six rounds run back to back for two weeks each', () => {
 
 test('the hero says when the round closes, or when letters open', () => {
   const at = iso => roundLine(programState(rounds, new Date(iso)))
-  assert.equal(at('2026-12-20T12:00:00Z'), 'Round 1 opens December 21, 00:00 UTC.')
-  assert.equal(at('2026-12-21T00:00:00Z'), 'Round 1 closes January 4, 00:00 UTC.')
-  assert.equal(at('2027-01-04T00:00:00Z'), 'Round 2 closes January 18, 00:00 UTC.')
-  assert.equal(at('2027-03-14T23:59:00Z'), 'Round 6 closes March 15, 00:00 UTC.')
-  assert.equal(at('2027-03-15T00:00:00Z'), 'The last round closed March 15, 00:00 UTC.')
+  assert.equal(at('2026-12-20T12:00:00Z'), 'Round 1 opens December 21, 2026, 00:00 UTC.')
+  assert.equal(at('2026-12-21T00:00:00Z'), 'Round 1 closes January 4, 2027, 00:00 UTC.')
+  assert.equal(at('2027-01-04T00:00:00Z'), 'Round 2 closes January 18, 2027, 00:00 UTC.')
+  assert.equal(at('2027-03-14T23:59:00Z'), 'Round 6 closes March 15, 2027, 00:00 UTC.')
+  assert.equal(at('2027-03-15T00:00:00Z'), 'The last round closed March 15, 2027, 00:00 UTC.')
   assert.equal(roundLine(programState([], new Date())), 'Round dates are coming soon.')
-  assert.equal(longMoment(new Date('2027-01-04T00:00:00Z')), 'January 4, 00:00 UTC')
+  assert.equal(longMoment(new Date('2027-01-04T00:00:00Z')), 'January 4, 2027, 00:00 UTC')
 })
 
 test('the small print and the sent letter follow the schedule', () => {
@@ -123,7 +123,7 @@ test('a round’s review is to be held while it is open, then in review until it
   assert.equal(reviewPhase(rounds[0], undefined, at('2026-12-22T00:00:00Z')), 'open')
   assert.equal(
     reviewNote(rounds[0], undefined, at('2026-12-22T00:00:00Z')),
-    'Round 1 closes January 4, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
+    'Round 1 closes January 4, 2027, 00:00 UTC. After that, we’ll post our public review of all feedback here, along with the winners.'
   )
   assert.equal(reviewPhase(rounds[0], undefined, at('2027-01-05T00:00:00Z')), 'in-review')
   const review = {
@@ -139,7 +139,7 @@ test('a round’s review is to be held while it is open, then in review until it
   assert.equal(reviewPhase(rounds[0], review, at('2027-01-08T00:00:00Z')), 'posted')
   assert.equal(
     reviewNote(rounds[0], review, at('2027-01-08T00:00:00Z')),
-    'Objections are open until January 9, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
+    'Objections are open until January 9, 2027, 12:00 UTC. Then we send the ZEC to the winners’ addresses.'
   )
   const paid = {
     ...review,

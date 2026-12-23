@@ -231,15 +231,18 @@ test('the list says what happens to each chain’s address and what comes next',
 })
 
 test('the list shows the marked step of a chain, or the first one still ahead', () => {
-  const chain = PQ_CHAINS.find(({ id }) => id === 'ethereum')
-  assert.ok(chain.ahead.filter(item => item.main).length === 1)
-  assert.equal(listStep(chain, Date.parse('2026-12-21T12:00:00Z')).title, 'Hegotá on mainnet')
-  const unmarked = { ...chain, ahead: chain.ahead.map(item => ({ ...item, main: undefined })) }
-  assert.equal(listStep(unmarked, Date.parse('2026-12-21T12:00:00Z')).title, 'Next test network')
-  assert.equal(
-    listStep(unmarked, Date.parse('2027-01-01T12:00:00Z')).title,
-    'Validator path chosen'
-  )
+  const ahead = [
+    { when: 'Dec 2026', title: 'Test network', text: '', until: '2026-12-31' },
+    { when: 'Jan 2027', title: 'Design chosen', text: '', until: '2027-01-31' },
+    { when: 'Q1 2027 target', title: 'Mainnet', text: '', main: true }
+  ]
+  const chain = { ...PQ_CHAINS[0], ahead }
+  const unmarked = { ...chain, ahead: ahead.map(item => ({ ...item, main: undefined })) }
+  assert.equal(listStep(chain, Date.parse('2026-12-21T12:00:00Z')).title, 'Mainnet')
+  assert.equal(listStep(unmarked, Date.parse('2026-12-21T12:00:00Z')).title, 'Test network')
+  assert.equal(listStep(unmarked, Date.parse('2027-01-01T12:00:00Z')).title, 'Design chosen')
+  const ethereum = PQ_CHAINS.find(({ id }) => id === 'ethereum')
+  assert.equal(ethereum.ahead.filter(item => item.main).length, 1)
   for (const { id, ahead } of PQ_CHAINS) assert.ok(ahead.filter(item => item.main).length <= 1, id)
 })
 

@@ -127,6 +127,9 @@ export const FEATURES: Feature[] = [
   }
 ]
 
+/** When the mobile app is planned for, as the docs say (faq.mdx) */
+export const MOBILE_APP_PLANNED = 'Q1 2027'
+
 /** Supported privacy providers: the first two are integrated, the rest are coming soon. */
 export const PROVIDERS: { name: string; icon: string; soon?: boolean }[] = [
   { name: 'Zcash Shield', icon: `${DIR}imgGroup1948762866.svg` },
@@ -179,7 +182,7 @@ export const ACCOUNTS: {
   }
 ]
 
-/** Ledger Supported: three steps, each with its own icon. */
+/** Ledger & Keystone Supported: three steps, each with its own icon. */
 export const HARDWARE_STEPS: {
   icon: 'usb' | 'shield' | 'transfer'
   title: string
@@ -187,18 +190,18 @@ export const HARDWARE_STEPS: {
 }[] = [
   {
     icon: 'usb',
-    title: 'Connect Your Ledger',
-    body: 'Add a wallet by clicking “Connect a hardware wallet,” then connect your Ledger and select your networks.'
+    title: 'Connect Your Device',
+    body: 'Add a wallet by clicking “Connect a hardware wallet,” choose Ledger or Keystone, then select your networks.'
   },
   {
     icon: 'shield',
     title: 'Shield Funds',
-    body: 'Choose the assets to move, then move them into your Shield balance.'
+    body: 'Choose the assets to move, then move them into your Shield balance. Keystone can’t shield transparent ZEC.'
   },
   {
     icon: 'transfer',
     title: 'Transfer Privately',
-    body: 'Use your Ledger to send private transactions from your Shield balance whenever you need to.'
+    body: 'Use your device to send private transactions from your Shield balance whenever you need to.'
   }
 ]
 
