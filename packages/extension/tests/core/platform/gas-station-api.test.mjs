@@ -175,10 +175,10 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     decimals: 6
   }
   const erc20 = '0x' + 'ab'.repeat(20)
-  const walletId = `eip155:1/erc20:${erc20}`
+  const walletId = `eip155:42161/erc20:${erc20}`
   const source = {
-    assetId: 'nep141:eth-usdc.omft.near',
-    blockchain: 'eth',
+    assetId: `nep141:arb-${erc20.toLowerCase()}.omft.near`,
+    blockchain: 'arb',
     contractAddress: erc20,
     symbol: 'USDC',
     decimals: 6
@@ -193,7 +193,7 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
       {
         asset: {
           id: walletId,
-          chainId: 'eip155:1',
+          chainId: 'eip155:42161',
           kind: 'token',
           namespace: 'erc20',
           reference: erc20
@@ -270,6 +270,37 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     }),
     /unavailable/
   )
+  const originalFetch = globalThis.fetch
+  let sentBody
+  globalThis.fetch = async (_url, init) => {
+    sentBody = JSON.parse(init.body)
+    return Response.json({
+      quoteRequest: sentBody,
+      quote: {
+        amountIn: '500100',
+        amountOut: '499772',
+        minAmountOut: '497273',
+        amountInFormatted: '0.5001',
+        amountOutFormatted: '0.499772',
+        depositAddress: '0x' + '56'.repeat(20),
+        deadline: new Date(Date.now() + 60_000).toISOString()
+      }
+    })
+  }
+  try {
+    const quote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '500100',
+      refundTo: '0x' + '34'.repeat(20),
+      viewer: { chainFamily: 'evm', walletAddress: '0x' + '34'.repeat(20), signingMode: 'public' }
+    })
+    assert.equal(quote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'evm')
+    assert.equal(sentBody.gasDepositsAddress, '0x' + '34'.repeat(20))
+    assert.equal(sentBody.recipient, recipient)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('Gas Station withdrawal quote matches NEAR USDC to the selected destination asset', async () => {

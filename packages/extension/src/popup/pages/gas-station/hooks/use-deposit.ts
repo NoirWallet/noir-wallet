@@ -286,8 +286,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   useEffect(() => {
     if (!waitingForFreshQuote) return
     let cancelled = false
-    // Refresh the stale chain balance; quoting starts only after the asset is fresh again.
-    void portfolio.refresh().then(async ok => {
+    // Refresh the selected chain even if the wallet page is not considered active.
+    void portfolio.refresh(true, { chainIds: [asset!.chainId] }).then(async ok => {
       if (cancelled) return
       const latest = await portfolio.readLatest()
       if (cancelled) return
@@ -299,7 +299,14 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     return () => {
       cancelled = true
     }
-  }, [waitingForFreshQuote, portfolio.refresh, portfolio.readLatest, asset?.assetId, quoteKey])
+  }, [
+    waitingForFreshQuote,
+    portfolio.refresh,
+    portfolio.readLatest,
+    asset?.assetId,
+    asset?.chainId,
+    quoteKey
+  ])
 
   // Quote requests are keyed by the reviewed inputs, not by changing portfolio/catalog object identity.
   // A failed request is not automatically retried on every render; changing inputs permits a fresh quote.

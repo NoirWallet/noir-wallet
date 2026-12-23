@@ -35,6 +35,12 @@ export async function fetchQuote(
       amount: params.amount,
       refundTo: params.refundTo,
       recipient: params.recipient,
+      ...(params.gasDepositsChainFamily
+        ? {
+            gasDepositsChainFamily: params.gasDepositsChainFamily,
+            gasDepositsAddress: params.gasDepositsAddress
+          }
+        : {}),
       dry: false,
       swapType: 'EXACT_INPUT',
       refundType: 'ORIGIN_CHAIN',
@@ -71,6 +77,10 @@ export async function fetchQuote(
             'recipientType',
             'depositType'
           ].some(key => echoed[key] !== requestBody[key as keyof typeof requestBody]) ||
+          (params.gasDepositsChainFamily !== undefined &&
+            (['gasDepositsChainFamily', 'gasDepositsAddress'] as const).some(
+              key => echoed[key] !== undefined && echoed[key] !== requestBody[key]
+            )) ||
           !sameAddress(echoed.refundTo, requestBody.refundTo) ||
           !sameAddress(echoed.recipient, requestBody.recipient) ||
           !matchesOneClickQuoteViewer(echoed, params.viewer) ||

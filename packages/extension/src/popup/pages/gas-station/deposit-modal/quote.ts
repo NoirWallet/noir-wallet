@@ -136,6 +136,8 @@ export async function fetchGasStationDepositQuote(input: {
       amount: input.amount,
       refundTo: input.refundTo,
       recipient: pair.recipient,
+      gasDepositsChainFamily: input.viewer.chainFamily as 'evm' | 'solana' | 'near',
+      gasDepositsAddress: input.refundTo,
       viewer: input.viewer,
       validateQuoteRequest: true,
       signal: input.signal
