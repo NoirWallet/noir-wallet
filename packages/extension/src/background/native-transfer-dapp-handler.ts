@@ -195,6 +195,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
   let confirmed = false
+  let finishInlinePrompt: (() => void) | undefined
   try {
     if (
       !request.matchesSigner ||
@@ -218,6 +219,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
     })
     if (!decision.approved)
       throw new NativeTransferProviderError(4001, `User rejected the ${operation} request.`)
+    finishInlinePrompt = decision.finishInlinePrompt
     const confirm = async () => {
       try {
         await validate()
@@ -237,6 +239,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
     return await (request.inActiveOperation ? confirm() : options.runActiveOperation(confirm))
   } finally {
     if (!confirmed) await options.signer.cancel(walletId, commandId).catch(() => {})
+    finishInlinePrompt?.()
   }
 }
 
@@ -274,6 +277,7 @@ export async function confirmNativeDAppSigningBatch<Action extends string>(
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
   const confirmed = new Set<SigningCommandId>()
+  let finishInlinePrompt: (() => void) | undefined
   try {
     if (
       !request.matchesSigner ||
@@ -341,6 +345,7 @@ export async function confirmNativeDAppSigningBatch<Action extends string>(
     })
     if (!decision.approved)
       throw new NativeTransferProviderError(4001, `User rejected the ${first.operation} request.`)
+    finishInlinePrompt = decision.finishInlinePrompt
     const confirm = async () => {
       const results: SigningResult[] = []
       for (const item of prepared) {
@@ -368,6 +373,7 @@ export async function confirmNativeDAppSigningBatch<Action extends string>(
         .filter(item => !confirmed.has(item.commandId))
         .map(item => options.signer.cancel(walletId, item.commandId).catch(() => {}))
     )
+    finishInlinePrompt?.()
   }
 }
 

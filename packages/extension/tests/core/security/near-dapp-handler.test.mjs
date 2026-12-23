@@ -57,7 +57,9 @@ function harness({
   onApproval,
   accountAmountRaw = '1000000000000000000000000000000',
   accountMissing = false,
-  broadcastError
+  broadcastError,
+  finishInlinePrompt,
+  failConfirm = false
 } = {}) {
   const calls = []
   let authorized = true
@@ -129,6 +131,7 @@ function harness({
     },
     async confirm(keyDomainId, commandId) {
       calls.push(['confirm', keyDomainId, commandId])
+      if (failConfirm) throw new Error('Ledger signing failed')
       const prepared = preparedPayloads.get(commandId)
       const signedAddress =
         prepared?.request?.accountId ??
@@ -181,7 +184,11 @@ function harness({
     requestApproval: async (_origin, action, data) => {
       calls.push(['approval', action, data])
       if (onApproval) await onApproval()
-      return { approved, requestId: 'approval:1' }
+      return {
+        approved,
+        requestId: 'approval:1',
+        ...(finishInlinePrompt === undefined ? {} : { finishInlinePrompt })
+      }
     },
     runActiveOperation: operation => operation(),
     signer,
@@ -660,6 +667,33 @@ test('signs a NEAR delegate action batch in request order without broadcasting',
   expect(state.calls.some(call => call[0] === 'broadcast')).toBe(false)
 })
 
+test('closes a kept inline prompt once after a NEAR delegate batch finishes', async () => {
+  for (const failConfirm of [false, true]) {
+    const calls = []
+    const state = harness({
+      failConfirm,
+      finishInlinePrompt: () => {
+        calls.push([
+          'finishInlinePrompt',
+          state.calls.filter(call => call[0] === 'confirm').length
+        ])
+      }
+    })
+    if (failConfirm) {
+      await expect(
+        state.handler.request(delegateRequest, 'https://dapp.example', {})
+      ).rejects.toThrow('Ledger signing failed')
+    } else {
+      await expect(
+        state.handler.request(delegateRequest, 'https://dapp.example', {})
+      ).resolves.toEqual({
+        signedDelegateActions: ['signed-one.testnet', 'signed-two.testnet']
+      })
+    }
+    expect(calls).toEqual([['finishInlinePrompt', failConfirm ? 1 : 2]])
+  }
+})
+
 test('rejects a NEAR delegate action batch without confirming or broadcasting', async () => {
   const state = harness({ approved: false })
   await expect(
@@ -735,7 +769,7 @@ test('rejects illegal NEAR delegate nonces and expiry without preparing', async 
   expect(state.calls.some(call => call[0] === 'prepare')).toBe(false)
 })
 
-test('rejects NEAR delegate actions for hardware and PEA accounts', async () => {
+test('signs NEAR delegate actions for Ledger Full Access accounts and rejects PEA accounts', async () => {
   const hardware = harness()
   hardware.handler = new BackgroundNearDAppHandler({
     native: {
@@ -787,8 +821,8 @@ test('rejects NEAR delegate actions for hardware and PEA accounts', async () => 
   })
   await expect(
     hardware.handler.request(delegateRequest, 'https://dapp.example', {})
-  ).rejects.toMatchObject({
-    code: 4200
+  ).resolves.toEqual({
+    signedDelegateActions: ['signed-one.testnet', 'signed-two.testnet']
   })
   expect(
     await hardware.handler.request(
@@ -796,7 +830,7 @@ test('rejects NEAR delegate actions for hardware and PEA accounts', async () => 
       'https://dapp.example',
       {}
     )
-  ).toBe(false)
+  ).toBe(true)
 
   const pea = harness({
     executionIdentity: async () => ({

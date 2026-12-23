@@ -43,7 +43,7 @@ export const hardwareProfiles = {
       transaction: true,
       message: true,
       accessKey: true,
-      delegateAction: false,
+      delegateAction: true,
       privateAccount: 'development'
     },
     solana: { transaction: true },

@@ -545,6 +545,7 @@ export class BackgroundBitcoinDAppHandler {
     }
     let submitted = false
     let approvalActive = true
+    let finishInlinePrompt: (() => void) | undefined
     try {
       let decision: Awaited<ReturnType<BitcoinDAppApprovalPort['requestExternalApproval']>>
       try {
@@ -591,6 +592,7 @@ export class BackgroundBitcoinDAppHandler {
       if (!decision.approved) {
         throw new BitcoinProviderError(4001, 'User rejected the transaction request.')
       }
+      finishInlinePrompt = decision.finishInlinePrompt
       const authorize = async (context = active.context) => {
         const current = await this.requireAuthorizedAccount(origin, active.address)
         if (
@@ -628,6 +630,7 @@ export class BackgroundBitcoinDAppHandler {
       if (!submitted) {
         await this.options.transferController.reject(prepared.graph.root.id).catch(() => {})
       }
+      finishInlinePrompt?.()
     }
   }
 
@@ -751,6 +754,7 @@ export class BackgroundBitcoinDAppHandler {
     tabInfo: BitcoinDAppTabInfo
   ) {
     let confirmed = false
+    let finishInlinePrompt: (() => void) | undefined
     try {
       const { summary, expiresAt } = prepared.review
       if (
@@ -781,6 +785,7 @@ export class BackgroundBitcoinDAppHandler {
       })
       if (!decision.approved)
         throw new BitcoinProviderError(4001, 'User rejected the signature request.')
+      finishInlinePrompt = decision.finishInlinePrompt
       const validate = async () => {
         const current = await this.requireAuthorizedAccount(origin, active.address)
         if (
@@ -798,6 +803,7 @@ export class BackgroundBitcoinDAppHandler {
       return result
     } finally {
       if (!confirmed) await prepared.cancel?.().catch(() => {})
+      finishInlinePrompt?.()
     }
   }
 }

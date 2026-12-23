@@ -4,9 +4,15 @@ import { fileURLToPath } from 'node:url'
 
 import { expect } from '@playwright/test'
 import * as utils from 'near-api-js/lib/utils/index.js'
-import { SCHEMA } from 'near-api-js/lib/transaction.js'
+import { SCHEMA, encodeDelegateAction } from 'near-api-js/lib/transaction.js'
+import {
+  assembleNearSignedDelegateAction,
+  buildNearDelegateActionPayload
+} from '../../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 
-import init, { WalletEngine } from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
+import init, {
+  WalletEngine
+} from '../../../../src/infrastructure/generated/wasm/multichain/wallet_wasm.js'
 import { MultichainWorkerRuntime } from '../../../../src/infrastructure/keyring/multichain/worker-runtime.ts'
 
 const CHAIN_ID = 'near:testnet'
@@ -217,6 +223,39 @@ test(
       )
       expect(decoded.delegateAction.senderId).toBe('alice.near')
       expect(decoded.delegateAction.nonce.toString()).toBe('1')
+      const hardwarePayload = await buildNearDelegateActionPayload(
+        {
+          kind: 'near-delegate-action',
+          chainId: CHAIN_ID,
+          accountIndex: 0,
+          delegateAction: {
+            chainId: CHAIN_ID,
+            accountIndex: 0,
+            signerId: 'alice.near',
+            receiverId: 'alice.near',
+            nonce: '1',
+            maxBlockHeight: '2000',
+            actions: [{ type: 'transfer', depositYocto: '1' }]
+          }
+        },
+        ed25519Delegate.summary.fields.publicKey,
+        'alice.near'
+      )
+      const wasmActionBytes = Buffer.from(encodeDelegateAction(decoded.delegateAction))
+      expect(Buffer.from(hardwarePayload.payloadBase64, 'base64').equals(wasmActionBytes)).toBe(
+        true
+      )
+      const assembled = await assembleNearSignedDelegateAction(
+        hardwarePayload.payloadBase64,
+        Buffer.alloc(64, 9).toString('base64')
+      )
+      const assembledDecoded = utils.serialize.deserialize(
+        SCHEMA.SignedDelegate,
+        Buffer.from(assembled, 'base64')
+      )
+      expect(
+        Buffer.from(encodeDelegateAction(assembledDecoded.delegateAction)).equals(wasmActionBytes)
+      ).toBe(true)
 
       const mlDelegate = requireValue(
         await runtime.execute(
@@ -241,7 +280,9 @@ test(
       )
       expect(mlDelegate.summary.fields.publicKey === publicKey).toBe(true)
       const mlDelegateSigned = requireValue(
-        await runtime.execute(command('signing.confirm', { signingCommandId: mlDelegate.commandId })),
+        await runtime.execute(
+          command('signing.confirm', { signingCommandId: mlDelegate.commandId })
+        ),
         'ml-dsa delegate confirm'
       )
       expect(Buffer.from(mlDelegateSigned.payload.value, 'base64').length > 3309).toBe(true)

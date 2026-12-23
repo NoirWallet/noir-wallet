@@ -43,9 +43,11 @@ import { ed25519 } from '@noble/curves/ed25519'
 import * as utils from 'near-api-js/lib/utils/index.js'
 import { base64ToBytes } from '@/lib/bytes'
 import {
+  assembleNearSignedDelegateAction,
+  assembleNearSignedTransaction,
+  buildNearDelegateActionPayload,
   buildNearMessagePayload,
-  buildNearTransactionPayload,
-  assembleNearSignedTransaction
+  buildNearTransactionPayload
 } from './near-signing-payload'
 import { sha256, decodeBase64, type SigningInteraction } from './signing-adapter-common'
 import { NativeSigningCommands, type NativeDevice } from './native-signing-commands'
@@ -77,6 +79,11 @@ export type NearTransactionSigningPreparePayload = Extract<
 export type NearMessageSigningPreparePayload = Extract<
   NearSigningPreparePayload,
   { readonly kind: 'near-nep413-message' }
+>
+
+export type NearDelegateActionSigningPreparePayload = Extract<
+  NearSigningPreparePayload,
+  { readonly kind: 'near-delegate-action' }
 >
 
 function signingMode(payload: NearSigningPreparePayload) {
@@ -130,9 +137,12 @@ export interface NearAttachedKeySlotRequest {
 }
 
 export type NearDevice = NativeDevice<
-  Readonly<{ kind: 'near-transaction' | 'near-nep413-message'; payloadBase64: string }>,
   Readonly<{
-    kind: 'near-transaction' | 'near-nep413-message'
+    kind: 'near-transaction' | 'near-nep413-message' | 'near-delegate-action'
+    payloadBase64: string
+  }>,
+  Readonly<{
+    kind: 'near-transaction' | 'near-nep413-message' | 'near-delegate-action'
     publicKey: string
     signatureBase64: string
   }>
@@ -353,7 +363,22 @@ export class NearMultichainSigningClient {
         if ((account.mode ?? 'main') !== signingMode(payload))
           throw new Error('NEAR execution identity changed')
         if (payload.kind === 'near-delegate-action') {
-          throw new Error('NEAR delegate action signing is not available for this account.')
+          const built = await buildNearDelegateActionPayload(
+            payload,
+            account.publicKey,
+            account.address
+          )
+          return {
+            request: Object.freeze({
+              kind: 'near-delegate-action' as const,
+              payloadBase64: built.payloadBase64
+            }),
+            bytes: built.payloadBase64,
+            summary: built.summary,
+            digestHex: await sha256(
+              new TextEncoder().encode(JSON.stringify(payload.delegateAction))
+            )
+          }
         }
         const transaction =
           payload.kind === 'near-transaction' || payload.kind === 'pea-near-transaction'
@@ -409,6 +434,18 @@ export class NearMultichainSigningClient {
             signature: { encoding: 'base64', value: response.signatureBase64 },
             publicKey: pending.account.publicKey,
             address: pending.account.address
+          }
+        }
+        if (pending.request.kind === 'near-delegate-action') {
+          return {
+            kind: 'signed-payload',
+            payload: {
+              encoding: 'base64',
+              value: await assembleNearSignedDelegateAction(
+                pending.request.payloadBase64,
+                response.signatureBase64
+              )
+            }
           }
         }
         const signed = await assembleNearSignedTransaction(
@@ -493,12 +530,6 @@ export class NearMultichainSigningClient {
     const located = await this.locateSigner(keyDomainId, payload)
     const selected = located?.resolved.signer
     if (selected?.kind !== 'attached-key') {
-      if (
-        payload.kind === 'near-delegate-action' &&
-        (selected?.kind === 'hardware' || located?.walletKind === 'hardware')
-      ) {
-        throw new Error('NEAR delegate action signing is not available for this account.')
-      }
       const account = await this.options.device?.resolveAccount(
         keyDomainId,
         payload.chainId,
@@ -515,9 +546,6 @@ export class NearMultichainSigningClient {
       )
         throw new Error('NEAR signing account changed')
       if (account) {
-        if (payload.kind === 'near-delegate-action') {
-          throw new Error('NEAR delegate action signing is not available for this account.')
-        }
         return this.commands.prepare(keyDomainId, payload, account)
       }
     }

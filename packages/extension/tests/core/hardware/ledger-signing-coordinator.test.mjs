@@ -3,6 +3,7 @@ import { afterEach, it } from 'node:test'
 import {
   cancelAllLedgerSigning,
   cancelLedgerSigning,
+  cancelLedgerSigningForHost,
   configureLedgerSigningCoordinator,
   getLedgerSigningRequest,
   openLedgerSigningTab,
@@ -17,7 +18,10 @@ import { sha256 } from '../../../src/infrastructure/keyring/multichain/signing-a
 import { ledgerBitcoinMessageSummary } from '../../../src/background/hardware/ledger-bitcoin-dapp-review.ts'
 import { getBitcoinChainId } from '../../../src/core/chains/registry/index.ts'
 import { parseLedgerPendingSigning } from '../../../src/core/keyring/protocol/ledger-signing.ts'
-import { buildNearMessagePayload } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
+import {
+  buildNearDelegateActionPayload,
+  buildNearMessagePayload
+} from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import {
   registerSigningHost,
   currentSigningHost,
@@ -344,6 +348,57 @@ it('accepts a confidential purpose on NEAR NEP-413 messages only', async () => {
   const personal = await begin({ purpose: 'confidential-session' })
   assert.equal(parseLedgerPendingSigning(personal.record).purpose, 'confidential-session')
   await cancelAllLedgerSigning('Test cleanup')
+})
+
+it('accepts a NEAR delegate-action request with the matching summary schema', async () => {
+  const privateKey = new Uint8Array(32).fill(7)
+  const publicKey = ed25519.getPublicKey(privateKey)
+  const nearKey = `ed25519:${utils.serialize.base_encode(publicKey)}`
+  const address = Buffer.from(publicKey).toString('hex')
+  const chainId = 'near:mainnet'
+  const built = await buildNearDelegateActionPayload(
+    {
+      kind: 'near-delegate-action',
+      chainId,
+      accountIndex: 0,
+      delegateAction: {
+        chainId,
+        accountIndex: 0,
+        signerId: address,
+        receiverId: 'recipient.near',
+        nonce: '1',
+        maxBlockHeight: '2000',
+        actions: [{ type: 'transfer', depositYocto: '1' }]
+      }
+    },
+    nearKey,
+    address
+  )
+  const pending = {
+    requestId: crypto.randomUUID(),
+    request: {
+      kind: 'near-delegate-action',
+      chainId,
+      path: "m/44'/397'/0'/0'/1'",
+      payloadBase64: built.payloadBase64,
+      expectedPublicKey: nearKey
+    },
+    scope: { ...scope, chainId },
+    payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+    expiresAt: Date.now() + 5_000,
+    summary: built.summary,
+    requestDigest: 'b'.repeat(64)
+  }
+  assert.equal(parseLedgerPendingSigning(pending).request.kind, 'near-delegate-action')
+  assert.equal(parseLedgerPendingSigning(pending).summary.schema, 'near.delegate-action.v1')
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...pending,
+        summary: { ...pending.summary, schema: 'near.transaction.v1' }
+      }),
+    /summary/
+  )
 })
 
 it('accepts optional display token metadata and rejects an invalid entry', async () => {
@@ -865,6 +920,42 @@ it('binds a wallet host document and does not open a signing tab', async () => {
     walletHostSender
   )
   assert.deepEqual(await promise, { signatureHex: 'hosted' })
+})
+
+it('cancels waiting Ledger signing only for the dismissed approval host', async () => {
+  const kept = await begin({ hostTabId: 42 })
+  const other = await begin({ hostTabId: 43 })
+  registerSigningHost(walletHostSender)
+  const summary = await personalSummary()
+  const panelPromise = requestLedgerSignature(
+    { ...request },
+    {
+      scope,
+      summary,
+      expiresAt: Date.now() + 5_000,
+      payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+      validate: async () => {},
+      hostDocumentId: 'wallet-doc'
+    }
+  )
+  void panelPromise.catch(() => {})
+  let panelRecord
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    panelRecord = [...records.values()].find(item => item.hostDocumentId === 'wallet-doc')
+    if (panelRecord) break
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  assert.ok(panelRecord)
+  await cancelLedgerSigningForHost({ hostTabId: 42 })
+  await assert.rejects(kept.promise, /approval was closed/)
+  await cancelLedgerSigningForHost({ hostDocumentId: 'wallet-doc' })
+  await assert.rejects(panelPromise, /approval was closed/)
+  await submitLedgerSigningResponse(
+    other.record.requestId,
+    { signatureHex: 'kept' },
+    other.record.tabId
+  )
+  assert.deepEqual(await other.promise, { signatureHex: 'kept' })
 })
 
 it('rejects a mismatched tab sender for a bound host tab', async () => {

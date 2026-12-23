@@ -7,7 +7,8 @@ import {
 import {
   getAccountExecutionCapabilities,
   supportsNativeMessage,
-  supportsNativeZecViewerAuthorization
+  supportsNativeZecViewerAuthorization,
+  supportsNearDelegateAction
 } from '../../../src/core/wallet/execution-capability.ts'
 
 test('address credentials cannot grant unsupported transaction or message signing', () => {
@@ -37,6 +38,48 @@ test('Ledger Zcash credentials can use Zcash accounts without claiming other cha
     expect(keySourceSupportsChainFamily(source, family)).toBe(false)
     expect(keySourceSupportsAddressFamily(source, family)).toBe(false)
   }
+})
+
+test('Ledger NEAR Full Access accounts can sign delegate actions', () => {
+  const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
+  const ledger = {
+    kind: 'hardware',
+    vendor: 'ledger',
+    firmwareProfile: 'near',
+    capabilities: ['near']
+  }
+  expect(
+    supportsNearDelegateAction({
+      mode: 'main',
+      source: ledger,
+      publicKey,
+      permissionKind: 'full-access'
+    })
+  ).toBe(true)
+  expect(
+    supportsNearDelegateAction({
+      mode: 'main',
+      source: { ...ledger, vendor: 'keystone' },
+      publicKey,
+      permissionKind: 'full-access'
+    })
+  ).toBe(false)
+  expect(
+    supportsNearDelegateAction({
+      mode: 'private',
+      source: ledger,
+      publicKey,
+      permissionKind: 'full-access'
+    })
+  ).toBe(false)
+  expect(
+    supportsNearDelegateAction({
+      mode: 'main',
+      source: ledger,
+      publicKey,
+      permissionKind: 'function-call'
+    })
+  ).toBe(false)
 })
 
 test('native ZEC owner authorization requires signing capability and a Shield principal', () => {

@@ -14,3 +14,11 @@ export function ledgerNearPublicKeyParameters(path: string, displayAndConfirm: b
   // NEAR uses P1=0 for display and P1=1 for silent reads, unlike other Ledger apps.
   return { p1: displayAndConfirm ? 0 : 1, data: ledgerNearPathBytes(path) }
 }
+
+export function supportsLedgerNearDelegateAction(appVersion: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(appVersion)
+  if (!match) return false
+  const [major, minor, patch] = match.slice(1).map(Number)
+  if (![major, minor, patch].every(Number.isSafeInteger)) return false
+  return major > 2 || major === 2
+}

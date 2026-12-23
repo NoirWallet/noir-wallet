@@ -31,7 +31,11 @@ export function signLedgerDeviceRequest(
   if (request.kind === 'psbt' || request.kind === 'bip322-simple')
     return signLedgerBitcoinRequest(request, options)
   if (request.kind === 'solana-transaction') return signLedgerSolanaRequest(request, options)
-  if (request.kind === 'near-transaction' || request.kind === 'near-nep413-message')
+  if (
+    request.kind === 'near-transaction' ||
+    request.kind === 'near-nep413-message' ||
+    request.kind === 'near-delegate-action'
+  )
     return signLedgerNearRequest(request, options)
   if ('derivationPath' in request) return signLedgerEvmRequest(request, options)
   throw new Error('Unsupported Ledger signing request')
@@ -80,7 +84,12 @@ export function ledgerRequestDeviceApp(request: LedgerDeviceSigningRequest): str
   if (request.kind === 'psbt' || request.kind === 'bip322-simple')
     return ledgerBitcoinAppName(request.network)
   if (request.kind === 'solana-transaction') return 'Solana'
-  if (request.kind === 'near-transaction' || request.kind === 'near-nep413-message') return 'NEAR'
+  if (
+    request.kind === 'near-transaction' ||
+    request.kind === 'near-nep413-message' ||
+    request.kind === 'near-delegate-action'
+  )
+    return 'NEAR'
   return 'Ethereum'
 }
 export function ledgerRequestAddress(request: LedgerDeviceSigningRequest): string {

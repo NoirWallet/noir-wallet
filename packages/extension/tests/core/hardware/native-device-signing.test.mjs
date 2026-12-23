@@ -3,6 +3,7 @@ import { it } from 'node:test'
 import { ed25519 } from '@noble/curves/ed25519'
 import { VersionedTransaction } from '@solana/web3.js'
 import { transactions, utils } from 'near-api-js'
+import { SCHEMA } from 'near-api-js/lib/transaction.js'
 import { buildNearDeviceCheckPayloads } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import { bindNativeDevice } from '../../../src/background/native-signing.ts'
@@ -304,6 +305,66 @@ it('binds NEAR transaction and NEP-413 signatures to the registered public key',
   )
   assert.equal(bindings.at(-1).purpose, undefined)
   assert.equal(requests.at(-1).kind, 'near-transaction')
+  const preparedDelegate = await client.prepare(keyDomainId, {
+    kind: 'near-delegate-action',
+    chainId,
+    accountIndex: 0,
+    delegateAction: {
+      chainId,
+      accountIndex: 0,
+      signerId: address,
+      receiverId: 'recipient.near',
+      nonce: '1',
+      maxBlockHeight: '2000',
+      actions: [{ type: 'transfer', depositYocto: '1000' }]
+    }
+  })
+  assert.equal(preparedDelegate.summary.schema, 'near.delegate-action.v1')
+  assert.equal(preparedDelegate.summary.fields.items.length, 1)
+  const signedDelegate = await client.confirm(keyDomainId, preparedDelegate.commandId)
+  assert.equal(signedDelegate.kind, 'signed-payload')
+  assert.equal('transactionId' in signedDelegate, false)
+  assert.equal(requests.at(-1).kind, 'near-delegate-action')
+  assert.deepEqual(
+    Buffer.from(requests.at(-1).payloadBase64, 'base64').subarray(0, 4),
+    Buffer.from([0x6e, 1, 0, 0x40])
+  )
+  const decodedDelegate = utils.serialize.deserialize(
+    SCHEMA.SignedDelegate,
+    Buffer.from(signedDelegate.payload.value, 'base64')
+  )
+  assert.equal(decodedDelegate.delegateAction.senderId, address)
+  assert.equal(decodedDelegate.delegateAction.receiverId, 'recipient.near')
+  const badClient = new NearMultichainSigningClient({
+    credentials,
+    device: registeredDevice('near', {
+      resolveAccount: async () => account,
+      requestSignature: async request => ({
+        kind: request.kind,
+        publicKey: nearKey,
+        signatureBase64: Buffer.alloc(64, 1).toString('base64')
+      })
+    })
+  })
+  const rejectedDelegate = await badClient.prepare(keyDomainId, {
+    kind: 'near-delegate-action',
+    chainId,
+    accountIndex: 0,
+    delegateAction: {
+      chainId,
+      accountIndex: 0,
+      signerId: address,
+      receiverId: 'recipient.near',
+      nonce: '2',
+      maxBlockHeight: '2000',
+      actions: [{ type: 'transfer', depositYocto: '1000' }]
+    }
+  })
+  await assert.rejects(
+    badClient.confirm(keyDomainId, rejectedDelegate.commandId),
+    /signature is invalid/
+  )
+  await badClient.destroy()
   await client.destroy()
 })
 

@@ -608,23 +608,21 @@ test('prepares and confirms a NEAR delegate action without a transaction hash', 
   await client.destroy()
 })
 
-test('rejects NEAR delegate action signing before talking to a hardware device', async () => {
-  let deviceReads = 0
+test('prepares a hardware NEAR delegate action through the device signer', async () => {
+  const requests = []
   const client = new NearMultichainSigningClient({
     credentials: { getCredentialBinding: async () => binding },
     device: {
-      resolveAccount: async () => {
-        deviceReads += 1
-        return {
-          mode: 'main',
-          bindingId: 'ledger',
-          path: "44'/397'/0'/0'/0'",
-          publicKey,
-          address: signer
-        }
-      },
-      requestSignature: async () => {
-        throw new Error('device should not sign delegate actions')
+      resolveAccount: async () => ({
+        mode: 'main',
+        bindingId: 'ledger',
+        path: "44'/397'/0'/0'/0'",
+        publicKey,
+        address: signer
+      }),
+      requestSignature: async request => {
+        requests.push(request)
+        throw new Error('prepare must not prompt the device')
       }
     },
     resolveSigner: async () => ({
@@ -636,10 +634,11 @@ test('rejects NEAR delegate action signing before talking to a hardware device',
       walletKind: 'hardware'
     })
   })
-  await expect(client.prepare(keyDomainId, delegatePayload)).rejects.toThrow(
-    /not available for this account/
-  )
-  expect(deviceReads).toBe(0)
+  const prepared = await client.prepare(keyDomainId, delegatePayload)
+  expect(prepared.summary.schema).toBe('near.delegate-action.v1')
+  expect(prepared.execution.kind).toBe('external')
+  expect(prepared.summary.fields.items).toHaveLength(1)
+  expect(requests).toEqual([])
   await client.destroy()
 })
 

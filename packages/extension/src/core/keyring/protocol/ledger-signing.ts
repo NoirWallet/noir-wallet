@@ -65,8 +65,13 @@ export type LedgerSolanaSigningResponse = Readonly<{
   signature: string
 }>
 
+export type NearDeviceSigningKind =
+  | 'near-transaction'
+  | 'near-nep413-message'
+  | 'near-delegate-action'
+
 export type LedgerNearSigningRequest = Readonly<{
-  kind: 'near-transaction' | 'near-nep413-message'
+  kind: NearDeviceSigningKind
   chainId: 'near:mainnet' | 'near:testnet'
   path: string
   payloadBase64: string
@@ -222,7 +227,11 @@ export function parseLedgerSigningRequest(
       expectedPublicKey: bounded(item.expectedPublicKey, 'Ledger Solana key', 128)
     }
   }
-  if (item.kind === 'near-transaction' || item.kind === 'near-nep413-message') {
+  if (
+    item.kind === 'near-transaction' ||
+    item.kind === 'near-nep413-message' ||
+    item.kind === 'near-delegate-action'
+  ) {
     assertExactKeys(
       item,
       ['kind', 'chainId', 'path', 'payloadBase64', 'expectedPublicKey'],
@@ -250,7 +259,8 @@ const summarySchema: Readonly<Record<LedgerDeviceSigningRequest['kind'], string>
   'bip322-simple': 'bitcoin.bip322-message.v1',
   'solana-transaction': 'solana.transaction.v1',
   'near-transaction': 'near.transaction.v1',
-  'near-nep413-message': 'near.nep413-message.v1'
+  'near-nep413-message': 'near.nep413-message.v1',
+  'near-delegate-action': 'near.delegate-action.v1'
 }
 
 export function parseLedgerPendingSigning(value: unknown, now = Date.now()): LedgerPendingSigning {
