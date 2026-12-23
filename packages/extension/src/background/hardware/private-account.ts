@@ -394,11 +394,13 @@ export async function hasBoundIncognito(
       item.scope.accountId === scope.accountId &&
       item.scope.chainId === getNearNetworkConfig(DEFAULT_NETWORK).chainId
   )
-  if (near && supportsNearPrivateExecution(source) && (await readHardwarePrivateAddress(near)))
-    return true
-  if (privateIdentityKind(source) !== 'bound') return false
+  let required = false
+  if (near && supportsNearPrivateExecution(source)) {
+    required = true
+    if (!(await readHardwarePrivateAddress(near))) return false
+  }
+  if (privateIdentityKind(source) !== 'bound') return required
   const context = findEvmIdentityContext(verified, scope, evmIds)
-  return Boolean(
-    context && (await resolveIdentity(context, 'private', { readHardwarePrivateAddress }))
-  )
+  if (!context) return required
+  return Boolean(await resolveIdentity(context, 'private', { readHardwarePrivateAddress }))
 }

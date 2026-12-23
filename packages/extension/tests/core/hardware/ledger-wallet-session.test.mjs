@@ -40,6 +40,19 @@ it('appends a second request onto the same open session', () => {
   assert.equal(second.steps[1].title, 'Swap')
 })
 
+it('queues the next request while the current step is signing', () => {
+  let session = append(initialLedgerWalletSession(), 'evm', 'Confirm address', 'Ethereum')
+  session = reduceLedgerWalletSession(session, { type: 'signing', id: 'evm' })
+  session = append(session, 'near', 'Verify NEAR', 'NEAR')
+  assert.equal(session.steps[0].status, 'signing')
+  assert.equal(session.steps[1].status, 'waiting')
+  assert.equal(session.activeId, 'evm')
+  assert.throws(
+    () => reduceLedgerWalletSession(session, { type: 'signing', id: 'near' }),
+    /another step is active/
+  )
+})
+
 it('keeps the chain hash on a confirmed step', () => {
   let session = append(initialLedgerWalletSession(), 'step-1')
   session = reduceLedgerWalletSession(session, { type: 'signing', id: 'step-1' })

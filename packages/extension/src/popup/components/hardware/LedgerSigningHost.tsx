@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import {
   failLedgerWalletHostMount,
@@ -32,9 +32,13 @@ export function LedgerSigningHost() {
   const [active, setActive] = useState(
     () => ledgerWalletSessionArmed() || getLedgerWalletSession().open
   )
+  const lastLedgerWalletId = useRef<string | null>(null)
+  if (ledger && activeAccount) lastLedgerWalletId.current = activeAccount.walletId
+  const hostWalletId = activeAccount?.walletId ?? lastLedgerWalletId.current
+  const hosting = canHost && Boolean(hostWalletId) && (ledger || active)
 
   useEffect(() => {
-    if (!ledger || !canHost) return
+    if (!hosting) return
     let cancelled = false
     void chrome.runtime
       .sendMessage({ type: 'REGISTER_LEDGER_WALLET_HOST' })
@@ -58,7 +62,7 @@ export function LedgerSigningHost() {
       unmarkLedgerWalletHostMounted()
       void chrome.runtime.sendMessage({ type: 'UNREGISTER_LEDGER_WALLET_HOST' }).catch(() => {})
     }
-  }, [canHost, ledger])
+  }, [canHost, hosting])
 
   useEffect(() => {
     const sync = () => {
@@ -81,10 +85,10 @@ export function LedgerSigningHost() {
     }
   }, [])
 
-  if (!ledger || !canHost || !active || !activeAccount) return null
+  if (!hosting || !active || !hostWalletId) return null
   return (
     <Suspense fallback={null}>
-      <LedgerSigningHostRuntime walletId={activeAccount.walletId} />
+      <LedgerSigningHostRuntime walletId={hostWalletId} />
     </Suspense>
   )
 }

@@ -3,20 +3,20 @@ import type { KeystoneMultiAccountsExport } from '@/core/wallet/hardware-wallet-
 export const INCOGNITO_DEVICE_ROUTE = '/hardware/incognito'
 export const INCOGNITO_DEVICE_PORT = 'hardware-incognito:'
 
-export type IncognitoDeviceRequest =
-  | Readonly<{
-      kind: 'ledger'
-      chain: 'near'
-      nonce: string
-      chainId: 'near:mainnet' | 'near:testnet'
-      publicPath: string
-      publicAddress: string
-      publicKey: string
-      accountIndex: number
-    }>
-  | Readonly<{ kind: 'keystone' }>
+export type IncognitoDeviceRequest = Readonly<{ kind: 'keystone' }>
 
 export type IncognitoDeviceView = IncognitoDeviceRequest & { readonly expiresAt: number }
+
+export type NearIncognitoCheckRequest = Readonly<{
+  kind: 'ledger'
+  chain: 'near'
+  nonce: string
+  chainId: 'near:mainnet' | 'near:testnet'
+  publicPath: string
+  publicAddress: string
+  publicKey: string
+  accountIndex: number
+}>
 
 export interface LedgerConfirmedAccount {
   readonly address: string
@@ -26,6 +26,8 @@ export interface LedgerConfirmedAccount {
 export interface NearDeviceProof extends LedgerConfirmedAccount {
   readonly signatures: readonly string[]
 }
-export type IncognitoDeviceResponse =
-  | { kind: 'ledger'; verified: NearDeviceProof }
-  | { kind: 'keystone'; accountExport: KeystoneMultiAccountsExport }
+
+export type IncognitoDeviceResponse = {
+  kind: 'keystone'
+  accountExport: KeystoneMultiAccountsExport
+}

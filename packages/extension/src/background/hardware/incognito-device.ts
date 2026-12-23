@@ -7,6 +7,7 @@ import {
 import type { ChainAccount } from '@/core/accounts/domain'
 import { createEvmPersonalMessageSummary } from '@/core/keyring/domain/evm-personal-message-summary'
 import { hardwareIncognitoPath } from '@/core/wallet/hardware-incognito-path'
+import { ledgerNearIncognitoPath } from '@/core/wallet/ledger-derivation-path'
 import { sha256 } from '@/infrastructure/keyring/multichain/signing-adapter-common'
 import {
   INCOGNITO_DEVICE_PORT,
@@ -35,7 +36,7 @@ const requests = new Map<string, PendingSetup>()
 const interrupted = 'Incognito setup was interrupted. Review this action again.'
 const expired = 'Incognito setup expired. Review this action again.'
 
-type LedgerIncognitoView = Readonly<{
+type LedgerEvmIncognitoView = Readonly<{
   kind: 'ledger'
   publicPath: string
   publicAddress: string
@@ -43,17 +44,44 @@ type LedgerIncognitoView = Readonly<{
   expiresAt: number
 }>
 
-interface PendingLedgerIncognito {
+type LedgerNearIncognitoView = Readonly<{
+  kind: 'ledger'
+  chain: 'near'
+  nonce: string
+  chainId: 'near:mainnet' | 'near:testnet'
+  publicPath: string
+  publicAddress: string
+  publicKey: string
+  accountIndex: number
+  incognitoPath: string
+  expiresAt: number
+}>
+
+type LedgerIncognitoView = LedgerEvmIncognitoView | LedgerNearIncognitoView
+
+type PendingLedgerIncognitoBase = {
   readonly requestId: string
   readonly view: LedgerIncognitoView
   readonly hostTabId?: number
   readonly hostDocumentId?: string
   submitting: boolean
   readonly validate: () => Promise<void>
-  readonly resolve: (account: LedgerConfirmedAccount & { derivationPath: string }) => void
   readonly reject: (error: Error) => void
   readonly timer: ReturnType<typeof setTimeout>
 }
+
+type PendingLedgerIncognito =
+  | (PendingLedgerIncognitoBase & {
+      readonly chain: 'evm'
+      readonly view: LedgerEvmIncognitoView
+      readonly resolve: (account: LedgerConfirmedAccount & { derivationPath: string }) => void
+    })
+  | (PendingLedgerIncognitoBase & {
+      readonly chain: 'near'
+      readonly view: LedgerNearIncognitoView
+      readonly commit: (verified: unknown, live: () => boolean) => Promise<boolean>
+      readonly resolve: (committed: boolean) => void
+    })
 
 const ledgerIncognitoRequests = new Map<string, PendingLedgerIncognito>()
 
@@ -166,10 +194,7 @@ async function deliverLedgerIncognitoRequest(item: PendingLedgerIncognito): Prom
   })
 }
 
-function requestLedgerIncognitoConfirmation(
-  view: Omit<LedgerIncognitoView, 'expiresAt'>,
-  validate: () => Promise<void>
-): Promise<LedgerConfirmedAccount & { derivationPath: string }> {
+function ledgerIncognitoHost(): { hostTabId?: number; hostDocumentId?: string } {
   const host = currentSigningHost()
   const hostTabId = host.hostTabId
   const hostDocumentId = host.hostDocumentId
@@ -179,6 +204,28 @@ function requestLedgerIncognitoConfirmation(
   if (hostTabId !== undefined && hostDocumentId !== undefined) {
     throw new Error('Invalid Ledger Incognito host')
   }
+  return hostTabId !== undefined ? { hostTabId } : { hostDocumentId }
+}
+
+function startLedgerIncognitoRequest(item: PendingLedgerIncognito): void {
+  ledgerIncognitoRequests.set(item.requestId, item)
+  void (async () => {
+    await item.validate()
+    if (!liveLedgerIncognito(item)) return
+    await deliverLedgerIncognitoRequest(item)
+  })().catch(error => {
+    cancelLedgerIncognitoRequestById(
+      item.requestId,
+      error instanceof Error ? error.message : interrupted
+    )
+  })
+}
+
+function requestLedgerIncognitoConfirmation(
+  view: Omit<LedgerEvmIncognitoView, 'expiresAt'>,
+  validate: () => Promise<void>
+): Promise<LedgerConfirmedAccount & { derivationPath: string }> {
+  const host = ledgerIncognitoHost()
   const requestId = crypto.randomUUID()
   const expiresAt = Date.now() + 5 * 60_000
   return new Promise((resolve, reject) => {
@@ -186,26 +233,58 @@ function requestLedgerIncognitoConfirmation(
       () => cancelLedgerIncognitoRequestById(requestId, expired),
       expiresAt - Date.now()
     )
-    const item: PendingLedgerIncognito = {
+    startLedgerIncognitoRequest({
+      chain: 'evm',
       requestId,
       view: { ...view, expiresAt },
-      ...(hostTabId !== undefined ? { hostTabId } : { hostDocumentId }),
+      ...host,
       submitting: false,
       validate,
       resolve,
       reject,
       timer
-    }
-    ledgerIncognitoRequests.set(requestId, item)
-    void (async () => {
-      await validate()
-      if (!liveLedgerIncognito(item)) return
-      await deliverLedgerIncognitoRequest(item)
-    })().catch(error => {
-      cancelLedgerIncognitoRequestById(
-        requestId,
-        error instanceof Error ? error.message : interrupted
-      )
+    })
+  })
+}
+
+function requestLedgerNearIncognitoConfirmation(
+  request: {
+    nonce: string
+    chainId: 'near:mainnet' | 'near:testnet'
+    publicAddress: string
+    publicKey: string
+    publicPath: string
+    accountIndex: number
+  },
+  validate: () => Promise<void>,
+  commit: (verified: unknown, live: () => boolean) => Promise<boolean>
+): Promise<boolean> {
+  const host = ledgerIncognitoHost()
+  const requestId = crypto.randomUUID()
+  const expiresAt = Date.now() + 5 * 60_000
+  const incognitoPath = ledgerNearIncognitoPath(request.publicPath)
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => cancelLedgerIncognitoRequestById(requestId, expired),
+      expiresAt - Date.now()
+    )
+    startLedgerIncognitoRequest({
+      chain: 'near',
+      requestId,
+      view: {
+        kind: 'ledger',
+        chain: 'near',
+        ...request,
+        incognitoPath,
+        expiresAt
+      },
+      ...host,
+      submitting: false,
+      validate,
+      commit,
+      resolve,
+      reject,
+      timer
     })
   })
 }
@@ -247,10 +326,21 @@ export async function submitLedgerIncognitoResponse(
     ) {
       throw new Error('Invalid device response')
     }
+    if (item.chain === 'near') {
+      const committed = await item.commit(
+        'verified' in response ? response.verified : undefined,
+        () => liveLedgerIncognito(item)
+      )
+      if (!liveLedgerIncognito(item)) throw new Error(interrupted)
+      ledgerIncognitoRequests.delete(item.requestId)
+      clearTimeout(item.timer)
+      item.resolve(committed)
+      return
+    }
     const primary = readLedgerAccount('primary' in response ? response.primary : undefined)
     const incognito = readLedgerAccount('incognito' in response ? response.incognito : undefined)
     if (
-      primary.address !== view.publicAddress.toLowerCase() ||
+      primary.address !== item.view.publicAddress.toLowerCase() ||
       incognito.address === primary.address
     ) {
       throw new Error('Ledger account does not match')
@@ -259,7 +349,7 @@ export async function submitLedgerIncognitoResponse(
     if (!liveLedgerIncognito(item)) throw new Error(interrupted)
     ledgerIncognitoRequests.delete(item.requestId)
     clearTimeout(item.timer)
-    item.resolve({ ...incognito, derivationPath: view.incognitoPath })
+    item.resolve({ ...incognito, derivationPath: item.view.incognitoPath })
   } catch (error) {
     const reason =
       error instanceof Error && /expired|interrupted|locked/i.test(error.message)
@@ -453,7 +543,5 @@ export type ConfirmNearPrivate = (
   commit: (verified: unknown, live: () => boolean) => Promise<boolean>
 ) => Promise<boolean>
 
-export const confirmLedgerNearPrivate: ConfirmNearPrivate = (request, validate, commit) =>
-  requestDevice({ kind: 'ledger', chain: 'near', ...request }, validate, ({ verified }, live) =>
-    commit(verified, live)
-  )
+export const confirmLedgerNearPrivate: ConfirmNearPrivate = async (request, validate, commit) =>
+  requestLedgerNearIncognitoConfirmation(request, validate, commit)

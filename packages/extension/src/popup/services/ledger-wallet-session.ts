@@ -61,9 +61,6 @@ export function reduceLedgerWalletSession(
   if (action.type === 'append') {
     if (action.id.length === 0) illegal('append', 'step id is empty')
     if (stepById(session, action.id)) illegal('append', 'step already exists')
-    if (session.steps.some(step => step.status === 'signing')) {
-      illegal('append', 'a step is already signing')
-    }
     const step: LedgerDrawerStep = {
       id: action.id,
       title: action.title,

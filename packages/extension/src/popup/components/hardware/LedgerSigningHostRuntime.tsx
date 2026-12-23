@@ -43,6 +43,7 @@ import {
   type LedgerWalletWork
 } from '@/popup/services/ledger-wallet-session'
 import { confirmLedgerEvmIncognitoAccounts } from '@/lib/ledger/evm'
+import { checkLedgerNearIncognito } from '@/lib/ledger/near'
 import { ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { loadLedgerSigningView } from '@/popup/services/ledger-signing-view'
 import { resolveLedgerSigningNetworkPresentation } from '@/popup/services/ledger-signing-network'
@@ -524,7 +525,8 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       return
     }
     if (work.kind === 'incognito') {
-      rememberExpectedApp('Ethereum')
+      const view = await loadLedgerIncognitoView(work.requestId)
+      rememberExpectedApp(view.chain === 'near' ? 'NEAR' : 'Ethereum')
       return
     }
     rememberExpectedApp('Zcash')
@@ -642,7 +644,31 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     ) {
       throw new Error('Ledger Incognito request unavailable')
     }
+    if (Reflect.get(view, 'chain') === 'near') {
+      const chainId = Reflect.get(view, 'chainId')
+      if (
+        typeof Reflect.get(view, 'nonce') !== 'string' ||
+        (chainId !== 'near:mainnet' && chainId !== 'near:testnet') ||
+        typeof Reflect.get(view, 'publicKey') !== 'string' ||
+        typeof Reflect.get(view, 'accountIndex') !== 'number'
+      ) {
+        throw new Error('Ledger Incognito request unavailable')
+      }
+      return {
+        chain: 'near' as const,
+        requestId,
+        nonce: String(Reflect.get(view, 'nonce')),
+        chainId,
+        publicPath: String(Reflect.get(view, 'publicPath')),
+        publicAddress: String(Reflect.get(view, 'publicAddress')),
+        publicKey: String(Reflect.get(view, 'publicKey')),
+        accountIndex: Number(Reflect.get(view, 'accountIndex')),
+        incognitoPath: String(Reflect.get(view, 'incognitoPath')),
+        expiresAt: Number(Reflect.get(view, 'expiresAt'))
+      }
+    }
     return {
+      chain: 'evm' as const,
       requestId,
       publicPath: String(Reflect.get(view, 'publicPath')),
       publicAddress: String(Reflect.get(view, 'publicAddress')),
@@ -651,22 +677,11 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
   }
 
-  async function confirmIncognito(
-    work: Extract<LedgerWalletWork, { kind: 'incognito' }>
-  ): Promise<void> {
-    const view = await loadLedgerIncognitoView(work.requestId)
-    const device = deviceRef.current
-    if (!device) throw new Error('Ledger device disconnected')
-    const accounts = await confirmLedgerEvmIncognitoAccounts(view, {
-      transport: USB,
-      device,
-      signal: lifetime.current.signal,
-      onInteraction: () => {}
-    })
+  async function submitIncognitoResponse(requestId: string, response: unknown): Promise<void> {
     const submission: unknown = await chrome.runtime.sendMessage({
       type: 'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
-      requestId: work.requestId,
-      response: { kind: 'ledger', ...accounts }
+      requestId,
+      response
     })
     if (
       !submission ||
@@ -683,15 +698,53 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
   }
 
+  async function confirmIncognito(
+    work: Extract<LedgerWalletWork, { kind: 'incognito' }>
+  ): Promise<void> {
+    const view = await loadLedgerIncognitoView(work.requestId)
+    const device = deviceRef.current
+    if (!device) throw new Error('Ledger device disconnected')
+    if (view.chain === 'near') {
+      const verified = await checkLedgerNearIncognito(
+        {
+          kind: 'ledger',
+          chain: 'near',
+          nonce: view.nonce,
+          chainId: view.chainId,
+          publicPath: view.publicPath,
+          publicAddress: view.publicAddress,
+          publicKey: view.publicKey,
+          accountIndex: view.accountIndex
+        },
+        {
+          transport: USB,
+          device,
+          signal: lifetime.current.signal,
+          onInteraction: () => {}
+        },
+        () => {}
+      )
+      await submitIncognitoResponse(work.requestId, { kind: 'ledger', verified })
+      return
+    }
+    const accounts = await confirmLedgerEvmIncognitoAccounts(view, {
+      transport: USB,
+      device,
+      signal: lifetime.current.signal,
+      onInteraction: () => {}
+    })
+    await submitIncognitoResponse(work.requestId, { kind: 'ledger', ...accounts })
+  }
+
   async function acceptIncognitoRequest(requestId: string): Promise<void> {
     if (readLedgerWalletWork(requestId)) return
     try {
-      await loadLedgerIncognitoView(requestId)
-      rememberExpectedApp('Ethereum')
+      const view = await loadLedgerIncognitoView(requestId)
+      const near = view.chain === 'near'
       await enqueueIncognitoLedgerWork({
         requestId,
-        title: t('hardware.confirmAddress'),
-        network: 'Ethereum'
+        title: near ? t('hardware.verifyNear') : t('hardware.confirmAddress'),
+        network: near ? 'NEAR' : 'Ethereum'
       })
     } catch (cause) {
       if (cause instanceof Error && /cancelled|interrupted/i.test(cause.message)) return
@@ -948,22 +1001,21 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     }
   }
 
+  const incognitoWork = listLedgerWalletWork().find(work => work.kind === 'incognito')
+  const incognitoDrawerCopy = incognitoWork
+    ? incognitoWork.network === 'NEAR'
+      ? t('hardware.verifyNear')
+      : t('hardware.confirmAddress')
+    : undefined
+
   return (
     <>
       <LedgerSignDrawer
         open={session.open && approval.sheet === null && !handoffActive}
         steps={session.steps}
         error={approval.sheet === null ? error : null}
-        title={
-          listLedgerWalletWork().some(work => work.kind === 'incognito')
-            ? t('hardware.confirmAddress')
-            : undefined
-        }
-        description={
-          listLedgerWalletWork().some(work => work.kind === 'incognito')
-            ? t('hardware.confirmAddress')
-            : undefined
-        }
+        title={incognitoDrawerCopy}
+        description={incognitoDrawerCopy}
         onRetry={
           error && listLedgerWalletWork().some(work => work.kind === 'incognito')
             ? () => {

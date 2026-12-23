@@ -11,7 +11,7 @@ import {
 } from '@/core/wallet/ledger-derivation-path'
 import { isDevelopmentBuild } from '@/config/build-channel'
 import { parseChainId } from '@/core/chains/registry'
-import type { IncognitoDeviceRequest, NearDeviceProof } from '@/lib/hardware-incognito-device'
+import type { NearDeviceProof, NearIncognitoCheckRequest } from '@/lib/hardware-incognito-device'
 import { nearPublicKeyFromImplicitAccountId, parseNearPublicKey } from '@/core/chains/near'
 import type {
   LedgerNearSigningRequest,
@@ -230,9 +230,8 @@ async function signNearPayload(
 }
 
 export async function checkLedgerNearIncognito(
-  request: Extract<IncognitoDeviceRequest, { chain: 'near' }>,
+  request: NearIncognitoCheckRequest,
   options: LedgerNearDeviceOptions,
-  previous: NearDeviceProof | undefined,
   progress: (stage: 'address' | 'transaction' | 'message') => void
 ): Promise<NearDeviceProof> {
   if (!isDevelopmentBuild()) throw new Error('NEAR device check unavailable')
@@ -251,14 +250,9 @@ export async function checkLedgerNearIncognito(
     const bytes = await readNearPublicKey(dmk, sessionId, path, true, options.signal)
     const publicKey = nearPublicKey(bytes)
     const address = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')
-    if (
-      publicKey === request.publicKey ||
-      address === request.publicAddress ||
-      (previous && (previous.publicKey !== publicKey || previous.address !== address))
-    ) {
+    if (publicKey === request.publicKey || address === request.publicAddress) {
       throw new Error('Unexpected NEAR account')
     }
-    if (previous) return previous
     const { buildNearDeviceCheckPayloads } =
       await import('@/infrastructure/keyring/multichain/near-signing-payload')
     const payloads = await buildNearDeviceCheckPayloads(

@@ -4,6 +4,7 @@ import { publicKeyToAddress } from 'viem/accounts'
 import {
   cancelIncognitoDeviceRequests,
   confirmLedgerIncognito,
+  confirmLedgerNearPrivate,
   getLedgerIncognitoRequest,
   registerIncognitoDeviceTabLifecycle,
   requestKeystoneIncognitoExport,
@@ -158,6 +159,46 @@ async function beginLedgerConfirm(sender = hostSender) {
   return { result, requestId, beforeTabs }
 }
 
+const nearPublic = {
+  nonce: Buffer.alloc(32, 7).toString('base64'),
+  chainId: 'near:mainnet',
+  publicAddress: '11'.repeat(32),
+  publicKey: 'ed25519:11111111111111111111111111111111',
+  publicPath: "m/44'/397'/0'/0'/0'",
+  accountIndex: 0
+}
+const nearProof = {
+  address: '22'.repeat(32),
+  publicKey: 'ed25519:22222222222222222222222222222222',
+  signatures: ['a'.repeat(88), 'b'.repeat(88)]
+}
+
+async function beginNearConfirm(
+  sender = hostSender,
+  commit = async () => true,
+  validate = async () => {}
+) {
+  registerSigningHost(sender)
+  const beforeTabs = createdTabs
+  const beforeTabMessages = tabMessages.length
+  const beforeRuntimeMessages = runtimeMessages.length
+  const result = runWithSigningHost(sender, () =>
+    confirmLedgerNearPrivate(nearPublic, validate, commit)
+  )
+  void result.catch(() => {})
+  const delivered = await waitFor(() =>
+    sender.tab?.id !== undefined
+      ? tabMessages
+          .slice(beforeTabMessages)
+          .find(entry => entry.message?.type === 'LEDGER_INLINE_INCOGNITO')
+      : runtimeMessages
+          .slice(beforeRuntimeMessages)
+          .find(message => message?.type === 'LEDGER_INLINE_INCOGNITO')
+  )
+  const requestId = delivered.message?.requestId ?? delivered.requestId
+  return { result, requestId, beforeTabs }
+}
+
 const primary = {
   publicKey:
     '0x0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8'
@@ -197,6 +238,95 @@ it('rejects Ledger confirmation when no wallet host is bound', async () => {
     /wallet/
   )
   assert.equal(createdTabs, beforeTabs)
+})
+
+it('confirms a Ledger NEAR Incognito proof on the registered wallet host without opening a setup tab', async () => {
+  const commits = []
+  const { result, requestId, beforeTabs } = await beginNearConfirm(
+    hostSender,
+    async (verified, live) => {
+      commits.push({ verified, live: live() })
+      return true
+    }
+  )
+  assert.equal(createdTabs, beforeTabs)
+  const view = await getLedgerIncognitoRequest(requestId, hostSender)
+  assert.equal(view.chain, 'near')
+  assert.equal(view.publicAddress, nearPublic.publicAddress)
+  assert.equal(view.publicKey, nearPublic.publicKey)
+  assert.equal(view.incognitoPath, "m/44'/397'/1000000'/0'/0'")
+  await submitLedgerIncognitoResponse(
+    requestId,
+    { kind: 'ledger', verified: nearProof },
+    hostSender
+  )
+  assert.equal(await result, true)
+  assert.deepEqual(commits, [{ verified: nearProof, live: true }])
+})
+
+it('completes Ledger NEAR Incognito after the binding commit changes the account generation', async () => {
+  let saved = false
+  const { result, requestId } = await beginNearConfirm(
+    hostSender,
+    async () => {
+      saved = true
+      return true
+    },
+    async () => {
+      if (saved) throw new Error('Incognito setup was interrupted. Review this action again.')
+    }
+  )
+  await submitLedgerIncognitoResponse(
+    requestId,
+    { kind: 'ledger', verified: nearProof },
+    hostSender
+  )
+  assert.equal(saved, true)
+  assert.equal(await result, true)
+})
+
+it('rejects Ledger NEAR confirmation when no wallet host is bound', async () => {
+  const beforeTabs = createdTabs
+  await assert.rejects(
+    confirmLedgerNearPrivate(
+      nearPublic,
+      async () => {},
+      async () => true
+    ),
+    /wallet/
+  )
+  assert.equal(createdTabs, beforeTabs)
+})
+
+it('rejects Ledger NEAR Incognito submit from a non-host or when the proof is rejected', async () => {
+  const tabSession = await beginNearConfirm()
+  registerSigningHost(otherTabSender)
+  await assert.rejects(
+    submitLedgerIncognitoResponse(
+      tabSession.requestId,
+      { kind: 'ledger', verified: nearProof },
+      otherTabSender
+    ),
+    /does not match|Unauthorized|host/
+  )
+  cancelIncognitoDeviceRequests('Test cleanup')
+  await assert.rejects(tabSession.result, /interrupted|cleanup/)
+
+  const rejected = await beginNearConfirm(hostSender, async verified => {
+    if (!verified || typeof verified !== 'object' || !Array.isArray(verified.signatures)) {
+      throw new Error('Invalid NEAR verification result')
+    }
+    return true
+  })
+  await assert.rejects(
+    submitLedgerIncognitoResponse(
+      rejected.requestId,
+      { kind: 'ledger', verified: { address: nearProof.address, publicKey: nearProof.publicKey } },
+      hostSender
+    ),
+    /verify/
+  )
+  await assert.rejects(rejected.result, /verify/)
 })
 
 it('rejects Ledger Incognito submit from a non-host or unbound tab or document', async () => {
@@ -321,6 +451,23 @@ it('cancels a pending Ledger Incognito confirmation when the wallet locks', asyn
   const { result } = await beginLedgerConfirm()
   cancelIncognitoDeviceRequests('Wallet locked')
   await assert.rejects(result, /locked/)
+})
+
+it('cancels a pending Ledger NEAR Incognito confirmation when the wallet locks', async () => {
+  const { result } = await beginNearConfirm()
+  cancelIncognitoDeviceRequests('Wallet locked')
+  await assert.rejects(result, /locked/)
+})
+
+it('rejects an expired Ledger NEAR Incognito response even when the expiry timer has not fired', async context => {
+  const { result, requestId } = await beginNearConfirm()
+  const view = await getLedgerIncognitoRequest(requestId, hostSender)
+  context.mock.method(Date, 'now', () => view.expiresAt)
+  await assert.rejects(
+    submitLedgerIncognitoResponse(requestId, { kind: 'ledger', verified: nearProof }, hostSender),
+    /expired/
+  )
+  await assert.rejects(result, /expired/)
 })
 
 it('still opens the Keystone Incognito setup tab', async () => {
