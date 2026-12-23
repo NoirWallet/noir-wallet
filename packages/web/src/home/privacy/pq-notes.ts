@@ -205,6 +205,11 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     done: [
       {
+        date: '22 Dec 2026',
+        title: 'Validator path chosen',
+        text: 'Core developers pick PQ Orbit for the Izar upgrade. One validator penalty that a quantum attacker could misuse will be paused from Glamsterdam, due 26 Jan 2027, until Izar.'
+      },
+      {
         date: '17 Dec 2026',
         title: 'Upgrade scope set',
         text: 'Developers add two ways to move existing accounts to Hegotá, and aim to freeze the spec on 29 Dec.'
@@ -227,16 +232,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     ahead: [
       {
-        when: '21 to 23 Dec 2026',
+        when: '22 to 23 Dec 2026',
         title: 'Next test network',
         text: 'hegota-devnet-1, with signatures at 160-bit security.',
         until: '2026-12-31'
-      },
-      {
-        when: '22 Dec 2026 or Jan 2027',
-        title: 'Validator path chosen',
-        text: 'Core developers choose between two designs, PQ Orbit and PQ Gasper.',
-        until: '2027-01-31'
       },
       {
         when: 'Q1 2027 target',
@@ -247,7 +246,7 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         when: 'After Hegotá',
         title: 'Izar upgrade',
-        text: 'Moves validators to quantum-safe keys. April 2027 at the earliest, depending on the design chosen.'
+        text: 'Moves validators to quantum-safe keys with the PQ Orbit design. No date is set. Developers discussed late April or May 2027.'
       }
     ],
     sources: [
@@ -264,6 +263,10 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
       {
         label: 'Prototype accounts, not audited',
         url: 'https://github.com/ethlabs-org/PQAI-Accounts'
+      },
+      {
+        label: 'Core developer call, 22 Dec: PQ Orbit chosen',
+        url: 'https://ethereum-magicians.org/t/30736'
       },
       {
         label: 'Ethereum Foundation: Protocol priorities',
@@ -1023,17 +1026,22 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     address: 'planned',
     hint: { text: 'No date yet' },
     today: 'nothing live. Accounts still use today’s signatures.',
-    next: 'it is built on Arbitrum’s technology, which has a proposed 2027 plan. Each chain decides if and when to adopt it. We found no date from Robinhood.',
+    next: 'Robinhood says it will upgrade Robinhood Chain alongside Arbitrum, whose proposed 2027 plan follows Ethereum’s. It gives no date.',
     noir: 'Use Swap or add Robinhood Chain under Settings → Networks. Your current key still works.',
     meaning:
-      'Robinhood Chain could get quantum-safe accounts from Arbitrum’s upgrades. We found no public commitment from Robinhood yet.',
+      'Robinhood plans to launch Robinhood Chain’s quantum-safe upgrade together with Arbitrum’s, which builds on Ethereum’s. Nothing changes for accounts until then.',
     facts: [
       ['Keeps your address', 'Yes, in the proposal for Arbitrum chains'],
       ['Action today', 'None'],
-      ['Depends on', 'Arbitrum’s upgrades and Robinhood Chain’s own decision'],
+      ['Depends on', 'Ethereum’s Hegotá, then Arbitrum’s upgrade'],
       ['Leading scheme', 'leanSPHINCS, the same as Ethereum']
     ],
     done: [
+      {
+        date: '22 Dec 2026',
+        title: 'Robinhood commits to upgrade',
+        text: 'It is working with Offchain Labs and will launch the Robinhood Chain upgrade alongside Arbitrum’s.'
+      },
       {
         date: '17 Dec 2026',
         title: 'Plan proposed for Arbitrum chains',
@@ -1042,12 +1050,16 @@ const NOTES: Readonly<Record<string, ChainNotes>> = {
     ],
     ahead: [
       {
-        when: 'No date',
-        title: 'Robinhood Chain’s own plan',
-        text: 'Whether and when it adopts Arbitrum’s quantum-safe upgrades.'
+        when: 'After Hegotá',
+        title: 'Upgrade alongside Arbitrum',
+        text: 'Quantum-safe accounts, launched together with Arbitrum’s. No date yet.'
       }
     ],
     sources: [
+      {
+        label: 'Robinhood: Preparing for post-quantum',
+        url: 'https://x.com/RobinhoodCrypto/status/2135441141482786997'
+      },
       {
         label: 'Arbitrum: Roadmap for 2027',
         url: 'https://blog.arbitrum.io/post-quantum-roadmap-2027/'
