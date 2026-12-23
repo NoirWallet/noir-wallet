@@ -2926,7 +2926,7 @@ export class BackgroundZcashWalletRuntime {
   }
 
   /**
-   * Derives public Zcash metadata for another network without initializing its
+   * Derives public Zcash metadata for the requested network without initializing its
    * wallet database. The mnemonic remains inside the active credential path.
    */
   async deriveSoftwareWalletAddresses(
@@ -2942,9 +2942,6 @@ export class BackgroundZcashWalletRuntime {
       : ({ kind: 'session' } as const)
     if (!credential || credential.kind === 'hardware') {
       throw new Error('Wallet credential is unavailable')
-    }
-    if (credential.kind === 'session' && network === this.network) {
-      throw new Error('Cross-network public derivation requires a distinct network')
     }
 
     const derived: Record<string, AccountAddresses> = {}

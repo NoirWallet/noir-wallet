@@ -29,6 +29,7 @@ const FAMILIES = new Set<AccountNetworkFamily>([
   'tron',
   'near'
 ])
+const DEFAULT_FAMILIES = Object.freeze([...FAMILIES].filter(family => family !== 'near'))
 
 export function parseSelectedNetworkFamilies(value: unknown): readonly AccountNetworkFamily[] {
   if (
@@ -53,12 +54,10 @@ export function getDefaultImportNetworkFamilies(
   )
 }
 
-export function isAccountNetworkEnabled(
+function accountNetworkFamilies(
   account: Pick<AccountData, 'networkSelections'>,
-  network: Network,
-  family: AccountNetworkFamily
-): boolean {
-  if (!FAMILIES.has(family)) throw new Error('Unsupported network family')
+  network: Network
+): readonly AccountNetworkFamily[] {
   const selections = account.networkSelections
   if (
     selections !== undefined &&
@@ -70,14 +69,34 @@ export function isAccountNetworkEnabled(
     throw new Error('Invalid account network selection')
   }
   if (selections === undefined || !Object.prototype.hasOwnProperty.call(selections, network)) {
-    return family !== 'near'
+    return DEFAULT_FAMILIES
   }
-  return parseSelectedNetworkFamilies(selections[network]).includes(family)
+  return parseSelectedNetworkFamilies(selections[network])
+}
+
+export function isAccountNetworkEnabled(
+  account: Pick<AccountData, 'networkSelections'>,
+  network: Network,
+  family: AccountNetworkFamily
+): boolean {
+  if (!FAMILIES.has(family)) throw new Error('Unsupported network family')
+  return accountNetworkFamilies(account, network).includes(family)
+}
+
+export function resolveNetworkChanges(
+  account: Pick<AccountData, 'networkSelections'>,
+  network: Network,
+  selected: readonly AccountNetworkFamily[]
+) {
+  const current = accountNetworkFamilies(account, network)
+  const added = new Set(selected.filter(family => !current.includes(family)))
+  const removed = new Set(current.filter(family => !selected.includes(family)))
+  return { added, removed, needsSoftwareMetadataSync: added.has('near') }
 }
 
 /** Families that stay on when an account has no stored selection. NEAR is off until chosen. */
 export function accountNetworkFamiliesWithoutSelection(): readonly AccountNetworkFamily[] {
-  return Object.freeze([...FAMILIES].filter(family => family !== 'near'))
+  return DEFAULT_FAMILIES
 }
 
 export function accountNetworkFamiliesIncludingNear(
