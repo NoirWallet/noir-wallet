@@ -10,16 +10,26 @@ import {
   useGasStationChainStore
 } from '../../../src/store/gas-station-store.ts'
 import { filterSupportedGasStationChains } from '../../../src/popup/pages/gas-station/supported-chains.ts'
-import { prepareGasStationDepositSend } from '../../../src/popup/pages/gas-station/deposit-modal/send.ts'
-import {
-  resolveGasStationDepositPair,
-  fetchGasStationDepositQuote
-} from '../../../src/popup/pages/gas-station/deposit-modal/quote.ts'
-import {
+Object.defineProperty(globalThis, '__RHEA_SEND_ACCESS_TOKEN__', {
+  value: 'test-rhea-send-access-token',
+  configurable: true
+})
+Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
+  value: 'test-rhea-swap-access-token',
+  configurable: true
+})
+
+const { prepareGasStationDepositSend } = await import(
+  '../../../src/popup/pages/gas-station/deposit-modal/send.ts'
+)
+const { resolveGasStationDepositPair, fetchGasStationDepositQuote } = await import(
+  '../../../src/popup/pages/gas-station/deposit-modal/quote.ts'
+)
+const {
   fetchGasStationWithdrawQuote,
   gasStationWithdrawAmountRaw,
   resolveGasStationWithdrawPair
-} from '../../../src/popup/pages/gas-station/withdraw-modal/quote.ts'
+} = await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
 import {
   isDepositTokenAmountInput,
