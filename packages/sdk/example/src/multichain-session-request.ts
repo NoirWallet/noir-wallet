@@ -1,30 +1,5 @@
 import type { Caip25CreateSessionRequest, NoirWalletProvider } from '@noir-wallet/sdk'
-import { getEvmNetworkExample, getEvmNetworkExamples } from './evm-network-catalog'
-
-export function sessionResultSummary(method: string, response: unknown): string {
-  if (Array.isArray(response)) {
-    const noun = method === 'getTokenList' ? 'token' : 'account'
-    return `${response.length} ${noun}${response.length === 1 ? '' : 's'}`
-  }
-  if (method === 'eth_chainId' && typeof response === 'string' && /^0x[0-9a-f]+$/i.test(response)) {
-    return `Chain ID: ${BigInt(response)} (${response})`
-  }
-  if (method === 'getSession') return response ? 'Session permissions' : 'No active session'
-  return 'Query complete'
-}
-
-export function sessionReadLabel(scope: string, method: string): string {
-  const [family, id] = scope.split(':')
-  if (family === 'eip155') {
-    const network = getEvmNetworkExample(`0x${Number(id).toString(16)}`)?.label ?? `EVM ${id}`
-    return `${network} · ${method === 'eth_chainId' ? 'Chain ID' : 'Accounts'}`
-  }
-  if (method === 'zcash_getAccounts') return 'Zcash · Accounts'
-  if (family === 'bip122') return 'Bitcoin · Accounts'
-  if (family === 'solana') return 'Solana · Accounts'
-  if (family === 'near') return 'NEAR · Accounts'
-  return `${scope} · Accounts`
-}
+import { getEvmNetworkExamples } from './evm-network-catalog'
 
 export function buildExampleMultichainSessionRequest(
   wallet: NoirWalletProvider,
@@ -56,7 +31,6 @@ export function buildExampleMultichainSessionRequest(
       [zcashChainId]: {
         methods: [
           'zcash_getAccounts',
-          'zcash_getAddresses',
           'zcash_getBalance',
           'zcash_sendTransaction',
           'zcash_signMessage'

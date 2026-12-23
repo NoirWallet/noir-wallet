@@ -7,17 +7,18 @@
   --color-success: #4adea5;
   --color-error: #ff6b78;
   --color-warning: #f6bd55;
-  --bg-primary: #0d0f11;
-  --bg-secondary: #15181b;
-  --bg-tertiary: #292e33;
-  --bg-card: #16191c;
+  --bg-primary: #0a0c12;
+  --bg-secondary: #10131b;
+  --bg-tertiary: #181c26;
+  --bg-card: rgba(18, 22, 31, 0.92);
   --text-primary: #f7f8fb;
   --text-secondary: #a5adbb;
-  --text-muted: #969da6;
+  --text-muted: #6f7888;
   --border-color: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
   --border-radius: 12px;
   --border-radius-sm: 8px;
+  --border-radius-lg: 18px;
   --spacing-xs: 4px;
   --spacing-sm: 8px;
   --spacing-md: 16px;
@@ -55,7 +56,10 @@ body {
   min-width: 320px;
   min-height: 100vh;
   overflow-x: hidden;
-  background: var(--bg-primary);
+  background:
+    radial-gradient(circle at 10% -10%, rgba(0, 209, 138, 0.11), transparent 32rem),
+    radial-gradient(circle at 100% 16%, rgba(124, 108, 255, 0.08), transparent 30rem),
+    var(--bg-primary);
   color: var(--text-primary);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -95,9 +99,10 @@ select:focus-visible {
   gap: 8px;
   padding: 10px 16px;
   border: 1px solid transparent;
-  border-radius: var(--border-radius-sm);
+  border-radius: 11px;
   font-size: 13px;
   font-weight: 650;
+  letter-spacing: -0.01em;
   cursor: pointer;
   transition:
     transform var(--transition-fast),
@@ -150,8 +155,9 @@ select:focus-visible {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--border-color);
-  border-radius: var(--border-radius-sm);
-  background: var(--bg-card);
+  border-radius: var(--border-radius-lg);
+  background: linear-gradient(145deg, rgba(24, 28, 38, 0.94), rgba(14, 17, 25, 0.94));
+  box-shadow: var(--shadow-sm);
 }
 
 .input {
@@ -188,16 +194,22 @@ select:focus-visible {
   display: block;
   margin-bottom: 6px;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 650;
+  letter-spacing: 0.02em;
 }
 
 .status-badge {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 650;
   white-space: nowrap;
 }
 
@@ -211,7 +223,19 @@ select:focus-visible {
 }
 
 .status-badge.connected {
+  border-color: rgba(74, 222, 165, 0.18);
+  background: rgba(74, 222, 165, 0.07);
   color: var(--color-success);
+}
+
+.status-badge.ready {
+  border-color: rgba(0, 209, 138, 0.14);
+  color: #8be6c5;
+}
+
+.status-badge.disconnected,
+.status-badge.unavailable {
+  color: #8992a3;
 }
 
 .spinner {

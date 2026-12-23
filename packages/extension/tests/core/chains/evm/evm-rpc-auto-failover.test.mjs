@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
+import { keccak256 } from 'viem'
 import { getEvmNetworkConfig } from '../../../../src/config/networks.ts'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
@@ -48,7 +49,7 @@ afterEach(() => {
 })
 
 describe('EVM Auto RPC pool', () => {
-  it('keeps the attested endpoint without replaying an uncertain broadcast', async () => {
+  it('keeps an uncertain broadcast pending despite a rejection on another endpoint', async () => {
     const failure = FetchError.transport('unknown')
     const requests = []
     const client = createEvmRpcFailoverClient(
@@ -56,17 +57,15 @@ describe('EVM Auto RPC pool', () => {
       async (url, init) => {
         const { method, id } = JSON.parse(init.body)
         requests.push([url, method])
-        if (method === 'eth_sendRawTransaction') throw failure
+        if (method === 'eth_sendRawTransaction') {
+          if (url === secondary.url + '/') throw failure
+          return Response.json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'rejected' } })
+        }
         return rpcResponse(id, '0x1')
       }
     )
     await assert.rejects(client.broadcastRawTransaction('0x0102'), { cause: failure })
-    assert.equal(await client.getNativeBalance(address), '1')
-    assert.deepEqual(requests, [
-      [primary.url + '/', 'eth_chainId'],
-      [primary.url + '/', 'eth_sendRawTransaction'],
-      [primary.url + '/', 'eth_getBalance']
-    ])
+    assert.equal(requests.filter(([, method]) => method === 'eth_sendRawTransaction').length, 2)
   })
 
   it('uses a late registry fallback from the original cold-start client', async () => {
@@ -220,9 +219,9 @@ describe('EVM Auto RPC pool', () => {
     assert.equal(requests.length, 3)
   })
 
-  it('retries the exact same signed raw transaction on a healthy endpoint', async () => {
+  it('accepts only the matching hash when publishing the same signed bytes in parallel', async () => {
     const rawTransaction = '0x0102'
-    const hash = `0x${'a'.repeat(64)}`
+    const hash = keccak256(rawTransaction)
     const broadcasts = []
     const client = createEvmRpcFailoverClient(
       { chainId: 'eip155:1', endpoints: () => [primary, secondary] },
@@ -231,7 +230,7 @@ describe('EVM Auto RPC pool', () => {
         if (request.method === 'eth_chainId') return rpcResponse(request.id, '0x1')
         assert.equal(request.method, 'eth_sendRawTransaction')
         broadcasts.push([url, request.params[0]])
-        if (url === primary.url + '/') throw new TypeError('Network unavailable')
+        if (url === primary.url + '/') return rpcResponse(request.id, `0x${'a'.repeat(64)}`)
         return rpcResponse(request.id, hash)
       }
     )

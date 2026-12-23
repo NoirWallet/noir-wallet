@@ -1,56 +1,23 @@
-import type { PortfolioReadModel } from './portfolio-types'
+import type { PortfolioChainView } from './portfolio-types'
 
-export const PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS = 60_000
+export const PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS = 30_000
+export const FOCUSED_BALANCE_INTERVAL_MS = 10_000
+export const CONFIRMATION_CHECKS_MS = [3_000, 8_000, 15_000] as const
 
-export interface PortfolioRefreshSelection {
-  readonly refreshChainIds?: readonly string[]
-  readonly additionalChainIds?: readonly string[]
+export function balanceRetryDelay(attempt: number): number {
+  return Math.min(5_000 * 2 ** attempt, PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS)
 }
 
-export function portfolioChainIdsNeedingRefresh(
-  model: PortfolioReadModel,
-  now = Date.now(),
+export function portfolioChainRefreshAt(
+  chain: PortfolioChainView,
   maxAgeMs = PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
-): readonly string[] {
-  if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(maxAgeMs) || maxAgeMs < 0) {
-    throw new Error('Invalid Portfolio cache freshness input')
+): number {
+  if (chain.chain.family === 'zcash') return Infinity
+  if (chain.status === 'error' || (chain.status === 'loading' && !chain.assets.length)) return 0
+  let oldest = Infinity
+  for (const asset of chain.assets) {
+    if (asset.freshness !== 'fresh' || asset.updatedAt <= 0) return 0
+    oldest = Math.min(oldest, asset.updatedAt)
   }
-  return Object.freeze(
-    model.chains.flatMap(chain =>
-      chain.chain.family !== 'zcash' &&
-      (chain.status === 'error' ||
-        (chain.status === 'loading' && chain.assets.length === 0) ||
-        chain.assets.some(
-          asset =>
-            asset.freshness !== 'fresh' || asset.updatedAt <= 0 || now - asset.updatedAt >= maxAgeMs
-        ))
-        ? [chain.chain.id]
-        : []
-    )
-  )
-}
-
-export function shouldRefreshPortfolioFromNetwork(
-  model: PortfolioReadModel,
-  now = Date.now(),
-  maxAgeMs = PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
-): boolean {
-  return portfolioChainIdsNeedingRefresh(model, now, maxAgeMs).length > 0
-}
-
-export function portfolioChainIdsForAutomaticRefresh(
-  model: PortfolioReadModel,
-  selection: PortfolioRefreshSelection = {},
-  now = Date.now(),
-  maxAgeMs = PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
-): readonly string[] {
-  const allowedChainIds = selection.refreshChainIds ? new Set(selection.refreshChainIds) : undefined
-  const cachedChainIds = new Set<string>(model.chains.map(chain => chain.chain.id))
-  const staleChainIds = portfolioChainIdsNeedingRefresh(model, now, maxAgeMs).filter(
-    chainId => !allowedChainIds || allowedChainIds.has(chainId)
-  )
-  const missingChainIds = (selection.additionalChainIds ?? []).filter(
-    chainId => !cachedChainIds.has(chainId) && (!allowedChainIds || allowedChainIds.has(chainId))
-  )
-  return Object.freeze([...new Set([...staleChainIds, ...missingChainIds])])
+  return oldest + maxAgeMs
 }

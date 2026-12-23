@@ -10,6 +10,7 @@ import type { AccountRef } from '@/core/dapp/dapp-manager'
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { WalletConnectedDApp } from '@/core/dapp/workbench-site-connections'
 import type { Network } from '@/types'
+import type { ZcashProviderAddresses } from '@/types/wallet'
 
 export function resolveDAppFooterPalette(
   darkView: boolean,
@@ -36,6 +37,7 @@ export interface MultichainConnectionAccountOption {
   readonly accountKey?: string
   readonly label: string
   readonly address: string
+  readonly addresses?: ZcashProviderAddresses
   readonly required?: boolean
 }
 

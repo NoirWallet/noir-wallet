@@ -3,6 +3,7 @@
  * Forwards messages from inject-provider to background service worker
  */
 
+import { canInjectDappProvider } from '@/core/dapp/access-policy'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -48,8 +49,18 @@ function consumeToken(chainId: string, method: string): boolean {
 
 const ALLOWED_METHODS = new Set<string>(DAPP_RUNTIME_METHODS)
 let pageGeneration = 0
+let active = true
+const documentPorts = new Set<chrome.runtime.Port>()
+const pendingEventIds = new Set<string>()
 window.addEventListener('pagehide', () => {
+  active = false
   pageGeneration++
+  for (const port of documentPorts) port.disconnect()
+  documentPorts.clear()
+  pendingEventIds.clear()
+})
+window.addEventListener('pageshow', () => {
+  active = true
 })
 const EVM_PROVIDER_ENABLED = __ENABLED_CHAIN_FEATURE_FLAGS__.includes('chain.evm')
 const BITCOIN_PROVIDER_ENABLED = __ENABLED_CHAIN_FEATURE_FLAGS__.includes('chain.bitcoin')
@@ -141,10 +152,12 @@ function resolveDocumentFaviconUrl(): string | undefined {
 }
 
 async function sendDAppRequestToBackground(
-  message: DAppRuntimeRequestMessage,
-  requestId: string,
-  method: string
+  message: DAppRuntimeRequestMessage
 ): Promise<DAppRuntimeResponse> {
+  const {
+    requestId,
+    request: { method }
+  } = message
   const response = parseDAppRuntimeResponse(await chrome.runtime.sendMessage(message), requestId)
   if (response) return response
 
@@ -154,7 +167,7 @@ async function sendDAppRequestToBackground(
 
 function setupMessageBridge() {
   window.addEventListener('message', async event => {
-    if (event.source !== window) return
+    if (!active || event.source !== window) return
     if (event.data?.target !== 'noir-content-script') return
     if (
       EVM_PROVIDER_ENABLED &&
@@ -299,9 +312,8 @@ function setupMessageBridge() {
     const requestPageGeneration = pageGeneration
     const requestOrigin = window.location.origin
     try {
-      const response = await sendDAppRequestToBackground(requestMessage, requestId, payload.method)
-      if (payload.method === 'zcash_exportViewingKey' && requestPageGeneration !== pageGeneration)
-        return
+      const response = await sendDAppRequestToBackground(requestMessage)
+      if (requestPageGeneration !== pageGeneration) return
 
       window.postMessage(
         response.error
@@ -318,6 +330,7 @@ function setupMessageBridge() {
         requestOrigin
       )
     } catch (error: unknown) {
+      if (requestPageGeneration !== pageGeneration) return
       window.postMessage(
         {
           target: 'noir-provider',
@@ -330,32 +343,65 @@ function setupMessageBridge() {
   })
 }
 
-chrome.runtime.onMessage.addListener((message, sender) => {
-  if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker') return
-  if (message?.type === 'NOIR_EVENT') {
-    let runtimeEvent: NoirRuntimeEventMessage
-    try {
-      runtimeEvent = parseNoirRuntimeEventMessage(message)
-    } catch {
+function postProviderEvent(message: unknown) {
+  let runtimeEvent: NoirRuntimeEventMessage
+  try {
+    runtimeEvent = parseNoirRuntimeEventMessage(message)
+  } catch {
+    return
+  }
+  window.postMessage({ target: 'noir-provider', ...runtimeEvent }, window.location.origin)
+}
+
+function installBridge() {
+  if (!canInjectDappProvider(window)) return
+  const embedded = window.top !== window
+  if (embedded) {
+    chrome.runtime.onConnect.addListener(port => {
+      if (
+        port.name !== 'noir-dapp-document' ||
+        !port.sender ||
+        getOwnExtensionSenderContext(port.sender, chrome.runtime.id) !== 'service-worker'
+      )
+        return
+      if (!active) {
+        port.disconnect()
+        return
+      }
+      documentPorts.add(port)
+      port.onDisconnect.addListener(() => documentPorts.delete(port))
+    })
+  }
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    if (!active || getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'service-worker')
+      return
+    if (message?.type === 'NOIR_FRAME_REQUEST' && !embedded) {
+      respond(consumeToken(message.chainId, message.method) ? window.location.origin : null)
       return
     }
-    const { chainId, eventName, data } = runtimeEvent
+    if (message?.type === 'NOIR_DOCUMENT_CHECK' && embedded) {
+      respond(window.location.ancestorOrigins[0])
+      return
+    }
+    if (typeof message?.id !== 'string') return
+    if (message.type === 'NOIR_DOCUMENT_EVENT' && pendingEventIds.delete(message.id)) {
+      postProviderEvent(message.event)
+      respond(null)
+      return
+    }
+    if (message.type !== 'NOIR_EVENT_READY') return
+    pendingEventIds.add(message.id)
+    void chrome.runtime
+      .sendMessage({ type: 'DAPP_REGISTER_EVENT_DOCUMENT', id: message.id })
+      .catch(() => {})
+      .finally(() => pendingEventIds.delete(message.id))
+  })
 
-    window.postMessage(
-      {
-        target: 'noir-provider',
-        type: 'NOIR_EVENT',
-        chainId,
-        eventName,
-        data
-      },
-      window.location.origin
-    )
-  }
-})
-
-setupMessageBridge()
-window.addEventListener('noirwallet#requestBridgeReady', () => {
+  setupMessageBridge()
+  window.addEventListener('noirwallet#requestBridgeReady', () => {
+    window.dispatchEvent(new Event('noirwallet#bridgeReady'))
+  })
   window.dispatchEvent(new Event('noirwallet#bridgeReady'))
-})
-window.dispatchEvent(new Event('noirwallet#bridgeReady'))
+}
+
+installBridge()

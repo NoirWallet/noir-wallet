@@ -1,4 +1,5 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import {
   applyTransactionGraphEvent,
   parseTransactionEventId,
@@ -87,25 +88,24 @@ export async function persistSignedTransactionGraph(input: {
     segment.evidence?.transactionHash === input.reference.transactionHash &&
     (input.validateEvidence?.(segment) ?? true)
   const existing = await input.repository.get(input.reference.scope, input.reference.transactionId)
-  if (existing) {
-    const segment = existing.segments.find(candidate => candidate.id === input.reference.segmentId)
-    if (
-      !segment ||
-      !validates(segment) ||
-      segment.status === 'created' ||
-      segment.status === 'prepared' ||
-      segment.status === 'approved'
-    ) {
-      throw new Error(
-        `Persisted ${input.label} signed transaction graph does not match recovery data`
-      )
-    }
-    return existing
-  }
   const graph = input.currentGraph ?? (await input.loadReviewGraph())
   const segment = graph.segments.find(candidate => candidate.id === input.reference.segmentId)
   if (graph.root.status !== 'signed' || segment?.status !== 'signed' || !validates(segment)) {
     throw new Error(`Pending ${input.label} signed transaction graph does not match recovery data`)
+  }
+  if (existing) {
+    const stored = existing.segments.find(candidate => candidate.id === input.reference.segmentId)
+    if (stored && validates(stored) && stored.status !== 'created') return existing
+    if (!isGasStationFundingActivityGraph(existing)) {
+      throw new Error(
+        `Persisted ${input.label} signed transaction graph does not match recovery data`
+      )
+    }
+    const replaced = await input.repository.replaceNonTerminal(graph)
+    if (replaced.status !== 'applied' || !replaced.graph) {
+      throw new Error(`${input.label} signed transaction ID conflict`)
+    }
+    return replaced.graph
   }
   const created = await writeLocalActivity('create', input.repository, graph)
   if (created.status === 'id-conflict') {

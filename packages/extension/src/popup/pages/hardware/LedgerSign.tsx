@@ -16,6 +16,7 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
+import { presentDAppSite } from '../../services/dapp-site'
 import { buildSigningSummaryReviewModel } from '../../services/signing-review'
 import {
   isLedgerTransportUnavailable,
@@ -271,6 +272,7 @@ export function LedgerSign() {
     navigate(`/swap?resumeApproval=${encodeURIComponent(swapApprovalId)}`)
   }
   if (step === 'review' && view) {
+    const site = presentDAppSite(view.origin)
     const network = resolveLedgerSigningNetworkPresentation(view.scope.chainId, {
       networkMode,
       chainEndpointSettings
@@ -293,11 +295,7 @@ export function LedgerSign() {
         networkName={network.networkName}
         accountName="Ledger"
         accountAddress={ledgerRequestAddress(view.request)}
-        source={
-          view.origin
-            ? { kind: 'dapp', domain: new URL(view.origin).hostname, pageUrl: view.origin }
-            : { kind: 'wallet' }
-        }
+        source={site ? { kind: 'dapp', site } : { kind: 'wallet' }}
         evmPresentation={
           evmReview
             ? {

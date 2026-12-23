@@ -63,7 +63,6 @@ export interface MultichainRequestArguments {
     | 'wallet_getSession'
     | 'wallet_getTokenList'
     | 'wallet_openTokenManager'
-    | 'wallet_openNetworkManager'
     | 'wallet_revokeSession'
     | 'wallet_invokeMethod'
     | NoirWorkbenchMethod
@@ -578,7 +577,6 @@ export interface MultichainProvider {
   getSession(): Promise<Caip25Session | null>
   getTokenList(): Promise<readonly WalletTokenMetadata[]>
   openTokenManager(): Promise<null>
-  openNetworkManager(): Promise<null>
   invokeMethod<T = unknown>(params: Caip27InvokeMethodRequest): Promise<T>
   revokeSession(): Promise<null>
   on(event: 'wallet_sessionChanged', handler: MultichainProviderListener): MultichainProvider

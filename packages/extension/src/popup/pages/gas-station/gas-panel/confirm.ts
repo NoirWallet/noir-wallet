@@ -1,0 +1,58 @@
+import { currentGasStationChains } from '@/store/gas-station-store'
+import { supportsGasStation } from './dispatch'
+import { openEvmGasStationReview, type GasStationReview } from './evm'
+import type {
+  GasStationFundingActivityIntent,
+  GasStationFundingContinuation,
+  GasStationFundingTask
+} from '@/background/gas-station-funding-task'
+
+type OpenReviewResult = { ok: true; review: GasStationReview } | { ok: false; error: string }
+
+export async function confirmWithGasStation(input: {
+  readonly payer: 'token' | 'station'
+  readonly chainId: string
+  readonly review: GasStationReview | null
+  readonly openReview: (draft: Parameters<typeof openEvmGasStationReview>[0]) => OpenReviewResult
+  readonly draft?: Parameters<typeof openEvmGasStationReview>[0]
+  readonly fund: (request: {
+    readonly review: GasStationReview
+    readonly feeKey: string
+    readonly continuation: GasStationFundingContinuation
+    readonly activity: GasStationFundingActivityIntent
+    readonly expiresAt: number
+    readonly continue: (task: GasStationFundingTask) => Promise<void>
+    readonly describeError: (cause: unknown) => string
+  }) => Promise<{ error: string | null } | undefined>
+  readonly feeKey: string
+  readonly continuation: GasStationFundingContinuation
+  readonly activity: GasStationFundingActivityIntent
+  readonly expiresAt: number
+  readonly continue: (task?: GasStationFundingTask) => Promise<void>
+  readonly describeError: (cause: unknown) => string
+}): Promise<{ error: string | null }> {
+  if (input.payer !== 'station') {
+    await input.continue()
+    return { error: null }
+  }
+  if (!supportsGasStation({ chainId: input.chainId }, currentGasStationChains())) {
+    return { error: 'Gas Station is unavailable on this chain' }
+  }
+  let review = input.review
+  if (!review) {
+    if (!input.draft) return { error: 'Gas Station is unavailable on this chain' }
+    const opened = input.openReview(input.draft)
+    if (!opened.ok) return { error: opened.error }
+    review = opened.review
+  }
+  const result = await input.fund({
+    review,
+    feeKey: input.feeKey,
+    continuation: input.continuation,
+    activity: input.activity,
+    expiresAt: input.expiresAt,
+    continue: input.continue,
+    describeError: input.describeError
+  })
+  return { error: result?.error ?? null }
+}

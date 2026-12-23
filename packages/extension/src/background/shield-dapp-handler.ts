@@ -9,7 +9,46 @@ import type {
 import { isAddress } from 'viem'
 import type { ConfidentialFundingCoordinator } from './confidential-funding-coordinator'
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
+import {
+  hasFourMemeExecutionScope,
+  hasFourMemeQuoteScope,
+  isFourMemeMcaMethod,
+  isFourMemeQueryMethod
+} from './four-meme/params'
+import {
+  approveFourMemeShield,
+  executeApprovedFourMemeMcaFunding,
+  getFourMemePayer,
+  getFourMemeMcaFunding,
+  setFourMemeSetupStatus,
+  signFourMemeMessage
+} from './four-meme/mca-channel'
+import {
+  executeFourMemeShield,
+  getFourMemeBalance,
+  getFourMemeReceivingAddress,
+  getFourMemeShieldStatus,
+  readFourMemeApprove,
+  readFourMemeExecution,
+  readFourMemeMcaFunding,
+  readFourMemeMcaSetupQuote,
+  readFourMemeMcaSetupStatus,
+  readFourMemeQuery,
+  readFourMemeQuote,
+  readFourMemeSignMessage,
+  readFourMemeStatusUpdate,
+  readReusableFourMemeExecution,
+  requireMainnet,
+  requireOrigin,
+  requireSoftwareAccount
+} from './four-meme/shield'
+import { quoteFourMeme, buildFourMemeExecution } from './four-meme/quote'
+import {
+  quoteFourMemeMcaSetupPayment,
+  readFourMemeMcaSetupPaymentStatus
+} from './four-meme/one-click'
 
 const NEAR_CONFIDENTIAL_LAYER = 'near-confidential'
 const CATALOG_KEYS = new Set([
@@ -283,20 +322,13 @@ export interface ShieldDepositApproval {
   ): Promise<ReturnType<typeof shieldDepositFee> | undefined>
 }
 
-function requireShieldOrigin(origin: string | undefined): string {
-  if (typeof origin !== 'string' || origin.length === 0 || origin.length > 2048) {
-    throw new ShieldProviderError(4100, 'This site is not authorized for Shield.')
-  }
+function requireShieldOrigin(origin = ''): string {
   try {
-    const url = new URL(origin)
-    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
-      throw new Error('invalid origin')
-    }
-  } catch (error) {
-    if (error instanceof ShieldProviderError) throw error
+    parseDappSiteKey(origin)
+    return origin
+  } catch {
     throw new ShieldProviderError(4100, 'This site is not authorized for Shield.')
   }
-  return origin
 }
 
 function sameShieldScope(left: ShieldScope, right: ShieldScope): boolean {
@@ -352,27 +384,7 @@ export async function handleShieldDAppRequest(input: {
   readonly readScope?: () => Promise<ShieldScope | null>
   readonly walletConnected?: (origin: string, scope: ShieldScope) => Promise<boolean>
   readonly requestApproval?: ShieldOperationRequest['requestApproval']
-}): Promise<
-  Readonly<
-    | { layer: typeof NEAR_CONFIDENTIAL_LAYER; balances: readonly unknown[] }
-    | { layer: typeof NEAR_CONFIDENTIAL_LAYER; chains: readonly unknown[] }
-    | { layer: typeof NEAR_CONFIDENTIAL_LAYER; tokens: readonly unknown[] }
-    | {
-        layer: typeof NEAR_CONFIDENTIAL_LAYER
-        action: 'receive' | 'transfer'
-        amount: string
-        fee: string
-        expectedReceive: string
-        expiresAt: number
-        source: Readonly<{ chainId: string; assetId: string; symbol: string }>
-        destination: Readonly<{ chainId: string; assetId: string; symbol: string }>
-      }
-    | ShieldDappOperationReport
-  >
-> {
-  if (!input.coordinator) {
-    throw new ShieldProviderError(4200, 'Shield is unavailable in this wallet build.')
-  }
+}): Promise<unknown> {
   if (!input.scope) {
     throw new ShieldProviderError(4100, 'Select an active account before using Shield.')
   }
@@ -381,6 +393,157 @@ export async function handleShieldDAppRequest(input: {
     scope: input.scope,
     readScope: input.readScope,
     walletConnected: input.walletConnected
+  }
+  const fourMemeRequest =
+    isFourMemeQueryMethod(input.method) ||
+    isFourMemeMcaMethod(input.method) ||
+    hasFourMemeExecutionScope(input.method, input.params) ||
+    hasFourMemeQuoteScope(input.method, input.params)
+  if (fourMemeRequest) {
+    const { origin, scope } = await requireConnectedShieldSite(site)
+    if (hasFourMemeQuoteScope(input.method, input.params)) {
+      const quote = readFourMemeQuote(input.params)
+      requireMainnet()
+      requireOrigin(origin)
+      await requireSoftwareAccount(scope)
+      return quoteFourMeme({
+        origin,
+        scope,
+        direction: quote.direction,
+        amount: quote.amount,
+        params: quote.params
+      })
+    }
+    if (isFourMemeQueryMethod(input.method)) {
+      const query = readFourMemeQuery(input.method, input.params)
+      if (input.method === 'shield_getReceivingAddress') {
+        return getFourMemeReceivingAddress({ origin, scope, fourMeme: query.params })
+      }
+      if (input.method === 'shield_getBalance') {
+        return getFourMemeBalance({ origin, scope, fourMeme: query.params })
+      }
+      if (input.method === 'shield_getFourMemePayer') {
+        return getFourMemePayer({ origin, scope })
+      }
+      if (input.method === 'shield_getFourMemeMcaFunding') {
+        return getFourMemeMcaFunding({
+          origin,
+          scope,
+          direction: query.direction,
+          params: query.params
+        })
+      }
+      return getFourMemeShieldStatus({
+        origin,
+        scope,
+        direction: query.direction,
+        params: query.params
+      })
+    }
+    if (input.method === 'shield_approveFourMeme') {
+      const approval = readFourMemeApprove(input.params)
+      return approveFourMemeShield({
+        origin,
+        scope,
+        direction: approval.direction,
+        amount: approval.amount,
+        params: approval.params,
+        quoteId: approval.quoteId,
+        review: approval.review,
+        requestApproval: input.requestApproval,
+        verifySite: async () => {
+          await requireConnectedShieldSite(site)
+        }
+      })
+    }
+    if (input.method === 'shield_signFourMemeMessage') {
+      const signing = readFourMemeSignMessage(input.params)
+      return signFourMemeMessage({
+        origin,
+        scope,
+        direction: signing.direction,
+        amount: signing.amount,
+        params: signing.params,
+        message: signing.message
+      })
+    }
+    if (input.method === 'shield_executeFourMemeMcaFunding') {
+      const funding = readFourMemeMcaFunding(input.params)
+      return executeApprovedFourMemeMcaFunding({
+        origin,
+        scope,
+        direction: funding.direction,
+        amount: funding.amount,
+        params: funding.params,
+        nativeTransfer: funding.nativeTransfer
+      })
+    }
+    if (input.method === 'shield_setFourMemeStatus') {
+      const update = readFourMemeStatusUpdate(input.params)
+      return setFourMemeSetupStatus({
+        origin,
+        scope,
+        direction: update.direction,
+        amount: update.amount,
+        params: update.params
+      })
+    }
+    if (input.method === 'shield_quoteFourMemeMcaSetup') {
+      const setup = readFourMemeMcaSetupQuote(input.params)
+      requireMainnet()
+      requireOrigin(origin)
+      await requireSoftwareAccount(scope)
+      return quoteFourMemeMcaSetupPayment({
+        dry: setup.dry,
+        amount: setup.paymentAmount,
+        refundTo: setup.refundTo,
+        customRecipientMsg: setup.customRecipientMsg
+      })
+    }
+    if (input.method === 'shield_getFourMemeMcaSetupStatus') {
+      const setup = readFourMemeMcaSetupStatus(input.params)
+      requireMainnet()
+      requireOrigin(origin)
+      await requireSoftwareAccount(scope)
+      return Object.freeze({
+        status: await readFourMemeMcaSetupPaymentStatus(setup.depositAddress)
+      })
+    }
+    const direction = input.method === 'shield_transfer' ? 'unshield' : 'shield'
+    const execution = readFourMemeExecution(input.params, direction)
+    const reusable = await readReusableFourMemeExecution({
+      origin,
+      scope,
+      direction,
+      params: execution.params,
+      requestId: execution.requestId
+    })
+    if (reusable) return reusable
+    const prepared = await buildFourMemeExecution({
+      origin,
+      scope,
+      direction,
+      amount: execution.amount,
+      params: execution.params
+    })
+    return executeFourMemeShield({
+      origin,
+      scope,
+      direction,
+      amount: execution.amount,
+      params: execution.params,
+      requestId: execution.requestId,
+      quoteId: prepared.quote.quoteId,
+      build: prepared.build,
+      review: prepared.review,
+      requestApproval: input.requestApproval,
+      verifySite: async () => {
+        await requireConnectedShieldSite(site)
+      }
+    })
+  }
+  if (!input.coordinator) {
+    throw new ShieldProviderError(4200, 'Shield is unavailable in this wallet build.')
   }
   if (input.method === 'shield_getQuote') {
     const { scope } = await requireConnectedShieldSite(site)
@@ -452,8 +615,9 @@ export async function handleShieldDAppRequest(input: {
       : Object.freeze({ layer: NEAR_CONFIDENTIAL_LAYER, tokens: catalog.tokens })
   }
   if (input.method === 'shield_getTransactionStatus') {
-    const { scope } = await requireConnectedShieldSite(site)
+    const { origin, scope } = await requireConnectedShieldSite(site)
     return input.coordinator.readShieldDappStatus({
+      origin,
       scope,
       operationId: readShieldOperationId(input.params)
     })
@@ -496,12 +660,6 @@ const SHIELD_APPROVAL_FIELDS = [
   'destinationAssetId'
 ] as const
 
-function shieldApprovalAwaiting(
-  phase: string | undefined
-): phase is undefined | 'prepared' | 'needs-auth' {
-  return phase === undefined || phase === 'prepared' || phase === 'needs-auth'
-}
-
 function shieldApprovalSummary(prepared: object): Readonly<Record<string, string>> {
   const record = prepared as Record<string, unknown>
   const summary: Record<string, string> = { layer: NEAR_CONFIDENTIAL_LAYER }
@@ -525,11 +683,35 @@ interface ShieldOperationRequest {
   readonly verifySite: () => Promise<void>
 }
 
-async function confirmApprovedShieldPlan(
+async function approveShieldPlan(
   input: ShieldOperationRequest,
-  prepared: Readonly<{ planId: string; payloadFingerprint: string }>,
-  rejectPrepared: () => Promise<void>
+  action: ShieldApprovalAction,
+  prepared: Readonly<{ planId: string; payloadFingerprint: string; phase: string }>
 ): Promise<ShieldDappOperationReport> {
+  if (prepared.phase !== 'prepared' && prepared.phase !== 'needs-auth') {
+    return input.coordinator.reportStoredShieldDappPlan(
+      await input.coordinator.getPlan(prepared.planId)
+    )
+  }
+  const rejectPrepared = async () => {
+    await input.coordinator.cancel(prepared.planId).catch(() => undefined)
+  }
+  if (!input.requestApproval) {
+    await rejectPrepared()
+    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
+  }
+  let approved: boolean
+  try {
+    approved = await input.requestApproval(action, shieldApprovalSummary(prepared))
+  } catch {
+    await rejectPrepared()
+    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
+  }
+  if (!approved) {
+    await rejectPrepared()
+    const operation = action === 'shieldReceive' ? 'receive' : 'transfer'
+    throw new ShieldProviderError(4001, `The Shield ${operation} was rejected.`)
+  }
   try {
     await input.verifySite()
   } catch (error) {
@@ -548,6 +730,7 @@ async function approveExternalShieldReceive(
     throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
   }
   const order = {
+    origin: input.origin,
     scope: input.scope,
     operationId: prepared.planId,
     payloadFingerprint: prepared.payloadFingerprint
@@ -575,7 +758,11 @@ async function approveExternalShieldReceive(
         const payment = await renew(assertActive)
         const fee = shieldDepositFee(payment)
         if (fee.networkFee !== displayedFee) return fee
-        submission ??= input.coordinator.submitShieldDappZcashReceive({ payment, verifySite })
+        submission ??= input.coordinator.submitShieldDappZcashReceive({
+          origin: input.origin,
+          payment,
+          verifySite
+        })
       }
       const attempt = submission
       try {
@@ -629,34 +816,12 @@ async function receiveShield(input: ShieldOperationRequest): Promise<ShieldDappO
     prepared.phase === 'failed'
   ) {
     return input.coordinator.readShieldDappStatus({
+      origin: input.origin,
       scope: input.scope,
       operationId: prepared.planId
     })
   }
-  if (!shieldApprovalAwaiting(prepared.phase)) {
-    return input.coordinator.reportStoredShieldDappPlan(
-      await input.coordinator.getPlan(prepared.planId)
-    )
-  }
-  const rejectPrepared = async () => {
-    await input.coordinator.cancel(prepared.planId).catch(() => undefined)
-  }
-  if (!input.requestApproval) {
-    await rejectPrepared()
-    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-  }
-  let approved = false
-  try {
-    approved = await input.requestApproval('shieldReceive', shieldApprovalSummary(prepared))
-  } catch {
-    await rejectPrepared()
-    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-  }
-  if (!approved) {
-    await rejectPrepared()
-    throw new ShieldProviderError(4001, 'The Shield receive was rejected.')
-  }
-  return confirmApprovedShieldPlan(input, prepared, rejectPrepared)
+  return approveShieldPlan(input, 'shieldReceive', prepared)
 }
 
 async function transferShield(input: ShieldOperationRequest): Promise<ShieldDappOperationReport> {
@@ -676,28 +841,5 @@ async function transferShield(input: ShieldOperationRequest): Promise<ShieldDapp
     token: readTokenRef(record.token, 'Shield token'),
     destination: readTransferDestination(record.destination)
   })
-  if (!shieldApprovalAwaiting(prepared.phase)) {
-    return input.coordinator.reportStoredShieldDappPlan(
-      await input.coordinator.getPlan(prepared.planId)
-    )
-  }
-  const rejectPrepared = async () => {
-    await input.coordinator.cancel(prepared.planId).catch(() => undefined)
-  }
-  if (!input.requestApproval) {
-    await rejectPrepared()
-    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-  }
-  let approved = false
-  try {
-    approved = await input.requestApproval('shieldTransfer', shieldApprovalSummary(prepared))
-  } catch {
-    await rejectPrepared()
-    throw new ShieldProviderError(4900, 'Shield approval is unavailable.')
-  }
-  if (!approved) {
-    await rejectPrepared()
-    throw new ShieldProviderError(4001, 'The Shield transfer was rejected.')
-  }
-  return confirmApprovedShieldPlan(input, prepared, rejectPrepared)
+  return approveShieldPlan(input, 'shieldTransfer', prepared)
 }

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { NETWORKS } from '../../../../src/config/networks.ts'
+import { transportRequestLabel } from '../../../../src/core/transport/protocol.ts'
 import {
   TRANSPORT_KIND_GROUPS,
-  classifyTransportRequest
+  classifyTransportRequest,
+  needsProvenDestination,
+  routedLightwalletdLimits
 } from '../../../../src/core/transport/route-policy.ts'
 
 const SERVICE = 'cash.z.wallet.sdk.rpc.CompactTxStreamer'
@@ -255,4 +258,46 @@ test('a transaction to an unreachable destination retains its group and cannot e
     const request = post(`https://${host}/`, rpc('eth_sendRawTransaction'))
     assert.equal(routed(request).kind, 'evmBroadcast', host)
   }
+})
+
+test('only a request that cannot be repeated waits for a proven destination', () => {
+  assert.deepEqual(Object.keys(TRANSPORT_KIND_GROUPS).filter(needsProvenDestination).sort(), [
+    'bitcoinBroadcast',
+    'broadcast',
+    'evmBroadcast',
+    'nearBroadcast',
+    'solanaBroadcast',
+    'swapOrder',
+    'swapPreparation'
+  ])
+})
+
+test('a wallet built while anything is routed, or the choice is unknown, takes the tunnel limits', () => {
+  const routing = (enabled, routed) => ({
+    providerId: 'first',
+    enabled,
+    groups: { estimate: false, broadcast: false, history: false, ...routed }
+  })
+  const limits = routedLightwalletdLimits(routing(true, { history: true }))
+  // Above the wallet's direct 10 s per request, and within the concurrency it accepts.
+  assert.ok(limits.requestTimeoutMs > 10_000)
+  assert.ok(limits.transparentHistoryConcurrency >= 1 && limits.transparentHistoryConcurrency < 6)
+  assert.deepEqual(routedLightwalletdLimits(null), limits)
+  assert.deepEqual(routedLightwalletdLimits(routing(true, {})), {})
+  assert.deepEqual(
+    routedLightwalletdLimits(routing(false, { estimate: true, broadcast: true, history: true })),
+    {}
+  )
+})
+
+test('a log names the node and its RPC, and nothing else of the request', () => {
+  assert.equal(
+    transportRequestLabel(`${NODE}/${SERVICE}/GetTaddressTxids`),
+    'node.example GetTaddressTxids'
+  )
+  assert.equal(
+    transportRequestLabel('https://api.example/v1/address/t1example/txs?apikey=secret'),
+    'api.example'
+  )
+  assert.equal(transportRequestLabel('not a url'), 'unknown host')
 })

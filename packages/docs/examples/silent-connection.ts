@@ -4,5 +4,14 @@ export async function getExistingConnection() {
   const wallet = getNoirWallet()
   if (!wallet) return null
 
-  return wallet.zcash.getAccounts()
+  const connection = await wallet.zcash.getAccounts()
+  if (!connection) return null
+
+  return {
+    primaryAccount: {
+      transparent: connection.transparent,
+      shielded: connection.shielded
+    },
+    accounts: connection.accounts
+  }
 }

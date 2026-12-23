@@ -98,8 +98,8 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
   let destination = usdc
   let feeChangedInBuild = false
   let expectedToken = 'send-jwt'
-  let shieldRefundAddress
   let wrongBuildRefund = false
+  let expectedRefundTo = request.sender
   globalThis.fetch = async (url, init) => {
     expect(url).toBe('https://api.rhea.finance/proxy/1click/quote')
     expect(new Headers(init.headers).get('Authentication')).toBe(`Bearer ${expectedToken}`)
@@ -109,8 +109,8 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       originAsset: usdc.assetId,
       destinationAsset: destination.assetId,
       amount: request.amountIn,
-      refundTo: shieldRefundAddress ?? request.sender,
-      refundType: shieldRefundAddress ? 'CONFIDENTIAL_INTENTS' : 'ORIGIN_CHAIN',
+      refundTo: expectedRefundTo,
+      refundType: 'ORIGIN_CHAIN',
       recipient: destination === sol ? solRecipient : request.recipient,
       recipientType: 'DESTINATION_CHAIN',
       confidentiality: 'basic'
@@ -120,7 +120,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       expect(body.userChainFamily).toBeUndefined()
     } else {
       expect(body).toMatchObject({
-        user: shieldRefundAddress ?? request.sender,
+        user: expectedRefundTo,
         userChainFamily: 'evm'
       })
     }
@@ -131,7 +131,9 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       quoteRequest: {
         ...body,
         appFees: [{ recipient: 'noir_swap.near', fee: feeChangedInBuild && !body.dry ? 4 : fee }],
-        ...(!body.dry && wrongBuildRefund ? { refundTo: request.sender } : {})
+        ...(!body.dry && wrongBuildRefund
+          ? { refundTo: '0x5555555555555555555555555555555555555555' }
+          : {})
       },
       quote: {
         amountIn: body.amount,
@@ -151,9 +153,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
         reads.push(input)
         return status
       },
-      async () => [usdc, sol, arbitrumUsdc],
-      undefined,
-      async () => '0x5555555555555555555555555555555555555555'
+      async () => [usdc, sol, arbitrumUsdc]
     )
     const client = new RheaSwapCatalogClient({
       baseUrl: config.rheaSwapApiUrl,
@@ -226,7 +226,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       })
     }
     referral = 'noir_swap'
-    shieldRefundAddress = '0x5555555555555555555555555555555555555555'
+    expectedRefundTo = request.recipient
     for (const crossChain of [false, true]) {
       destination = crossChain ? arbitrumUsdc : usdc
       const quote = await service.quote(
@@ -249,7 +249,7 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       const prepared = await service.readPreparedBuild(quote.quoteHandle)
       expect(prepared.deposit?.viewer).toEqual({
         chainFamily: 'evm',
-        walletAddress: shieldRefundAddress,
+        walletAddress: request.recipient,
         signingMode: 'public'
       })
       await expect(service.readEvmTransactionPlan(quote.quoteHandle)).resolves.toMatchObject({
@@ -262,10 +262,14 @@ test('uses the 1Click route and refund owner for all basic confidential quotes a
       await expect(restarted.getOrderStatus(quote.quoteHandle)).resolves.toMatchObject({
         status: 'refunded'
       })
-      expect(reads.at(-1).order.viewer.walletAddress).toBe(shieldRefundAddress)
+      expect(reads.at(-1).order.viewer).toEqual({
+        chainFamily: 'evm',
+        walletAddress: request.recipient,
+        signingMode: 'public'
+      })
     }
 
-    shieldRefundAddress = undefined
+    expectedRefundTo = request.sender
     destination = sol
     const crossChainQuote = await service.quote(
       {

@@ -15,6 +15,7 @@ import {
   normalizePrivateBalanceTransferInput,
   resolveCrossChainPrivateWithdrawRoute,
   resolvePrivateBalanceTransferAmount,
+  resolvePrivateBalanceTransferSource,
   selectDefaultTransferAssetId
 } from '../../../src/popup/services/private-balance-transfer.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
@@ -353,6 +354,14 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
   let isCrossChain = true
   let transactionChain = 1
   const discarded = []
+  const estimated = []
+  const nativeFee = {
+    chainId: 'eip155:1',
+    maximumFeeWei: '21000000000000',
+    maxFeePerGasWei: '1000000000',
+    maxPriorityFeePerGasWei: '100000000',
+    gasLimit: '21000'
+  }
   const originalChrome = globalThis.chrome
   globalThis.chrome = {
     runtime: {
@@ -379,7 +388,7 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
                   kind: 'evm-transaction',
                   chain: '1',
                   approvalRequired: false,
-                  target: null,
+                  target: recipient,
                   amountRaw: amountIn
                 }
               }
@@ -397,11 +406,14 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
                   from: sender,
                   to: recipient,
                   value: amountIn,
-                  data: '0x1234'
+                  data: '0x'
                 },
                 approval: null
               }
             }
+          case 'ESTIMATE_EVM_TRANSFER_FEE':
+            estimated.push(message)
+            return { result: nativeFee }
           default:
             throw new Error(`Unexpected runtime message ${message.type}`)
         }
@@ -412,7 +424,7 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
     const input = {
       ...ethereum,
       destinationAsset: arbitrum.asset,
-      nativeFeeAsset: null,
+      nativeFeeAsset: ethereum.asset,
       amountRaw: amountIn,
       sender,
       recipient,
@@ -421,7 +433,21 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
       quoteMode: 'fast',
       signal: new AbortController().signal
     }
-    await expect(estimateDirectTransfer(input)).resolves.toMatchObject({ routeFeeRaw: null })
+    await expect(estimateDirectTransfer(input)).resolves.toMatchObject({
+      routeFeeRaw: null,
+      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: {
+          assetId: ethereum.asset.asset.id,
+          recipient,
+          amountRaw: amountIn
+        },
+        executionMode: 'main'
+      }
+    ])
     expect(request).toMatchObject({
       fromChain: '1',
       toChain: '42161',
@@ -435,13 +461,207 @@ test('quotes both cross-chain transfer directions and rejects a same-chain build
       confidentiality: 'basic'
     })
     purpose = 'private-cross-chain-withdraw'
+    estimated.length = 0
     const withdraw = { ...input, executionMode: 'private' }
-    await expect(estimateDirectTransfer(withdraw)).resolves.toMatchObject({ routeFeeRaw: null })
+    await expect(estimateDirectTransfer(withdraw)).resolves.toMatchObject({
+      routeFeeRaw: null,
+      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: {
+          assetId: ethereum.asset.asset.id,
+          recipient,
+          amountRaw: amountIn
+        },
+        executionMode: 'private'
+      }
+    ])
     transactionChain = 42161
     await expect(estimateDirectTransfer(withdraw)).rejects.toThrow('Cross-chain transfer execution')
     isCrossChain = false
     await expect(estimateDirectTransfer(withdraw)).rejects.toThrow('Cross-chain transfer execution')
     expect(discarded).toEqual([quoteHandle, quoteHandle, quoteHandle, quoteHandle])
+  } finally {
+    globalThis.chrome = originalChrome
+  }
+})
+
+test('estimates same-chain Direct source gas for native and ERC-20 withdrawals', async () => {
+  const ethereum = nativeDepositAsset('eip155:1')
+  const usdcAddress = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+  const usdc = {
+    chain: ethereum.chain,
+    asset: {
+      asset: {
+        id: `eip155:1/erc20:${usdcAddress}`,
+        chainId: 'eip155:1',
+        namespace: 'erc20',
+        reference: usdcAddress,
+        kind: 'token'
+      },
+      metadata: { symbol: 'USDC', decimals: 6 },
+      balance: { totalRaw: '0', mainRaw: '0', privateRaw: '0' }
+    }
+  }
+  const sender = '0x' + '1'.repeat(40)
+  const recipient = '0x' + '2'.repeat(40)
+  const quoteHandle = 'same-chain-direct-quote'
+  const nativeAmount = '10000000000000000'
+  const tokenAmount = '1000000'
+  const nativeFee = {
+    chainId: 'eip155:1',
+    maximumFeeWei: '21000000000000',
+    maxFeePerGasWei: '1000000000',
+    maxPriorityFeePerGasWei: '100000000',
+    gasLimit: '21000'
+  }
+  const tokenFee = {
+    chainId: 'eip155:1',
+    maximumFeeWei: '65000000000000',
+    maxFeePerGasWei: '1000000000',
+    maxPriorityFeePerGasWei: '100000000',
+    gasLimit: '65000'
+  }
+  const erc20TransferData =
+    '0xa9059cbb000000000000000000000000' +
+    recipient.slice(2) +
+    '00000000000000000000000000000000000000000000000000000000000f4240'
+  let request
+  let planData = '0x'
+  let planValue = nativeAmount
+  let planTo = recipient
+  const estimated = []
+  const originalChrome = globalThis.chrome
+  globalThis.chrome = {
+    runtime: {
+      sendMessage: async message => {
+        switch (message.type) {
+          case 'GET_RHEA_SWAP_TOKENS':
+            return { result: { tokens: [], failedChainIds: [] } }
+          case 'QUOTE_RHEA_SWAP':
+            expect(message.purpose).toBe('private-transfer')
+            request = message.request
+            return {
+              result: {
+                quoteHandle,
+                recipient,
+                estimatedOut: request.amountIn,
+                minAmountOut: request.amountIn,
+                router: 'nearintents',
+                receivedAt: 1,
+                expiresAt: null
+              }
+            }
+          case 'PREPARE_RHEA_SWAP':
+            return {
+              result: {
+                quoteHandle,
+                recipient,
+                estimatedOut: request.amountIn,
+                minAmountOut: request.amountIn,
+                router: 'nearintents',
+                receivedAt: 1,
+                expiresAt: null,
+                executionId: 'same-chain-direct-execution',
+                isCrossChain: false,
+                fromChain: '1',
+                toChain: '1',
+                tokenIn: request.tokenIn,
+                tokenOut: request.tokenOut,
+                amountIn: request.amountIn,
+                execution: {
+                  kind: 'evm-transaction',
+                  chain: '1',
+                  approvalRequired: false,
+                  target: null,
+                  amountRaw: request.amountIn
+                }
+              }
+            }
+          case 'GET_RHEA_SWAP_EVM_PLAN':
+            return {
+              result: {
+                quoteHandle,
+                executionId: 'same-chain-direct-execution',
+                transaction: {
+                  chainId: 1,
+                  from: sender,
+                  to: planTo,
+                  value: planValue,
+                  data: planData
+                },
+                approval: null
+              }
+            }
+          case 'ESTIMATE_EVM_TRANSFER_FEE':
+          case 'ESTIMATE_EVM_CONTRACT_CALL_FEE':
+            estimated.push(message)
+            return { result: message.type === 'ESTIMATE_EVM_TRANSFER_FEE' ? nativeFee : tokenFee }
+          case 'DISCARD_RHEA_SWAP':
+            return { success: true }
+          default:
+            throw new Error(`Unexpected runtime message ${message.type}`)
+        }
+      }
+    }
+  }
+  try {
+    const nativeInput = {
+      asset: ethereum.asset,
+      chain: ethereum.chain,
+      nativeFeeAsset: ethereum.asset,
+      amountRaw: nativeAmount,
+      sender,
+      recipient,
+      executionMode: 'private',
+      slippageBps: 125,
+      quoteMode: 'fast',
+      signal: new AbortController().signal
+    }
+    await expect(estimateDirectTransfer(nativeInput)).resolves.toMatchObject({
+      routeFeeRaw: '0',
+      sourceNetworkFee: { raw: nativeFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: {
+          assetId: ethereum.asset.asset.id,
+          recipient,
+          amountRaw: nativeAmount
+        },
+        executionMode: 'private'
+      }
+    ])
+
+    estimated.length = 0
+    planTo = usdcAddress
+    planValue = '0'
+    planData = erc20TransferData
+    await expect(
+      estimateDirectTransfer({
+        ...nativeInput,
+        asset: usdc.asset,
+        amountRaw: tokenAmount
+      })
+    ).resolves.toMatchObject({
+      routeFeeRaw: '0',
+      sourceNetworkFee: { raw: tokenFee.maximumFeeWei, symbol: 'ETH', decimals: 18 }
+    })
+    expect(estimated).toEqual([
+      {
+        type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
+        intent: {
+          chainId: 'eip155:1',
+          contractAddress: usdcAddress,
+          valueRaw: '0',
+          calldata: erc20TransferData
+        },
+        executionMode: 'private'
+      }
+    ])
   } finally {
     globalThis.chrome = originalChrome
   }

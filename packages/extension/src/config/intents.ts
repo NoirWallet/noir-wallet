@@ -3,7 +3,9 @@ import type { Network } from '@/types'
 export const ONE_CLICK_TOKEN_CATALOG_URL = 'https://api.zknoir.com/v1/1click/v0/tokens'
 export const ONE_CLICK_TOKEN_REFRESH_INTERVAL_MS = 60_000
 export const RHEA_CATALOG_BASE_URL = 'https://assets.zknoir.com/data'
-export const RHEA_ONE_CLICK_PROXY_URL = 'https://api.rhea.finance/proxy/1click'
+const configuredRheaApiUrl =
+  typeof __RHEA_API_URL__ === 'string' ? __RHEA_API_URL__.trim().replace(/\/+$/, '') : ''
+export const RHEA_API_URL = configuredRheaApiUrl || 'https://api.rhea.finance'
 
 export interface ConfidentialFundingNetworkConfig {
   readonly oneClickApiUrl: string
@@ -16,9 +18,9 @@ export function getConfidentialFundingNetworkConfig(
 ): ConfidentialFundingNetworkConfig | null {
   if (network !== 'mainnet') return null
   return Object.freeze({
-    oneClickApiUrl: `${RHEA_ONE_CLICK_PROXY_URL}/v0`,
+    oneClickApiUrl: `${RHEA_API_URL}/proxy/1click/v0`,
     oneClickDirectApiUrl: 'https://1click.chaindefuser.com/v0',
-    rheaSwapApiUrl: 'https://api.rhea.finance'
+    rheaSwapApiUrl: RHEA_API_URL
   })
 }
 

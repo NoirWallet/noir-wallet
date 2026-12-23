@@ -1,6 +1,7 @@
 // This classic content script runs before the HMR module loader so dApps can
 // discover the provider while the full wallet code is still loading.
 ;(() => {
+  if (window.parent !== window.top || window.origin === 'null') return
   if (window.__noirEarlyEvmProvider) return
 
   const fallback = window.__noirFallbackEvmProvider

@@ -1,11 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { createBalanceTransport } from '../../../src/store/balance/transport.ts'
-import {
-  portfolioChainIdsForAutomaticRefresh,
-  portfolioChainIdsNeedingRefresh,
-  shouldRefreshPortfolioFromNetwork
-} from '../../../src/core/portfolio/index.ts'
+import { portfolioChainRefreshAt } from '../../../src/core/portfolio/refresh-policy.ts'
 import { getChainEndpointRuntimeKey } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import {
   createAssetRegistry,
@@ -21,7 +17,7 @@ const from = '0x1111111111111111111111111111111111111111'
 const customContract = '0x3333333333333333333333333333333333333333'
 const customAssetId = `${chainId}/erc20:${customContract}`
 
-function customPortfolioEnvelope() {
+function customPortfolioEnvelope(accountId = 'account:evm') {
   const userAsset = Object.freeze({
     assetId: customAssetId,
     chainId,
@@ -34,7 +30,7 @@ function customPortfolioEnvelope() {
     ...getBundledInitialProductAssetDefinitions('mainnet'),
     userEvmAssetToDefinition(userAsset)
   ])
-  const scope = { keyDomainId: 'key-domain:evm', accountId: 'account:evm' }
+  const scope = { keyDomainId: 'key-domain:evm', accountId }
   const model = buildPortfolioReadModel(
     scope,
     [
@@ -390,9 +386,14 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
   const { keyDomainId: walletId, accountId } = cached.result.model.scope
   const empty = { result: { ...cached.result, model: null } }
   let activeReply = empty
-  const sendMessage = t.mock.fn(async message =>
-    message.expectedAccountId === accountId ? activeReply : cached
-  )
+  const other = customPortfolioEnvelope('account:other')
+  let refreshAvailable = false
+  const sendMessage = t.mock.fn(async message => {
+    if (message.expectedAccountId === accountId) return activeReply
+    if (refreshAvailable && message.action === 'refresh' && message.automatic) return other
+    if (refreshAvailable || message.action === 'refresh') throw new Error('Cache unavailable')
+    return cached
+  })
   globalThis.chrome = {
     storage: { local: emptyStorage, session: emptyStorage },
     runtime: {
@@ -442,7 +443,7 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     const lateReply = Promise.withResolvers()
     activeReply = lateReply.promise
     const lateRead = store.readPortfolioSnapshot(key)
-    const otherScope = { ...scope, accountId: 'account:other' }
+    const otherScope = { ...scope, accountId: other.result.model.scope.accountId }
     const otherKey = store.portfolioSnapshotKey(otherScope)
     setCurrentAccount(walletId, otherScope.accountId)
     expect(store.getPortfolioSnapshot(key).model).toBeNull()
@@ -451,6 +452,24 @@ test('recovers a cold visible Portfolio and reuses only the active account cache
     expect(store.getPortfolioSnapshot(otherKey, otherScope).model).toBeNull()
     await expect(store.readPortfolioSnapshot(otherKey)).resolves.toBeNull()
     expect(store.getPortfolioSnapshot(otherKey).model).toBeNull()
+
+    const stop = store.subscribePortfolioSnapshot(otherKey, () => {}, {
+      autoRefresh: true,
+      refreshConfidential: false
+    })
+    try {
+      await new Promise(setImmediate)
+      expect(store.getPortfolioSnapshot(otherKey)).toMatchObject({ status: 'error', model: null })
+      refreshAvailable = true
+      t.mock.timers.tick(1_000)
+      await new Promise(setImmediate)
+      expect(store.getPortfolioSnapshot(otherKey)).toMatchObject({
+        status: 'ready',
+        model: other.result.model
+      })
+    } finally {
+      stop()
+    }
 
     setCurrentAccount(walletId, accountId)
     expect(store.getPortfolioSnapshot(key)).toBe(warm)
@@ -484,7 +503,7 @@ test('deduplicates a cold-cache automatic refresh without broadening its selecte
     await expect(
       Promise.all([
         refreshPortfolioSnapshot(key, false, { chainIds: ['eip155:1'] }),
-        refreshPortfolioSnapshot(key, false, { additionalChainIds: ['eip155:1'] })
+        refreshPortfolioSnapshot(key, false, { chainIds: ['eip155:1', 'eip155:1'] })
       ])
     ).resolves.toEqual([false, false])
     expect(messages).toEqual([
@@ -666,93 +685,25 @@ test('Bitcoin consumers share reads and reject stale or unrelated balance notifi
   expect(listeners.size).toBe(0)
 })
 
-function model({ family = 'evm', status = 'ready', freshness = 'fresh', updatedAt = 9_500 } = {}) {
-  const asset = { freshness, updatedAt }
-  return {
-    chains: [{ chain: { family }, status, assets: [asset] }],
-    assets: [asset]
+test('uses the oldest public balance deadline unless a source already needs recovery', () => {
+  const asset = { freshness: 'fresh', updatedAt: 9_500 }
+  const chain = {
+    chain: { family: 'solana' },
+    status: 'ready',
+    assets: [asset, { ...asset, updatedAt: 8_000 }]
   }
-}
-
-test('reuses a fresh persistent public-chain Portfolio cache', () => {
-  expect(shouldRefreshPortfolioFromNetwork(model(), 10_000, 1_000)).toBe(false)
-})
-
-test('refreshes stale and missing public-chain Portfolio caches', () => {
-  expect(shouldRefreshPortfolioFromNetwork(model({ updatedAt: 8_000 }), 10_000, 1_000)).toBe(true)
-  expect(
-    shouldRefreshPortfolioFromNetwork(
-      { ...model(), chains: [{ ...model().chains[0], status: 'loading', assets: [] }] },
-      10_000,
-      1_000
-    )
-  ).toBe(true)
-  expect(
-    shouldRefreshPortfolioFromNetwork(
-      { ...model(), chains: [{ ...model().chains[0], status: 'error', assets: [] }] },
-      10_000,
-      1_000
-    )
-  ).toBe(true)
-})
-
-test('refreshes a retained stale cache when the Assets view mounts again', () => {
-  const retained = model({ family: 'solana', updatedAt: 8_000 })
-  retained.chains[0].chain.id = 'solana:mainnet'
-  expect(portfolioChainIdsNeedingRefresh(retained, 10_000, 1_000)).toEqual(['solana:mainnet'])
-})
-
-test('returns only the public chains whose cache needs a network refresh', () => {
-  const current = model()
-  const staleChain = {
-    ...current.chains[0],
-    chain: { family: 'near', id: 'near:mainnet' },
-    assets: [{ freshness: 'stale', updatedAt: 8_000 }]
-  }
-  const freshChain = {
-    ...current.chains[0],
-    chain: { family: 'evm', id: 'eip155:1' }
-  }
-  expect(
-    portfolioChainIdsNeedingRefresh({ ...current, chains: [freshChain, staleChain] }, 10_000, 1_000)
-  ).toEqual(['near:mainnet'])
-})
-
-test('limits an automatic detail refresh to its selected chain', () => {
-  const current = model()
-  const ethereum = {
-    ...current.chains[0],
-    chain: { family: 'evm', id: 'eip155:1' },
-    assets: [{ freshness: 'stale', updatedAt: 8_000 }]
-  }
-  const near = {
-    ...current.chains[0],
-    chain: { family: 'near', id: 'near:mainnet' },
-    assets: [{ freshness: 'stale', updatedAt: 8_000 }]
-  }
-  expect(
-    portfolioChainIdsForAutomaticRefresh(
-      { ...current, chains: [ethereum, near] },
-      { refreshChainIds: ['eip155:1'] },
-      10_000,
-      1_000
-    )
-  ).toEqual(['eip155:1'])
-})
-
-test('does not repeatedly query fresh partial or confirmed-empty caches', () => {
-  expect(shouldRefreshPortfolioFromNetwork(model({ status: 'partial' }), 10_000, 1_000)).toBe(false)
-  expect(
-    shouldRefreshPortfolioFromNetwork(
-      { ...model(), chains: [{ ...model().chains[0], assets: [] }] },
-      10_000,
-      1_000
-    )
-  ).toBe(false)
+  expect(portfolioChainRefreshAt(chain, 1_000)).toBe(9_000)
+  expect(portfolioChainRefreshAt({ ...chain, status: 'partial', assets: [asset] }, 1_000)).toBe(
+    10_500
+  )
+  expect(portfolioChainRefreshAt({ ...chain, assets: [{ ...asset, freshness: 'stale' }] })).toBe(0)
+  expect(portfolioChainRefreshAt({ ...chain, status: 'loading', assets: [] })).toBe(0)
+  expect(portfolioChainRefreshAt({ ...chain, status: 'error' })).toBe(0)
+  expect(portfolioChainRefreshAt({ ...chain, assets: [] })).toBe(Infinity)
 })
 
 test('leaves Zcash refresh scheduling to the Zcash sync runtime', () => {
-  expect(
-    shouldRefreshPortfolioFromNetwork(model({ family: 'zcash', updatedAt: 0 }), 10_000, 1_000)
-  ).toBe(false)
+  expect(portfolioChainRefreshAt({ chain: { family: 'zcash' }, status: 'error', assets: [] })).toBe(
+    Infinity
+  )
 })

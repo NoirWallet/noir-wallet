@@ -334,6 +334,36 @@ test.describe('Activity read model', () => {
     ])
   })
 
+  test('hides the Gas Station native top-up that funded a wallet action', () => {
+    const gasHash = `0x${'d'.repeat(64)}`
+    const send = graph({ id: 'transaction:gas-station-send' })
+    const topUp = supplemental({
+      id: 'rpc:gas-station-top-up',
+      source: 'rpc',
+      chainId: evmChainId,
+      assetId: ethAssetId,
+      hash: gasHash,
+      updatedAt: 1_200
+    })
+    const unrelated = supplemental({
+      id: 'rpc:unrelated-receive',
+      source: 'rpc',
+      chainId: evmChainId,
+      assetId: ethAssetId,
+      hash: `0x${'e'.repeat(64)}`,
+      updatedAt: 1_150
+    })
+    const model = buildActivityReadModel({
+      scope,
+      localGraphs: [send],
+      supplementalItems: [topUp, unrelated],
+      hiddenIncomingHashes: [{ chainId: evmChainId, hash: `0x${'D'.repeat(64)}` }]
+    })
+
+    expect(model.items.map(item => item.id).sort()).toEqual([send.root.id, unrelated.id].sort())
+    expect(model.items.some(item => item.id === topUp.id)).toBe(false)
+  })
+
   test('groups activity by transaction date rather than its last status update', () => {
     const today = new Date(2026, 9, 1, 12).getTime()
     const yesterday = new Date(2026, 8, 30, 23).getTime()

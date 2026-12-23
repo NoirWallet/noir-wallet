@@ -7,6 +7,7 @@
 
 import type { FundingSource, QuoteBinding } from '@/types'
 import type { FeeTier } from '@/config/fee'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import type { TransactionId } from '@/core/transactions/domain'
 import { isSupportedTransferFundingSource } from '@/core/zcash/address'
 import { launchHardwareSignSurface } from './hardware-sign-launcher'
@@ -53,7 +54,6 @@ export interface HardwareSignRequest {
   authorizationRevision?: number
   /** Return a correlated transaction result to the side panel that opened this request. */
   reportToOrigin?: boolean
-  /** dApp origin, shown in the sign tab for context */
   origin?: string
   /** ZIP-317 marginal fee (zatoshis) for the selected fee tier; defaults to Standard. */
   marginalFeeZats?: number
@@ -301,21 +301,6 @@ function parseMonitorParams(value: unknown): SwapMonitorParams | undefined {
   }
 }
 
-function parseDappOrigin(value: unknown): string | undefined {
-  if (value === undefined) return undefined
-  const origin = parseString(value, 'hardware dApp origin', 2_048)
-  let parsed: URL
-  try {
-    parsed = new URL(origin)
-  } catch {
-    throw new Error('Invalid hardware dApp origin')
-  }
-  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.origin !== origin) {
-    throw new Error('Invalid hardware dApp origin')
-  }
-  return origin
-}
-
 export function parseHardwareSignRequest(value: unknown): HardwareSignRequest {
   if (
     !isRecord(value) ||
@@ -357,7 +342,11 @@ export function parseHardwareSignRequest(value: unknown): HardwareSignRequest {
   const dappRequestId = parseOptionalString(value.dappRequestId, 'hardware dApp request ID', 128)
   const authorizationRevision = value.authorizationRevision
   const reportToOrigin = value.reportToOrigin
-  const origin = parseDappOrigin(value.origin)
+  const origin = value.origin
+  if (origin !== undefined) {
+    if (typeof origin !== 'string') throw new Error('Invalid hardware dApp origin')
+    parseDappSiteKey(origin)
+  }
   const marginalFeeZats = value.marginalFeeZats
   const feeQuoteId = parseOptionalString(value.feeQuoteId, 'hardware fee quote ID', 256)
   const feeTier = value.feeTier
@@ -431,25 +420,6 @@ export function parseHardwareSignRequest(value: unknown): HardwareSignRequest {
     ...(fundingSource === undefined ? {} : { fundingSource }),
     ...(maxTransfer === undefined ? {} : { maxTransfer: maxTransfer as boolean })
   }
-}
-
-export function isHardwareDAppAuthorizationCurrent(
-  request: HardwareSignRequest,
-  authorization: {
-    readonly revision: number
-    readonly accounts: readonly Readonly<{ walletId: string; accountId: string }>[]
-  }
-): boolean {
-  return (
-    request.kind === 'send' &&
-    request.dappRequestId !== undefined &&
-    request.origin !== undefined &&
-    request.authorizationRevision !== undefined &&
-    authorization.revision === request.authorizationRevision &&
-    authorization.accounts.some(
-      account => account.walletId === request.walletId && account.accountId === request.accountId
-    )
-  )
 }
 
 export function parsePreparedHardwareSignRequest(value: unknown): PreparedHardwareSignRequest {

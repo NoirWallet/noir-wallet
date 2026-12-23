@@ -39,10 +39,8 @@ import type { FundingSource, QuoteBinding } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
 import { queryOneClickOrderStatus, resolveZcashOneClickViewer } from './one-click-status'
-import {
-  PublicConfidentialTransfer,
-  type ResolvePrivateWithdrawRefundAddress
-} from './public-confidential-transfer'
+import { PublicConfidentialTransfer } from './public-confidential-transfer'
+import { RHEA_API_URL } from '@/config/intents'
 
 export async function readRheaZcashTransferDeadline(
   binding: QuoteBinding | undefined,
@@ -486,9 +484,7 @@ export async function recoverRheaWithdrawActivity(
 
 let service: RheaSwapService | null | undefined
 
-export function createBackgroundRheaSwapService(
-  resolvePrivateWithdrawRefundAddress?: ResolvePrivateWithdrawRefundAddress
-): RheaSwapService | null {
+export function createBackgroundRheaSwapService(): RheaSwapService | null {
   if (service !== undefined) return service
   const accessTokens = getRheaAccessTokens()
   if (!accessTokens.swap) {
@@ -497,7 +493,7 @@ export function createBackgroundRheaSwapService(
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
-    baseUrl: 'https://api.rhea.finance',
+    baseUrl: RHEA_API_URL,
     accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig
@@ -506,8 +502,7 @@ export function createBackgroundRheaSwapService(
             new ConfidentialFundingApi(confidentialConfig, '', accessTokens),
             queryOneClickOrderStatus,
             undefined,
-            resolveZcashOneClickViewer,
-            resolvePrivateWithdrawRefundAddress
+            resolveZcashOneClickViewer
           )
         }
       : {})
@@ -540,6 +535,7 @@ export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Pro
   }
   const rheaSwapService = createBackgroundRheaSwapService()
   if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
+  await chrome.alarms.create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   try {
     await rheaSwapService.recordTransactionSubmission(binding.quoteHandle, sourceHash)
     console.info('[RHEA Swap Monitor] Source submission recorded', {

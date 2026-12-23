@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import type { SigningSummary } from '@/core/keyring/domain'
+import { dappSiteLabel, type DAppSite } from '@/popup/services/dapp-site'
 import { cn } from '@/lib/utils'
 import {
   CopyFeedbackIcon,
@@ -43,11 +44,7 @@ const evmTitleKeys = {
 
 export type SigningRequestSource =
   | { readonly kind: 'wallet' }
-  | {
-      readonly kind: 'dapp'
-      readonly domain: string
-      readonly pageUrl: string
-    }
+  | { readonly kind: 'dapp'; readonly site: DAppSite }
 
 export interface SigningSummaryReviewProps {
   readonly summary: SigningSummary
@@ -559,8 +556,7 @@ export function SigningSummaryReview({
       <main aria-label={t('dapp.signingReview')} className="space-y-5">
         {source.kind === 'dapp' ? (
           <DAppRequestHeader
-            domain={source.domain}
-            pageUrl={source.pageUrl}
+            {...source.site}
             action={
               evmConfirmation
                 ? t(evmTitleKeys[evmConfirmation.kind])
@@ -665,7 +661,7 @@ export function SigningSummaryReview({
         {evmConfirmation && source.kind === 'dapp' ? (
           <EvmDappConfirmationReview
             confirmation={evmConfirmation}
-            domain={source.domain}
+            domain={dappSiteLabel(source.site, t)}
             chainName={chainName}
             iconChain={iconChain}
             networkName={networkName}

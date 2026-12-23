@@ -46,6 +46,7 @@ export interface ActiveEvmPortfolioContext {
 
 export interface ActiveEvmPortfolioSource extends ActiveEvmPortfolioContext {
   readonly source: PortfolioSourceSnapshot
+  readonly blockHeight?: number
 }
 
 export async function loadActiveEvmPortfolioContext(
@@ -157,14 +158,14 @@ export class EvmPortfolioCoordinator {
     return active ? this.buildReadModel(active) : null
   }
 
-  async refreshActiveSource(): Promise<ActiveEvmPortfolioSource | null> {
+  async refreshActiveSource(trackBlockHeight = false): Promise<ActiveEvmPortfolioSource | null> {
     const context = await this.loadActiveContext()
     if (!context) return null
     const key = JSON.stringify([context.generationId, context.chainAccount.id])
     const gate = this.refreshes.get(key) ?? new DedupPromise<ActiveEvmPortfolioSource | null>()
     this.refreshes.set(key, gate)
     return gate
-      .run(() => this.refresh(context))
+      .run(() => this.refresh(context, trackBlockHeight))
       .finally(() => {
         if (!gate.isPending) this.refreshes.delete(key)
       })
@@ -187,7 +188,8 @@ export class EvmPortfolioCoordinator {
   }
 
   private async refresh(
-    context: ActiveEvmPortfolioContext
+    context: ActiveEvmPortfolioContext,
+    trackBlockHeight: boolean
   ): Promise<ActiveEvmPortfolioSource | null> {
     const previous = await this.options.cacheRepository.getForActiveChainAccount(
       context.generationId,
@@ -202,6 +204,7 @@ export class EvmPortfolioCoordinator {
       this.options.resolvePrivateExecutionAddress
         ? await this.options.resolvePrivateExecutionAddress(context)
         : undefined
+    let blockHeight: number | undefined
     const refreshedSource =
       privateAddress === null
         ? Object.freeze({
@@ -216,6 +219,11 @@ export class EvmPortfolioCoordinator {
             assets: this.options.assets,
             rpc: this.options.rpc,
             preferredBalanceRpc: this.options.resolvePreferredBalanceRpc?.(),
+            onBlockHeight: trackBlockHeight
+              ? height => {
+                  blockHeight = height
+                }
+              : undefined,
             publicOnly: !supportsEvmPrivateExecution(context.keyDomainSource),
             ...(privateAddress === undefined ? {} : { privateAddress }),
             now: () => refreshedAt
@@ -270,7 +278,7 @@ export class EvmPortfolioCoordinator {
     ) {
       return null
     }
-    return Object.freeze({ ...context, source: stored.source })
+    return Object.freeze({ ...context, source: stored.source, blockHeight })
   }
 
   private requiresPrivateBalanceRefresh(

@@ -1,5 +1,5 @@
 import { EVM_NATIVE_MARKET_ASSET_BY_CHAIN_ID, MARKET_ASSETS } from '@/config/asset-market-assets'
-import { WNEAR_NEAR_ASSET, ZEC_ZCASH_ASSET } from '@/config/intents'
+import { RHEA_API_URL, WNEAR_NEAR_ASSET, ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getEvmNetworkConfigs, getRetiredEvmNetworkIdentities } from '@/config/networks'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import { parseAssetId } from '@/core/chains/registry/asset-id'
@@ -11,7 +11,7 @@ import {
 } from '@/core/prices/asset-price'
 import { request } from '@/lib/fetch'
 
-const BATCH_PRICE_URL = 'https://api.rhea.finance/api/prices/batch'
+const BATCH_PRICE_URL = `${RHEA_API_URL}/api/prices/batch`
 const MAXIMUM_BATCH_SIZE = 50
 const NEAR_MAINNET = 'near:mainnet'
 const WBTC = 'eip155:1/erc20:0x2260fac5e5542a773aa44fbcfedf7c193bc2c599'

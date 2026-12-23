@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { canInjectDappProvider } from '../../../src/core/dapp/access-policy.ts'
 import {
   DAPP_RUNTIME_METHODS,
   getOwnExtensionSenderContext,
@@ -14,12 +15,8 @@ const contentScriptSource = readFileSync(
   new URL('../../../src/content-script/index.ts', import.meta.url),
   'utf-8'
 )
-const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
-  'utf-8'
-)
 const executableContentScriptSource = contentScriptSource.replace(
-  /import\s*\{[\s\S]*?\}\s*from '@\/lib\/runtime-message-security'\s*/,
+  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/runtime-message-security)'\s*/g,
   ''
 )
 const compiledContentScript = ts.transpileModule(executableContentScriptSource, {
@@ -51,6 +48,8 @@ function createBridgeHarness(
     }
   }
 
+  windowMock.top = windowMock.parent = windowMock
+
   const chromeMock = {
     runtime: {
       async sendMessage(message) {
@@ -72,6 +71,7 @@ function createBridgeHarness(
     },
     chrome: chromeMock,
     URL,
+    canInjectDappProvider,
     DAPP_RUNTIME_METHODS,
     getOwnExtensionSenderContext,
     parseDAppRuntimeRequestMessage: value =>
@@ -222,115 +222,25 @@ describe('dApp message bridge', () => {
     ])
   })
 
-  it('forwards a Shield balance refresh to the background', async () => {
-    const harness = createBridgeHarness([{ requestId: 'request-1', result: { balances: [] } }])
-
-    await harness.request('shield_refreshBalances', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].chainId, 'shield')
-    assert.equal(harness.sentMessages[0].request.method, 'shield_refreshBalances')
-    assert.deepEqual(plain(harness.postedMessages), [
-      {
-        target: 'noir-provider',
-        requestId: 'request-1',
-        result: { balances: [] }
-      }
-    ])
-  })
-
-  it('forwards a Shield quote to the background', async () => {
-    const harness = createBridgeHarness([
-      {
-        requestId: 'request-1',
-        result: { layer: 'near-confidential', action: 'receive', amount: '0.1' }
-      }
-    ])
-
-    await harness.request('shield_getQuote', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].request.method, 'shield_getQuote')
-  })
-
-  it('forwards a Shield chain catalog request to the background', async () => {
-    const harness = createBridgeHarness([
-      { requestId: 'request-1', result: { chains: [{ chainId: 'eip155:1', name: 'Ethereum' }] } }
-    ])
-
-    await harness.request('shield_getSupportedChains', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].request.method, 'shield_getSupportedChains')
-  })
-
-  it('forwards a Shield receive to the background', async () => {
-    const harness = createBridgeHarness([
-      {
-        requestId: 'request-1',
-        result: {
-          id: 'plan-1',
-          layer: 'near-confidential',
-          action: 'receive',
-          status: 'processing'
-        }
-      }
-    ])
-
-    await harness.request('shield_receive', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].request.method, 'shield_receive')
-  })
-
-  it('forwards a Shield status refresh to the background', async () => {
-    const harness = createBridgeHarness([
-      {
-        requestId: 'request-1',
-        result: {
-          id: 'd065c72d-9db6-411d-ab1b-f5e977b5c55a',
-          layer: 'near-confidential',
-          action: 'receive',
-          status: 'processing'
-        }
-      }
-    ])
-
-    await harness.request('shield_getTransactionStatus', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].request.method, 'shield_getTransactionStatus')
-    assert.deepEqual(plain(harness.postedMessages), [
-      {
-        target: 'noir-provider',
-        requestId: 'request-1',
-        result: {
-          id: 'd065c72d-9db6-411d-ab1b-f5e977b5c55a',
-          layer: 'near-confidential',
-          action: 'receive',
-          status: 'processing'
-        }
-      }
-    ])
-  })
-
-  it('forwards Shield transfer to the background', async () => {
-    const harness = createBridgeHarness([
-      {
-        requestId: 'request-1',
-        result: {
-          id: 'd065c72d-9db6-411d-ab1b-f5e977b5c55a',
-          layer: 'near-confidential',
-          action: 'transfer',
-          status: 'signing'
-        }
-      }
-    ])
-
-    await harness.request('shield_transfer', 'request-1', 'shield')
-
-    assert.equal(harness.sentMessages.length, 1)
-    assert.equal(harness.sentMessages[0].request.method, 'shield_transfer')
+  it('routes Shield methods and returns each result to its caller', async () => {
+    for (const [method, result] of [
+      ['shield_refreshBalances', { balances: [] }],
+      ['shield_getQuote', { action: 'receive', amount: '0.1' }],
+      ['shield_getSupportedChains', { chains: [{ chainId: 'eip155:1' }] }],
+      ['shield_receive', { id: 'plan-1', status: 'processing' }],
+      ['shield_getTransactionStatus', { id: 'plan-1', action: 'receive', status: 'processing' }],
+      ['shield_transfer', { id: 'plan-2', status: 'signing' }]
+    ]) {
+      const requestId = `request-${method}`
+      const harness = createBridgeHarness([{ requestId, result }])
+      await harness.request(method, requestId, 'shield')
+      assert.deepEqual(plain(harness.sentMessages), [
+        { type: 'DAPP_REQUEST', requestId, chainId: 'shield', request: { method } }
+      ])
+      assert.deepEqual(plain(harness.postedMessages), [
+        { target: 'noir-provider', requestId, result }
+      ])
+    }
   })
 
   for (const method of ['shield_connect', 'shield_disconnect', 'shield_sign']) {
@@ -436,21 +346,5 @@ describe('dApp message bridge', () => {
         error: { code: 4200, message: 'The Bitcoin provider is unavailable in this wallet build.' }
       }
     ])
-  })
-
-  it('correlates every background response with the provider request ID', () => {
-    assert.match(
-      backgroundSource,
-      /sendResponse\(\{ requestId: parsedMessage\.requestId, \.\.\.response \}\)/
-    )
-    assert.match(backgroundSource, /requestId: parsedMessage\.requestId/)
-    assert.match(
-      backgroundSource,
-      /chainId === 'evm' && !evmFeatureRuntimePolicy\.newOperationsEnabled/
-    )
-    assert.match(
-      backgroundSource,
-      /chainId === 'bitcoin' && !bitcoinFeatureRuntimePolicy\.newOperationsEnabled/
-    )
   })
 })

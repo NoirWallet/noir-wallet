@@ -164,7 +164,7 @@ interface RouterProviderProps {
 export function RouterProvider({ children, initialPath = '/' }: RouterProviderProps) {
   const initialEntries = isShieldHardwareTab(window.location.search)
     ? ['/?domain=shield', initialPath]
-    : initialPath === '/manage-tokens'
+    : initialPath === '/manage-tokens' || initialPath.startsWith('/account-networks?')
       ? ['/?domain=public', initialPath]
       : [initialPath]
   return (

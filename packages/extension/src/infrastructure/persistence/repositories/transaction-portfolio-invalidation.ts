@@ -13,6 +13,7 @@ export interface TransactionPortfolioInvalidation {
     accountId: string
   }>
   readonly chainIds: readonly string[]
+  readonly confirmed?: { readonly chainId: string; readonly blockHeight?: number }
 }
 
 type InvalidationListener = (event: TransactionPortfolioInvalidation) => void | Promise<void>
@@ -41,13 +42,24 @@ async function emit(
     }
   }
   if (chainIds.size === 0 || listeners.size === 0) return
+  const confirmed = segments.find(
+    segment => segment.status === 'final' && segment.target.kind === 'onchain'
+  )
   const event: TransactionPortfolioInvalidation = Object.freeze({
     scope: Object.freeze({
       network,
       keyDomainId: graph.root.scope.keyDomainId,
       accountId: graph.root.scope.accountId
     }),
-    chainIds: Object.freeze([...chainIds])
+    chainIds: Object.freeze([...chainIds]),
+    ...(confirmed?.target.kind === 'onchain'
+      ? {
+          confirmed: {
+            chainId: confirmed.target.chainId,
+            blockHeight: confirmed.evidence?.blockHeight
+          }
+        }
+      : {})
   })
   await Promise.all(
     [...listeners].map(async listener => {

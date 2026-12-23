@@ -97,7 +97,13 @@ function createRuntime(overrides = {}) {
     '@/core/zcash/transfer-result': { ZcashSyncRequiredError },
     '@/lib/errors': { isRpcEndpointError },
     '@/lib/async-utils': { waitForSharedPromise },
-    '@/infrastructure/chains/rpc-endpoints': { async ensureRpcEndpointPreferencesLoaded() {} },
+    '@/infrastructure/chains/rpc-endpoints': {
+      async ensureRpcEndpointPreferencesLoaded() {},
+      ensureBonsaiEnabled: async () => true,
+      isBonsaiEnabled: () => true
+    },
+    './credential-session': { credentialSession: overrides.credentialSession },
+    '@/core/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
       lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
     },
@@ -149,6 +155,59 @@ function createRuntime(overrides = {}) {
   return { runtime, walletState, accountData, oldBalance, events }
 }
 
+test('Bonsai receive results only fill original targets across wallets in the live unlock session', async () => {
+  let epoch = 'first'
+  const { runtime, walletState } = createRuntime({
+    credentialSession: {
+      getCredentialBinding: async () => ({ globalUnlockEpoch: epoch }),
+      getUnlockEpoch: async () => epoch
+    }
+  })
+  const wallet = walletState.wallets[0]
+  wallet.accounts[0].networkAddresses = { mainnet: { bonsai: 'existing' } }
+  wallet.accounts.push({ id: 'second', derivationIndex: 1 })
+  walletState.wallets.push({ id: 'other', accounts: [{ id: 'third', derivationIndex: 0 }] })
+  walletState.getWallet = id => walletState.wallets.find(candidate => candidate.id === id)
+  const writes = []
+  walletState.updateAccountInWallets = (...args) => writes.push(args)
+  runtime.sessionCredentialWalletId = wallet.id
+  runtime.hasPendingJournal = async () => false
+  const probe = async change => {
+    const controller = new AbortController()
+    runtime.walletCores.set(wallet.id, {
+      getBonsaiReceiveAddresses: async (binding, signal) => {
+        assert.equal(binding, epoch)
+        assert.equal(signal, controller.signal)
+        change(controller)
+        return [
+          { walletId: 'other', accountIndex: 0, bonsai: 'foreign' },
+          { walletId: wallet.id, accountIndex: 0, bonsai: 'current' },
+          { walletId: wallet.id, accountIndex: 1, bonsai: 'second' }
+        ]
+      }
+    })
+    await runtime.initializeBonsaiAddresses(wallet.id, 'account', controller.signal, new Set())
+  }
+  await probe(controller => controller.abort())
+  await probe(() => {
+    epoch = 'next'
+  })
+  await probe(() => runtime.advanceWalletRuntimeGeneration(wallet.id))
+  wallet.accounts.pop()
+  await probe(() => runtime.advanceWalletRuntimeGeneration('other'))
+  await probe(() => {
+    walletState.wallets[1].seedPhraseKey = 'replacement'
+  })
+  assert.deepEqual(writes, [])
+  await probe(() => {})
+  wallet.accounts.push({ id: 'second', derivationIndex: 1 })
+  await probe(() => {
+    wallet.accounts[1] = { id: 'replacement', derivationIndex: 1 }
+    walletState.wallets.pop()
+  })
+  assert.deepEqual(writes, [['other', 'third', { addresses: { bonsai: 'foreign' } }]])
+})
+
 test('a mined Bonsai credit survives a history outage until discovery reconciles all receivers', async () => {
   const fixture = createRuntime()
   const { runtime, walletState, accountData } = fixture
@@ -176,14 +235,16 @@ test('a mined Bonsai credit survives a history outage until discovery reconciles
     core,
     canApply: () => true
   })
-  const refreshBalance = () => runtime.refreshBonsaiBalance('wallet', new AbortController().signal)
+  const refreshBalance = height =>
+    runtime.refreshBonsaiBalance('wallet', new AbortController().signal, height)
   const refresh = async () => (await refreshBalance())?.()
   const balance = () => accountData.getBalance('mainnet', 'wallet', 'account')
   await refreshBalance()
   assert.equal(balance().confirmed.bonsai, '0.00000012')
-  core.getBonsaiAccountPage = async () => {
+  const historyUnavailable = async () => {
     throw new Error('History unavailable')
   }
+  core.getBonsaiAccountPage = historyUnavailable
   await refresh()
   assert.equal(balance().bonsai, '0.00000012')
   core.getBonsaiBalance = async () => credit
@@ -191,27 +252,36 @@ test('a mined Bonsai credit survives a history outage until discovery reconciles
   assert.equal(balance().pending.bonsai, '0.00000005')
   const settled = { ...credit, spendableBalance: '17', pendingBalance: '0' }
   core.getBonsaiBalance = async () => settled
+  core.getBonsaiAccountPage = async () => page
+  await assert.rejects(refreshBalance(101), ZcashSyncRequiredError)
+  assert.equal(balance().pending.bonsai, '0.00000005')
+  assert.equal(balance().bonsai, '0.00000017')
+  core.getBonsaiAccountPage = historyUnavailable
   await assert.rejects(refresh(), /History unavailable/)
   assert.equal(balance().confirmed.bonsai, '0.00000017')
   assert.equal(balance().pending.bonsai, '0')
   core.getBonsaiBalance = async () => {
     throw new Error('RPC timeout')
   }
+  const secondReceiver = { ...receiver, index: 1, address: 'second' }
   core.getBonsaiAccountPage = async () => ({
     ...page,
-    receivers: [
-      { ...receiver, balance: credit },
-      { ...receiver, index: 1, address: 'second' }
-    ]
+    receivers: [{ ...receiver, balance: credit }, secondReceiver]
   })
   await refreshBalance()
   assert.equal(balance().bonsai, '0.00000029')
   core.getBonsaiBalance = async () => settled
-  core.getBonsaiAccountPage = async () => {
-    throw new Error('History unavailable')
-  }
+  core.getBonsaiAccountPage = historyUnavailable
   await assert.rejects(refresh(), /History unavailable/)
   assert.equal(balance().bonsai, '0.00000029')
+  core.getBonsaiAccountPage = async () => ({
+    ...page,
+    height: 101,
+    receivers: [{ ...receiver, balance: settled }, secondReceiver]
+  })
+  await refreshBalance(101)
+  assert.equal(balance().confirmed.bonsai, '0.00000029')
+  assert.equal(balance().pending.bonsai, '0')
 })
 
 test('NU8 send waits for the observed tip and rejects a stale scope before execution', async () => {

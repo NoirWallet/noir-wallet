@@ -59,7 +59,13 @@ test('records a failure only when trying again or disabling private routing is t
     // A broadcast that was sent may have arrived; its own flow reports it.
     ['Private broadcast did not complete: Private tunnel fetch timed out', false, false],
     // Turning private routing off resets the tunnel under its requests.
-    ['Private broadcast network unavailable: Private broadcast network was reset', true, false]
+    ['Private broadcast network unavailable: Private broadcast network was reset', true, false],
+    // The tunnel carried the destination's own answer.
+    [
+      'Private broadcast network unavailable: Private broadcast destination rejected the connection',
+      true,
+      false
+    ]
   ]) {
     const { reporter, last } = createReporter()
     const request = pendingRequest(reporter, repeatable)

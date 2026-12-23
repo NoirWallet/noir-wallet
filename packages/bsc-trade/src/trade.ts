@@ -59,7 +59,7 @@ const FLAP_EXTENSIONS: ReadonlySet<string> = new Set([
 ])
 // Flap's token status: trading on its curve, and graduated to PancakeSwap.
 const FLAP_TRADING = 1
-const FLAP_GRADUATED = 4
+export const FLAP_GRADUATED = 4
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 // TokenManager2 reverts trades whose amounts are not whole multiples of 1 gwei.
@@ -90,8 +90,14 @@ const MAX_UINT256 = 2n ** 256n - 1n
 /** Blocks between the head and the block a plan reads; BSC adds one every second or less. */
 export const PINNED_BLOCK_LAG = 2n
 
+export const FLAP_TOKEN_QUERY =
+  'function getTokenV8Safe(address token) view returns ((uint8 status, uint256 reserve, uint256 circulatingSupply, uint256 price, uint8 tokenVersion, uint256 r, uint256 h, uint256 k, uint256 dexSupplyThresh, address quoteTokenAddress, bool nativeToQuoteSwapEnabled, bytes32 extensionID, uint256 buyTaxRate, uint256 sellTaxRate, address pool, uint256 progress, uint8 lpFeeProfile, uint8 dexId))'
+
+export const FOUR_MEME_TOKEN_QUERY =
+  'function getTokenInfo(address token) view returns (uint256 version, address tokenManager, address quote, uint256 lastPrice, uint256 tradingFeeRate, uint256 minTradingFee, uint256 launchTime, uint256 offers, uint256 maxOffers, uint256 funds, uint256 maxFunds, bool liquidityAdded)'
+
 const abi = parseAbi([
-  'function getTokenInfo(address token) view returns (uint256 version, address tokenManager, address quote, uint256 lastPrice, uint256 tradingFeeRate, uint256 minTradingFee, uint256 launchTime, uint256 offers, uint256 maxOffers, uint256 funds, uint256 maxFunds, bool liquidityAdded)',
+  FOUR_MEME_TOKEN_QUERY,
   'function tryBuy(address token, uint256 amount, uint256 funds) view returns (address tokenManager, address quote, uint256 estimatedAmount, uint256 estimatedCost, uint256 estimatedFee, uint256 amountMsgValue, uint256 amountApproval, uint256 amountFunds)',
   'function trySell(address token, uint256 amount) view returns (address tokenManager, address quote, uint256 funds, uint256 fee)',
   'function buyTokenAMAP(address token, uint256 funds, uint256 minAmount) payable',
@@ -109,7 +115,7 @@ const abi = parseAbi([
   'function approve(address spender, uint256 amount) returns (bool)',
   'function decimals() view returns (uint8)',
   'function swapExactTokensForTokensSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline)',
-  'function getTokenV8Safe(address token) view returns ((uint8 status, uint256 reserve, uint256 circulatingSupply, uint256 price, uint8 tokenVersion, uint256 r, uint256 h, uint256 k, uint256 dexSupplyThresh, address quoteTokenAddress, bool nativeToQuoteSwapEnabled, bytes32 extensionID, uint256 buyTaxRate, uint256 sellTaxRate, address pool, uint256 progress, uint8 lpFeeProfile, uint8 dexId))',
+  FLAP_TOKEN_QUERY,
   'function nftGate(address token) view returns (address)',
   'function quoteExactInput((address inputToken, address outputToken, uint256 inputAmount) params) returns (uint256)',
   'function swapExactInput((address inputToken, address outputToken, uint256 inputAmount, uint256 minOutputAmount, bytes permitData) params) payable returns (uint256)',

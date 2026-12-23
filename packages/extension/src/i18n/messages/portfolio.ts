@@ -319,11 +319,6 @@ export const portfolioMessages = {
   retryNamedBalance: ['Retry {name} balance', '{name} 잔액 다시 확인', '重新載入 {name} 餘額'],
   portfolio: ['Portfolio', '자산 현황', '資產總覽'],
   loadingPortfolio: ['Loading portfolio', '자산 현황 불러오는 중', '正在載入資產總覽'],
-  loadPortfolioFailed: [
-    'Unable to load portfolio',
-    '자산 현황을 불러올 수 없습니다',
-    '無法載入資產總覽'
-  ],
   filterNetworks: ['Filter portfolio by network', '네트워크로 자산 필터링', '依網路篩選資產'],
   portfolioDataSyncing: [
     'Portfolio data is syncing',

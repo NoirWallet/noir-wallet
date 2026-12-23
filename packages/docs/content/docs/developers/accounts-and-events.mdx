@@ -30,12 +30,11 @@ type ZcashConnectResult = {
 The top-level addresses belong to the primary connected account. Use each `accounts[i].id` when requesting an account-specific balance.
 
 ```ts
-import type { ZcashClient } from '@noir-wallet/sdk'
-
-async function readBalance(zcash: ZcashClient, accountId: string) {
-  const result = await zcash.getBalance(accountId)
-  const account = result.accounts.find(entry => entry.id === accountId)
-  return account?.synced ? account.balance : null
+const connection = await wallet.zcash.getAccounts()
+if (connection) {
+  const selected = connection.accounts[0]
+  const balance = await wallet.zcash.getBalance(selected.id)
+  console.log(balance.available)
 }
 ```
 
@@ -48,13 +47,17 @@ async function readBalance(zcash: ZcashClient, accountId: string) {
 
 ## Account changes
 
-Pass `wallet.zcash` and a refresh handler to `watchAccounts()`. Call the returned function during cleanup.
+Subscribe to `accountsChanged` and refresh account-scoped data when it fires.
 
 ```ts
-function watchAccounts(zcash: ZcashClient, refresh: () => void) {
-  zcash.on('accountsChanged', refresh)
-  return () => zcash.removeListener('accountsChanged', refresh)
+function handleAccountsChanged() {
+  void refreshConnectedState()
 }
+
+wallet.zcash.on('accountsChanged', handleAccountsChanged)
+
+// During cleanup:
+wallet.zcash.removeListener('accountsChanged', handleAccountsChanged)
 ```
 
 The event carries the active account's addresses (including `bonsai` when available), `[]` when locked, or `null` when disconnected or the active account is unauthorized. After any event, call `getAccounts()` again before using cached account data. A locked wallet returns `null` until unlocked.

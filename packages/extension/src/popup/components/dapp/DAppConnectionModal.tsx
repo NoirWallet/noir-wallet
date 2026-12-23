@@ -10,6 +10,8 @@ import { InlineError } from '../common/InlineError'
 import { useDAppConnection } from '@/popup/hooks/useDAppConnection'
 import { useDialog } from '@/popup/hooks/useDialog'
 import { presentDAppPermissions } from '@/popup/services/dapp-connection-presentation'
+import { dappSiteLabel } from '@/popup/services/dapp-site'
+import { cn } from '@/lib/utils'
 import { toast } from '@/store/toast-store'
 
 export function DAppConnectionModal() {
@@ -22,14 +24,14 @@ export function DAppConnectionModal() {
   const networkMode = useWalletStore(state => state.currentNetwork)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
 
-  const handleDisconnect = async (origin?: string) => {
-    if (disconnecting) return
-    const origins = origin ? [origin] : connectedDApps.map(dapp => dapp.origin)
+  const handleDisconnect = async (origin: string | null) => {
+    if (disconnecting !== null) return
+    const origins = origin === null ? connectedDApps.map(dapp => dapp.origin) : [origin]
     if (origins.length === 0) return
     setDisconnecting(origin ?? 'all')
     try {
       if (
-        !origin &&
+        origin === null &&
         !(await confirm({
           title: t('dapp.disconnectAllTitle'),
           message: t('dapp.disconnectAllMessage'),
@@ -73,13 +75,16 @@ export function DAppConnectionModal() {
               </div>
             )}
             {connectedDApps.map(dapp => {
+              const { site } = dapp
+              const name = site.embeddingHost ? dappSiteLabel(site, t) : dapp.name
+              const isExpanded = expanded === dapp.origin
               const permissions = presentDAppPermissions(dapp, {
                 network: networkMode,
                 endpointSettings
               })
               return (
-                <div key={dapp.id}>
-                  <div className="flex min-h-[68px] items-center gap-3 px-4">
+                <div key={dapp.origin}>
+                  <div className="flex min-h-[68px] items-center gap-3 px-4 py-2">
                     <div className="flex min-w-0 flex-1 items-center gap-[9px]">
                       <img
                         src={dapp.favicon || 'icons/icon128.png'}
@@ -91,14 +96,25 @@ export function DAppConnectionModal() {
                         }}
                       />
                       <span className="min-w-0">
-                        <span className="block truncate text-base font-medium">{dapp.name}</span>
-                        <span className="block truncate text-xs text-muted">{dapp.host}</span>
+                        <span
+                          className={cn(
+                            'block text-base font-medium',
+                            site.embeddingHost ? 'wrap-anywhere' : 'truncate'
+                          )}
+                        >
+                          {site.embeddingHost ? site.domain : dapp.name}
+                        </span>
+                        <span className="block wrap-anywhere text-xs text-muted">
+                          {site.embeddingHost
+                            ? t('dapp.embeddedBy', { host: site.embeddingHost })
+                            : site.domain}
+                        </span>
                       </span>
                     </div>
                     <button
                       type="button"
-                      aria-label={t('dapp.disconnect', { name: dapp.name })}
-                      title={t('dapp.disconnect', { name: dapp.name })}
+                      aria-label={t('dapp.disconnect', { name })}
+                      title={t('dapp.disconnect', { name })}
                       onClick={() => void handleDisconnect(dapp.origin)}
                       disabled={disconnecting !== null}
                       className="wallet-interactive flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-wallet-surface text-danger enabled:hover:bg-wallet-selected enabled:active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:opacity-50"
@@ -114,22 +130,20 @@ export function DAppConnectionModal() {
                     </button>
                     <button
                       type="button"
-                      aria-label={t('dapp.viewPermissions', { name: dapp.name })}
-                      aria-expanded={expanded === dapp.id}
-                      title={t(
-                        expanded === dapp.id ? 'dapp.hidePermissions' : 'dapp.showPermissions'
-                      )}
-                      onClick={() => setExpanded(expanded === dapp.id ? null : dapp.id)}
+                      aria-label={t('dapp.viewPermissions', { name })}
+                      aria-expanded={isExpanded}
+                      title={t(isExpanded ? 'dapp.hidePermissions' : 'dapp.showPermissions')}
+                      onClick={() => setExpanded(isExpanded ? null : dapp.origin)}
                       className="wallet-interactive flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-wallet-surface text-muted hover:bg-wallet-selected hover:text-foreground active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
                     >
                       <Icon
-                        icon={expanded === dapp.id ? 'lucide:chevron-down' : 'lucide:chevron-right'}
+                        icon={isExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'}
                         width={16}
                         height={16}
                       />
                     </button>
                   </div>
-                  {expanded === dapp.id && (
+                  {isExpanded && (
                     <div
                       className="flex flex-wrap gap-2 px-4 pb-3 pl-[61px]"
                       aria-label={t('dapp.authorizedNetworks')}
@@ -161,7 +175,7 @@ export function DAppConnectionModal() {
         <Button
           variant="ghost"
           className="h-[45px] w-full rounded-[10px] border border-white/6 bg-white/5 text-base font-medium"
-          onClick={() => void handleDisconnect()}
+          onClick={() => void handleDisconnect(null)}
           disabled={
             loading || connectionError || connectedDApps.length === 0 || disconnecting !== null
           }

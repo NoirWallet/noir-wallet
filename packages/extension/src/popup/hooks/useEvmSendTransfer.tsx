@@ -84,8 +84,16 @@ import {
   getPublicPrivateSendRouteCost,
   resolvePublicPrivateSendQuotePair
 } from '@/popup/services/public-private-send-preview'
-import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'
+import type { RheaSwapQuoteView, RheaSwapToken } from '@/core/services/rhea-swap'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
+import {
+  supportsGasStation,
+  useGasStationPayment,
+  useGasStationSupport
+} from '@/popup/pages/gas-station/gas-panel'
+import { currentGasStationChains } from '@/store/gas-station-store'
+import { findBuiltinEvmNetworkConfig } from '@/config/networks'
+import { usePublicPrivateSendFormFee } from '@/popup/hooks/usePublicPrivateSendFormFee'
 
 interface EvmSendAsset {
   readonly asset: PortfolioAssetView
@@ -110,6 +118,10 @@ interface PrivateSendPreview {
   readonly quote: RheaSwapQuoteView
   readonly routeCost: string | null
   readonly estimatedReceive: string
+  readonly sourceToken: RheaSwapToken
+  readonly destinationToken: RheaSwapToken
+  readonly swapType: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  readonly requestedAmount: string
 }
 
 export function useEvmSendTransfer({
@@ -243,11 +255,10 @@ export function useEvmSendTransfer({
   const nativeDecimals = evmNative?.metadata.decimals ?? 18
   const domainNativeAvailableRaw = resolveEvmSendAvailableRaw(evmNative?.balance, sourceMode)
   const nativeAvailableRaw = domainNativeAvailableRaw ?? '0'
-  const tokenFeeBalanceError = getEvmTokenFeeBalanceError(
-    asset.asset.kind,
-    nativeAvailableRaw,
-    nativeCurrencySymbol
-  )
+  const tokenFeeBalanceError =
+    domainNativeAvailableRaw === null
+      ? null
+      : getEvmTokenFeeBalanceError(asset.asset.kind, domainNativeAvailableRaw, nativeCurrencySymbol)
   const sourceAddress = sourceMode === 'private' ? privateSourceAddress : mainSourceAddress
   const accountContextKey = JSON.stringify([
     walletId,
@@ -314,7 +325,12 @@ export function useEvmSendTransfer({
     /^0x[0-9a-fA-F]{40}$/.test(recipient) && !/^0x0{40}$/i.test(recipient) && !recipientPolicyError
   const isNative = asset.asset.kind === 'native'
   const usesBufferedMaximum = route === 'confidential' && isNative
-  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}`
+  const gasStationSupported = useGasStationSupport({
+    chainId: chain.chain.id,
+    family: chain.chain.family,
+    sourceDomain: 'public'
+  })
+  const maximumRequestKey = `${accountContextKey}:${asset.asset.id}:${recipient}:${availableRaw}:${JSON.stringify(feeSelection)}:${route}:${gasStationSupported}`
   const {
     maxSelected,
     selectedAmount,
@@ -366,11 +382,12 @@ export function useEvmSendTransfer({
           }),
           recipient,
           feeSelection,
-          executionMode: sourceMode
+          executionMode: sourceMode,
+          ...(gasStationSupported ? { stationPaysGas: true } : {})
         })
     }
   })
-  const amount =
+  const followedAmount =
     active && maxSelected && route === 'onchain' && isNative && !review
       ? (selectedAmount ?? '')
       : inputAmount
@@ -407,13 +424,13 @@ export function useEvmSendTransfer({
     []
   )
 
-  const amountRaw = useMemo(() => {
+  const followedAmountRaw = useMemo(() => {
     try {
-      return parseDisplayUnitAmount(amount, asset.metadata.decimals)
+      return parseDisplayUnitAmount(followedAmount, asset.metadata.decimals)
     } catch {
       return null
     }
-  }, [amount, asset.metadata.decimals])
+  }, [followedAmount, asset.metadata.decimals])
   const reviewContext = {
     contextKey: accountContextKey,
     assetId: asset.asset.id,
@@ -422,7 +439,37 @@ export function useEvmSendTransfer({
     route,
     recipientRole
   }
-  const intentKey = createEvmSendIntentKey({ ...reviewContext, recipient, amountRaw })
+  const intentKey = createEvmSendIntentKey({
+    ...reviewContext,
+    recipient,
+    amountRaw: followedAmountRaw
+  })
+  const gas = useGasStationPayment({
+    active,
+    intentKey,
+    chainId: chain.chain.id,
+    preferStation:
+      asset.asset.kind === 'token' &&
+      domainNativeAvailableRaw !== null &&
+      BigInt(domainNativeAvailableRaw) === 0n
+  })
+  const isHardwareWallet = catalogAccount.walletSource.kind === 'hardware'
+  const isLedgerWallet =
+    catalogAccount.walletSource.kind === 'hardware' &&
+    catalogAccount.walletSource.hardware.vendor === 'ledger'
+  const amount =
+    gas.review || gas.frozen
+      ? maxSelected && route === 'onchain' && isNative
+        ? (selectedAmount ?? inputAmount)
+        : inputAmount
+      : followedAmount
+  const amountRaw = useMemo(() => {
+    try {
+      return parseDisplayUnitAmount(amount, asset.metadata.decimals)
+    } catch {
+      return null
+    }
+  }, [amount, asset.metadata.decimals])
   const currentIntent = useRef<string | null>(intentKey)
   currentIntent.current = active ? intentKey : null
   useEffect(() => {
@@ -478,6 +525,7 @@ export function useEvmSendTransfer({
     setError(null)
   }, [accountContextKey, asset.asset.id, route])
   useEffect(() => {
+    if (gas.frozen) return
     if (review && review.intentKey !== intentKey) {
       reviewAttempt.current.invalidate()
       const pending = pendingReview.current
@@ -485,7 +533,7 @@ export function useEvmSendTransfer({
       setReview(null)
       if (pending) void evmWalletClient.rejectTransfer(pending.graph.root.id).catch(() => {})
     }
-  }, [intentKey, review])
+  }, [gas.frozen, intentKey, review])
   const transferAvailability = resolvePortfolioTransferAvailability({
     balanceRaw: availableRaw,
     decimals: asset.metadata.decimals,
@@ -550,6 +598,23 @@ export function useEvmSendTransfer({
     privatePreview?.key === privatePreviewKey &&
     isRheaSwapQuoteFresh(privatePreview.quote)
   )
+  const privateFormFee = usePublicPrivateSendFormFee({
+    enabled: Boolean(
+      active && sendPrivately && privatePreviewReady && privatePreview && walletId && accountId
+    ),
+    quote: privatePreview?.quote ?? null,
+    tokenIn: privatePreview?.sourceToken ?? null,
+    tokenOut: privatePreview?.destinationToken ?? null,
+    swapType: privatePreview?.swapType ?? 'EXACT_INPUT',
+    requestedAmount: privatePreview?.requestedAmount,
+    portfolio,
+    walletId,
+    accountId,
+    feeSelection,
+    stationPaysGas: gasStationSupported,
+    isHardwareWallet,
+    isLedgerWallet
+  })
   const coverDebitExceedsBalance = Boolean(
     sendPrivately &&
     feeCoverage === 'cover' &&
@@ -666,7 +731,11 @@ export function useEvmSendTransfer({
             estimatedReceive: formatBaseUnitDecimalAmount(
               quote.estimatedOut,
               asset.metadata.decimals
-            )
+            ),
+            sourceToken: pair.sourceToken,
+            destinationToken: pair.destinationToken,
+            swapType: swapType ?? 'EXACT_INPUT',
+            requestedAmount: request.amountRaw
           })
           setPrivatePreviewLoading(false)
           expiryTimer = window.setTimeout(
@@ -737,25 +806,51 @@ export function useEvmSendTransfer({
       }
       const estimate = await evmWalletClient.estimateTransferFee(
         { assetId: asset.asset.id, recipient, amountRaw },
-        { feeSelection: selection, executionMode: sourceMode }
+        {
+          feeSelection: selection,
+          executionMode: sourceMode,
+          ...(gasStationSupported ? { stationPaysGas: true } : {})
+        }
       )
       return { amountRaw: estimate.maximumFeeWei, details: estimate }
     },
-    [amountRaw, asset.asset.id, recipient, sourceMode, route, validAmount, validRecipient]
+    [
+      amountRaw,
+      asset.asset.id,
+      gasStationSupported,
+      recipient,
+      sourceMode,
+      route,
+      validAmount,
+      validRecipient
+    ]
   )
   const estimateFee = useCallback(
     () => estimateSelectedFee(feeSelection),
     [estimateSelectedFee, feeSelection]
   )
-  const loadTierPreviews = useCallback(
-    async () =>
-      getEvmFeeTierPreviews(
-        (await estimateSelectedFee(feeSelection)).details,
+  const loadTierPreviews = useCallback(async () => {
+    if (sendPrivately) {
+      if (!privateFormFee.evm) return {}
+      return getEvmFeeTierPreviews(
+        privateFormFee.evm.feeEstimate,
         { decimals: nativeDecimals, symbol: nativeSymbol },
         feeSelection.kind === 'tier' ? feeSelection.tier : undefined
-      ),
-    [estimateSelectedFee, feeSelection, nativeDecimals, nativeSymbol]
-  )
+      )
+    }
+    return getEvmFeeTierPreviews(
+      (await estimateSelectedFee(feeSelection)).details,
+      { decimals: nativeDecimals, symbol: nativeSymbol },
+      feeSelection.kind === 'tier' ? feeSelection.tier : undefined
+    )
+  }, [
+    estimateSelectedFee,
+    feeSelection,
+    nativeDecimals,
+    nativeSymbol,
+    privateFormFee.evm,
+    sendPrivately
+  ])
   const maximumFeeEstimate =
     route === 'onchain' &&
     maxSelected &&
@@ -772,22 +867,52 @@ export function useEvmSendTransfer({
       Boolean(sourceAddress) &&
       validAmount &&
       validRecipient &&
-      tokenFeeBalanceError === null &&
+      (tokenFeeBalanceError === null || gas.payer === 'station' || gasStationSupported) &&
       !maximum.loading &&
-      review === null,
-    requestKey: `${intentKey}:${JSON.stringify(feeSelection)}`,
+      review === null &&
+      !gas.review &&
+      !gas.frozen,
+    requestKey: `${intentKey}:${JSON.stringify(feeSelection)}:${gas.payer}:${gasStationSupported}`,
     estimate: estimateFee
   })
-  const feePreview = maximumFeeEstimate
+  const onchainFeePreview = maximumFeeEstimate
     ? {
         amountRaw: maximumFeeEstimate.maximumFeeWei,
         details: maximumFeeEstimate,
         loading: false
       }
     : calculatedFeePreview
-  const previewFee = feePreview.amountRaw
-    ? formatBaseUnitAmount(feePreview.amountRaw, nativeDecimals)
-    : '—'
+  const feePreview = sendPrivately
+    ? {
+        amountRaw: privateFormFee.evm?.amountRaw ?? null,
+        details: privateFormFee.evm?.feeEstimate ?? null,
+        loading: privatePreviewLoading || privateFormFee.loading
+      }
+    : onchainFeePreview
+  const previewFeeRaw =
+    feePreview.amountRaw === null
+      ? null
+      : feePreview.details?.l1FeeWei
+        ? (BigInt(feePreview.amountRaw) + BigInt(feePreview.details.l1FeeWei)).toString()
+        : feePreview.amountRaw
+  const previewFee = previewFeeRaw ? formatBaseUnitAmount(previewFeeRaw, nativeDecimals) : '—'
+  const previewBalanceError =
+    previewFeeRaw &&
+    amountRaw &&
+    domainAvailableRaw !== null &&
+    domainNativeAvailableRaw !== null &&
+    (route === 'onchain' || sendPrivately)
+      ? getEvmTransferBalanceError({
+          assetKind: asset.asset.kind,
+          transferAmountRaw: sendPrivately
+            ? (privatePreview?.sourceAmountRaw ?? amountRaw)
+            : amountRaw,
+          maximumFeeRaw: gas.payer === 'station' ? '0' : previewFeeRaw,
+          assetAvailableRaw: availableRaw,
+          nativeAvailableRaw,
+          nativeSymbol: nativeCurrencySymbol
+        })
+      : null
   const reviewedSummary = review?.value.review.summary
   const reviewedFeeEstimate =
     reviewedSummary?.schema === 'evm.transaction.v1'
@@ -814,7 +939,11 @@ export function useEvmSendTransfer({
 
   const handleFormFeeSelectionChange = async (nextFeeSelection: EvmFeeSelection) => {
     if (areEvmFeeSelectionsEqual(nextFeeSelection, feeSelection)) return
-    if (nextFeeSelection.kind !== 'tier' && !(asset.asset.kind === 'native' && maxSelected)) {
+    if (
+      route === 'onchain' &&
+      nextFeeSelection.kind !== 'tier' &&
+      !(asset.asset.kind === 'native' && maxSelected)
+    ) {
       await estimateSelectedFee(nextFeeSelection)
     }
     setFeeSelection(nextFeeSelection)
@@ -833,11 +962,43 @@ export function useEvmSendTransfer({
       !validAmount ||
       !validRecipient ||
       coverDebitExceedsBalance ||
+      previewBalanceError ||
       maximumPending ||
-      preparing
+      preparing ||
+      approving
     )
       return
-    if (tokenFeeBalanceError) {
+    const stationPayment =
+      gas.payer === 'station' &&
+      route === 'onchain' &&
+      sourceMode === 'main' &&
+      !sendPrivately &&
+      supportsGasStation(
+        {
+          chainId: chain.chain.id,
+          family: chain.chain.family,
+          sourceDomain: 'public'
+        },
+        currentGasStationChains()
+      )
+    if (stationPayment) {
+      if (!feePreview.amountRaw || feePreview.loading) return
+      const opened = gas.openReview({
+        intentKey,
+        sourceAddress,
+        nativeBalance: nativeAvailableRaw,
+        nativePrincipal: asset.asset.kind === 'native' ? amountRaw : '0',
+        maximumNetworkFee: feePreview.amountRaw,
+        l1FeeWei: feePreview.details?.l1FeeWei,
+        scope: JSON.stringify([networkMode, walletId, accountId, chain.chain.id, sourceAddress]),
+        chainId: chain.chain.id,
+        feeKey: `${intentKey}:${JSON.stringify(feeSelection)}`
+      })
+      if (!opened.ok) setError(opened.error)
+      else setError(null)
+      return
+    }
+    if (tokenFeeBalanceError && gas.payer !== 'station') {
       setError(tokenFeeBalanceError)
       return
     }
@@ -852,6 +1013,7 @@ export function useEvmSendTransfer({
           return
         }
         if (!walletId || !accountId) return
+        if (privateFormFee.loading || (privateFormFee.required && !privateFormFee.ready)) return
         navigate(
           carryQuotePreview(
             buildPublicPrivateSendPath({
@@ -869,7 +1031,13 @@ export function useEvmSendTransfer({
               sourceAmount: privatePreview.sourceAmountRaw
             }
           ),
-          { replace: true }
+          {
+            replace: true,
+            state: {
+              gasPayer: gas.payer,
+              feeSelection
+            }
+          }
         )
         return
       }
@@ -944,7 +1112,9 @@ export function useEvmSendTransfer({
   }
 
   const handleCloseReview = async () => {
+    if (approving && !gas.frozen) return
     reviewAttempt.current.invalidate()
+    gas.dismiss()
     setUpdatingFee(false)
     const current = review
     setReview(null)
@@ -1057,20 +1227,27 @@ export function useEvmSendTransfer({
     }
   }
 
-  const handleApprove = async () => {
-    if (!review || review.intentKey !== currentIntent.current || updatingFee || approving) return
-    if (Date.now() >= review.value.review.expiresAt) {
+  const approvePrepared = async (current: PreparedReview, manageApproving: boolean) => {
+    if (current.intentKey !== currentIntent.current || updatingFee) {
+      if (!manageApproving)
+        throw new Error('Check the sending account and review the transfer again.')
+      return
+    }
+    if (manageApproving && approving) return
+    if (Date.now() >= current.value.review.expiresAt) {
       pendingReview.current = null
       setReview(null)
       setError('The review expired. Prepare the transfer again.')
       return
     }
-    setApproving(true)
-    setError(null)
+    if (manageApproving) {
+      setApproving(true)
+      setError(null)
+    }
     try {
       const submission = await evmWalletClient.approveTransfer(
-        review.value.graph.root.id,
-        review.value.review.payloadFingerprint.digestHex
+        current.value.graph.root.id,
+        current.value.review.payloadFingerprint.digestHex
       )
       pendingReview.current = null
       setReview(null)
@@ -1093,10 +1270,77 @@ export function useEvmSendTransfer({
         pendingReview.current = null
         setReview(null)
       }
-      setError(getEvmSendPrepareError(approveError, nativeCurrencySymbol))
+      if (manageApproving) {
+        setError(getEvmSendPrepareError(approveError, nativeCurrencySymbol))
+        return
+      }
+      pendingReview.current = null
+      await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+      throw approveError
     } finally {
-      setApproving(false)
+      if (manageApproving) setApproving(false)
     }
+  }
+  const handleApprove = async () => {
+    if (approving || updatingFee) return
+    if (gas.review && !review) {
+      const current = gas.review
+      if (!amountRaw) return
+      setApproving(true)
+      setError(null)
+      try {
+        const feeAssetId =
+          evmNative?.asset.id ??
+          `${chain.chain.id}/slip44:${
+            findBuiltinEvmNetworkConfig(networkMode, chain.chain.id)?.nativeCurrency
+              .slip44Reference ?? '60'
+          }`
+        const result = await gas.confirm({
+          feeKey: `${intentKey}:${JSON.stringify(feeSelection)}`,
+          describeError: cause => getEvmSendPrepareError(cause, nativeCurrencySymbol),
+          expiresAt: Date.now() + 10 * 60_000,
+          continuation: {
+            kind: 'public-send',
+            assetId: asset.asset.id,
+            recipient,
+            amountRaw,
+            feeSelection,
+            sourceAddress: current.sourceAddress
+          },
+          activity: {
+            kind: 'transfer',
+            senderAddress: current.sourceAddress,
+            recipientAddress: recipient,
+            recipientChainId: chain.chain.id,
+            assetId: asset.asset.id,
+            amountRaw,
+            feeAssetId,
+            feeLimitRaw: current.feeRaw
+          },
+          continue: async task => {
+            if (task?.result?.kind === 'awaiting-signature') {
+              window.close()
+              return
+            }
+            if (task?.result?.kind === 'public-send' && task.result.graph) {
+              onSubmitted({
+                status:
+                  task.result.status === 'signed-pending-broadcast'
+                    ? 'signed-pending-broadcast'
+                    : 'broadcast',
+                graph: task.result.graph as EvmTransferSubmission['graph']
+              })
+            }
+          }
+        })
+        if (result.error) setError(result.error)
+      } finally {
+        setApproving(false)
+      }
+      return
+    }
+    if (!review || review.intentKey !== currentIntent.current) return
+    await approvePrepared(review, true)
   }
 
   const summary = review?.value.review.summary
@@ -1173,15 +1417,24 @@ export function useEvmSendTransfer({
     approving,
     updatingFee,
     review,
+    gasPayer: gas.payer,
+    setGasPayer: gas.setPayer,
+    stationReview: gas.review,
+    fundingPhase: gas.fundingPhase,
+    fundingStatus: gas.fundingStatus,
     networkPickerOpen,
     setNetworkPickerOpen,
     asset,
     chain,
     networkMode,
+    walletId,
+    accountId,
+    nativeAvailableRaw,
     shieldSourceAvailable,
     accountDisplayName,
     bundledAsset,
     nativeSymbol,
+    nativeDecimals,
     domainAvailableRaw,
     availableRaw,
     tokenFeeBalanceError,
@@ -1214,6 +1467,10 @@ export function useEvmSendTransfer({
     feePreview,
     loadTierPreviews,
     previewFee,
+    previewBalanceError,
+    privateFormFeeError: privateFormFee.error,
+    privateFormFeeReady:
+      !privateFormFee.loading && (!privateFormFee.required || privateFormFee.ready),
     confirmationTime,
     maximumError,
     validAmount,

@@ -1,0 +1,151 @@
+import { useEffect, useState } from 'react'
+import type { QuoteResult, SwapToken } from '@/core/services/intents-api'
+import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { selectGasStationDepositTarget, useGasStationChainStore } from '@/store/gas-station-store'
+import type { Network } from '@/types'
+import type { GasStationChain } from '../api/endpoints'
+import {
+  fetchGasStationWithdrawQuote,
+  gasStationWithdrawAmountRaw,
+  resolveGasStationWithdrawPair
+} from '../withdraw-modal/quote'
+
+export function useWithdrawQuote(input: {
+  readonly open: boolean
+  readonly network: Network
+  readonly chain: GasStationChain | undefined
+  readonly token: 'USDC' | 'USDT' | null
+  readonly amount: string
+  readonly recipient: string
+}) {
+  const origin = useGasStationChainStore(state =>
+    selectGasStationDepositTarget(state, input.network)
+  )
+  const [catalog, setCatalog] = useState<readonly SwapToken[]>([])
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [quoteState, setQuoteState] = useState<{ key: string; quote: QuoteResult } | null>(null)
+  const [quoteLoadingKey, setQuoteLoadingKey] = useState<string | null>(null)
+  const [quoteError, setQuoteError] = useState<{ key: string; message: string } | null>(null)
+  const amountRaw = gasStationWithdrawAmountRaw(input.amount)
+  const pair =
+    catalog.length > 0
+      ? resolveGasStationWithdrawPair({
+          network: input.network,
+          catalog,
+          origin,
+          chain: input.chain,
+          token: input.token,
+          recipient: input.recipient
+        })
+      : null
+  const quoteKey = JSON.stringify([
+    input.open,
+    input.network,
+    origin?.protocolId,
+    origin?.recipient,
+    input.chain?.chain,
+    input.token,
+    input.amount,
+    amountRaw,
+    input.recipient,
+    pair?.origin.assetId,
+    pair?.destination.assetId
+  ])
+  const shownQuote =
+    quoteState?.key === quoteKey &&
+    Date.parse(quoteState.quote.quoteSuccessResult?.quote.deadline ?? '') > Date.now()
+      ? quoteState.quote.quoteSuccessResult?.quote
+      : null
+  const quoteEligible = Boolean(input.open && pair && amountRaw)
+  const quoteLoading = Boolean(
+    (input.open && amountRaw && catalogLoading) ||
+    (quoteEligible &&
+      !shownQuote &&
+      quoteError?.key !== quoteKey &&
+      (quoteLoadingKey === quoteKey || quoteState?.key !== quoteKey))
+  )
+
+  useEffect(() => {
+    if (!input.open) return
+    let cancelled = false
+    setCatalogLoading(true)
+    void swapTokenCatalogClient
+      .refresh()
+      .then(tokens => {
+        if (!cancelled) setCatalog(tokens)
+      })
+      .catch(() => {
+        if (!cancelled) setCatalog([])
+      })
+      .finally(() => {
+        if (!cancelled) setCatalogLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [input.open])
+
+  useEffect(() => {
+    if (!quoteEligible) return
+    const controller = new AbortController()
+    setQuoteLoadingKey(quoteKey)
+    const timer = window.setTimeout(() => {
+      void fetchGasStationWithdrawQuote({
+        network: input.network,
+        catalog,
+        origin,
+        chain: input.chain,
+        token: input.token,
+        recipient: input.recipient,
+        amount: input.amount,
+        signal: controller.signal
+      })
+        .then(quote => {
+          if (controller.signal.aborted) return
+          if (quote.quoteStatus === 'error') {
+            setQuoteError({ key: quoteKey, message: quote.message ?? 'Quote unavailable' })
+          } else if (
+            quote.quoteSuccessResult &&
+            !quote.quoteSuccessResult.quote.depositMemo &&
+            Date.parse(quote.quoteSuccessResult.quote.deadline) > Date.now()
+          ) {
+            setQuoteState({ key: quoteKey, quote })
+            setQuoteError(null)
+          } else {
+            setQuoteError({ key: quoteKey, message: 'Withdrawal quote unavailable' })
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted)
+            setQuoteError({ key: quoteKey, message: 'Withdrawal quote unavailable' })
+        })
+        .finally(() => {
+          if (!controller.signal.aborted)
+            setQuoteLoadingKey(current => (current === quoteKey ? null : current))
+        })
+    }, 350)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+    // Quote inputs are encoded in quoteKey. Catalog identity changes alone must not restart a quote.
+  }, [quoteEligible, quoteKey])
+
+  return {
+    shownQuote,
+    quoteLoading,
+    quoteError:
+      quoteError?.key === quoteKey
+        ? quoteError.message
+        : input.open &&
+            amountRaw &&
+            input.recipient &&
+            input.chain &&
+            input.token &&
+            !catalogLoading &&
+            !pair
+          ? 'Withdrawal quote unavailable'
+          : null,
+    quoteReady: Boolean(shownQuote)
+  }
+}

@@ -9,6 +9,8 @@ export const votingMessages = {
     '目前沒有可用的投票輪次。'
   ],
   active: ['active', '진행 중', '進行中'],
+  voting: ['Voting', '투표 중', '投票中'],
+  unverified: ['Unknown', '미확인', '未確認'],
   voted: ['voted', '투표함', '已投票'],
   completed: ['completed', '완료', '已完成'],
   closed: ['closed', '종료', '已結束'],
@@ -37,13 +39,8 @@ export const votingMessages = {
     '投票權重低於 {minimum} ZEC。'
   ],
   checkingPower: ['Checking voting power…', '투표권 확인 중…', '正在檢查投票權重…'],
-  powerRegistered: [
-    'Voting power registered: {count}/{total}',
-    '투표권 등록: {count}/{total}',
-    '已登記投票權重：{count}/{total}'
-  ],
   votesConfirmed: [
-    'Votes confirmed: {count}/{total}',
+    '{count}/{total} votes confirmed',
     '투표 확인: {count}/{total}',
     '已確認票數：{count}/{total}'
   ],
@@ -55,36 +52,34 @@ export const votingMessages = {
   proposals: ['{count} proposals', '제안 {count}개', '{count} 項提案'],
   answered: ['{count}/{total} answered', '{count}/{total} 응답 완료', '已回答 {count}/{total}'],
   skipProposal: ['Skip this proposal', '이 제안 건너뛰기', '略過此提案'],
+  skipped: ['Skipped', '건너뜀', '已略過'],
   chooseAtLeastOne: [
     'Choose an option for at least one proposal.',
     '최소 한 개의 제안에서 선택지를 골라 주세요.',
     '請至少為一項提案選擇一個選項。'
   ],
   resume: ['Resume vote', '투표 재개', '繼續投票'],
+  paused: [
+    'No recent progress. Resume to check your vote.',
+    '진행 상황이 업데이트되지 않았습니다. 투표를 재개해 상태를 확인하세요.',
+    '暫無新進度。請繼續投票以查看狀態。'
+  ],
   submit: ['Submit vote', '투표 제출', '提交選票'],
 
-  checkingPoll: ['Checking poll', '투표 확인 중', '正在檢查投票'],
-  readyToVote: ['Ready to vote', '투표 가능', '可以投票'],
-  powerPrepared: ['Voting power prepared', '투표권 준비 완료', '投票權重已就緒'],
-  registeringPower: ['Registering voting power', '투표권 등록 중', '正在登記投票權重'],
-  voteSaved: ['Vote saved', '투표 저장됨', '選票已儲存'],
-  readyToSubmit: ['Ready to submit vote', '투표 제출 준비 완료', '可以提交選票'],
-  confirmingVote: ['Confirming vote', '투표 확인 중', '正在確認選票'],
   voteSubmitted: ['Vote submitted', '투표 제출됨', '選票已提交'],
   voteConfirmed: ['Vote confirmed', '투표 확인 완료', '選票已確認'],
   noVotesSubmitted: ['No votes submitted', '제출된 투표 없음', '未提交任何選票'],
-  notEligible: ['Not eligible', '투표 자격 없음', '不符合投票資格'],
   pollUnavailable: ['Poll unavailable', '투표 이용 불가', '投票無法使用'],
-  pollEnded: ['Poll ended', '투표 종료', '投票已結束'],
 
   checkingVote: ['Checking vote…', '투표 확인 중…', '正在檢查選票…'],
   preparingPower: ['Preparing voting power…', '투표권 준비 중…', '正在準備投票權重…'],
   registering: ['Registering voting power…', '투표권 등록 중…', '正在登記投票權重…'],
   deliveringShares: [
-    'Delivering encrypted vote shares…',
+    'Delivering shares…',
     '암호화된 투표 조각 전송 중…',
     '正在傳送加密的選票分片…'
   ],
+  confirmingShares: ['Confirming vote shares…', '투표 조각 확인 중…', '正在確認選票分片…'],
   waitingFinal: ['Waiting for final confirmation…', '최종 확인 대기 중…', '正在等待最終確認…'],
   waitingConfirmation: ['Waiting for confirmation…', '확인 대기 중…', '正在等待確認…'],
   submitting: ['Submitting vote…', '투표 제출 중…', '正在提交選票…'],
@@ -95,11 +90,6 @@ export const votingMessages = {
     '正在產生投票權重證明…'
   ],
   generatingProofs: ['Generating vote proofs…', '투표 증명 생성 중…', '正在產生投票證明…'],
-  generatingProof: [
-    'Generating vote proof {proof}/{total}…',
-    '투표 증명 생성 중 {proof}/{total}…',
-    '正在產生投票證明 {proof}/{total}…'
-  ],
   broadcasting: [
     'Submitting to the voting network…',
     '투표 네트워크에 제출 중…',
@@ -157,6 +147,7 @@ export const votingMessages = {
     '투표 서버가 제출을 거부했습니다.',
     '投票伺服器拒絕了此次提交。'
   ],
+  powerAlreadyUsed: ['Used', '사용됨', '已使用'],
   snapshotMismatch: [
     'The voting snapshot could not be verified. Try again later.',
     '투표 스냅샷을 검증하지 못했습니다. 나중에 다시 시도하세요.',

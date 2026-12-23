@@ -7,6 +7,9 @@ export const ASSET_PRICE_QUOTE_SOURCES = Object.freeze({
   oneClick: 'near-intents-1click',
   rheaBatch: 'rhea-batch',
   pancakeSwap: 'pancakeswap',
+  fourMeme: 'four-meme',
+  flapPortal: 'flap-portal',
+  flapPool: 'flap-dex-screener',
   defiLlama: 'defi-llama',
   confidentialCatalog: 'confidential-catalog'
 } as const)
@@ -81,12 +84,18 @@ export function normalizeUsdPrice(value: string | number): string | null {
 export function isBatchPrice(quote: AssetPriceQuote): boolean {
   return (
     quote.source === ASSET_PRICE_QUOTE_SOURCES.rheaBatch ||
-    quote.source === ASSET_PRICE_QUOTE_SOURCES.pancakeSwap
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.pancakeSwap ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.fourMeme ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.flapPortal ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.flapPool
   )
 }
 
 export function assetPriceAgeTimestamp(quote: AssetPriceQuote): number {
-  return isBatchPrice(quote) ? quote.fetchedAt : quote.sourceUpdatedAt
+  return quote.source === ASSET_PRICE_QUOTE_SOURCES.pancakeSwap ||
+    quote.source === ASSET_PRICE_QUOTE_SOURCES.rheaBatch
+    ? quote.fetchedAt
+    : quote.sourceUpdatedAt
 }
 
 export function isFreshWalletAssetPrice(
@@ -145,6 +154,12 @@ function readAssetIds(value: unknown, label: string): readonly string[] {
   return Object.freeze(ids)
 }
 
+const quoteSources = new Set<string>(Object.values(ASSET_PRICE_QUOTE_SOURCES))
+
+function isQuoteSource(value: unknown): value is AssetPriceQuoteSource {
+  return typeof value === 'string' && quoteSources.has(value)
+}
+
 function readQuote(value: unknown): AssetPriceQuote {
   if (
     !isRecord(value) ||
@@ -154,12 +169,7 @@ function readQuote(value: unknown): AssetPriceQuote {
       ['marketChange']
     ) ||
     typeof value.assetId !== 'string' ||
-    (value.source !== ASSET_PRICE_QUOTE_SOURCES.dexScreener &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.oneClick &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.rheaBatch &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.pancakeSwap &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.defiLlama &&
-      value.source !== ASSET_PRICE_QUOTE_SOURCES.confidentialCatalog) ||
+    !isQuoteSource(value.source) ||
     typeof value.priceUsd !== 'string' ||
     !DECIMAL_PRICE_PATTERN.test(value.priceUsd) ||
     new Big(value.priceUsd).lte(0) ||

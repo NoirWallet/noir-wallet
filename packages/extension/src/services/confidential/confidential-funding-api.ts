@@ -781,7 +781,7 @@ export class ConfidentialFundingApi {
       readonly slippageBps: number
       readonly swapType?: OneClickQuoteRequest['swapType']
       readonly requireConfidentiality?: boolean
-      readonly settlement?: 'cluster' | 'onchain-transfer' | 'private-withdrawal'
+      readonly settlement?: 'cluster' | 'onchain-transfer'
     } & (
       | { readonly dry: true; readonly viewer?: never }
       | {
@@ -809,15 +809,6 @@ export class ConfidentialFundingApi {
     const isPublicTransfer =
       isOnchainRoute && isNoirPublicConfidentialTransferReferral(input.referral)
     const isOnchainTransfer = input.settlement === 'onchain-transfer'
-    const isPrivateWithdrawal =
-      input.settlement === 'private-withdrawal' &&
-      input.referral === NOIR_SWAP_REFERRAL &&
-      input.depositType === 'ORIGIN_CHAIN' &&
-      input.refundType === 'CONFIDENTIAL_INTENTS' &&
-      input.recipientType === 'DESTINATION_CHAIN' &&
-      input.refundTo === undefined &&
-      isAddress(input.signerId) &&
-      !/^0x0{40}$/i.test(input.signerId)
     const isInternalSwap =
       input.depositType === 'CONFIDENTIAL_INTENTS' &&
       input.refundType === 'CONFIDENTIAL_INTENTS' &&
@@ -834,14 +825,12 @@ export class ConfidentialFundingApi {
     if (
       (isClusterWithdrawal && !isWithdrawal) ||
       (isOnchainTransfer && (!isOnchainRoute || input.referral !== NOIR_SWAP_REFERRAL)) ||
-      (input.settlement === 'private-withdrawal' && !isPrivateWithdrawal) ||
       (!isWithdrawal &&
         !isDeposit &&
         !isInternalSwap &&
         !isConfidentialAccountTransfer &&
         !isPublicTransfer &&
-        !isOnchainTransfer &&
-        !isPrivateWithdrawal)
+        !isOnchainTransfer)
     ) {
       throw new Error('Confidential quote route is invalid')
     }

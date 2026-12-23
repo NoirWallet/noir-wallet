@@ -1,23 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation, type MessageKey } from '@/i18n'
 import type {
-  BallotDecision,
   VotingDiscovery,
   VotingEligibility,
   VotingProposal,
   VotingRoundStatus
 } from '@/core/worker/types'
+import { TimeoutError, waitForDelayOrAbort, waitForSharedPromise } from '@/lib/async-utils'
 import {
   advanceVotingBallot,
   createVotingBallot,
+  getVotingErrorCode,
   getVotingRoundControls,
+  isVotingPause,
+  parseVotingDate,
   parseVotingDiscovery,
   parseVotingEligibility,
   parseVotingProposals,
   parseVotingRoundStatus,
+  VOTING_CONFIRMATION_INTERVAL_MS,
+  VOTING_IDLE_TIMEOUT_MS,
   votingErrorKey,
-  type VotingChoices
+  type VotingChoices,
+  type VotingWork
 } from '@/lib/voting'
+import {
+  clearVotingDraft,
+  readVotingRecord,
+  saveVotingRecord,
+  votingSessionEpoch,
+  type VotingRecord
+} from '@/lib/voting-draft'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 
 interface VotingRoundScope {
@@ -28,27 +41,21 @@ interface VotingRoundScope {
 
 export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScope) {
   const { t } = useTranslation()
+  const scope = useMemo(() => ({ walletId, accountId, roundId }), [walletId, accountId, roundId])
   const [round, setRound] = useState<VotingDiscovery['accepted'][number] | null>(null)
   const [proposals, setProposals] = useState<VotingProposal[]>([])
   const [eligibility, setEligibility] = useState<VotingEligibility | null>(null)
   const [status, setStatus] = useState<VotingRoundStatus | null>(null)
-  const [choices, setChoices] = useState<VotingChoices>({})
+  const [record, setRecord] = useState<VotingRecord | null>(null)
+  const choices = record?.kind === 'draft' ? record.choices : {}
   const [loading, setLoading] = useState(true)
-  const [working, setWorking] = useState<string | null>(null)
+  const [working, setWorking] = useState<VotingWork | null>(null)
+  const [paused, setPaused] = useState(false)
   const [readError, setReadError] = useState<MessageKey | null>(null)
   const [submissionError, setSubmissionError] = useState<MessageKey | null>(null)
   const [eligibilityError, setEligibilityError] = useState<MessageKey | null>(null)
   const refreshRequest = useRef<AbortController | null>(null)
   const submission = useRef<AbortController | null>(null)
-  const roster = useRef('')
-
-  const readRoundStatus = useCallback(
-    () =>
-      zcashWalletRuntimeClient
-        .voting<unknown>({ walletId, accountId, roundId, action: 'roundStatus' })
-        .then(parseVotingRoundStatus),
-    [walletId, accountId, roundId]
-  )
 
   const refresh = useCallback(async () => {
     if (submission.current) return
@@ -56,24 +63,33 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     const controller = new AbortController()
     const { signal } = controller
     refreshRequest.current = controller
-    const scope = { walletId, accountId, roundId }
+    const timer = setTimeout(() => controller.abort(new TimeoutError()), VOTING_IDLE_TIMEOUT_MS)
     setLoading(true)
     setReadError(null)
     setEligibilityError(null)
     try {
-      const discovery = await zcashWalletRuntimeClient
-        .voting<unknown>({ walletId, accountId, action: 'discoverRounds' })
-        .then(parseVotingDiscovery)
+      const discovery = await waitForSharedPromise(
+        zcashWalletRuntimeClient
+          .voting<unknown>({ walletId, accountId, action: 'discoverRounds' })
+          .then(parseVotingDiscovery),
+        signal
+      )
       if (signal.aborted) return
       const authenticated = discovery.accepted.find(candidate => candidate.roundId === roundId)
-      if (!authenticated) throw new Error('ROUND_UNAUTHENTICATED')
+      if (!authenticated) {
+        const rejected = discovery.rejected.find(candidate => candidate.roundId === roundId)
+        if (rejected?.code === 'ROUND_EXPIRED') void clearVotingDraft(scope).catch(() => {})
+        throw new Error(rejected?.code ?? 'ROUND_UNAUTHENTICATED')
+      }
       setRound(authenticated)
 
       const publicReads = Promise.allSettled([
         zcashWalletRuntimeClient
           .voting<unknown>({ ...scope, action: 'roundProposals' })
           .then(parseVotingProposals),
-        readRoundStatus()
+        zcashWalletRuntimeClient
+          .voting<unknown>({ ...scope, action: 'roundStatus' })
+          .then(value => parseVotingRoundStatus(value, roundId))
       ])
       const eligibilityRead = zcashWalletRuntimeClient
         .voting<unknown>({ ...scope, action: 'checkEligibility' })
@@ -82,74 +98,122 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
           value => ({ value, error: null }),
           cause => ({ value: null, error: votingErrorKey(cause) })
         )
-      const [proposalResult, statusResult] = await publicReads
+      const [proposalResult, statusResult] = await waitForSharedPromise(publicReads, signal)
       if (signal.aborted) return
+      const latest = statusResult.status === 'fulfilled' ? statusResult.value : null
+      setStatus(latest)
       if (proposalResult.status === 'fulfilled') {
-        const fingerprint = JSON.stringify(proposalResult.value)
-        if (roster.current && roster.current !== fingerprint) setChoices({})
-        roster.current = fingerprint
         setProposals(proposalResult.value)
+        setRecord(null)
+        const restored = await waitForSharedPromise(
+          readVotingRecord(scope, proposalResult.value),
+          signal
+        )
+        if (signal.aborted) return
+        if (
+          latest &&
+          latest.phase !== 'expired' &&
+          parseVotingDate(authenticated.endsAt).getTime() > Date.now()
+        ) {
+          setRecord(restored)
+        }
       } else {
         setProposals([])
       }
-      setStatus(statusResult.status === 'fulfilled' ? statusResult.value : null)
-      if (statusResult.status === 'rejected') setReadError(votingErrorKey(statusResult.reason))
-      else if (proposalResult.status === 'rejected')
+      if (statusResult.status === 'rejected') {
+        setReadError(
+          isVotingPause(statusResult.reason) ? 'voting.paused' : votingErrorKey(statusResult.reason)
+        )
+      } else if (proposalResult.status === 'rejected')
         setReadError(votingErrorKey(proposalResult.reason))
 
-      const result = await eligibilityRead
+      const result = await waitForSharedPromise(eligibilityRead, signal)
       if (signal.aborted) return
       setEligibility(result.value)
       setEligibilityError(result.error)
     } catch (cause) {
-      if (signal.aborted) return
+      if (
+        refreshRequest.current !== controller ||
+        (signal.aborted && !(cause instanceof TimeoutError))
+      )
+        return
+      if (isVotingPause(cause)) {
+        setReadError('voting.paused')
+        return
+      }
       setReadError(votingErrorKey(cause))
       setRound(null)
       setStatus(null)
     } finally {
-      if (refreshRequest.current === controller) refreshRequest.current = null
-      if (!signal.aborted) setLoading(false)
+      clearTimeout(timer)
+      if (refreshRequest.current === controller) {
+        refreshRequest.current = null
+        if (!signal.aborted || signal.reason instanceof TimeoutError) setLoading(false)
+      }
     }
-  }, [walletId, accountId, roundId, readRoundStatus])
+  }, [walletId, accountId, roundId, scope])
+
+  const advance = useCallback(
+    (signal: AbortSignal, draft: VotingChoices | null, tracking: boolean) =>
+      advanceVotingBallot({
+        ...scope,
+        decisions: draft && createVotingBallot(proposals, draft),
+        tracking,
+        signal,
+        t,
+        onProgress: work => {
+          if (!tracking && !signal.aborted) setWorking(work)
+        },
+        onStatus: setStatus,
+        request: async (input, report, requestSignal) => {
+          const send = () =>
+            zcashWalletRuntimeClient.voting<unknown>({ ...scope, ...input }, report, requestSignal)
+          if (input.action !== 'submitBallot' && input.action !== 'submitDelegation') return send()
+          const epoch = await votingSessionEpoch(scope.walletId)
+          requestSignal.throwIfAborted()
+          try {
+            const result = await send()
+            if (input.action === 'submitBallot' && draft) {
+              const saved = { kind: 'saved', choices: draft } as const
+              if (!requestSignal.aborted) setRecord(saved)
+              await saveVotingRecord(scope, proposals, saved, epoch).catch(() => {})
+            }
+            return result
+          } catch (error) {
+            if (getVotingErrorCode(error) === 'VOTING_POWER_ALREADY_USED') {
+              await saveVotingRecord(scope, proposals, { kind: 'used' }, epoch).catch(() => {})
+            }
+            throw error
+          }
+        }
+      }),
+    [scope, proposals, t]
+  )
 
   const perform = useCallback(
-    async (createBallot: (() => readonly BallotDecision[]) | null) => {
+    async (draft: VotingChoices | null) => {
       if (submission.current || refreshRequest.current) return
       const controller = new AbortController()
       const { signal } = controller
       submission.current = controller
-      const showProgress = (message: string) => {
-        if (!signal.aborted) setWorking(message)
-      }
-      showProgress(t('voting.checkingVote'))
+      setWorking({ message: t('voting.checkingVote') })
+      setPaused(false)
       setSubmissionError(null)
       try {
-        await advanceVotingBallot({
-          roundId,
-          decisions: createBallot?.() ?? null,
-          signal,
-          t,
-          onProgress: showProgress,
-          onStatus: setStatus,
-          request: input =>
-            zcashWalletRuntimeClient.voting<unknown>(
-              { walletId, accountId, ...input },
-              showProgress,
-              t
-            )
-        })
+        await advance(signal, draft, false)
       } catch (cause) {
         if (signal.aborted) return
-        const latest = await readRoundStatus().catch(() => null)
-        if (signal.aborted) return
-        if (latest) setStatus(latest)
-        if (latest?.phase !== 'shares_confirmed') setSubmissionError(votingErrorKey(cause))
+        if (isVotingPause(cause)) {
+          setPaused(true)
+        } else {
+          setSubmissionError(votingErrorKey(cause))
+        }
       } finally {
         if (submission.current === controller) submission.current = null
         if (!signal.aborted) setWorking(null)
       }
     },
-    [walletId, accountId, roundId, readRoundStatus, t]
+    [advance, t]
   )
 
   useEffect(() => {
@@ -161,25 +225,66 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
   }, [refresh])
 
   const busy = loading || working !== null
+  const powerAlreadyUsed = submissionError === 'voting.powerAlreadyUsed'
   const controls = getVotingRoundControls({
     round,
     status,
     eligibility,
     proposals,
     choices,
-    submissionFailed: submissionError !== null
+    paused,
+    submissionFailed: submissionError !== null,
+    submissionRejected: submissionError === 'voting.submissionRejected' || powerAlreadyUsed
   })
-  const { autoResume, footerAction } = controls
+  const { autoResume, footerAction, tracking, closed } = controls
+
+  useEffect(() => {
+    if (closed) {
+      setRecord(null)
+      void clearVotingDraft(scope).catch(() => {})
+      return
+    }
+    if (!round) return
+    const endsAt = parseVotingDate(round.endsAt).getTime()
+    if (!Number.isFinite(endsAt)) return
+    let timer: ReturnType<typeof setTimeout>
+    const checkExpiry = () => {
+      const remaining = endsAt - Date.now()
+      if (remaining <= 0) setRecord(null)
+      else timer = setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647))
+    }
+    checkExpiry()
+    return () => clearTimeout(timer)
+  }, [scope, closed, round])
 
   useEffect(() => {
     if (!busy && autoResume) void perform(null)
   }, [busy, autoResume, perform])
 
-  const runFooterAction = () => {
-    if (footerAction?.kind === 'resume') void perform(null)
-    else if (footerAction?.kind === 'submit' && !footerAction.disabled) {
-      void perform(() => createVotingBallot(proposals, choices))
+  useEffect(() => {
+    if (busy || !tracking) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const track = async () => {
+      while (!signal.aborted) {
+        await advance(signal, null, true).catch(() => {})
+        await waitForDelayOrAbort(VOTING_CONFIRMATION_INTERVAL_MS, signal)
+      }
     }
+    void track()
+    return () => controller.abort()
+  }, [advance, busy, tracking])
+
+  const choose = (proposalId: number, choice: number | 'skip') => {
+    if (busy || !controls.canChoose) return
+    const updated = { kind: 'draft', choices: { ...choices, [proposalId]: choice } } as const
+    setRecord(updated)
+    void saveVotingRecord(scope, proposals, updated).catch(() => {})
+  }
+
+  const runFooterAction = () => {
+    if (controls.canSubmit) void perform(choices)
+    else if (footerAction?.kind === 'resume') void perform(null)
   }
 
   return {
@@ -188,13 +293,22 @@ export function useVotingRound({ roundId, walletId, accountId }: VotingRoundScop
     eligibility,
     status,
     choices,
-    setChoices,
+    savedChoices: record?.kind === 'saved' ? record.choices : {},
+    choose,
     loading,
     working,
+    paused,
     busy,
+    readPaused: readError === 'voting.paused',
     readError: readError && t(readError),
     eligibilityError: eligibilityError && t(eligibilityError),
-    submissionError: submissionError && t(submissionError),
+    registrationStatus:
+      powerAlreadyUsed || (controls.registrationRejected && record?.kind === 'used')
+        ? t('voting.powerAlreadyUsed')
+        : controls.registrationRejected && !submissionError
+          ? t('voting.unverified')
+          : null,
+    submissionError: submissionError && !powerAlreadyUsed ? t(submissionError) : null,
     refresh,
     controls,
     runFooterAction

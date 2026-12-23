@@ -1,4 +1,5 @@
 import { parseAccountId } from '@/core/accounts/domain'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseTransactionId, type TransactionId } from '@/core/transactions/domain'
 
@@ -29,15 +30,6 @@ function storageKey(transactionId: TransactionId): string {
   return `${STORAGE_KEY_PREFIX}${encodeURIComponent(transactionId)}`
 }
 
-function parseOrigin(value: unknown): string {
-  if (typeof value !== 'string' || value.length > 2_048) throw new Error('Invalid dApp origin')
-  const origin = new URL(value)
-  if ((origin.protocol !== 'https:' && origin.protocol !== 'http:') || origin.origin !== value) {
-    throw new Error('Invalid dApp origin')
-  }
-  return origin.origin
-}
-
 function parseRecord(value: unknown): EvmDAppOperationRecord {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('Invalid dApp EVM operation')
@@ -58,12 +50,15 @@ function parseRecord(value: unknown): EvmDAppOperationRecord {
   ) {
     throw new Error('Invalid dApp EVM operation')
   }
+  const origin = record.origin
+  if (typeof origin !== 'string') throw new Error('Invalid dApp origin')
+  parseDappSiteKey(origin)
   return Object.freeze({
     schemaVersion: 1,
     transactionId: parseTransactionId(record.transactionId),
     keyDomainId: parseKeyDomainId(record.keyDomainId),
     accountId: parseAccountId(record.accountId),
-    origin: parseOrigin(record.origin)
+    origin
   })
 }
 

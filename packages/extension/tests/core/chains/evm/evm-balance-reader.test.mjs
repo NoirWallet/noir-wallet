@@ -169,11 +169,13 @@ test.describe('EVM portfolio source reader', () => {
     test(`separates Public and Private balance batches and ${privateTokenSucceeds ? 'skips legacy RPC on success' : 'falls back only for unresolved balances'}`, async () => {
       const owners = []
       const fallbackCalls = []
+      const observedBlocks = []
       const source = await readEvmPortfolioSource({
         chainId,
         chainAccount: account,
         assets,
         privateAddress,
+        onBlockHeight: height => observedBlocks.push(height),
         rpc: rpc({
           assertExpectedChain: async () => fallbackCalls.push('probe'),
           getNativeBalance: async () => {
@@ -202,13 +204,22 @@ test.describe('EVM portfolio source reader', () => {
             const {
               args: [nativeOwner]
             } = decodeFunctionData({ abi: multicall3Abi, data: nativeCall.callData })
-            expect(calls).toHaveLength(2)
+            expect(calls).toHaveLength(3)
+            expect(calls[2].callData).toBe('0x42cbb15c')
             expect(nativeOwner).toBe(owner)
             owners.push(owner)
             return encodeFunctionResult({
               abi: multicall3Abi,
               functionName: 'aggregate3',
               result: calls.map(call => {
+                if (call === calls[2])
+                  return {
+                    success: true,
+                    returnData: encodeAbiParameters(
+                      [{ type: 'uint256' }],
+                      [owner === privateAddress ? 100n : 101n]
+                    )
+                  }
                 const native = call === nativeCall
                 const success = native || owner !== privateAddress || privateTokenSucceeds
                 return {
@@ -225,6 +236,7 @@ test.describe('EVM portfolio source reader', () => {
       })
 
       expect(owners.sort()).toEqual([account.identity.value, privateAddress])
+      expect(observedBlocks).toEqual(privateTokenSucceeds ? [100] : [])
       expect(fallbackCalls).toEqual(privateTokenSucceeds ? [] : ['probe', privateAddress])
       expect(source.status).toBe('ready')
       expect(source.balances).toMatchObject([

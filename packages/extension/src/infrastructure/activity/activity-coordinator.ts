@@ -47,6 +47,9 @@ export interface ActivityCoordinatorOptions {
     graphs: readonly TransactionGraph[],
     privateExecutionAddresses: readonly string[]
   ) => Promise<readonly TransactionGraph[]>
+  readonly loadHiddenIncomingHashes?: (
+    scope: ActivityScope
+  ) => Promise<readonly { readonly chainId: string; readonly hash: string }[]>
 }
 
 export interface ActivityReadOptions {
@@ -112,12 +115,16 @@ export class ActivityCoordinator {
         .catch(() => [])
       zcashActivity.items.push(...provisional)
     }
+    const hiddenIncomingHashes = await this.options
+      .loadHiddenIncomingHashes?.(scope)
+      .catch(() => [])
     const model = buildActivityReadModel({
       scope,
       localGraphs: options.protocolProvider ? localGraphs.slice(0, confidentialLimit) : localGraphs,
       zcashItems: zcashActivity.items,
       supplementalItems,
       privateExecutionAddresses,
+      hiddenIncomingHashes,
       limit: options.protocolProvider ? confidentialLimit : 2_000,
       hasMore
     })

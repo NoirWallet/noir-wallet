@@ -1,0 +1,844 @@
+import { test } from 'node:test'
+import { strict as assert } from 'node:assert'
+import { GasStationApi } from '../../../src/popup/pages/gas-station/api/endpoints.ts'
+import {
+  applyHistoryPoll,
+  mergeHistoryPage
+} from '../../../src/popup/pages/gas-station/history-page.ts'
+import {
+  parseGasStationDepositTarget,
+  useGasStationChainStore
+} from '../../../src/store/gas-station-store.ts'
+import { filterSupportedGasStationChains } from '../../../src/popup/pages/gas-station/supported-chains.ts'
+Object.defineProperty(globalThis, '__RHEA_SEND_ACCESS_TOKEN__', {
+  value: 'test-rhea-send-access-token',
+  configurable: true
+})
+Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
+  value: 'test-rhea-swap-access-token',
+  configurable: true
+})
+
+const { prepareGasStationDepositSend } = await import(
+  '../../../src/popup/pages/gas-station/deposit-modal/send.ts'
+)
+const { resolveGasStationDepositPair, fetchGasStationDepositQuote } = await import(
+  '../../../src/popup/pages/gas-station/deposit-modal/quote.ts'
+)
+const {
+  fetchGasStationWithdrawQuote,
+  gasStationWithdrawAmountRaw,
+  resolveGasStationWithdrawPair
+} = await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
+import {
+  isDepositTokenAmountInput,
+  resolveDepositTokenAmount,
+  tokenToUsd,
+  usdToToken
+} from '../../../src/popup/pages/gas-station/deposit-modal/deposit-assets.ts'
+
+const origin = 'https://apinoir.refburrow.top'
+const balance = { balance: '1.5', frozen: '0.5', available: '1', debt: '0' }
+const contract = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1'
+const recipient = '0123456789abcdef'.repeat(4)
+const nearChain = {
+  chain: 'near',
+  chain_family: 'near',
+  chain_id: 0,
+  native_symbol: 'NEAR',
+  native_decimals: 24,
+  deposit_address: recipient,
+  enabled: true,
+  deposit_enabled: true,
+  gas_enabled: true,
+  withdraw_enabled: true,
+  gas_min_amount: '0',
+  gas_max_amount: '0',
+  withdraw_max_usd: '100',
+  freeze_buffer_rate: '0.02',
+  service_fee_rate: '0.01',
+  tokens: [
+    {
+      chain: 'near',
+      symbol: 'USDC',
+      contract,
+      decimals: 6,
+      deposit_enabled: true,
+      withdraw_enabled: true
+    }
+  ]
+}
+
+test('Gas Station rejects HTTP 200 business errors and never sends bearer token to HTTP', async () => {
+  let sent = 0
+  const fetcher = async () => {
+    sent++
+    return new Response(JSON.stringify({ code: 600004, message: 'insufficient balance' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    })
+  }
+  const client = new GasStationApi({ baseUrl: origin, tokenProvider: () => 'abc', fetch: fetcher })
+  await assert.rejects(client.balance(), error => error.code === 600004)
+  assert.equal(sent, 1)
+  const insecure = new GasStationApi({
+    baseUrl: 'http://api.zknoir.com',
+    tokenProvider: () => 'abc',
+    fetch: fetcher
+  })
+  await assert.rejects(insecure.balance(), /requires HTTPS/)
+  assert.equal(sent, 1)
+})
+
+test('Gas Station public chains request has no Authorization header', async () => {
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => {
+      throw new Error('must not request token')
+    },
+    fetch: async (_url, options) => {
+      assert.equal(new Headers(options.headers).has('Authorization'), false)
+      return new Response(JSON.stringify({ code: 0, data: [] }), { status: 200 })
+    }
+  })
+  assert.deepEqual(await client.chains(), [])
+})
+
+test('Gas Station chains decode guide fields and reject missing or malformed response fields', async () => {
+  let data = [nearChain]
+  const client = new GasStationApi({
+    baseUrl: origin,
+    fetch: async () => new Response(JSON.stringify({ code: 0, data }), { status: 200 })
+  })
+  assert.deepEqual(await client.chains(), [nearChain])
+  for (const [field, invalid] of [
+    ['chain_id', '0'],
+    ['deposit_address', null],
+    ['enabled', undefined],
+    ['freeze_buffer_rate', 0.02],
+    ['service_fee_rate', null]
+  ]) {
+    data = [{ ...nearChain, [field]: invalid }]
+    await assert.rejects(client.chains())
+  }
+  data = [{ ...nearChain, tokens: [{ ...nearChain.tokens[0], chain: undefined }] }]
+  await assert.rejects(client.chains())
+})
+
+test('Gas Station NEAR USDC config requires the exact enabled deposit asset and implicit recipient', () => {
+  const expected = { recipient, protocolId: `nep141:${contract}` }
+  assert.deepEqual(parseGasStationDepositTarget([nearChain]), expected)
+  for (const chain of [
+    { ...nearChain, enabled: false },
+    { ...nearChain, deposit_enabled: false },
+    { ...nearChain, chain: 'eth' },
+    { ...nearChain, chain_family: 'evm' },
+    { ...nearChain, chain_id: 1 },
+    { ...nearChain, deposit_address: '' },
+    { ...nearChain, deposit_address: 'alice.near' },
+    { ...nearChain, deposit_address: recipient.toUpperCase() },
+    { ...nearChain, tokens: [{ ...nearChain.tokens[0], deposit_enabled: false }] },
+    { ...nearChain, tokens: [{ ...nearChain.tokens[0], chain: 'eth' }] },
+    { ...nearChain, tokens: [{ ...nearChain.tokens[0], decimals: 18 }] },
+    { ...nearChain, tokens: [{ ...nearChain.tokens[0], contract: 'usdc.e.near' }] },
+    { ...nearChain, tokens: [{ ...nearChain.tokens[0], contract: recipient.toUpperCase() }] },
+    { ...nearChain, tokens: [nearChain.tokens[0], nearChain.tokens[0]] }
+  ])
+    assert.equal(parseGasStationDepositTarget([chain]), null)
+  assert.equal(parseGasStationDepositTarget([nearChain, nearChain]), null)
+  assert.equal(parseGasStationDepositTarget([]), null)
+})
+
+test('Gas Station catalog keeps only currently supported wallet chains after /chains returns', () => {
+  const advertised = [
+    { ...nearChain, chain: 'eth', chain_family: 'evm', chain_id: 1, tokens: [] },
+    { ...nearChain, chain: 'bnb', chain_family: 'evm', chain_id: 56, tokens: [] },
+    { ...nearChain, chain: 'base', chain_family: 'evm', chain_id: 8453, tokens: [] },
+    { ...nearChain, chain: 'arb', chain_family: 'evm', chain_id: 42161, tokens: [] },
+    { ...nearChain, chain: 'pol', chain_family: 'evm', chain_id: 137, tokens: [] },
+    { ...nearChain, chain: 'op', chain_family: 'evm', chain_id: 10, tokens: [] },
+    { ...nearChain, chain: 'sol', chain_family: 'solana', chain_id: 501, tokens: [] },
+    nearChain
+  ]
+  assert.deepEqual(
+    filterSupportedGasStationChains(advertised, 'mainnet').map(chain => chain.chain),
+    ['eth', 'bnb', 'base', 'arb', 'pol']
+  )
+  useGasStationChainStore.getState().setChains('mainnet', advertised)
+  assert.deepEqual(
+    useGasStationChainStore.getState().chainSnapshot?.chains.map(chain => chain.chain),
+    ['eth', 'bnb', 'base', 'arb', 'pol']
+  )
+  assert.deepEqual(useGasStationChainStore.getState().chainSnapshot?.depositTarget, {
+    recipient,
+    protocolId: `nep141:${contract}`
+  })
+})
+
+test('Gas Station deposit quote requires an exact wallet route and advertised destination', async () => {
+  const usdc = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    symbol: 'USDC',
+    decimals: 6
+  }
+  const erc20 = '0x' + 'ab'.repeat(20)
+  const walletId = `eip155:42161/erc20:${erc20}`
+  const source = {
+    assetId: `nep141:arb-${erc20.toLowerCase()}.omft.near`,
+    blockchain: 'arb',
+    contractAddress: erc20,
+    symbol: 'USDC',
+    decimals: 6
+  }
+  const catalog = [source, usdc].map(token => ({
+    ...token,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }))
+  const portfolio = {
+    assets: [
+      {
+        asset: {
+          id: walletId,
+          chainId: 'eip155:42161',
+          kind: 'token',
+          namespace: 'erc20',
+          reference: erc20
+        },
+        metadata: { decimals: 6 },
+        freshness: 'fresh',
+        balance: { availableRaw: '1000000' }
+      }
+    ]
+  }
+  const input = {
+    network: 'mainnet',
+    assetId: walletId,
+    portfolio,
+    catalog,
+    target: { recipient, protocolId: `nep141:${contract}` }
+  }
+  assert.deepEqual(resolveGasStationDepositPair(input), {
+    origin: catalog[0],
+    destination: catalog[1],
+    recipient
+  })
+  assert.equal(resolveGasStationDepositPair({ ...input, network: 'testnet' }), null)
+  assert.equal(
+    resolveGasStationDepositPair({ ...input, assetId: `eip155:8453/erc20:${erc20}` }),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositPair({
+      ...input,
+      catalog: [catalog[0], { ...catalog[1], contractAddress: recipient }]
+    }),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositPair({
+      ...input,
+      catalog: [catalog[0], { ...catalog[1], assetId: 'nep141:other.near' }]
+    }),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositPair({
+      ...input,
+      catalog: [{ ...catalog[0], contractAddress: `0x${'cd'.repeat(20)}` }, catalog[1]]
+    }),
+    null
+  )
+  assert.equal(resolveGasStationDepositPair({ ...input, catalog: [...catalog, catalog[0]] }), null)
+  const stalePortfolio = {
+    ...portfolio,
+    assets: [{ ...portfolio.assets[0], freshness: 'stale' }]
+  }
+  assert.equal(resolveGasStationDepositPair({ ...input, portfolio: stalePortfolio }), null)
+  assert.deepEqual(
+    resolveGasStationDepositPair({ ...input, portfolio: stalePortfolio, requireFresh: false }),
+    {
+      origin: catalog[0],
+      destination: catalog[1],
+      recipient
+    }
+  )
+  await assert.rejects(
+    fetchGasStationDepositQuote({ ...input, amount: '1000001', refundTo: erc20, viewer: null }),
+    /unavailable/
+  )
+  await assert.rejects(
+    fetchGasStationDepositQuote({
+      ...input,
+      portfolio: stalePortfolio,
+      amount: '1000000',
+      refundTo: erc20,
+      viewer: { chainFamily: 'evm', walletAddress: erc20, signingMode: 'public' }
+    }),
+    /unavailable/
+  )
+  const originalFetch = globalThis.fetch
+  let sentBody
+  globalThis.fetch = async (_url, init) => {
+    sentBody = JSON.parse(init.body)
+    return Response.json({
+      quoteRequest: sentBody,
+      quote: {
+        amountIn: '500100',
+        amountOut: '499772',
+        minAmountOut: '497273',
+        amountInFormatted: '0.5001',
+        amountOutFormatted: '0.499772',
+        depositAddress: '0x' + '56'.repeat(20),
+        deadline: new Date(Date.now() + 60_000).toISOString()
+      }
+    })
+  }
+  try {
+    const quote = await fetchGasStationDepositQuote({
+      ...input,
+      amount: '500100',
+      refundTo: '0x' + '34'.repeat(20),
+      viewer: { chainFamily: 'evm', walletAddress: '0x' + '34'.repeat(20), signingMode: 'public' }
+    })
+    assert.equal(quote.quoteStatus, 'success')
+    assert.equal(sentBody.gasDepositsChainFamily, 'evm')
+    assert.equal(sentBody.gasDepositsAddress, '0x' + '34'.repeat(20))
+    assert.equal(sentBody.recipient, recipient)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('Gas Station withdrawal quote matches NEAR USDC to the selected destination asset', async () => {
+  const usdc = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    symbol: 'USDC',
+    decimals: 6
+  }
+  const bnbUsdt = '0x' + '55'.repeat(20)
+  const destination = {
+    assetId: 'nep141:bsc-usdt.omft.near',
+    blockchain: 'bsc',
+    contractAddress: bnbUsdt,
+    symbol: 'USDT',
+    decimals: 18
+  }
+  const catalog = [usdc, destination].map(token => ({
+    ...token,
+    price: 1,
+    priceUpdatedAt: new Date(0).toISOString()
+  }))
+  const chain = {
+    ...nearChain,
+    chain: 'bnb',
+    chain_family: 'evm',
+    chain_id: 56,
+    tokens: [
+      {
+        chain: 'bnb',
+        symbol: 'USDT',
+        contract: bnbUsdt,
+        decimals: 18,
+        deposit_enabled: true,
+        withdraw_enabled: true
+      }
+    ]
+  }
+  const input = {
+    network: 'mainnet',
+    catalog,
+    origin: { recipient, protocolId: `nep141:${contract}` },
+    chain,
+    token: 'USDT',
+    recipient: '0x' + 'ab'.repeat(20)
+  }
+  assert.equal(gasStationWithdrawAmountRaw('10.5'), '10500000')
+  assert.equal(gasStationWithdrawAmountRaw('0'), null)
+  assert.deepEqual(resolveGasStationWithdrawPair(input), {
+    origin: catalog[0],
+    destination: catalog[1],
+    refundTo: recipient,
+    recipient: input.recipient
+  })
+  assert.equal(resolveGasStationWithdrawPair({ ...input, network: 'testnet' }), null)
+  assert.equal(
+    resolveGasStationWithdrawPair({
+      ...input,
+      catalog: [catalog[0], { ...catalog[1], contractAddress: '0x' + '66'.repeat(20) }]
+    }),
+    null
+  )
+  assert.equal(
+    resolveGasStationWithdrawPair({
+      ...input,
+      catalog: [catalog[0], { ...catalog[1], symbol: 'USDC' }]
+    })?.destination.assetId,
+    destination.assetId
+  )
+  assert.equal(resolveGasStationWithdrawPair({ ...input, catalog: [...catalog, catalog[1]] }), null)
+  await assert.rejects(
+    fetchGasStationWithdrawQuote({ ...input, amount: '0', recipient: input.recipient }),
+    /unavailable/
+  )
+})
+
+test('Gas Station send refuses changed scope, unsupported memo and stale quotes before preparing', async () => {
+  let prepared = 0
+  const client = {
+    prepare: async () => {
+      prepared++
+      throw new Error('unexpected prepare')
+    },
+    reject: async () => {}
+  }
+  const address = '0x' + 'ab'.repeat(20)
+  const assetId = `eip155:1/erc20:${address}`
+  const origin = {
+    assetId: 'nep141:eth-usdc.omft.near',
+    blockchain: 'eth',
+    contractAddress: address,
+    decimals: 6
+  }
+  const destination = {
+    assetId: `nep141:${contract}`,
+    blockchain: 'near',
+    contractAddress: contract,
+    decimals: 6
+  }
+  const asset = {
+    asset: {
+      id: assetId,
+      chainId: 'eip155:1',
+      kind: 'token',
+      namespace: 'erc20',
+      reference: address
+    },
+    metadata: { decimals: 6 },
+    freshness: 'fresh',
+    balance: { availableRaw: '1000000' }
+  }
+  const portfolio = { scope: { keyDomainId: 'wallet-1', accountId: 'account-1' }, assets: [asset] }
+  const source = {
+    family: 'evm',
+    sourceAssetId: origin.assetId,
+    asset,
+    chain: { chain: { id: 'eip155:1' } },
+    refundAddress: address
+  }
+  const quote = {
+    quoteStatus: 'success',
+    quoteSuccessResult: {
+      quote: {
+        amountIn: '10',
+        amountOut: '10',
+        minAmountOut: '9',
+        depositAddress: address,
+        deadline: new Date(Date.now() + 60_000).toISOString()
+      }
+    }
+  }
+  const context = {
+    network: 'mainnet',
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    portfolio,
+    catalog: [origin, destination],
+    target: { recipient, protocolId: `nep141:${contract}` },
+    boundRefundAddress: address,
+    isActive: () => true
+  }
+  const input = { context, source, assetId, amountRaw: '10', quote }
+  await assert.rejects(
+    prepareGasStationDepositSend(
+      { ...input, context: { ...context, accountId: 'another' } },
+      client
+    ),
+    /account/
+  )
+  await assert.rejects(
+    prepareGasStationDepositSend(
+      {
+        ...input,
+        quote: {
+          ...quote,
+          quoteSuccessResult: { quote: { ...quote.quoteSuccessResult.quote, depositMemo: 'memo' } }
+        }
+      },
+      client
+    ),
+    /quote/
+  )
+  await assert.rejects(
+    prepareGasStationDepositSend(
+      {
+        ...input,
+        quote: {
+          ...quote,
+          quoteSuccessResult: {
+            quote: { ...quote.quoteSuccessResult.quote, deadline: new Date(0).toISOString() }
+          }
+        }
+      },
+      client
+    ),
+    /quote/
+  )
+  assert.equal(prepared, 0)
+})
+
+test('Gas Station deposit report sends only the 1Click deposit address', async () => {
+  const bodies = []
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async (_input, options) => {
+      bodies.push(JSON.parse(options.body))
+      return new Response(
+        JSON.stringify({ code: 0, data: { id: 'deposit-1', status: 'REPORTED' } }),
+        { status: 200 }
+      )
+    }
+  })
+  await client.reportDeposit({ deposit_address: '0x' + 'ab'.repeat(20) })
+  assert.deepEqual(bodies, [{ deposit_address: '0x' + 'ab'.repeat(20) }])
+  assert.throws(
+    () =>
+      client.reportDeposit({ deposit_address: '0x' + 'ab'.repeat(20), correlation_id: 'extra' }),
+    /Invalid deposit request/
+  )
+  assert.equal(bodies.length, 1)
+})
+
+test('Gas Station decodes documented balance and preserves decimal strings', async () => {
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async () => new Response(JSON.stringify({ code: 0, data: balance }), { status: 200 })
+  })
+  assert.deepEqual(await client.balance(), balance)
+})
+
+test('Gas Station uses documented paths and repeated address query parameters', async () => {
+  const calls = []
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async (input, options) => {
+      calls.push({ url: new URL(input), options })
+      const path = new URL(input).pathname
+      const data =
+        path === '/v1/account/bindings'
+          ? { supported_families: [], items: [] }
+          : path === '/v1/gas-station/history'
+            ? {
+                list: [
+                  {
+                    id: 1,
+                    type: 'deposit',
+                    ref_id: 1,
+                    direction: 'in',
+                    status: 'CREDITED',
+                    chain: 'near',
+                    symbol: 'USDC',
+                    asset: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
+                    amount: '499879',
+                    amount_usd: '0.499879',
+                    counterparty: '0x44B972B6c5e70718936ad27B955a12e54aABbac2',
+                    tx_hash: 'HSnNd22SKr1sgbDebgopSVGuiPtoxSBqg5HhGqpBo7GA',
+                    error: '',
+                    created_at: 1797591319000,
+                    updated_at: 1797591367000
+                  },
+                  {
+                    id: 'history-2',
+                    type: 'gas_request',
+                    ref_id: null,
+                    direction: 'out',
+                    status: 'PENDING',
+                    chain: null,
+                    symbol: null,
+                    asset: null,
+                    amount: '100',
+                    amount_usd: '1.5',
+                    counterparty: null,
+                    tx_hash: null,
+                    error: null,
+                    created_at: 1760000000000,
+                    updated_at: 1760000000000
+                  }
+                ],
+                page_size: 20,
+                page_number: 1,
+                has_next_page: false
+              }
+            : { id: 'request-1', status: 'PENDING' }
+      return new Response(JSON.stringify({ code: 0, data }), { status: 200 })
+    }
+  })
+  await client.bindings(['evm:0xabc', 'solana:abc'])
+  assert.equal(calls[0].url.pathname, '/v1/account/bindings')
+  assert.deepEqual(calls[0].url.searchParams.getAll('address'), ['evm:0xabc', 'solana:abc'])
+  const history = await client.history({ type: 'withdraw', page_number: 1, page_size: 20 })
+  assert.equal(history.list[0].id, 1)
+  assert.equal(history.list[0].ref_id, 1)
+  assert.equal(history.list[0].amount_usd, '0.499879')
+  assert.equal(history.list[0].error, '')
+  assert.equal(calls[1].url.searchParams.get('page_number'), '1')
+  await client.createGasRequest({
+    idempotency_key: 'key-1',
+    chain: 'eth',
+    recipient: '0x123',
+    amount: '1000'
+  })
+  assert.equal(calls[2].url.pathname, '/v1/gas-station/gas-requests')
+  assert.deepEqual(JSON.parse(calls[2].options.body), {
+    idempotency_key: 'key-1',
+    chain: 'eth',
+    recipient: '0x123',
+    amount: '1000'
+  })
+})
+
+test('Gas Station accepts numeric withdrawal submission IDs for detail polling', async () => {
+  const calls = []
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async url => {
+      calls.push(new URL(url).pathname)
+      return new Response(JSON.stringify({ code: 0, data: { id: 1, status: 'PENDING' } }), {
+        status: 200
+      })
+    }
+  })
+  const created = await client.createWithdrawal({
+    idempotency_key: 'key-1',
+    chain: 'eth',
+    token: 'USDC',
+    recipient: '0x' + 'ab'.repeat(20),
+    amount: '10.5',
+    time: Date.now(),
+    signature: 'test-signature'
+  })
+  assert.deepEqual(created, { id: '1', status: 'PENDING' })
+  assert.deepEqual(calls, ['/v1/gas-station/withdrawals'])
+})
+
+test('Gas Station refuses incompatible retry inputs before sending', async () => {
+  let requests = 0
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async () => {
+      requests++
+      throw new Error('unexpected request')
+    }
+  })
+  assert.throws(
+    () =>
+      client.createWithdrawal({
+        idempotency_key: 'a',
+        chain: 'eth',
+        token: 'USDC',
+        recipient: '0x123',
+        amount: '1.1234567',
+        time: Date.now(),
+        signature: 'abc'
+      }),
+    /Invalid withdrawal amount/
+  )
+  assert.equal(requests, 0)
+})
+test('Gas Station bind and withdraw accept paired signer fields for imported EVM accounts', async () => {
+  const bodies = []
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async (_url, options) => {
+      bodies.push(JSON.parse(String(options.body)))
+      return new Response(
+        JSON.stringify({
+          code: 0,
+          data:
+            bodies.length === 1
+              ? { bound: [{ chain_family: 'evm', address: '0x' + 'ab'.repeat(20) }] }
+              : { id: 1, status: 'PENDING' }
+        }),
+        { status: 200 }
+      )
+    }
+  })
+  const address = '0x' + 'ab'.repeat(20)
+  await client.bind({
+    time: Date.now(),
+    base_signature: '0x' + 'cd'.repeat(65),
+    signer_family: 'evm',
+    signer_address: address,
+    items: [{ chain_family: 'evm', address, time: Date.now(), signature: '0x' + 'ef'.repeat(65) }]
+  })
+  await client.createWithdrawal({
+    idempotency_key: 'key-evm',
+    chain: 'eth',
+    token: 'USDC',
+    recipient: address,
+    amount: '10.5',
+    time: Date.now(),
+    signature: '0x' + 'cd'.repeat(65),
+    signer_family: 'evm',
+    signer_address: address
+  })
+  assert.equal(bodies[0].signer_family, 'evm')
+  assert.equal(bodies[0].signer_address, address)
+  assert.equal(bodies[1].signer_family, 'evm')
+  assert.equal(bodies[1].signer_address, address)
+  assert.throws(
+    () =>
+      client.bind({
+        time: Date.now(),
+        base_signature: 'sig',
+        signer_family: 'evm',
+        items: [
+          { chain_family: 'evm', address, time: Date.now(), signature: '0x' + 'ef'.repeat(65) }
+        ]
+      }),
+    /Invalid Gas Station signer/
+  )
+  assert.throws(
+    () =>
+      client.createWithdrawal({
+        idempotency_key: 'key-evm',
+        chain: 'eth',
+        token: 'USDC',
+        recipient: address,
+        amount: '10.5',
+        time: Date.now(),
+        signature: '0x' + 'cd'.repeat(65),
+        signer_address: address
+      }),
+    /Invalid Gas Station signer/
+  )
+})
+
+test('Gas Station refuses incomplete success envelopes', async () => {
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async () => new Response(JSON.stringify({ data: balance }), { status: 200 })
+  })
+  await assert.rejects(client.balance())
+})
+
+function historyItem(id, status = 'PENDING') {
+  return {
+    id,
+    type: 'deposit',
+    ref_id: id,
+    direction: 'in',
+    status,
+    chain: 'near',
+    symbol: 'USDC',
+    asset: 'usdc',
+    amount: '1',
+    amount_usd: '1',
+    counterparty: null,
+    tx_hash: null,
+    error: null,
+    created_at: 1,
+    updated_at: 1
+  }
+}
+
+test('Gas Station history poll prepends new items and updates loaded statuses', () => {
+  const previous = {
+    list: [historyItem('a'), historyItem('b'), historyItem('c', 'SETTLED')],
+    page_size: 20,
+    page_number: 2,
+    has_next_page: true
+  }
+  const merged = applyHistoryPoll(previous, [
+    historyItem('n', 'REPORTED'),
+    historyItem('a', 'CREDITED'),
+    historyItem('b', 'CREDITED')
+  ])
+  assert.deepEqual(
+    merged.list.map(item => [item.id, item.status]),
+    [
+      ['n', 'REPORTED'],
+      ['a', 'CREDITED'],
+      ['b', 'CREDITED'],
+      ['c', 'SETTLED']
+    ]
+  )
+  assert.equal(merged.page_number, 2)
+  assert.equal(merged.has_next_page, true)
+})
+
+test('Gas Station deposit amount conversion keeps Max fills exact and USD input to cents', () => {
+  assert.equal(usdToToken('10.00', '1250', 18), '0.008')
+  assert.equal(tokenToUsd('0.008', '1250'), '10.00')
+  assert.equal(resolveDepositTokenAmount('0.009123456789123456', 18), '0.009123456789123456')
+  assert.equal(isDepositTokenAmountInput('0.0091234567891234567', 18), false)
+  assert.equal(isDepositTokenAmountInput('0.00', 18), true)
+})
+
+test('Gas Station deposit intent stays current until amount, asset, account, wallet, or network changes', () => {
+  const started = {
+    network: 'mainnet',
+    walletId: 'wallet-1',
+    accountId: 'account-1',
+    amount: '10',
+    selectedAssetId: 'eip155:56/slip44:714',
+    selectedFundingSource: null,
+    selectedWalletId: 'wallet-1',
+    selectedAccountId: 'account-1'
+  }
+  assert.equal(isCurrentGasStationDepositIntent(started, { ...started }), true)
+  assert.equal(isCurrentGasStationDepositIntent(started, { ...started, amount: '20' }), false)
+  assert.equal(
+    isCurrentGasStationDepositIntent(started, {
+      ...started,
+      selectedAssetId: 'eip155:56/slip44:60'
+    }),
+    false
+  )
+  assert.equal(
+    isCurrentGasStationDepositIntent(started, { ...started, selectedFundingSource: 'shielded' }),
+    false
+  )
+  assert.equal(
+    isCurrentGasStationDepositIntent(started, { ...started, accountId: 'account-2' }),
+    false
+  )
+  assert.equal(
+    isCurrentGasStationDepositIntent(started, { ...started, walletId: 'wallet-2' }),
+    false
+  )
+  assert.equal(isCurrentGasStationDepositIntent(started, { ...started, network: 'testnet' }), false)
+})
+
+test('Gas Station history page merge keeps later pages without duplicating shifted items', () => {
+  const previous = {
+    list: [historyItem('n'), historyItem('a'), historyItem('b')],
+    page_size: 20,
+    page_number: 1,
+    has_next_page: true
+  }
+  const merged = mergeHistoryPage(previous, {
+    list: [historyItem('b'), historyItem('c')],
+    page_size: 20,
+    page_number: 2,
+    has_next_page: false
+  })
+  assert.deepEqual(
+    merged.list.map(item => item.id),
+    ['n', 'a', 'b', 'c']
+  )
+  assert.equal(merged.page_number, 2)
+  assert.equal(merged.has_next_page, false)
+})

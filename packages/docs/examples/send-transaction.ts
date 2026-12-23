@@ -1,8 +1,14 @@
-import { getNoirWallet, type FundingSource } from '@noir-wallet/sdk'
+import { getNoirWallet } from '@noir-wallet/sdk'
 
-export async function sendZec(to: string, amount: string, fundingSource: FundingSource) {
-  const wallet = getNoirWallet()
-  if (!wallet) throw new Error('Noir Wallet is unavailable')
-
-  return wallet.zcash.sendTransaction({ to, amount, fundingSource })
+const wallet = getNoirWallet()
+if (!wallet) {
+  throw new Error('Install Noir Wallet to continue')
 }
+
+const txid = await wallet.zcash.sendTransaction({
+  to: 'u1...',
+  amount: '0.25',
+  fundingSource: 'shielded'
+})
+
+console.log(txid)

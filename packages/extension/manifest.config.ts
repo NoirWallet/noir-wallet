@@ -77,6 +77,7 @@ export default defineManifest(() => ({
       ? [
           {
             matches: [...DAPP_CONTENT_SCRIPT_MATCHES],
+            all_frames: true,
             js: ['public/early-evm-provider.js'],
             run_at: 'document_start' as const,
             world: 'MAIN' as const
@@ -86,11 +87,13 @@ export default defineManifest(() => ({
     {
       matches: [...DAPP_CONTENT_SCRIPT_MATCHES],
       js: ['src/content-script/index.ts'],
+      all_frames: true,
       run_at: 'document_start'
     },
     {
       matches: [...DAPP_CONTENT_SCRIPT_MATCHES],
       js: ['src/content-script/inject-provider.ts'],
+      all_frames: true,
       run_at: 'document_start',
       world: 'MAIN'
     }

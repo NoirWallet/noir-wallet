@@ -4,7 +4,11 @@ import { encodeFunctionResult, parseAbi } from 'viem'
 
 import { readEvmTokenAllowance } from '../../../../src/infrastructure/chains/evm/evm-token-allowance.ts'
 import { requiredRheaEvmApproval } from '../../../../src/popup/services/rhea-evm-approval.ts'
-import { prepareRheaEvmReview } from '../../../../src/popup/services/rhea-evm-review.ts'
+import { createRheaSwapBinding } from '../../../../src/popup/services/quote-deposit-transfer-client.ts'
+import {
+  estimateRheaEvmReview,
+  prepareRheaEvmReview
+} from '../../../../src/popup/services/rhea-evm-review.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'
@@ -91,6 +95,7 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   const binding = { quoteHandle: 'rhea-quote:review', executionId: 'execution:review' }
   const source = {
     family: 'evm',
+    asset: { asset: { id: `eip155:1/erc20:${token}`, kind: 'token' } },
     chain: { chain: { id: 'eip155:1' } },
     refundAddress: owner,
     networkFeeAsset: { balance: { availableRaw: '1000000' }, metadata: { symbol: 'ETH' } }
@@ -126,6 +131,7 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   const clients = {
     wallet: {
       getTokenAllowance: async () => '0',
+      estimateContractCallFee: async () => review.review.summary.fields,
       prepareContractCall: async (...args) => {
         preparations.push(args)
         return review
@@ -144,6 +150,49 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   }
   return { input, review, estimates, preparations, clients }
 }
+
+test('combined approval estimates preserve the reviewed action for the same cross-chain route', async () => {
+  const { input, estimates, clients } = approvalReviewFixture(plan => ({
+    ...plan,
+    walletGasLimit: '100000'
+  }))
+  for (const purpose of ['public-cross-chain-send', 'wallet-swap']) {
+    const binding = createRheaSwapBinding({
+      source: input.source,
+      portfolio: null,
+      purpose,
+      tokenIn: { rheaChainId: '1', assetId: input.source.asset.asset.id },
+      tokenOut: {
+        rheaChainId: '8453',
+        assetId: 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+      },
+      quote: {
+        quoteHandle: input.binding.quoteHandle,
+        recipient: owner,
+        receivedAt: 1000,
+        expiresAt: 5000
+      },
+      review: {
+        executionId: input.binding.executionId,
+        router: 'mayan_fast_mctp',
+        amountIn: approval.amountRaw,
+        estimatedOut: '1900000',
+        minAmountOut: '1800000',
+        isCrossChain: true,
+        execution: { kind: input.execution, target: spender }
+      }
+    })
+    const result = await estimateRheaEvmReview(
+      { ...input, binding, executionMode: 'main' },
+      clients
+    )
+    expect(result.kind).toBe('estimated')
+    expect(result.estimate.afterApproval.combined.binding).toEqual(binding)
+  }
+  expect(estimates).toHaveLength(2)
+  expect(estimates[0].binding.userAction).toBe('transfer')
+  expect(estimates[1].binding.userAction).toBeUndefined()
+})
 
 test('only combines fees with a usable gas estimate for the bound swap plan', async () => {
   for (const walletGasLimit of [undefined, '100000']) {

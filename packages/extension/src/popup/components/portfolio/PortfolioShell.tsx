@@ -426,7 +426,7 @@ export function PortfolioShell({
 
       <div className="min-h-0 flex-1 pb-4">
         {listHeader}
-        {(model.status === 'loading' || model.status === 'error') && !hasAssetRows ? (
+        {model.status === 'loading' && !hasAssetRows ? (
           <LoadingPanel t={t} />
         ) : model.status === 'empty' && !hasAssetRows ? (
           <StatePanel

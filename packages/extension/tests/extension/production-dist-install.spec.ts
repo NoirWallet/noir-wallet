@@ -39,7 +39,18 @@ test('installs the production dist without test-only extension surfaces', async 
     await context.route('https://provider-install.example/**', route =>
       route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><title>Provider install</title>'
+        body: `<!doctype html><title>Provider install</title>
+          <iframe src="https://embedded-provider.example/direct"></iframe>
+          <iframe sandbox="allow-scripts" src="https://embedded-provider.example/opaque"></iframe>`
+      })
+    )
+    await context.route('https://embedded-provider.example/**', route =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><script>
+          window.dispatchEvent(new Event('eip6963:requestProvider'))
+          window.discoveredAtStart = window.earlyNoir
+        </script>${route.request().url().endsWith('/direct') ? '<iframe src="/nested"></iframe>' : ''}`
       })
     )
     const dapp = await context.newPage()
@@ -47,7 +58,10 @@ test('installs the production dist without test-only extension surfaces', async 
       const events: string[] = []
       Object.assign(window, { __providerDiscoveryEvents: events })
       window.addEventListener('eip6963:announceProvider', (event: Event) => {
-        if ((event as CustomEvent).detail?.info?.name === 'Noir Wallet') events.push('announce')
+        const { info, provider } = (event as CustomEvent).detail
+        if (info?.name !== 'Noir Wallet') return
+        events.push('announce')
+        Object.assign(window, { earlyNoir: provider })
       })
       window.addEventListener('eip6963:requestProvider', () => events.push('request'))
     })
@@ -66,6 +80,39 @@ test('installs the production dist without test-only extension surfaces', async 
         })
       )
       .toEqual({ firstEvent: 'announce', providerReady: true })
+
+    const embedded = (path: string) => {
+      const frame = dapp.frame({ url: `https://embedded-provider.example/${path}` })
+      if (!frame) throw new Error(`Missing iframe: ${path}`)
+      return frame
+    }
+    const widget = embedded('direct')
+    await widget.waitForFunction(() => Boolean(Reflect.get(window, 'noirwallet')?.ethereum))
+    expect(
+      await widget.evaluate(async () => {
+        const provider = Reflect.get(window, 'discoveredAtStart')
+        return {
+          attached: provider === Reflect.get(window, 'noirwallet').ethereum,
+          chain: await provider.request({ method: 'eth_chainId' }),
+          accounts: await provider.request({ method: 'eth_accounts' })
+        }
+      })
+    ).toEqual({
+      attached: true,
+      chain: expect.stringMatching(/^0x[0-9a-f]+$/),
+      accounts: []
+    })
+    const opaque = embedded('opaque')
+    expect(await opaque.evaluate(() => window.origin)).toBe('null')
+    for (const denied of [embedded('nested'), opaque]) {
+      expect(
+        await denied.evaluate(() => {
+          window.dispatchEvent(new Event('eip6963:requestProvider'))
+          return 'earlyNoir' in window || 'ethereum' in window || 'noirwallet' in window
+        }),
+        denied.url()
+      ).toBe(false)
+    }
 
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/index.html`)

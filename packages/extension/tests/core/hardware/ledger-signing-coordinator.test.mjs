@@ -186,8 +186,11 @@ it('rechecks scope, payload binding and request bytes before submission', async 
 })
 
 it('rejects a pending signing view with a mismatched request chain or summary', async () => {
-  const active = await begin()
-  assert.equal(parseLedgerPendingSigning(active.record).request.kind, 'personal-sign')
+  const origin = JSON.stringify(['https://host.example', 'https://dapp.example'])
+  const active = await begin({ origin })
+  const parsed = parseLedgerPendingSigning(active.record)
+  assert.equal(parsed.origin, origin)
+  assert.equal(parsed.request.kind, 'personal-sign')
   assert.throws(
     () =>
       parseLedgerPendingSigning({
@@ -213,7 +216,7 @@ it('rejects a pending signing view with a mismatched request chain or summary', 
     /summary/
   )
   assert.throws(
-    () => parseLedgerPendingSigning({ ...active.record, origin: 'invalid origin' }),
+    () => parseLedgerPendingSigning({ ...active.record, origin: 'https://dapp.example/path' }),
     /origin/
   )
   assert.throws(

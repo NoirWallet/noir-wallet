@@ -1,4 +1,5 @@
 import type { EvmTransactionSummary } from '@/core/keyring/domain'
+import { inflateGasStationGas } from '@/infrastructure/chains/evm/evm-fee-tier'
 import type { RheaSwapTransactionBinding } from '@/core/transactions/domain/protocol'
 import type { RheaSwapEvmTransactionPlan, RheaSwapQuoteView } from './rhea-swap-model'
 import type { SwapBuild } from './rhea-swap-protocol'
@@ -51,8 +52,12 @@ export function assessCombinedSwapFee(
     transaction,
     walletGasLimit
   }: Pick<RheaSwapEvmTransactionPlan, 'transaction' | 'walletGasLimit'>,
-  approval: EvmTransactionSummary['fields'],
-  availableWei: string
+  approval: Pick<
+    EvmTransactionSummary['fields'],
+    'maximumFeeWei' | 'maxFeePerGasWei' | 'gasPriceWei'
+  >,
+  availableWei: string,
+  stationPaysGas = false
 ):
   | { kind: 'combined'; limit: CombinedSwapFeeLimit }
   | { kind: 'separate'; reason: 'swap-gas-unavailable' | 'native-value-required' }
@@ -63,14 +68,15 @@ export function assessCombinedSwapFee(
     return { kind: 'blocked', reason: 'approval-fee-unavailable' }
   }
   const available = BigInt(availableWei)
-  if (approvalFeeWei + BigInt(transaction.value) > available) {
+  const principal = BigInt(transaction.value)
+  if (stationPaysGas ? principal > available : approvalFeeWei + principal > available) {
     return { kind: 'blocked', reason: 'insufficient-funds' }
   }
   if (transaction.value !== '0') return { kind: 'separate', reason: 'native-value-required' }
   const gasLimit = BigInt(walletGasLimit ?? '0')
   if (gasLimit <= 0n) return { kind: 'separate', reason: 'swap-gas-unavailable' }
   const swapFeeWei = gasLimit * maxFeePerGasWei
-  if (approvalFeeWei + swapFeeWei > available) {
+  if (!stationPaysGas && approvalFeeWei + swapFeeWei > available) {
     return { kind: 'blocked', reason: 'insufficient-funds' }
   }
   return { kind: 'combined', limit: { approvalFeeWei, swapFeeWei, maxFeePerGasWei } }
@@ -79,12 +85,14 @@ export function assessCombinedSwapFee(
 export function getReviewedCombinedSwapFeeLimit(
   plan: RheaSwapEvmTransactionPlan,
   approval: EvmTransactionSummary['fields'],
-  budgetWei: string
+  budgetWei: string,
+  gasStationBuffer = false
 ): CombinedSwapFeeLimit | null {
   const fee = assessCombinedSwapFee(plan, approval, budgetWei)
   if (fee.kind !== 'combined') return null
   const { limit } = fee
-  return limit.approvalFeeWei + limit.swapFeeWei === BigInt(budgetWei) ? limit : null
+  const swapFeeWei = gasStationBuffer ? inflateGasStationGas(limit.swapFeeWei) : limit.swapFeeWei
+  return limit.approvalFeeWei + swapFeeWei === BigInt(budgetWei) ? { ...limit, swapFeeWei } : null
 }
 
 function matchesReviewedEvmCall(

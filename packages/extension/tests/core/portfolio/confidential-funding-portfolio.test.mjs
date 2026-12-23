@@ -3,6 +3,8 @@ import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
 
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
+import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
 import {
   buildConfidentialPortfolioView,
   excludeDeprecatedConfidentialAssets,
@@ -1060,40 +1062,34 @@ test('projects Shield operation phases without exposing internal signing names',
   ).toEqual({ status: 'awaiting-payment', providerStatus: 'EXPIRED' })
 })
 
-test('reads a Shield operation only for the active account and refreshes an in-flight plan', async () => {
+test('reads and refreshes Shield operations only for the owning site and active account', async () => {
+  const frame = 'https://shop.example'
+  const origin = dappSiteKey(frame, 'https://host.example')
   const operationId = 'd065c72d-9db6-411d-ab1b-f5e977b5c55a'
   const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
+  const owner = { ...scope, dappSiteFingerprint: await fingerprintConfidentialValue(origin) }
   const plans = new Map([
     [
       operationId,
       {
+        ...owner,
         planId: operationId,
-        network: 'mainnet',
-        keyDomainId: 'wallet:one',
-        accountId: 'account:one',
         operation: 'deposit',
         phase: 'processing',
         backendStatus: 'PROCESSING',
         updatedAt: 1
       }
     ],
+    ['unbound', { ...scope, planId: 'unbound', phase: 'prepared', operation: 'deposit' }],
     [
       'prepared-plan',
-      {
-        planId: 'prepared-plan',
-        network: 'mainnet',
-        keyDomainId: 'wallet:one',
-        accountId: 'account:one',
-        operation: 'deposit',
-        phase: 'prepared',
-        updatedAt: 1
-      }
+      { ...owner, planId: 'prepared-plan', operation: 'deposit', phase: 'prepared' }
     ],
     [
       'other-account',
       {
+        ...owner,
         planId: 'other-account',
-        network: 'mainnet',
         keyDomainId: 'wallet:two',
         accountId: 'account:two',
         operation: 'withdraw',
@@ -1105,10 +1101,8 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     [
       'detailed-plan',
       {
+        ...owner,
         planId: 'detailed-plan',
-        network: 'mainnet',
-        keyDomainId: 'wallet:one',
-        accountId: 'account:one',
         operation: 'withdraw',
         phase: 'prepared',
         source: {
@@ -1138,10 +1132,8 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     [
       'deposit-1',
       {
+        ...owner,
         depositId: 'deposit-1',
-        network: 'mainnet',
-        keyDomainId: 'wallet:one',
-        accountId: 'account:one',
         phase: 'awaiting-payment',
         providerStatus: 'EXPIRED'
       }
@@ -1149,10 +1141,8 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     [
       'deposit-detailed',
       {
+        ...owner,
         depositId: 'deposit-detailed',
-        network: 'mainnet',
-        keyDomainId: 'wallet:one',
-        accountId: 'account:one',
         phase: 'processing',
         source: {
           chainId: 'eip155:56',
@@ -1185,38 +1175,43 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     scheduleMonitoring: async () => {}
   })
 
-  expect(await coordinator.readShieldDappStatus({ scope, operationId })).toEqual({
+  const status = (id, key = origin) =>
+    coordinator.readShieldDappStatus({ origin: key, scope, operationId: id })
+  const otherHost = dappSiteKey(frame, 'https://other.example')
+  for (const [id, key] of [
+    [operationId, frame],
+    [operationId, otherHost],
+    ['deposit-detailed', frame],
+    ['deposit-detailed', otherHost],
+    ['unbound', frame],
+    ['other-account', origin],
+    ['missing-plan', origin]
+  ]) {
+    expect(await status(id, key)).toEqual({ id, layer: 'near-confidential', status: 'unknown' })
+  }
+  expect(plans.get(operationId).phase).toBe('processing')
+  expect(await status(operationId)).toEqual({
     id: operationId,
     layer: 'near-confidential',
     action: 'receive',
     status: 'needs-auth'
   })
   expect(plans.get(operationId).phase).toBe('needs-auth')
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'prepared-plan' })).toEqual({
+  expect(await status('prepared-plan')).toEqual({
     id: 'prepared-plan',
     layer: 'near-confidential',
     action: 'receive',
     status: 'awaiting-approval'
   })
   expect(plans.get('prepared-plan').phase).toBe('prepared')
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'other-account' })).toEqual({
-    id: 'other-account',
-    layer: 'near-confidential',
-    status: 'unknown'
-  })
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'missing-plan' })).toEqual({
-    id: 'missing-plan',
-    layer: 'near-confidential',
-    status: 'unknown'
-  })
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'deposit-1' })).toEqual({
+  expect(await status('deposit-1')).toEqual({
     id: 'deposit-1',
     layer: 'near-confidential',
     action: 'receive',
     status: 'awaiting-payment',
     providerStatus: 'EXPIRED'
   })
-  const detailed = {
+  expect(await status('detailed-plan')).toEqual({
     id: 'detailed-plan',
     layer: 'near-confidential',
     action: 'transfer',
@@ -1224,14 +1219,8 @@ test('reads a Shield operation only for the active account and refreshes an in-f
     source: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
     destination: { chainId: 'eip155:1', assetId: 'eip155:1/slip44:60' },
     references: { transactionHashes: ['0xabc', '0xdef'], orderId: 'order-1' }
-  }
-  expect(coordinator.reportStoredShieldDappPlan(plans.get('detailed-plan'))).toEqual(detailed)
-  expect(await coordinator.readShieldDappStatus({ scope, operationId: 'detailed-plan' })).toEqual(
-    detailed
-  )
-  expect(
-    await coordinator.readShieldDappStatus({ scope, operationId: 'deposit-detailed' })
-  ).toEqual({
+  })
+  expect(await status('deposit-detailed')).toEqual({
     id: 'deposit-detailed',
     layer: 'near-confidential',
     action: 'receive',
