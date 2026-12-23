@@ -48,7 +48,12 @@ function lineOf(version: string): ReleaseLine | undefined {
 
 /** The release a link points at (#v1.0.30), if it is one of ours */
 function versionOfHash(hash: string): string | null {
-  const id = decodeURIComponent(hash.replace(/^#/, ''))
+  let id: string
+  try {
+    id = decodeURIComponent(hash.replace(/^#/, ''))
+  } catch {
+    return null
+  }
   return id.startsWith('v') && lineOf(id.slice(1)) ? id.slice(1) : null
 }
 

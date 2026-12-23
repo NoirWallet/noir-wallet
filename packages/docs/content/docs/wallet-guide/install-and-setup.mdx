@@ -6,7 +6,7 @@ icon: Download
 
 ## Install from the official store
 
-Use the [official Chrome Web Store listing](https://chromewebstore.google.com/detail/noir-wallet/mfoghjbpfanobmnoemoepenjjcmfpmdn). After installation, pin the extension from Chrome's extensions menu.
+Use the [official Chrome Web Store listing](https://chromewebstore.google.com/detail/noir-wallet/mfoghjbpfanobmnoemoepenjjcmfpmdn). After installation, pin the extension from Chrome's extensions menu. Noir runs in Chrome on a computer; mobile browsers aren't supported, including ones that run extensions.
 
 ## Create or restore
 
@@ -17,8 +17,9 @@ Use the [official Chrome Web Store listing](https://chromewebstore.google.com/de
   </Tab>
   <Tab value="Restore wallet">
     Choose **Import wallet** and enter the recovery phrase in order. If it previously received ZEC,
-    choose **Restore Zcash history** and select an approximate first-use date or birthday block
-    height. Then set a password for this browser installation.
+    choose **Restore Zcash Account** and select an approximate first-use date or birthday block
+    height. If you are not sure, go earlier: a start that is too late hides older funds until you
+    resync from an earlier one. Then set a password for this browser installation.
   </Tab>
 </Tabs>
 
@@ -26,9 +27,9 @@ Use the [official Chrome Web Store listing](https://chromewebstore.google.com/de
 
 Noir Wallet can hold multiple wallets and accounts. A connected dApp may request read access to more than one account, but the wallet keeps a primary account for actions that operate on a single account.
 
-Open the wallet selector and choose **Add Wallet**. Choose **Import Wallet** for a **Secret Recovery Phrase** or **Private Key**, **Create New Wallet** for a new recovery phrase, or **Connect Hardware Wallet** to select **Ledger** or **Keystone**. Selecting a hardware wallet opens its connection flow in a browser tab.
+Open the wallet selector and choose **Add Wallet**. Choose **Create New Wallet** for a new recovery phrase, **Import recovery phrase**, **Import private key**, or **Connect a hardware wallet** to select **Ledger** or **Keystone**. Selecting a hardware wallet opens its connection flow in a browser tab.
 
-Use **Add Account** on a recovery-phrase wallet to derive another account. Individual private-key accounts appear under **Imported Private Key**.
+Use **Add Account** on a recovery-phrase wallet to derive another account. Individual private-key accounts appear under **Imported Private Keys**.
 
 ## Hardware wallets
 
@@ -42,7 +43,7 @@ Zcash wallet history is discovered by scanning the chain. After an import or a l
 - The interface can show locally cached information while synchronization continues.
 - Actions remain unavailable until their prerequisites are ready.
 - Keep the browser open if the wallet indicates that an initial scan is still running.
-- If sync pauses, check the connection. **Resync Zcash** is available under **Actions** in the current account's details and in its Zcash settings.
+- If sync pauses, check the connection. **Resync Zcash** is in the current account's **Zcash settings**.
 
 ## Networks
 

@@ -2,7 +2,7 @@
 
 Notable changes in each Noir Wallet release.
 
-## [2.3.0]
+## [2.3.0] - 2026-12-18
 
 ### Zcash
 

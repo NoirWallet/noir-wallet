@@ -232,6 +232,23 @@
   line-height: 1.45;
   color: var(--ink-red);
 }
+/* Where to find the address, then that it's a good one */
+.fr-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.fr-hint svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink-green);
+  stroke-width: 2.4;
+}
 .fr-error {
   margin-top: 12px;
   font-size: 14px;
@@ -273,6 +290,7 @@
   font-weight: 400;
   line-height: 1.5;
   color: #6c7082;
+  text-wrap: pretty;
 }
 .fr-note strong {
   font-weight: 600;

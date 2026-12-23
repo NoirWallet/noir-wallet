@@ -233,11 +233,11 @@ Branch previews (`https://*.noir-wallet.pages.dev`) have no `/api` of their own,
 
 In **Workers & Pages → noir-web-vote → Settings → Variables and Secrets**, configure these runtime **Secrets**:
 
-| Secret                  | Value                                                                                                                                        |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FEEDBACK_EXPORT_TOKEN` | The export's bearer token, at least 32 characters, for example from `openssl rand -hex 32`. Without it there is no export                    |
-| `SLACK_WEBHOOK_URL`     | Optional. A Slack incoming webhook for the team channel, where each new letter is posted. Only `https://hooks.slack.com/` addresses are used |
-| `TURNSTILE_SECRET`      | Optional. Cloudflare Turnstile's secret key. Turnstile turns on when this and the `TURNSTILE_SITE_KEY` var in `wrangler.json` are both set   |
+| Secret                  | Value                                                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FEEDBACK_EXPORT_TOKEN` | The export's bearer token, at least 32 characters, for example from `openssl rand -hex 32`. Without it there is no export                                                        |
+| `SLACK_WEBHOOK_URL`     | Optional. A Slack incoming webhook for the team channel, where each new letter is posted. Only `https://hooks.slack.com/` addresses are used                                     |
+| `TURNSTILE_SECRET`      | The secret key of the Turnstile widget whose site key is the `TURNSTILE_SITE_KEY` var in `wrangler.json`. The widget lists `zknoir.com` and `noir-wallet.pages.dev` as hostnames |
 
 They can also be set from `packages/web-vote` with `pnpm exec wrangler secret put <NAME> --env=""`, which asks for the value. Keep them in Worker Secrets only, like the signup secrets. Anyone with the Slack webhook URL can post to the channel.
 
@@ -259,7 +259,7 @@ ORDER BY created_at DESC
 LIMIT 50;
 ```
 
-`contact` is `X-name`, `TG-name` or an email address: the form asks for that format, and puts profile links and small slips such as `x: @name` into it. `sender` is a salted hash of the sender's IP address, so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
+`contact` is `X-name`, `TG-name` or an email address: the form asks for that format, and puts profile links and small slips such as `x: @name` into it. `sender` is a salted hash of the sender's IP address (for IPv6, of its /64 network), so one value on letters with different reward addresses points to one person. The IP address itself is not stored. Publish each round's public review by adding it to `REVIEWS` in `packages/web/src/home/feedbackProgram.ts`. The letter client lives in `packages/web/src/home/FeedbackRewards.tsx` and `packages/web/src/lib/feedback-letter.ts`.
 
 Merge the website change first, then deploy the Worker from `main` as described below. The site's footer always links to the page. While a round is open, so does an envelope in the bottom-left corner of the other pages (`FeedbackEntry.tsx`); it follows the round dates and goes away by itself after the last round. So do both on the same day when a change needs both, then run the feedback check below.
 
@@ -279,7 +279,7 @@ Cloudflare Git integration can handle deployments once configured. The website's
 
 Deployment uses the committed Wrangler configuration, including runtime caching and the existing Durable Object binding and migration. Signups use a separate named instance from historical votes; neither stored dataset is reset, and local test data is not uploaded. Feedback letters use their own Durable Object class, which migration `v2` creates on the first deployment that includes it.
 
-After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. For feedback letters, check `GET https://www.zknoir.com/api/feedback/config` for HTTP 200 and `{ "turnstile": null }`, or the Turnstile site key. Then send a test letter from a branch preview, which works at any time: it should reach the Slack channel as a "Test letter" and the `round=0` export. Once a round is open, a short letter from the live page also checks the live site; note its number so it is skipped when judging. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
+After deployment, check `GET https://www.zknoir.com/api/frost-signups` for HTTP 200 and `{ "status": "ok" }`, then verify email delivery as described above. For feedback letters, check `GET https://www.zknoir.com/api/feedback/config` for HTTP 200 and the Turnstile site key. Then send a test letter from a branch preview, in a normal browser because of Turnstile; it works at any time: it should reach the Slack channel as a "Test letter" and the `round=0` export. Once a round is open, a short letter from the live page also checks the live site; note its number so it is skipped when judging. If credential or route setup fails, correct the relevant Cloudflare authentication or DNS configuration before retrying. Do not remove the Durable Object or reset stored data to recover a failed deployment. For a code regression, revert the affected change on `main` and deploy the corrected revision. No production deployment is verified merely by a local dry run.
 
 ## BN254 Monitor Data Worker
 
