@@ -20,6 +20,9 @@ const multichainSyncScript = path.resolve(
   '../../scripts/sync-multichain-wasm-pkg.mjs'
 )
 const zcashSyncScript = path.resolve(extensionDir, '../../scripts/sync-wasm-pkg.js')
+const { sourceCommit: zcashCommit } = JSON.parse(
+  await readFile(path.resolve(extensionDir, '../../scripts/zcash-wasm-source.lock.json'), 'utf8')
+)
 const buildSurfaceScript = path.join(extensionDir, 'scripts/verify-build-surface.mjs')
 const pinnedZcashRuntime = path.join(extensionDir, 'src/core/zcash/pinned-wasm.ts')
 const zcashWorker = path.join(extensionDir, 'src/core/worker/zcash.worker.ts')
@@ -210,8 +213,8 @@ test.describe('WASM package integrity', () => {
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: 'zcash-wallet-62a0238-v1',
-        sourceCommit: '62a0238656e1c4b6b7c8138b4c9044d10a8928ed',
+        abiVersion: `zcash-wallet-${zcashCommit.slice(0, 7)}-v1`,
+        sourceCommit: zcashCommit,
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
@@ -253,7 +256,7 @@ test.describe('WASM package integrity', () => {
     const source = await readFile(zcashSyncScript, 'utf8')
     const ignoredPaths = await readFile(prettierIgnore, 'utf8')
 
-    expect(source).toContain("const SOURCE_COMMIT = '62a0238656e1c4b6b7c8138b4c9044d10a8928ed'")
+    expect(source).toContain(`const SOURCE_COMMIT = '${zcashCommit}'`)
     expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
     expect(source).toContain("const WASM_OPT_VERSION = '117'")
     expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')
