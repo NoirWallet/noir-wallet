@@ -55,8 +55,6 @@ const CONNECT_HINT = 'Connect to see the codes from your past verified shields.'
 const PHONE_HINT = 'Noir Wallet runs in desktop Chrome.'
 const INSTALL_HINT = 'Installed it just now? Refresh this page.'
 
-const NAV_CTRL =
-  'inline-flex h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded border border-[#ffffff33] bg-black px-4 font-[inherit] text-sm leading-[1.2] !text-white !no-underline'
 const BTN =
   'inline-flex h-[52px] w-[210px] cursor-pointer items-center justify-center rounded-[6px] text-base font-medium leading-[1.2] !no-underline max-[759px]:w-full'
 const BTN_PRIMARY = `${BTN} border-0 bg-[#00d18a] !text-black disabled:cursor-default disabled:opacity-70`
@@ -579,12 +577,12 @@ export default function ChristmasCampaignPage() {
           <span>Noir Wallet</span>
         </a>
         <div className="flex gap-[7px]">
-          <a className={NAV_CTRL} href="/">
+          <a
+            className="inline-flex h-[38px] cursor-pointer items-center justify-center whitespace-nowrap rounded border border-[#ffffff33] bg-black px-4 font-[inherit] text-sm leading-[1.2] !text-white !no-underline"
+            href="/"
+          >
             Home
           </a>
-          <button type="button" className={NAV_CTRL} onClick={openRules}>
-            How it works
-          </button>
           {ui.status === 'connected' ? (
             <button
               type="button"
