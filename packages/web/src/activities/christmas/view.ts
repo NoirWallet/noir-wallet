@@ -110,13 +110,18 @@ export function prizeTiersView(campaign: ScratchCampaign): readonly ChristmasPri
   return campaign.prizes.map((prize, index) => prizeTierView(prize, index, highest, campaign.denom))
 }
 
+export const POST_PAGE_WARNING = "⚠️ Don't add your wallet address or a screenshot of your balance."
+
 export function postText(campaign: ScratchCampaign | null): string {
   const unit = campaign?.unit_usd ?? DEFAULT_UNIT_USD
   const grand = campaign ? grandPrizeAmount(campaign) : DEFAULT_GRAND_BNB
   return `I shielded with @noir_wallet and unlocked my scratch codes 🛡️
 Every $${unit} shielded in one transaction = 1 code. Each code can win up to ${grand} BNB.
-Check if you already have free codes: zknoir.com/campaign/christmas
-⚠️ Don't add your wallet address or a screenshot of your balance.`
+Check if you already have free codes: zknoir.com/campaign/christmas`
+}
+
+export function postPreviewText(campaign: ScratchCampaign | null): string {
+  return `${postText(campaign)}\n${POST_PAGE_WARNING}`
 }
 
 export function heroCopy(campaign: ScratchCampaign | null): {

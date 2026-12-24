@@ -7,7 +7,7 @@ import {
   type ScratchSession
 } from './session'
 import { ScratchCard } from './ScratchCard'
-import { postText } from './view'
+import { postPreviewText, postText } from './view'
 
 const POST_HIGHLIGHT = /(@noir_wallet|zknoir\.com\/campaign\/christmas)/g
 
@@ -56,6 +56,7 @@ export function ScratchCardsSection({
   readonly onUnlock: () => void
 }) {
   const text = postText(campaign)
+  const preview = postPreviewText(campaign)
   const showCards = sessionHasCards(session)
   const locked = session.phase === 'locked'
   const unlocked = session.phase === 'unlocked'
@@ -164,9 +165,9 @@ export function ScratchCardsSection({
               <p className="!mt-2 text-base font-light leading-[1.5] text-[#d9d9d9]">
                 Share once to unlock all your codes + 1 bonus code.
               </p>
-              <div className="mt-4 flex items-start justify-between gap-4 rounded-[12px] border border-[#ffffff33] bg-black px-6 py-5 max-[759px]:flex-col">
+              <div className="mt-4 flex items-center justify-between gap-4 rounded-[12px] border border-[#ffffff33] bg-black px-6 py-5 max-[759px]:flex-col max-[759px]:items-start">
                 <p className="max-w-[578px] text-base font-light leading-[1.5] whitespace-pre-wrap text-[#d9d9d9]">
-                  <PostPreview text={text} />
+                  <PostPreview text={preview} />
                 </p>
                 <div className="flex shrink-0 flex-col items-center gap-2">
                   <button
