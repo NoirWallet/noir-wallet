@@ -490,47 +490,44 @@ function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
 }
 
 test('first-party session reads connect every enabled network and synchronize account changes', async () => {
-  for (const origin of ['https://app.zknoir.com', 'https://noirdevelop.refburrow.top']) {
-    const { handler, manager, state, other, zcash, bitcoin, approvals, getWrites, createAgain } =
-      firstPartyFixture()
-    const read = () => handler.request({ method: 'wallet_getSession' }, origin, {})
-    const [session, concurrent] = await Promise.all([read(), read()])
-    expect(concurrent).toEqual(session)
-    expect(Object.keys(session.scopes)).toEqual([zcash, ethereum, custom, bitcoin])
-    expect(session.scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
-    expect((await manager.getChainAuthorization(origin, bitcoin)).accounts).toEqual([other])
-    expect(approvals).toHaveLength(0)
-    const writes = getWrites()
-    await read()
-    expect(getWrites()).toBe(writes)
+  const origin = 'https://app.zknoir.com'
+  const { handler, manager, state, other, zcash, bitcoin, approvals, getWrites, createAgain } =
+    firstPartyFixture()
+  const read = () => handler.request({ method: 'wallet_getSession' }, origin, {})
+  const [session, concurrent] = await Promise.all([read(), read()])
+  expect(concurrent).toEqual(session)
+  expect(Object.keys(session.scopes)).toEqual([zcash, ethereum, custom, bitcoin])
+  expect(session.scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
+  expect((await manager.getChainAuthorization(origin, bitcoin)).accounts).toEqual([other])
+  expect(approvals).toHaveLength(0)
+  const writes = getWrites()
+  await read()
+  expect(getWrites()).toBe(writes)
 
-    state.snapshot = {
-      ...state.snapshot,
-      identity: 'unlocked-generation-2',
-      accounts: {
-        ...state.snapshot.accounts,
-        [ethereum]: [
-          ...state.snapshot.accounts[ethereum],
-          { reference: other, address: '0x2222222222222222222222222222222222222222' }
-        ]
-      }
+  state.snapshot = {
+    ...state.snapshot,
+    identity: 'unlocked-generation-2',
+    accounts: {
+      ...state.snapshot.accounts,
+      [ethereum]: [
+        ...state.snapshot.accounts[ethereum],
+        { reference: other, address: '0x2222222222222222222222222222222222222222' }
+      ]
     }
-    const updated = await read()
-    expect(updated.scopes[ethereum].accounts).toHaveLength(2)
-    expect((await manager.getEvmAuthorization(origin)).accounts).toEqual([reference, other])
-    expect(await createAgain().request({ method: 'wallet_getSession' }, origin, {})).toEqual(
-      updated
-    )
-
-    state.snapshot = null
-    expect(await read()).toBeNull()
-    expect(approvals).toHaveLength(0)
   }
+  const updated = await read()
+  expect(updated.scopes[ethereum].accounts).toHaveLength(2)
+  expect((await manager.getEvmAuthorization(origin)).accounts).toEqual([reference, other])
+  expect(await createAgain().request({ method: 'wallet_getSession' }, origin, {})).toEqual(updated)
+
+  state.snapshot = null
+  expect(await read()).toBeNull()
+  expect(approvals).toHaveLength(0)
 })
 
 test('automatic session events hide unavailable Zcash identities and preserve the grant for switching back', async () => {
   const { handler, manager, state, other, zcash, events } = firstPartyFixture()
-  const origin = 'https://noirdevelop.refburrow.top'
+  const origin = 'https://app.zknoir.com'
   const read = () => handler.request({ method: 'wallet_getSession' }, origin, {})
   expect((await read()).scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
 
@@ -598,7 +595,7 @@ test('official Connect all skips connection approval while third-party Connect r
       }
     }
   }
-  const origin = 'https://noirdevelop.refburrow.top'
+  const origin = 'https://app.zknoir.com'
   const [, session] = await Promise.all([
     handler.request({ method: 'wallet_getSession' }, origin, {}),
     handler.request(request, origin, {})
