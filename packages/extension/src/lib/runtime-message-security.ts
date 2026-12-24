@@ -1703,6 +1703,15 @@ function isProviderMethod(chainId: ProviderChain, method: string): method is DAp
   return methods.includes(method)
 }
 
+function normalizeAddEthereumChainParams(params: unknown): unknown {
+  if (!Array.isArray(params) || params.length > 2 || !isRuntimeRecord(params[0])) return params
+
+  const network = { ...params[0] }
+  if (network.iconUrls === undefined) delete network.iconUrls
+  if (network.blockExplorerUrls === undefined) delete network.blockExplorerUrls
+  return params[1] === undefined ? [network] : [network, params[1]]
+}
+
 export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeRequestMessage {
   const messageKeys =
     isRuntimeRecord(value) && Object.prototype.hasOwnProperty.call(value, 'siteMetadata')
@@ -1785,15 +1794,16 @@ export function parseDAppRuntimeRequestMessage(value: unknown): DAppRuntimeReque
     throw new Error('Zcash viewing key export does not accept parameters')
   }
 
+  const rawParams =
+    method === 'wallet_addEthereumChain'
+      ? normalizeAddEthereumChainParams(value.request.params)
+      : value.request.params
   const params =
-    value.request.params === undefined
+    rawParams === undefined
       ? undefined
-      : (copyBoundedRuntimeValue(
-          value.request.params,
-          DAPP_LIMITS,
-          { nodes: 0, stringBytes: 0 },
-          0
-        ) as readonly unknown[] | Readonly<Record<string, unknown>>)
+      : (copyBoundedRuntimeValue(rawParams, DAPP_LIMITS, { nodes: 0, stringBytes: 0 }, 0) as
+          | readonly unknown[]
+          | Readonly<Record<string, unknown>>)
   return {
     type: 'DAPP_REQUEST',
     requestId: value.requestId,
