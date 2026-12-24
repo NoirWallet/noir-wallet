@@ -528,12 +528,7 @@ export function AccountSwitcher({
   const addressesStatus = accountCatalog ? 'ready' : accountCatalogError ? 'error' : 'loading'
   const selectedWalletId = accountIdentity?.walletId ?? null
   const selectedAccountId = accountIdentity?.accountId ?? null
-  const activeSetupScope =
-    setupScope?.network === currentNetwork &&
-    setupScope.keyDomainId === selectedWalletId &&
-    setupScope.accountId === selectedAccountId
-      ? setupScope
-      : null
+  const activeSetupScope = setupScope?.network === currentNetwork ? setupScope : null
   useLayoutEffect(() => setSetupScope(null), [currentNetwork, selectedWalletId, selectedAccountId])
   const [preview, setPreview] = useState<SwitcherAccount | null>(null)
   const [previewTop, setPreviewTop] = useState(72)
@@ -702,6 +697,19 @@ export function AccountSwitcher({
     setAddressesOpen(false)
     setDrawerOpen(false)
     navigate(zcashSettingsPath(account.walletId, account.accountId))
+  }
+
+  const requestIncognitoSetup = (account: SwitcherAccount) => {
+    addressesOpenedByHover.current = false
+    cancelAddressesClose()
+    setAddressesOpen(false)
+    setDrawerOpen(false)
+    setPreview(null)
+    setSetupScope({
+      network: currentNetwork,
+      keyDomainId: account.walletId,
+      accountId: account.accountId
+    })
   }
 
   return (
@@ -886,6 +894,7 @@ export function AccountSwitcher({
                     copyScope="preview"
                     onViewAll={() => openAccountPage('addresses-list', previewAccount)}
                     onOpenZcashSettings={() => openZcashSettings(previewAccount)}
+                    onRequestSetup={() => requestIncognitoSetup(previewAccount)}
                   />
                 </div>
               </div>
@@ -968,16 +977,7 @@ export function AccountSwitcher({
               copyScope="active"
               onViewAll={() => openAccountPage('addresses-list', activeAccount)}
               onOpenZcashSettings={() => openZcashSettings(activeAccount)}
-              onRequestSetup={() => {
-                addressesOpenedByHover.current = false
-                cancelAddressesClose()
-                setAddressesOpen(false)
-                setSetupScope({
-                  network: currentNetwork,
-                  keyDomainId: activeAccount.walletId,
-                  accountId: activeAccount.accountId
-                })
-              }}
+              onRequestSetup={() => requestIncognitoSetup(activeAccount)}
               className="!w-full"
             />
           )}
