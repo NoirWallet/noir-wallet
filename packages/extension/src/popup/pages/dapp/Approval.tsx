@@ -1392,6 +1392,12 @@ export function Approval() {
                   </span>
                 </div>
                 <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
+                  <span className="text-xs text-muted">{t('portfolio.account')}</span>
+                  <span className="truncate text-right text-xs text-foreground/90">
+                    {accountDisplayName}
+                  </span>
+                </div>
+                <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-3">
                   <span className="text-xs text-muted">
                     {t(isShield ? 'dapp.destination' : 'send.recipient')}
                   </span>
@@ -1510,7 +1516,12 @@ export function Approval() {
               </p>
             </ApprovalDetailCard>
             {data.signingMode !== 'bonsai' && (
-              <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+              <>
+                <ApprovalContextCard
+                  rows={[{ label: t('portfolio.account'), value: accountDisplayName }]}
+                />
+                <DAppNetworkCard chain="Zcash" network={NETWORKS[currentNetwork].name} />
+              </>
             )}
           </div>
         )
