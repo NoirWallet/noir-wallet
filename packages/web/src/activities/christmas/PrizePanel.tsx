@@ -9,6 +9,12 @@ const BADGE_TONE: Record<ChristmasPrizeBadgeTone, string> = {
   gray: 'bg-[#616161] text-white'
 }
 
+const GIFT_SIZE: Record<ChristmasPrizeTier['iconSize'], string> = {
+  lg: 'h-[41px] w-[49px]',
+  md: 'h-[39px] w-[47px]',
+  sm: 'h-[30px] w-[36px]'
+}
+
 export function PrizePanel({
   campaign,
   onOpenRules
@@ -24,18 +30,13 @@ export function PrizePanel({
 
   return (
     <aside
-      className="relative isolate min-h-[350px] overflow-visible rounded-[20px] p-[30px] max-[759px]:p-5"
+      className="relative isolate min-h-[350px] overflow-visible rounded-[20px] bg-[#16161d] p-[30px] max-[759px]:p-5"
       aria-label="Prize pool"
     >
-      <img
-        className="absolute inset-0 -z-10 size-full rounded-[20px] object-cover"
-        src="/activities/christmas/prize-panel.png"
-        alt=""
-      />
       <div className="flex items-center justify-between gap-3 max-[1100px]:flex-wrap">
         <div className="flex gap-2 max-[759px]:flex-wrap">
           <span className="inline-flex h-6 items-center gap-1.5 rounded-[36px] bg-[#00d18a33] px-2.5 text-sm leading-[1.5] text-white">
-            <img src="/activities/christmas/active-dot.svg" width={5} height={5} alt="" />
+            <span className="size-[5px] rounded-full bg-[#00d18a]" aria-hidden="true" />
             {campaign.statusLabel}
           </span>
           <span className="inline-flex h-6 items-center gap-1.5 rounded-[36px] bg-[#7b7b7b33] px-2.5 text-sm font-light leading-[1.5] text-[#d9d9d9]">
@@ -70,7 +71,11 @@ export function PrizePanel({
               onBlur={() => closeTier(tier.id)}
             >
               <div className="relative grid min-h-[42px] cursor-pointer items-end justify-items-center">
-                <img className="h-auto w-auto" src={tier.iconSrc} alt="" />
+                <img
+                  className={GIFT_SIZE[tier.iconSize]}
+                  src="/activities/christmas/gift.svg"
+                  alt=""
+                />
                 <span
                   className={`absolute -top-2 -right-2.5 inline-flex h-4 min-w-5 items-center justify-center rounded-[6px] border border-[#16161d] px-1 text-[11px] font-medium leading-[1.2] ${BADGE_TONE[tier.badgeTone]}`}
                 >
@@ -82,15 +87,10 @@ export function PrizePanel({
               </p>
               {oddsOpen ? (
                 <div
-                  className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-[2] h-[39px] w-[181px] -translate-x-1/2 group-first:left-0 group-first:translate-x-0 group-last:right-0 group-last:left-auto group-last:translate-x-0"
+                  className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-[2] flex h-[39px] w-[181px] -translate-x-1/2 items-center rounded-[10px] border border-white/10 bg-[#12121c] px-3 group-first:left-0 group-first:translate-x-0 group-last:right-0 group-last:left-auto group-last:translate-x-0"
                   role="tooltip"
                 >
-                  <img
-                    className="h-[39px] w-[181px] max-w-none"
-                    src="/activities/christmas/odds-tip.svg"
-                    alt=""
-                  />
-                  <p className="absolute inset-0 flex items-center px-3 font-[Inter,system-ui,sans-serif] text-sm whitespace-nowrap text-[#9f9f9f]">
+                  <p className="font-[Inter,system-ui,sans-serif] text-sm whitespace-nowrap text-[#9f9f9f]">
                     Odds per draw: <span className="text-white">{tier.oddsPercent}</span>
                   </p>
                 </div>

@@ -11,11 +11,22 @@ import {
   walletErrorMessage,
   type NoirEthereumProvider
 } from '../shared/wallet'
+import { confettiBurst } from '../shield-and-win/confetti'
 import '../../tailwind.css'
-import { CHRISTMAS_CAMPAIGN, type ChristmasWalletUi } from './mock'
+import { loadChristmasCampaign, type ChristmasWalletUi, type ScratchSession } from './mock'
 import { PrizePanel } from './PrizePanel'
 import { RulesDialog } from './RulesDialog'
+import { ScratchCardsSection } from './ScratchCardsSection'
+import {
+  hiddenSession,
+  remainingCardIds,
+  revealCards,
+  sessionForAddress,
+  unlockSession
+} from './session'
 
+const CARD_REFRESH_COOLDOWN_MS = 60_000
+const CARD_REFRESH_SPIN_MS = 700
 const PUBLIC_TOOLTIP_SRC = '/activities/shared/select-public-tooltip.png'
 const CONNECT_HINT = 'Connect to see the codes from your past verified shields.'
 const PHONE_HINT = 'Noir Wallet runs in desktop Chrome.'
@@ -63,8 +74,8 @@ function walletUi(input: {
 }
 
 export default function ChristmasCampaignPage() {
-  const campaign = CHRISTMAS_CAMPAIGN
   const initialProvider = typeof window === 'undefined' ? null : detectNoirWallet()
+  const [campaign, setCampaign] = useState(loadChristmasCampaign)
   const [provider, setProvider] = useState<NoirEthereumProvider | null>(initialProvider)
   const [walletReady, setWalletReady] = useState(initialProvider !== null)
   const [accountReady, setAccountReady] = useState(false)
@@ -74,9 +85,19 @@ export default function ChristmasCampaignPage() {
   const [rulesOpen, setRulesOpen] = useState(() => window.location.hash === '#rules')
   const [notice, setNotice] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [session, setSession] = useState<ScratchSession>(hiddenSession)
+  const [refreshBusy, setRefreshBusy] = useState(false)
+  const [refreshCooling, setRefreshCooling] = useState(false)
   const mountedRef = useRef(true)
   const addressRef = useRef(address)
+  const sessionRef = useRef(session)
+  const refreshGate = useRef({ busy: false, cooling: false })
+  const refreshCooldownTimer = useRef(0)
+  const refreshBusyTimer = useRef(0)
+  const confettiCanvasRef = useRef<HTMLCanvasElement>(null)
+  const confettiStopRef = useRef<(() => void) | null>(null)
   addressRef.current = address
+  sessionRef.current = session
 
   const ui = walletUi({ phone, walletReady, provider, accountReady, connectBusy, address })
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
@@ -93,8 +114,20 @@ export default function ChristmasCampaignPage() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      window.clearTimeout(refreshCooldownTimer.current)
+      window.clearTimeout(refreshBusyTimer.current)
+      confettiStopRef.current?.()
     }
   }, [])
+
+  useEffect(() => {
+    setSession(sessionForAddress(address))
+    window.clearTimeout(refreshCooldownTimer.current)
+    window.clearTimeout(refreshBusyTimer.current)
+    refreshGate.current = { busy: false, cooling: false }
+    setRefreshBusy(false)
+    setRefreshCooling(false)
+  }, [address])
 
   useEffect(() => {
     const onResize = () => setPhone(detectPhone())
@@ -206,6 +239,54 @@ export default function ChristmasCampaignPage() {
     }
   }
 
+  function burstWinConfetti() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const canvas = confettiCanvasRef.current
+    if (!canvas) return
+    confettiStopRef.current?.()
+    const box = canvas.getBoundingClientRect()
+    confettiStopRef.current = confettiBurst(canvas, {
+      x: box.width / 2,
+      y: box.height * 0.35
+    })
+  }
+
+  function revealIds(ids: readonly string[]) {
+    const current = sessionRef.current
+    if (current.phase !== 'unlocked' || ids.length === 0) return
+    const already = new Set(current.revealedIds)
+    const fresh = ids.filter(id => !already.has(id))
+    if (fresh.length === 0) return
+    const won = current.cards.some(card => fresh.includes(card.id) && card.prize.kind === 'win')
+    setSession(revealCards(current, fresh))
+    if (won) burstWinConfetti()
+  }
+
+  function onUnlock() {
+    setSession(current => unlockSession(current))
+  }
+
+  function onRefreshCards() {
+    const gate = refreshGate.current
+    if (gate.busy || gate.cooling) return
+    if (!addressRef.current) return
+    gate.busy = true
+    gate.cooling = true
+    setRefreshBusy(true)
+    setRefreshCooling(true)
+    window.clearTimeout(refreshCooldownTimer.current)
+    refreshCooldownTimer.current = window.setTimeout(() => {
+      refreshGate.current.cooling = false
+      if (mountedRef.current) setRefreshCooling(false)
+    }, CARD_REFRESH_COOLDOWN_MS)
+    setCampaign(loadChristmasCampaign())
+    window.clearTimeout(refreshBusyTimer.current)
+    refreshBusyTimer.current = window.setTimeout(() => {
+      refreshGate.current.busy = false
+      if (mountedRef.current) setRefreshBusy(false)
+    }, CARD_REFRESH_SPIN_MS)
+  }
+
   async function copyPageLink() {
     try {
       await navigator.clipboard.writeText(window.location.href)
@@ -228,7 +309,7 @@ export default function ChristmasCampaignPage() {
     }
   }
 
-  let hint = CONNECT_HINT
+  let hint: string | null = null
   let hintWarn = false
   if (notice) {
     hint = notice
@@ -237,6 +318,8 @@ export default function ChristmasCampaignPage() {
     hint = PHONE_HINT
   } else if (ui.status === 'install') {
     hint = INSTALL_HINT
+  } else if (ui.status !== 'connected') {
+    hint = CONNECT_HINT
   }
 
   return (
@@ -357,29 +440,39 @@ export default function ChristmasCampaignPage() {
                 </a>
               ) : null}
             </div>
-            <p
-              className={
-                hintWarn
-                  ? '!mt-4 max-w-[504px] text-sm font-light leading-[1.5] text-[#ffc04d]'
-                  : '!mt-4 max-w-[504px] text-sm font-light leading-[1.5] text-[#d9d9d9] opacity-60'
-              }
-              aria-live="polite"
-            >
-              {hint}
-            </p>
+            {hint ? (
+              <p
+                className={
+                  hintWarn
+                    ? '!mt-4 max-w-[504px] text-sm font-light leading-[1.5] text-[#ffc04d]'
+                    : '!mt-4 max-w-[504px] text-sm font-light leading-[1.5] text-[#d9d9d9] opacity-60'
+                }
+                aria-live="polite"
+              >
+                {hint}
+              </p>
+            ) : null}
           </div>
           <PrizePanel campaign={campaign} onOpenRules={openRules} />
         </section>
 
-        <section className="mt-[70px] px-[70px] max-[1100px]:px-2" aria-labelledby="xs-cards-title">
-          <h2 className="text-[30px] font-semibold leading-[1.2]" id="xs-cards-title">
-            Your Scratch cards
-          </h2>
-          <p className="!mt-2 text-sm font-light leading-[1.5] text-[#d9d9d9] opacity-60">
-            Scratch each card, or submit all at once.
-          </p>
-          <img className="mt-[30px] h-px w-full" src="/activities/christmas/divider.svg" alt="" />
-        </section>
+        <div className="relative">
+          <canvas
+            ref={confettiCanvasRef}
+            className="pointer-events-none absolute inset-0 z-[2] size-full"
+            aria-hidden="true"
+          />
+          <ScratchCardsSection
+            key={address ?? 'disconnected'}
+            session={session}
+            refreshBusy={refreshBusy}
+            refreshCooling={refreshCooling}
+            onReveal={id => revealIds([id])}
+            onSubmitAll={() => revealIds(remainingCardIds(session))}
+            onRefresh={onRefreshCards}
+            onUnlock={onUnlock}
+          />
+        </div>
       </main>
 
       <RulesDialog open={rulesOpen} onClose={closeRules} />

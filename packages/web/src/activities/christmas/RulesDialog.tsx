@@ -91,11 +91,7 @@ export function RulesDialog({
         >
           How it works & rules
         </h2>
-        <img
-          className="mt-4 mb-3.5 h-px w-full"
-          src="/activities/christmas/rules-divider.svg"
-          alt=""
-        />
+        <div className="mt-4 mb-3.5 h-px w-full bg-white/10" aria-hidden="true" />
         {SECTIONS.map(section => (
           <section key={section.title}>
             <h3 className="!mt-[18px] !mb-2 text-base font-bold leading-[1.5] text-[#00d18a]">
