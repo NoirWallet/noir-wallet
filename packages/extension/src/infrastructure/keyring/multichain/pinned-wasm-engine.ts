@@ -1,5 +1,5 @@
 import init, { WalletEngine } from '../../generated/wasm/multichain/wallet_wasm.js'
-import manifest from '../../generated/wasm/multichain/wasm-integrity.json'
+import manifest from '../../generated/wasm/multichain/wasm-integrity.json' with { type: 'json' }
 import { request } from '@/lib/fetch'
 
 export const PINNED_MULTICHAIN_ABI_VERSION = 'wallet-engine-b399aa5-v7'

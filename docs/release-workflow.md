@@ -90,7 +90,7 @@ After all jobs succeed, open the `v2.0.0-rc.…` prerelease on the repository's 
 
 ### 3. Promote the accepted artifact
 
-After acceptance, open **Actions → Publish Accepted Extension → Run workflow** from `main`. Leave `operation=publish` selected and enter the accepted `candidate_run_id`, `candidate_run_attempt`, and `confirm_sha`. This separate action is the production publication confirmation.
+After acceptance, open **Actions → Publish Accepted Extension → Run workflow** from `main`. Leave `operation=publish` selected and enter `confirm_version` (the accepted version without `v`, e.g. `2.0.0`), `candidate_run_id`, `candidate_run_attempt`, and `confirm_sha`. Publication stops if the version does not match the accepted artifact.
 
 The workflow verifies the candidate's origin before creating the GitHub Release and `v2.0.0` tag. It downloads and publishes the accepted ZIPs without rebuilding. With store automation enabled, separate `sign`, `upload`, `submit`, and `notify` jobs then process the production ZIP.
 

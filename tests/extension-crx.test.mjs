@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
-import { signCrx3, verifyCrx3 } from '../../../../../scripts/lib/crx3.mjs'
-import { readZipEntry, readZipManifest } from '../../../../../scripts/lib/release-zip.mjs'
-import { createTestZip } from '../../fixtures/store-zip.mjs'
+import { signCrx3, verifyCrx3 } from '../scripts/lib/crx3.mjs'
+import { readZipEntry, readZipManifest } from '../scripts/lib/release-zip.mjs'
+import { createTestZip } from './fixtures/store-zip.mjs'
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const manifest = JSON.stringify({ manifest_version: 3, name: 'Test extension', version: '1.2.3' })
@@ -65,7 +65,7 @@ test('verifies Chromium’s fixed developer proof without relying on our signer'
   // Chromium Authors, BSD-3-Clause: components/test/data/crx_file/valid_no_publisher.crx3
   // https://chromium.googlesource.com/chromium/src/+/refs/tags/145.0.7566.1/components/test/data/crx_file/valid_no_publisher.crx3
   const original = readFileSync(
-    new URL('../../fixtures/chromium-valid-no-publisher.crx3', import.meta.url)
+    new URL('./fixtures/chromium-valid-no-publisher.crx3', import.meta.url)
   )
   assert.equal(hash(original), 'd033c510f9e4ee081ccb60ea2bf530dc2e5cb0e71085b55503c8b13b74515fe4')
   const headerSize = original.readUInt32LE(8)
