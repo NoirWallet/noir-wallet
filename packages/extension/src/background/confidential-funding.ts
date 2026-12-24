@@ -431,7 +431,13 @@ export function createBackgroundConfidentialFundingCoordinator(
     },
     ...nativeZecFunding,
     assetMappings: Object.freeze([...mappings.values()]),
-    ...(nearShieldEnabled ? { nearDeposit: createNearShieldDeposit(storage, near.rpcUrl) } : {}),
+    ...(nearShieldEnabled
+      ? {
+          nearDeposit: createNearShieldDeposit(storage, near.rpcUrl),
+          nearAccountExists: async (accountId: string) =>
+            (await nearRpc.getAccount(accountId)) !== null
+        }
+      : {}),
     ...(options.solanaShield
       ? {
           // Refunds and payouts stay with this account: its own Solana address, or a task leg.

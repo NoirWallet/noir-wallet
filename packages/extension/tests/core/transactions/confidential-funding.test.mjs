@@ -1460,6 +1460,159 @@ test.describe('confidential funding safety rules', () => {
     })
   })
 
+  test('NEAR Shield receive rejects a missing named refund account before quoting', async () => {
+    const signer = '0x1111111111111111111111111111111111111111'
+    const implicitRefund = 'ab'.repeat(32)
+    const existingNamed = 'jimmygu.near'
+    const missingNamed = 'jimmygu'
+    const wrapProtocol = 'nep141:wrap.near'
+    const nearAssetId = 'near:mainnet/slip44:397'
+    const now = 1_000_000
+    const records = new Map()
+    const quotes = []
+    const existenceChecks = []
+    const wrapToken = {
+      assetId: wrapProtocol,
+      blockchain: 'near',
+      contractAddress: 'wrap.near',
+      decimals: 24,
+      symbol: 'wNEAR',
+      price: 1
+    }
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      evmNetworks: getEvmNetworkConfigs('mainnet').filter(
+        network => network.chainId === 'eip155:1'
+      ),
+      assets: {
+        get: id =>
+          id === nearAssetId
+            ? { asset: { namespace: 'slip44' }, metadata: { symbol: 'NEAR', decimals: 24 } }
+            : undefined
+      },
+      assetMappings: [{ assetId: nearAssetId, protocolAssetId: wrapProtocol }],
+      getProtocolTokens: () => [wrapToken],
+      now: () => now,
+      createId: () => `named-refund-${records.size + 1}`,
+      scheduleMonitoring: async () => {},
+      nearAccountExists: async accountId => {
+        existenceChecks.push(accountId)
+        return accountId === existingNamed
+      },
+      api: {
+        async quoteFlexibleDeposit(request) {
+          quotes.push(request)
+          return {
+            correlationId: `quote-${quotes.length}`,
+            quoteRequest: {
+              dry: false,
+              swapType: 'FLEX_INPUT',
+              confidentiality: 'basic',
+              originAsset: request.originAsset,
+              destinationAsset: request.originAsset,
+              amount: '1000',
+              refundTo: request.refundTo,
+              depositType: 'ORIGIN_CHAIN',
+              refundType: 'ORIGIN_CHAIN',
+              recipient: request.signerId,
+              recipientType: 'CONFIDENTIAL_INTENTS',
+              slippageTolerance: request.slippageBps
+            },
+            quote: {
+              amountIn: '1000',
+              minAmountIn: '1',
+              amountOut: '1000',
+              minAmountOut: '1000',
+              depositAddress: `${quotes.length}`.padStart(64, 'd'),
+              deadline: new Date(now + 60_000).toISOString()
+            }
+          }
+        }
+      },
+      store: {
+        async getSession() {
+          return { accessToken: 'synthetic', expiresAt: now + 1_000_000 }
+        },
+        async listExternalDeposits() {
+          return [...records.values()]
+        },
+        async putExternalDeposit(record) {
+          records.set(record.depositId, record)
+        }
+      },
+      signer: {
+        async nearShieldLoginKind() {
+          return 'evm'
+        },
+        async resolveIdentity(chainId) {
+          if (chainId === 'near:mainnet') {
+            throw new Error('NEAR confidential signature payload is not a NEP-413 signature')
+          }
+          return {
+            kind: 'evm',
+            address: signer,
+            addressIndex: 0,
+            context: {
+              keyDomainSource: { kind: 'private-key', chainFamily: 'eip155' },
+              chainAccount: {
+                scope: {
+                  keyDomainId: 'wallet:one',
+                  accountId: 'account:one',
+                  chainId: 'eip155:1'
+                }
+              }
+            }
+          }
+        },
+        async signMessage() {
+          throw new Error('unused')
+        }
+      }
+    })
+    const source = {
+      chainId: 'near:mainnet',
+      chainName: 'NEAR',
+      assetId: nearAssetId,
+      protocolAssetId: wrapProtocol
+    }
+    await expect(
+      coordinator.createExternalDeposit({
+        network: 'mainnet',
+        keyDomainId: 'wallet:one',
+        accountId: 'account:one',
+        refundAddress: missingNamed,
+        requestId: 'missing-named',
+        source
+      })
+    ).rejects.toThrow('NEAR refund account was not found')
+    expect(quotes).toEqual([])
+    expect(existenceChecks).toEqual([missingNamed])
+
+    const named = await coordinator.createExternalDeposit({
+      network: 'mainnet',
+      keyDomainId: 'wallet:one',
+      accountId: 'account:one',
+      refundAddress: existingNamed,
+      requestId: 'existing-named',
+      source
+    })
+    expect(named.refundAddress).toBe(existingNamed)
+    expect(quotes).toHaveLength(1)
+    expect(quotes[0]).toMatchObject({ refundTo: existingNamed, signerId: signer })
+
+    const implicit = await coordinator.createExternalDeposit({
+      network: 'mainnet',
+      keyDomainId: 'wallet:one',
+      accountId: 'account:one',
+      refundAddress: implicitRefund,
+      requestId: 'implicit-refund',
+      source
+    })
+    expect(implicit.refundAddress).toBe(implicitRefund)
+    expect(quotes).toHaveLength(2)
+    expect(existenceChecks).toEqual([missingNamed, existingNamed])
+  })
+
   test('external Shield deposit is account-bound, idempotent and recovers from status without local signing', async () => {
     const address = '0x1111111111111111111111111111111111111111'
     const refundAddress = '0x2222222222222222222222222222222222222222'

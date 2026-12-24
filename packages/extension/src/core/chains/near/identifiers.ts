@@ -103,6 +103,10 @@ export function parseNearOriginRefundAccount(value: unknown): string {
   return accountId
 }
 
+export function isNearImplicitAccountId(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value)
+}
+
 export function parseNearPublicKey(value: unknown, label = 'NEAR public key'): string {
   if (typeof value !== 'string' || !value.startsWith('ed25519:')) {
     throw new Error(`${label} must be an ed25519 NEAR public key`)
@@ -120,7 +124,7 @@ export function nearImplicitAccountIdFromPublicKey(publicKeyValue: unknown): str
 
 export function nearPublicKeyFromImplicitAccountId(accountIdValue: unknown): string {
   const accountId = parseNearAccountId(accountIdValue)
-  if (!/^[0-9a-f]{64}$/.test(accountId)) {
+  if (!isNearImplicitAccountId(accountId)) {
     throw new Error('NEAR account ID must be a lowercase implicit account ID')
   }
   const bytes = new Uint8Array(32)

@@ -128,7 +128,21 @@ export function ShieldReceiveAddress({
     setManualRefund('')
   }
   const typedRefund = manualRefundAssetId === (asset?.assetId ?? null) ? manualRefund.trim() : ''
-  const refundAddress = needsManualRefund ? typedRefund : ownedRefund
+  const [settledManualRefund, setSettledManualRefund] = useState('')
+  useEffect(() => {
+    if (
+      !needsManualRefund ||
+      !typedRefund ||
+      depositRefundAddressError(typedRefund, asset?.chain ?? null)
+    ) {
+      setSettledManualRefund('')
+      return
+    }
+    setSettledManualRefund(previous => (previous === typedRefund ? previous : ''))
+    const timer = window.setTimeout(() => setSettledManualRefund(typedRefund), 500)
+    return () => window.clearTimeout(timer)
+  }, [needsManualRefund, typedRefund, asset?.chain])
+  const refundAddress = needsManualRefund ? settledManualRefund : ownedRefund
   const scope = `${network}:${walletId}:${accountId}:${provider}:${asset?.assetId ?? ''}:${refundAddress}`
   const scopeRef = useRef(scope)
   scopeRef.current = scope
@@ -195,7 +209,7 @@ export function ShieldReceiveAddress({
       : nearReady && !depositRefundAddressError(refundAddress, asset?.chain ?? null))
   const manualRefundError =
     needsManualRefund && typedRefund
-      ? depositRefundAddressError(refundAddress, asset?.chain ?? null)
+      ? depositRefundAddressError(typedRefund, asset?.chain ?? null)
       : null
   const refundPlaceholder =
     asset?.chain.family === 'near'
@@ -391,11 +405,16 @@ export function ShieldReceiveAddress({
       pendingRequest.current = null
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope) {
-        setError(getSwapQuoteFailureMessage(cause) || externalShieldDepositFailureMessage(cause))
+        const depositMessage = externalShieldDepositFailureMessage(cause)
+        setError(
+          depositMessage === 'Enter a NEAR account'
+            ? depositMessage
+            : getSwapQuoteFailureMessage(cause) || depositMessage
+        )
       }
     } finally {
       busyRef.current = false
-      if (mounted.current && scopeRef.current === requestScope) setBusy(false)
+      if (mounted.current) setBusy(false)
     }
   }
 
@@ -403,9 +422,9 @@ export function ShieldReceiveAddress({
     if (!error) void createAddress()
   })
   useEffect(() => {
-    if (inline && canGenerate && provider === 'near-confidential' && !hardwareShield)
+    if (inline && canGenerate && provider === 'near-confidential' && !hardwareShield && !busy)
       createInlineAddress()
-  }, [inline, canGenerate, provider, hardwareShield, scope])
+  }, [inline, canGenerate, provider, hardwareShield, scope, busy])
 
   const checkStatus = async () => {
     if (!currentRecord || refreshing) return

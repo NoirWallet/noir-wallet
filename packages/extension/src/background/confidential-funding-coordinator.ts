@@ -163,7 +163,11 @@ import {
   confidentialOneClickViewerError,
   NEAR_ML_DSA_VIEWER_UNAVAILABLE
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
-import { parseNearAccountId, parseNearOriginRefundAccount } from '@/core/chains/near/identifiers'
+import {
+  isNearImplicitAccountId,
+  parseNearAccountId,
+  parseNearOriginRefundAccount
+} from '@/core/chains/near/identifiers'
 import {
   parsePreparedNearConfidentialDeposit,
   type NearTransactionStatus
@@ -491,6 +495,7 @@ export interface ConfidentialFundingCoordinatorOptions {
   readonly accountHasSolanaAddress?: (
     scope: Readonly<{ network: Network; keyDomainId: string; accountId: string }>
   ) => Promise<boolean>
+  readonly nearAccountExists?: (accountId: string) => Promise<boolean>
   readonly scheduleMonitoring?: (delayInMinutes?: number) => Promise<void>
   readonly refreshPortfolio?: (
     target: Readonly<{
@@ -1651,6 +1656,15 @@ export class ConfidentialFundingCoordinator {
       const owned = await this.ownedNearRefundAccounts(identity)
       if (owned && !owned.includes(refundAddress)) {
         throw new Error('External Shield deposit refund address is invalid')
+      }
+      // Named refunds must already exist. Unused implicit accounts can still receive.
+      if (
+        !owned &&
+        !isNearImplicitAccountId(refundAddress) &&
+        this.options.nearAccountExists &&
+        !(await this.options.nearAccountExists(refundAddress))
+      ) {
+        throw new Error('NEAR refund account was not found')
       }
     }
     if (
