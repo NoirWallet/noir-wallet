@@ -2,6 +2,28 @@
 
 Notable changes in each Noir Wallet release.
 
+## [2.3.1] - 2026-12-24
+
+### Gas Station and transfers
+
+- Use Gas Station to cover network fees for supported EVM sends and swaps, including imported accounts and Incognito funding. Refresh fee quotes when transaction details change.
+- Keep the reviewed destination and amount when estimating cross-chain Send fees. Route Incognito withdrawal refunds back to the current Incognito address.
+- Broadcast the same signed transaction to multiple eligible public RPC endpoints. Keep private broadcasts on their selected route and retry compatible Zcash endpoints over Nym.
+
+### Zcash
+
+- Speed up sync and wallet restoration by date. Clear pending balances for confirmed Quantum-Safe change and reconcile confirmations for transfers between your own addresses.
+- Go straight to final review when unshielding to a Quantum-Safe address. Keep the entered amount or Max selection and confirm the privacy warning before sending.
+- Sign messages with Quantum-Safe addresses and verify signatures offline. Review Shield deposits on Ledger and track them after reopening the wallet.
+- Submit a ballot without voting on every proposal, follow submission progress and retry rejected registrations.
+
+### Wallet and dApps
+
+- Restore balances independently when a network is unavailable. Recover missing BNB Chain prices for Four.meme and Flap tokens and improve Four.meme trade settlement.
+- Support dApps in directly embedded frames. Scope permissions to the requesting and embedding sites, and cancel pending approvals when the frame closes.
+- Let authorized dApps open Add Networks with `wallet_openNetworkManager`. Show estimated fees for site payments in the side panel.
+- Show release notes before restarting for an update and link USDC swaps on NEAR to the block explorer.
+
 ## [2.3.0] - 2026-12-18
 
 ### Zcash

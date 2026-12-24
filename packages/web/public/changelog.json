@@ -1,6 +1,17 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.1": {
+      "notifyUpdate": false,
+      "changes": [
+        "Use Gas Station for supported EVM sends and swaps without needing the network's native token for fees.",
+        "Sync Zcash faster and restore your wallet more quickly from a chosen date.",
+        "Sign messages with your Quantum-Safe address and verify signatures offline.",
+        "Review Shield deposits on your Ledger and track them in Activity.",
+        "Vote on just the Zcash proposals you choose and track your ballot's progress.",
+        "Improved balance updates across networks and fixed pending labels on confirmed ZEC transfers."
+      ]
+    },
     "2.3.0": {
       "notifyUpdate": false,
       "changes": [
