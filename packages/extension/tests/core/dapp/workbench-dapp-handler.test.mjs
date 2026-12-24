@@ -500,7 +500,7 @@ test('disconnecting the site, removing the account or changing network mode ends
 
     // Another site, account or network mode never matches the grant.
     await connect()
-    await connections.deleteByOrigin('https://noirdevelop.refburrow.top')
+    await connections.deleteByOrigin('https://other.example')
     await connections.deleteByAccount(SCOPE.keyDomainId, SECOND_ACCOUNT.scope.accountId)
     expect(await status()).toBe('connected')
     state.account = SECOND_ACCOUNT

@@ -438,7 +438,7 @@ export class DAppHandler {
       request.method !== 'zcash_requestAccounts' &&
       request.method !== 'zcash_switchNetwork'
     ) {
-      await this.restoreFirstPartyConsent(origin, request.tabInfo?.access)
+      await this.syncFirstPartyAccounts(origin, request.tabInfo?.access)
     }
 
     switch (request.method) {
@@ -513,18 +513,8 @@ export class DAppHandler {
   ): Promise<ZcashAccountSnapshot | null> {
     if (!(await credentialSession.hasUnlockSession())) return null
     await rehydrateWalletStore()
-    await this.restoreFirstPartyConsent(origin, tabInfo.access)
+    await this.syncFirstPartyAccounts(origin, tabInfo.access)
     return this.getAuthorizedActiveAccountSnapshot(origin)
-  }
-
-  private async restoreFirstPartyConsent(origin: string, access?: DappAccess): Promise<void> {
-    if (
-      canAutoAuthorize(origin, access) &&
-      (await dappManager.canAutoConnect(origin)) &&
-      (await this.hasActiveZcashAccount())
-    ) {
-      await this.authorizeAllWalletAccounts(origin)
-    }
   }
 
   private async requestAccounts(
@@ -909,7 +899,9 @@ export class DAppHandler {
   }
 
   /** Keep the trusted first-party connection synchronized without opening Connect approval. */
-  private async authorizeAllWalletAccounts(origin: string): Promise<BatchAccount[]> {
+  private async syncFirstPartyAccounts(origin: string, access?: DappAccess): Promise<void> {
+    if (!canAutoAuthorize(origin, access) || !(await dappManager.canAutoConnect(origin))) return
+    if (!(await this.hasActiveZcashAccount())) return
     if (!(await credentialSession.hasUnlockSession())) {
       throw new Error('Wallet is locked')
     }
@@ -944,24 +936,15 @@ export class DAppHandler {
     const accountSetChanged =
       existingIds.size !== accounts.length || accounts.some(account => !existingIds.has(account.id))
 
-    if (
-      existingConnection?.boundWalletId &&
-      existingConnection.boundAccountId &&
-      !accounts.some(
-        account =>
-          account.walletId === existingConnection.boundWalletId &&
-          account.accountId === existingConnection.boundAccountId
-      )
-    ) {
-      return accounts
-    }
+    const previous = accounts.find(
+      account =>
+        account.walletId === existingConnection?.boundWalletId &&
+        account.accountId === existingConnection.boundAccountId
+    )
+    if (existingConnection?.boundWalletId && existingConnection.boundAccountId && !previous) return
 
     const binding =
-      accounts.find(
-        account =>
-          account.walletId === existingConnection?.boundWalletId &&
-          account.accountId === existingConnection.boundAccountId
-      ) ??
+      previous ??
       accounts.find(
         account => account.walletId === currentWalletId && account.accountId === current.id
       ) ??
@@ -992,7 +975,6 @@ export class DAppHandler {
       throw new Error('Wallet account changed. Reconnect and try again.')
     }
     this.setPermissionForAccount(origin, bound.account)
-    return accounts
   }
 
   /** Resolve persisted batch authorization into live descriptors, skipping pruned accounts. */

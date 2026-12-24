@@ -25,6 +25,10 @@ const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const zcashPackageDir = path.join(extensionDir, 'src/lib/wasm-pkg')
 const integrityPath = path.join(zcashPackageDir, 'wasm-integrity.json')
 const multichainPackageDir = path.join(extensionDir, 'src/infrastructure/generated/wasm/multichain')
+const { sourceCommit: zcashCommit } = JSON.parse(
+  await readFile(path.resolve(extensionDir, '../../scripts/zcash-wasm-source.lock.json'), 'utf8')
+)
+
 function classifyArtifact(relativePath) {
   if (relativePath === 'package.json') return 'metadata'
   if (relativePath === 'zcash_wallet_wasm.js') return 'loader'
@@ -198,6 +202,8 @@ test.describe('WASM package integrity', () => {
       missingTypeExports: [],
       missingSupportImports: []
     })
+    expect(PINNED_ZCASH_SOURCE_COMMIT).toBe(zcashCommit)
+    expect(PINNED_ZCASH_ABI_VERSION).toBe(`zcash-wallet-${zcashCommit.slice(0, 7)}-v1`)
     await expect(verifyWasmPackageIntegrity(zcashPackageDir, zcashManifest)).resolves.toMatchObject(
       {
         schemaVersion: 3,
@@ -210,10 +216,13 @@ test.describe('WASM package integrity', () => {
     )
     expect(zcashManifest.capabilities).toContain('credential.validate-12')
     expect(zcashManifest.capabilities).not.toContain('credential.create-12')
+    expect(zcashManifest.capabilities).toContain('zcash.bonsai.interruptible-receive')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.mainnet')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
+    expect(zcashManifest.capabilities).toContain('zcash.message.bonsai.sign')
     expect(zcashManifest.capabilities).toContain('zcash.sync.interruptible-batch')
     expect(zcashManifest.capabilities).toContain('zcash.lightwalletd.failover')
+    expect(zcashManifest.capabilities).toContain('zcash.transaction.parallel-broadcast')
     expect(zcashManifest.capabilities).toContain('zcash.mempool.scan')
     await expect(
       verifyWasmPackageIntegrity(multichainPackageDir, multichainManifest)

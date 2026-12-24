@@ -15,10 +15,7 @@ import { signApprovedDAppMessage } from '../../../src/background/dapp-message-si
 import { readPromptSourceWindowId } from '../../../src/background/extension-prompt-surface.ts'
 import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
-import {
-  getDAppSessionScopeLimit,
-  shouldAutoConnectDApp
-} from '../../../src/core/dapp/first-party-policy.ts'
+import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
 import { dappSiteKey, parseDappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { getShieldableTransparentBalance } from '../../../src/core/zcash/shielding.ts'
 import * as sessionAccounts from '../../../src/background/dapp-session-accounts.ts'
@@ -402,7 +399,6 @@ function balanceHandlerFixture(manager) {
       getConnectionChainAuthorization
     },
     '@/core/dapp/access-policy': { canAutoAuthorize },
-    '@/core/dapp/first-party-policy': { shouldAutoConnectDApp },
     '@/core/wallet/account-network-selection': { isAccountProjected },
     '@/core/wallet/balance-summary': { toZcashProviderBalance },
     '@/core/zcash/address': { resolveProviderPayment },
@@ -494,12 +490,20 @@ function balanceHandlerFixture(manager) {
 }
 
 test('first-party silent account reads authorize without restoring the Zcash runtime', async t => {
-  for (const site of ['https://app.zknoir.com', 'https://noirdevelop.refburrow.top']) {
+  globalThis.__PR_APP_ORIGIN__ = 'https://preview.example'
+  t.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
+  for (const site of ['https://app.zknoir.com', globalThis.__PR_APP_ORIGIN__]) {
     await t.test(site, async () => {
       const { manager } = managerFixture()
       const { handler, runtime, state, enabled } = balanceHandlerFixture(manager)
       runtime.locked = true
-      const read = () => handler.getSilentAccounts(site, { access: resolveDappAccess(site) })
+      await handler.initialize()
+      const read = () =>
+        handler.handleRequest({
+          origin: site,
+          method: 'zcash_getAccounts',
+          tabInfo: { access: resolveDappAccess(site) }
+        })
       assert.equal(
         await handler.getSilentAccounts(site, { access: resolveDappAccess(site, site) }),
         null
@@ -557,6 +561,7 @@ test('automatic first-party consent never bypasses Zcash action approvals', asyn
   const transfer = { to: 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML', amount: '0.01' }
   for (const [action, params] of [
     ['sendTransaction', [transfer]],
+    ['sendTransaction', [{ ...transfer, fundingSource: 'transparent' }]],
     ['signMessage', ['test message']],
     ['shieldFunds', []]
   ]) {
@@ -574,7 +579,7 @@ test('automatic first-party consent never bypasses Zcash action approvals', asyn
 })
 
 test('silent auto-connect respects site consent, unlock, and Zcash availability', async t => {
-  const site = 'https://noirdevelop.refburrow.top'
+  const site = 'https://app.zknoir.com'
   for (const boundary of ['third-party', 'revoked', 'selected-account', 'locked', 'disabled']) {
     await t.test(boundary, async () => {
       const { manager, storage } = managerFixture()
@@ -755,7 +760,7 @@ test('legacy and batch Zcash site bindings stay isolated without changing the ac
 
 test('Zcash dApps suspend the connection while the selected account has no Zcash', async t => {
   for (const [site, selection] of [
-    ['https://noirdevelop.refburrow.top', 'evm-only'],
+    ['https://app.zknoir.com', 'evm-only'],
     [origin, 'evm-only'],
     [origin, 'native-wallet']
   ]) {
@@ -875,7 +880,7 @@ async function verifySavedZcashSelection(site, kind) {
 }
 
 test('Zcash account changes follow the active account only within each approved selection', async t => {
-  for (const site of ['https://noirdevelop.refburrow.top', 'https://noirwallet.github.io']) {
+  for (const site of ['https://app.zknoir.com', 'https://noirwallet.github.io']) {
     for (const kind of ['legacy', 'CAIP-25']) {
       await t.test(`${site} ${kind}`, () => verifySavedZcashSelection(site, kind))
     }
@@ -1568,9 +1573,11 @@ test('EVM-only revoke advances its revision without consuming Zcash auto-connect
   assert.equal(await manager.canAutoConnect(origin), true)
 })
 
-test('first-party automatic sessions can refresh without consuming Zcash auto-connect', async () => {
+test('first-party automatic sessions can refresh without consuming Zcash auto-connect', async context => {
   const { manager, storage } = managerFixture()
-  const site = 'https://app.zknoir.com'
+  const site = 'https://preview.example'
+  globalThis.__PR_APP_ORIGIN__ = site
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
   const zcash = 'bip122:00040fe8ec8471911baa1db1266ea15d'
   const authorizations = [
     { chainId: zcash, accounts: [account], binding: account },
@@ -1584,6 +1591,9 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
   }
   await manager.setAuthorizedAccounts(site, {}, [account], account, { automatic: true })
   assert.equal(await manager.canAutoConnectSession(site), true)
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.deepEqual(await new DAppManager(storage).getAuthorizedAccounts(site), [])
+  globalThis.__PR_APP_ORIGIN__ = site
   await assert.rejects(
     manager.setCaip25Session(site, {}, authorizations, session, undefined, undefined, {
       automatic: true
@@ -1601,6 +1611,9 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
       { automatic: true }
     )
   }
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.equal(await new DAppManager(storage).getConnection(site), null)
+  globalThis.__PR_APP_ORIGIN__ = site
   const restored = new DAppManager(storage)
   assert.equal(await restored.canAutoConnectSession(site), true)
   assert.equal(await restored.canAutoConnect(site), true)
@@ -1614,11 +1627,15 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
   })
   assert.equal(await restored.canAutoConnectSession(site), false)
   assert.equal(await restored.canAutoConnect(site), true)
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.ok(await new DAppManager(storage).getCaip25Session(site))
 })
 
-test('automatic sessions respect exact origins, old manual grants, and explicit choices', async () => {
+test('automatic sessions respect exact origins, old manual grants, and explicit choices', async context => {
   const { manager, storage } = managerFixture()
-  const site = 'https://noirdevelop.refburrow.top'
+  const site = 'https://preview.example'
+  globalThis.__PR_APP_ORIGIN__ = site
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
   const authorization = [{ chainId: 'eip155:1', accounts: [account], binding: account }]
   const session = {
     scopes: [{ chainId: 'eip155:1', methods: ['eth_accounts'], notifications: [] }]

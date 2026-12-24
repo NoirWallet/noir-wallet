@@ -633,8 +633,10 @@ function firstPartyFixture({
   }
 }
 
-test('first-party session reads connect every enabled network and synchronize account changes', async () => {
-  for (const origin of ['https://app.zknoir.com', 'https://noirdevelop.refburrow.top']) {
+test('first-party session reads connect every enabled network and synchronize account changes', async context => {
+  globalThis.__PR_APP_ORIGIN__ = 'https://preview.example'
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
+  for (const origin of ['https://app.zknoir.com', globalThis.__PR_APP_ORIGIN__]) {
     const { handler, manager, state, other, zcash, bitcoin, approvals, getWrites, createAgain } =
       firstPartyFixture()
     const top = { access: resolveDappAccess(origin) }
@@ -679,7 +681,7 @@ test('first-party session reads connect every enabled network and synchronize ac
 
 test('automatic session events hide unavailable Zcash identities and preserve the grant for switching back', async () => {
   const { handler, manager, state, other, zcash, events } = firstPartyFixture()
-  const origin = 'https://noirdevelop.refburrow.top'
+  const origin = 'https://app.zknoir.com'
   const read = () =>
     handler.request({ method: 'wallet_getSession' }, origin, { access: resolveDappAccess(origin) })
   expect((await read()).scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
@@ -793,7 +795,7 @@ test('official Connect all skips connection approval while third-party Connect r
       }
     }
   }
-  const origin = 'https://noirdevelop.refburrow.top'
+  const origin = 'https://app.zknoir.com'
   const top = { access: resolveDappAccess(origin) }
   const [, session] = await Promise.all([
     handler.request({ method: 'wallet_getSession' }, origin, top),

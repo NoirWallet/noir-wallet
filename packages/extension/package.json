@@ -1,6 +1,6 @@
 {
   "name": "@noir-wallet/extension",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "A privacy-first, self-custodial multichain crypto wallet. Send shielded ZEC, swap across chains and explore private DeFi.",
   "type": "module",
   "license": "Apache-2.0",
