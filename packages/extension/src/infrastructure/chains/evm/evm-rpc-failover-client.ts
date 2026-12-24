@@ -14,6 +14,7 @@ import {
   type EvmNonceQueueRpc,
   type EvmRpcBlockTag,
   type EvmRpcCall,
+  type EvmRpcCallBlockTag,
   type EvmSequentialSimulationRpc,
   type EvmTransactionLocation,
   type EvmTransactionReceipt,
@@ -186,7 +187,7 @@ export function createEvmRpcFailoverClient(
       run(state => state.client.getCode(address, signal, purpose), signal),
     callContract: (address: string, data: string, signal?: AbortSignal) =>
       run(state => state.client.callContract(address, data, signal), signal),
-    call: (call: EvmDAppRpcCall, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>
+    call: (call: EvmDAppRpcCall, blockTag: EvmRpcCallBlockTag, signal?: AbortSignal) =>
       run(state => state.client.call(call, blockTag, signal), signal),
     getTransactionCount: (address: string, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>
       run(state => state.client.getTransactionCount(address, blockTag, signal), signal),

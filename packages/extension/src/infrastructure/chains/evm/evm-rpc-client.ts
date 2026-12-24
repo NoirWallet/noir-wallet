@@ -96,6 +96,8 @@ export interface EvmRpcCall {
 
 export type EvmRpcBlockTag = 'latest' | 'pending'
 
+export type EvmRpcCallBlockTag = EvmRpcBlockTag | 'safe' | 'finalized' | 'earliest' | `0x${string}`
+
 export interface EvmDAppRpcCall {
   readonly from?: string
   readonly to: string
@@ -113,7 +115,7 @@ export interface EvmDAppReadRpc {
   readonly getCode: EvmContractRpc['getCode']
   readonly call: (
     call: EvmDAppRpcCall,
-    blockTag: EvmRpcBlockTag,
+    blockTag: EvmRpcCallBlockTag,
     signal?: AbortSignal
   ) => Promise<string>
   readonly getTransactionCount: (
@@ -541,7 +543,7 @@ export function createEvmRpcClient(
 
   const call = async (
     call: EvmDAppRpcCall,
-    blockTag: EvmRpcBlockTag,
+    blockTag: EvmRpcCallBlockTag,
     signal?: AbortSignal
   ): Promise<string> => {
     const result = await request('eth_call', [rpcCall(call), blockTag], signal)
