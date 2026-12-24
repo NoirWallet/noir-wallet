@@ -1,6 +1,19 @@
 {
   "schemaVersion": 1,
   "releases": {
+    "2.3.1": {
+      "notifyUpdate": false,
+      "changes": [
+        "Use Gas Station to cover network fees for supported EVM sends and swaps.",
+        "Sync Zcash faster and spend less time restoring a wallet by date.",
+        "Confirmed change at your Quantum-Safe address no longer appears as pending.",
+        "Unshield ZEC to a Quantum-Safe address without entering the amount twice.",
+        "Sign messages with a Quantum-Safe address and verify signatures offline.",
+        "Vote on selected Zcash proposals and follow your ballot as it is submitted.",
+        "Review Shield deposits on Ledger and track their progress after reopening the wallet.",
+        "Keep seeing balances from other networks when one network is unavailable."
+      ]
+    },
     "2.3.0": {
       "notifyUpdate": false,
       "changes": [
