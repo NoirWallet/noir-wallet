@@ -1,15 +1,12 @@
 import { describe, test as it } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  confirmManualUpload,
-  needsWriteIntent
-} from '../../../../../scripts/extension-store-release.mjs'
+import { confirmManualUpload, needsWriteIntent } from '../scripts/extension-store-release.mjs'
 
 import {
   createChromeWebStoreClient,
   submitPackage,
   uploadPackage
-} from '../../../../../scripts/lib/chrome-web-store.mjs'
+} from '../scripts/lib/chrome-web-store.mjs'
 
 const NAME = 'publishers/publisher/items/extension'
 const VERSION = '2.0.0'

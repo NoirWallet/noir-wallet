@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { extractChangelogVersion } from '../../../../../scripts/extract-changelog.mjs'
+import { extractChangelogVersion } from '../scripts/extract-changelog.mjs'
 
 const changelog = `# Changelog
 
