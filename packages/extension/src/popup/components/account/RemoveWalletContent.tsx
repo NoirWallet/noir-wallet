@@ -12,6 +12,7 @@ type NearRemovalAck = 'pending' | 'not-required' | 'required' | 'unavailable'
 export function RemoveWalletContent({
   walletId,
   accountId,
+  removesLastWallet,
   onRemove,
   onCancel,
   onViewBackup,
@@ -19,6 +20,7 @@ export function RemoveWalletContent({
 }: {
   walletId: string
   accountId: string
+  removesLastWallet: boolean
   onRemove: (verification: WalletBackupVerification) => Promise<void>
   onCancel: () => void
   onViewBackup: () => void
@@ -70,7 +72,8 @@ export function RemoveWalletContent({
       }}
     >
       <p className="text-sm text-muted">
-        {t('account.verifyToRemove')}{' '}
+        {t('account.verifyToRemove')}
+        {removesLastWallet ? ` ${t('account.removeLastWalletNotice')}` : null}{' '}
         <button type="button" className="text-primary underline" onClick={onViewBackup}>
           {t('account.viewSecretPhrase')}
         </button>

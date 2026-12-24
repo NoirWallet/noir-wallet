@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   activeAccountSelectionAfterRemoval,
+  decideWalletRemoval,
   removeAccountMetadata,
   removeWalletMetadata
 } from '../../../src/core/wallet/wallet-metadata-cleanup.ts'
@@ -138,5 +139,83 @@ test.describe('wallet metadata cleanup', () => {
     })
     expect(activeAccountSelectionAfterRemoval(previous, removed, [retainedAccounts[0]])).toBeNull()
     expect(activeAccountSelectionAfterRemoval(removed, removed, retainedAccounts)).toBeNull()
+  })
+
+  test('wipes when the target is the only wallet', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet-1',
+        retainedWalletIds: ['wallet-1'],
+        snapshot: {
+          keyDomainIds: ['wallet-1'],
+          accountKeyDomainIds: ['wallet-1']
+        }
+      })
+    ).toBe('wipe')
+  })
+
+  test('keeps incremental removal when another key domain still has an account', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet-1',
+        retainedWalletIds: ['wallet-1'],
+        snapshot: {
+          keyDomainIds: ['wallet-1', 'wallet-2'],
+          accountKeyDomainIds: ['wallet-1', 'wallet-2']
+        }
+      })
+    ).toBe('incremental')
+  })
+
+  test('keeps incremental removal when another retained wallet is missing from the snapshot', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet-1',
+        retainedWalletIds: ['wallet-1', 'wallet-2'],
+        snapshot: {
+          keyDomainIds: ['wallet-1'],
+          accountKeyDomainIds: ['wallet-1']
+        }
+      })
+    ).toBe('incremental')
+  })
+
+  test('keeps incremental removal when a hidden V2 wallet remains in the snapshot', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet:retained-v1',
+        retainedWalletIds: ['wallet:retained-v1'],
+        snapshot: {
+          keyDomainIds: ['wallet:retained-v1', 'wallet:hidden-v2'],
+          accountKeyDomainIds: ['wallet:retained-v1', 'wallet:hidden-v2']
+        }
+      })
+    ).toBe('incremental')
+  })
+
+  test('keeps incremental removal when a native V2 wallet remains only in the snapshot', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet-1',
+        retainedWalletIds: ['wallet-1'],
+        snapshot: {
+          keyDomainIds: ['wallet-1', 'wallet:keystone-v2:native'],
+          accountKeyDomainIds: ['wallet-1', 'wallet:keystone-v2:native']
+        }
+      })
+    ).toBe('incremental')
+  })
+
+  test('keeps incremental removal when a remaining key domain has no account', () => {
+    expect(
+      decideWalletRemoval({
+        targetWalletId: 'wallet-1',
+        retainedWalletIds: ['wallet-1'],
+        snapshot: {
+          keyDomainIds: ['wallet-1', 'hardware'],
+          accountKeyDomainIds: ['wallet-1']
+        }
+      })
+    ).toBe('incremental')
   })
 })

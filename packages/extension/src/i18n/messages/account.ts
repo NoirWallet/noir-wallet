@@ -117,10 +117,10 @@ export const accountMessages = {
     '지갑 목록을 불러올 수 없습니다',
     '無法取得錢包清單'
   ],
-  lastWallet: [
-    'Cannot remove the last wallet. Use Reset Wallet instead.',
-    '마지막 지갑은 제거할 수 없습니다. 대신 ‘지갑 초기화’를 사용하세요.',
-    '無法移除最後一個錢包。請改用「重設錢包」。'
+  removeLastWalletNotice: [
+    'Deleting the last wallet returns this device to the welcome screen. The next wallet needs a new password.',
+    '마지막 지갑을 삭제하면 이 기기는 환영 화면으로 돌아갑니다. 다음 지갑에는 새 비밀번호가 필요합니다.',
+    '刪除最後一個錢包後，這部裝置會回到歡迎頁。下一個錢包需要設定新密碼。'
   ],
   removeWalletFailed: ['Unable to remove wallet', '지갑 제거 실패', '無法移除錢包'],
   walletNotRemoved: [

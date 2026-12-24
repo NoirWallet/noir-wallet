@@ -220,6 +220,7 @@ function AccountDetails({
   const [renameDraft, setRenameDraft] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [removeWalletOpen, setRemoveWalletOpen] = useState(false)
+  const [removesLastWallet, setRemovesLastWallet] = useState(false)
   const [walletRemovalAccountIds, setWalletRemovalAccountIds] = useState<readonly string[] | null>(
     null
   )
@@ -348,6 +349,7 @@ function AccountDetails({
     const removesWallet = !wallet || wallet.accounts.length === 1
     let accountIds: readonly string[] | null = null
     let catalogWalletName = catalogAccount?.walletDisplayName ?? accountName
+    let catalogRemovesLastWallet = false
     if (removesWallet) {
       try {
         const catalog = await accountNetworksClient.getCatalog({ deriveMissingAddresses: false })
@@ -361,9 +363,7 @@ function AccountDetails({
           throw new Error(t('account.inventoryUnavailable'))
         }
         catalogWalletName = currentCatalogAccount.walletDisplayName
-        if (!catalog.accounts.some(item => item.walletId !== walletId)) {
-          throw new Error(t('account.lastWallet'))
-        }
+        catalogRemovesLastWallet = !catalog.accounts.some(item => item.walletId !== walletId)
         if (!walletCatalogAccountIds.some(id => id === accountId)) {
           throw new Error(t('account.inventoryUnavailable'))
         }
@@ -378,6 +378,7 @@ function AccountDetails({
       }
       if (!accountIds) return
       if (wallet && !isHardwareWallet) {
+        setRemovesLastWallet(catalogRemovesLastWallet)
         setWalletRemovalAccountIds(accountIds)
         setRemoveWalletOpen(true)
         return
@@ -385,15 +386,18 @@ function AccountDetails({
     }
     const catalogHardwareRemoval = !wallet && isHardwareWallet
     const removalName = catalogHardwareRemoval ? catalogWalletName : accountName
+    const lastWalletNotice = catalogRemovesLastWallet
+      ? ` ${t('account.removeLastWalletNotice')}`
+      : ''
     setRemoveConfirm({
       title: removesWallet ? t('account.removeWallet') : t('account.removeAccount'),
       message: wallet
         ? removesWallet
-          ? t('account.removeHardwareWarning', { name: wallet.name })
+          ? `${t('account.removeHardwareWarning', { name: wallet.name })}${lastWalletNotice}`
           : t('account.removeAccountWarning', { name: accountName })
         : catalogHardwareRemoval
-          ? t('account.removeHardwareWarning', { name: removalName })
-          : t('account.removeImportedWarning', { name: accountName }),
+          ? `${t('account.removeHardwareWarning', { name: removalName })}${lastWalletNotice}`
+          : `${t('account.removeImportedWarning', { name: accountName })}${lastWalletNotice}`,
       catalogAccountIds: accountIds ?? [accountId],
       removesWallet
     })
@@ -552,7 +556,10 @@ function AccountDetails({
           onOpenChange={open => {
             if (removing || removalInFlight.current) return
             setRemoveWalletOpen(open)
-            if (!open) setWalletRemovalAccountIds(null)
+            if (!open) {
+              setWalletRemovalAccountIds(null)
+              setRemovesLastWallet(false)
+            }
           }}
         >
           <DialogContent position="bottom" closeDisabled={removing}>
@@ -563,10 +570,12 @@ function AccountDetails({
             <RemoveWalletContent
               walletId={walletId}
               accountId={accountId}
+              removesLastWallet={removesLastWallet}
               onRemove={removeVerifiedWallet}
               onCancel={() => {
                 setRemoveWalletOpen(false)
                 setWalletRemovalAccountIds(null)
+                setRemovesLastWallet(false)
               }}
               onViewBackup={() =>
                 navigate(`/view-seed-phrase?walletId=${encodeURIComponent(walletId)}`)

@@ -20,13 +20,30 @@ export interface ActiveAccountPointer {
   readonly accountId: string
 }
 
-/**
- * The account that must become the Storage V2 active account after a removal.
- * Removal updates the V1 pointer with `firstProjectedAccount`, which skips a
- * cold wallet that is not usable on this network. The Storage V2 snapshot uses
- * a different fallback, so the UI reloads addresses against the wrong account
- * unless this pointer is persisted before the catalog refresh.
- */
+export type WalletRemovalDecision = 'incremental' | 'wipe'
+
+export function decideWalletRemoval(input: {
+  readonly targetWalletId: string
+  readonly retainedWalletIds: readonly string[]
+  readonly snapshot: {
+    readonly keyDomainIds: readonly string[]
+    readonly accountKeyDomainIds: readonly string[]
+  }
+}): WalletRemovalDecision {
+  if (input.retainedWalletIds.some(walletId => walletId !== input.targetWalletId)) {
+    return 'incremental'
+  }
+  if (input.snapshot.keyDomainIds.some(keyDomainId => keyDomainId !== input.targetWalletId)) {
+    return 'incremental'
+  }
+  if (
+    input.snapshot.accountKeyDomainIds.some(keyDomainId => keyDomainId !== input.targetWalletId)
+  ) {
+    return 'incremental'
+  }
+  return 'wipe'
+}
+
 export function activeAccountSelectionAfterRemoval(
   previous: Pick<WalletMetadataState, 'currentWalletId' | 'currentAccountId'>,
   current: Pick<WalletMetadataState, 'currentWalletId' | 'currentAccountId'>,

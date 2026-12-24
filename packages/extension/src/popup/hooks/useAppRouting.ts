@@ -13,6 +13,7 @@ import {
   didCredentialSessionEnd,
   didCredentialSessionStart
 } from '@/core/wallet/credential-session-state'
+import { sessionEndDestination } from '@/core/wallet/session-end-destination'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
@@ -65,32 +66,45 @@ export function useAppRouting() {
   const walletEntryRoute = useRef(resolveWalletEntryRoute(window.location.hash))
 
   const routeToUnlock = useCallback(() => {
-    // A wipe clears storage after this page cached its catalog flag.
     void (async () => {
       try {
-        await rehydrateWalletStore()
-        const projected = useWalletStore.getState().wallets.length > 0
-        const native = projected ? false : await accountNetworksClient.hasWallet()
-        if (!projected && !native) {
-          if (isDApp.current) {
-            window.close()
-            return
+        const destinationFor = (
+          presence: Awaited<ReturnType<typeof accountNetworksClient.readPresence>>
+        ) =>
+          sessionEndDestination({
+            wiping: presence.wiping,
+            hasWallet: presence.hasWallet,
+            isDApp: isDApp.current,
+            pathname: pathnameRef.current
+          })
+        const waitUntilSettled = async () => {
+          let presence = await accountNetworksClient.readPresence()
+          let attempt = 0
+          while (destinationFor(presence) === 'wait') {
+            await waitForDelayOrAbort(Math.min(50 * 2 ** Math.min(attempt++, 3), 200))
+            presence = await accountNetworksClient.readPresence()
           }
-          replace('/onboarding')
-          return
+          return presence
         }
-        if (location.pathname === '/unlock') return
-        if (isDApp.current) {
+        const presence = await waitUntilSettled()
+        await rehydrateWalletStore()
+        const destination = destinationFor(presence)
+        if (destination === 'close') {
           window.close()
           return
         }
-        const target = `${location.pathname}${location.search || ''}`
+        if (destination === 'onboarding') {
+          replace('/onboarding')
+          return
+        }
+        if (destination === 'stay') return
+        const target = `${pathnameRef.current}${location.search || ''}`
         replace(`/unlock?redirect=${encodeURIComponent(target)}`)
       } catch (error) {
         console.error('[useAppRouting] Session routing failed:', error)
       }
     })()
-  }, [location.pathname, location.search, replace])
+  }, [location.search, replace])
 
   // Auto-lock handler
   const handleAutoLock = useCallback(

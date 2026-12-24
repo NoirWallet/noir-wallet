@@ -1706,13 +1706,17 @@ for (const kind of ['account', 'wallet'] as const) {
       await expect(
         requestVerifiedRemoval(popup, { kind, walletId, accountId }, password)
       ).resolves.toMatchObject({
-        error: expect.stringMatching(/last wallet/i)
+        success: true
       })
-      await expect(
-        popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_WALLET_SESSION_STATE' }))
-      ).resolves.toMatchObject({ active: true })
     }
     await openIntegrationPage(popup, extensionId)
+    if (kind === 'wallet') {
+      await expect(
+        popup.evaluate(() =>
+          window.credentialRepositoryIntegration!.inspectProductionV2DatabasePresence()
+        )
+      ).resolves.toEqual({ credentialDatabasePresent: true, storageDatabasePresent: true })
+    }
     await expect(
       popup.evaluate(
         target => window.credentialRepositoryIntegration!.inspectProductionV2Removal(target),
@@ -1728,6 +1732,68 @@ for (const kind of ['account', 'wallet'] as const) {
     })
   })
 }
+
+test('removing the last production wallet wipes Storage V2 and allows setup again', async ({
+  popup,
+  extensionId
+}) => {
+  test.setTimeout(180_000)
+  const password = 'production-last-wallet-removal-password'
+  await openIntegrationPage(popup, extensionId)
+  const target = await popup.evaluate(
+    password =>
+      window.credentialRepositoryIntegration!.prepareProductionV2Removal(password, 'wallet'),
+    password
+  )
+  await popup.goto(`chrome-extension://${extensionId}/index.html`)
+  await waitForBackgroundWalletInitialization(popup)
+  await expect(
+    popup.evaluate(
+      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+      password
+    )
+  ).resolves.toMatchObject({ success: true })
+  await expect(requestVerifiedRemoval(popup, target, password)).resolves.toMatchObject({
+    success: true
+  })
+  await expect(
+    requestVerifiedRemoval(
+      popup,
+      {
+        kind: 'wallet',
+        walletId: 'wallet:retained-v1-e2e',
+        accountId: 'account:retained-v1-e2e:0'
+      },
+      password
+    )
+  ).resolves.toMatchObject({ success: true })
+
+  await expect(
+    popup.evaluate(() => chrome.runtime.sendMessage({ type: 'GET_ACCOUNT_NETWORKS' }))
+  ).resolves.toMatchObject({ result: null })
+
+  await openIntegrationPage(popup, extensionId)
+  await expect(
+    popup.evaluate(() =>
+      window.credentialRepositoryIntegration!.inspectProductionV2DatabasePresence()
+    )
+  ).resolves.toEqual({ credentialDatabasePresent: false, storageDatabasePresent: false })
+
+  await popup.goto(`chrome-extension://${extensionId}/index.html`)
+  await waitForBackgroundWalletInitialization(popup)
+  await expect(
+    popup.evaluate(() =>
+      chrome.runtime.sendMessage({
+        type: 'PROVISION_PRIMARY_SOFTWARE_WALLET',
+        mode: 'import',
+        mnemonic: `${'abandon '.repeat(11)}about`,
+        password: 'TestWallet123!',
+        accountName: 'Account 1',
+        birthdayHeight: 3000000
+      })
+    )
+  ).resolves.toMatchObject({ success: true })
+})
 
 for (const scenario of [
   { interrupt: 'after-stage' as const, error: 'TEST_INTERRUPT_AFTER_STAGE' },

@@ -19,6 +19,7 @@ import {
   parseHardwareCredentialMetadata,
   type HardwareCredentialMetadata
 } from '@/core/keyring/domain'
+import type { ActiveWalletPresence } from '@/core/wallet/session-end-destination'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashAccountIndexFromPath } from '@/lib/zcash-derivation'
 import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
@@ -564,20 +565,34 @@ function resolveProductionChains(): AddressGatedChainRegistry {
   )
 }
 
+function parseActiveWalletPresence(response: unknown): ActiveWalletPresence {
+  if (
+    typeof response !== 'object' ||
+    response === null ||
+    Array.isArray(response) ||
+    typeof (response as { hasWallet?: unknown }).hasWallet !== 'boolean' ||
+    typeof (response as { wiping?: unknown }).wiping !== 'boolean'
+  ) {
+    throw new AccountNetworksClientError('unavailable', 'Wallet status unavailable')
+  }
+  return {
+    hasWallet: (response as { hasWallet: boolean }).hasWallet,
+    wiping: (response as { wiping: boolean }).wiping
+  }
+}
+
 export const accountNetworksClient = Object.freeze({
   hasWallet: async (): Promise<boolean> => {
     const response: unknown = await chrome.runtime.sendMessage({
       type: 'GET_ACTIVE_WALLET_PRESENCE'
     })
-    if (
-      typeof response !== 'object' ||
-      response === null ||
-      Array.isArray(response) ||
-      typeof (response as { hasWallet?: unknown }).hasWallet !== 'boolean'
-    ) {
-      throw new AccountNetworksClientError('unavailable', 'Wallet status unavailable')
-    }
-    return (response as { hasWallet: boolean }).hasWallet
+    return parseActiveWalletPresence(response).hasWallet
+  },
+  readPresence: async (): Promise<ActiveWalletPresence> => {
+    const response: unknown = await chrome.runtime.sendMessage({
+      type: 'GET_ACTIVE_WALLET_PRESENCE'
+    })
+    return parseActiveWalletPresence(response)
   },
   readCachedCatalog: (scope: string): AccountNetworksCatalogView | null => {
     observeCatalogInvalidation()

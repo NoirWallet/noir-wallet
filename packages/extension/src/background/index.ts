@@ -6831,7 +6831,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
   if (message.type === 'REMOVE_WALLET') {
     walletCleanupCoordinator
       .removeWallet(message.walletId, message.accountIds, message.verification)
-      .then(() => sendResponse({ success: true }))
+      .then(async wiped => {
+        if (wiped) {
+          await scheduleMultichainRuntimeReload(undefined, true, false).catch(() => {
+            console.warn('[Multichain Runtime] Reload after wallet reset failed')
+          })
+        }
+        sendResponse({ success: true })
+      })
       .catch(error =>
         sendResponse({
           error: error instanceof Error ? error.message : 'Wallet cleanup failed'
@@ -7470,7 +7477,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ error: 'Unauthorized runtime message sender' })
       return true
     }
-    void enqueueWalletSessionTransition(async () => {
+    const readHasWallet = async () => {
       await walletMetadataReady
       await waitForHydration()
       if (
@@ -7480,8 +7487,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return true
       await credentialLifecycle.assertWalletSetupAvailable()
       return false
-    }).then(
-      hasWallet => sendResponse({ hasWallet }),
+    }
+    const wiping = walletCleanupCoordinator.isWiping()
+    void (wiping ? readHasWallet() : enqueueWalletSessionTransition(readHasWallet)).then(
+      hasWallet => sendResponse({ hasWallet, wiping: walletCleanupCoordinator.isWiping() }),
       () => sendResponse({ error: 'Wallet status unavailable' })
     )
     return true
