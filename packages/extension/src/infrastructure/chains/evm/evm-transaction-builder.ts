@@ -50,7 +50,6 @@ export const EVM_TRANSACTION_ERROR_CODES = Object.freeze([
   'simulation-failed',
   'minimum-return-not-met',
   'stale-nonce',
-  'nonce-recovery-required',
   'nonce-queue-unavailable',
   'reviewed-fee-cap-too-low',
   'fee-overflow'

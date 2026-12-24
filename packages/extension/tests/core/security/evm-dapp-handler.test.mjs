@@ -1711,13 +1711,15 @@ test.describe('Background EVM dApp handler', () => {
     })
   })
 
-  test('reports a blocked send queue without opening or persisting a signing review', async () => {
-    const notices = []
+  test('reports an unverifiable send queue without opening or persisting a signing review', async () => {
+    let notices = 0
     const { handler, approvalCalls, persistedOperations } = harness({
-      onSendQueueBlocked: async reason => notices.push(reason),
+      onSendQueueBlocked: async () => {
+        notices++
+      },
       transferController: {
         prepareContractCall: async () => {
-          throw new EvmTransactionError('nonce-recovery-required', 'Internal nonce details')
+          throw new EvmTransactionError('nonce-queue-unavailable', 'Internal nonce details')
         }
       }
     })
@@ -1739,10 +1741,13 @@ test.describe('Background EVM dApp handler', () => {
         origin,
         {}
       )
-    ).rejects.toMatchObject({ code: -32000, message: expect.stringContaining('Open Activity') })
+    ).rejects.toMatchObject({
+      code: -32000,
+      message: 'Unable to verify the send queue. Try again.'
+    })
     expect(approvalCalls.map(call => call.action)).toEqual(['evmConnect'])
     expect(persistedOperations).toEqual([])
-    expect(notices).toEqual(['nonce-recovery-required'])
+    expect(notices).toBe(1)
   })
 
   test('rejects and releases a prepared transfer when permission is revoked after approval', async () => {

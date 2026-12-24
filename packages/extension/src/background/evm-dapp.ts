@@ -11,11 +11,7 @@ import { accountContextTransition } from './account-context-transition'
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
 import { credentialSession } from './credential-session'
 import { dappHandler } from './dapp-handler'
-import {
-  BackgroundEvmDAppHandler,
-  type EvmDAppSendQueueBlock,
-  type EvmDAppTabInfo
-} from './evm-dapp-handler'
+import { BackgroundEvmDAppHandler, type EvmDAppTabInfo } from './evm-dapp-handler'
 import { Eip1193ProviderError, type ParsedEip1193ChainRequest } from '@/core/dapp/eip1193'
 import { readWalletMetadata, setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
 import { rehydrateWalletStore } from '@/store/wallet-store'
@@ -39,15 +35,13 @@ import { EvmDAppPrivateTransferCoordinator } from './evm-dapp-private-transfer'
 import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
 import { NEAR_INTENTS_TRANSACTION_MONITOR_ALARM } from './near-intents-transaction-monitor'
 
-async function notifySendQueueBlocked(reason: EvmDAppSendQueueBlock): Promise<void> {
+async function notifySendQueueBlocked(): Promise<void> {
   await chrome.notifications.create(SEND_QUEUE_NOTIFICATION_ID, {
     type: 'basic',
     iconUrl: chrome.runtime.getURL('icons/icon128.png'),
     title: 'Transaction not sent',
     message:
-      reason === 'nonce-recovery-required'
-        ? 'An earlier transaction needs attention. In Activity, choose Recover transaction.'
-        : 'Unable to verify the send queue. In Activity, choose Recover transaction to check it again.'
+      'Unable to verify the send queue. Check your pending transactions in Activity and try again.'
   })
 }
 

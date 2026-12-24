@@ -1,12 +1,17 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '@iconify/react'
 import type { ActivityItem, ActivityScope } from '@/core/activity'
+import type { EvmNonceRecoveryState } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import { useEvmActivityRecovery } from '@/popup/hooks/useEvmActivityRecovery'
+import {
+  useEvmActivityRecovery,
+  useEvmRecoveryNetworks
+} from '@/popup/hooks/useEvmActivityRecovery'
 import type { AccountNetworkView } from '@/popup/services/account-networks-client'
 import { isSelectableChainFamily } from '@/popup/services/chain-selection-availability'
 import {
   getEvmActivityRecoveryNetworks,
+  getRecoverableEvmActivity,
   type EvmActivityRecoveryNetwork,
   type EvmActivityRecoveryTarget
 } from '@/popup/services/evm-activity-recovery'
@@ -26,16 +31,18 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 function EvmRecoveryQueue({
   target,
   network,
+  items,
   networkControl,
   onItemClick
 }: {
   readonly target: EvmActivityRecoveryTarget
-  readonly network: EvmActivityRecoveryNetwork
+  readonly network: EvmActivityRecoveryNetwork & { readonly recovery: EvmNonceRecoveryState }
+  readonly items: readonly ActivityItem[]
   readonly networkControl: ReactNode
   readonly onItemClick: (item: ActivityItem) => void
 }) {
-  const { queue, review, busy, error, outcome, check, retry, prepare, back, approve } =
-    useEvmActivityRecovery(target)
+  const { recovery, review, busy, error, outcome, check, retry, prepare, back, approve } =
+    useEvmActivityRecovery(target, network.recovery)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const reviewing = review !== null
   const wasReviewing = useRef(false)
@@ -44,15 +51,11 @@ function EvmRecoveryQueue({
     wasReviewing.current = reviewing
   }, [reviewing])
 
-  const canRetry = queue?.recovery?.action === 'retry-broadcast'
-  const canReview = queue?.recovery?.action === 'fill-gap'
+  const pending = recovery ? getRecoverableEvmActivity(items, target) : []
+  const canRetry = recovery?.action === 'retry-broadcast'
+  const canReview = recovery?.action === 'fill-gap'
   const primaryAction = canRetry ? 'retry' : canReview ? 'prepare' : 'check'
-  const status =
-    outcome ??
-    (busy === 'approve' ? 'Submitting recovery…' : null) ??
-    (queue?.recovery === null && !queue.unavailable && queue.pending.length === 0
-      ? 'No nonce recovery needed.'
-      : null)
+  const status = outcome ?? (busy === 'approve' ? 'Submitting recovery…' : null)
 
   return (
     <>
@@ -86,21 +89,14 @@ function EvmRecoveryQueue({
           <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
             {networkControl}
             {error && <InlineError message={<span>{error}</span>} />}
-            {queue?.unavailable && (
-              <InlineError
-                message="Unable to verify the transaction queue."
-                tone="warning"
-                role="alert"
-              />
-            )}
             {status && (
               <p role="status" className="text-sm text-muted">
                 {status}
               </p>
             )}
-            {queue?.pending.length ? (
+            {pending.length > 0 && (
               <div className="divide-y divide-border overflow-hidden rounded-lg bg-wallet-surface">
-                {queue.pending.map(item => (
+                {pending.map(item => (
                   <Button
                     key={item.id}
                     type="button"
@@ -122,7 +118,7 @@ function EvmRecoveryQueue({
                   </Button>
                 ))}
               </div>
-            ) : null}
+            )}
           </div>
           <div className="flex shrink-0 flex-col items-center gap-2 px-4 pb-5">
             <Button
@@ -164,12 +160,18 @@ export function EvmActivityRecovery({
   network,
   executionMode,
   accountNetworks,
+  items,
+  selectedChainIds,
+  pendingEvmChainKey,
   onItemClick
 }: {
   readonly scope: ActivityScope
   readonly network: Network
   readonly executionMode: 'main' | 'private'
   readonly accountNetworks: readonly AccountNetworkView[]
+  readonly items: readonly ActivityItem[]
+  readonly selectedChainIds: readonly string[]
+  readonly pendingEvmChainKey: string
   readonly onItemClick: (item: ActivityItem) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -177,17 +179,19 @@ export function EvmActivityRecovery({
   const [chainId, setChainId] = useState('')
   const networkButtonRef = useRef<HTMLButtonElement>(null)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
-  if (!isSelectableChainFamily('evm', __ENABLED_CHAIN_FEATURE_FLAGS__)) return null
-  const networks = getEvmActivityRecoveryNetworks(
-    accountNetworks,
-    network,
-    endpointSettings,
-    executionMode
+  const eligible = isSelectableChainFamily('evm', __ENABLED_CHAIN_FEATURE_FLAGS__)
+    ? getEvmActivityRecoveryNetworks(accountNetworks, network, endpointSettings, executionMode)
+    : []
+  const networks = useEvmRecoveryNetworks(
+    eligible.filter(entry => selectedChainIds.includes(entry.chainId)),
+    scope,
+    executionMode,
+    pendingEvmChainKey,
+    open
   )
-  const selected =
-    networks.find(entry => entry.chainId === chainId) ??
-    (networks.length === 1 ? networks[0] : undefined)
-  if (networks.length === 0) return null
+  const selected = networks.find(entry => entry.chainId === chainId) ?? networks[0]
+  if (!selected) return null
+  const multiple = networks.length > 1
 
   const updateOpen = (next: boolean) => {
     setOpen(next)
@@ -197,7 +201,22 @@ export function EvmActivityRecovery({
     }
   }
 
-  const networkControl = (
+  const networkLabel = (
+    <span className="flex min-w-0 items-center gap-2">
+      <ChainIcon
+        chain={selected.icon}
+        width={20}
+        height={20}
+        showTooltip={false}
+        aria-hidden="true"
+      />
+      <span className="truncate">{selected.name}</span>
+      {multiple && (
+        <Icon icon="lucide:chevron-down" className="size-4 text-muted" aria-hidden="true" />
+      )}
+    </span>
+  )
+  const networkControl = multiple ? (
     <Button
       ref={networkButtonRef}
       type="button"
@@ -208,16 +227,10 @@ export function EvmActivityRecovery({
       onClick={() => setNetworkPickerOpen(true)}
     >
       <span className="text-muted">Network</span>
-      <span className="flex min-w-0 items-center gap-2">
-        {selected && (
-          <span className="flex shrink-0" aria-hidden="true">
-            <ChainIcon chain={selected.icon} width={20} height={20} showTooltip={false} />
-          </span>
-        )}
-        <span className="truncate">{selected?.name ?? 'Select network'}</span>
-        <Icon icon="lucide:chevron-down" className="size-4 text-muted" aria-hidden="true" />
-      </span>
+      {networkLabel}
     </Button>
+  ) : (
+    <TransactionActionRow label="Network">{networkLabel}</TransactionActionRow>
   )
 
   return (
@@ -229,7 +242,17 @@ export function EvmActivityRecovery({
           variant="ghost"
           className="rounded-lg text-[13px] text-wallet-secondary hover:bg-wallet-selected"
         >
-          <Icon icon="lucide:history" className="size-4" aria-hidden="true" />
+          {multiple ? (
+            <Icon icon="lucide:history" className="size-4" aria-hidden="true" />
+          ) : (
+            <ChainIcon
+              chain={selected.icon}
+              width={16}
+              height={16}
+              showTooltip={false}
+              aria-hidden="true"
+            />
+          )}
           Recover transaction
         </Button>
       </DialogTrigger>
@@ -237,56 +260,35 @@ export function EvmActivityRecovery({
         <DialogDescription className="sr-only">
           Check the transaction queue on a network.
         </DialogDescription>
-        {selected ? (
-          <EvmRecoveryQueue
-            key={JSON.stringify([selected.chainId, selected.address])}
-            target={{
-              scope,
-              chainId: selected.chainId,
-              address: selected.address,
-              executionMode
-            }}
-            network={selected}
-            networkControl={networkControl}
-            onItemClick={item => {
-              updateOpen(false)
-              onItemClick(item)
-            }}
-          />
-        ) : (
-          <>
-            <DialogTitle className="px-4 pt-5 pb-4 pr-14 leading-6">
-              Recover transaction
-            </DialogTitle>
-            <div className="space-y-4 px-4 pb-5">
-              {networkControl}
-              <Button
-                type="button"
-                size="wallet"
-                className="w-full disabled:bg-wallet-surface disabled:text-muted disabled:opacity-100"
-                disabled
-              >
-                Check transaction queue
-              </Button>
-            </div>
-          </>
-        )}
-        <ChainSelector
-          open={open && networkPickerOpen}
-          onOpenChange={setNetworkPickerOpen}
-          onCloseAutoFocus={event => {
-            if (!networkButtonRef.current) return
-            event.preventDefault()
-            networkButtonRef.current.focus()
+        <EvmRecoveryQueue
+          key={JSON.stringify([selected.chainId, selected.address])}
+          target={{ scope, chainId: selected.chainId, address: selected.address, executionMode }}
+          network={selected}
+          items={items}
+          networkControl={networkControl}
+          onItemClick={item => {
+            updateOpen(false)
+            onItemClick(item)
           }}
-          options={networks.map(entry => ({
-            id: entry.chainId,
-            name: entry.name,
-            icon: entry.icon
-          }))}
-          selectedId={selected?.chainId}
-          onSelect={setChainId}
         />
+        {multiple && (
+          <ChainSelector
+            open={open && networkPickerOpen}
+            onOpenChange={setNetworkPickerOpen}
+            onCloseAutoFocus={event => {
+              if (!networkButtonRef.current) return
+              event.preventDefault()
+              networkButtonRef.current.focus()
+            }}
+            options={networks.map(entry => ({
+              id: entry.chainId,
+              name: entry.name,
+              icon: entry.icon
+            }))}
+            selectedId={selected.chainId}
+            onSelect={setChainId}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )

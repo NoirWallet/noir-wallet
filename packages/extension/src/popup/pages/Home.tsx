@@ -1220,7 +1220,7 @@ export function Home({
                   filterDomain={assetDomain}
                   showToolbar={!activityFilterAssetId}
                   showStatusFilter={isShieldView}
-                  toolbarAction={
+                  toolbarAction={activity =>
                     !activityFilterAssetId &&
                     !accountContextChanging &&
                     storageV2Account?.active &&
@@ -1234,6 +1234,7 @@ export function Home({
                           accountId: storageV2Account.accountId
                         }}
                         network={currentNetwork}
+                        {...activity}
                         executionMode={assetDomain === 'private' ? 'private' : 'main'}
                         accountNetworks={
                           assetDomain === 'private'

@@ -176,11 +176,6 @@ export interface EvmWalletClient {
     executionMode: 'main' | 'private',
     feeSelection: EvmFeeSelection
   ) => Promise<EvmFeeEstimate>
-  readonly estimateNonceRecoveryFee: (
-    chainId: string,
-    executionMode: 'main' | 'private',
-    feeSelection: EvmFeeSelection
-  ) => Promise<EvmFeeEstimate>
   readonly getNonceRecovery: (
     chainId: string,
     executionMode?: 'main' | 'private'
@@ -976,29 +971,6 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
           action,
           chainId: parsedChainId,
           originalTransactionId: parsedTransactionId,
-          executionMode,
-          feeSelection: parsedFeeSelection
-        },
-        value => parseFeeEstimate(value, parsedChainId, false)
-      )
-    },
-    estimateNonceRecoveryFee: async (
-      chainId: string,
-      executionMode: 'main' | 'private',
-      feeSelection: EvmFeeSelection
-    ) => {
-      const parsedChainId = parseClientInput(() => parseChainId(chainId).id)
-      const parsedFeeSelection = parseClientInput(() => parseEvmFeeSelection(feeSelection))
-      if (!parsedChainId.startsWith('eip155:')) {
-        throw new EvmWalletClientError(
-          'invalid-request',
-          'Invalid EVM nonce recovery estimate request'
-        )
-      }
-      return send(
-        {
-          type: 'ESTIMATE_EVM_NONCE_RECOVERY_FEE',
-          chainId: parsedChainId,
           executionMode,
           feeSelection: parsedFeeSelection
         },
