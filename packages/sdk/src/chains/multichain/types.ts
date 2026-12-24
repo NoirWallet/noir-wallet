@@ -142,7 +142,7 @@ export interface NoirProvisionPeaBatchResult {
  */
 export interface NoirAuthorizeWorkflowTaskParams {
   taskSequence: number
-  /** At least one minute and at most 7 days, counted from the user's approval. */
+  /** At least one minute and at most one hour, counted from the user's approval. */
   durationMs: number
   /** Authorizes the task's Solana legs. Give exactly one of `solana` and `bsc`. */
   solana?: {
@@ -258,7 +258,7 @@ export interface NoirFundTaskFromShieldParams {
    * to trade in bnbZEC must name `weiCap`. The answer's `authorization` says when the grant ends.
    */
   authorize?: {
-    /** At least one minute and at most 7 days, counted from the user's approval. */
+    /** At least one minute and at most one hour, counted from the user's approval. */
     durationMs: number
     tokens: readonly string[]
     /** In wei of BNB, or of bnbZEC under `pay` (18 decimals). */

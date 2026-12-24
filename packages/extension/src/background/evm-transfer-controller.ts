@@ -451,28 +451,6 @@ export class BackgroundEvmTransferController {
     })
   }
 
-  async estimateNonceRecoveryFee(
-    executionModeValue: unknown = 'main',
-    feeSelectionValue?: unknown
-  ): Promise<EvmFeeEstimate> {
-    const feeSelection = parseEvmFeeSelection(feeSelectionValue ?? { kind: 'tier', tier: 'fast' })
-    if (executionModeValue !== 'main' && executionModeValue !== 'private') {
-      throw new Error('Invalid EVM nonce recovery execution mode')
-    }
-    return accountContextTransition.runActiveOperation(async () => {
-      const context = await this.requireActiveContext()
-      const executionAccount =
-        executionModeValue === 'private'
-          ? (await this.signing.select(context, executionModeValue)).executionAccount
-          : undefined
-      return this.orchestrator.estimateNonceRecoveryFee({
-        chainAccount: context.chainAccount,
-        ...(executionAccount === undefined ? {} : { executionAccount }),
-        feeSelection
-      })
-    })
-  }
-
   private async prepareReplacement(
     action: 'cancel' | 'speed-up',
     originalTransactionIdValue: string,

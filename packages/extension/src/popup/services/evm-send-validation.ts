@@ -205,9 +205,6 @@ export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): s
   if (error.code === 'network-unavailable') {
     return 'The network is unavailable. Check your connection and try again.'
   }
-  if (error.code === 'nonce-recovery-required') {
-    return 'An earlier transaction needs attention. Open Activity in this balance mode and choose Recover transaction.'
-  }
   if (error.code === 'nonce-queue-unavailable') {
     return 'Check your pending transactions in Activity before sending.'
   }

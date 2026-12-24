@@ -367,7 +367,24 @@ test('reserves spend against the remaining caps', () => {
   expect(evaluate(spentTask, sweepToShield)).toEqual({ allowed: false, reason: 'cap-exceeded' })
 })
 
+test('restores legacy task grants without extending the first hour or resetting spend', () => {
+  const task = authorizedTask()
+  const { authorizedAt } = task.authorization
+  const spent = { lamports: '45000', tokens: [] }
+  const restored = parseTaskPeaTask({
+    ...task,
+    authorization: { ...task.authorization, spent, expiresAt: authorizedAt + 7 * 24 * 3_600_000 }
+  })
+  expect(restored.authorization.spent).toEqual(spent)
+  expect(evaluate(restored, sweepToShield, { now: authorizedAt + 3_599_999 }).allowed).toBe(true)
+  expect(evaluate(restored, sweepToShield, { now: authorizedAt + 3_600_000 })).toEqual({
+    allowed: false,
+    reason: 'expired'
+  })
+})
+
 test('stores at most one bounded authorization per task', () => {
+  expect(() => authorizedTask({}, 3_600_001)).toThrow('durationMs')
   const task = authorizedTask()
   expect(parseTaskPeaTask(JSON.parse(JSON.stringify(task)))).toEqual(task)
   expect(revokeTaskPeaAuthorization(task, 5_000).authorization).toBeUndefined()

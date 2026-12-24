@@ -1096,10 +1096,6 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     },
     optional: { executionMode: value => value === 'main' || value === 'private' }
   },
-  ESTIMATE_EVM_NONCE_RECOVERY_FEE: {
-    required: { chainId: isShortString, feeSelection: isEvmFeeSelection },
-    optional: { executionMode: value => value === 'main' || value === 'private' }
-  },
   GET_EVM_NONCE_RECOVERY: {
     required: { chainId: isShortString },
     optional: { executionMode: value => value === 'main' || value === 'private' }
@@ -1643,7 +1639,6 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     PREPARE_EVM_CANCEL: ['extension-page'],
     PREPARE_EVM_SPEED_UP: ['extension-page'],
     ESTIMATE_EVM_REPLACEMENT_FEE: ['extension-page'],
-    ESTIMATE_EVM_NONCE_RECOVERY_FEE: ['extension-page'],
     GET_EVM_NONCE_RECOVERY: ['extension-page'],
     PREPARE_EVM_NONCE_RECOVERY: ['extension-page'],
     GET_PENDING_EVM_TRANSFER: ['extension-page'],

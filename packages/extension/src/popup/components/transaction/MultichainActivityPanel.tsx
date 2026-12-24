@@ -74,7 +74,11 @@ interface MultichainActivityPanelProps {
   readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
   readonly showToolbar?: boolean
   readonly showStatusFilter?: boolean
-  readonly toolbarAction?: ReactNode
+  readonly toolbarAction?: (context: {
+    selectedChainIds: readonly string[]
+    pendingEvmChainKey: string
+    items: readonly ActivityItem[]
+  }) => ReactNode
   readonly pageSize?: number
   readonly localPagination?: boolean
   readonly historyFooter?: ReactNode
@@ -731,7 +735,7 @@ export function MultichainActivityPanel({
         }
       />
       {statusControl}
-      {toolbarAction}
+      {toolbarAction?.({ selectedChainIds, pendingEvmChainKey, items: visibleModel?.items ?? [] })}
     </NetworkFilterToolbar>
   ) : statusControl ? (
     <div className="shrink-0 px-4 py-3">{statusControl}</div>

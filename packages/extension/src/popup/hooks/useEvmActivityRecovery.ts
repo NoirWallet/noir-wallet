@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { ActivityItem } from '@/core/activity'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { EvmNonceRecoveryState } from '@/infrastructure/chains/evm'
+import { shareInFlight } from '@/lib/async-utils'
+import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'
 import {
   EvmWalletClientError,
   evmWalletClient,
@@ -14,16 +15,79 @@ import {
   resumeHardwareExternalSignature
 } from '@/popup/services/wallet-signing'
 import {
-  getRecoverableEvmActivity,
   readEvmActivityRecoveryReview,
   wasEvmActivityBroadcast,
+  type EvmActivityRecoveryNetwork,
   type EvmActivityRecoveryTarget
 } from '@/popup/services/evm-activity-recovery'
 
-type QueueCheck = {
-  readonly recovery: EvmNonceRecoveryState | null
-  readonly pending: readonly ActivityItem[]
-  readonly unavailable: boolean
+const RECOVERY_RECHECK_MS = 15_000
+
+export function useEvmRecoveryNetworks(
+  networks: readonly EvmActivityRecoveryNetwork[],
+  scope: EvmActivityRecoveryTarget['scope'],
+  executionMode: EvmActivityRecoveryTarget['executionMode'],
+  pendingEvmChainKey: string,
+  open: boolean
+) {
+  const chainKey = networks.map(entry => entry.chainId).join(',')
+  const scopeKey = JSON.stringify([
+    scope.keyDomainId,
+    scope.accountId,
+    executionMode,
+    networks.map(entry => [entry.chainId, entry.address])
+  ])
+  const [issues, setIssues] = useState<ReadonlyMap<string, EvmNonceRecoveryState>>(() => new Map())
+
+  useEffect(() => {
+    if (open || !chainKey) return
+    const pending = new Set(pendingEvmChainKey.split(','))
+    const timers = new Set<ReturnType<typeof setTimeout>>()
+    let generation = 0
+    const check = async (chainId: string, request: number) => {
+      const key = `${scopeKey}:${chainId}`
+      const recovery = await shareInFlight(`nonce-recovery:${key}`, () =>
+        evmWalletClient.getNonceRecovery(chainId, executionMode)
+      ).catch(() => null)
+      if (request !== generation || !isWalletPageActive()) return
+      setIssues(current => {
+        if (!recovery && !current.has(key)) return current
+        const next = new Map(current)
+        if (recovery) next.set(key, recovery)
+        else next.delete(key)
+        return next
+      })
+      if (recovery || pending.has(chainId)) {
+        const timer = setTimeout(() => {
+          timers.delete(timer)
+          void check(chainId, request)
+        }, RECOVERY_RECHECK_MS)
+        timers.add(timer)
+      }
+    }
+    const stop = () => {
+      generation++
+      timers.forEach(clearTimeout)
+      timers.clear()
+    }
+    const refresh = () => {
+      stop()
+      setIssues(new Map())
+      if (!isWalletPageActive()) return
+      for (const chainId of chainKey.split(',')) void check(chainId, generation)
+    }
+    const unsubscribe = watchWalletActivity(refresh)
+    refresh()
+    return () => {
+      unsubscribe()
+      stop()
+    }
+  }, [scopeKey, chainKey, executionMode, pendingEvmChainKey, open])
+
+  return networks.flatMap(entry => {
+    const recovery = issues.get(`${scopeKey}:${entry.chainId}`)
+    return recovery ? [{ ...entry, recovery }] : []
+  })
 }
 
 type RecoveryReview = NonNullable<ReturnType<typeof readEvmActivityRecoveryReview>>
@@ -34,11 +98,14 @@ function rejectReview(review: EvmTransferReview) {
   return evmWalletClient.rejectTransfer(review.graph.root.id).catch(() => {})
 }
 
-export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
+export function useEvmActivityRecovery(
+  target: EvmActivityRecoveryTarget,
+  initialRecovery: EvmNonceRecoveryState
+) {
   const { chainId, executionMode } = target
   const { activeAccount } = useActiveAccountNetworks()
   const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
-  const [queue, setQueue] = useState<QueueCheck | null>(null)
+  const [recovery, setRecovery] = useState<EvmNonceRecoveryState | null>(initialRecovery)
   const [review, setReview] = useState<RecoveryReview | null>(null)
   const [busy, setBusy] = useState<QueueAction | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,7 +137,7 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
       await perform(isCurrent)
     } catch (cause) {
       if (isCurrent()) {
-        setQueue(null)
+        setRecovery(null)
         setError(
           cause instanceof EvmWalletClientError && cause.code === 'insufficient-funds'
             ? 'Not enough funds for the network fee.'
@@ -86,49 +153,41 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
   }
 
   const readQueue = () => evmWalletClient.getNonceRecovery(chainId, executionMode)
-  const readLocalActivity = () =>
-    evmWalletClient.getActivity('read', executionMode, { chainIds: [chainId] })
-
   const reportCompletedRetry = async (transactionId: string, isCurrent: () => boolean) => {
-    const model = await readLocalActivity().catch(() => null)
+    const model = await evmWalletClient
+      .getActivity('read', executionMode, { chainIds: [chainId] })
+      .catch(() => null)
     if (!isCurrent() || !model || !wasEvmActivityBroadcast(model.items, target, transactionId)) {
       return false
     }
-    setQueue(null)
+    setRecovery(null)
     setOutcome('Transaction broadcast.')
     return true
   }
 
   const check = () =>
     run('check', async isCurrent => {
-      setQueue(null)
-      const [recovery, activity] = await Promise.allSettled([readQueue(), readLocalActivity()])
+      setRecovery(null)
+      const next = await readQueue()
       if (!isCurrent()) return
-      setQueue({
-        recovery: recovery.status === 'fulfilled' ? recovery.value : null,
-        pending:
-          activity.status === 'fulfilled' && activity.value
-            ? getRecoverableEvmActivity(activity.value.items, target)
-            : [],
-        unavailable: recovery.status === 'rejected'
-      })
+      setRecovery(next)
+      if (!next) setOutcome('No nonce recovery needed.')
     })
 
   const retry = () =>
     run('retry', async isCurrent => {
-      const expected = queue?.recovery
-      if (expected?.action !== 'retry-broadcast' || !expected.transactionId) return
-      const transactionId = expected.transactionId
+      if (recovery?.action !== 'retry-broadcast' || !recovery.transactionId) return
+      const transactionId = recovery.transactionId
       const next = await readQueue()
       if (!isCurrent()) return
       if (
         next?.action !== 'retry-broadcast' ||
-        next.pendingNonce !== expected.pendingNonce ||
+        next.pendingNonce !== recovery.pendingNonce ||
         next.transactionId !== transactionId
       ) {
         const broadcast = await reportCompletedRetry(transactionId, isCurrent)
         if (!broadcast && isCurrent()) {
-          setQueue(null)
+          setRecovery(null)
           setError('The transaction queue changed. Check it again.')
         }
         return
@@ -138,7 +197,7 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
         throw error
       })
       if (!submission || !isCurrent()) return
-      setQueue(null)
+      setRecovery(null)
       setOutcome(
         submission.status === 'broadcast'
           ? 'Transaction broadcast.'
@@ -148,21 +207,20 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
 
   const prepare = () =>
     run('prepare', async isCurrent => {
-      const expected = queue?.recovery
-      if (expected?.action !== 'fill-gap') return
+      if (recovery?.action !== 'fill-gap') return
       const next = await readQueue()
       if (!isCurrent()) return
-      if (next?.action !== 'fill-gap' || next.pendingNonce !== expected.pendingNonce) {
-        setQueue(null)
+      if (next?.action !== 'fill-gap' || next.pendingNonce !== recovery.pendingNonce) {
+        setRecovery(null)
         setError('The transaction queue changed. Check it again.')
         return
       }
       const transfer = await evmWalletClient.prepareNonceRecovery(chainId, executionMode)
-      const details = readEvmActivityRecoveryReview(transfer, target, expected.pendingNonce)
+      const details = readEvmActivityRecoveryReview(transfer, target, recovery.pendingNonce)
       if (!isCurrent() || !details) {
         await rejectReview(transfer)
         if (isCurrent()) {
-          setQueue(null)
+          setRecovery(null)
           setError('The recovery review changed. Check the transaction queue again.')
         }
         return
@@ -176,7 +234,7 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
     const transfer = pendingReview.current
     pendingReview.current = null
     setReview(null)
-    setQueue(null)
+    setRecovery(null)
     void rejectReview(transfer)
   }
 
@@ -186,7 +244,7 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
       if (!transfer) return
       pendingReview.current = null
       setReview(null)
-      setQueue(null)
+      setRecovery(null)
       if (transfer.review.expiresAt <= Date.now()) {
         await rejectReview(transfer)
         if (isCurrent()) setError('The review expired. Check the transaction queue again.')
@@ -237,5 +295,5 @@ export function useEvmActivityRecovery(target: EvmActivityRecoveryTarget) {
       }
     })
 
-  return { queue, review, busy, error, outcome, check, retry, prepare, back, approve }
+  return { recovery, review, busy, error, outcome, check, retry, prepare, back, approve }
 }

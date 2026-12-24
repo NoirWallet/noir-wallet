@@ -159,6 +159,17 @@ export interface EvmNonceRecoveryState {
   readonly transactionId?: TransactionId
 }
 
+interface LocalNonceQueue {
+  readonly chainId: ChainId
+  readonly sender: string
+  readonly terminal: readonly TransactionGraph[]
+  readonly candidates: readonly {
+    nonce: bigint
+    hash: string | undefined
+    knownNonMined: boolean
+  }[]
+}
+
 export interface PrepareEvmCancelInput {
   readonly chainAccount: ChainAccount
   readonly originalTransactionId: TransactionId
@@ -398,29 +409,6 @@ export class EvmTransferOrchestrator {
     return estimateBuiltEvmTransactionFee(prepared)
   }
 
-  async estimateNonceRecoveryFee(input: {
-    readonly chainAccount: ChainAccount
-    readonly executionAccount?: PeaEvmExecutionAccount
-    readonly feeSelection?: EvmFeeSelection
-  }): Promise<EvmFeeEstimate> {
-    const state = await this.getNonceRecovery(input)
-    if (state?.action !== 'fill-gap') {
-      throw new EvmTransactionError('stale-nonce', 'No EVM nonce gap remains')
-    }
-    const prepared = await buildEvmNonceRecoveryTransaction({
-      chainId: input.chainAccount.scope.chainId,
-      chainAccount: input.chainAccount,
-      ...(input.executionAccount === undefined ? {} : { executionAccount: input.executionAccount }),
-      assets: this.assets,
-      rpc: this.rpc,
-      nonce: state.pendingNonce,
-      feeSelection: input.feeSelection,
-      estimateOnly: true,
-      now: this.now
-    })
-    return estimateBuiltEvmTransactionFee(prepared)
-  }
-
   private async assertNoExistingReplacement(
     scope: TransactionAccountScope,
     chainId: ChainId,
@@ -611,11 +599,15 @@ export class EvmTransferOrchestrator {
       input.executionAccount ?? parseEvmAccountBinding(input.chainAccount, chainId)
     ).address.toLowerCase()
     const scope = normalizeScope(input.chainAccount.scope)
-    const queue = await this.readNonceQueue(scope, chainId, sender)
+    const local = await this.loadLocalNonceQueue(scope, chainId, sender)
+    let queue = local.candidates.length ? await this.readNonceQueue(local) : null
     for (const pending of await this.pendingStore.list()) {
       if (pending.phase !== 'signed' || !scopesMatch(pending.scope, scope)) continue
       const graph = await this.pendingStore.getReviewGraph(pending.transactionId)
-      if (!graph || this.graphNonce(graph, chainId, sender) !== queue.nextNonce) continue
+      const nonce = graph && this.graphNonce(graph, chainId, sender)
+      if (nonce === null) continue
+      queue ??= await this.readNonceQueue(local)
+      if (nonce !== queue.nextNonce) continue
       return Object.freeze({
         chainId,
         pendingNonce: queue.nextNonce.toString(),
@@ -624,6 +616,7 @@ export class EvmTransferOrchestrator {
         transactionId: pending.transactionId
       })
     }
+    if (!queue) return null
     if (queue.uncertainHead) throw nonceQueueUnavailable()
     if (queue.gapHighest === null) return null
     return Object.freeze({
@@ -993,12 +986,11 @@ export class EvmTransferOrchestrator {
     }
   }
 
-  private async readNonceQueue(
+  private async loadLocalNonceQueue(
     scope: TransactionAccountScope,
     chainId: ChainId,
-    sender: string,
-    signal?: AbortSignal
-  ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
+    sender: string
+  ): Promise<LocalNonceQueue> {
     const [persisted, terminal] = await Promise.all([
       this.repository.list({
         scope,
@@ -1026,6 +1018,13 @@ export class EvmTransferOrchestrator {
         }
       ]
     })
+    return { chainId, sender, terminal, candidates }
+  }
+
+  private async readNonceQueue(
+    { chainId, sender, terminal, candidates }: LocalNonceQueue,
+    signal?: AbortSignal
+  ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
     const observe = async (rpc: EvmNonceQueueRpc) => {
       const queue = await this.observeNonceQueue(rpc, sender, candidates, signal)
       for (const graph of terminal) {
@@ -1068,7 +1067,7 @@ export class EvmTransferOrchestrator {
   private async observeNonceQueue(
     rpc: EvmNonceQueueRpc,
     sender: string,
-    candidates: readonly { nonce: bigint; hash: string | undefined; knownNonMined: boolean }[],
+    candidates: LocalNonceQueue['candidates'],
     signal?: AbortSignal
   ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
     const pendingNonce = BigInt(await rpc.getPendingNonce(sender, signal))
@@ -1142,7 +1141,8 @@ export class EvmTransferOrchestrator {
     protectedTransactionId?: TransactionId,
     ignoredTransactionId?: TransactionId
   ): Promise<string> {
-    const queue = await this.readNonceQueue(scope, chainId, sender, signal)
+    const local = await this.loadLocalNonceQueue(scope, chainId, sender)
+    const queue = await this.readNonceQueue(local, signal)
     if (queue.uncertainHead) {
       throw nonceQueueUnavailable()
     }
@@ -1346,10 +1346,7 @@ export class EvmTransferOrchestrator {
     try {
       await this.assertApprovalNonce(pending, currentGraph, input.signal)
     } catch (error) {
-      if (
-        error instanceof EvmTransactionError &&
-        (error.code === 'stale-nonce' || error.code === 'nonce-recovery-required')
-      ) {
+      if (error instanceof EvmTransactionError && error.code === 'stale-nonce') {
         await this.failAwaitingApproval(pending, input.signal)
       }
       throw error
@@ -1453,12 +1450,8 @@ export class EvmTransferOrchestrator {
   ): Promise<void> {
     const prepared = pending.prepared
     if (prepared.kind === 'nonce-recovery') {
-      const queue = await this.readNonceQueue(
-        pending.scope,
-        prepared.chainId,
-        prepared.from,
-        signal
-      )
+      const local = await this.loadLocalNonceQueue(pending.scope, prepared.chainId, prepared.from)
+      const queue = await this.readNonceQueue(local, signal)
       const currentNonce = queue.nextNonce.toString()
       if (queue.gapHighest === null || currentNonce !== prepared.transaction.nonce) {
         throw new EvmTransactionError('stale-nonce', 'EVM nonce recovery state changed')

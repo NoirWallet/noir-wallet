@@ -106,7 +106,7 @@ export interface BackgroundEvmDAppHandlerOptions {
   readonly transferController: BackgroundEvmTransferController | null
   readonly privateTransfer?: EvmDAppPrivateTransferPort
   readonly onTransactionSubmitted?: () => Promise<void>
-  readonly onSendQueueBlocked?: (reason: EvmDAppSendQueueBlock) => Promise<void>
+  readonly onSendQueueBlocked?: () => Promise<void>
   readonly operationStore: Readonly<{
     put: (record: EvmDAppOperationRecord) => Promise<void>
     delete: (transactionId: string) => Promise<void>
@@ -134,23 +134,15 @@ export interface EvmDAppExecutionIdentity {
   readonly revision?: number
 }
 
-export type EvmDAppSendQueueBlock = 'nonce-recovery-required' | 'nonce-queue-unavailable'
-
-function sendQueueBlock(error: unknown): EvmDAppSendQueueBlock | null {
-  return error instanceof EvmTransactionError &&
-    (error.code === 'nonce-recovery-required' || error.code === 'nonce-queue-unavailable')
-    ? error.code
-    : null
+function isSendQueueUnavailable(error: unknown): boolean {
+  return error instanceof EvmTransactionError && error.code === 'nonce-queue-unavailable'
 }
 
 export function mapEvmTransactionPreparationError(error: unknown): unknown {
-  const reason = sendQueueBlock(error)
-  if (reason) {
+  if (isSendQueueUnavailable(error)) {
     return new Eip1193ProviderError(
       -32000,
-      reason === 'nonce-recovery-required'
-        ? 'Open Activity in Noir Wallet and choose Recover transaction before retrying. No transaction was sent.'
-        : createEvmWalletRuntimeError(reason).message
+      createEvmWalletRuntimeError('nonce-queue-unavailable').message
     )
   }
   return error instanceof EvmTransactionError && error.code === 'insufficient-funds'
@@ -947,7 +939,8 @@ export class BackgroundEvmDAppHandler {
           this.options.network.networkMode !== 'mainnet' ||
           !funding
         ) {
-          this.notifySendQueueBlock(error)
+          if (isSendQueueUnavailable(error))
+            void this.options.onSendQueueBlocked?.().catch(() => {})
           throw mapEvmTransactionPreparationError(error)
         }
         const decision = await this.options.approval.requestExternalApproval(
@@ -1323,8 +1316,9 @@ export class BackgroundEvmDAppHandler {
       return transactionHash.toLowerCase()
     } catch (error) {
       await reportSigningFailure?.(error)
-      this.notifySendQueueBlock(error)
-      throw sendQueueBlock(error) ? mapEvmTransactionPreparationError(error) : error
+      if (!isSendQueueUnavailable(error)) throw error
+      void this.options.onSendQueueBlocked?.().catch(() => {})
+      throw mapEvmTransactionPreparationError(error)
     } finally {
       if (privateState.prepared) await privateState.prepared.cancel().catch(() => {})
       if (!submitted) {
@@ -1333,11 +1327,6 @@ export class BackgroundEvmDAppHandler {
       }
       finishInlinePrompt?.()
     }
-  }
-
-  private notifySendQueueBlock(error: unknown): void {
-    const reason = sendQueueBlock(error)
-    if (reason) void this.options.onSendQueueBlocked?.(reason).catch(() => {})
   }
 
   private async signMessage(
