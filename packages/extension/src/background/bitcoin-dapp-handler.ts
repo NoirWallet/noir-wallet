@@ -29,6 +29,7 @@ import type {
   BackgroundBitcoinTransferReview
 } from './bitcoin-transfer-controller'
 import { mapBitcoinWalletRuntimeError } from './bitcoin-wallet-runtime-error'
+import { dappApprovalMetadata, type DAppTabInfo as BitcoinDAppTabInfo } from './dapp-document'
 import type { BitcoinTransactionRpc } from '@/infrastructure/chains/bitcoin'
 import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import { Buffer } from 'buffer'
@@ -100,19 +101,6 @@ export interface BackgroundBitcoinDAppHandlerOptions {
 export interface BitcoinDAppRequest {
   readonly method: BitcoinDAppRuntimeMethod
   readonly params?: readonly unknown[]
-}
-
-export interface BitcoinDAppTabInfo {
-  readonly title?: string
-  readonly favIconUrl?: string
-  readonly pageUrl?: string
-}
-
-function dappApprovalMetadata(tabInfo: BitcoinDAppTabInfo): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-    ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-  })
 }
 
 interface ActiveBitcoinDAppAccount {
@@ -475,8 +463,7 @@ export class BackgroundBitcoinDAppHandler {
         required: accountRefsEqual(item.reference, active.reference)
       })),
       preselectedIds,
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved) {
       throw new BitcoinProviderError(4001, 'User rejected the connection request.')
@@ -494,6 +481,7 @@ export class BackgroundBitcoinDAppHandler {
       if (!chosen.some(item => accountRefsEqual(item.reference, current.reference))) {
         throw new BitcoinProviderError(4100, 'The active Bitcoin account must remain authorized.')
       }
+      await tabInfo.sourceDocument?.check()
       await this.options.manager.setChainAuthorizedAccounts(
         origin,
         tabInfo,
@@ -625,6 +613,7 @@ export class BackgroundBitcoinDAppHandler {
         prepared.graph.root.id,
         prepared.review.payloadFingerprint.digestHex,
         async context => {
+          await tabInfo.sourceDocument?.check()
           const current = await this.requireAuthorizedAccount(origin)
           if (
             !activeAccountsEqual(current, active) ||
@@ -659,6 +648,7 @@ export class BackgroundBitcoinDAppHandler {
           origin,
           summary: prepared.review.summary,
           validate: async () => {
+            await tabInfo.sourceDocument?.check()
             const current = await this.requireAuthorizedAccount(origin, active.address)
             const latest = await transferController.getExternalSigningRequest(
               prepared.graph.root.id
@@ -676,6 +666,7 @@ export class BackgroundBitcoinDAppHandler {
         })
         if (signed.kind !== 'psbt')
           throw new Error('Ledger Bitcoin signer returned the wrong response')
+        await tabInfo.sourceDocument?.check()
         submission = await transferController.submitExternalSignature(
           prepared.graph.root.id,
           external.payloadFingerprint,
@@ -748,6 +739,7 @@ export class BackgroundBitcoinDAppHandler {
           origin,
           summary,
           validate: async () => {
+            await tabInfo.sourceDocument?.check()
             await this.requireUnchangedLedgerAccount(origin, active, binding)
           }
         }
@@ -850,6 +842,7 @@ export class BackgroundBitcoinDAppHandler {
           origin,
           summary,
           validate: async () => {
+            await tabInfo.sourceDocument?.check()
             await this.requireUnchangedLedgerAccount(origin, active, binding)
           }
         }
@@ -1058,6 +1051,7 @@ export class BackgroundBitcoinDAppHandler {
             'The active Bitcoin account changed. Review the signature request again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         const signed = await this.options.signer.confirm(
           current.context.chainAccount.scope.keyDomainId,
           prepared.commandId

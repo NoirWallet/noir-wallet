@@ -12,6 +12,7 @@ import type {
   SolanaRpcCommitment
 } from '@/infrastructure/chains/solana/solana-rpc-types'
 import type { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
+import { dappApprovalMetadata } from './dapp-document'
 import type {
   ActiveNativeTransferContext,
   BackgroundNativeTransferDAppHandler,
@@ -25,15 +26,6 @@ import type {
 const MAXIMUM_TRANSACTION_BYTES = 1_232
 const CONFIRMATION_TIMEOUT_MS = 60_000
 const CONFIRMATION_POLL_MS = 500
-
-function dappApprovalMetadata(
-  tabInfo: NativeTransferDAppTabInfo
-): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-    ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-  })
-}
 
 interface SolanaDAppTransactionOptions extends SolanaBroadcastOptions {
   readonly commitment?: SolanaRpcCommitment
@@ -292,6 +284,7 @@ export class BackgroundSolanaDAppHandler {
             'The active Solana account changed. Review the transaction again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         return this.options.signer.confirm(
           active.reference.walletId,
           prepared.commandId,
@@ -319,6 +312,7 @@ export class BackgroundSolanaDAppHandler {
             'The active Solana account changed. Review the transaction again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         return this.options.rpc.broadcastSignedTransaction(
           signedTransaction,
           undefined,
@@ -415,6 +409,7 @@ export class BackgroundSolanaDAppHandler {
             'The active Solana account changed. Review the message again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         return this.options.signer.confirm(active.reference.walletId, prepared.commandId)
       })
       confirmed = true

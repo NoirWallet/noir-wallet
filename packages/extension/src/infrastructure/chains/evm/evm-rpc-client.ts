@@ -103,6 +103,36 @@ export interface EvmDAppRpcCall {
   readonly data: string
 }
 
+/** Temporary sender native-balance override for one estimate or simulation RPC. */
+export interface EvmSenderBalanceOverride {
+  readonly address: string
+  readonly balanceRaw: string
+}
+
+const EVM_STATION_ESTIMATE_HEADROOM = 100n * 10n ** 18n
+const MAXIMUM_UINT256 = (1n << 256n) - 1n
+
+/** Enough native balance for Gas Station fee quotes when the sender cannot yet pay gas. */
+export function evmStationEstimateOverrideBalance(
+  nativeBalance: bigint,
+  transactionValue: bigint
+): string {
+  if (nativeBalance < 0n || transactionValue < 0n) {
+    throw new Error('Invalid EVM station override balance')
+  }
+  const floor = nativeBalance > transactionValue ? nativeBalance : transactionValue
+  const override = floor + EVM_STATION_ESTIMATE_HEADROOM
+  return (override > MAXIMUM_UINT256 ? MAXIMUM_UINT256 : override).toString()
+}
+
+export function isEvmStateOverrideUnsupported(error: unknown): boolean {
+  if (!(error instanceof EvmRpcError) || error.code !== 'rpc-error') return false
+  const message = `${error.message} ${error.rpcMessage ?? ''}`.toLowerCase()
+  return /too many arguments|unexpected param|invalid params|expected at most 2|state override/.test(
+    message
+  )
+}
+
 export interface EvmDAppReadRpc {
   readonly requestDAppRead: (
     method: EvmDAppReadMethod,
@@ -114,14 +144,19 @@ export interface EvmDAppReadRpc {
   readonly call: (
     call: EvmDAppRpcCall,
     blockTag: EvmRpcBlockTag,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
   ) => Promise<string>
   readonly getTransactionCount: (
     address: string,
     blockTag: EvmRpcBlockTag,
     signal?: AbortSignal
   ) => Promise<string>
-  readonly estimateGas: (call: EvmDAppRpcCall, signal?: AbortSignal) => Promise<string>
+  readonly estimateGas: (
+    call: EvmDAppRpcCall,
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
+  ) => Promise<string>
 }
 
 export interface EvmLatestBlockFee {
@@ -134,18 +169,31 @@ export interface EvmTransactionRpc {
   readonly getCode?: (address: string, signal?: AbortSignal) => Promise<string>
   readonly getNativeBalance: (address: string, signal?: AbortSignal) => Promise<string>
   readonly getPendingNonce: (address: string, signal?: AbortSignal) => Promise<string>
-  readonly simulateCall: (call: EvmRpcCall, signal?: AbortSignal) => Promise<string>
-  readonly estimateGas: (call: EvmRpcCall, signal?: AbortSignal) => Promise<string>
+  readonly simulateCall: (
+    call: EvmRpcCall,
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
+  ) => Promise<string>
+  readonly estimateGas: (
+    call: EvmRpcCall,
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
+  ) => Promise<string>
   readonly getMaximumPriorityFeePerGas: (signal?: AbortSignal) => Promise<string>
   readonly getGasPrice: (signal?: AbortSignal) => Promise<string>
   readonly getLatestBlockFee: (signal?: AbortSignal) => Promise<EvmLatestBlockFee>
+  readonly getOpStackL1FeeUpperBound?: (
+    unsignedTxSize: number,
+    signal?: AbortSignal
+  ) => Promise<string>
 }
 
 export interface EvmSequentialSimulationRpc {
   readonly estimateGasAfterCall: (
     precedingCall: EvmRpcCall,
     transaction: EvmRpcCall,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
   ) => Promise<string | null>
 }
 
@@ -207,6 +255,10 @@ const ETHEREUM_MAINNET_MAX_TRANSACTION_GAS = 1n << 24n
 const ARBITRUM_NODE_INTERFACE = '0x00000000000000000000000000000000000000c8'
 const ARBITRUM_GAS_ESTIMATE_ABI = parseAbi([
   'function gasEstimateL1Component(address to, bool contractCreation, bytes data) returns (uint64 gasEstimateForL1, uint256 baseFee, uint256 l1BaseFeeEstimate)'
+])
+const OP_STACK_GAS_PRICE_ORACLE = '0x420000000000000000000000000000000000000f'
+const OP_STACK_L1_FEE_ABI = parseAbi([
+  'function getL1FeeUpperBound(uint256 unsignedTxSize) view returns (uint256)'
 ])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -305,6 +357,23 @@ function rpcCall(call: EvmDAppRpcCall): Readonly<Record<string, string>> {
     to: parseAddress(call.to, 'EVM call recipient'),
     value: toRpcQuantity(parseRawAmount(call.valueRaw, 'EVM call value')),
     data: parseData(call.data, 'EVM call data')
+  })
+}
+
+function rpcStateOverride(
+  call: EvmDAppRpcCall,
+  stateOverride?: EvmSenderBalanceOverride
+): Readonly<Record<string, Readonly<{ balance: string }>>> | undefined {
+  if (stateOverride === undefined || call.from === undefined) return undefined
+  const sender = parseAddress(call.from, 'EVM call sender')
+  const address = parseAddress(stateOverride.address, 'EVM state override address')
+  if (address.toLowerCase() !== sender.toLowerCase()) {
+    throw new Error('EVM state override address must match the call sender')
+  }
+  return Object.freeze({
+    [sender]: Object.freeze({
+      balance: toRpcQuantity(parseRawAmount(stateOverride.balanceRaw, 'EVM state override balance'))
+    })
   })
 }
 
@@ -542,9 +611,15 @@ export function createEvmRpcClient(
   const call = async (
     call: EvmDAppRpcCall,
     blockTag: EvmRpcBlockTag,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    stateOverride?: EvmSenderBalanceOverride
   ): Promise<string> => {
-    const result = await request('eth_call', [rpcCall(call), blockTag], signal)
+    const override = rpcStateOverride(call, stateOverride)
+    const result = await request(
+      'eth_call',
+      override === undefined ? [rpcCall(call), blockTag] : [rpcCall(call), blockTag, override],
+      signal
+    )
     if (
       typeof result !== 'string' ||
       !/^0x(?:[0-9a-fA-F]{2})*$/.test(result) ||
@@ -630,19 +705,35 @@ export function createEvmRpcClient(
     getPendingNonce: (address: string, signal?: AbortSignal) =>
       getTransactionCount(address, 'pending', signal),
     call,
-    simulateCall: (rpcCall: EvmRpcCall, signal?: AbortSignal) => call(rpcCall, 'pending', signal),
-    estimateGas: async (call: EvmDAppRpcCall, signal?: AbortSignal) =>
-      parseQuantity(
-        await request('eth_estimateGas', [rpcCall(call)], signal),
+    simulateCall: (
+      rpcCall: EvmRpcCall,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) => call(rpcCall, 'pending', signal, stateOverride),
+    estimateGas: async (
+      call: EvmDAppRpcCall,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) => {
+      const override = rpcStateOverride(call, stateOverride)
+      return parseQuantity(
+        await request(
+          'eth_estimateGas',
+          override === undefined ? [rpcCall(call)] : [rpcCall(call), 'latest', override],
+          signal
+        ),
         'gas estimate'
-      ).toString(),
+      ).toString()
+    },
     estimateGasAfterCall: async (
       precedingCall: EvmRpcCall,
       transaction: EvmRpcCall,
-      signal?: AbortSignal
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
     ) => {
       const preceding = rpcCall(precedingCall)
       const swap = rpcCall(transaction)
+      const override = rpcStateOverride(precedingCall, stateOverride)
       const block = parseQuantity(await request('eth_blockNumber', [], signal), 'block number')
       const blockTag = toRpcQuantity(block)
       const simulate = async (gas?: bigint) =>
@@ -656,7 +747,8 @@ export function createEvmRpcClient(
                     calls: [
                       preceding,
                       gas === undefined ? swap : { ...swap, gas: toRpcQuantity(gas) }
-                    ]
+                    ],
+                    ...(override === undefined ? {} : { stateOverrides: override })
                   }
                 ],
                 validation: false
@@ -745,6 +837,27 @@ export function createEvmRpcClient(
     },
     getGasPrice: async (signal?: AbortSignal) =>
       parseQuantity(await request('eth_gasPrice', [], signal), 'gas price').toString(),
+    getOpStackL1FeeUpperBound: async (unsignedTxSize: number, signal?: AbortSignal) => {
+      if (!Number.isSafeInteger(unsignedTxSize) || unsignedTxSize <= 0) {
+        throw new EvmRpcError('invalid-response', 'Invalid OP Stack unsigned transaction size')
+      }
+      const data = encodeFunctionData({
+        abi: OP_STACK_L1_FEE_ABI,
+        args: [BigInt(unsignedTxSize)]
+      })
+      const result = await request(
+        'eth_call',
+        [{ to: OP_STACK_GAS_PRICE_ORACLE, data }, 'latest'],
+        signal
+      )
+      if (typeof result !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(result)) {
+        throw new EvmRpcError('invalid-response', 'Invalid OP Stack L1 fee response')
+      }
+      return decodeFunctionResult({
+        abi: OP_STACK_L1_FEE_ABI,
+        data: result as `0x${string}`
+      }).toString()
+    },
     broadcastRawTransaction: async (rawTransaction: string, signal?: AbortSignal) => {
       if (
         !/^0x(?:[0-9a-f]{2})+$/.test(rawTransaction) ||

@@ -7,6 +7,7 @@ import {
 } from '@/core/dapp/native-transfer-provider'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
+import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 import {
   activeDAppSessionAccountMatches,
   selectDAppSessionAccounts,
@@ -67,11 +68,7 @@ export interface NativeTransferDAppRequest {
   readonly params?: readonly unknown[]
 }
 
-export interface NativeTransferDAppTabInfo {
-  readonly title?: string
-  readonly favIconUrl?: string
-  readonly pageUrl?: string
-}
+export type NativeTransferDAppTabInfo = DAppTabInfo
 
 interface ActiveDAppAccount {
   readonly context: ActiveNativeTransferContext
@@ -320,8 +317,7 @@ export class BackgroundNativeTransferDAppHandler {
           required: accountRefsEqual(item.reference, active.reference)
         })),
         preselectedIds,
-        ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-        ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+        ...dappApprovalMetadata(tabInfo)
       }
     )
     if (!decision.approved) {
@@ -343,6 +339,7 @@ export class BackgroundNativeTransferDAppHandler {
           `The active ${this.options.familyName} account must remain authorized.`
         )
       }
+      await tabInfo.sourceDocument?.check()
       await this.options.manager.setChainAuthorizedAccounts(
         origin,
         tabInfo,

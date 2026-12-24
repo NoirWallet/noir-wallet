@@ -1,4 +1,5 @@
 import { findWasmAccountIdByHdIndex, mapWasmAccountIdsByHdIndex } from './account-resolution'
+import { signNoirIdentityMessage, noirIdentityMessage } from './noir-identity-signing'
 /**
  * Zcash Web Worker
  *
@@ -6,6 +7,7 @@ import { findWasmAccountIdByHdIndex, mapWasmAccountIdsByHdIndex } from './accoun
  */
 
 import { workerTransport } from './wasm-worker-runtime-setup'
+import { routedLightwalletdLimits } from '../transport/route-policy'
 
 self.addEventListener('error', e => e.preventDefault())
 self.addEventListener('unhandledrejection', e => e.preventDefault())
@@ -46,6 +48,7 @@ import { deriveZcashViewingKeyIdentities } from '../../infrastructure/keyring/zc
 import { assertTransparentFundsSpendable } from '../wallet/transparent-spend-preflight'
 import { formatBaseUnitDecimalAmount } from '../../lib/number-format'
 import { DEFAULT_EXPIRY_DELTA_BLOCKS } from '../../config/fee'
+import { BROADCAST_POLICY } from '../../config/rpc-endpoints'
 import { lightwalletd } from '../../infrastructure/chains/zcash/lightwalletd-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import { FeeQuoteRegistry } from '../zcash/fee-quotes'
@@ -82,6 +85,7 @@ import { parseZeroIndexerRuntimeOptions, type ZeroIndexerOptions } from '../zcas
 import { installWorkerLogForwarding, logDebugTiming, traceDebugStage } from '../../lib/logger'
 import { getVotingErrorCode } from '../../lib/voting'
 import { assertRheaSwapSubmissionDeadline } from '../services/rhea-swap/rhea-swap-quote-validity'
+import { getBonsaiSigningAddress, signBonsaiMessage } from './bonsai-message'
 import { CONCURRENT_WALLET_READS, WalletOperationQueue } from './wallet-operation-queue'
 import { MempoolObserver, type MempoolSubscription } from './mempool-observer'
 import {
@@ -284,6 +288,15 @@ async function estimateFeeSelection(
 const latestZeroIndexerOptions = new Map<string, ZeroIndexerOptions | null>()
 const walletOperationQueue = new WalletOperationQueue()
 const activeSyncBatches = new Map<string, { batchId: string; controller: AbortController }>()
+const bonsaiReceiveProbes = new Map<
+  string,
+  {
+    requestId: string
+    globalUnlockEpoch: string
+    controller: AbortController
+    work: Promise<unknown>
+  }
+>()
 const transparentHistorySlices = new Map<
   string,
   { sliceId: string; controller: AbortController; work?: Promise<TransparentHistorySliceResult> }
@@ -347,6 +360,7 @@ const sessionPublicKeys = new Map<
   string,
   {
     globalUnlockEpoch: string
+    credentialGenerationId: string
     network: Network
     accounts: Map<number, ReturnType<typeof prepareAccountPublicKeys>>
   }
@@ -876,6 +890,15 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
 
   try {
     // Ensure WASM is initialized for all methods
+    if (
+      !isWasmInitialized &&
+      (method === 'credential.getBonsaiReceiveAddresses' ||
+        method === 'credential.cancelBonsaiReceiveAddresses')
+    ) {
+      const result = method === 'credential.getBonsaiReceiveAddresses' ? [] : true
+      self.postMessage({ id, method, result } satisfies RPCResponse<RPCMethod>)
+      return
+    }
     if (!isWasmInitialized) {
       await initializeWasm()
     }
@@ -894,9 +917,20 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       return getWalletEntry(walletId).instance
     }
 
-    function runForWallet<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
+    async function getBroadcastWallet(walletId: string): Promise<WebWallet> {
+      const wallet = getWallet(walletId)
+      const privateRoute = await workerTransport?.usesPrivateBroadcast()
+      wallet.set_broadcast_policy(privateRoute ? { maxEndpoints: 1 } : BROADCAST_POLICY)
+      return wallet
+    }
+
+    function runForWallet<T>(
+      walletId: string,
+      operation: () => Promise<T>,
+      signal?: AbortSignal
+    ): Promise<T> {
       return CONCURRENT_WALLET_READS.has(method)
-        ? walletOperationQueue.runRead(walletId, operation)
+        ? walletOperationQueue.runRead(walletId, operation, signal)
         : walletOperationQueue.run(walletId, operation)
     }
 
@@ -984,6 +1018,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           }
           sessionPublicKeys.set(parsedWalletId, {
             globalUnlockEpoch: parsedEpoch,
+            credentialGenerationId: parsedGenerationId,
             network,
             accounts
           })
@@ -1015,22 +1050,54 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             : 'locked'
         break
       }
+      case 'credential.cancelBonsaiReceiveAddresses': {
+        const { walletId, requestId } =
+          payload as RPCSchema['credential.cancelBonsaiReceiveAddresses']['request']
+        const probe = bonsaiReceiveProbes.get(walletId)
+        if (probe && probe.requestId === requestId) {
+          probe.controller.abort()
+          await probe.work.catch(() => {})
+        }
+        result = true
+        break
+      }
       case 'credential.getBonsaiReceiveAddresses': {
-        const { walletId, network, globalUnlockEpoch } =
+        const { walletId, network, globalUnlockEpoch, requestId } =
           payload as RPCSchema['credential.getBonsaiReceiveAddresses']['request']
-        result = await runForWallet(walletId, async () => {
-          const entry = wallets.get(walletId)
-          if (entry?.network !== network || !(await entry.instance.bonsai_receive_ready()))
-            return []
-          const receivers: RPCSchema['credential.getBonsaiReceiveAddresses']['response'] = []
-          for (const [id, keys] of sessionPublicKeys) {
-            if (keys.network !== network || keys.globalUnlockEpoch !== globalUnlockEpoch) continue
-            for (const [accountIndex, { bonsai }] of keys.accounts) {
-              if (bonsai) receivers.push({ walletId: id, accountIndex, bonsai })
+        if (bonsaiReceiveProbes.has(walletId)) {
+          result = []
+          break
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        const work = runForWallet(
+          walletId,
+          async () => {
+            const entry = wallets.get(walletId)
+            if (entry?.network !== network) return []
+            const ready = await entry.instance.bonsai_receive_ready_interruptible(signal)
+            if (!ready || signal.aborted || wallets.get(walletId) !== entry) return []
+            const receivers: RPCSchema['credential.getBonsaiReceiveAddresses']['response'] = []
+            for (const [id, keys] of sessionPublicKeys) {
+              if (keys.network !== network || keys.globalUnlockEpoch !== globalUnlockEpoch) continue
+              for (const [accountIndex, { bonsai }] of keys.accounts) {
+                if (bonsai) receivers.push({ walletId: id, accountIndex, bonsai })
+              }
             }
-          }
-          return receivers
-        })
+            return receivers
+          },
+          signal
+        )
+        bonsaiReceiveProbes.set(walletId, { requestId, globalUnlockEpoch, controller, work })
+        try {
+          result = await work
+          if (signal.aborted) result = []
+        } catch (error) {
+          if (!signal.aborted) throw error
+          result = []
+        } finally {
+          bonsaiReceiveProbes.delete(walletId)
+        }
         break
       }
       case 'credential.getBonsaiAccountPage': {
@@ -1122,6 +1189,9 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'credential.lockAll': {
         mempool.stop()
         const { globalUnlockEpoch } = payload as RPCSchema['credential.lockAll']['request']
+        for (const probe of bonsaiReceiveProbes.values()) {
+          if (probe.globalUnlockEpoch === globalUnlockEpoch) probe.controller.abort()
+        }
         for (const [walletId, keys] of sessionPublicKeys) {
           if (keys.globalUnlockEpoch === globalUnlockEpoch) sessionPublicKeys.delete(walletId)
         }
@@ -1162,11 +1232,6 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             JSON.stringify(entry.lightwalletdFallbackUrls) ===
               JSON.stringify(lightwalletdFallbackUrls) &&
             entry.compactBlockCdnUrl === (compactBlockCdn?.baseUrl ?? null)
-          const lightwalletdOptions = {
-            fallbackUrls: [...lightwalletdFallbackUrls],
-            transparentHistoryMode: 'background' as const
-          }
-
           // A blank shell (zero accounts) is never newer than a persisted
           // snapshot; rebuild from dbBytes instead of reusing it.
           if (configUnchanged && !(dbBytes && entry.blank)) {
@@ -1191,6 +1256,13 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           }
 
           if (entry) await stopTransparentHistory(walletId)
+          // A wallet's node limits are fixed here: one built while requests are routed keeps
+          // the tunnel's limits until it is rebuilt.
+          const lightwalletdOptions = {
+            fallbackUrls: [...lightwalletdFallbackUrls],
+            transparentHistoryMode: 'background' as const,
+            ...(workerTransport ? routedLightwalletdLimits(await workerTransport.routing()) : {})
+          }
           let dbData = dbBytes ? new Uint8Array(dbBytes) : null
           let wallet: WebWallet
           let restoredFromDb = false
@@ -1367,6 +1439,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       case 'wallet.reset': {
         const { walletId: resetId, syncRecovery } = payload as RPCSchema['wallet.reset']['request']
         if (resetId) {
+          bonsaiReceiveProbes.get(resetId)?.controller.abort()
           result = await walletOperationQueue.runLifecycle(resetId, async () => {
             await stopTransparentHistory(resetId)
             const entry = wallets.get(resetId)
@@ -1382,6 +1455,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             return true
           })
         } else {
+          for (const probe of bonsaiReceiveProbes.values()) probe.controller.abort()
           result = await walletOperationQueue.runGlobalLifecycle(async () => {
             console.warn('[Worker] Global reset: clearing ALL wallets')
             await Promise.all([...transparentHistorySlices.keys()].map(stopTransparentHistory))
@@ -1753,8 +1827,8 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         const { walletId, fullBase64, signedBase64, submissionDeadline } =
           payload as RPCSchema['pczt.proveSend']['request']
         result = await runForWallet(walletId, async () => {
+          const w = await getBroadcastWallet(walletId)
           assertRheaSwapSubmissionDeadline(submissionDeadline)
-          const w = getWallet(walletId)
           return proveHardwarePczt({
             readFull: () => Pczt.from_bytes(base64ToBytes(fullBase64)),
             readSigned: () => Pczt.from_bytes(base64ToBytes(signedBase64)),
@@ -1838,7 +1912,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
           'Invalid approved Zcash transfer fee.'
         )
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
+          const w = await getBroadcastWallet(walletId)
           const walletNetwork = getWalletNet(walletId)
           if (
             nu8 &&
@@ -1996,7 +2070,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
         const { walletId, accountIndex, seedPhrase, marginalFeeZats, feeQuoteId } =
           payload as RPCSchema['transaction.oneclick_shield']['request']
         result = await runForWallet(walletId, async () => {
-          const w = getWallet(walletId)
+          const w = await getBroadcastWallet(walletId)
           const accountId = await resolveRequestedAccountId(walletId, w, undefined, accountIndex)
           const walletNetwork = getWalletNet(walletId)
           const resolvedSeedPhrase = resolveWalletMnemonic(walletId, seedPhrase)
@@ -2185,6 +2259,20 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       }
 
       // --- Message Signing ---
+      case 'credential.getBonsaiSigningAddress': {
+        const input = payload as RPCSchema['credential.getBonsaiSigningAddress']['request']
+        result = getBonsaiSigningAddress(input, sessionPublicKeys.get(input.walletId))
+        break
+      }
+      case 'credential.signBonsaiMessage': {
+        const input = payload as RPCSchema['credential.signBonsaiMessage']['request']
+        result = signBonsaiMessage(
+          input,
+          sessionPublicKeys.get(input.walletId),
+          sessionCredentials.get(input.walletId)
+        )
+        break
+      }
       case 'message.sign': {
         const { walletId, accountIndex, seedPhrase, message, addressIndex } =
           payload as RPCSchema['message.sign']['request']
@@ -2198,6 +2286,33 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
             addressIndex
           )
         )
+        break
+      }
+
+      case 'noir-identity.sign': {
+        const { walletId, network, globalUnlockEpoch, intent } =
+          payload as RPCSchema['noir-identity.sign']['request']
+        const session = sessionPublicKeys.get(walletId)
+        const credential = sessionCredentials.get(walletId)
+        const expected = session?.accounts.get(0)?.legacy.pubkey
+        if (
+          !session ||
+          !credential ||
+          !expected ||
+          credential.globalUnlockEpoch !== globalUnlockEpoch ||
+          credential.keyDomainId !== walletId ||
+          session.network !== network ||
+          session.globalUnlockEpoch !== globalUnlockEpoch
+        ) {
+          throw new Error('Noir identity credential is unavailable')
+        }
+        const message = noirIdentityMessage(intent)
+        const seed = mnemonic_to_seed(resolveWalletMnemonic(walletId), '')
+        try {
+          result = signNoirIdentityMessage(seed, expected, message)
+        } finally {
+          seed.fill(0)
+        }
         break
       }
 

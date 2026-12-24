@@ -388,7 +388,11 @@ export function EvmDappConfirmationReview({
       fee={showsFee ? fee : undefined}
     />
   )
-  const requestFrom = <Field label={t('dapp.requestFrom')}>{domain}</Field>
+  const requestFrom = (
+    <Field label={t('dapp.requestFrom')}>
+      <span className="wrap-anywhere">{domain}</span>
+    </Field>
+  )
 
   return (
     <div className="space-y-5">

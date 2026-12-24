@@ -1,7 +1,11 @@
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getSolanaNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
-import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
+import {
+  directJsonRpcTransport,
+  type JsonRpcHttpResponse,
+  type JsonRpcTransport
+} from '../json-rpc-failover-fetch'
 import { parseChainId } from '@/core/chains/registry'
 
 import {
@@ -36,6 +40,7 @@ import {
   type SolanaTransactionTokenDelta
 } from './solana-rpc-types'
 import { deriveSolanaAssociatedTokenAccount } from './solana-transaction-builder'
+import { readSolanaTransactionSignature } from './solana-signed-transaction'
 
 export { parseSolanaPublicKey } from './solana-rpc-codecs'
 export {
@@ -190,7 +195,7 @@ function mapHttpError(status: number): SolanaRpcError {
 export function createSolanaRpcClient(
   config: SolanaRpcClientConfig,
   fetchImplementation?: typeof fetch,
-  transport?: JsonRpcTransport
+  transport: JsonRpcTransport = directJsonRpcTransport
 ): SolanaReadRpc & SolanaBroadcastRpc {
   const expectedNetwork = parseExpectedNetwork(config.chainId)
   const rpcUrl = parseRpcUrl(config.rpcUrl)
@@ -224,20 +229,15 @@ export function createSolanaRpcClient(
       | 'getTransaction'
       | 'sendTransaction',
     params: readonly unknown[],
-    externalSignal?: AbortSignal
+    externalSignal?: AbortSignal,
+    expectedSignature?: string
   ): Promise<unknown> => {
     if (externalSignal?.aborted) {
       throw new SolanaRpcError('cancelled', 'Solana RPC request was cancelled')
     }
     requestId = requestId >= 2_147_483_647 ? 1 : requestId + 1
     const id = requestId
-    try {
-      const response = await (transport ?? fetchJsonRpcResponse)(
-        rpcUrl,
-        { jsonrpc: '2.0', id, method, params },
-        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal },
-        fetchImplementation
-      )
+    const decode = (response: JsonRpcHttpResponse) => {
       if (!response.ok) throw mapHttpError(response.status)
       if (!response.validJson) {
         throw new SolanaRpcError('invalid-response', 'Solana RPC response is not valid JSON')
@@ -255,7 +255,24 @@ export function createSolanaRpcClient(
       if (!hasExactKeys(decoded, ['jsonrpc', 'id', 'result'])) {
         throw new SolanaRpcError('invalid-response', 'Invalid Solana RPC result envelope')
       }
+      if (expectedSignature !== undefined && decoded.result !== expectedSignature) {
+        throw new SolanaRpcError('invalid-response', 'Solana transaction signature mismatch')
+      }
       return decoded.result
+    }
+    try {
+      return await transport(
+        rpcUrl,
+        { jsonrpc: '2.0', id, method, params },
+        {
+          timeoutMs,
+          maxBytes: maximumResponseBytes,
+          signal: externalSignal,
+          decode,
+          isRejection: error => error instanceof SolanaRpcError && error.code === 'rpc-error'
+        },
+        fetchImplementation
+      )
     } catch (error) {
       if (error instanceof SolanaRpcError) throw error
       if (externalSignal?.aborted || error instanceof FetchTimeoutError) {
@@ -790,26 +807,28 @@ export function createSolanaRpcClient(
       transactionBase64: string,
       signal?: AbortSignal,
       options?: SolanaBroadcastOptions
-    ) =>
-      parseBase58Bytes(
-        await request(
-          'sendTransaction',
-          [
-            parseSignedTransactionBase64(transactionBase64),
-            Object.freeze({
-              encoding: 'base64',
-              skipPreflight: options?.skipPreflight ?? false,
-              preflightCommitment: options?.preflightCommitment ?? 'confirmed',
-              maxRetries: options?.maxRetries ?? 3,
-              ...(options?.minContextSlot === undefined
-                ? {}
-                : { minContextSlot: options.minContextSlot })
-            })
-          ],
-          signal
-        ),
-        64,
-        'Solana transaction signature'
+    ) => {
+      const signature = readSolanaTransactionSignature(
+        parseCanonicalBase64(transactionBase64, 1_232, 'Solana signed transaction')
       )
+      await request(
+        'sendTransaction',
+        [
+          transactionBase64,
+          Object.freeze({
+            encoding: 'base64',
+            skipPreflight: options?.skipPreflight ?? false,
+            preflightCommitment: options?.preflightCommitment ?? 'confirmed',
+            maxRetries: options?.maxRetries ?? 3,
+            ...(options?.minContextSlot === undefined
+              ? {}
+              : { minContextSlot: options.minContextSlot })
+          })
+        ],
+        signal,
+        signature
+      )
+      return signature
+    }
   })
 }

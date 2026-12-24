@@ -1,13 +1,22 @@
 import { serveTransportProvider } from '../../transport-provider'
-import type {
-  TransportFetchRequest,
-  TransportFetchResponse,
-  TransportSession
+import {
+  TRANSPORT_DESTINATION_REJECTED_ERROR,
+  type TransportFetchRequest,
+  type TransportFetchResponse,
+  type TransportSession
 } from '@/core/transport/protocol'
 import { readBoundedResponseBytes } from '@/lib/fetch/response'
 
 type MixFetchModule = typeof import('@nymproject/mix-fetch')
 const MAX_NYM_RESPONSE_BYTES = 32 * 1024 * 1024
+
+/**
+ * The TLS alerts a server sends only while the connection is being negotiated, when it shares
+ * no application protocol, version or cipher suite with the tunnel. mixFetch speaks HTTP/1.1
+ * only, so a server that offers nothing but HTTP/2 answers every exit this way.
+ */
+const TLS_NEGOTIATION_REFUSED =
+  /received fatal alert: (?:NoApplicationProtocol|ProtocolVersion|HandshakeFailure)\b/
 
 let mixFetchModule: Promise<MixFetchModule> | null = null
 
@@ -27,6 +36,11 @@ async function forward(request: TransportFetchRequest): Promise<TransportFetchRe
     method: request.method,
     headers: Object.fromEntries(request.headers),
     ...(request.body ? { body: request.body } : {})
+  }).catch((error: unknown) => {
+    if (error instanceof Error && TLS_NEGOTIATION_REFUSED.test(error.message)) {
+      throw new Error(`${TRANSPORT_DESTINATION_REJECTED_ERROR}: ${error.message}`)
+    }
+    throw error
   })
   return {
     status: response.status,

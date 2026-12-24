@@ -6,6 +6,7 @@ const NODE = 'https://node.example'
 const OTHER = 'https://other.example'
 const TIMEOUTS = { setup: 90, check: 60, recheck: 20, fetch: 150 }
 const FRESH_MS = 1_000
+const REJECTION_MEMORY_MS = 5_000
 
 const ok = () => ({ status: 200, statusText: 'OK', headers: [], body: new Uint8Array([1]) })
 const send = origin => ({
@@ -57,6 +58,7 @@ function createHarness(respond = () => ok(), idleCloseMs) {
     healthCheckTimeoutMs: TIMEOUTS.check,
     recheckTimeoutMs: TIMEOUTS.recheck,
     healthFreshMs: FRESH_MS,
+    rejectionMemoryMs: REJECTION_MEMORY_MS,
     idleCloseMs,
     fetchTimeoutMs: TIMEOUTS.fetch,
     maxBuildAttempts: 3
@@ -360,6 +362,37 @@ test('an unreachable destination does not reset a tunnel that just served anothe
   assert.equal(harness.links.length, 1)
 })
 
+test('a destination that rejects the connection keeps the tunnel and is left alone for a while', async () => {
+  const harness = createHarness(request => {
+    if (request.url.startsWith(OTHER)) {
+      throw new Error('Private broadcast destination rejected the connection: fatal alert')
+    }
+    return ok()
+  })
+  const unsent =
+    /Private broadcast network unavailable: Private broadcast destination rejected the connection/
+  // No other destination has answered, so only the rejection itself spares the tunnel.
+  await assert.rejects(harness.supervisor.fetch(send(OTHER)), unsent)
+  assert.equal(harness.links.length, 1)
+  assert.equal(harness.links[0].closed, false)
+
+  // Asked again it fails unsent without another check, and prewarming passes it over.
+  await assert.rejects(harness.supervisor.fetch(send(OTHER)), unsent)
+  await harness.supervisor.prewarm([OTHER, NODE])
+  assert.equal((await harness.supervisor.fetch(send(NODE))).status, 200)
+  assert.equal(harness.links.length, 1)
+  assert.deepEqual(
+    harness.links[0].calls.filter(call => call.includes(OTHER)),
+    [`GET ${OTHER}/@${TIMEOUTS.check}`]
+  )
+
+  // Once the memory lapses the destination is checked again.
+  harness.time += REJECTION_MEMORY_MS + 1
+  harness.respond = () => ok()
+  assert.equal((await harness.supervisor.fetch(send(OTHER))).status, 200)
+  assert.equal(harness.links.length, 1)
+})
+
 test('a request is not failed by another destination that cannot be reached', async () => {
   const harness = createHarness(request => {
     if (request.url.startsWith(OTHER)) throw new Error('TLS handshake rejected')
@@ -431,6 +464,38 @@ test('a request withdrawn while the tunnel was being built is never sent', async
   // The tunnel that finished building serves the retry at once.
   await harness.supervisor.fetch(send(NODE))
   assert.equal(harness.links.length, 1)
+})
+
+test('a request withdrawn behind another destination check starts no check of its own', async () => {
+  let release
+  const gate = new Promise(resolve => {
+    release = resolve
+  })
+  const harness = createHarness(async request => {
+    if (isProbe(request) && request.url.startsWith(NODE)) await gate
+    return ok()
+  })
+  const first = harness.supervisor.fetch(send(NODE))
+  const withdrawn = new AbortController()
+  const queued = harness.supervisor.fetch(send(OTHER), withdrawn.signal)
+  const rejected = assert.rejects(queued, /^Error: Private broadcast network unavailable/)
+  while (harness.links.length === 0 || harness.links[0].calls.length < 2) {
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  // The caller moved on to its next node while the tunnel was still proving the first one.
+  withdrawn.abort()
+  await rejected
+  release()
+  assert.equal((await first).status, 200)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(!harness.links[0].calls.some(call => call.includes(OTHER)))
+
+  // A request that still waits for that destination gets its check.
+  await harness.supervisor.fetch(send(OTHER))
+  assert.deepEqual(harness.links[0].calls.slice(-2), [
+    `GET ${OTHER}/@${TIMEOUTS.check}`,
+    `POST ${OTHER}/svc/SendTransaction@${TIMEOUTS.fetch}`
+  ])
 })
 
 test('a request with a bounded wait fails unsent while the build goes on for the retry', async () => {

@@ -15,6 +15,7 @@ import { signingMessages } from './messages/signing'
 import { tasksMessages } from './messages/tasks'
 import { transactionMessages } from './messages/transaction'
 import { votingMessages } from './messages/voting'
+import { gasStationMessages } from './messages/gasStation'
 import { commonMessages } from './messages/common'
 
 export type MessageCatalog = Readonly<Record<string, readonly [string, string, string]>>
@@ -37,7 +38,8 @@ const catalogs = {
   signing: signingMessages,
   tasks: tasksMessages,
   transaction: transactionMessages,
-  voting: votingMessages
+  voting: votingMessages,
+  gasStation: gasStationMessages
 }
 
 type Catalogs = typeof catalogs

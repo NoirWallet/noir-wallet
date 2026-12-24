@@ -54,6 +54,7 @@ interface LiveFeePickerProps {
   readonly feeModel?: 'eip1559' | 'legacy'
   readonly fixedGasLimit?: boolean
   readonly loadTierPreviews?: () => Promise<NetworkFeePreviews>
+  readonly presentation?: 'picker' | 'display'
 }
 
 interface ZcashFeePickerProps {
@@ -108,15 +109,16 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
     customDefaults,
     feeModel = 'eip1559',
     fixedGasLimit = false,
-    loadTierPreviews
+    loadTierPreviews,
+    presentation = 'picker'
   } = props
+  const value = <AmountDisplay value={amount} symbol={symbol} profile="fee" />
+  const label = t(selection && selection.kind !== 'tier' ? 'send.customToken' : feeTierKeys[tier])
+  if (presentation === 'display') {
+    return <FeePickerSummary value={value} label={label} layout={layout} disabled={disabled} />
+  }
   return (
-    <FeePickerDialog
-      value={<AmountDisplay value={amount} symbol={symbol} profile="fee" />}
-      label={t(selection && selection.kind !== 'tier' ? 'send.customToken' : feeTierKeys[tier])}
-      layout={layout}
-      disabled={disabled}
-    >
+    <FeePickerDialog value={value} label={label} layout={layout} disabled={disabled}>
       {close => (
         <NetworkFeeTierEditContent
           chainFamily={chainFamily}
@@ -139,6 +141,40 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
   )
 }
 
+function feePickerLayoutClass(layout: 'stacked' | 'inline') {
+  return cn(
+    'flex min-w-0 flex-col items-end gap-0.5 text-right',
+    layout === 'inline' && 'flex-row flex-wrap items-center justify-end gap-x-2 gap-y-1'
+  )
+}
+
+function FeePickerSummary({
+  value,
+  label,
+  disabled,
+  layout
+}: {
+  readonly value: ReactNode
+  readonly label: string
+  readonly disabled?: boolean
+  readonly layout: 'stacked' | 'inline'
+}) {
+  return (
+    <div className={feePickerLayoutClass(layout)}>
+      {value}
+      <span
+        className={cn(
+          'inline-flex min-h-6 items-center gap-1 text-xs text-muted',
+          disabled && 'opacity-60'
+        )}
+      >
+        {label}
+        <Icon icon="lucide:chevron-down" className="size-3.5" aria-hidden="true" />
+      </span>
+    </div>
+  )
+}
+
 function FeePickerDialog({
   value,
   label,
@@ -156,12 +192,7 @@ function FeePickerDialog({
   const { t } = useTranslation()
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <div
-        className={cn(
-          'flex min-w-0 flex-col items-end gap-0.5 text-right',
-          layout === 'inline' && 'flex-row flex-wrap items-center justify-end gap-x-2 gap-y-1'
-        )}
-      >
+      <div className={feePickerLayoutClass(layout)}>
         {value}
         <DialogTrigger asChild>
           <button
@@ -361,7 +392,8 @@ function NetworkFeeTierEditContent({
   feeModel,
   fixedGasLimit,
   onSelect,
-  close
+  close,
+  startCustom = false
 }: {
   readonly chainFamily: LiveFeePickerProps['chainFamily']
   readonly selection: EvmFeeSelection
@@ -374,12 +406,17 @@ function NetworkFeeTierEditContent({
   readonly fixedGasLimit: boolean
   readonly onSelect: (selection: EvmFeeSelection) => void | Promise<void>
   readonly close: () => void
+  readonly startCustom?: boolean
 }) {
   const { t } = useTranslation()
   const [updating, setUpdating] = useState(false)
   const [failure, setFailure] = useState<{ message: string; retry?: EvmFeeSelection } | null>(null)
   const tier = selection.kind === 'tier' ? selection.tier : null
-  const [draft, setDraft] = useState<ReturnType<typeof evmFeeDraft> | null>(null)
+  const [draft, setDraft] = useState<ReturnType<typeof evmFeeDraft> | null>(() =>
+    startCustom
+      ? evmFeeDraft(fixedGasLimit ? { kind: 'tier', tier: 'standard' } : selection, customDefaults)
+      : null
+  )
   const [previews, setPreviews] = useState<NetworkFeePreviews | null>(null)
   const pending = useRef(false)
   const mounted = useRef(false)
@@ -452,6 +489,10 @@ function NetworkFeeTierEditContent({
   }
 
   const backToOptions = () => {
+    if (startCustom) {
+      close()
+      return
+    }
     setDraft(null)
     setFailure(null)
     requestAnimationFrame(() => customEntry.current?.focus())
@@ -489,7 +530,7 @@ function NetworkFeeTierEditContent({
         <DialogDescription className="sr-only">
           {draft ? t('send.editGas') : t('send.chooseFee')}
         </DialogDescription>
-        {!draft && allowCustom && (
+        {!draft && allowCustom && !startCustom && (
           <button
             ref={customEntry}
             type="button"
@@ -593,5 +634,46 @@ function NetworkFeeTierEditContent({
         </div>
       )}
     </>
+  )
+}
+
+export function CustomGasDialog({
+  open,
+  onOpenChange,
+  selection,
+  amount,
+  symbol,
+  customDefaults,
+  feeModel = 'eip1559',
+  onSelectionChange
+}: {
+  readonly open: boolean
+  readonly onOpenChange: (open: boolean) => void
+  readonly selection: EvmFeeSelection
+  readonly amount: string
+  readonly symbol: string
+  readonly customDefaults?: EvmFeeDefaults | null
+  readonly feeModel?: 'eip1559' | 'legacy'
+  readonly onSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent position="bottom" className="gap-5">
+        {open && (
+          <NetworkFeeTierEditContent
+            chainFamily="evm"
+            selection={selection}
+            currentFee={{ amount, symbol }}
+            allowCustom
+            customDefaults={customDefaults}
+            feeModel={feeModel}
+            fixedGasLimit={false}
+            startCustom
+            onSelect={onSelectionChange}
+            close={() => onOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

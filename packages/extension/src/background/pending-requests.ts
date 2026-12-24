@@ -1,4 +1,4 @@
-import type { Network } from '@/types'
+import type { Network, Nu8PaymentReview } from '@/types'
 
 export interface PendingRequest {
   id: string
@@ -9,6 +9,7 @@ export interface PendingRequest {
   accountId: string
   network: Network
   authorizationRevision: number
+  paymentReview?: Nu8PaymentReview
   timestamp: number
 }
 

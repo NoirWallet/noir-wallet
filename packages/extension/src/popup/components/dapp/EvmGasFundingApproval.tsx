@@ -4,6 +4,7 @@ import { useTranslation } from '@/i18n'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { InlineError } from '../common/InlineError'
 import { Button } from '../ui/button'
+import type { DAppSite } from '@/popup/services/dapp-site'
 import { ApprovalWindowLayout } from './ApprovalWindowLayout'
 import { DAppRequestHeader } from './ApprovalRequestPresentation'
 import { formatSortAddress } from '@/lib/format'
@@ -22,8 +23,7 @@ interface EvmGasFundingApprovalProps {
   readonly accountId: string | null
   readonly accountLoading: boolean
   readonly onRefreshAccount: () => void
-  readonly domain: string
-  readonly pageUrl: string
+  readonly site: DAppSite
   readonly fundingComplete: boolean
   readonly isLoading: boolean
   readonly onDecision: (approved: boolean) => void
@@ -125,8 +125,7 @@ export function EvmGasFundingApproval(props: EvmGasFundingApprovalProps) {
     >
       <div className="space-y-5">
         <DAppRequestHeader
-          domain={props.domain}
-          pageUrl={props.pageUrl}
+          {...props.site}
           action={t(props.fundingComplete ? 'dapp.gasAdded' : 'dapp.fundIncognito')}
         />
         {details && (

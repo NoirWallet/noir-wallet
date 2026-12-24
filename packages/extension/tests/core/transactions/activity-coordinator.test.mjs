@@ -484,10 +484,26 @@ test.describe('Activity coordinator', () => {
       {
         id: `wasm_bonsai_${hit.txid}`,
         provisional: true,
+        status: 'broadcast',
         assetDomains: ['public'],
         snapshot: { primaryAmount: { amountRaw: '50000000' } }
       }
     ])
+    send.status = 'confirming'
+    send.confirmations = 0
+    expect(await credits()).toMatchObject([{ status: 'broadcast' }])
+    send.confirmations = 2
+    expect((await read()).map(item => getActivityStatusPresentation(item).label)).toEqual([
+      'Confirming',
+      'Confirming'
+    ])
+    send.requiredConfirmations = 3
+    const { items } = parseActivityReadModel({ scope, items: await read(), partialItemCount: 0 })
+    expect(items.map(item => getActivityStatusPresentation(item).label)).toEqual([
+      'Confirming · 2/3',
+      'Confirming · 2/3'
+    ])
+    expect(items.find(item => item.kind === 'receive')?.provisional).toBe(true)
     expect(await read({ forDisplay: false })).toHaveLength(1)
     history.push(
       zcashTransaction({
@@ -500,9 +516,17 @@ test.describe('Activity coordinator', () => {
     )
     expect(await credits()).toMatchObject([{ status: 'final' }])
     history.length = 0
-    siblingSends.push({ ...send, to: addresses.shielded })
-    expect(await credits()).toMatchObject([{ provisional: true, assetDomains: ['shield'] }])
+    siblingSends.push({ ...send, to: addresses.shielded, status: 'pending' })
+    expect(await credits()).toMatchObject([
+      { provisional: true, status: 'broadcast', assetDomains: ['shield'] }
+    ])
+    siblingSends[0].status = 'confirming'
+    await receive()
+    expect(await credits()).toMatchObject([
+      { provisional: true, status: 'confirming', assetDomains: ['shield'] }
+    ])
     siblingSends.length = 0
+    expect(await credits()).toMatchObject([{ id: `wasm_${hit.txid}`, status: 'broadcast' }])
     history.push(
       { ...send, submissionUnknown: true },
       { ...send, id: 'other', to: 'utest1external' }
@@ -758,34 +782,34 @@ test.describe('Activity coordinator', () => {
     ])
   })
 
-  test('uses the observed transparent credit for Unshield when present and the settled fallback otherwise', async () => {
+  test('uses the observed transparent credit for Unshield when present and the settled fallback otherwise', async context => {
+    const { hit, history, credits } = await mempoolActivity(context, 'mainnet', {
+      transparent: 't1recipient'
+    })
     const unshield = zcashTransaction({
       id: 'tx_unshield',
+      txHash: hit.txid,
+      to: 't1recipient',
       type: 'unshield',
       settledSelfTransferAmount: '0.49',
       confirmations: 4
     })
     const receipt = zcashTransaction({
       id: `rpc_treceive_${unshield.txHash}`,
+      txHash: unshield.txHash,
       type: 'receive',
+      to: unshield.to,
       fromType: 'transparent',
       amount: '4.9e-1',
       confirmations: 5,
       timestamp: unshield.timestamp - 1
     })
-    const read = async transactions =>
-      new ActivityCoordinator({
-        storageRepository: storage(),
-        transactionRepository: new InMemoryTransactionRepository(),
-        loadZcashTransactions: async () => transactions
-      }).readActive()
-    const readCredits = async transactions =>
-      (await read(transactions)).items.filter(item => item.kind === 'receive')
-
-    expect(await readCredits([unshield, receipt])).toMatchObject([
+    history.push(unshield, receipt)
+    expect(await credits({ forDisplay: false })).toMatchObject([
       { id: receipt.id, assetDomains: ['public'] }
     ])
-    expect(await readCredits([unshield])).toMatchObject([
+    history.pop()
+    expect(await credits({ forDisplay: false })).toMatchObject([
       { id: `receive:${unshield.id}`, assetDomains: ['public'] }
     ])
   })

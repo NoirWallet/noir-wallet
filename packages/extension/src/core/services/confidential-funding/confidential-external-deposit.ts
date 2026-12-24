@@ -58,6 +58,7 @@ export interface ExternalShieldDeposit {
   readonly phase: 'awaiting-payment' | 'processing' | 'ready' | 'refunded' | 'failed'
   readonly errorStatus?: string
   readonly requestId?: string
+  readonly dappSiteFingerprint?: string
   readonly quote: ConfidentialQuote
   readonly createdAt: number
   readonly updatedAt: number
@@ -84,9 +85,11 @@ export type ExternalShieldDepositScope = Pick<
 export function matchesExternalShieldDepositRequest(
   record: ExternalShieldDeposit,
   scope: ExternalShieldDepositScope,
-  requestId: string
+  requestId: string,
+  dappSiteFingerprint: string | undefined
 ): boolean {
   return (
+    record.dappSiteFingerprint === dappSiteFingerprint &&
     record.network === scope.network &&
     record.keyDomainId === scope.keyDomainId &&
     record.accountId === scope.accountId &&
@@ -142,6 +145,7 @@ export function shieldZcashDepositPaymentBinding(record: ExternalShieldDeposit) 
     keyDomainId: record.keyDomainId,
     accountId: record.accountId,
     requestId: record.requestId,
+    dappSiteFingerprint: record.dappSiteFingerprint,
     depositAddress: record.depositAddress,
     refundAddress: record.refundAddress,
     amountRaw: record.amountRaw,

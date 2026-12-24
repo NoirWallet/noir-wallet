@@ -17,14 +17,12 @@ function sourceFiles(directory) {
 test.describe('Background Zcash wallet runtime boundary', () => {
   test('removes the legacy runtime file and singleton names from extension source', () => {
     const legacyFileName = ['account', 'manager.ts'].join('-')
-    const legacyClassName = ['Account', 'Manager'].join('')
-    const legacySingletonName = ['account', 'Manager'].join('')
+    const legacyIdentifier = /(?<![\w$])[Aa]ccountManager(?![\w$])/
 
     expect(existsSync(join(sourceRoot, 'core/wallet', legacyFileName))).toBe(false)
     for (const path of sourceFiles(sourceRoot)) {
       const source = readFileSync(path, 'utf8')
-      expect(source, path).not.toContain(legacyClassName)
-      expect(source, path).not.toContain(legacySingletonName)
+      expect(source, path).not.toMatch(legacyIdentifier)
     }
   })
 

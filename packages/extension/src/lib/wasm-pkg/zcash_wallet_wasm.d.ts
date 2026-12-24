@@ -24,12 +24,16 @@ export interface ConfirmationsPolicy {
 export interface CompactBlockCdnOptions {
   /** Dataset root. WASM appends /{network}/shielded-default/manifest.json. */
   baseUrl: string
-  /** Per-request timeout. Defaults to 30000. */
+  /** Timeout for response headers and body, applied separately. Defaults to 10000 ms. */
   requestTimeoutMs?: number
   /** Maximum decompressed chunk size. Defaults to 128 MiB. */
   maxChunkBytes?: number
   /** Maximum concurrent CDN chunk requests. Defaults to 25 and accepts 1 through 25. */
   maxConcurrentChunkRequests?: number
+}
+
+export interface BroadcastPolicy {
+  maxEndpoints: number
 }
 
 /** Runtime Orchard broadcast and transaction lookup endpoints; supply again when restoring wallet bytes. */
@@ -179,10 +183,15 @@ export type VotingErrorCode =
   | 'NETWORK_MISMATCH'
   | 'WALLET_NOT_SYNCED'
   | 'NOT_ELIGIBLE'
+  | 'SNAPSHOT_FETCH_FAILED'
+  | 'SNAPSHOT_VALIDATION_FAILED'
+  | 'PIR_UNAVAILABLE'
   | 'PIR_SNAPSHOT_MISMATCH'
+  | 'PIR_QUERY_FAILED'
   | 'PROOF_FAILED'
   | 'PERSISTENCE_FAILED'
   | 'SUBMISSION_REJECTED'
+  | 'VOTING_POWER_ALREADY_USED'
   | 'SUBMISSION_UNKNOWN'
   | 'OPERATION_IN_PROGRESS'
   | 'RECOVERY_CONFLICT'
@@ -220,9 +229,24 @@ export interface VotingProposal {
   title: string
   options: string[]
 }
+export interface VotingHistoryRound {
+  roundId: string
+  name: string
+  description: string
+  endsAt: string
+  proposalCount: number
+  status: 'tallying' | 'closed'
+}
+export interface VotingRoundDisplay {
+  roundId: string
+  description: string
+  proposalDescriptions: { proposalId: number; description: string }[]
+}
 export interface VotingDiscovery {
   accepted: VotingRoundSummary[]
   rejected: VotingRejectedRound[]
+  history: VotingHistoryRound[]
+  display: VotingRoundDisplay[]
   configFingerprint: string
 }
 export type VotingEligibilityReason = 'INSUFFICIENT_SNAPSHOT_VALUE' | 'INSUFFICIENT_VOTING_POWER'
@@ -260,6 +284,8 @@ export interface VotingRoundStatus extends VotingActionResult {
   totalVotes: number
   confirmedHelpers: number
   requiredHelpers: number
+  foregroundComplete: boolean
+  trackingPending: boolean
 }
 export type VotingCheckpoint = (bytes: Uint8Array, revision: bigint) => Promise<void>
 
@@ -491,7 +517,8 @@ export class WebVotingSession {
   submitDelegation(
     round_id: string,
     usk: UnifiedSpendingKey,
-    seed_fingerprint: SeedFingerprint
+    seed_fingerprint: SeedFingerprint,
+    retry_rejected?: boolean | null
   ): Promise<VotingActionResult>
   readonly storageKey: string
 }
@@ -559,6 +586,7 @@ export class WebWallet {
     receiver_index: number
   ): Promise<string>
   bonsai_receive_ready(): Promise<boolean>
+  bonsai_receive_ready_interruptible(signal: AbortSignal): Promise<boolean | undefined>
   /**
    * Spend the confirmed funds of one Bonsai receiver using an approved Max quote.
    */
@@ -1021,6 +1049,10 @@ export class WebWallet {
     batch_size: number | null | undefined,
     refresh: boolean
   ): Promise<Uint8Array | undefined>
+  /**
+   * Omit the batch size for byte-based batching on historical CDN ranges.
+   * An explicit block limit, verification scans and lightwalletd keep their usual sizing.
+   */
   prepare_sync_batch_interruptible(
     batch_size: number | null | undefined,
     refresh: boolean,
@@ -1071,6 +1103,7 @@ export class WebWallet {
     bonsai_defaults?: Map<any, any> | null
   ): Promise<MempoolReceive[]>
   send_authorized_transactions(txids: Uint8Array): Promise<TransferResult>
+  set_broadcast_policy(policy: BroadcastPolicy | null): void
   set_zero_indexer_options(options: ZeroIndexerOptions | null): void
   sync(): Promise<void>
   /**
@@ -1590,7 +1623,8 @@ export interface InitOutput {
     b: number,
     c: number,
     d: number,
-    e: number
+    e: number,
+    f: number
   ) => number
   readonly webwallet_bench_download_range: (a: number, b: number, c: number) => number
   readonly webwallet_bench_prepare_sync_batch_timed: (a: number, b: number, c: number) => number
@@ -1629,6 +1663,7 @@ export interface InitOutput {
     g: number
   ) => number
   readonly webwallet_bonsai_receive_ready: (a: number) => number
+  readonly webwallet_bonsai_receive_ready_interruptible: (a: number, b: number) => number
   readonly webwallet_bonsai_send_all: (
     a: number,
     b: number,
@@ -1888,6 +1923,7 @@ export interface InitOutput {
   readonly webwallet_scan_journal_entry: (a: number, b: number, c: number) => number
   readonly webwallet_scan_mempool_transactions: (a: number, b: number, c: number) => number
   readonly webwallet_send_authorized_transactions: (a: number, b: number, c: number) => number
+  readonly webwallet_set_broadcast_policy: (a: number, b: number, c: number) => void
   readonly webwallet_set_zero_indexer_options: (a: number, b: number, c: number) => void
   readonly webwallet_sync: (a: number) => number
   readonly webwallet_sync_next_batch: (a: number, b: number) => number
@@ -1927,11 +1963,11 @@ export interface InitOutput {
   readonly rustsecp256k1_v0_14_default_illegal_callback_fn: (a: number, b: number) => void
   readonly rustsecp256k1_v0_14_context_create: (a: number) => number
   readonly rustsecp256k1_v0_14_context_destroy: (a: number) => void
-  readonly __wasm_bindgen_func_elem_22090: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_22107: (a: number, b: number, c: number, d: number) => void
-  readonly __wasm_bindgen_func_elem_14125: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_22092: (a: number, b: number, c: number) => void
-  readonly __wasm_bindgen_func_elem_14049: (a: number, b: number) => void
+  readonly __wasm_bindgen_func_elem_22305: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_22322: (a: number, b: number, c: number, d: number) => void
+  readonly __wasm_bindgen_func_elem_14322: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_22307: (a: number, b: number, c: number) => void
+  readonly __wasm_bindgen_func_elem_14244: (a: number, b: number) => void
   readonly memory: WebAssembly.Memory
   readonly __wbindgen_export: (a: number, b: number) => number
   readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number

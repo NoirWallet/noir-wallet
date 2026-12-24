@@ -69,8 +69,8 @@ it('returns the requested recipient with the quote and binds transfer activity t
   }
   const binding = createRheaSwapBinding({
     source,
-    destinationAssetId: 'near:mainnet/slip44:397',
-    destinationChainId: 'near:mainnet',
+    portfolio: null,
+    purpose: 'wallet-swap',
     tokenIn: { rheaChainId: '1', assetId: 'nep141:eth.omft.near' },
     tokenOut: { rheaChainId: 'near', assetId: 'nep141:wrap.near', symbol: 'wNEAR', decimals: 24 },
     quote,

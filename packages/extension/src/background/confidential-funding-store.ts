@@ -1,6 +1,7 @@
 import type { Network } from '@/types'
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getZcashChainId } from '@/core/chains/registry'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { externalRecipientsMatch, isValidExternalRecipient } from './confidential-funding-recipient'
 import { withMetadataLock, withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
 import {
@@ -57,27 +58,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isShieldOrigin(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return false
-  try {
-    const url = new URL(value)
-    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value
-  } catch {
-    return false
-  }
+function isSiteFingerprint(value: unknown): boolean {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 }
 
 function parseShieldSiteGrant(value: unknown): ShieldSiteGrant {
   if (
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
-    !isShieldOrigin(value.origin) ||
+    typeof value.origin !== 'string' ||
     (value.network !== 'mainnet' && value.network !== 'testnet') ||
     !isBoundedString(value.keyDomainId) ||
     !isBoundedString(value.accountId)
   ) {
     throw new Error('Stored Shield site grant is invalid')
   }
+  parseDappSiteKey(value.origin)
   return Object.freeze({
     origin: value.origin,
     network: value.network,
@@ -144,6 +140,7 @@ function parsePlan(value: unknown): ConfidentialFundingPlan {
     !isRecord(value) ||
     value.schemaVersion !== 1 ||
     typeof value.planId !== 'string' ||
+    (value.dappSiteFingerprint !== undefined && !isSiteFingerprint(value.dappSiteFingerprint)) ||
     (value.network !== 'mainnet' && value.network !== 'testnet') ||
     typeof value.keyDomainId !== 'string' ||
     typeof value.accountId !== 'string' ||
@@ -385,6 +382,7 @@ function parseExternalDeposit(value: unknown): ExternalShieldDeposit {
     !isRecord(value.quote.quote) ||
     value.schemaVersion !== 1 ||
     !isBoundedString(value.depositId, 160) ||
+    (value.dappSiteFingerprint !== undefined && !isSiteFingerprint(value.dappSiteFingerprint)) ||
     value.transactionId !== `tx:confidential-external:${value.depositId}` ||
     (value.network !== 'mainnet' && value.network !== 'testnet') ||
     !isBoundedString(value.keyDomainId) ||
@@ -779,34 +777,29 @@ export class ChromeConfidentialFundingStore {
     await chrome.storage.session.remove(this.sessionKey(network, keyDomainId, accountId))
   }
 
-  async deleteShieldSiteGrantsByAccountScope(
-    keyDomainId: string,
-    accountId: string
+  private async deleteShieldSiteGrants(
+    matches: (grant: ShieldSiteGrant) => boolean
   ): Promise<void> {
     const values = await chrome.storage.local.get(null)
-    const keys = Object.entries(values).flatMap(([key, value]) => {
-      if (!key.startsWith(SHIELD_GRANT_PREFIX)) return []
+    const keys = Object.keys(values).filter(key => {
+      if (!key.startsWith(SHIELD_GRANT_PREFIX)) return false
       try {
-        const grant = parseShieldSiteGrant(value)
-        return grant.keyDomainId === keyDomainId && grant.accountId === accountId ? [key] : []
+        return matches(parseShieldSiteGrant(values[key]))
       } catch {
-        return []
+        return false
       }
     })
     if (keys.length > 0) await chrome.storage.local.remove(keys)
   }
 
-  async deleteShieldSiteGrantsByOrigin(origin: string): Promise<void> {
-    const values = await chrome.storage.local.get(null)
-    const keys = Object.entries(values).flatMap(([key, value]) => {
-      if (!key.startsWith(SHIELD_GRANT_PREFIX)) return []
-      try {
-        return parseShieldSiteGrant(value).origin === origin ? [key] : []
-      } catch {
-        return []
-      }
-    })
-    if (keys.length > 0) await chrome.storage.local.remove(keys)
+  deleteShieldSiteGrantsByAccountScope(keyDomainId: string, accountId: string): Promise<void> {
+    return this.deleteShieldSiteGrants(
+      grant => grant.keyDomainId === keyDomainId && grant.accountId === accountId
+    )
+  }
+
+  deleteShieldSiteGrantsByOrigin(origin: string): Promise<void> {
+    return this.deleteShieldSiteGrants(grant => grant.origin === origin)
   }
 
   async clearShieldSiteGrants(): Promise<void> {

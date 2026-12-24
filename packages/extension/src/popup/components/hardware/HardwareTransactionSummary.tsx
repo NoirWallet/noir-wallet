@@ -4,6 +4,7 @@ import { DetailRow } from '../common/DetailRow'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionReviewParty } from '../transaction/TransactionReviewParty'
 import type { HardwareSignRequest } from '@/lib/hardware-tab'
+import { dappSiteLabel, presentDAppSite } from '@/popup/services/dapp-site'
 import { Skeleton } from '../ui/skeleton'
 
 /** Read-only summary of a pending hardware signing request. */
@@ -19,6 +20,7 @@ export function HardwareTransactionSummary({
   amountPending?: boolean
 }) {
   const { t } = useTranslation()
+  const site = presentDAppSite(request.origin)
   const subtitle =
     request.kind === 'shield'
       ? t('hardware.shieldFunds')
@@ -47,9 +49,11 @@ export function HardwareTransactionSummary({
         <p className="text-xs text-muted mt-0.5">{subtitle}</p>
       </div>
       <div className="bg-card rounded-xl p-4 space-y-3">
-        {request.origin && (
+        {site && (
           <DetailRow label={t('hardware.requestedBy')}>
-            <span className="text-xs text-muted truncate max-w-[180px]">{request.origin}</span>
+            <span className="max-w-[180px] text-right text-xs wrap-anywhere text-muted">
+              {site.embeddingHost ? dappSiteLabel(site, t) : site.origin}
+            </span>
           </DetailRow>
         )}
         {request.to && (

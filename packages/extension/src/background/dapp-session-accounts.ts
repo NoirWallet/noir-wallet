@@ -1,14 +1,18 @@
 import type { AccountRef, DAppChainAuthorization } from '@/core/dapp/dapp-manager'
+import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
+import type { ZcashProviderAddresses } from '@/types/wallet'
 
 export interface DAppSessionAccountOption {
   readonly id: string
   readonly label: string
   readonly address: string
+  readonly addresses?: ZcashProviderAddresses
   readonly reference: AccountRef
   readonly required: boolean
 }
 
 export interface DAppSessionAccountProposal {
+  readonly executionMode?: DAppExecutionMode
   readonly chainId: string
   readonly chainName: string
   readonly iconChain: string

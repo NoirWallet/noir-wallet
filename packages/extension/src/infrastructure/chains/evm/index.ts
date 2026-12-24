@@ -232,6 +232,7 @@ export {
   type PeaEvmExecutionAccount,
   type PreparedEvmTransfer
 } from './evm-transaction-builder'
+export { addEvmL1FeeWei, isOpStackEvmChain } from './evm-op-stack-fee'
 export {
   broadcastSignedEvmTransaction,
   observeEvmTransaction,
@@ -294,7 +295,9 @@ export {
   type EvmRpcBlockTag,
   type EvmRpcCall,
   type EvmRpcErrorCode,
+  type EvmSenderBalanceOverride,
   type EvmTransactionReceipt,
   type EvmTransactionLocation,
   type EvmTransactionRpc
 } from './evm-rpc-client'
+export { evmStationEstimateOverrideBalance, isEvmStateOverrideUnsupported } from './evm-rpc-client'

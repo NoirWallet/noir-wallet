@@ -20,6 +20,7 @@ import {
   isEvmNativeQuoteAddress,
   isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
+  isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
   rheaSwapCatalogTokenKey,
@@ -934,12 +935,13 @@ export class RheaSwapService {
     if (!scope || !record.build || !this.client.getPublicConfidentialTransferStatus) return null
     const order = this.readBuild(record, true).deposit
     if (!order || order.depositAddress !== orderId) return null
+    const withdraw = isPrivateWithdrawPurpose(record.privateSwapScope?.purpose)
     const viewer =
       order.viewer ??
       publicConfidentialRefundViewer(
         record.request.fromChain,
-        record.request.sender,
-        record.privateSwapScope?.purpose
+        withdraw ? (record.request.recipient ?? record.request.sender) : record.request.sender,
+        withdraw ? undefined : record.privateSwapScope?.purpose
       )
     if (!viewer) return null
     const { depositAddress, depositMemo } = order

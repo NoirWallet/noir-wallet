@@ -1,18 +1,25 @@
+import type { PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import {
+  balanceRetryDelay,
+  CONFIRMATION_CHECKS_MS,
+  FOCUSED_BALANCE_INTERVAL_MS,
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS,
-  portfolioChainIdsForAutomaticRefresh,
-  type PortfolioChainView,
-  type PortfolioReadModel
-} from '@/core/portfolio'
+  portfolioChainRefreshAt
+} from '@/core/portfolio/refresh-policy'
 import type { StorageV2GenerationId } from '@/ports/repositories'
 import type {
   PortfolioInvalidationDomain,
   PortfolioInvalidationMarker
 } from '@/infrastructure/persistence/repositories'
 import type { Network } from '@/types/wallet'
+import type { TransactionPortfolioInvalidation } from '@/infrastructure/persistence/repositories/transaction-portfolio-invalidation'
 import type { UnifiedPortfolioCoordinator } from './unified-portfolio-coordinator'
 
-const FAILED_REFRESH_RETRY_MS = 10_000
+interface RefreshOptions {
+  readonly automatic?: boolean
+  readonly refreshConfidential?: boolean
+  readonly confirmed?: TransactionPortfolioInvalidation['confirmed']
+}
 
 export interface BackgroundPortfolioScope {
   readonly network: Network
@@ -35,6 +42,11 @@ export interface BackgroundPortfolioServiceOptions {
     refresh: false | 'if-stale' | true
   ) => Promise<PortfolioReadModel>
   readonly onUpdated: (model: PortfolioReadModel) => void | Promise<void>
+  readonly onProgress?: (scope: BackgroundPortfolioScope) => void
+  readonly schedule?: {
+    readonly isFocused: (scope: BackgroundPortfolioScope, chainId: string) => boolean
+    readonly wakeAt: (time: number) => void
+  }
   readonly onDispose?: () => void
   readonly markStale: (
     scope: PortfolioInvalidationScope,
@@ -58,6 +70,7 @@ interface InFlightChainRefresh {
 
 interface ScheduledChainRefresh extends InFlightChainRefresh {
   readonly resolve: (succeeded: boolean) => void
+  blockHeight?: number
   owner?: symbol
 }
 
@@ -145,8 +158,12 @@ function applyInvalidationFreshness(
 export class BackgroundPortfolioService {
   private disposed = false
   private readonly inFlight = new Map<string, ScheduledChainRefresh>()
-  private readonly failedAt = new Map<string, number>()
-  private readonly emptyRefreshedAt = new Map<string, number>()
+  private readonly retries = new Map<string, { attempt: number; at: number }>()
+  private readonly refreshedAt = new Map<string, number>()
+  private readonly confirmations = new Map<
+    string,
+    { start: number; at: number; blockHeight?: number }
+  >()
   private readonly published = new Map<string, string>()
 
   constructor(private readonly options: BackgroundPortfolioServiceOptions) {}
@@ -155,8 +172,9 @@ export class BackgroundPortfolioService {
     if (this.disposed) return
     this.disposed = true
     this.options.onDispose?.()
-    this.failedAt.clear()
-    this.emptyRefreshedAt.clear()
+    this.retries.clear()
+    this.refreshedAt.clear()
+    this.confirmations.clear()
     this.published.clear()
   }
 
@@ -192,16 +210,15 @@ export class BackgroundPortfolioService {
 
   async refreshActive(
     chainIds?: readonly string[],
-    options: Readonly<{ automatic?: boolean; refreshConfidential?: boolean }> = {}
+    options: RefreshOptions = {}
   ): Promise<PortfolioReadModel | null> {
-    return this.refreshActiveWithFollowup(chainIds, options, true, false)
+    return this.refreshActiveWithFollowup(chainIds, options, true)
   }
 
   private async refreshActiveWithFollowup(
     chainIds: readonly string[] | undefined,
-    options: Readonly<{ automatic?: boolean; refreshConfidential?: boolean }>,
-    allowFollowup: boolean,
-    bypassBackoff: boolean
+    options: RefreshOptions,
+    allowFollowup: boolean
   ): Promise<PortfolioReadModel | null> {
     if (this.disposed) return null
     const scope = await this.options.readScope()
@@ -210,39 +227,33 @@ export class BackgroundPortfolioService {
     if (!matchesModel(before, scope) || !(await this.isCurrent(scope))) return null
     const previous = await this.options.enrich(before, false)
     if (!matchesModel(previous, scope) || !(await this.isCurrent(scope))) return null
-    const knownChains = new Set<string>(
-      before.chains.flatMap(chain => (chain.chain.family === 'zcash' ? [] : [chain.chain.id]))
-    )
-    const requested = chainIds ? [...new Set(chainIds)] : [...knownChains]
     const invalidated = await this.options.readInvalidations(scope)
     if (!(await this.isCurrent(scope))) return null
-    const emptyCandidates = before.chains.flatMap(chain => {
-      const key = `${scopeKey(scope)}:${chain.chain.id}`
-      const lastRefreshed = this.emptyRefreshedAt.get(key)
-      return chain.chain.family !== 'zcash' &&
-        chain.status === 'ready' &&
-        chain.assets.length === 0 &&
-        (lastRefreshed === undefined ||
-          this.now() - lastRefreshed >= PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS)
-        ? [chain.chain.id]
-        : []
+    const now = this.now()
+    const selected = before.chains.flatMap(chain => {
+      const id = chain.chain.id
+      if (chain.chain.family === 'zcash' || (chainIds && !chainIds.includes(id))) return []
+      const key = `${scopeKey(scope)}:${id}`
+      if (options.confirmed?.chainId === id) {
+        const pendingHeight = this.confirmations.get(key)?.blockHeight
+        const height = options.confirmed.blockHeight
+        this.confirmations.set(key, {
+          start: now,
+          at: now,
+          blockHeight:
+            pendingHeight === undefined || height === undefined
+              ? height
+              : Math.max(height, pendingHeight)
+        })
+      }
+      if (!options.automatic || this.inFlight.has(key)) return [id]
+      const stale = invalidated.some(marker => marker.domain === 'chain' && marker.chainId === id)
+      if (stale && !allowFollowup) return [id]
+      const due = this.nextRefresh(scope, key, chain, stale)
+      if (due <= now) return [id]
+      this.options.schedule?.wakeAt(due)
+      return []
     })
-    const candidates = options.automatic
-      ? [
-          ...new Set([
-            ...portfolioChainIdsForAutomaticRefresh(
-              before,
-              { refreshChainIds: chainIds },
-              this.now()
-            ),
-            ...emptyCandidates.filter(chainId => !chainIds || chainIds.includes(chainId)),
-            ...requested.filter(chainId =>
-              invalidated.some(marker => marker.domain === 'chain' && marker.chainId === chainId)
-            )
-          ])
-        ]
-      : requested
-    const selected = candidates.filter(chainId => knownChains.has(chainId))
     const batchId = Symbol()
     const scheduled = new Map<string, ScheduledChainRefresh>()
     const markerRevision = (chainId: string) =>
@@ -262,15 +273,6 @@ export class BackgroundPortfolioService {
           scheduled.set(chainId, pending)
         }
         return pending
-      }
-      const failedAt = this.failedAt.get(key)
-      if (
-        options.automatic &&
-        !bypassBackoff &&
-        failedAt !== undefined &&
-        this.now() - failedAt < FAILED_REFRESH_RETRY_MS
-      ) {
-        return { promise: Promise.resolve(false), markerRevision: markerRevision(chainId) }
       }
       let resolve!: ScheduledChainRefresh['resolve']
       const promise = new Promise<boolean>(complete => {
@@ -340,8 +342,7 @@ export class BackgroundPortfolioService {
       return this.refreshActiveWithFollowup(
         [...new Set([...newerChains, ...newerConfidential])],
         { automatic: true, refreshConfidential },
-        false,
-        true
+        false
       )
     }
     const successfulChains = new Set(selected.filter((_, index) => results[index] === true))
@@ -406,6 +407,26 @@ export class BackgroundPortfolioService {
     return this.refreshActive(chainIds, { automatic: domain === 'confidential' })
   }
 
+  private nextRefresh(
+    scope: BackgroundPortfolioScope,
+    key: string,
+    chain: PortfolioChainView,
+    stale = false
+  ): number {
+    const interval = this.options.schedule?.isFocused(scope, chain.chain.id)
+      ? FOCUSED_BALANCE_INTERVAL_MS
+      : PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
+    const success = this.refreshedAt.get(key)
+    let due = portfolioChainRefreshAt(chain, interval)
+    if (chain.status === 'ready' && due > 0) {
+      if (success !== undefined) due = success + interval
+      else if (!chain.assets.length) due = 0
+    }
+    due = this.retries.get(key)?.at ?? (stale ? 0 : due)
+    const confirmation = this.confirmations.get(key)
+    return confirmation ? Math.min(due, confirmation.at) : due
+  }
+
   private async refreshBatch(
     scope: BackgroundPortfolioScope,
     batchId: symbol,
@@ -421,12 +442,32 @@ export class BackgroundPortfolioService {
       this.inFlight.delete(key)
       const succeeded = current && chain?.status === 'ready'
       if (current) {
+        const now = this.now()
+        const confirmation = this.confirmations.get(key)
+        if (confirmation) {
+          const caughtUp =
+            succeeded &&
+            entry.blockHeight !== undefined &&
+            confirmation.blockHeight !== undefined &&
+            entry.blockHeight >= confirmation.blockHeight
+          const next = CONFIRMATION_CHECKS_MS.map(delay => confirmation.start + delay).find(
+            time => time > now
+          )
+          if (caughtUp || next === undefined) this.confirmations.delete(key)
+          else confirmation.at = next
+        }
         if (succeeded) {
-          this.failedAt.delete(key)
-          if (chain.assets.length === 0) this.emptyRefreshedAt.set(key, this.now())
-          else this.emptyRefreshedAt.delete(key)
+          this.retries.delete(key)
+          this.refreshedAt.set(key, now)
+          this.options.schedule?.wakeAt(this.nextRefresh(scope, key, chain))
+          if (this.inFlight.size > 0) {
+            this.options.onProgress?.(scope)
+          }
         } else {
-          this.failedAt.set(key, this.now())
+          const attempt = this.retries.get(key)?.attempt ?? 0
+          const at = now + balanceRetryDelay(attempt)
+          this.retries.set(key, { attempt: attempt + 1, at })
+          this.options.schedule?.wakeAt(Math.min(at, this.confirmations.get(key)?.at ?? Infinity))
         }
       }
       entry.resolve(succeeded)
@@ -434,6 +475,8 @@ export class BackgroundPortfolioService {
     try {
       const model = await this.options.coordinator.refreshActive([...scheduled.keys()], {
         awaitBitcoin,
+        trackBlockHeight: chainId =>
+          this.confirmations.get(`${scopeKey(scope)}:${chainId}`)?.blockHeight !== undefined,
         requireNewBitcoinScan: awaitBitcoin,
         claimChainRefresh: chainId => {
           const entry = scheduled.get(chainId)
@@ -441,7 +484,9 @@ export class BackgroundPortfolioService {
           entry.owner = batchId
           return true
         },
-        onChainRefreshed: (chainId, chain) => {
+        onChainRefreshed: (chainId, chain, blockHeight) => {
+          const entry = scheduled.get(chainId)
+          if (entry) entry.blockHeight = blockHeight
           void this.isCurrent(scope)
             .then(current => complete(chainId, chain, current))
             .catch(() => complete(chainId, undefined, false))
@@ -455,7 +500,8 @@ export class BackgroundPortfolioService {
           current
         )
       }
-    } catch {
+    } catch (error) {
+      console.error('[Portfolio] Chain refresh batch failed:', error)
       for (const chainId of scheduled.keys()) complete(chainId)
     }
   }

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import {
-  isExtensionUpdateState,
+  parseExtensionUpdateState,
   parseProductReleaseNotesManifest,
-  shouldNotifyExtensionUpdate
+  selectExtensionUpdateNotes
 } from '../../../src/lib/extension-update.ts'
 
 const packageJson = JSON.parse(
@@ -79,39 +79,45 @@ it.describe('Extension update notification milestones', () => {
     }
   }
 
-  it('notifies when a marked intermediate release is newer than the installed version', () => {
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.27', '1.0.31'), true)
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.28', '1.0.31'), true)
+  it('includes the offered release and only intervening milestones, newest first', () => {
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.27', '1.0.31'), [
+      { version: '1.0.31', changes: ['Latest release'] },
+      { version: '1.0.29', changes: ['Important release'] }
+    ])
   })
 
   it('does not notify for the unmarked current product release', () => {
     assert.equal(releaseNotes.releases['1.0.31'].notifyUpdate, undefined)
-    assert.equal(shouldNotifyExtensionUpdate(releaseNotes, '1.0.30', '1.0.31'), false)
-    assert.equal(shouldNotifyExtensionUpdate(releaseNotes, '1.0.31', '1.0.32'), false)
+    assert.deepEqual(selectExtensionUpdateNotes(releaseNotes, '1.0.30', '1.0.31'), [])
+    assert.deepEqual(selectExtensionUpdateNotes(releaseNotes, '1.0.31', '1.0.32'), [])
   })
 
   it('does not reuse a milestone that is already installed', () => {
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.29', '1.0.31'), false)
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.30', '1.0.31'), false)
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.29', '1.0.31'), [])
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.30', '1.0.31'), [])
   })
 
   it('ignores milestones newer than the update Chrome has made available', () => {
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.27', '1.0.28'), false)
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.27', '1.0.28'), [])
   })
 
   it('does not notify when the available version is not newer', () => {
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.31', '1.0.31'), false)
-    assert.equal(shouldNotifyExtensionUpdate(manifest, '1.0.31', '1.0.30'), false)
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.31', '1.0.31'), [])
+    assert.deepEqual(selectExtensionUpdateNotes(manifest, '1.0.31', '1.0.30'), [])
   })
 
   it('compares numeric version components instead of sorting them as text', () => {
     const numericManifest = {
       schemaVersion: 1,
       releases: {
+        '1.0.9': { changes: ['Earlier release'], notifyUpdate: true },
         '1.0.10': { changes: ['Important release'], notifyUpdate: true }
       }
     }
-    assert.equal(shouldNotifyExtensionUpdate(numericManifest, '1.0.9', '1.0.11'), true)
+    assert.deepEqual(selectExtensionUpdateNotes(numericManifest, '1.0.8', '1.0.11'), [
+      { version: '1.0.10', changes: ['Important release'] },
+      { version: '1.0.9', changes: ['Earlier release'] }
+    ])
   })
 })
 
@@ -148,8 +154,16 @@ it.describe('Extension update state validation', () => {
       }
     ]
 
-    validStates.forEach(state => assert.equal(isExtensionUpdateState(state), true))
-    invalidStates.forEach(state => assert.equal(isExtensionUpdateState(state), false))
+    validStates.forEach(state => assert.deepEqual(parseExtensionUpdateState(state), state))
+    invalidStates.forEach(state => assert.equal(parseExtensionUpdateState(state), null))
+    const available = validStates[0]
+    assert.deepEqual(
+      parseExtensionUpdateState({
+        ...available,
+        releaseNotes: [{ version: available.version, changes: [{}] }]
+      }),
+      available
+    )
   })
 })
 
@@ -158,6 +172,7 @@ it('retains detected versions across remote failures and clears installed versio
   let installedVersion = '1.0.28'
   let storedState = null
   let notifyUpdate = false
+  let changes = ['Update']
   let failRequest = false
   const originalChrome = globalThis.chrome
   const originalFetch = globalThis.fetch
@@ -186,7 +201,7 @@ it('retains detected versions across remote failures and clears installed versio
     return Response.json({
       schemaVersion: 1,
       releases: {
-        '1.0.29': { changes: ['Update'], notifyUpdate }
+        '1.0.29': { changes, notifyUpdate }
       }
     })
   }
@@ -205,12 +220,29 @@ it('retains detected versions across remote failures and clears installed versio
     listeners.startup()
     await refreshExtensionUpdateNotice()
     assert.equal(storedState.status, 'available')
+    assert.deepEqual(storedState.releaseNotes, [{ version: '1.0.29', changes: ['Update'] }])
+
+    changes = ['Revised update']
+    await refreshExtensionUpdateNotice()
+    const revised = [{ version: '1.0.29', changes: ['Revised update'] }]
+    assert.deepEqual(parseExtensionUpdateState(storedState).releaseNotes, revised)
+
+    changes = []
+    await assert.rejects(refreshExtensionUpdateNotice(), /at least one item/)
+    assert.deepEqual(storedState.releaseNotes, revised)
 
     failRequest = true
     await assert.rejects(refreshExtensionUpdateNotice(), /Remote unavailable/)
     assert.equal(storedState.status, 'available')
+    assert.deepEqual(storedState.releaseNotes, revised)
 
-    installedVersion = '1.0.29'
+    listeners.available({ version: '1.0.30' })
+    await assert.rejects(refreshExtensionUpdateNotice(), /Remote unavailable/)
+    assert.equal(storedState.version, '1.0.30')
+    assert.equal(storedState.status, 'available')
+    assert.equal(storedState.releaseNotes, undefined)
+
+    installedVersion = '1.0.30'
     listeners.installed({ reason: 'update' })
     await refreshExtensionUpdateNotice()
     assert.equal(storedState, null)

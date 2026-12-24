@@ -720,15 +720,44 @@ function SendAssetFlow() {
       Boolean(currentAccount?.addresses.transparent || currentAccount?.addresses.shielded))
   const confidentialEnabled =
     getShieldTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
-  const effectiveAccount = contextChanging
-    ? null
-    : resolveEffectiveActiveAccountIdentity({
-        currentWalletId,
-        currentAccountId,
-        nativeAccount: storageV2Account
-      })
+  const resolvedEffectiveAccount = resolveEffectiveActiveAccountIdentity({
+    currentWalletId,
+    currentAccountId,
+    nativeAccount: storageV2Account
+  })
+  const retainedEffectiveAccount = useRef(resolvedEffectiveAccount)
+  if (!contextChanging && resolvedEffectiveAccount) {
+    retainedEffectiveAccount.current = resolvedEffectiveAccount
+  }
+  const retainedMatchesCurrent =
+    retainedEffectiveAccount.current !== null &&
+    retainedEffectiveAccount.current.walletId === currentWalletId &&
+    retainedEffectiveAccount.current.accountId === currentAccountId
+  // Keep the current send scope during a same-account catalog refresh.
+  const effectiveAccount =
+    contextChanging && retainedMatchesCurrent
+      ? retainedEffectiveAccount.current
+      : contextChanging
+        ? null
+        : resolvedEffectiveAccount
   const effectiveWalletId = effectiveAccount?.walletId ?? null
   const effectiveAccountId = effectiveAccount?.accountId ?? null
+  const retainedCatalogAccount = useRef(storageV2Account)
+  if (
+    storageV2Account &&
+    storageV2Account.walletId === currentWalletId &&
+    storageV2Account.accountId === currentAccountId
+  ) {
+    retainedCatalogAccount.current = storageV2Account
+  }
+  const formCatalogAccount =
+    storageV2Account ??
+    ((accountCatalogLoading || contextChanging) &&
+    retainedCatalogAccount.current &&
+    retainedCatalogAccount.current.walletId === currentWalletId &&
+    retainedCatalogAccount.current.accountId === currentAccountId
+      ? retainedCatalogAccount.current
+      : null)
   const {
     model,
     status: loadStatus,
@@ -979,7 +1008,17 @@ function SendAssetFlow() {
     : !entryScopeValid
       ? () => navigate(shieldActive ? '/?domain=shield' : '/', { replace: true })
       : goBack
-  const visibleModel = model
+  const modelScope = `${effectiveWalletId ?? ''}:${effectiveAccountId ?? ''}:${currentNetwork}`
+  const retainedModel = useRef<{ scope: string; model: NonNullable<typeof model> } | null>(null)
+  if (model && effectiveWalletId && effectiveAccountId) {
+    retainedModel.current = { scope: modelScope, model }
+  }
+  const visibleModel =
+    model ??
+    ((loadStatus === 'loading' || contextChanging || accountCatalogLoading) &&
+    retainedModel.current?.scope === modelScope
+      ? retainedModel.current.model
+      : null)
   const loadingSendAssets = accountLoading || loadStatus === 'loading'
   const sendAssetsError =
     !loadingSendAssets && !visibleModel && (loadStatus === 'error' || !effectiveAccount)
@@ -1037,6 +1076,21 @@ function SendAssetFlow() {
     selectedAssetId,
     selectedSnapshot?.value ?? null
   )
+  const retainedSelection = useRef<{
+    scopeKey: string
+    entryKey: string
+    value: NonNullable<typeof selection>
+  } | null>(null)
+  if (selection) {
+    retainedSelection.current = { scopeKey, entryKey: location.key, value: selection }
+  }
+  const formSelection =
+    selection ??
+    ((loadingSendAssets || contextChanging || accountCatalogLoading) &&
+    retainedSelection.current?.scopeKey === scopeKey &&
+    retainedSelection.current.entryKey === location.key
+      ? retainedSelection.current.value
+      : null)
   const zcashNetworkOption =
     zcashEnabled &&
     isSelectableChainFamily('zcash', __ENABLED_CHAIN_FEATURE_FLAGS__) &&
@@ -1059,11 +1113,11 @@ function SendAssetFlow() {
       : []
   const currentReturnedDraft =
     returnedDraft?.key === sendEntryKey &&
-    returnedDraft.draft.sourceAssetId === selection?.asset.asset.id
+    returnedDraft.draft.sourceAssetId === formSelection?.asset.asset.id
       ? returnedDraft
       : null
   const returnDraft = currentReturnedDraft?.draft
-  const onchainFormKey = `${sendEntryKey}:${selection?.asset.asset.id}:${currentReturnedDraft?.revision ?? 0}`
+  const onchainFormKey = `${sendEntryKey}:${formSelection?.asset.asset.id}:${currentReturnedDraft?.revision ?? 0}`
   const supportsCrossChainDestination = Boolean(
     selection &&
     (selection.chain.chain.family === 'evm' ||
@@ -1202,7 +1256,7 @@ function SendAssetFlow() {
       selectAssetFromPublicZcash(cached)
       return
     }
-    await refresh(false, { chainIds: [chainId], additionalChainIds: [chainId] })
+    await refresh(false, { chainIds: [chainId] })
     const latest = await readLatest()
     if (!isPortfolioModelForScope(latest, effectiveWalletId, effectiveAccountId)) return
     const chain = latest?.chains.find(item => item.chain.id === chainId)
@@ -1421,13 +1475,13 @@ function SendAssetFlow() {
     nearPicker?.items
   ])
 
-  if (submission && selection && submission.family === selection.chain.chain.family) {
+  if (submission && formSelection && submission.family === formSelection.chain.chain.family) {
     return (
       <OnchainTransactionResult
         key={submission.value.graph.root.id}
         family={submission.family}
-        asset={selection.asset}
-        chain={selection.chain}
+        asset={formSelection.asset}
+        chain={formSelection.chain}
         submission={submission.value}
         onDone={outcome => leaveOnchainResult(null, outcome !== 'failed')}
         onViewActivity={transactionId =>
@@ -1448,12 +1502,12 @@ function SendAssetFlow() {
         })
       : null
   const preparingRequestedAsset = Boolean(
-    !assetPickerOpen && requestedAssetId && !selection && loadingSendAssets
+    !assetPickerOpen && requestedAssetId && !formSelection && loadingSendAssets
   )
   const showPublicAssetPicker =
     !shieldActive &&
     !sourcePicker &&
-    (assetPickerOpen || (!selection && !currentSession.publicZcash && !preparingRequestedAsset))
+    (assetPickerOpen || (!formSelection && !currentSession.publicZcash && !preparingRequestedAsset))
   const assetSelectionProps = {
     accountScope: effectiveAccount,
     assets,
@@ -1744,16 +1798,16 @@ function SendAssetFlow() {
             />
           </div>
         )}
-      {currentSession.publicVisited && selection && !currentSession.publicZcash && (
+      {currentSession.publicVisited && formSelection && !currentSession.publicZcash && (
         <div className={shieldActive || assetPickerOpen ? 'hidden' : 'contents'}>
-          {selection.chain.chain.family === 'evm' && visibleModel ? (
-            requestedSourceMode === 'private' ? null : storageV2Account ? (
+          {formSelection.chain.chain.family === 'evm' && visibleModel ? (
+            requestedSourceMode === 'private' ? null : formCatalogAccount ? (
               <NetworkSendForm
                 family="evm"
                 key={onchainFormKey}
                 active={!shieldActive && !assetPickerOpen}
                 walletMode={walletMode}
-                catalogAccount={storageV2Account}
+                catalogAccount={formCatalogAccount}
                 catalog={accountCatalog}
                 onSelectAsset={draft =>
                   setAssetPickerState({
@@ -1761,17 +1815,17 @@ function SendAssetFlow() {
                     open: true,
                     draft: {
                       ...draft,
-                      destinationAssetId: selection.asset.asset.id,
-                      destinationChainId: selection.chain.chain.id
+                      destinationAssetId: formSelection.asset.asset.id,
+                      destinationChainId: formSelection.chain.chain.id
                     }
                   })
                 }
                 onSelectShield={(recipient, amount) =>
                   switchSource(
                     'shield',
-                    selection.asset.asset.id,
+                    formSelection.asset.asset.id,
                     recipient,
-                    selection.chain.chain.id,
+                    formSelection.chain.chain.id,
                     amount
                   )
                 }
@@ -1779,16 +1833,16 @@ function SendAssetFlow() {
                 onOpenDestinationNetworks={() => requestDestinationCache(attempt => attempt + 1)}
                 destinationNetworks={destinationNetworks}
                 onSelectDestinationNetwork={selectDestinationNetwork}
-                selection={selection}
+                selection={formSelection}
                 portfolio={visibleModel}
-                priceUsd={availableUsdPrice(selection.asset, assetPrices)}
+                priceUsd={availableUsdPrice(formSelection.asset, assetPrices)}
                 sourceMode="main"
                 onFundPrivate={
                   currentNetwork === 'mainnet'
                     ? () =>
                         navigate(
                           `/transfer?${new URLSearchParams({
-                            assetId: selection.asset.asset.id,
+                            assetId: formSelection.asset.asset.id,
                             from: 'public',
                             to: 'private',
                             intent: 'deposit',
@@ -1819,21 +1873,21 @@ function SendAssetFlow() {
                 )}
               </div>
             )
-          ) : selection?.chain.chain.family === 'bitcoin' ||
-            selection?.chain.chain.family === 'solana' ||
-            selection?.chain.chain.family === 'near' ? (
+          ) : formSelection?.chain.chain.family === 'bitcoin' ||
+            formSelection?.chain.chain.family === 'solana' ||
+            formSelection?.chain.chain.family === 'near' ? (
             <NetworkSendForm
               key={onchainFormKey}
-              family={selection.chain.chain.family}
+              family={formSelection.chain.chain.family}
               active={!shieldActive && !assetPickerOpen}
-              selection={selection}
+              selection={formSelection}
               initialRecipient={returnDraft?.recipient}
               initialAmount={returnDraft?.amount}
               destinationNetworks={destinationNetworks.map(
                 ({ chainId, switchesAsset, ...option }) => {
                   if (switchesAsset) return { ...option, id: chainId }
                   const support = readEvmSendDestinationSupport({
-                    sourceAssetId: selection.asset.asset.id,
+                    sourceAssetId: formSelection.asset.asset.id,
                     destinationChainId: chainId,
                     capabilities: crossChainCapabilities
                   })
@@ -1841,8 +1895,9 @@ function SendAssetFlow() {
                     ...option,
                     id: chainId,
                     disabled:
-                      chainId !== selection.chain.chain.id && support.status === 'unavailable',
-                    note: chainId === selection.chain.chain.id ? undefined : support.disabledReason
+                      chainId !== formSelection.chain.chain.id && support.status === 'unavailable',
+                    note:
+                      chainId === formSelection.chain.chain.id ? undefined : support.disabledReason
                   }
                 }
               )}

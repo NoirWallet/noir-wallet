@@ -55,6 +55,7 @@ export interface PrepareConfidentialFundingRequest {
   readonly externalRecipient?: string
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
+  readonly stationPaysGas?: boolean
   readonly dedupKey?: string
   /** Shield send only. Cover fixes the recipient amount; deduct fixes the amount spent. */
   readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
@@ -156,7 +157,11 @@ function parsePreview(value: unknown): ConfidentialFundingPreview {
         !Number.isSafeInteger(value.timeEstimateSeconds) ||
         value.timeEstimateSeconds <= 0)) ||
     (value.amountInRaw !== undefined &&
-      (typeof value.amountInRaw !== 'string' || !/^[1-9]\d*$/.test(value.amountInRaw)))
+      (typeof value.amountInRaw !== 'string' || !/^[1-9]\d*$/.test(value.amountInRaw))) ||
+    (value.depositAddress !== undefined &&
+      (typeof value.depositAddress !== 'string' ||
+        !/^0x[0-9a-fA-F]{40}$/.test(value.depositAddress) ||
+        /^0x0{40}$/i.test(value.depositAddress)))
   ) {
     throw new Error('Confidential funding preview is invalid')
   }
@@ -168,11 +173,41 @@ function parsePreview(value: unknown): ConfidentialFundingPreview {
     ...(value.appFeeBps === undefined ? {} : { appFeeBps: value.appFeeBps }),
     ...(value.timeEstimateSeconds === undefined
       ? {}
-      : { timeEstimateSeconds: value.timeEstimateSeconds })
+      : { timeEstimateSeconds: value.timeEstimateSeconds }),
+    ...(value.depositAddress === undefined ? {} : { depositAddress: value.depositAddress })
   })
 }
 
-function parseClusterNetworkFee(value: unknown) {
+export type ClusterNetworkFee = Readonly<{
+  raw: string
+  symbol: string
+  decimals: number
+  gasLimit?: string
+  maxFeePerGasWei?: string | null
+  maxPriorityFeePerGasWei?: string | null
+  gasPriceWei?: string | null
+  transactionType?: 'legacy' | 'eip1559'
+  tierMaximumFeeWei?: Partial<Record<NetworkFeeTier, string>>
+  l1FeeWei?: string
+}>
+
+export function previewClusterFeeTier(
+  fee: ClusterNetworkFee | null,
+  selection: EvmFeeSelection
+): ClusterNetworkFee | null {
+  if (!fee || selection.kind !== 'tier') return fee
+  const raw = fee.tierMaximumFeeWei?.[selection.tier]
+  return raw ? { ...fee, raw } : selection.tier === 'standard' ? fee : null
+}
+
+function parseOptionalFeeWei(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  if (typeof value === 'string' && /^\d+$/.test(value)) return value
+  throw new Error('Cluster network fee is invalid')
+}
+
+function parseClusterNetworkFee(value: unknown): ClusterNetworkFee | null {
   if (value === null) return null
   if (
     !isRecord(value) ||
@@ -185,7 +220,66 @@ function parseClusterNetworkFee(value: unknown) {
   ) {
     throw new Error('Cluster network fee is invalid')
   }
-  return Object.freeze({ raw: value.raw, symbol: value.symbol, decimals: value.decimals })
+  const gasLimit =
+    value.gasLimit === undefined
+      ? undefined
+      : typeof value.gasLimit === 'string' && /^\d+$/.test(value.gasLimit)
+        ? value.gasLimit
+        : null
+  if (gasLimit === null) throw new Error('Cluster network fee is invalid')
+  const transactionType =
+    value.transactionType === undefined
+      ? undefined
+      : value.transactionType === 'legacy' || value.transactionType === 'eip1559'
+        ? value.transactionType
+        : null
+  if (transactionType === null) throw new Error('Cluster network fee is invalid')
+  const tierFeeRecord = isRecord(value.tierMaximumFeeWei) ? value.tierMaximumFeeWei : null
+  const tierMaximumFeeWei = tierFeeRecord
+    ? Object.freeze(
+        Object.fromEntries(
+          NETWORK_FEE_TIERS.flatMap(tier => {
+            const amount = tierFeeRecord[tier]
+            return typeof amount === 'string' && /^\d+$/.test(amount) ? [[tier, amount]] : []
+          })
+        )
+      )
+    : undefined
+  return Object.freeze({
+    raw: value.raw,
+    symbol: value.symbol,
+    decimals: value.decimals,
+    ...(gasLimit === undefined ? {} : { gasLimit }),
+    ...(value.maxFeePerGasWei === undefined
+      ? {}
+      : { maxFeePerGasWei: parseOptionalFeeWei(value.maxFeePerGasWei) }),
+    ...(value.maxPriorityFeePerGasWei === undefined
+      ? {}
+      : { maxPriorityFeePerGasWei: parseOptionalFeeWei(value.maxPriorityFeePerGasWei) }),
+    ...(value.gasPriceWei === undefined
+      ? {}
+      : { gasPriceWei: parseOptionalFeeWei(value.gasPriceWei) }),
+    ...(transactionType === undefined ? {} : { transactionType }),
+    ...(tierMaximumFeeWei && Object.keys(tierMaximumFeeWei).length > 0
+      ? { tierMaximumFeeWei }
+      : {}),
+    ...(typeof value.l1FeeWei === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(value.l1FeeWei)
+      ? { l1FeeWei: value.l1FeeWei }
+      : {})
+  })
+}
+
+export function clusterNetworkFeeDetails(fee: ClusterNetworkFee | null | undefined) {
+  if (!fee?.gasLimit) return null
+  return {
+    gasLimit: fee.gasLimit,
+    maxFeePerGasWei: fee.maxFeePerGasWei ?? null,
+    maxPriorityFeePerGasWei: fee.maxPriorityFeePerGasWei ?? null,
+    gasPriceWei: fee.gasPriceWei ?? null,
+    transactionType: fee.transactionType,
+    ...(fee.tierMaximumFeeWei ? { tierMaximumFeeWei: fee.tierMaximumFeeWei } : {}),
+    ...(fee.l1FeeWei ? { l1FeeWei: fee.l1FeeWei } : {})
+  }
 }
 
 function matchesExternalRecipient(
@@ -432,6 +526,10 @@ export function createConfidentialFundingClient(
       parseClusterNetworkFee(
         unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request, clusterFeeOnly: true }))
       ),
+    previewSourceNetworkFee: async (request: PrepareConfidentialFundingRequest) =>
+      parseClusterNetworkFee(
+        unwrap(await send({ type: 'PREVIEW_CONFIDENTIAL_FUNDING', request, clusterFeeOnly: true }))
+      ),
     prepare: async (
       request: PrepareConfidentialFundingRequest
     ): Promise<ConfidentialFundingReview> =>
@@ -483,7 +581,8 @@ export const confidentialFundingClient = createConfidentialFundingClient()
 export async function previewReviewedConfidentialDepositFeeTiers(
   review: ConfidentialFundingReview,
   assetId: string,
-  reviewedTier?: NetworkFeeTier
+  reviewedTier?: NetworkFeeTier,
+  stationPaysGas = false
 ): Promise<NetworkFeePreviews> {
   const { depositAddress, sourceAmountRaw, sourceNetworkFee, sourceDomain } = review
   if (
@@ -496,7 +595,11 @@ export async function previewReviewedConfidentialDepositFeeTiers(
   const executionMode = sourceDomain === 'public' ? 'main' : 'private'
   const estimate = await evmWalletClient.estimateTransferFee(
     { assetId, recipient: depositAddress, amountRaw: sourceAmountRaw },
-    { executionMode, feeTier: reviewedTier ?? 'low' }
+    {
+      executionMode,
+      feeTier: reviewedTier ?? 'low',
+      ...(stationPaysGas ? { stationPaysGas: true } : {})
+    }
   )
   return getEvmFeeTierPreviews(estimate, sourceNetworkFee, reviewedTier)
 }

@@ -1688,6 +1688,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true
   }
 
+  if (rpcMessage.method === 'credential.cancelBonsaiReceiveAddresses') {
+    const { walletId, requestId } = message.payload
+    void zcashWorkerClient
+      .requestToWorker(rpcMessage.method, { walletId, requestId })
+      .then(result => sendResponse({ result }))
+      .catch(error => sendResponse(encodeWorkerRpcError(error)))
+    return true
+  }
+
+  if (
+    rpcMessage.method === 'credential.getBonsaiReceiveAddresses' &&
+    !canReadWallet(rpcMessage.payload.walletId as string)
+  ) {
+    sendResponse({ result: [] })
+    return true
+  }
+
   if (
     rpcMessage.method === 'wallet.processTransparentHistory' ||
     rpcMessage.method === 'wallet.cancelTransparentHistory'
@@ -2091,10 +2108,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   ;(async () => {
     const needsTransactionState = TRANSACTION_WALLET_STATE_METHODS.has(message.method)
+    const sessionOnly =
+      message.method === 'credential.getState' ||
+      message.method === 'credential.getBonsaiSigningAddress' ||
+      message.method === 'credential.signBonsaiMessage'
     if (message.method === 'wallet.reset') invalidateWalletInstance(rpcWalletId)
     const resetGeneration = globalResetGeneration
     if (
       rpcWalletId &&
+      !sessionOnly &&
       !needsTransactionState &&
       message.method !== 'wallet.reset' &&
       isWalletDirty(rpcWalletId)
@@ -2190,10 +2212,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         result = await dispatch()
       } catch (error) {
         if (
+          message.method === 'credential.getBonsaiReceiveAddresses' ||
           !(error instanceof Error) ||
           error instanceof TimeoutError ||
           isTransactionSubmissionUnknown(error) ||
           isZcashPreBroadcastError(error) ||
+          sessionOnly ||
           !isWalletNotInitializedError(error.message) ||
           !rpcWalletId ||
           !initPayloadsByWallet.has(rpcWalletId)
@@ -2252,6 +2276,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
       const msg = error?.message || ''
       if (error instanceof TimeoutError) {
+        if (message.method === 'credential.getBonsaiReceiveAddresses') {
+          const { walletId, requestId } = message.payload
+          await zcashWorkerClient
+            .requestToWorker('credential.cancelBonsaiReceiveAddresses', { walletId, requestId })
+            .catch(() => {})
+        }
         offscreenWarn(`RPC ${message.method} outcome pending after timeout`, rpcWalletId)
         sendResponse({ error: msg, errorType: 'timeout' })
         return

@@ -67,6 +67,38 @@ test('native Max refuses a value-sensitive gas estimate that does not settle', a
   )
 })
 
+test('native Max reserves the OP Stack L1 fee with the L2 gas cap', async () => {
+  const balanceRaw = 1_000_000n
+  const l2FeeRaw = 21_000n
+  const l1FeeRaw = 7_000n
+  const transfer = createQuoteDepositTransferClient({
+    evm: {
+      estimateTransferFee: async () => ({
+        maximumFeeWei: l2FeeRaw.toString(),
+        l1FeeWei: l1FeeRaw.toString(),
+        amountIndependent: true
+      })
+    }
+  })
+  const maximum = await transfer.estimateMaximum({
+    source: {
+      family: 'evm',
+      chain: { chain: { id: 'eip155:8453' } },
+      asset: {
+        asset: { id: 'eip155:8453/slip44:60', kind: 'native' },
+        metadata: { decimals: 18 },
+        balance: { availableRaw: balanceRaw.toString() }
+      },
+      networkFeeAsset: { metadata: { symbol: 'ETH', decimals: 18 } }
+    },
+    depositAddress: '0x1111111111111111111111111111111111111111',
+    feeTier: 'standard'
+  })
+  const totalFeeRaw = l2FeeRaw + l1FeeRaw
+  assert.equal(maximum.networkFeeRaw, totalFeeRaw.toString())
+  assert.equal(maximum.amountRaw, (balanceRaw - totalFeeRaw - totalFeeRaw / 4n).toString())
+})
+
 test('native RHEA maximum estimation reserves fee headroom and attached value', async () => {
   const balanceRaw = 1_000_000_000_000_000_000n
   const initialFeeRaw = 100_000_000_000_000n

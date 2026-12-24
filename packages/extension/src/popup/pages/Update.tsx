@@ -41,11 +41,11 @@ export function Update() {
           aria-label={t('settings.loadingUpdate')}
           className="flex h-full items-center justify-center px-5"
         >
-          <div className="w-full max-w-[335px] space-y-4 rounded-2xl border border-border bg-card p-5">
-            <div className="flex flex-col items-center gap-3">
-              <Skeleton className="size-10 rounded-full" />
+          <div className="w-full max-w-[335px] space-y-5 rounded-2xl border border-border bg-popover p-5">
+            <div className="flex items-center gap-2">
+              <Skeleton className="size-6 rounded-full" />
               <Skeleton className="h-5 w-36" />
-              <Skeleton className="h-3 w-24" />
+              <Skeleton className="ml-auto h-4 w-12" />
             </div>
             <Skeleton className="h-12 rounded-lg" />
             <div className="grid grid-cols-2 gap-2">
@@ -57,24 +57,48 @@ export function Update() {
       ) : (
         <Dialog open>
           <DialogContent
+            scroll="body"
             showCloseButton={false}
             onOpenAutoFocus={event => event.preventDefault()}
-            className="max-w-[335px] gap-0 rounded-2xl border border-border bg-card p-5"
+            className="max-w-[335px] gap-0 rounded-2xl border border-border bg-popover p-5"
           >
             {state?.status === 'available' ? (
               <>
-                <DialogHeader className="items-center text-center">
-                  <div className="mb-2 flex size-10 items-center justify-center rounded-full bg-primary/15 text-primary">
-                    <Icon icon="lucide:download" width={20} />
-                  </div>
-                  <DialogTitle>{t('settings.updateAvailable')}</DialogTitle>
-                  <DialogDescription className="leading-relaxed text-muted">
-                    {t('settings.versionReady', { version: state.version })}
+                <DialogHeader className="shrink-0 flex-row items-center text-left">
+                  <Icon icon="lucide:circle-arrow-up" className="size-6 shrink-0 text-primary" />
+                  <DialogTitle className="leading-6">{t('settings.updateAvailable')}</DialogTitle>
+                  <DialogDescription className="ml-auto text-sm font-medium text-primary">
+                    v{state.version}
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-warning">
-                  <Icon icon="lucide:info" width={14} className="mt-0.5 shrink-0 text-warning" />
+                {state.releaseNotes && (
+                  <div
+                    key={state.version}
+                    role="region"
+                    aria-label={t('settings.whatsNew')}
+                    tabIndex={0}
+                    className="mt-5 -mb-4 min-h-0 mask-b-from-[calc(100%-1rem)] space-y-4 overflow-y-auto overscroll-contain pb-4 text-sm leading-5 wrap-anywhere"
+                  >
+                    {state.releaseNotes.map(({ version, changes }) => (
+                      <section key={version} lang="en">
+                        {version !== state.version && (
+                          <h3 className="mb-2 text-xs font-medium text-wallet-secondary">
+                            v{version}
+                          </h3>
+                        )}
+                        <ul className="list-disc space-y-2 pl-4 text-foreground/85 marker:text-muted">
+                          {changes.map((change, index) => (
+                            <li key={index}>{change}</li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-5 flex shrink-0 items-start gap-2 border-t border-border pt-4 text-xs leading-relaxed text-wallet-secondary">
+                  <Icon icon="lucide:info" width={14} className="mt-0.5 shrink-0" />
                   <p>{t('settings.finishBeforeRestart')}</p>
                 </div>
 
@@ -87,8 +111,8 @@ export function Update() {
                   </div>
                 )}
 
-                <DialogFooter className="mt-5">
-                  <Button variant="outline" onClick={goBack}>
+                <DialogFooter className="mt-4">
+                  <Button variant="ghost" className="bg-foreground/[0.06]" onClick={goBack}>
                     {t('transport.later')}
                   </Button>
                   <Button isLoading={isSubmitting} onClick={handleUpdate}>

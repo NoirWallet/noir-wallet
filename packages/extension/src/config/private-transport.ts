@@ -10,6 +10,17 @@ export function transportProvider(id: unknown) {
 export const PRIVATE_TRANSPORT = Object.freeze({
   available: !!defaultProvider,
   zeroIndexerSendTimeoutMs: 150_000,
+  /**
+   * The wallet's bound on one lightwalletd request while its requests may leave through the
+   * tunnel. Answers that take a second directly arrive there after 10 to 16 s, so the wallet's
+   * own 10 s would give up on every node of the pool in turn.
+   */
+  lightwalletdRequestTimeoutMs: 30_000,
+  /**
+   * Transparent history requests the wallet sends at once while routed. The tunnel answers one
+   * node's requests one after another, so more of them only wait in line for the same bound.
+   */
+  lightwalletdHistoryConcurrency: 2,
   /** Worker-side bound on one routed request, above the WASM's own per-endpoint timeout. */
   workerRequestTimeoutMs: 160_000,
   /** Worker-side bound on learning the user's routing choice before a broadcast. */
@@ -26,6 +37,11 @@ export const PRIVATE_TRANSPORT = Object.freeze({
   recheckTimeoutMs: 20_000,
   /** A tunnel idle for longer than this is re-checked before it carries a request. */
   healthFreshMs: 60_000,
+  /**
+   * How long a destination that turned the tunnel's connection down is left alone. Its requests
+   * fail unsent meanwhile, so their caller moves on to its next endpoint at once.
+   */
+  destinationRejectionMemoryMs: 10 * 60_000,
   idleCloseMs: () => 120_000 + Math.random() * 60_000,
   /** While a send is being prepared, the tunnel is re-proven at most this often. */
   prewarmIntervalMs: 30_000,

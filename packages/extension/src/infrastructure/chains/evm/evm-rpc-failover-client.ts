@@ -1,6 +1,9 @@
 import type { EvmDAppReadMethod } from '@/core/dapp/eip1193'
 import type { RpcEndpointOption } from '@/config/rpc-endpoints'
 import { FetchError } from '@/lib/fetch'
+import { keccak256, type Hex } from 'viem'
+import { broadcastTransaction } from '../transaction-broadcast'
+import { broadcastSignedEvmTransaction } from './evm-transaction-observer'
 import {
   createEvmRpcClient,
   EvmRpcError,
@@ -14,6 +17,7 @@ import {
   type EvmNonceQueueRpc,
   type EvmRpcBlockTag,
   type EvmRpcCall,
+  type EvmSenderBalanceOverride,
   type EvmSequentialSimulationRpc,
   type EvmTransactionLocation,
   type EvmTransactionReceipt,
@@ -36,6 +40,7 @@ export interface EvmRpcFailoverClientConfig {
 
 interface EndpointState {
   readonly key: string
+  readonly url: string
   readonly client: EvmRpc
   attested: boolean
 }
@@ -73,6 +78,7 @@ function parseEndpoints(
     if (existing) return existing
     return {
       key,
+      url: normalizedUrl,
       client: createEvmRpcClient(
         {
           chainId: config.chainId,
@@ -109,11 +115,20 @@ export function createEvmRpcFailoverClient(
   let activeKey = endpointStates[0].key
 
   const snapshotEndpoints = (): readonly EndpointState[] => {
-    if (typeof config.endpoints !== 'function') return endpointStates
-    const previous = new Map(endpointStates.map(state => [state.key, state]))
-    const next = parseEndpoints(config, fetchImplementation, previous)
-    endpointStates = next
-    return next
+    if (typeof config.endpoints === 'function') {
+      const previous = new Map(endpointStates.map(state => [state.key, state]))
+      endpointStates = parseEndpoints(config, fetchImplementation, previous)
+    }
+    const index = endpointStates.findIndex(state => state.key === activeKey)
+    return index > 0
+      ? [...endpointStates.slice(index), ...endpointStates.slice(0, index)]
+      : endpointStates
+  }
+
+  const ensureAttested = async (state: EndpointState, signal?: AbortSignal) => {
+    if (state.attested) return
+    await state.client.assertExpectedChain(signal)
+    state.attested = true
   }
 
   const run = async <T>(
@@ -123,20 +138,10 @@ export function createEvmRpcFailoverClient(
     retryUnsupportedMethod = false
   ): Promise<T> => {
     if (signal?.aborted) throw new EvmRpcError('cancelled', 'EVM RPC request was cancelled')
-    const endpoints = snapshotEndpoints()
-    const activeIndex = Math.max(
-      0,
-      endpoints.findIndex(state => state.key === activeKey)
-    )
     let lastRetryableError: EvmRpcError | undefined
-    for (let offset = 0; offset < endpoints.length; offset += 1) {
-      const index = (activeIndex + offset) % endpoints.length
-      const state = endpoints[index]
+    for (const state of snapshotEndpoints()) {
       try {
-        if (attest && !state.attested) {
-          await state.client.assertExpectedChain(signal)
-          state.attested = true
-        }
+        if (attest) await ensureAttested(state, signal)
         const result = await operation(state)
         activeKey = state.key
         return result
@@ -186,19 +191,34 @@ export function createEvmRpcFailoverClient(
       run(state => state.client.getCode(address, signal, purpose), signal),
     callContract: (address: string, data: string, signal?: AbortSignal) =>
       run(state => state.client.callContract(address, data, signal), signal),
-    call: (call: EvmDAppRpcCall, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>
-      run(state => state.client.call(call, blockTag, signal), signal),
+    call: (
+      call: EvmDAppRpcCall,
+      blockTag: EvmRpcBlockTag,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) => run(state => state.client.call(call, blockTag, signal, stateOverride), signal),
     getTransactionCount: (address: string, blockTag: EvmRpcBlockTag, signal?: AbortSignal) =>
       run(state => state.client.getTransactionCount(address, blockTag, signal), signal),
     getPendingNonce: (address: string, signal?: AbortSignal) =>
       run(state => state.client.getPendingNonce(address, signal), signal),
-    simulateCall: (call: EvmRpcCall, signal?: AbortSignal) =>
-      run(state => state.client.simulateCall(call, signal), signal),
-    estimateGas: (call: EvmDAppRpcCall, signal?: AbortSignal) =>
-      run(state => state.client.estimateGas(call, signal), signal),
-    estimateGasAfterCall: (preceding: EvmRpcCall, transaction: EvmRpcCall, signal?: AbortSignal) =>
+    simulateCall: (
+      call: EvmRpcCall,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) => run(state => state.client.simulateCall(call, signal, stateOverride), signal),
+    estimateGas: (
+      call: EvmDAppRpcCall,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) => run(state => state.client.estimateGas(call, signal, stateOverride), signal),
+    estimateGasAfterCall: (
+      preceding: EvmRpcCall,
+      transaction: EvmRpcCall,
+      signal?: AbortSignal,
+      stateOverride?: EvmSenderBalanceOverride
+    ) =>
       run(
-        state => state.client.estimateGasAfterCall(preceding, transaction, signal),
+        state => state.client.estimateGasAfterCall(preceding, transaction, signal, stateOverride),
         signal,
         true,
         true
@@ -206,10 +226,45 @@ export function createEvmRpcFailoverClient(
     getMaximumPriorityFeePerGas: (signal?: AbortSignal) =>
       run(state => state.client.getMaximumPriorityFeePerGas(signal), signal),
     getGasPrice: (signal?: AbortSignal) => run(state => state.client.getGasPrice(signal), signal),
+    getOpStackL1FeeUpperBound: (unsignedTxSize: number, signal?: AbortSignal) =>
+      run(state => {
+        if (!state.client.getOpStackL1FeeUpperBound) {
+          throw new EvmRpcError('invalid-response', 'OP Stack L1 fee estimation is unavailable')
+        }
+        return state.client.getOpStackL1FeeUpperBound(unsignedTxSize, signal)
+      }, signal),
     getLatestBlockFee: (signal?: AbortSignal): Promise<EvmLatestBlockFee> =>
       run(state => state.client.getLatestBlockFee(signal), signal),
-    broadcastRawTransaction: (rawTransaction: string, signal?: AbortSignal) =>
-      run(state => state.client.broadcastRawTransaction(rawTransaction, signal), signal),
+    broadcastRawTransaction: async (rawTransaction: string, signal?: AbortSignal) => {
+      const expectedTransactionHash = keccak256(rawTransaction as Hex)
+      const accepted = await broadcastTransaction(
+        snapshotEndpoints(),
+        async (state, attempt) => {
+          try {
+            await ensureAttested(state, attempt)
+            attempt.throwIfAborted()
+            await broadcastSignedEvmTransaction({
+              rawTransaction,
+              expectedTransactionHash,
+              rpc: state.client,
+              signal: attempt
+            })
+            return state
+          } catch (error) {
+            if (!attempt.aborted && FetchError.canRetry(error) && isRetryableEndpointFailure(error))
+              state.attested = false
+            throw error
+          }
+        },
+        {
+          signal,
+          url: state => state.url,
+          isRejection: error => error instanceof EvmRpcError && error.code === 'rpc-error'
+        }
+      )
+      activeKey = accepted.key
+      return expectedTransactionHash
+    },
     getTransactionReceipt: (
       transactionHash: string,
       signal?: AbortSignal

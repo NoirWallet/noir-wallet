@@ -2,8 +2,8 @@
   "schemaVersion": 3,
   "engine": "zcash",
   "packageVersion": "0.1.0",
-  "abiVersion": "zcash-wallet-c01da7a-v1",
-  "sourceCommit": "c01da7a0ea1ca01996931273a1912318c044cfb0",
+  "abiVersion": "zcash-wallet-a9460e6-v1",
+  "sourceCommit": "a9460e618a449ac68ec3a8d8da1a900c7bd2c79f",
   "artifacts": [
     {
       "path": "LICENSE.md",
@@ -32,26 +32,26 @@
     {
       "path": "zcash_wallet_wasm.d.ts",
       "role": "types",
-      "bytes": 63909,
-      "sha256": "eee6191e3959add2f9f2fb0099303b5f27877abc44c9002f531d577b5563ab24"
+      "bytes": 65142,
+      "sha256": "1de09d4f4116b262ed80dc3ce5477b4604946409e7da50f83d17bf90176fd483"
     },
     {
       "path": "zcash_wallet_wasm.js",
       "role": "loader",
-      "bytes": 160387,
-      "sha256": "e105866729157fea11a0cc3e6ee05d125eabf866aad5fe7596b1bf3cb74568c6"
+      "bytes": 161523,
+      "sha256": "b5c5fc26875773a2523c3773197f609927d451a3a96d84ba85dd11ab7dbe95cf"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm",
       "role": "binary",
-      "bytes": 72273222,
-      "sha256": "0bd70c9edcf185cb3b84a24a4def88f8000294c6093d049ed6e84d9c8f4ca744"
+      "bytes": 74123098,
+      "sha256": "590734b78202528a145c144d5aa0698e40ad43c989bf446383f425e4dec14576"
     },
     {
       "path": "zcash_wallet_wasm_bg.wasm.d.ts",
       "role": "binary-types",
-      "bytes": 18191,
-      "sha256": "28cfe691d6e0473d6a3b05c942fb7c9194cf30cfb6f67f3e903713dde4d9b65b"
+      "bytes": 18383,
+      "sha256": "fa168390ad18ad09ad759c2a37dcb7145807b890130d57cfa0d44db18f5d6fa5"
     }
   ],
   "sourceRepository": "https://github.com/NoirWallet/zcash-wallet-wasm.git",
@@ -73,10 +73,12 @@
     "zcash.address.transparent",
     "zcash.address.unified",
     "zcash.block-source.compact-cdn",
+    "zcash.bonsai.interruptible-receive",
     "zcash.bonsai.mainnet",
     "zcash.bonsai.testnet",
     "zcash.lightwalletd.failover",
     "zcash.mempool.scan",
+    "zcash.message.bonsai.sign",
     "zcash.message.transparent.sign",
     "zcash.pczt",
     "zcash.sync",
@@ -84,6 +86,7 @@
     "zcash.sync.rescan-range",
     "zcash.transaction.enhance",
     "zcash.transaction.orchard-zero-indexer-broadcast",
+    "zcash.transaction.parallel-broadcast",
     "zcash.transaction.sign",
     "zcash.voting.shielded"
   ]

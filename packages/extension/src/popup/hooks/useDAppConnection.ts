@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { ConnectedDApp, SiteDisconnectedDApp } from '@/core/dapp/dapp-manager'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { presentDAppSite, type DAppSite } from '@/popup/services/dapp-site'
 
 export type { ConnectedDApp } from '@/core/dapp/dapp-manager'
 
@@ -8,7 +9,7 @@ export function useDAppConnection() {
   const [currentDApp, setCurrentDApp] = useState<ConnectedDApp | SiteDisconnectedDApp | null>(null)
   const [currentAccountAuthorized, setCurrentAccountAuthorized] = useState(true)
   const [canConnectCurrentAccount, setCanConnectCurrentAccount] = useState(false)
-  const [connectedDApps, setConnectedDApps] = useState<ConnectedDApp[]>([])
+  const [connectedDApps, setConnectedDApps] = useState<(ConnectedDApp & { site: DAppSite })[]>([])
   const [loading, setLoading] = useState(true)
   const [connectionError, setConnectionError] = useState(false)
   const statusRequest = useRef(0)
@@ -46,7 +47,13 @@ export function useDAppConnection() {
         type: 'GET_CONNECTED_DAPPS'
       })
       if (!Array.isArray(response?.dapps)) throw new Error('Unable to load connected dApps')
-      if (request === listRequest.current) setConnectedDApps(response.dapps)
+      if (request !== listRequest.current) return
+      const connections = response.dapps.flatMap((dapp: ConnectedDApp) => {
+        const site = presentDAppSite(dapp?.origin)
+        return site ? [{ ...dapp, site }] : []
+      })
+      setConnectedDApps(connections)
+      setConnectionError(connections.length !== response.dapps.length)
     } catch (error) {
       console.error('Failed to load connected dApps:', error)
       if (request === listRequest.current) setConnectionError(true)

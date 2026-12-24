@@ -124,9 +124,18 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
   context.after(() => {
     delete chrome.runtime.sendMessage
   })
-  context.mock.method(handler, 'ensurePermission', async () => {})
+  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+  const bound = {
+    ...scope,
+    revision: 1,
+    wallet: { keySource: 'software' },
+    account: { derivationIndex: 0, addresses: { shielded: 'source' } }
+  }
+  context.mock.method(credentialSession, 'getUnlockEpoch', async () => 'unlocked')
+  context.mock.method(handler, 'ensurePermission', async () => bound)
+  context.mock.method(handler, 'getBoundZcashAccount', async () => bound)
   context.mock.method(handler, 'ensureApprovedAccountContext', async () => {})
-  context.mock.method(handler, 'requestUserApprovalWithId', async () => ({
+  const approval = context.mock.method(handler, 'requestUserApprovalWithId', async () => ({
     ...scope,
     approved: true,
     requestId: 'request',
@@ -137,12 +146,19 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
   }))
   context.mock.method(useWalletStore, 'getState', () => ({
     currentNetwork: 'mainnet',
-    getWallet: () => ({ keySource: 'software' }),
-    getAccount: () => ({ derivationIndex: 0, addresses: { shielded: 'source' } })
+    currentWalletId: scope.walletId,
+    currentAccountId: scope.accountId,
+    getWallet: () => bound.wallet,
+    getAccount: () => bound.account
   }))
   context.mock.method(runtime, 'prepareDAppAccount', async () => {})
-  context.mock.method(runtime, 'getWalletCore', async () => ({ sendTransaction }))
-  context.mock.method(transactionRecorder, 'addTransaction', async () => ({ id: 'original' }))
+  const core = { sendTransaction }
+  context.mock.method(runtime, 'getWalletCore', async () => core)
+  const add = context.mock.method(
+    transactionRecorder,
+    'addTransaction',
+    async ({ transaction }) => ({ ...transaction, id: 'original' })
+  )
   const update = context.mock.method(transactionRecorder, 'updateTransaction', async () => {})
   const recover = context.mock.method(zcashTxMonitor, 'recoverUncertainSend', async () => {})
 
@@ -169,6 +185,40 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
       error: TRANSACTION_PENDING_MESSAGE
     }
   )
+
+  const sourceAddress = 'default-bonsai'
+  const quoteId = 'a'.repeat(64)
+  bound.account.addresses.bonsai = sourceAddress
+  core.quoteBonsaiTransfer = async () => ({ amountZats: '900000', feeZats: '10000', quoteId })
+  context.mock.method(runtime, 'resolveNu8PaymentSource', async () => 0)
+  context.mock.method(runtime, 'prepareNu8Send', async () => () => {})
+  context.mock.method(transactionRecorder, 'claimBackgroundSend', async ({ authorize }) =>
+    authorize(add.mock.calls.at(-1).arguments[0].transaction)
+  )
+  approval.mock.mockImplementation(async () => ({
+    ...scope,
+    approved: true,
+    requestId: 'shield',
+    feeZats: 10000
+  }))
+  await assert.rejects(handler.sendTransaction('https://dapp.example', 'shieldBonsai', {}), {
+    message: TRANSACTION_PENDING_MESSAGE
+  })
+  assert.equal(sendTransaction.mock.callCount(), 2)
+  const [params, fee, , , , , execution] = sendTransaction.mock.calls[1].arguments
+  assert.deepEqual(
+    [params.to, params.amount, params.fundingSource, fee],
+    ['source', '0.009', 'bonsai', '10000']
+  )
+  assert.deepEqual(execution, {
+    kind: 'bonsai',
+    receiverIndex: 0,
+    sourceAddress,
+    quoteId,
+    max: true
+  })
+  assert.equal(recover.mock.callCount(), 2)
+  assert.equal(update.mock.callCount(), 0)
 })
 
 test('clearing Zcash permissions preserves pending approvals for other chains', async () => {
@@ -745,7 +795,13 @@ test('a side panel in another window still opens a popup', async () => {
   const originalGetLastFocused = chrome.windows.getLastFocused
   const originalGetContexts = chrome.runtime.getContexts
   const createdBefore = approvalWindowCreates
-  chrome.windows.getLastFocused = async () => ({ id: 4, type: 'normal', left: 10, top: 10, width: 900 })
+  chrome.windows.getLastFocused = async () => ({
+    id: 4,
+    type: 'normal',
+    left: 10,
+    top: 10,
+    width: 900
+  })
   chrome.runtime.getContexts = async () => [
     {
       contextType: 'SIDE_PANEL',

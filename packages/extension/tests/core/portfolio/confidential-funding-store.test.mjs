@@ -5,6 +5,7 @@ import {
   ChromeConfidentialFundingStore,
   CONFIDENTIAL_BALANCE_CACHE_TTL_MS
 } from '../../../src/background/confidential-funding-store.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 
 function storageArea() {
   const values = new Map()
@@ -532,24 +533,29 @@ test('cleans up legacy Shield site grants without deleting the confidential sess
       keyDomainId: 'wallet:one',
       accountId: 'account:one'
     }
-    const shopKey =
-      'confidential_shield_site_grant:https%3A%2F%2Fshop.example:mainnet:wallet%3Aone:account%3Aone'
     const secondAccount = { ...shop, accountId: 'account:two' }
-    const secondAccountKey =
-      'confidential_shield_site_grant:https%3A%2F%2Fshop.example:mainnet:wallet%3Aone:account%3Atwo'
     const other = { ...shop, origin: 'https://other.example' }
-    const otherKey =
-      'confidential_shield_site_grant:https%3A%2F%2Fother.example:mainnet:wallet%3Aone:account%3Aone'
-    const grants = { [shopKey]: shop, [secondAccountKey]: secondAccount, [otherKey]: other }
-    await store.putSession('mainnet', 'wallet:one', 'account:one', auth)
+    const embedded = { ...shop, origin: dappSiteKey(shop.origin, other.origin) }
+    const grantRecords = (...records) =>
+      Object.fromEntries(
+        records.map(record => {
+          const { origin, network, keyDomainId, accountId } = record
+          const key = [origin, network, keyDomainId, accountId].map(encodeURIComponent).join(':')
+          return [`confidential_shield_site_grant:${key}`, record]
+        })
+      )
+    const grants = grantRecords(shop, secondAccount, other, embedded)
+    await store.putSession(shop.network, shop.keyDomainId, shop.accountId, auth)
     await local.set(grants)
-    await store.deleteShieldSiteGrantsByAccountScope('wallet:one', 'account:one')
-    expect(await local.get(null)).toEqual({ [secondAccountKey]: secondAccount })
-    expect(await store.getSession('mainnet', 'wallet:one', 'account:one')).toEqual(auth)
+    await store.deleteShieldSiteGrantsByAccountScope(shop.keyDomainId, shop.accountId)
+    expect(await local.get(null)).toEqual(grantRecords(secondAccount))
+    expect(await store.getSession(shop.network, shop.keyDomainId, shop.accountId)).toEqual(auth)
 
     await local.set(grants)
     await store.deleteShieldSiteGrantsByOrigin(shop.origin)
-    expect(await local.get(null)).toEqual({ [otherKey]: other })
+    expect(await local.get(null)).toEqual(grantRecords(other, embedded))
+    await store.deleteShieldSiteGrantsByOrigin(embedded.origin)
+    expect(await local.get(null)).toEqual(grantRecords(other))
   } finally {
     globalThis.chrome = previousChrome
     restoreLocks()

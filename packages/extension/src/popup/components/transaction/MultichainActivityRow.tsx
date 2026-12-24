@@ -17,6 +17,7 @@ import {
   activityActionLabel,
   getActivityStatusPresentation,
   getActivitySwapPresentation,
+  isGasStationDepositActivity,
   getActivityDisplayChanges,
   getConfirmedFailedActivityAmount,
   isOwnedAccountTransfer,
@@ -151,6 +152,7 @@ function RouteActivityRow({
   const status = getActivityStatusPresentation(item, t)
   const action = getActivityRouteTitle(item, presentation, perspective)
   const focus = getActivityAction(item, perspective, presentation).side
+  const isGasDeposit = isGasStationDepositActivity(item)
   const isSwap = action === 'Swap'
   const sourceSymbol = presentation.source?.symbol
   const destinationSymbol = presentation.destination?.symbol
@@ -175,13 +177,15 @@ function RouteActivityRow({
   const destinationMode = presentation.destinationFundingSource
     ? activityFundingLabel(presentation.destinationFundingSource, labels)
     : presentation.destinationAccountMode
-  const subtitle = isSwap
-    ? swapRoute
-    : ((action === 'Send'
-        ? getActivitySendSubtitle(item, presentation, undefined, perspective, t)
-        : undefined) ??
-      destinationMode ??
-      presentation.destinationNetwork)
+  const subtitle = isGasDeposit
+    ? presentation.sourceNetwork
+    : isSwap
+      ? swapRoute
+      : ((action === 'Send'
+          ? getActivitySendSubtitle(item, presentation, undefined, perspective, t)
+          : undefined) ??
+        destinationMode ??
+        presentation.destinationNetwork)
   const showStatus = item.status !== 'final'
   const failed = item.status === 'failed'
   const showCredit = presentation.isExternalDeposit || focus === 'destination'
@@ -233,7 +237,7 @@ function RouteActivityRow({
         className={cn(activityRowClassName, smallTransferWarning && 'pr-9')}
         disabled={!onClick}
       >
-        {isSwap ? (
+        {isSwap && !isGasDeposit ? (
           <ActivityRouteTokenIcons item={item} route={presentation} />
         ) : (
           <ActivityAvatar

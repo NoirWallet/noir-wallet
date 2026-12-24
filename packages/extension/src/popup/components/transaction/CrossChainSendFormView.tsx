@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
 import { useTranslation } from '@/i18n'
@@ -10,6 +10,7 @@ import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
+import type { TransactionNoticeContent } from './TransactionNotice'
 import {
   ConfidentialFeeCoverage,
   type ConfidentialFeeCoverageMode
@@ -55,6 +56,8 @@ interface CrossChainSendFormViewProps {
   readonly onRetryCatalog: () => void
   readonly onRetryQuote?: () => void
   readonly onReview: () => void
+  readonly networkFee?: ReactNode
+  readonly networkFeeNotice?: TransactionNoticeContent | null
   readonly feeCoverage?: {
     readonly value: ConfidentialFeeCoverageMode
     readonly onValueChange: (value: ConfidentialFeeCoverageMode) => void
@@ -105,6 +108,8 @@ export function CrossChainSendFormView({
   onRetryCatalog,
   onRetryQuote,
   onReview,
+  networkFee,
+  networkFeeNotice,
   feeCoverage
 }: CrossChainSendFormViewProps) {
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
@@ -227,6 +232,8 @@ export function CrossChainSendFormView({
                 ? { value: estimatedOut, symbol: formatSymbol(tokenOut.symbol) || sourceSymbol }
                 : undefined
           }
+          networkFee={networkFee}
+          networkFeeNotice={networkFeeNotice}
         />
       </SendFormSlot>
       <ChainSelector

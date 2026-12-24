@@ -4,6 +4,8 @@ import {
 } from '../../helpers/asset-market-fixtures.mjs'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { encodeFunctionResult, multicall3Abi, parseAbi, zeroAddress, zeroHash } from 'viem'
+import { FLAP_TOKEN_QUERY, FOUR_MEME_BSC, FOUR_MEME_TOKEN_QUERY } from '@noir-wallet/bsc-trade'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,
@@ -51,20 +53,43 @@ function batchPrice(assetId, extra = {}) {
 
 test('PancakeSwap prices match exact chain and contract, falling back only for uncovered assets', async context => {
   const address = '0xd4578f7c35c8521e12bf774e030790aed6d97777'
-  const zero = '0x0000000000000000000000000000000000000000'
   const halo = `eip155:56/erc20:${address}`
+  const missingAddress = '0x596dbc8b6d1905ac1a6c511c9dfa4538af80ffff'
+  const missing = `eip155:56/erc20:${missingAddress}`
+  const rheaAddress = `0x${'1'.repeat(40)}`
+  const rheaOnly = `eip155:56/erc20:${rheaAddress}`
   const bnb = 'eip155:56/slip44:714'
   const other = `eip155:1/erc20:${address}`
   const polygon = `eip155:137/erc20:${address}`
   const queries = []
   const fallback = []
+  const fourMeme = []
   context.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(input)
+    if (url.hostname === 'stock-terminal-ws.pancakeswap.com') {
+      return Response.json({
+        tokens: [
+          { chainId: 56, address: missingAddress, extensions: { launchpad: 'four-meme' } },
+          { chainId: 1, address: rheaAddress, extensions: { launchpad: 'flap' } }
+        ]
+      })
+    }
+    if (url.hostname === 'four.meme') {
+      fourMeme.push(url.searchParams.get('address'))
+      const tokenPrice = {
+        price: '0.000064486520214632426871240011',
+        modifyDate: String(Date.now())
+      }
+      return Response.json({
+        code: 0,
+        data: { address: missingAddress, networkCode: 'BSC', status: 'TRADE', tokenPrice }
+      })
+    }
     if (url.hostname === 'wallet-api.pancakeswap.com') {
       queries.push(decodeURIComponent(url.pathname))
       return Response.json({
         [`56:${address}`]: 0.19293151265842537,
-        [`56:${zero}`]: 428.45,
+        [`56:${zeroAddress}`]: 428.45,
         [`1:${address}`]: 0,
         [`137:${address}`]: 999
       })
@@ -79,10 +104,15 @@ test('PancakeSwap prices match exact chain and contract, falling back only for u
     halo,
     other,
     polygon,
+    missing,
+    rheaOnly,
     `eip155:97/erc20:${address}`
   ])
-  expect(queries).toEqual([`/v1/prices/list/56:${address},56:${zero},1:${address}`])
-  expect(fallback.sort()).toEqual([other, polygon].sort())
+  expect(queries).toEqual([
+    `/v1/prices/list/56:${address},56:${zeroAddress},1:${address},56:${missingAddress},56:${rheaAddress}`
+  ])
+  expect(fallback.sort()).toEqual([other, polygon, rheaOnly].sort())
+  expect(fourMeme).toEqual([missingAddress])
   const model = parseAssetPriceReadModel({
     source: 'wallet-market-data',
     status: 'ready',
@@ -90,7 +120,7 @@ test('PancakeSwap prices match exact chain and contract, falling back only for u
     quotes,
     missingAssetIds: []
   })
-  expect(model.quotes).toHaveLength(4)
+  expect(model.quotes).toHaveLength(6)
   expect(model.quotes).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -98,10 +128,146 @@ test('PancakeSwap prices match exact chain and contract, falling back only for u
         source: 'pancakeswap',
         priceUsd: '0.19293151265842537'
       }),
-      expect.objectContaining({ assetId: bnb, source: 'pancakeswap', priceUsd: '428.45' })
+      expect.objectContaining({ assetId: bnb, source: 'pancakeswap', priceUsd: '428.45' }),
+      expect.objectContaining({ assetId: rheaOnly, source: 'rhea-batch' }),
+      expect.objectContaining({
+        assetId: missing,
+        source: 'four-meme',
+        priceUsd: '0.000064486520214632'
+      })
     ])
   )
   expect(model.quotes.every(isBatchPrice)).toBe(true)
+})
+
+function multicallResponse(body, results) {
+  const { id, method } = JSON.parse(body)
+  const result =
+    method === 'eth_chainId'
+      ? '0x38'
+      : encodeFunctionResult({
+          abi: multicall3Abi,
+          functionName: 'aggregate3',
+          result: results.map(data => ({ success: data !== null, returnData: data ?? '0x' }))
+        })
+  return Response.json({ jsonrpc: '2.0', id, result })
+}
+
+function flapResult({ quoteTokenAddress, pairAddress = zeroAddress, price = 0n }) {
+  return encodeFunctionResult({
+    abi: parseAbi([FLAP_TOKEN_QUERY]),
+    functionName: 'getTokenV8Safe',
+    result: {
+      status: price ? 1 : 4,
+      reserve: 0n,
+      circulatingSupply: 0n,
+      price,
+      tokenVersion: 0,
+      r: 0n,
+      h: 0n,
+      k: 0n,
+      dexSupplyThresh: 0n,
+      quoteTokenAddress,
+      nativeToQuoteSwapEnabled: false,
+      extensionID: zeroHash,
+      buyTaxRate: 0n,
+      sellTaxRate: 0n,
+      pool: pairAddress,
+      progress: 0n,
+      lpFeeProfile: 0,
+      dexId: 0
+    }
+  })
+}
+
+test('BSC curves convert Four.meme PUBLISH and unlisted Flap prices using their own quote assets', async context => {
+  const four = `0x${'5'.repeat(40)}`
+  const flap = `0x${'6'.repeat(40)}`
+  const ids = [four, flap].map(address => `eip155:56/erc20:${address}`)
+  const info = encodeFunctionResult({
+    abi: parseAbi([FOUR_MEME_TOKEN_QUERY]),
+    functionName: 'getTokenInfo',
+    result: [2n, FOUR_MEME_BSC.tokenManager2, zeroAddress, 0n, 0n, 0n, 0n, 0n, 0n, 0n, 0n, false]
+  })
+  const portal = flapResult({ quoteTokenAddress: FOUR_MEME_BSC.zec, price: 3_000_000_000n })
+  context.mock.method(globalThis, 'fetch', async (input, init) => {
+    const host = new URL(input).hostname
+    if (host === 'stock-terminal-ws.pancakeswap.com')
+      return Response.json({
+        tokens: [{ chainId: 56, address: four, classification: ['four-meme'] }]
+      })
+    if (host === 'four.meme')
+      return Response.json({
+        code: 0,
+        data: {
+          address: four,
+          networkCode: 'BSC',
+          status: 'PUBLISH',
+          tokenPrice: { price: '0.000000002', modifyDate: Date.now() }
+        }
+      })
+    if (host === 'wallet-api.pancakeswap.com')
+      return Response.json({ [`56:${zeroAddress}`]: 400, [`56:${FOUR_MEME_BSC.zec}`]: 600 })
+    if (host === 'api.rhea.finance') return Response.json({ prices: [] })
+    return multicallResponse(init.body, [info, portal, null])
+  })
+  const quotes = await readBatchPrices(ids)
+  expect(quotes).toMatchObject([
+    { assetId: ids[0], source: 'four-meme', priceUsd: '0.0000008' },
+    { assetId: ids[1], source: 'flap-portal', priceUsd: '0.0000018' }
+  ])
+  expect(quotes.every(isBatchPrice)).toBe(true)
+})
+
+test('Flap prices match the graduated pool and its quote token even with reordered DEX results', async context => {
+  const pools = ['3', '4'].map(digit => ({
+    chainId: 'bsc',
+    dexId: 'pancakeswap',
+    baseTokenAddress: `0x${digit.repeat(40)}`,
+    pairAddress: `0x${digit.repeat(39)}f`,
+    quoteTokenAddress: FOUR_MEME_BSC.zec,
+    minimumLiquidityUsd: 10000,
+    minimumVolume24hUsd: 10000
+  }))
+  const ids = pools.map(pool => `eip155:56/erc20:${pool.baseTokenAddress}`)
+  const results = pools.map(flapResult)
+  const fallback = []
+  const requests = []
+  context.mock.method(globalThis, 'fetch', async (input, init) => {
+    const host = new URL(input).hostname
+    requests.push(host)
+    if (host === 'stock-terminal-ws.pancakeswap.com')
+      return Response.json({
+        tokens: pools.map(pool => ({
+          chainId: 56,
+          address: pool.baseTokenAddress,
+          extensions: { launchpad: 'flap', destinationPool: pool.pairAddress }
+        }))
+      })
+    if (host === 'api.dexscreener.com')
+      return Response.json({
+        pairs: [
+          dexPair({ ...pools[1], quoteTokenAddress: zeroAddress }),
+          dexPair(pools[0], { priceUsd: '0.00042' })
+        ]
+      })
+    if (host === 'api.rhea.finance') {
+      const { assetIds } = JSON.parse(init.body)
+      fallback.push(...assetIds)
+      return Response.json({ prices: [] })
+    }
+    if (host === 'wallet-api.pancakeswap.com') return Response.json({})
+    return multicallResponse(init.body, results)
+  })
+  const quotes = await readBatchPrices(ids)
+  expect(quotes).toEqual([
+    expect.objectContaining({ assetId: ids[0], source: 'flap-dex-screener', priceUsd: '0.00042' })
+  ])
+  expect(fallback).toEqual([ids[1]])
+  expect(requests).not.toContain('four.meme')
+  requests.length = 0
+  expect(await readBatchPrices([ids[0]])).toMatchObject([{ assetId: ids[0], priceUsd: '0.00042' }])
+  expect(requests.sort()).toEqual(['api.dexscreener.com', 'wallet-api.pancakeswap.com'])
 })
 
 test('RHEA batch prices translate native coin identities and keep wrappers tied to their contracts', async context => {

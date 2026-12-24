@@ -1,11 +1,10 @@
 import {
   clearExtensionUpdateState,
   compareVersions,
-  isExtensionUpdateState,
+  parseExtensionUpdateState,
   readExtensionUpdateState,
-  shouldNotifyExtensionUpdate,
-  writeExtensionUpdateState,
-  type ExtensionUpdateState
+  selectExtensionUpdateNotes,
+  writeExtensionUpdateState
 } from '@/lib/extension-update'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
@@ -32,14 +31,21 @@ async function reconcileUpdateNotice(): Promise<void> {
     timeoutMs: 5_000,
     maxBytes: 64 * 1024
   })
-  const shouldNotify = shouldNotifyExtensionUpdate(
+  const releaseNotes = selectExtensionUpdateNotes(
     manifest,
     chrome.runtime.getManifest().version,
     state.version
   )
-  const status = shouldNotify ? 'available' : 'detected'
-  if (state.status !== status) {
-    await writeExtensionUpdateState({ ...state, status })
+  const { version, detectedAt } = state
+  if (releaseNotes.length) {
+    if (
+      state.status === 'available' &&
+      JSON.stringify(state.releaseNotes) === JSON.stringify(releaseNotes)
+    )
+      return
+    await writeExtensionUpdateState({ status: 'available', version, detectedAt, releaseNotes })
+  } else if (state.status === 'available') {
+    await writeExtensionUpdateState({ status: 'detected', version, detectedAt })
   }
 }
 
@@ -48,8 +54,12 @@ export function refreshExtensionUpdateNotice(): Promise<void> {
 }
 
 async function handleUpdateAvailable(version: string): Promise<void> {
-  const candidate: ExtensionUpdateState = { status: 'detected', version, detectedAt: Date.now() }
-  if (!isExtensionUpdateState(candidate)) throw new Error('Invalid available extension update')
+  const candidate = parseExtensionUpdateState({
+    status: 'detected',
+    version,
+    detectedAt: Date.now()
+  })
+  if (!candidate) throw new Error('Invalid available extension update')
 
   await clearInstalledUpdate()
   const state = await readExtensionUpdateState()

@@ -1,4 +1,5 @@
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import type { Network } from '@/types'
 import { isTransactionSubmissionUnknown } from '@/core/zcash/transfer-result'
 import {
@@ -133,7 +134,7 @@ import {
   NativeZecIntentsSwapCoordinator,
   type NativeZecActiveAccountSnapshot
 } from './native-zec-intents-swap'
-import { ShieldDappCoordinator } from './shield-dapp-coordinator'
+import { ShieldDappCoordinator, shieldDappSiteFingerprint } from './shield-dapp-coordinator'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
 import type { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
 import { OneClickAuthorizationRequired } from './one-click-status-client'
@@ -226,6 +227,10 @@ function isDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
   )
 }
 
+function needsOneClickOwnerStatus(plan: ConfidentialFundingPlan): boolean {
+  return isDirectWithdraw(plan) || plan.operation === 'deposit' || plan.operation === 'cluster'
+}
+
 function isUnsignedDirectWithdraw(plan: ConfidentialFundingPlan): boolean {
   return (
     isDirectWithdraw(plan) &&
@@ -255,12 +260,16 @@ interface ConfidentialFundingRouteInput {
   readonly slippageBps: number
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
+  readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
   readonly dedupKey?: string
   readonly externalRecipient?: string
   readonly confidentialRecipient?: string
   readonly purpose?: ConfidentialFundingPurpose
   /** Shield send only. Cover uses EXACT_OUTPUT; fee deducted uses EXACT_INPUT. */
   readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'
+  /** Reuse the Activity plan created when Gas Station funding started. */
+  readonly reservedPlanId?: string
 }
 
 export type PrepareConfidentialFundingInput = ConfidentialFundingRouteInput &
@@ -329,7 +338,7 @@ function clusterDepositBinding(input: ClusterFundingInput, identity: Confidentia
     amountRaw: input.source.amountRaw,
     signerId: identity.address,
     refundTo:
-      input.sourceDomain === 'private'
+      input.sourceDomain === 'private' && input.destinationDomain !== 'public'
         ? requireConfidentialPea(identity).toLowerCase()
         : identity.address,
     recipient: identity.address,
@@ -338,6 +347,17 @@ function clusterDepositBinding(input: ClusterFundingInput, identity: Confidentia
     recipientType: 'CONFIDENTIAL_INTENTS' as const,
     slippageBps: input.slippageBps
   }
+}
+
+function clusterWithdrawRefundTo(
+  sourceDomain: string | undefined,
+  destinationDomain: string | undefined,
+  recipient: string
+): string | undefined {
+  // Private-to-public Cluster withdraws refund to the same public recipient.
+  return sourceDomain === 'private' && destinationDomain === 'public'
+    ? recipient.toLowerCase()
+    : undefined
 }
 
 export interface ConfidentialFundingCoordinatorOptions {
@@ -661,8 +681,15 @@ function confidentialSigningChainId(sourceChainId: string, destinationChainId: s
   throw new Error('Confidential funding requires an EVM signing chain')
 }
 
+interface ShieldZcashSubmission {
+  readonly origin: string
+  readonly payment: ReviewedShieldZcashDeposit
+  readonly verifySite: () => Promise<void>
+}
+
 function directApprovalIntent(plan: ConfidentialFundingPlan): unknown {
   return {
+    dappSiteFingerprint: plan.dappSiteFingerprint,
     network: plan.network,
     keyDomainId: plan.keyDomainId,
     accountId: plan.accountId,
@@ -785,8 +812,9 @@ export class ConfidentialFundingCoordinator {
       getProtocolTokens: options.getProtocolTokens,
       getNativeZecActiveAccount: options.getNativeZecActiveAccount,
       now: this.now,
-      prepare: value => this.prepare(value),
-      createExternalDeposit: value => this.createExternalDeposit(value),
+      prepare: (siteFingerprint, value) => this.prepare(value, siteFingerprint),
+      createExternalDeposit: (siteFingerprint, value) =>
+        this.createExternalDeposit(value, siteFingerprint),
       refreshBalances: (scope, authorize) => this.refreshBalances(scope, authorize),
       refreshExternalDeposit: depositId => this.refreshExternalDeposit(depositId),
       continuePlan: planId => this.continuePlan(planId),
@@ -929,12 +957,13 @@ export class ConfidentialFundingCoordinator {
   }
 
   async createExternalDeposit(
-    input: CreateExternalShieldDepositInput
+    input: CreateExternalShieldDepositInput,
+    dappSiteFingerprint?: string
   ): Promise<ExternalShieldDeposit> {
     return this.prepareQueue.run(async () => {
       let stage: ExternalShieldDepositFailureStage = 'request'
       try {
-        return await this.createExternalDepositExclusive(input, next => {
+        return await this.createExternalDepositExclusive(input, dappSiteFingerprint, next => {
           stage = next
         })
       } catch (error) {
@@ -986,6 +1015,7 @@ export class ConfidentialFundingCoordinator {
 
   private async createExternalDepositExclusive(
     input: CreateExternalShieldDepositInput,
+    dappSiteFingerprint: string | undefined,
     setStage: (stage: ExternalShieldDepositFailureStage) => void
   ): Promise<ExternalShieldDeposit> {
     const chain = parseChainId(input.source.chainId)
@@ -1083,7 +1113,7 @@ export class ConfidentialFundingCoordinator {
     const existing = requestId
       ? (await this.options.store.listExternalDeposits()).find(
           record =>
-            matchesExternalShieldDepositRequest(record, input, requestId) &&
+            matchesExternalShieldDepositRequest(record, input, requestId, dappSiteFingerprint) &&
             (record.phase === 'awaiting-payment' || record.phase === 'processing')
         )
       : undefined
@@ -1185,6 +1215,26 @@ export class ConfidentialFundingCoordinator {
     }
     setStage('authorization')
     await this.ensureSession(currentIdentity, true, expiresAt)
+    if (
+      currentIdentity.context.keyDomainSource.kind === 'hardware' &&
+      quote.oneClickOrder?.viewer?.chainFamily === 'evm' &&
+      quote.oneClickOrder.viewer.walletAddress.toLowerCase() ===
+        currentIdentity.address.toLowerCase()
+    ) {
+      await this.authorizeHardwareOrder(currentIdentity, expiresAt, async () => {
+        const signingIdentity = await this.options.signer.resolveIdentity(
+          parseChainId(identityChain).id
+        )
+        if (
+          signingIdentity.context.chainAccount.scope.keyDomainId !== input.keyDomainId ||
+          signingIdentity.context.chainAccount.scope.accountId !== input.accountId ||
+          signingIdentity.address !== currentIdentity.address ||
+          signingIdentity.addressIndex !== currentIdentity.addressIndex
+        ) {
+          throw new Error('External Shield deposit Account changed after authorization')
+        }
+      })
+    }
     setStage('account')
     const activeIdentity = await this.options.signer.resolveIdentity(parseChainId(identityChain).id)
     if (
@@ -1222,6 +1272,7 @@ export class ConfidentialFundingCoordinator {
       expiresAt,
       phase: 'awaiting-payment',
       ...(input.requestId ? { requestId: input.requestId } : {}),
+      ...(dappSiteFingerprint ? { dappSiteFingerprint } : {}),
       quote,
       createdAt,
       updatedAt: createdAt
@@ -1718,13 +1769,20 @@ export class ConfidentialFundingCoordinator {
   async preview(
     value: PrepareConfidentialFundingInput,
     clusterFeeOnly: true
-  ): Promise<NonNullable<ConfidentialFundingReview['sourceNetworkFee']> | null>
+  ): Promise<
+    | (NonNullable<ConfidentialFundingReview['sourceNetworkFee']> &
+        NonNullable<ConfidentialFundingReview['sourceEvmFee']> & {
+          readonly tierMaximumFeeWei?: Partial<Record<'low' | 'standard' | 'fast', string>>
+          readonly l1FeeWei?: string
+        })
+    | null
+  >
   async preview(value: PrepareConfidentialFundingInput, clusterFeeOnly = false) {
     const input = this.parseInput(value)
-    if (
-      input.operation !== 'cluster' &&
-      (clusterFeeOnly || (input.operation !== 'withdraw' && input.operation !== 'swap'))
-    ) {
+    const allowedPreviewOperations: readonly string[] = clusterFeeOnly
+      ? ['cluster', 'deposit', 'swap']
+      : ['cluster', 'deposit', 'withdraw', 'swap']
+    if (!input.operation || !allowedPreviewOperations.includes(input.operation)) {
       throw new Error('Confidential preview route is invalid')
     }
     const destinationSigningChain = await this.resolveFundingSigningChain(input)
@@ -1741,7 +1799,10 @@ export class ConfidentialFundingCoordinator {
     ) {
       throw new Error('Confidential funding account or network changed')
     }
-    if (input.operation !== 'cluster' || input.sourceDomain === 'shield') {
+    if (
+      input.operation !== 'deposit' &&
+      (input.operation !== 'cluster' || input.sourceDomain === 'shield')
+    ) {
       const session = await this.options.store.getSession(
         input.network,
         input.keyDomainId,
@@ -1751,10 +1812,14 @@ export class ConfidentialFundingCoordinator {
         throw new Error(CONFIDENTIAL_SESSION_REQUIRED_ERROR)
       }
     }
+    if (clusterFeeOnly) {
+      return this.previewClusterNetworkFee(input, sourceIdentity, sourceSigningChain)
+    }
     if (input.operation === 'cluster') {
-      if (clusterFeeOnly)
-        return this.previewClusterNetworkFee(input, sourceIdentity, sourceSigningChain)
       return this.previewCluster(input, sourceIdentity, destinationIdentity, sourceSigningChain)
+    }
+    if (input.operation === 'deposit') {
+      return this.previewDeposit(input, sourceIdentity)
     }
     const recipient =
       input.externalRecipient ??
@@ -1815,16 +1880,10 @@ export class ConfidentialFundingCoordinator {
       input.destinationDomain === 'private'
         ? requireConfidentialPea(destinationIdentity)
         : destinationIdentity.address
-    const depositBinding = clusterDepositBinding(input, sourceIdentity)
     const depositQuote =
       input.sourceDomain === 'shield'
         ? undefined
-        : await this.options.api.quote({
-            ...depositBinding,
-            referral: NOIR_RECEIVE_REFERRAL,
-            dry: true
-          })
-    if (depositQuote) assertConfidentialQuoteBinding(depositQuote, depositBinding, this.now())
+        : await this.clusterDepositQuote(input, sourceIdentity, 'prefetch')
     const previews = await this.prepareWithdrawPreviews({
       sourceAsset: input.source.protocolAssetId,
       destinationAsset: input.destination.protocolAssetId,
@@ -1832,7 +1891,12 @@ export class ConfidentialFundingCoordinator {
       signerId: sourceIdentity.address,
       recipient: destinationAddress,
       slippageBps: input.slippageBps,
-      settlement: 'cluster'
+      settlement: 'cluster',
+      refundTo: clusterWithdrawRefundTo(
+        input.sourceDomain,
+        input.destinationDomain,
+        destinationAddress
+      )
     })
     const currentIdentity = await this.options.signer.resolveIdentity(sourceSigningChain)
     this.assertSameAccount(sourceIdentity, currentIdentity)
@@ -1861,21 +1925,65 @@ export class ConfidentialFundingCoordinator {
       expiresAt,
       ...(timeEstimateSeconds !== undefined && validQuoteTimeEstimateSeconds(timeEstimateSeconds)
         ? { timeEstimateSeconds }
+        : {}),
+      ...(depositQuote?.quote.depositAddress
+        ? { depositAddress: depositQuote.quote.depositAddress }
+        : {})
+    })
+  }
+
+  private async previewDeposit(
+    input: PrepareConfidentialFundingInput,
+    sourceIdentity: ConfidentialSigningIdentity
+  ): Promise<ConfidentialFundingPreview> {
+    const depositQuote = await this.depositFundingQuote(input, sourceIdentity, 'prefetch')
+    const currentIdentity = await this.options.signer.resolveIdentity(
+      parseChainId(input.source.chainId).id
+    )
+    this.assertSameAccount(sourceIdentity, currentIdentity)
+    const expiresAt = quoteDeadline(depositQuote)
+    if (!Number.isSafeInteger(expiresAt) || expiresAt <= this.now()) {
+      throw new Error('Confidential quote has expired')
+    }
+    const appFeeBps = confidentialQuoteAppFeeBps(depositQuote)
+    return Object.freeze({
+      amountOutRaw: depositQuote.quote.amountOut,
+      amountInRaw: depositQuote.quote.amountIn,
+      minimumOutputRaw: depositQuote.quote.minAmountOut,
+      expiresAt,
+      depositAddress: depositQuote.quote.depositAddress,
+      ...(appFeeBps === 0 ? {} : { appFeeBps }),
+      ...(validQuoteTimeEstimateSeconds(depositQuote.quote.timeEstimate)
+        ? { timeEstimateSeconds: depositQuote.quote.timeEstimate }
         : {})
     })
   }
 
   private async previewClusterNetworkFee(
-    input: ClusterFundingInput,
+    input: PrepareConfidentialFundingInput,
     identity: ConfidentialSigningIdentity,
     chainId: ChainId
-  ): Promise<NonNullable<ConfidentialFundingReview['sourceNetworkFee']> | null> {
-    if (input.sourceDomain === 'shield') return null
+  ): Promise<
+    | (NonNullable<ConfidentialFundingReview['sourceNetworkFee']> &
+        NonNullable<ConfidentialFundingReview['sourceEvmFee']> & {
+          readonly tierMaximumFeeWei?: Partial<Record<'low' | 'standard' | 'fast', string>>
+          readonly l1FeeWei?: string
+        })
+    | null
+  > {
+    if (input.sourceDomain === 'shield' || !chainId.startsWith('eip155:')) return null
     const feeAsset = this.options.assets.list(chainId).find(entry => entry.asset.kind === 'native')
     if (!feeAsset) return null
     try {
       const rpc = this.requireRpc(chainId)
-      const quote = await this.clusterDepositQuote(input, identity, 'prefetch')
+      const depositAddress =
+        input.operation === 'cluster'
+          ? (await this.clusterDepositQuote(input as ClusterFundingInput, identity, 'prefetch'))
+              .quote.depositAddress
+          : input.operation === 'deposit'
+            ? (await this.depositFundingQuote(input, identity, 'prefetch')).quote.depositAddress
+            : null
+      if (!depositAddress) return null
       const fee = await estimateEvmTransferFee({
         chainId,
         chainAccount: identity.context.chainAccount,
@@ -1891,21 +1999,120 @@ export class ConfidentialFundingCoordinator {
         assets: this.options.assets,
         intent: {
           assetId: input.source.assetId,
-          recipient: quote.quote.depositAddress,
+          recipient: depositAddress,
           amountRaw: input.source.amountRaw
         },
         rpc,
-        ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
+        ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier }),
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
       })
       this.assertSameAccount(identity, await this.options.signer.resolveIdentity(chainId))
-      if (quoteDeadline(quote) <= this.now()) return null
       return Object.freeze({
         raw: fee.maximumFeeWei,
         symbol: feeAsset.metadata.symbol,
-        decimals: feeAsset.metadata.decimals
+        decimals: feeAsset.metadata.decimals,
+        gasLimit: fee.gasLimit,
+        maxFeePerGasWei: fee.maxFeePerGasWei,
+        maxPriorityFeePerGasWei: fee.maxPriorityFeePerGasWei,
+        ...(fee.gasPriceWei ? { gasPriceWei: fee.gasPriceWei } : {}),
+        transactionType: fee.transactionType ?? 'eip1559',
+        ...(fee.tierMaximumFeeWei ? { tierMaximumFeeWei: fee.tierMaximumFeeWei } : {}),
+        ...(fee.l1FeeWei ? { l1FeeWei: fee.l1FeeWei } : {})
       })
     } catch {
       return null
+    }
+  }
+
+  private async depositFundingQuote(
+    input: PrepareConfidentialFundingInput,
+    identity: ConfidentialSigningIdentity,
+    mode: 'prefetch' | 'review'
+  ): Promise<ConfidentialQuote> {
+    const sourceAddress =
+      input.sourceDomain === 'private'
+        ? requireConfidentialPea(identity).toLowerCase()
+        : identity.address
+    const binding = {
+      originAsset: input.source.protocolAssetId,
+      destinationAsset: input.source.protocolAssetId,
+      amountRaw: input.source.amountRaw,
+      signerId: identity.address,
+      refundTo: sourceAddress,
+      recipient: identity.address,
+      depositType: 'ORIGIN_CHAIN' as const,
+      refundType: 'ORIGIN_CHAIN' as const,
+      recipientType: 'CONFIDENTIAL_INTENTS' as const,
+      slippageBps: input.slippageBps
+    }
+    const referral = NOIR_RECEIVE_REFERRAL
+    const key = await fingerprintConfidentialValue({
+      network: input.network,
+      keyDomainId: input.keyDomainId,
+      accountId: input.accountId,
+      chainId: input.source.chainId,
+      assetId: input.source.assetId,
+      sourceDomain: input.sourceDomain,
+      destinationDomain: input.destinationDomain,
+      addressIndex: identity.addressIndex,
+      binding,
+      referral
+    })
+    const validate = (quote: ConfidentialQuote) => {
+      assertConfidentialQuoteBinding(quote, binding, this.now())
+      if (
+        quote.quoteRequest.dry !== false ||
+        !isAddress(quote.quote.depositAddress) ||
+        /^0x0{40}$/i.test(quote.quote.depositAddress)
+      )
+        throw new Error('Confidential deposit quote has no destination')
+      return quote
+    }
+    const fetchQuote = () =>
+      this.options.api
+        .quote({
+          ...binding,
+          referral,
+          dry: false,
+          viewer: evmRefundViewer(binding.refundTo, identity)
+        })
+        .then(validate)
+    return this.cachedLiveDepositQuote(key, mode, fetchQuote, validate)
+  }
+
+  private async cachedLiveDepositQuote(
+    key: string,
+    mode: 'prefetch' | 'review',
+    fetchQuote: () => Promise<ConfidentialQuote>,
+    validate: (quote: ConfidentialQuote) => ConfidentialQuote
+  ): Promise<ConfidentialQuote> {
+    const cache = this.clusterDepositPrefetches
+    for (const [cachedKey, entry] of cache) {
+      if (entry.expiresAt <= this.now()) cache.delete(cachedKey)
+    }
+    const existing = cache.get(key)
+    if (existing) {
+      try {
+        const quote = validate(await existing.quote)
+        if (mode === 'review' && cache.get(key) === existing) cache.delete(key)
+        return quote
+      } catch (error) {
+        if (cache.get(key) === existing) cache.delete(key)
+        if (mode === 'prefetch') throw error
+      }
+    }
+    if (mode === 'review') return fetchQuote()
+    if (cache.size >= MAX_CLUSTER_DEPOSIT_PREFETCHES)
+      throw new Error('Cluster deposit prefetch is busy')
+    const entry = { expiresAt: this.now() + CLUSTER_DEPOSIT_PREFETCH_MS, quote: fetchQuote() }
+    cache.set(key, entry)
+    try {
+      const quote = await entry.quote
+      entry.expiresAt = Math.min(entry.expiresAt, quoteDeadline(quote))
+      return quote
+    } catch (error) {
+      if (cache.get(key) === entry) cache.delete(key)
+      throw error
     }
   }
 
@@ -1947,34 +2154,7 @@ export class ConfidentialFundingCoordinator {
           viewer: evmRefundViewer(binding.refundTo, identity)
         })
         .then(validate)
-    const cache = this.clusterDepositPrefetches
-    for (const [key, entry] of cache) {
-      if (entry.expiresAt <= this.now()) cache.delete(key)
-    }
-    const existing = cache.get(key)
-    if (existing) {
-      try {
-        const quote = validate(await existing.quote)
-        if (mode === 'review' && cache.get(key) === existing) cache.delete(key)
-        return quote
-      } catch (error) {
-        if (cache.get(key) === existing) cache.delete(key)
-        if (mode === 'prefetch') throw error
-      }
-    }
-    if (mode === 'review') return fetchQuote()
-    if (cache.size >= MAX_CLUSTER_DEPOSIT_PREFETCHES)
-      throw new Error('Cluster deposit prefetch is busy')
-    const entry = { expiresAt: this.now() + CLUSTER_DEPOSIT_PREFETCH_MS, quote: fetchQuote() }
-    cache.set(key, entry)
-    try {
-      const quote = await entry.quote
-      entry.expiresAt = Math.min(entry.expiresAt, quoteDeadline(quote))
-      return quote
-    } catch (error) {
-      if (cache.get(key) === entry) cache.delete(key)
-      throw error
-    }
+    return this.cachedLiveDepositQuote(key, mode, fetchQuote, validate)
   }
 
   /** The account's own EVM addresses refund as before; a task leg answers for its own sweep. */
@@ -1990,12 +2170,16 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
-  async prepare(value: PrepareConfidentialFundingInput): Promise<ConfidentialFundingReview> {
-    return this.prepareQueue.run(() => this.prepareExclusive(value))
+  async prepare(
+    value: PrepareConfidentialFundingInput,
+    dappSiteFingerprint?: string
+  ): Promise<ConfidentialFundingReview> {
+    return this.prepareQueue.run(() => this.prepareExclusive(value, dappSiteFingerprint))
   }
 
   private async prepareExclusive(
-    value: PrepareConfidentialFundingInput
+    value: PrepareConfidentialFundingInput,
+    dappSiteFingerprint?: string
   ): Promise<ConfidentialFundingReview> {
     const input = this.parseInput(value)
     if (
@@ -2023,7 +2207,7 @@ export class ConfidentialFundingCoordinator {
       return this.reservationQueue.run(() =>
         input.operation === 'cluster'
           ? this.prepareCluster(input, sourceIdentity, destinationIdentity)
-          : this.prepareDirect(input, sourceIdentity, destinationIdentity)
+          : this.prepareDirect(input, sourceIdentity, destinationIdentity, dappSiteFingerprint)
       )
     }
 
@@ -2175,7 +2359,8 @@ export class ConfidentialFundingCoordinator {
         amountRaw: input.source.amountRaw
       },
       rpc: this.requireRpc(input.source.chainId),
-      ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
+      ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier }),
+      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
     })
     const signing = await this.options.signer.prepareTransaction({
       identity: sourceIdentity,
@@ -2186,7 +2371,7 @@ export class ConfidentialFundingCoordinator {
       preparedTransfer: prepared
     })
 
-    const planId = this.createId()
+    const planId = input.reservedPlanId ?? this.createId()
     const createdAt = this.now()
     const expectedOutputRaw = previews.quotes
       .reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n)
@@ -2265,7 +2450,8 @@ export class ConfidentialFundingCoordinator {
       { operation: 'deposit' | 'withdraw' | 'swap' | 'confidential-transfer' }
     >,
     sourceIdentity: ConfidentialSigningIdentity,
-    destinationIdentity: ConfidentialSigningIdentity
+    destinationIdentity: ConfidentialSigningIdentity,
+    dappSiteFingerprint?: string
   ): Promise<ConfidentialFundingReview> {
     const allPlans = (await this.options.store.listPlans()).filter(
       plan =>
@@ -2293,6 +2479,10 @@ export class ConfidentialFundingCoordinator {
       plan => isUnsignedDirectWithdraw(plan) && !this.confirmingByPlan.has(plan.planId)
     ))
       await this.continuePlan(orphan.planId)
+    const dedupInput = dappSiteFingerprint
+      ? { ...input, dedupKey: `shield-dapp:${dappSiteFingerprint}` }
+      : input
+    const dedupKey = `shield:${await fingerprintConfidentialValue(dedupInput)}`
     const plans = (await this.options.store.listPlans()).filter(
       plan =>
         plan.network === input.network &&
@@ -2300,14 +2490,16 @@ export class ConfidentialFundingCoordinator {
         plan.accountId === input.accountId &&
         !(plan.phase === 'prepared' && plan.approvalExpiresAt <= this.now())
     )
-    const dedupKey = `shield:${await fingerprintConfidentialValue(input)}`
     const duplicate = plans.find(
-      plan => plan.operation === input.operation && plan.dedupKey === dedupKey
+      plan =>
+        plan.operation === input.operation &&
+        plan.dedupKey === dedupKey &&
+        !isTerminalPhase(plan.phase)
     )
-    if (duplicate && duplicate.phase === 'prepared' && duplicate.approvalExpiresAt > this.now()) {
-      return reviewFromPlan(duplicate, this.options.assets)
-    }
-    if (duplicate && !isTerminalPhase(duplicate.phase) && duplicate.phase !== 'prepared') {
+    if (duplicate) {
+      if (duplicate.dappSiteFingerprint !== dappSiteFingerprint) {
+        throw new Error('Shield operation is unavailable')
+      }
       return reviewFromPlan(duplicate, this.options.assets)
     }
 
@@ -2346,53 +2538,42 @@ export class ConfidentialFundingCoordinator {
           : destinationIdentity.address))
     const isSwap = input.operation === 'swap'
     const quotedAmount = this.quotedFundingAmount(input)
-    const quote = await this.options.api.quote({
-      originAsset: input.source.protocolAssetId,
-      referral: input.operation === 'deposit' ? NOIR_RECEIVE_REFERRAL : withdrawalReferral(input),
-      destinationAsset: isDeposit
-        ? input.source.protocolAssetId
-        : input.destination.protocolAssetId,
-      amountRaw: isDeposit ? input.source.amountRaw : quotedAmount.amountRaw,
-      signerId: sourceIdentity.address,
-      ...(isDeposit
-        ? {
-            refundTo: sourceAddress,
-            refundType: 'ORIGIN_CHAIN' as const,
-            viewer: evmRefundViewer(sourceAddress, sourceIdentity)
-          }
-        : { refundType: 'CONFIDENTIAL_INTENTS' as const }),
-      recipient: isDeposit ? sourceIdentity.address : destinationAddress,
-      depositType: isDeposit ? 'ORIGIN_CHAIN' : 'CONFIDENTIAL_INTENTS',
-      recipientType:
-        isDeposit || isSwap || isConfidentialTransfer
-          ? 'CONFIDENTIAL_INTENTS'
-          : 'DESTINATION_CHAIN',
-      slippageBps: input.slippageBps,
-      ...(!isDeposit ? { swapType: quotedAmount.swapType } : {}),
-      dry: false
-    })
-    assertConfidentialQuoteBinding(
-      quote,
-      {
-        originAsset: input.source.protocolAssetId,
-        destinationAsset: isDeposit
-          ? input.source.protocolAssetId
-          : input.destination.protocolAssetId,
-        amountRaw: isDeposit ? input.source.amountRaw : quotedAmount.amountRaw,
-        signerId: sourceIdentity.address,
-        ...(isDeposit ? { refundTo: sourceAddress } : {}),
-        recipient: isDeposit ? sourceIdentity.address : destinationAddress,
-        depositType: isDeposit ? 'ORIGIN_CHAIN' : 'CONFIDENTIAL_INTENTS',
-        refundType: isDeposit ? 'ORIGIN_CHAIN' : 'CONFIDENTIAL_INTENTS',
-        recipientType:
-          isDeposit || isSwap || isConfidentialTransfer
-            ? 'CONFIDENTIAL_INTENTS'
-            : 'DESTINATION_CHAIN',
-        slippageBps: input.slippageBps,
-        ...(!isDeposit ? { swapType: quotedAmount.swapType } : {})
-      },
-      this.now()
-    )
+    const quote = isDeposit
+      ? await this.depositFundingQuote(input, sourceIdentity, 'review')
+      : await this.options.api.quote({
+          originAsset: input.source.protocolAssetId,
+          referral: withdrawalReferral(input),
+          destinationAsset: input.destination.protocolAssetId,
+          amountRaw: quotedAmount.amountRaw,
+          signerId: sourceIdentity.address,
+          refundType: 'CONFIDENTIAL_INTENTS' as const,
+          recipient: destinationAddress,
+          depositType: 'CONFIDENTIAL_INTENTS',
+          recipientType:
+            isSwap || isConfidentialTransfer ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN',
+          slippageBps: input.slippageBps,
+          swapType: quotedAmount.swapType,
+          dry: false
+        })
+    if (!isDeposit) {
+      assertConfidentialQuoteBinding(
+        quote,
+        {
+          originAsset: input.source.protocolAssetId,
+          destinationAsset: input.destination.protocolAssetId,
+          amountRaw: quotedAmount.amountRaw,
+          signerId: sourceIdentity.address,
+          recipient: destinationAddress,
+          depositType: 'CONFIDENTIAL_INTENTS',
+          refundType: 'CONFIDENTIAL_INTENTS',
+          recipientType:
+            isSwap || isConfidentialTransfer ? 'CONFIDENTIAL_INTENTS' : 'DESTINATION_CHAIN',
+          slippageBps: input.slippageBps,
+          swapType: quotedAmount.swapType
+        },
+        this.now()
+      )
+    }
     if (isDeposit && !quote.quote.depositAddress) {
       throw new Error('Confidential deposit quote has no destination')
     }
@@ -2438,7 +2619,8 @@ export class ConfidentialFundingCoordinator {
           rpc: this.requireRpc(input.source.chainId),
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier })
+            : { feeTier: input.feeTier }),
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
         })
       : null
     const signing = prepared
@@ -2451,7 +2633,7 @@ export class ConfidentialFundingCoordinator {
     const preparedDeposit =
       prepared && signing ? Object.freeze({ ...signing, preparedTransfer: prepared }) : undefined
     const createdAt = this.now()
-    const planId = this.createId()
+    const planId = input.reservedPlanId ?? this.createId()
     const approvalExpiresAt = Math.min(
       quoteDeadline(quote),
       isDeposit ? Number.MAX_SAFE_INTEGER : Date.parse(String(quote.quoteRequest.deadline ?? '')),
@@ -2469,6 +2651,7 @@ export class ConfidentialFundingCoordinator {
       operation: input.operation,
       sourceDomain: input.sourceDomain,
       destinationDomain: input.destinationDomain,
+      ...(dappSiteFingerprint ? { dappSiteFingerprint } : {}),
       transactionId: `tx:confidential:${planId}`,
       phase: 'prepared',
       source: Object.freeze({
@@ -2574,7 +2757,12 @@ export class ConfidentialFundingCoordinator {
       signerId: sourceIdentity.address,
       recipient: destinationAddress,
       slippageBps: input.slippageBps,
-      settlement: 'cluster'
+      settlement: 'cluster',
+      refundTo: clusterWithdrawRefundTo(
+        input.sourceDomain,
+        input.destinationDomain,
+        destinationAddress
+      )
     })
     const prepared = depositQuote
       ? await buildEvmTransfer({
@@ -2598,7 +2786,8 @@ export class ConfidentialFundingCoordinator {
           rpc: this.requireRpc(input.source.chainId),
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
-            : { feeTier: input.feeTier })
+            : { feeTier: input.feeTier }),
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
         })
       : null
     const signing = prepared
@@ -2611,7 +2800,7 @@ export class ConfidentialFundingCoordinator {
     const preparedDeposit =
       prepared && signing ? Object.freeze({ ...signing, preparedTransfer: prepared }) : undefined
     const createdAt = this.now()
-    const planId = this.createId()
+    const planId = input.reservedPlanId ?? this.createId()
     const expectedOutputRaw = previews.quotes
       .reduce((sum, quote) => sum + BigInt(quote.quote.amountOut), 0n)
       .toString()
@@ -2861,7 +3050,7 @@ export class ConfidentialFundingCoordinator {
       plan.phase === 'prepared' || resumingUnsigned ? plan.approvalExpiresAt : undefined
     diagnostic.stage = 'session-authorization'
     await this.ensureSession(identity, true, hardware ? approvalExpiresAt : undefined)
-    if (hardware && isDirectWithdraw(plan)) {
+    if (hardware && needsOneClickOwnerStatus(plan)) {
       diagnostic.stage = 'order-status-authorization'
       const reviewed = plan
       const validateReview = async () => {
@@ -3346,6 +3535,7 @@ export class ConfidentialFundingCoordinator {
 
   async quoteShieldDappZcashReceive(
     input: {
+      readonly origin: string
       readonly scope: ExternalShieldDepositScope
       readonly operationId: string
       readonly payloadFingerprint: string
@@ -3354,8 +3544,14 @@ export class ConfidentialFundingCoordinator {
   ): Promise<ReviewedShieldZcashDeposit> {
     const record = await this.getExternalDeposit(input.operationId)
     if (reviewed) assertReviewedShieldZcashDeposit(record, reviewed)
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
     if (
-      !matchesExternalShieldDepositRequest(record, input.scope, input.payloadFingerprint) ||
+      !matchesExternalShieldDepositRequest(
+        record,
+        input.scope,
+        input.payloadFingerprint,
+        siteFingerprint
+      ) ||
       record.source.chainId !== getZcashChainId(record.network) ||
       !isExternalShieldDepositAwaitingSubmission(record)
     ) {
@@ -3376,30 +3572,32 @@ export class ConfidentialFundingCoordinator {
    * Broadcast the confirmed transparent ZEC payment, then keep the deposit in processing
    * while the provider still reports PENDING_DEPOSIT.
    */
-  submitShieldDappZcashReceive(input: {
-    readonly payment: ReviewedShieldZcashDeposit
-    readonly verifySite: () => Promise<void>
-  }): Promise<ShieldDappOperationReport> {
-    const operationId = input.payment.depositId
-    const pending = this.zcashDepositSubmissions.get(operationId)
+  async submitShieldDappZcashReceive(
+    input: ShieldZcashSubmission
+  ): Promise<ShieldDappOperationReport> {
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
+    if (input.payment.dappSiteFingerprint !== siteFingerprint) {
+      throw new Error('External Shield deposit is unavailable')
+    }
+    const submissionKey = `${siteFingerprint}:${input.payment.depositId}`
+    const pending = this.zcashDepositSubmissions.get(submissionKey)
     if (pending) return pending
     const operation = this.submitShieldDappZcashReceiveExclusive(input).finally(() => {
-      if (this.zcashDepositSubmissions.get(operationId) === operation) {
-        this.zcashDepositSubmissions.delete(operationId)
+      if (this.zcashDepositSubmissions.get(submissionKey) === operation) {
+        this.zcashDepositSubmissions.delete(submissionKey)
       }
     })
-    this.zcashDepositSubmissions.set(operationId, operation)
+    this.zcashDepositSubmissions.set(submissionKey, operation)
     return operation
   }
 
-  private async submitShieldDappZcashReceiveExclusive(input: {
-    readonly payment: ReviewedShieldZcashDeposit
-    readonly verifySite: () => Promise<void>
-  }): Promise<ShieldDappOperationReport> {
+  private async submitShieldDappZcashReceiveExclusive(
+    input: ShieldZcashSubmission
+  ): Promise<ShieldDappOperationReport> {
     const { payment, verifySite } = input
     let record = await this.getExternalDeposit(payment.depositId)
     assertReviewedShieldZcashDeposit(record, payment)
-    const statusInput = { scope: payment, operationId: payment.depositId }
+    const statusInput = { origin: input.origin, scope: payment, operationId: payment.depositId }
     if (!isExternalShieldDepositAwaitingSubmission(record)) {
       return this.readShieldDappStatus(statusInput)
     }
@@ -3420,6 +3618,7 @@ export class ConfidentialFundingCoordinator {
       throw new Error('ZEC deposit payment did not return a transaction id')
     }
     const current = await this.getExternalDeposit(record.depositId)
+    assertReviewedShieldZcashDeposit(current, payment)
     if (isExternalShieldDepositAwaitingSubmission(current)) {
       record = Object.freeze({
         ...current,
@@ -4101,6 +4300,8 @@ export class ConfidentialFundingCoordinator {
       (value.feeTier !== undefined && !['low', 'standard', 'fast'].includes(value.feeTier)) ||
       (value.feeSelection !== undefined &&
         (value.feeTier !== undefined || value.sourceDomain === 'shield' || !sourceIsEvm)) ||
+      (value.stationPaysGas !== undefined && typeof value.stationPaysGas !== 'boolean') ||
+      (value.gasStationBuffer !== undefined && typeof value.gasStationBuffer !== 'boolean') ||
       (value.dedupKey !== undefined && !isBoundedLabel(value.dedupKey, 160)) ||
       (value.swapType !== undefined &&
         (value.operation !== 'withdraw' ||
@@ -4152,8 +4353,14 @@ export class ConfidentialFundingCoordinator {
       ...(value.purpose ? { purpose: value.purpose } : {}),
       ...(value.feeTier ? { feeTier: value.feeTier } : {}),
       ...(value.feeSelection ? { feeSelection: parseEvmFeeSelection(value.feeSelection) } : {}),
+      ...(value.stationPaysGas === true ? { stationPaysGas: true } : {}),
+      ...(value.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(value.dedupKey ? { dedupKey: value.dedupKey } : {}),
-      ...(value.swapType ? { swapType: value.swapType } : {})
+      ...(value.swapType ? { swapType: value.swapType } : {}),
+      ...(typeof value.reservedPlanId === 'string' &&
+      /^[a-zA-Z0-9:_-]{1,160}$/.test(value.reservedPlanId)
+        ? { reservedPlanId: value.reservedPlanId }
+        : {})
     }) as PrepareConfidentialFundingInput & {
       readonly source: PrepareConfidentialFundingInput['source'] & { readonly chainId: ChainId }
       readonly destination: PrepareConfidentialFundingInput['destination'] & {
@@ -4170,6 +4377,7 @@ export class ConfidentialFundingCoordinator {
     readonly recipient: string
     readonly slippageBps: number
     readonly settlement?: 'cluster'
+    readonly refundTo?: string
   }): Promise<Readonly<{ amounts: readonly string[]; quotes: readonly ConfidentialQuote[] }>> {
     const attempt = async (count: number) => {
       const amounts = splitConfidentialFundingAmount(input.spendRaw, count)
@@ -4187,7 +4395,8 @@ export class ConfidentialFundingCoordinator {
             recipientType: 'DESTINATION_CHAIN',
             slippageBps: input.slippageBps,
             settlement: input.settlement,
-            dry: true
+            dry: true,
+            ...(input.refundTo ? { refundTo: input.refundTo } : {})
           })
         )
       )
@@ -4203,7 +4412,8 @@ export class ConfidentialFundingCoordinator {
             depositType: 'CONFIDENTIAL_INTENTS',
             refundType: 'CONFIDENTIAL_INTENTS',
             recipientType: 'DESTINATION_CHAIN',
-            slippageBps: input.slippageBps
+            slippageBps: input.slippageBps,
+            ...(input.refundTo ? { refundTo: input.refundTo } : {})
           },
           this.now()
         )
@@ -4381,6 +4591,11 @@ export class ConfidentialFundingCoordinator {
   }
 
   private async quoteClusterWithdraws(plan: ConfidentialFundingPlan, slippageBps: number) {
+    const refundTo = clusterWithdrawRefundTo(
+      plan.sourceDomain,
+      plan.destinationDomain,
+      plan.destination.address
+    )
     const quotes = await Promise.all(
       plan.splitSourceAmounts.map(sourceAmountRaw =>
         this.options.api.quote({
@@ -4395,7 +4610,8 @@ export class ConfidentialFundingCoordinator {
           recipientType: 'DESTINATION_CHAIN',
           slippageBps,
           settlement: 'cluster',
-          dry: false
+          dry: false,
+          ...(refundTo ? { refundTo } : {})
         })
       )
     )
@@ -4412,7 +4628,8 @@ export class ConfidentialFundingCoordinator {
           depositType: 'CONFIDENTIAL_INTENTS',
           refundType: 'CONFIDENTIAL_INTENTS',
           recipientType: 'DESTINATION_CHAIN',
-          slippageBps
+          slippageBps,
+          ...(refundTo ? { refundTo } : {})
         },
         this.now()
       )
@@ -5616,7 +5833,7 @@ export class ConfidentialFundingCoordinator {
       scope,
       parseTransactionId(plan.transactionId)
     )
-    if (existing) {
+    if (existing && !isGasStationFundingActivityGraph(existing)) {
       const origin = existing.segments.find(segment => segment.role === 'origin')
       if (
         !plan.preparedDeposit?.transactionHash ||
@@ -5723,6 +5940,14 @@ export class ConfidentialFundingCoordinator {
       signedWithdrawFingerprint: plan.requestFingerprint,
       now: plan.createdAt
     })
+    if (existing && isGasStationFundingActivityGraph(existing)) {
+      const replaced = await this.options.repository.replaceNonTerminal(graph)
+      if (replaced.status !== 'applied') {
+        throw new Error('Confidential funding transaction ID conflicts')
+      }
+      this.notifyActivityChanged(plan)
+      return
+    }
     const result = await writeLocalActivity('create', this.options.repository, graph)
     if (result.status === 'id-conflict') {
       throw new Error('Confidential funding transaction ID conflicts')
@@ -5837,7 +6062,9 @@ export class ConfidentialFundingCoordinator {
       return await this.readOwnerStatus(
         plan,
         order,
-        isDirectWithdraw(plan) && plan.phase !== 'needs-auth' && !isTerminalPhase(plan.phase)
+        needsOneClickOwnerStatus(plan) &&
+          plan.phase !== 'needs-auth' &&
+          !isTerminalPhase(plan.phase)
       )
     } catch (error) {
       if (error instanceof OneClickAuthorizationRequired) {

@@ -4,6 +4,7 @@ import {
   type DisplayedErc20Metadata
 } from '@/core/chains/evm/displayed-erc20-metadata'
 import { parseAccountId } from '@/core/accounts/domain'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import { validateLedgerEvmDerivationPath } from '@/core/wallet/ledger-derivation-path'
 import {
@@ -301,13 +302,10 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
         ? 'message'
         : 'transaction'
   })
-  const origin = item.origin === undefined ? undefined : bounded(item.origin, 'Ledger origin', 2048)
+  const origin = item.origin
   if (origin !== undefined) {
-    try {
-      new URL(origin)
-    } catch {
-      throw new Error('Invalid Ledger origin')
-    }
+    if (typeof origin !== 'string') throw new Error('Invalid Ledger origin')
+    parseDappSiteKey(origin)
   }
   const tabId =
     item.tabId === undefined ? undefined : readSafeInteger(item.tabId, 'Ledger signing tab ID')

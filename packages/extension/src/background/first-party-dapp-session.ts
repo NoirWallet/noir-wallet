@@ -17,6 +17,7 @@ interface FirstPartySessionAccount {
 export interface FirstPartyDAppSessionSnapshot {
   readonly identity: string
   readonly activeReference: AccountRef | null
+  readonly canManageNetworks: boolean
   readonly executionMode: DAppExecutionMode
   readonly accounts: Readonly<Record<string, readonly FirstPartySessionAccount[]>>
 }
@@ -166,5 +167,11 @@ export async function readFirstPartyDAppSessionSnapshot(
     byte.toString(16).padStart(2, '0')
   ).join('')
   if ((await credentialSession.getUnlockEpoch()) !== unlockEpoch) return null
-  return Object.freeze({ identity, activeReference, executionMode, accounts })
+  return Object.freeze({
+    identity,
+    activeReference,
+    canManageNetworks: active?.walletSource.kind === 'software',
+    executionMode,
+    accounts
+  })
 }

@@ -1,7 +1,12 @@
+import { base58 } from '@scure/base'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
-import { fetchJsonRpcResponse, type JsonRpcTransport } from '../json-rpc-failover-fetch'
+import {
+  directJsonRpcTransport,
+  type JsonRpcHttpResponse,
+  type JsonRpcTransport
+} from '../json-rpc-failover-fetch'
 import { parseChainId } from '@/core/chains/registry'
 
 import {
@@ -52,6 +57,7 @@ const DEFAULT_MAXIMUM_RESPONSE_BYTES = 1024 * 1024
 const MAXIMUM_TIMEOUT_MS = 60_000
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024
 const MAXIMUM_SIGNED_TRANSACTION_BYTES = 4 * 1024 * 1024
+const BORSH_ED25519_SIGNATURE_BYTES = 1 + 64
 
 function parseSignedTransactionBase64(value: string): string {
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
@@ -78,7 +84,17 @@ function parseSignedTransactionBase64(value: string): string {
   ) {
     throw new Error('Invalid NEAR signed transaction')
   }
-  return value
+  return binary
+}
+
+async function signedTransactionHash(transactionBase64: string): Promise<string> {
+  const binary = parseSignedTransactionBase64(transactionBase64)
+  const signatureOffset = binary.length - BORSH_ED25519_SIGNATURE_BYTES
+  if (signatureOffset <= 0 || binary.charCodeAt(signatureOffset) !== 0) {
+    throw new Error('Invalid NEAR signed transaction')
+  }
+  const unsigned = Uint8Array.from(binary.slice(0, signatureOffset), byte => byte.charCodeAt(0))
+  return base58.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', unsigned)))
 }
 
 function parseRpcUrl(value: string): string {
@@ -160,7 +176,7 @@ function mapHttpError(status: number): NearRpcError {
 export function createNearRpcClient(
   config: NearRpcClientConfig,
   fetchImplementation?: typeof fetch,
-  transport?: JsonRpcTransport
+  transport: JsonRpcTransport = directJsonRpcTransport
 ): NearReadRpc & NearBroadcastRpc & NearCommitBroadcastRpc {
   const expectedNetwork = parseExpectedNetwork(config.chainId)
   const rpcUrl = parseRpcUrl(config.rpcUrl)
@@ -191,20 +207,15 @@ export function createNearRpcClient(
       | 'broadcast_tx_commit',
     params: readonly unknown[] | Readonly<Record<string, unknown>>,
     externalSignal?: AbortSignal,
-    purpose?: 'transaction'
+    purpose?: 'transaction',
+    expectedHash?: string
   ): Promise<unknown> => {
     if (externalSignal?.aborted) {
       throw new NearRpcError('cancelled', 'NEAR RPC request was cancelled')
     }
     requestId = requestId >= 2_147_483_647 ? 1 : requestId + 1
     const id = requestId
-    try {
-      const response = await (transport ?? fetchJsonRpcResponse)(
-        rpcUrl,
-        { jsonrpc: '2.0', id, method, params },
-        { timeoutMs, maxBytes: maximumResponseBytes, signal: externalSignal, purpose },
-        fetchImplementation
-      )
+    const decode = (response: JsonRpcHttpResponse) => {
       if (!response.ok) throw mapHttpError(response.status)
       if (!response.validJson) {
         throw new NearRpcError('invalid-response', 'NEAR RPC response is not valid JSON')
@@ -222,7 +233,25 @@ export function createNearRpcClient(
       if (!hasExactKeys(decoded, ['jsonrpc', 'id', 'result'])) {
         throw new NearRpcError('invalid-response', 'Invalid NEAR RPC result envelope')
       }
+      if (expectedHash !== undefined && decoded.result !== expectedHash) {
+        throw new NearRpcError('invalid-response', 'NEAR transaction hash mismatch')
+      }
       return decoded.result
+    }
+    try {
+      return await transport(
+        rpcUrl,
+        { jsonrpc: '2.0', id, method, params },
+        {
+          timeoutMs,
+          maxBytes: maximumResponseBytes,
+          signal: externalSignal,
+          purpose,
+          decode,
+          isRejection: error => error instanceof NearRpcError && error.code === 'rpc-error'
+        },
+        fetchImplementation
+      )
     } catch (error) {
       if (error instanceof NearRpcError) throw error
       if (externalSignal?.aborted || error instanceof FetchTimeoutError) {
@@ -456,21 +485,14 @@ export function createNearRpcClient(
       )
       return parseNearFungibleTokenRegistration(result)
     },
-    broadcastSignedTransaction: async (transactionBase64: string, signal?: AbortSignal) =>
-      readNearHash(
-        await request(
-          'broadcast_tx_async',
-          [parseSignedTransactionBase64(transactionBase64)],
-          signal
-        ),
-        'NEAR transaction hash'
-      ),
+    broadcastSignedTransaction: async (transactionBase64: string, signal?: AbortSignal) => {
+      const hash = await signedTransactionHash(transactionBase64)
+      await request('broadcast_tx_async', [transactionBase64], signal, undefined, hash)
+      return hash
+    },
     broadcastSignedTransactionAndWait: async (transactionBase64: string, signal?: AbortSignal) => {
-      const result = await request(
-        'broadcast_tx_commit',
-        [parseSignedTransactionBase64(transactionBase64)],
-        signal
-      )
+      parseSignedTransactionBase64(transactionBase64)
+      const result = await request('broadcast_tx_commit', [transactionBase64], signal)
       if (
         !isRecord(result) ||
         !isRecord(result.transaction) ||

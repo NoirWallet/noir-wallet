@@ -18,7 +18,10 @@ import {
   SingleChainPortfolioCoordinator,
   UnifiedPortfolioCoordinator
 } from '@/infrastructure/portfolio'
-import { BackgroundPortfolioService } from '@/infrastructure/portfolio/background-portfolio-service'
+import {
+  BackgroundPortfolioService,
+  type BackgroundPortfolioServiceOptions
+} from '@/infrastructure/portfolio/background-portfolio-service'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
@@ -57,7 +60,8 @@ export function createBackgroundPortfolioCoordinator(
   enrich: (
     model: PortfolioReadModel,
     refresh: false | 'if-stale' | true
-  ) => Promise<PortfolioReadModel> = async model => model
+  ) => Promise<PortfolioReadModel> = async model => model,
+  schedule?: BackgroundPortfolioServiceOptions['schedule']
 ): BackgroundPortfolioService {
   let runtimeActive = true
   const storageRepository = new IndexedDbStorageV2Repository()
@@ -193,7 +197,16 @@ export function createBackgroundPortfolioCoordinator(
       return { balance, status: 'ready', updatedAt }
     }
   })
+  let progressTimer: ReturnType<typeof setTimeout> | undefined
   return new BackgroundPortfolioService({
+    schedule,
+    onProgress: scope => {
+      if (progressTimer) return
+      progressTimer = setTimeout(() => {
+        progressTimer = undefined
+        void notifyBalanceChanged(scope)
+      }, 150)
+    },
     coordinator,
     enrich,
     readScope: async () => {
@@ -285,9 +298,12 @@ export function createBackgroundPortfolioCoordinator(
       )
     },
     onUpdated: model => {
+      clearTimeout(progressTimer)
+      progressTimer = undefined
       void notifyBalanceChanged(model.scope)
     },
     onDispose: () => {
+      clearTimeout(progressTimer)
       runtimeActive = false
     }
   })
