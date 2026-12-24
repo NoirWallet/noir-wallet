@@ -43,7 +43,7 @@ export function HardwareTransactionSummary({
           <Skeleton className="mt-3 h-8 w-32" />
         ) : (
           <div className="mt-3 max-w-full text-center text-2xl font-bold">
-            <AmountDisplay value={request.amount} symbol="ZEC" />
+            <AmountDisplay value={request.amount} symbol="ZEC" profile="exact" />
           </div>
         )}
         <p className="text-xs text-muted mt-0.5">{subtitle}</p>
