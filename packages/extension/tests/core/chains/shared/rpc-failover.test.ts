@@ -25,6 +25,68 @@ import {
 } from '../../../../src/infrastructure/chains/managed-rpc-endpoints'
 import { getBitcoinChainId } from '../../../../src/core/chains/registry'
 import { SOLANA_NETWORKS } from '../../../../src/config/networks'
+import { broadcastTransaction } from '../../../../src/infrastructure/chains/transaction-broadcast'
+
+test('broadcast starts at most five distinct providers together and stops at first acceptance', async () => {
+  const attempts: string[] = []
+  const stopped: string[] = []
+  const accepted = broadcastTransaction(
+    [
+      'us.rpc.test',
+      'eu.rpc.test',
+      'second.test',
+      'third.test',
+      'fourth.test',
+      'fifth.test',
+      'sixth.test'
+    ],
+    async (host, signal) => {
+      attempts.push(host)
+      if (host === 'fifth.test') return 'accepted'
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            stopped.push(host)
+            reject(signal.reason)
+          },
+          { once: true }
+        )
+      })
+    },
+    { url: host => `https://${host}` }
+  )
+  await Promise.resolve()
+  expect(attempts).toEqual([
+    'us.rpc.test',
+    'second.test',
+    'third.test',
+    'fourth.test',
+    'fifth.test'
+  ])
+  await expect(accepted).resolves.toBe('accepted')
+  expect(stopped).toEqual(['us.rpc.test', 'second.test', 'third.test', 'fourth.test'])
+})
+
+test('broadcast fills spare slots with distinct regional hosts and cancels all on abort', async () => {
+  const controller = new AbortController()
+  const attempts = new Map<string, AbortSignal>()
+  const pending = broadcastTransaction(
+    ['us.rpc.test', 'us.rpc.test/path', 'eu.rpc.test', 'sg.rpc.test', 'other.test'],
+    async (host, signal) => {
+      attempts.set(host, signal)
+      return new Promise<never>((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      )
+    },
+    { signal: controller.signal, url: host => `https://${host}` }
+  )
+  await Promise.resolve()
+  controller.abort()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect([...attempts.keys()]).toEqual(['us.rpc.test', 'other.test', 'eu.rpc.test', 'sg.rpc.test'])
+  for (const signal of attempts.values()) expect(signal.aborted).toBe(true)
+})
 
 test('bundles the primary Zcash endpoint and a fallback before the registry is loaded', () => {
   expect(getRpcEndpointOptions('zcash').map(option => option.id)).toEqual([

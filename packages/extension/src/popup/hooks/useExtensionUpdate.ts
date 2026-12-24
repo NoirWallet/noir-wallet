@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import {
   EXTENSION_UPDATE_STORAGE_KEY,
-  isExtensionUpdateState,
+  parseExtensionUpdateState,
   readExtensionUpdateState,
   type ExtensionUpdateState
 } from '@/lib/extension-update'
@@ -24,7 +24,7 @@ export function useExtensionUpdate() {
       const change = changes[EXTENSION_UPDATE_STORAGE_KEY]
       if (!change || !active) return
       receivedStorageChange = true
-      setState(isExtensionUpdateState(change.newValue) ? change.newValue : null)
+      setState(parseExtensionUpdateState(change.newValue))
     }
 
     chrome.storage.onChanged.addListener(handleStorageChanged)

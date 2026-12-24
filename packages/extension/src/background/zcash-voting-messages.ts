@@ -57,6 +57,16 @@ function parseVotingRequest(message: Record<string, unknown>) {
         if (!isVotingProgressId(progressId)) return null
         keys.push('progressId')
       }
+      if (action === 'submitDelegation') {
+        const { retryRejected } = message
+        if (retryRejected !== undefined) {
+          if (retryRejected !== true) return null
+          keys.push('retryRejected')
+        }
+        return hasExactRuntimeKeys(message, keys)
+          ? { ...round, action, progressId, retryRejected }
+          : null
+      }
       if (action === 'submitBallot') {
         keys.push('decisions')
         if (!hasExactRuntimeKeys(message, keys)) return null
@@ -121,6 +131,7 @@ async function runVotingRequest(
     setStage('worker')
     return core.voting('voting.submitDelegation', {
       roundId: request.roundId,
+      retryRejected: request.retryRejected,
       credentialGenerationId,
       globalUnlockEpoch,
       progressId: request.progressId

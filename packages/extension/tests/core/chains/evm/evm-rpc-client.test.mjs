@@ -431,6 +431,79 @@ test.describe('EVM RPC client', () => {
     ])
   })
 
+  test('sends a sender balance override only when a Gas Station estimate requests it', async () => {
+    const override = { address: ADDRESS, balanceRaw: '100000000000000000000' }
+    const balance = { [ADDRESS]: { balance: '0x56bc75e2d63100000' } }
+    const transport = scriptedFetch([
+      request => rpcResponse(request, { result: '0x' }),
+      request => rpcResponse(request, { result: '0x5208' }),
+      request => rpcResponse(request, { result: '0x29' }),
+      request => rpcResponse(request, simulationResponse()),
+      request => rpcResponse(request, simulationResponse())
+    ])
+    const client = createEvmRpcClient(
+      { chainId: 'eip155:1', rpcUrl: 'https://ethereum.example' },
+      transport.fetch
+    )
+    const call = { from: ADDRESS, to: USDC, valueRaw: '0', data: '0xa9059cbb' }
+
+    await expect(client.simulateCall(call, undefined, override)).resolves.toBe('0x')
+    await expect(client.estimateGas(call, undefined, override)).resolves.toBe('21000')
+    await expect(
+      client.estimateGasAfterCall(APPROVAL_CALL, SWAP_CALL, undefined, override)
+    ).resolves.toBe('120002')
+
+    expect(transport.requests.map(item => item.request)).toMatchObject([
+      {
+        method: 'eth_call',
+        params: [
+          { from: ADDRESS, to: USDC, value: '0x0', data: '0xa9059cbb' },
+          'pending',
+          balance
+        ]
+      },
+      {
+        method: 'eth_estimateGas',
+        params: [{ from: ADDRESS, to: USDC, value: '0x0', data: '0xa9059cbb' }, 'latest', balance]
+      },
+      { method: 'eth_blockNumber', params: [] },
+      {
+        method: 'eth_simulateV1',
+        params: [
+          {
+            blockStateCalls: [
+              {
+                calls: [
+                  { from: ADDRESS, to: USDC, data: '0x095ea7b3', value: '0x0' },
+                  { from: ADDRESS, to: ADDRESS, data: '0x1234', value: '0x0' }
+                ],
+                stateOverrides: balance
+              }
+            ]
+          },
+          '0x29'
+        ]
+      },
+      {
+        method: 'eth_simulateV1',
+        params: [
+          {
+            blockStateCalls: [
+              {
+                calls: [
+                  { from: ADDRESS, to: USDC, data: '0x095ea7b3', value: '0x0' },
+                  { from: ADDRESS, to: ADDRESS, data: '0x1234', value: '0x0', gas: '0x1d4c2' }
+                ],
+                stateOverrides: balance
+              }
+            ]
+          },
+          '0x29'
+        ]
+      }
+    ])
+  })
+
   test('validates broadcast hashes, receipts, and finalized block evidence', async () => {
     const transactionHash = `0x${'a'.repeat(64)}`
     const blockHash = `0x${'b'.repeat(64)}`

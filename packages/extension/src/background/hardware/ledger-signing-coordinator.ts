@@ -1,6 +1,7 @@
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { SCHEMA_EXPECTATIONS } from '@/core/keyring/domain/signing-summary-validation'
 import { parseChainId } from '@/core/chains/registry'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import type { LedgerEvmSigningRequest, LedgerEvmSigningResponse } from '@/lib/ledger/evm'
 import type {
   LedgerBitcoinSigningRequest,
@@ -150,6 +151,8 @@ export async function requestLedgerSignature(
       binding.expiresAt > Date.now() + 10 * 60_000
     )
       throw new Error('Invalid Ledger request expiry')
+    const origin = binding.origin
+    if (origin !== undefined) parseDappSiteKey(origin)
     await validateScope(binding.scope)
     await binding.validate()
     binding.signal?.throwIfAborted()
@@ -170,7 +173,7 @@ export async function requestLedgerSignature(
       scope: binding.scope,
       payloadFingerprint: binding.payloadFingerprint,
       expiresAt: binding.expiresAt,
-      ...(binding.origin ? { origin: binding.origin } : {}),
+      ...(origin === undefined ? {} : { origin }),
       ...(binding.purpose ? { purpose: binding.purpose } : {}),
       summary: parseSigningSummary(binding.summary, {
         ...SCHEMA_EXPECTATIONS[binding.summary.schema],

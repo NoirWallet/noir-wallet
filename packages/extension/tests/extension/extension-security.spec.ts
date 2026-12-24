@@ -1,4 +1,5 @@
-import type { BrowserContext, CDPSession, Page, Worker } from '@playwright/test'
+import type { BrowserContext, CDPSession, Frame, Page, Worker } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import {
   e2eNetworkMode,
   expect,
@@ -7,6 +8,10 @@ import {
 } from '../helpers/extension-fixtures'
 
 const TEST_MNEMONIC_12 = `${'abandon '.repeat(11)}about`
+const TEST_DEFAULT_BONSAI_ADDRESS_SHA256 = {
+  mainnet: '09871f13735d34ff6bf5618c1f7cb077d1a163b5e5d8c3b284c8dee06813675d',
+  testnet: '1dc50a4be671e2232575d57153e3974959081a768b4354ece17f5694c23a2af3'
+}
 
 type ExecutionContext = {
   id: number
@@ -128,8 +133,100 @@ async function importTestWallet(popup: Page): Promise<void> {
   await popup.getByRole('button', { name: 'Got it' }).click()
 }
 
-test('exports the account viewing key only after password verification or a fresh site approval', async ({
+async function openZcashDapp(popup: Page, extensionId: string) {
+  const context = popup.context()
+  const dapp = await context.newPage()
+  await openMaliciousPage(dapp, extensionId)
+  await waitForZcashProvider(dapp.mainFrame())
+  const request = (method: string, params?: unknown[]) =>
+    dapp.evaluate(
+      async payload => {
+        const provider = Reflect.get(window, 'noirwallet').zcash
+        try {
+          const result: unknown = await provider.request(payload)
+          return { result }
+        } catch (error) {
+          return { error: error instanceof Error ? error.message : String(error) }
+        }
+      },
+      params ? { method, params } : { method }
+    )
+  const approve = () => context.waitForEvent('page', page => page !== popup && page !== dapp)
+  const connect = async () => {
+    const connectWindow = approve()
+    const connecting = request('zcash_requestAccounts')
+    await (await connectWindow).getByRole('button', { name: 'Connect', exact: true }).click()
+    expect(await connecting).toHaveProperty('result')
+  }
+  return { dapp, request, approve, connect }
+}
+
+test('binds offline Bonsai signatures to the approved Zcash identity without changing transparent signing', async ({
   context,
+  extensionId,
+  popup
+}) => {
+  test.setTimeout(120_000)
+  await importTestWallet(popup)
+  const { request, approve, connect } = await openZcashDapp(popup, extensionId)
+  await connect()
+  await context.setOffline(true)
+  const message = 'Noir Wallet\nSignature test 🔐'
+  const method = 'zcash_signBonsaiMessage'
+  const rejectionWindow = approve()
+  const rejected = request(method, [message])
+  await (await rejectionWindow).getByRole('button', { name: 'Reject', exact: true }).click()
+  expect((await rejected).error).toMatch(/rejected/i)
+
+  const sign = async (action: 'zcash_signMessage' | 'zcash_signBonsaiMessage') => {
+    const approvalWindow = approve()
+    const signing = request(action, [message])
+    const review = await approvalWindow
+    await expect(review.getByText(message, { exact: true })).toBeVisible()
+    let approvedAddress: string | undefined
+    if (action === method) {
+      await expect(review.getByText('Quantum-Safe', { exact: true })).toBeVisible()
+      const network = e2eNetworkMode === 'mainnet' ? 'Zcash Mainnet' : 'Zcash Testnet'
+      await expect(review.getByText(network, { exact: true })).toBeVisible()
+      const address = review.getByText(/^tu(?:test)?1[a-z0-9]+$/)
+      await expect(address).toBeVisible()
+      approvedAddress = await address.innerText()
+      expect(createHash('sha256').update(approvedAddress).digest('hex')).toBe(
+        TEST_DEFAULT_BONSAI_ADDRESS_SHA256[e2eNetworkMode]
+      )
+    }
+    await review.getByRole('button', { name: 'Sign message', exact: true }).click()
+    const response = await signing
+    expect(response.error).toBeUndefined()
+    const signed = response.result as Record<string, string>
+    if (approvedAddress) expect(signed.address === approvedAddress).toBe(true)
+    return signed
+  }
+
+  const bonsai = await sign(method)
+  const transferWindow = approve()
+  const transfer = request('zcash_sendTransaction', [{ to: bonsai.address, amount: '0.001' }])
+  const review = await transferWindow
+  await expect(review.getByText('Shield', { exact: true })).toBeVisible()
+  await review.getByRole('button', { name: 'Reject', exact: true }).click()
+  expect((await transfer).error).toMatch(/rejected/i)
+  expect(bonsai.signingMode).toBe('bonsai')
+  expect(bonsai.algorithm).toBe('bonsai')
+  expect(bonsai.signatureEncoding).toBe('base64')
+  expect(bonsai.network).toBe(e2eNetworkMode)
+  expect(/^[0-9a-f]{80}$/i.test(bonsai.pubkey)).toBe(true)
+  expect(/^[A-Za-z0-9+/]{10416}$/.test(bonsai.signature)).toBe(true)
+  expect('originAddress' in bonsai).toBe(false)
+
+  const identity = (await request('zcash_getPublicKey')).result as Record<string, string>
+  const transparent = await sign('zcash_signMessage')
+  expect(transparent.signingMode).toBe('current')
+  expect(transparent.address === identity.address).toBe(true)
+  expect(transparent.pubkey === identity.pubkey).toBe(true)
+  expect(/^[0-9a-f]{130}$/i.test(transparent.signature)).toBe(true)
+})
+
+test('exports the account viewing key only after password verification or a fresh site approval', async ({
   extensionId,
   popup
 }) => {
@@ -169,26 +266,11 @@ test('exports the account viewing key only after password verification or a fres
     typeof value === 'string' && new RegExp(`^${prefix}[a-z0-9]+$`).test(value)
   expect(isViewingKey(exported)).toBe(true)
 
-  const dapp = await context.newPage()
-  await openMaliciousPage(dapp, extensionId)
-  const request = (method: string) =>
-    dapp.evaluate(async action => {
-      const provider = Reflect.get(window, 'noirwallet').zcash
-      try {
-        const result: unknown = await provider.request({ method: action })
-        return { result }
-      } catch (error) {
-        return { error: error instanceof Error ? error.message : String(error) }
-      }
-    }, method)
-  const approve = () => context.waitForEvent('page', page => page !== popup && page !== dapp)
+  const { dapp, request, approve, connect } = await openZcashDapp(popup, extensionId)
   const method = 'zcash_exportViewingKey'
   expect(await request(method)).toMatchObject({ error: expect.stringMatching(/not authorized/i) })
 
-  const connectWindow = approve()
-  const connecting = request('zcash_requestAccounts')
-  await (await connectWindow).getByRole('button', { name: 'Connect', exact: true }).click()
-  expect(await connecting).toHaveProperty('result')
+  await connect()
 
   expect(await request('zcash_getPublicKey')).toEqual({
     result: {
@@ -232,6 +314,7 @@ test('exports the account viewing key only after password verification or a fres
   await closed
   expect((await abandoned)?.result === exported).toBe(false)
 
+  await waitForZcashProvider(dapp.mainFrame())
   const revocationWindow = approve()
   const revoked = request(method)
   const revocationApproval = await revocationWindow
@@ -303,6 +386,110 @@ test('keeps the EVM and Bitcoin providers absent in the Zcash regression build',
     announcementCount: 0
   })
   await page.close()
+})
+
+async function appendDAppFrame(page: Page, url: string): Promise<Frame> {
+  const navigation = page.waitForEvent('framenavigated', frame => frame.url() === url)
+  await page.evaluate(src => {
+    const iframe = document.createElement('iframe')
+    iframe.src = src
+    document.body.append(iframe)
+  }, url)
+  return navigation
+}
+
+async function waitForZcashProvider(frame: Frame): Promise<void> {
+  await frame.waitForFunction(
+    () => typeof Reflect.get(window, 'noirwallet')?.zcash?.request === 'function'
+  )
+}
+
+async function readFrameAccounts(frame: Frame): Promise<unknown> {
+  await waitForZcashProvider(frame)
+  return frame.evaluate(() =>
+    Reflect.get(window, 'noirwallet').zcash.request({ method: 'zcash_getAccounts' })
+  )
+}
+
+test('cancels detached iframe approvals and restores grants only for the same origin pair', async ({
+  context,
+  popup
+}) => {
+  test.setTimeout(120_000)
+  await importTestWallet(popup)
+  const childUrl = 'http://localhost:5006/cross'
+  await context.route(/^http:\/\/localhost:500[5-7]\//, route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Frame fixture</title>' })
+  )
+  const page = await context.newPage()
+  await page.goto('http://localhost:5005/host')
+  const host = page.mainFrame()
+  const same = await appendDAppFrame(page, 'http://localhost:5005/same')
+  const cross = await appendDAppFrame(page, childUrl)
+  const requestAccounts = (frame: Frame) =>
+    frame.evaluate(() =>
+      Reflect.get(window, 'noirwallet').zcash.request({ method: 'zcash_requestAccounts' })
+    )
+  const connect = async (frame: Frame) => {
+    expect(await readFrameAccounts(frame)).toBeNull()
+    const approval = context.waitForEvent('page')
+    await Promise.all([
+      approval.then(review => review.getByRole('button', { name: 'Connect', exact: true }).click()),
+      requestAccounts(frame)
+    ])
+  }
+  await connect(host)
+  const granted = await readFrameAccounts(host)
+  expect(granted).toMatchObject({ accounts: [expect.any(Object)] })
+  expect(await readFrameAccounts(same)).toEqual(granted)
+  await connect(cross)
+  const connected = await readFrameAccounts(cross)
+  expect(connected).toMatchObject({ accounts: [expect.any(Object)] })
+  await (await cross.frameElement()).evaluate(element => element.remove())
+  const restored = await appendDAppFrame(page, childUrl)
+  expect(await readFrameAccounts(restored)).toEqual(connected)
+  const standalone = await context.newPage()
+  await standalone.goto(childUrl)
+  expect(await readFrameAccounts(standalone.mainFrame())).toBeNull()
+
+  const secondHost = await context.newPage()
+  await secondHost.goto('http://localhost:5007/host')
+  const unapproved = await appendDAppFrame(secondHost, childUrl)
+  expect(await readFrameAccounts(unapproved)).toBeNull()
+  const approval = context.waitForEvent('page')
+  const pending = requestAccounts(unapproved).then(
+    () => true,
+    () => false
+  )
+  const review = await approval
+  await expect(review.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
+  const closed = review.waitForEvent('close', { timeout: 10_000 })
+  await (await unapproved.frameElement()).evaluate(element => element.remove())
+  await closed
+  expect(await pending).toBe(false)
+  const replacement = await appendDAppFrame(secondHost, childUrl)
+  expect(await readFrameAccounts(replacement)).toBeNull()
+
+  const frames = [host, same, restored, standalone.mainFrame(), replacement]
+  for (const frame of frames) {
+    await frame.evaluate(() => {
+      const events: boolean[] = []
+      Object.assign(window, { __accountEvents: events })
+      Reflect.get(window, 'noirwallet').zcash.on('accountsChanged', (value: unknown) => {
+        events.push(value === null)
+      })
+    })
+  }
+  await terminateServiceWorker(context, popup)
+  expect(await readFrameAccounts(restored)).toEqual(connected)
+  await restored.evaluate(() => Reflect.get(window, 'noirwallet').zcash.disconnect())
+  expect(await readFrameAccounts(restored)).toBeNull()
+  expect(await readFrameAccounts(host)).toEqual(granted)
+  await expect
+    .poll(() =>
+      Promise.all(frames.map(frame => frame.evaluate(() => Reflect.get(window, '__accountEvents'))))
+    )
+    .toEqual([[], [], [true], [], []])
 })
 
 test('enforces trusted Storage, dApp origin, and Background-only Worker routing', async ({
@@ -403,6 +590,23 @@ test('enforces trusted Storage, dApp origin, and Background-only Worker routing'
   )
   expect(validDAppResponse?.error).not.toBe('Unauthorized dApp request sender')
   expect(validDAppResponse?.error).not.toBe('Invalid dApp request')
+  expect(validDAppResponse.requestId).toBe('security-valid-request')
+
+  const enabled = process.env.ENABLED_CHAIN_FEATURE_FLAGS?.split(',')
+  for (const [chainId, method] of [
+    ['evm', 'eth_chainId'],
+    ['bitcoin', 'getAccounts']
+  ]) {
+    if (enabled?.includes(`chain.${chainId}`)) continue
+    const requestId = `disabled-${chainId}`
+    const message = { type: 'DAPP_REQUEST', requestId, chainId, request: { method } }
+    const response = await evaluateInContext(
+      cdp,
+      contentScriptContextId,
+      `chrome.runtime.sendMessage(${JSON.stringify(message)})`
+    )
+    expect(response).toMatchObject({ requestId, error: { code: 4200 } })
+  }
 
   const forgedOriginResponse = await evaluateInContext<{ error?: string }>(
     cdp,

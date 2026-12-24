@@ -246,6 +246,7 @@ export class BackgroundSolanaDAppHandler {
     const { commitment, ...broadcastOptions } = transactionOptions ?? {}
     const signature = await this.options.runActiveOperation(async () => {
       assertNativeAuthorization(active, await this.options.loadAuthorizedAccount(origin))
+      await tabInfo.sourceDocument?.check()
       return this.options.rpc.broadcastSignedTransaction(
         signedTransaction,
         undefined,

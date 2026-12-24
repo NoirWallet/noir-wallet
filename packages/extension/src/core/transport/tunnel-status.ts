@@ -4,7 +4,11 @@
  * background keeps the latest report in session storage, where every page reads it.
  */
 
-import { TRANSPORT_RESET_MESSAGE, TRANSPORT_UNAVAILABLE_ERROR } from './protocol'
+import {
+  isTransportDestinationRejection,
+  TRANSPORT_RESET_MESSAGE,
+  TRANSPORT_UNAVAILABLE_ERROR
+} from './protocol'
 
 export const TRANSPORT_TUNNEL_STATUS_MESSAGE = 'TRANSPORT_TUNNEL_STATUS'
 export const TRANSPORT_TUNNEL_STATUS_STORAGE_KEY = 'transportTunnelStatus'
@@ -41,11 +45,14 @@ export function parseTransportTunnelStatus(value: unknown): TransportTunnelStatu
  * Whether a failed request says the tunnel is not working. A request that was never sent, or
  * one that is safe to repeat, does: trying again or disabling private routing is the remedy. A broadcast
  * that was sent and went unanswered may have arrived, so its own flow reports it. Turning Transport
- * routing off resets the tunnel under its requests, which is no failure of the network.
+ * routing off resets the tunnel under its requests, which is no failure of the network. Neither
+ * is a destination that turned the connection down: the tunnel carried its answer.
  */
 function isTransportTunnelFailure(error: unknown, repeatable: boolean): boolean {
   const message = error instanceof Error ? error.message : ''
-  if (message.includes(TRANSPORT_RESET_MESSAGE)) return false
+  if (message.includes(TRANSPORT_RESET_MESSAGE) || isTransportDestinationRejection(error)) {
+    return false
+  }
   return repeatable || message.startsWith(TRANSPORT_UNAVAILABLE_ERROR)
 }
 

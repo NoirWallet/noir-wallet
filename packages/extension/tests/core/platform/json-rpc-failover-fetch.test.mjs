@@ -1,11 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { SOLANA_NETWORKS } from '../../../src/config/networks.ts'
 import { createJsonRpcFailoverFetch } from '../../../src/infrastructure/chains/json-rpc-failover-fetch.ts'
+import { createSolanaRpcClient } from '../../../src/infrastructure/chains/solana/solana-rpc-client.ts'
 import { FetchError } from '../../../src/lib/fetch/errors.ts'
 
 const endpoints = [{ url: 'https://primary.example' }, { url: 'https://backup.example' }]
 const request = method => ({ jsonrpc: '2.0', id: 1, method, params: [] })
-const requestOptions = { timeoutMs: 1000, maxBytes: 1024 }
+const requestOptions = { timeoutMs: 1000, maxBytes: 1024, decode: response => response }
 
 test('stops failover on transport failures during attestation and reads', async () => {
   const failure = new Error('RPC request failed', { cause: FetchError.transport('unknown') })
@@ -106,10 +108,42 @@ test('applies the caller response limit before falling back to the next endpoint
   expect(calls).toEqual([endpoints[0].url, endpoints[1].url])
 })
 
-test('skips a wrong-chain node before broadcasting but never retries a submitted broadcast', async () => {
+test('accepts only the matching first signature from concurrent Solana submissions', async () => {
+  const bytes = Buffer.alloc(130)
+  bytes[0] = 2
+  bytes[64] = 1
+  bytes[128] = 2
+  const signed = bytes.toString('base64')
+  const signature = `${'1'.repeat(63)}2`
   const calls = []
+  const verified = new Set()
   const rpcFetch = createJsonRpcFailoverFetch(
     endpoints,
+    async url => verified.add(url),
+    async (url, init) => {
+      expect(verified.has(url)).toBe(true)
+      const body = JSON.parse(init.body)
+      calls.push(body)
+      if (url === endpoints[1].url) await new Promise(resolve => setImmediate(resolve))
+      const result = url === endpoints[0].url ? `${'1'.repeat(63)}3` : signature
+      return Response.json({ jsonrpc: '2.0', id: body.id, result })
+    }
+  )
+  const client = createSolanaRpcClient(
+    { chainId: SOLANA_NETWORKS.devnet.chainId, rpcUrl: endpoints[0].url },
+    undefined,
+    rpcFetch
+  )
+  await expect(client.broadcastSignedTransaction(signed)).resolves.toBe(signature)
+  expect(calls).toHaveLength(2)
+  expect(calls[0].params[0]).toBe(signed)
+  expect(calls[1]).toEqual(calls[0])
+})
+
+test('skips a wrong-chain node but never repeats a submitted NEAR commit', async () => {
+  const calls = []
+  const rpcFetch = createJsonRpcFailoverFetch(
+    [...endpoints, { url: 'https://third.example' }],
     async url => {
       if (url === endpoints[0].url) throw new Error('wrong chain')
     },
@@ -120,7 +154,7 @@ test('skips a wrong-chain node before broadcasting but never retries a submitted
   )
 
   await expect(
-    rpcFetch(endpoints[0].url, request('sendTransaction'), requestOptions)
+    rpcFetch(endpoints[0].url, request('broadcast_tx_commit'), requestOptions)
   ).rejects.toThrow('connection lost')
   expect(calls).toEqual([endpoints[1].url])
 })
@@ -157,7 +191,10 @@ test('a broadcast keeps the full timeout instead of splitting it across endpoint
   )
 
   await expect(
-    rpcFetch(endpoints[0].url, request('broadcast_tx_commit'), { timeoutMs: 900, maxBytes: 1024 })
+    rpcFetch(endpoints[0].url, request('broadcast_tx_commit'), {
+      ...requestOptions,
+      timeoutMs: 900
+    })
   ).resolves.toHaveProperty('body.result.hash', 'ok')
   expect(answeredAt - started).toBeGreaterThan(400)
 })
@@ -192,7 +229,7 @@ test('a hung endpoint yields before the overall deadline so the next endpoint ca
   )
 
   await expect(
-    rpcFetch(endpoints[0].url, request('getBalance'), { timeoutMs: 400, maxBytes: 1024 })
+    rpcFetch(endpoints[0].url, request('getBalance'), { ...requestOptions, timeoutMs: 400 })
   ).resolves.toHaveProperty('body.result', 7)
   expect(calls).toEqual([endpoints[0].url, endpoints[1].url])
   expect(secondRequestedAt - started).toBeLessThan(400)
@@ -434,7 +471,7 @@ test('every hung endpoint still reports the caller deadline', async () => {
   )
 
   await expect(
-    rpcFetch(endpoints[0].url, request('getBalance'), { timeoutMs: 400, maxBytes: 1024 })
+    rpcFetch(endpoints[0].url, request('getBalance'), { ...requestOptions, timeoutMs: 400 })
   ).rejects.toThrow('Request timed out after 400ms')
   expect(calls).toEqual([endpoints[0].url, endpoints[1].url])
 })

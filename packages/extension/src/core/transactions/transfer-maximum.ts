@@ -62,6 +62,17 @@ export function resolveReserveDisplayAmount(
   return raw === '0' ? null : formatBaseUnitDecimalAmount(raw, reserve.decimals)
 }
 
+/** Native Max keeps the quoted fee plus the same headroom used by exact-send estimates. */
+export function spendableNativeMaximumRaw(availableRaw: string, feeRaw: string): string {
+  if (!/^(0|[1-9][0-9]*)$/.test(availableRaw) || !/^(0|[1-9][0-9]*)$/.test(feeRaw)) {
+    throw new Error('Invalid native maximum amount')
+  }
+  const available = BigInt(availableRaw)
+  const fee = BigInt(feeRaw)
+  const amount = available - fee - (fee + 3n) / 4n
+  return amount > 0n ? amount.toString() : '0'
+}
+
 export function resolveTransferSpendableRaw(
   balanceRaw: string,
   maximumRaw: string | null,

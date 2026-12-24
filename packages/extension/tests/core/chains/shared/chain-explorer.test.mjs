@@ -54,6 +54,12 @@ test.describe('chain explorer resolution', () => {
       [rheaAsset, 'bsc', 'testnet', ''],
       ['nep141:eth.omft.near', 'bsc', 'mainnet', 'https://etherscan.io/tx/0x123'],
       ['nep141:hype.base.near', 'base', 'mainnet', 'https://basescan.org/tx/0x123'],
+      [
+        'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
+        'near',
+        'mainnet',
+        'https://nearblocks.io/txns/0x123'
+      ],
       ['eip155:777/slip44:60', 'bsc', 'mainnet', ''],
       [
         'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',

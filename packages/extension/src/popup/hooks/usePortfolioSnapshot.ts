@@ -141,6 +141,7 @@ export function usePortfolioSnapshot(
     readonly confidentialAuthorize?: boolean
     readonly retryConfidentialInBackground?: boolean
     readonly detailAssetId?: string
+    readonly focusedChainId?: string
   } = {}
 ) {
   const network = useWalletStore(state => state.currentNetwork)
@@ -149,6 +150,7 @@ export function usePortfolioSnapshot(
   )
   const enabled = options.enabled !== false && Boolean(walletId && accountId)
   const autoRefresh = options.autoRefresh !== false
+  const focusedChainId = options.focusedChainId
   const refreshConfidential = options.refreshConfidential !== false
   const confidentialAuthorize = options.confidentialAuthorize
   const retryConfidentialInBackground = options.retryConfidentialInBackground
@@ -161,11 +163,19 @@ export function usePortfolioSnapshot(
     (listener: () => void) =>
       subscribePortfolioSnapshot(key, listener, {
         autoRefresh,
+        focusedChainId,
         refreshConfidential,
         confidentialAuthorize,
         retryConfidentialInBackground
       }),
-    [key, autoRefresh, refreshConfidential, confidentialAuthorize, retryConfidentialInBackground]
+    [
+      key,
+      autoRefresh,
+      focusedChainId,
+      refreshConfidential,
+      confidentialAuthorize,
+      retryConfidentialInBackground
+    ]
   )
   const getSnapshot = useCallback(() => getPortfolioSnapshot(key, scope ?? undefined), [key])
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)

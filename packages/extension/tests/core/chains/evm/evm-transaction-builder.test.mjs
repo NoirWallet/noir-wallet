@@ -22,6 +22,8 @@ import {
   buildEvmSpeedUpTransaction,
   buildEvmTransfer,
   estimateBuiltEvmTransactionFee,
+  estimateEvmContractCallFee,
+  estimateEvmTransferFee,
   createEvmSigningSummary,
   createEvmSigningPreparePayload,
   createEvmTransferGraph,
@@ -1087,6 +1089,110 @@ test.describe('EVM transfer builder', () => {
     expect(estimateRevert).toBeInstanceOf(EvmTransactionError)
     expect(estimateRevert.code).toBe('simulation-failed')
     expect(estimateRevert.cause).toBe(rpcRevert)
+  })
+
+  test('estimates a Gas Station fee when the sender has no native gas token', async () => {
+    const calls = []
+    const rpc = transactionRpc({
+      getNativeBalance: async () => '0',
+      simulateCall: async (call, _signal, override) => {
+        calls.push(['simulate', call, override])
+        if (!override) {
+          throw new EvmRpcError(
+            'rpc-error',
+            'rpc failed',
+            { code: -32000, message: 'insufficient funds for gas * price + value' },
+            'eth_call'
+          )
+        }
+        return '0x'
+      },
+      estimateGas: async (call, _signal, override) => {
+        calls.push(['estimate', call, override])
+        if (!override) {
+          throw new EvmRpcError(
+            'rpc-error',
+            'rpc failed',
+            { code: -32000, message: 'insufficient funds for gas * price + value' },
+            'eth_estimateGas'
+          )
+        }
+        return '65000'
+      }
+    })
+    const estimate = await estimateEvmContractCallFee({
+      chainId,
+      chainAccount: account,
+      assets,
+      stationPaysGas: true,
+      intent: {
+        chainId,
+        contractAddress: usdc,
+        valueRaw: '0',
+        calldata: '0xa9059cbb'
+      },
+      rpc
+    })
+    expect(estimate.gasLimit).toBe('78000')
+    expect(estimate.maximumFeeWei).not.toBe('0')
+    expect(calls).toHaveLength(2)
+    for (const [, call, override] of calls) {
+      expect(call.from).toBe(address)
+      expect(override).toEqual({
+        address,
+        balanceRaw: '100000000000000000000'
+      })
+    }
+
+    const unsupported = transactionRpc({
+      getNativeBalance: async () => '0',
+      simulateCall: async (_call, _signal, override) => {
+        if (override) {
+          throw new EvmRpcError('rpc-error', 'rpc failed', {
+            code: -32602,
+            message: 'too many arguments, want at most 2'
+          })
+        }
+        return '0x'
+      },
+      estimateGas: async (_call, _signal, override) => {
+        if (override) {
+          throw new EvmRpcError('rpc-error', 'rpc failed', {
+            code: -32602,
+            message: 'invalid params'
+          })
+        }
+        return '21000'
+      }
+    })
+    await expect(
+      estimateEvmContractCallFee({
+        chainId,
+        chainAccount: account,
+        assets,
+        stationPaysGas: true,
+        intent: {
+          chainId,
+          contractAddress: usdc,
+          valueRaw: '0',
+          calldata: '0xa9059cbb'
+        },
+        rpc: unsupported
+      })
+    ).resolves.toMatchObject({ gasLimit: '25200' })
+
+    const principal = await captureError(
+      estimateEvmTransferFee({
+        chainId,
+        chainAccount: account,
+        assets,
+        stationPaysGas: true,
+        intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '1' },
+        rpc: transactionRpc({ getNativeBalance: async () => '0' })
+      })
+    )
+    expect(principal).toBeInstanceOf(EvmTransactionError)
+    expect(principal.code).toBe('insufficient-funds')
   })
 
   test('maps provider insufficient-balance failures without exposing provider details', async () => {

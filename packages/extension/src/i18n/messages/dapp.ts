@@ -48,6 +48,7 @@ export const dappMessages = {
   notConnected: ['Not connected', '연결 안 됨', '未連線'],
   connect: ['Connect', '연결', '連線'],
   site: ['Site', '사이트', '網站'],
+  embeddedBy: ['Embedded by {host}', '삽입한 사이트: {host}', '嵌入網站：{host}'],
   connection: ['Connection', '연결', '連線'],
   taskConnection: [
     'Connecting lets this site start tasks for this account, each with new task addresses funded from Shield. Funding a task, letting the site trade with it and exporting its keys each need your approval in Noir Wallet.',
@@ -345,6 +346,25 @@ export const dappMessages = {
   signingAccount: ['Signing account', '서명 계정', '簽署帳戶'],
   sendFromShield: ['Send from Shield', 'Shield에서 전송', '從 Shield 發送'],
   receiveIntoShield: ['Receive into Shield', 'Shield로 받기', '收款至 Shield'],
+  createMcaAccount: ['Create MCA account', 'Create MCA account', 'Create MCA account'],
+  createMcaAccountSummary: [
+    'Create a cross-chain account for this four.meme receiving address.',
+    'Create a cross-chain account for this four.meme receiving address.',
+    'Create a cross-chain account for this four.meme receiving address.'
+  ],
+  reviewMcaAccount: [
+    'Review this MCA account setup.',
+    'Review this MCA account setup.',
+    'Review this MCA account setup.'
+  ],
+  mcaReceivingAddress: ['Receiving address', 'Receiving address', 'Receiving address'],
+  mcaSetupFee: ['Account setup fee', 'Account setup fee', 'Account setup fee'],
+  mcaPayerAccount: ['Paid from main account', 'Paid from main account', 'Paid from main account'],
+  invalidMcaAccount: [
+    'The MCA account setup request is invalid or expired.',
+    'The MCA account setup request is invalid or expired.',
+    'The MCA account setup request is invalid or expired.'
+  ],
   transferSummary: [
     '{amount} {symbol} to {address} on {network}',
     '{network}에서 {address} 주소로 {amount} {symbol} 전송',
@@ -359,6 +379,10 @@ export const dappMessages = {
   reviewTransfer: ['Review this transfer.', '전송 내역을 검토하세요.', '請檢閱這筆轉帳。'],
   reviewReceive: ['Review this receive.', '수령 내역을 검토하세요.', '請檢閱這筆收款。'],
   privacyLayer: ['Privacy layer', '프라이버시 계층', '隱私層'],
+  privacyMode: ['Privacy Mode', '프라이버시 모드', '隱私模式'],
+  gasSource: ['Gas source', '가스 출처', 'Gas 來源'],
+  requestedBy: ['Requested by', '요청자', '請求來源'],
+  estimatedTime: ['Est. time', '예상 시간', '預估時間'],
   invalidShieldTransfer: [
     'The Shield transfer request is invalid or expired.',
     'Shield 전송 요청이 유효하지 않거나 만료되었습니다.',

@@ -1202,12 +1202,15 @@ test('authenticates persisted credential bindings and upgrades legacy V2 atomica
   await expect(
     popup.evaluate(() => chrome.runtime.sendMessage({ type: 'WALLET_LOCKED' }))
   ).resolves.toEqual({ success: true })
-  await expect(
-    popup.evaluate(
-      password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
-      password
-    )
-  ).resolves.toEqual({ error: 'Credential envelope authentication failed' })
+  const { debugTimings, ...result } = await popup.evaluate(
+    password => chrome.runtime.sendMessage({ type: 'WALLET_UNLOCK', password }),
+    password
+  )
+  expect(result).toEqual({ error: 'Credential envelope authentication failed' })
+  if (debugTimings !== undefined) {
+    expect(debugTimings).toMatchObject({ failed: expect.any(Number), finish: expect.any(Number) })
+    expect(Object.values(debugTimings).every(Number.isFinite)).toBe(true)
+  }
 })
 
 test('adds a retained V1 Wallet to active Storage V2 without replacing existing credentials', async ({

@@ -217,7 +217,7 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
           throw new EvmWalletClientError('invalid-response', 'Invalid Confidential balance error')
         }
       }
-      return parseRuntimeResult<PortfolioReadModel | null>(response, value => {
+      const parsePortfolio = (value: unknown): PortfolioReadModel | null => {
         const result = readRecord(value, 'Portfolio result')
         assertExactKeys(
           result,
@@ -250,6 +250,16 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
         return excludeDeprecatedConfidentialAssets(
           parsePortfolioReadModel(result.model, chains, assets)
         )
+      }
+      return parseRuntimeResult(response, value => {
+        try {
+          return parsePortfolio(value)
+        } catch (error) {
+          if (!(error instanceof EvmWalletClientError)) {
+            console.error('[Portfolio] Invalid response:', error)
+          }
+          throw error
+        }
       })
     }
   })

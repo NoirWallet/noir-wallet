@@ -28,6 +28,7 @@ import {
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
 import type { SigningInteraction } from '@/infrastructure/keyring/multichain/signing-adapter-common'
 import type { RheaOrderExecution } from './rhea-swap-order'
+import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 
 const DEFAULT_SLIPPAGE_BPS = 100
 const DEFAULT_WAIT_MS = 15 * 60 * 1_000
@@ -47,7 +48,7 @@ export interface EvmDAppPrivateTransferInput {
   }>
   readonly intent: EvmTransferIntent
   readonly tokenContract?: string
-  readonly tabInfo: Readonly<{ title?: string; favIconUrl?: string; pageUrl?: string }>
+  readonly tabInfo: DAppTabInfo
   readonly ensureIdentity: () => Promise<void>
 }
 
@@ -361,13 +362,6 @@ export interface EvmDAppPrivateTransferCoordinatorOptions {
   readonly sleep?: (ms: number) => Promise<void>
 }
 
-function metadata(input: EvmDAppPrivateTransferInput): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(input.tabInfo.favIconUrl === undefined ? {} : { favicon: input.tabInfo.favIconUrl }),
-    ...(input.tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: input.tabInfo.pageUrl })
-  })
-}
-
 async function fingerprintInput(input: EvmDAppPrivateTransferInput): Promise<string> {
   const value = JSON.stringify({
     origin: input.origin,
@@ -653,7 +647,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
           symbol: this.options.network.nativeCurrency.symbol,
           decimals: this.options.network.nativeCurrency.decimals
         }),
-        ...metadata(input)
+        ...dappApprovalMetadata(input.tabInfo)
       }),
       execute: host => {
         if (cancelled)
@@ -1021,7 +1015,7 @@ export class EvmDAppPrivateTransferCoordinator implements EvmDAppPrivateTransfer
           router: review.router,
           expiresAt: binding.expiresAt,
           approvalRequired: approvalPrepared !== null,
-          ...metadata(input)
+          ...dappApprovalMetadata(input.tabInfo)
         }
       )
       if (!decision.approved) {

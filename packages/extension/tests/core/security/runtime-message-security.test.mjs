@@ -3,6 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   getContentScriptSenderOrigin,
+  getEmbeddedDappSender,
   getOwnExtensionSenderContext,
   isOwnExtensionRouteSender,
   isOwnExtensionServiceWorkerSender,
@@ -806,6 +807,37 @@ test.describe('Runtime message security', () => {
     expect(getContentScriptSenderOrigin({ ...sender, origin: 'null' }, extensionId)).toBeNull()
   })
 
+  test('binds an embedded request to the active browser document and both origins', () => {
+    const sender = {
+      id: extensionId,
+      tab: { id: 8, url: 'https://host.example/app' },
+      frameId: 2,
+      documentId: 'embed',
+      documentLifecycle: 'active',
+      url: 'https://widget.example/trade',
+      origin: 'https://widget.example'
+    }
+    expect(getEmbeddedDappSender(sender, extensionId)).toEqual({
+      tabId: 8,
+      frameId: 2,
+      documentId: 'embed',
+      origin: sender.origin,
+      topOrigin: 'https://host.example'
+    })
+    for (const invalid of [
+      { origin: 'null' },
+      { origin: 'https://host.example' },
+      { documentId: undefined },
+      { documentLifecycle: 'cached' },
+      { tab: { id: 8, url: 'http://host.example/' } },
+      { documentUrl: 'blob:https://widget.example/opaque-document' },
+      { url: 'about:blank' },
+      { id: 'another-extension' }
+    ]) {
+      expect(getEmbeddedDappSender({ ...sender, ...invalid }, extensionId)).toBeNull()
+    }
+  })
+
   test('accepts only the exact dApp request envelope and bounded params', () => {
     const parsed = parseDAppRuntimeRequestMessage({
       type: 'DAPP_REQUEST',
@@ -976,6 +1008,29 @@ test.describe('Runtime message security', () => {
         request: { method: 'zcash_getBalance', params: [nested] }
       })
     ).toThrow(/limits/i)
+  })
+
+  test('restricts Bonsai receive probes and cancellation to validated internal requests', () => {
+    const target = { walletId: 'wallet', requestId: crypto.randomUUID() }
+    const probe = { ...target, network: 'mainnet', globalUnlockEpoch: 'global-unlock:test' }
+    for (const [method, payload] of [
+      ['credential.getBonsaiReceiveAddresses', probe],
+      ['credential.cancelBonsaiReceiveAddresses', target]
+    ]) {
+      const message = { type: 'KEYRING_WORKER_RPC', method, payload }
+      expect(parseKeyringWorkerRpcRuntimeMessage(message).method).toBe(method)
+      expect(() => parseWorkerRpcRuntimeMessage({ ...message, type: 'WORKER_RPC' })).toThrow(
+        /invalid/i
+      )
+      for (const invalid of [
+        { ...payload, requestId: '' },
+        { ...payload, extra: true }
+      ]) {
+        expect(() => parseKeyringWorkerRpcRuntimeMessage({ ...message, payload: invalid })).toThrow(
+          /invalid/i
+        )
+      }
+    }
   })
 
   test('keeps the public and Background-to-Offscreen Worker routes distinct', () => {
@@ -1764,6 +1819,37 @@ test.describe('Runtime message security', () => {
       feeSelection: { kind: 'tier', tier: 'fast' },
       executionMode: 'main'
     })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ESTIMATE_EVM_TRANSFER_FEE',
+        intent: transferIntent,
+        feeSelection: { kind: 'tier', tier: 'fast' },
+        executionMode: 'main',
+        stationPaysGas: true
+      })
+    ).toEqual({
+      type: 'ESTIMATE_EVM_TRANSFER_FEE',
+      intent: transferIntent,
+      feeSelection: { kind: 'tier', tier: 'fast' },
+      executionMode: 'main',
+      stationPaysGas: true
+    })
+    expect(
+      parseTrustedExtensionRuntimeMessage({
+        type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
+        intent: {
+          chainId: 'eip155:1',
+          contractAddress: '0x2222222222222222222222222222222222222222',
+          valueRaw: '0',
+          calldata: '0x'
+        },
+        executionMode: 'main',
+        stationPaysGas: true
+      })
+    ).toMatchObject({
+      type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
+      stationPaysGas: true
+    })
     expect(() =>
       parseTrustedExtensionRuntimeMessage({
         type: 'ESTIMATE_EVM_TRANSFER_FEE',
@@ -2077,49 +2163,30 @@ test.describe('Runtime message security', () => {
   })
 
   test('accepts only bounded Noir events emitted by the service worker', () => {
-    expect(
-      parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
-        chainId: 'zcash',
-        eventName: 'accountsChanged',
-        data: [{ accountId: 'account-1' }]
-      })
-    ).toMatchObject({ chainId: 'zcash', eventName: 'accountsChanged' })
-    expect(
-      parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
-        chainId: 'evm',
-        eventName: 'connect',
-        data: { chainId: '0x1' }
-      })
-    ).toMatchObject({ chainId: 'evm', eventName: 'connect' })
-    expect(() =>
-      parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
-        chainId: 'zcash',
-        eventName: 'privateKeyChanged',
-        data: null
-      })
-    ).toThrow(/invalid/i)
-    expect(() =>
-      parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
-        chainId: 'zcash',
-        eventName: 'chainChanged',
-        data: null,
-        origin: 'https://forged.example'
-      })
-    ).toThrow(/invalid/i)
+    const event = {
+      type: 'NOIR_EVENT',
+      chainId: 'zcash',
+      eventName: 'accountsChanged',
+      data: [{ accountId: 'account-1' }]
+    }
+    for (const valid of [
+      event,
+      { ...event, chainId: 'evm', eventName: 'connect', data: { chainId: '0x1' } },
+      { ...event, chainId: 'solana', eventName: 'accountCapabilitiesChanged', data: [] }
+    ]) {
+      expect(parseNoirRuntimeEventMessage(valid)).toEqual(valid)
+    }
+    for (const invalid of [
+      { chainId: 'evm', eventName: 'accountCapabilitiesChanged' },
+      { chainId: 'shield' },
+      { eventName: 'privateKeyChanged' },
+      { origin: 'https://forged.example' }
+    ]) {
+      expect(() => parseNoirRuntimeEventMessage({ ...event, ...invalid })).toThrow(/invalid/i)
+    }
     let nested = {}
     for (let depth = 0; depth < 20; depth += 1) nested = { nested }
-    expect(() =>
-      parseNoirRuntimeEventMessage({
-        type: 'NOIR_EVENT',
-        chainId: 'zcash',
-        eventName: 'accountsChanged',
-        data: nested
-      })
-    ).toThrow(/limits/i)
+    expect(() => parseNoirRuntimeEventMessage({ ...event, data: nested })).toThrow(/limits/i)
   })
 
   test('binds approval and hardware results to one request shape', () => {

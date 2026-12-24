@@ -425,6 +425,43 @@ describe('dynamic maximum transfer regressions', () => {
     assert.deepEqual([...queue.walletIds()], [])
   })
 
+  it('drops cancelled queued reads but drains an interrupted active read before reset', async () => {
+    const queue = new WalletOperationQueue()
+    const started = deferred()
+    const stopped = deferred()
+    const active = new AbortController()
+    const read = queue.runRead(
+      'wallet',
+      async () => {
+        started.resolve()
+        await stopped.promise
+      },
+      active.signal
+    )
+    await started.promise
+    let resetDone = false
+    const reset = queue.runLifecycle('wallet', async () => {
+      resetDone = true
+    })
+    const queued = new AbortController()
+    let staleRead = false
+    const waiting = queue.runRead(
+      'wallet',
+      async () => {
+        staleRead = true
+      },
+      queued.signal
+    )
+    active.abort()
+    queued.abort()
+    await assert.rejects(waiting, { name: 'AbortError' })
+    assert.equal(resetDone, false)
+    stopped.resolve()
+    await Promise.all([read, reset])
+    assert.equal(staleRead, false)
+    assert.deepEqual([...queue.walletIds()], [])
+  })
+
   it('global reset drains all wallets and fences new wallets, reads and signing', async () => {
     const queue = new WalletOperationQueue()
     const finishRead = deferred()

@@ -188,7 +188,8 @@ export function AssetDetail() {
     refresh,
     prices
   } = useWalletAssets(effectiveWalletId, effectiveAccountId, {
-    detailAssetId: requestedAsset?.id
+    detailAssetId: requestedAsset?.id,
+    focusedChainId: requestedAsset?.chainId
   })
   const cachedZcashBalance = useZcashBalance(currentNetwork, effectiveWalletId, effectiveAccountId)
   const priceStatus = !prices ? 'loading' : prices.status === 'error' ? 'error' : 'ready'
@@ -285,7 +286,7 @@ export function AssetDetail() {
   useEffect(() => {
     if (!assetRefreshKey || !requestedChainId) return
     let active = true
-    void refresh(retryAttempt > 0, { additionalChainIds: [requestedChainId] }).then(success => {
+    void refresh(retryAttempt > 0, { chainIds: [requestedChainId] }).then(success => {
       if (active) setAssetRefresh({ key: assetRefreshKey, success })
     })
     return () => {

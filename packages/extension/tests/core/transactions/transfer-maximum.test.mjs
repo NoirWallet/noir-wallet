@@ -11,7 +11,8 @@ import {
   resolveReserveDisplayAmount,
   resolveTransferSpendableRaw,
   selectNativeMaximumRaw,
-  isTransferAmountSpendable
+  isTransferAmountSpendable,
+  spendableNativeMaximumRaw
 } from '../../../src/core/transactions/transfer-maximum.ts'
 import { EvmWalletClientError } from '../../../src/popup/services/evm-wallet-client.ts'
 import { TransferMaximumEstimateCache } from '../../../src/popup/services/transfer-maximum-cache.ts'
@@ -110,6 +111,11 @@ test('an exact review adjustment supersedes an older in-flight Max estimate', as
   complete(maximum('900'))
   await pending
   expect(cache.read('transfer')).toEqual(adjusted)
+})
+
+test('native Max subtracts the quoted fee and the same headroom as exact-send estimates', () => {
+  expect(spendableNativeMaximumRaw('995500000000000', '10000000000000')).toBe('983000000000000')
+  expect(spendableNativeMaximumRaw('1000', '1000')).toBe('0')
 })
 
 test('uses one fee-adjusted amount for display, Max and validation without deducting token gas', () => {

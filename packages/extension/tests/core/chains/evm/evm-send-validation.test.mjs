@@ -6,9 +6,12 @@ import {
   buildMoveToMainEvmPath,
   buildPrivateEvmTransferPath,
   buildPrivateGasFundingPath,
+  getEvmSendNativeFeeError,
   getEvmSendPrepareError,
   getEvmTokenFeeBalanceError,
-  resolveEvmNativeMaximumAmount
+  getEvmTransferBalanceError,
+  resolveEvmNativeMaximumAmount,
+  resolveEvmSendNetworkFeeNotice
 } from '../../../../src/popup/services/evm-send-validation.ts'
 import {
   buildPublicPrivateSendPath,
@@ -76,6 +79,66 @@ test.describe('EVM send validation', () => {
   test('allows preparation when a native gas balance exists', () => {
     expect(getEvmTokenFeeBalanceError('token', '1', 'ETH')).toBeNull()
     expect(getEvmTokenFeeBalanceError('native', '0', 'ETH')).toBeNull()
+  })
+
+  test('keeps a token gas shortfall on the native fee instead of the send asset', () => {
+    expect(
+      getEvmSendNativeFeeError({
+        assetKind: 'token',
+        payer: 'token',
+        tokenFeeBalanceError: 'Insufficient BNB balance',
+        previewBalanceError: 'Insufficient BNB balance'
+      })
+    ).toBe('Insufficient BNB balance')
+    expect(
+      getEvmSendNativeFeeError({
+        assetKind: 'token',
+        payer: 'station',
+        tokenFeeBalanceError: 'Insufficient BNB balance',
+        previewBalanceError: null
+      })
+    ).toBeNull()
+    expect(
+      resolveEvmSendNetworkFeeNotice({
+        nativeFeeError: 'Insufficient BNB balance',
+        nativeSymbol: 'BNB',
+        gasStationSupported: true,
+        stationAvailable: '0',
+        stationFreezeUsd: null
+      })
+    ).toBe('Insufficient BNB and Gas Station balance.')
+    expect(
+      resolveEvmSendNetworkFeeNotice({
+        nativeFeeError: 'Insufficient BNB balance',
+        nativeSymbol: 'BNB',
+        gasStationSupported: true,
+        stationAvailable: '12.5',
+        stationFreezeUsd: '0.40'
+      })
+    ).toBe('Insufficient BNB balance')
+  })
+
+  test('rejects a native send that spends the full balance without leaving the network fee', () => {
+    expect(
+      getEvmTransferBalanceError({
+        assetKind: 'native',
+        transferAmountRaw: '1000',
+        maximumFeeRaw: '21',
+        assetAvailableRaw: '1000',
+        nativeAvailableRaw: '1000',
+        nativeSymbol: 'ETH'
+      })
+    ).toBe('Insufficient ETH balance')
+    expect(
+      getEvmTransferBalanceError({
+        assetKind: 'native',
+        transferAmountRaw: '979',
+        maximumFeeRaw: '21',
+        assetAvailableRaw: '1000',
+        nativeAvailableRaw: '1000',
+        nativeSymbol: 'ETH'
+      })
+    ).toBeNull()
   })
 
   test('reserves the live maximum fee when sending the native gas asset', () => {

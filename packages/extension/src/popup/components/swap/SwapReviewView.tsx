@@ -73,6 +73,8 @@ interface SwapReviewViewProps {
   arrivalEstimate?: string
   isLoading?: boolean
   submitting?: boolean
+  submissionTitle?: string
+  submissionDescription?: string
   appFee?: { readonly sourceAmountRaw: string; readonly bps: number }
   preparationError?: string | null
   onRetryPreparation?: () => void
@@ -144,6 +146,8 @@ export function SwapReviewView({
   onConfirm,
   isLoading,
   submitting,
+  submissionTitle,
+  submissionDescription,
   appFee,
   preparationError,
   onRetryPreparation,
@@ -180,6 +184,9 @@ export function SwapReviewView({
   const sourceNetwork = sourceTransferDetails?.network ?? formatChainName(tokenIn.blockchain)
   const destinationNetwork = destinationDetails?.network ?? formatChainName(tokenOut.blockchain)
   const sourceBadge = sourceAccount?.badge ?? fundingSource
+  const reviewFeeInteractive = Boolean(
+    sourceFeeControl || (feeTier && onFeeTierChange && feeByTier)
+  )
   const actionLabel = combinedNetworkFee
     ? t('swap.approveSwap')
     : hasSigningReview
@@ -216,6 +223,14 @@ export function SwapReviewView({
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4 pt-6">
         {submitting ? (
           <div>
+            {submissionTitle ? (
+              <div className="px-1 pb-3">
+                <div className="text-base font-medium">{submissionTitle}</div>
+                {submissionDescription ? (
+                  <div className="mt-1 text-sm text-muted">{submissionDescription}</div>
+                ) : null}
+              </div>
+            ) : null}
             <DetailItem label={t('send.amount')}>
               <AmountDisplay value={amountIn} symbol={formatSymbol(tokenIn.symbol)} prefix="−" />
             </DetailItem>
@@ -331,6 +346,20 @@ export function SwapReviewView({
               />
             </DetailItem>
           )}
+          {!combinedNetworkFee && !reviewFeeInteractive && sourceNetworkFee && (
+            <DetailItem label={approvalDetails ? 'Approval network fee' : 'Network fee'}>
+              {quoteRefreshing ? (
+                <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
+              ) : (
+                <AmountDisplay
+                  value={sourceNetworkFee.amount}
+                  symbol={sourceNetworkFee.symbol}
+                  profile="fee"
+                  className="font-sans tabular-nums"
+                />
+              )}
+            </DetailItem>
+          )}
           {provider && (
             <DetailItem label={t('send.provider')}>
               <RouteProviderLabel router={provider} routerName={routerName} />
@@ -360,32 +389,34 @@ export function SwapReviewView({
                   />
                 </DetailItem>
               )}
-              <DetailItem label={approvalDetails ? t('swap.approvalFee') : t('send.networkFee')}>
-                {quoteRefreshing ? (
-                  <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
-                ) : sourceFeeControl ? (
-                  sourceFeeControl
-                ) : sourceNetworkFee ? (
-                  <AmountDisplay
-                    value={sourceNetworkFee.amount}
-                    symbol={sourceNetworkFee.symbol}
-                    profile="fee"
-                    className="font-sans tabular-nums"
-                  />
-                ) : feeTier && onFeeTierChange && feeByTier ? (
-                  <NetworkFeeTierPicker
-                    chainFamily="zcash"
-                    tier={feeTier}
-                    onTierChange={onFeeTierChange}
-                    feeByTier={feeByTier}
-                    loadingByTier={feeLoadingByTier}
-                    loading={feeLoading}
-                    hideLabel
-                  />
-                ) : (
-                  '—'
-                )}
-              </DetailItem>
+              {(reviewFeeInteractive || combinedNetworkFee || !sourceNetworkFee) && (
+                <DetailItem label={approvalDetails ? t('swap.approvalFee') : t('send.networkFee')}>
+                  {quoteRefreshing ? (
+                    <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
+                  ) : sourceFeeControl ? (
+                    sourceFeeControl
+                  ) : sourceNetworkFee ? (
+                    <AmountDisplay
+                      value={sourceNetworkFee.amount}
+                      symbol={sourceNetworkFee.symbol}
+                      profile="fee"
+                      className="font-sans tabular-nums"
+                    />
+                  ) : feeTier && onFeeTierChange && feeByTier ? (
+                    <NetworkFeeTierPicker
+                      chainFamily="zcash"
+                      tier={feeTier}
+                      onTierChange={onFeeTierChange}
+                      feeByTier={feeByTier}
+                      loadingByTier={feeLoadingByTier}
+                      loading={feeLoading}
+                      hideLabel
+                    />
+                  ) : (
+                    '—'
+                  )}
+                </DetailItem>
+              )}
               <DetailItem label={recipientLabel ?? t('send.recipient')}>
                 <SwapReviewParty
                   account={{ ...destinationAccount, address: recipient }}
@@ -512,7 +543,7 @@ export function SwapReviewView({
               variant="secondary"
               size="wallet"
               onClick={onCancel}
-              disabled={isLoading}
+              disabled={Boolean(isLoading) && !submissionTitle}
               className="min-w-0 flex-[1] bg-wallet-surface text-sm"
             >
               {t('common.cancel')}

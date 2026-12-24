@@ -53,14 +53,15 @@ export function useWalletSurfaceNavigation(initialized: boolean): void {
         if (typeof message.route !== 'string') return
         const route = resolveWalletEntryRoute(`#${message.route}`)
         if (route === '/') return
+        const activity = route.startsWith('/?')
         if (pathname === '/') {
-          if (route === '/manage-tokens') navigate(route)
-          else replace(route)
-        } else if (pathname === '/unlock' && route !== '/manage-tokens') {
+          if (activity) replace(route)
+          else navigate(route)
+        } else if (pathname === '/unlock' && activity) {
           const redirect = new URLSearchParams(search).get('redirect') ?? '/'
           if (redirect !== '/' && !redirect.startsWith('/?')) return sendResponse(false)
           replace(`/unlock?redirect=${encodeURIComponent(route)}`)
-        } else if (pathname !== route) {
+        } else if (`${pathname}${search}` !== route) {
           return sendResponse(false)
         }
         sendResponse(true)

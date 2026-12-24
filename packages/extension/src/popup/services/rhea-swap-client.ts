@@ -123,7 +123,9 @@ export function getRheaSwapErrorMessage(error: unknown): string {
   if (
     error instanceof Error &&
     (error.message === 'RHEA Swap quote does not match its request' ||
-      error.message === 'RHEA Swap build does not match its quote')
+      error.message === 'RHEA Swap build does not match its quote' ||
+      error.message === 'Swap review does not match the requested transfer.' ||
+      error.message === 'Private quote execution does not match its reviewed route.')
   ) {
     return 'The swap details changed. Get a new quote.'
   }

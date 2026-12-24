@@ -31,6 +31,7 @@ import type {
   BackgroundBitcoinTransferReview
 } from './bitcoin-transfer-controller'
 import { mapBitcoinWalletRuntimeError } from './bitcoin-wallet-runtime-error'
+import { dappApprovalMetadata, type DAppTabInfo as BitcoinDAppTabInfo } from './dapp-document'
 import type { BitcoinTransactionRpc } from '@/infrastructure/chains/bitcoin'
 import { networks, Psbt, Transaction } from 'bitcoinjs-lib'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
@@ -78,19 +79,6 @@ export interface BackgroundBitcoinDAppHandlerOptions extends BitcoinSigningOptio
 export interface BitcoinDAppRequest {
   readonly method: BitcoinDAppRuntimeMethod
   readonly params?: readonly unknown[]
-}
-
-export interface BitcoinDAppTabInfo {
-  readonly title?: string
-  readonly favIconUrl?: string
-  readonly pageUrl?: string
-}
-
-function dappApprovalMetadata(tabInfo: BitcoinDAppTabInfo): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-    ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-  })
 }
 
 interface ActiveBitcoinDAppAccount extends BitcoinSigningAccount {
@@ -453,8 +441,7 @@ export class BackgroundBitcoinDAppHandler {
         required: accountRefsEqual(item.reference, active.reference)
       })),
       preselectedIds,
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved) {
       throw new BitcoinProviderError(4001, 'User rejected the connection request.')
@@ -472,6 +459,7 @@ export class BackgroundBitcoinDAppHandler {
       if (!chosen.some(item => accountRefsEqual(item.reference, current.reference))) {
         throw new BitcoinProviderError(4100, 'The active Bitcoin account must remain authorized.')
       }
+      await tabInfo.sourceDocument?.check()
       await this.options.manager.setChainAuthorizedAccounts(
         origin,
         tabInfo,
@@ -595,6 +583,7 @@ export class BackgroundBitcoinDAppHandler {
       finishInlinePrompt = decision.finishInlinePrompt
       const authorize = async (context = active.context) => {
         const current = await this.requireAuthorizedAccount(origin, active.address)
+        await tabInfo.sourceDocument?.check()
         if (
           !activeAccountsEqual(current, active) ||
           current.context.generationId !== context.generationId ||
@@ -788,6 +777,7 @@ export class BackgroundBitcoinDAppHandler {
       finishInlinePrompt = decision.finishInlinePrompt
       const validate = async () => {
         const current = await this.requireAuthorizedAccount(origin, active.address)
+        await tabInfo.sourceDocument?.check()
         if (
           !activeAccountsEqual(current, active) ||
           !Number.isSafeInteger(expiresAt) ||

@@ -16,10 +16,8 @@ import {
   nearConfidentialVaultSupport,
   shieldVaultChainIcons
 } from '@/popup/services/shield-vault-display-icons'
-import {
-  resolveShieldZcashVaultEntry,
-  shieldZcashEnablePath
-} from '@/popup/services/shield-zcash-entry'
+import { resolveShieldZcashVaultEntry } from '@/popup/services/shield-zcash-entry'
+import { accountNetworksPath } from '@/lib/wallet-entry'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import { ShieldProviderLogo, SHIELD_PROVIDERS } from './shield-providers'
@@ -69,7 +67,7 @@ export function HomeShieldProviders({
   })
   const enableZcashPath =
     zcashEntry.canEnableZcash && account
-      ? shieldZcashEnablePath(account.walletId, account.accountId)
+      ? accountNetworksPath(account.walletId, account.accountId)
       : null
   const cards = [
     {

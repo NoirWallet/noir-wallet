@@ -278,8 +278,23 @@ export function backfillConfidentialEvmOrigin(
   return { status: 'applied', graph: updated }
 }
 
+const GAS_STATION_FUNDING_REFERENCE = /^gas-station-funding:[a-zA-Z0-9:_-]{1,80}$/
+
+/** Unsigned Gas Station funding records stay visible in Activity until the original action is signed. */
+export function isGasStationFundingActivityGraph(graph: TransactionGraph): boolean {
+  const origin = graph.segments.find(segment => segment.role === 'origin')
+  return (
+    (graph.root.status === 'created' || graph.root.status === 'failed') &&
+    origin?.evidence?.transactionHash === undefined &&
+    typeof origin?.evidence?.externalReference === 'string' &&
+    GAS_STATION_FUNDING_REFERENCE.test(origin.evidence.externalReference)
+  )
+}
+
 export function assertPersistableTransactionGraph(graph: TransactionGraph): void {
-  if (isExternalShieldDepositAwaitingPayment(graph)) return
+  if (isExternalShieldDepositAwaitingPayment(graph) || isGasStationFundingActivityGraph(graph)) {
+    return
+  }
   if (UNPERSISTABLE_TRANSACTION_STATUSES.has(graph.root.status)) {
     throw new Error('Transaction repository requires a signed transaction graph')
   }

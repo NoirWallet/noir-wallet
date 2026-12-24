@@ -173,6 +173,7 @@ import {
 import { credentialSession } from './credential-session'
 import { credentialLifecycle } from './credential-lifecycle'
 import type { HardwareProvisioningResult } from './hardware/wallet-provisioning'
+import { registerZcashOneClickRuntime } from './zcash-one-click-access'
 import {
   getFullZcashRecoveryBirthdayHeight,
   getRetainedZcashHardwareBirthdayHeight,
@@ -210,6 +211,7 @@ type SyncBlocksOptions = {
   settlementHeight?: number | null
   maxDurationMs?: number
   routine?: boolean
+  scheduleBonsaiAddresses?: () => void
   refreshBalancesBeforeCompletion?: () => Promise<void>
 }
 
@@ -480,6 +482,7 @@ export class BackgroundZcashWalletRuntime {
   })
   onSyncRequested: (() => void) | null = null
   onSyncAbortRequested: ((walletId?: string) => void) | null = null
+  onBonsaiLock: (() => void) | null = null
 
   private async withWalletCoreLock<T>(walletId: string, fn: () => Promise<T>): Promise<T> {
     while (this.walletCoreLocks.has(walletId)) {
@@ -1059,7 +1062,7 @@ export class BackgroundZcashWalletRuntime {
   private async reloadWalletRuntime(
     walletId: string,
     options: {
-      mode: 'resync' | 'interrupted' | 'dirty' | 'rpc_switch' | 'spendability'
+      mode: 'resync' | 'interrupted' | 'dirty' | 'rpc_switch' | 'routing_switch' | 'spendability'
       dbKey?: string
       recreateWorker?: boolean
       resetWallet?: boolean
@@ -1458,8 +1461,9 @@ export class BackgroundZcashWalletRuntime {
       this.walletRuntimeGeneration.get(walletId) === generation &&
       this.passwordGeneration === session
     if (cancelled() || !(await ensureBonsaiEnabled(network)) || !canApply()) return
-    if (await this.hasPendingJournal(walletId)) return
+    if ((await this.hasPendingJournal(walletId)) || !canApply()) return
     const binding = await credentialSession.getCredentialBinding(walletId)
+    if (!canApply()) return
     const credentialState = await forwardKeyringRpcToOffscreen<'locked' | 'unlocked'>(
       'credential.getState',
       { walletId, ...binding }
@@ -1480,44 +1484,79 @@ export class BackgroundZcashWalletRuntime {
       }
   }
 
-  private async initializeBonsaiAddresses(
+  async initializeBonsaiAddresses(
     walletId: string,
     accountId: string,
-    cancelled: () => boolean
+    signal: AbortSignal,
+    excludedWalletIds: ReadonlySet<string>
   ): Promise<void> {
     const network = this.network
+    if (signal.aborted || this.isLocked()) return
     const eligible = (wallet: WalletItem) =>
       (wallet.keySource ?? 'software') === 'software' &&
       !wallet.privateKeyScope &&
-      !this.purgingWalletIds.has(wallet.id)
+      !this.purgingWalletIds.has(wallet.id) &&
+      !excludedWalletIds.has(wallet.id)
     const missing = (account: AccountData) =>
       !account.networkAddresses?.[network]?.bonsai &&
       isAccountNetworkEnabled(account, network, 'zcash')
-    if (!this.store.wallets.some(wallet => eligible(wallet) && wallet.accounts.some(missing)))
-      return
-    const session = await this.prepareBonsaiSession(walletId, accountId, cancelled)
-    if (!session) return
-    const receivers = await session.core.getBonsaiReceiveAddresses(session.globalUnlockEpoch)
-    if (!receivers.length || !session.canApply()) return
+    const targets = new Map(
+      this.store.wallets.filter(eligible).map(wallet => [
+        wallet.id,
+        {
+          createdAt: wallet.createdAt,
+          seedPhraseKey: wallet.seedPhraseKey,
+          generation: this.walletRuntimeGeneration.get(wallet.id),
+          accounts: new Map(
+            wallet.accounts.filter(missing).map(account => [account.derivationIndex, account.id])
+          )
+        }
+      ])
+    )
     if (
-      (await credentialSession.getUnlockEpoch()) !== session.globalUnlockEpoch ||
-      !session.canApply()
+      !targets.has(walletId) ||
+      !Array.from(targets.values()).some(target => target.accounts.size)
     )
       return
+    const session = await this.prepareBonsaiSession(walletId, accountId, () => signal.aborted)
+    if (!session?.canApply()) return
+    const receivers = await session.core.getBonsaiReceiveAddresses(
+      session.globalUnlockEpoch,
+      signal
+    )
+    if (!receivers.length || !session.canApply()) return
+    if ((await credentialSession.getUnlockEpoch()) !== session.globalUnlockEpoch) return
+    const currentTarget = (id: string) => {
+      const target = targets.get(id)
+      const wallet = this.store.getWallet(id)
+      if (
+        target &&
+        wallet &&
+        eligible(wallet) &&
+        wallet.createdAt === target.createdAt &&
+        wallet.seedPhraseKey === target.seedPhraseKey &&
+        this.walletRuntimeGeneration.get(id) === target.generation
+      )
+        return wallet
+    }
+    const active = currentTarget(walletId)?.accounts.find(item => item.id === accountId)
+    if (!active || !isAccountNetworkEnabled(active, network, 'zcash')) return
     const previous = this.store.wallets
     for (const receiver of receivers) {
-      const wallet = this.store.getWallet(receiver.walletId)
-      if (!wallet || !eligible(wallet)) continue
-      const account = wallet.accounts.find(item => item.derivationIndex === receiver.accountIndex)
-      if (!account || !missing(account)) continue
-      this.store.updateAccountInWallets(wallet.id, account.id, {
+      if (!session.canApply()) return
+      const current = currentTarget(receiver.walletId)
+      if (!current) continue
+      const account = current.accounts.find(item => item.derivationIndex === receiver.accountIndex)
+      const expectedId = targets.get(receiver.walletId)?.accounts.get(receiver.accountIndex)
+      if (!account || expectedId !== account.id || !missing(account)) continue
+      this.store.updateAccountInWallets(current.id, account.id, {
         addresses: { ...account.addresses, bonsai: receiver.bonsai }
       })
     }
     if (previous !== this.store.wallets) await flushWalletStore()
   }
 
-  async refreshBonsaiBalance(walletId: string, signal: AbortSignal) {
+  async refreshBonsaiBalance(walletId: string, signal: AbortSignal, settlementHeight?: number) {
     const accountId = this.store.currentAccountId
     if (!accountId || signal.aborted) return
     const session = await this.prepareBonsaiSession(walletId, accountId, () => signal.aborted)
@@ -1528,7 +1567,9 @@ export class BackgroundZcashWalletRuntime {
     if (!canApply()) return
     const previous = this.accountDataStore.getBalance(network, walletId, accountId)?.bonsaiAccount
     if (!previous && ((await core.getBonsaiStatus()) !== 'ready' || !canApply())) return
-    const backfill = () => this.backfillBonsaiHistory(session, wasmId, signal, previous)
+    const backfill = () =>
+      this.backfillBonsaiHistory(session, wasmId, signal, previous, settlementHeight)
+    if (settlementHeight != null) return backfill()
     if (
       previous &&
       previous.defaultAddress === account.addresses.bonsai &&
@@ -1583,7 +1624,8 @@ export class BackgroundZcashWalletRuntime {
     session: BonsaiSession,
     wasmId: number,
     signal: AbortSignal,
-    previous?: BonsaiAccountProjection
+    previous?: BonsaiAccountProjection,
+    settlementHeight?: number
   ) {
     const { walletId, network, core, account, canApply } = session
     if (!canApply()) return
@@ -1593,6 +1635,11 @@ export class BackgroundZcashWalletRuntime {
     let indexedHeight = 0
     const projection = await discoverBonsaiAccount(async (index, checkpoint) => {
       const page = await core.getBonsaiAccountPage(wasmId, index, checkpoint)
+      if (
+        settlementHeight != null &&
+        (!Number.isSafeInteger(page.height) || page.height < settlementHeight)
+      )
+        throw new ZcashSyncRequiredError()
       history.push(...page.receivers.filter(receiver => receiver.history.length > 0))
       indexedHeight = page.height
       return page
@@ -2912,6 +2959,7 @@ export class BackgroundZcashWalletRuntime {
   }
 
   beginLock(): void {
+    this.onBonsaiLock?.()
     this.setSessionPassword(null)
     this.sessionCredentialWalletId = null
     this.cancelActiveRestore(undefined, true)
@@ -3128,7 +3176,14 @@ export class BackgroundZcashWalletRuntime {
         throw new Error('The authorized Zcash account could not be restored')
       }
     }
-    await this.ensureWalletCoreAccount(walletId, accountId)
+    try {
+      await this.ensureWalletCoreAccount(walletId, accountId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/^Account with given id not found: \d+$/.test(message)) throw error
+      await this.ensureAllAccountsRegistered(walletId)
+      await this.ensureWalletCoreAccount(walletId, accountId)
+    }
   }
 
   getCurrentAccount(): AccountData | null {
@@ -3196,6 +3251,11 @@ export class BackgroundZcashWalletRuntime {
     if (!send || !review || txType !== record.type) throw new Error('Invalid NU8 payment request.')
     const { fundingSource, to, memo } = send
     if (!fundingSource || memo) throw new Error('Invalid NU8 payment.')
+    if (txType === 'shield') {
+      const account = this.store.getAccount(walletId, accountId)
+      const addresses = account?.networkAddresses?.[this.network] ?? account?.addresses
+      if (!to || to !== addresses?.shielded) throw new Error('Invalid shielding destination.')
+    }
     const binding = {
       network: this.network,
       walletId,
@@ -4909,7 +4969,13 @@ export class BackgroundZcashWalletRuntime {
     await this.reloadZcashRpcConnections()
   }
 
-  async reloadZcashRpcConnections(): Promise<void> {
+  /**
+   * Rebuilds the wallets on the current endpoint. `routing_switch` is a private routing choice
+   * that started or stopped routing: the endpoint is the same, its request limits are not.
+   */
+  async reloadZcashRpcConnections(
+    mode: 'rpc_switch' | 'routing_switch' = 'rpc_switch'
+  ): Promise<void> {
     const lightwalletdUrl = getNetworkConfig(this.network).rpcUrl
 
     // Live cores plus the current wallet: the current wallet's WebWallet may
@@ -4923,14 +4989,14 @@ export class BackgroundZcashWalletRuntime {
     if (storeCurrentWalletId) walletIds.add(storeCurrentWalletId)
     walletIds.delete('__init__')
 
-    const logPrefix = 'RPC SWITCH'
+    const logPrefix = mode === 'rpc_switch' ? 'RPC SWITCH' : 'ROUTING SWITCH'
     logger.log(`[${logPrefix}] applying endpoint to ${walletIds.size} wallet(s)`)
 
     const failed: string[] = []
     for (const walletId of walletIds) {
       const dbKey = `${this.network}_${walletId}`
       try {
-        await this.reloadWalletRuntime(walletId, { mode: 'rpc_switch', dbKey, lightwalletdUrl })
+        await this.reloadWalletRuntime(walletId, { mode, dbKey, lightwalletdUrl })
         await this.ensureWalletCoreAccount(walletId)
       } catch {
         logger.error(`[${logPrefix}] reload failed`, walletId)
@@ -5565,12 +5631,8 @@ export class BackgroundZcashWalletRuntime {
       }
 
       if (!hasPendingJournal) {
-        try {
-          await this.initializeBonsaiAddresses(syncWalletId, syncAccountId, isCancelled)
-        } catch {
-          logger.warn('Bonsai address initialization deferred', syncWalletId)
-        }
         if (isCancelled()) return finishAborted(canPauseBeforeScan)
+        if (this.network === syncNetwork) options.scheduleBonsaiAddresses?.()
       }
 
       const pendingZcashTxPre = !options.routine && (await hasPendingZcashTxForWallet(syncWalletId))
@@ -5675,6 +5737,7 @@ export class BackgroundZcashWalletRuntime {
       const syncBase = Math.max(fullyScannedHeight, birthdayBase)
       const totalRange = Math.max(0, latestHeight - syncBase)
       const scanBatchLimit = getScanBatchLimit(totalRange)
+      const adaptiveHistory = !options.routine && !!getNetworkConfig(syncNetwork).compactBlockCdn
       const isSmallRoutineSync =
         options.routine === true && totalRange <= WALLET_CONFIG.SYNC.SCAN_BATCH_MIN_BLOCKS
       const progressBase = replayProgressBase ?? resolveProgressBase(syncBase)
@@ -5760,7 +5823,7 @@ export class BackgroundZcashWalletRuntime {
       )
 
       logger.log(
-        `Serial sync: base=${syncBase} latest=${latestHeight} range=${totalRange} batchLimit=${scanBatchLimit}${isCurrentWallet ? ' (current)' : ''}`,
+        `Serial sync: base=${syncBase} latest=${latestHeight} range=${totalRange} fixedBatchLimit=${scanBatchLimit}${isCurrentWallet ? ' (current)' : ''}`,
         syncWalletId,
         syncAccountId
       )
@@ -5894,15 +5957,16 @@ export class BackgroundZcashWalletRuntime {
           // below the live tip, so the tail is re-queued and scanned in-session.
           const refreshBatch =
             !sessionSetupDone || forceRefreshNext || batchesSinceRefresh >= REFRESH_EVERY_N
-          const prepareBatchSize = getScanBatchSize(
-            latestHeight - lastSummaryHeight,
-            scanBatchLimit
-          )
+          const remaining = latestHeight - lastSummaryHeight
+          const prepareBatchSize =
+            adaptiveHistory && remaining > WALLET_CONFIG.SYNC.SCAN_BATCH_MAX_BLOCKS
+              ? undefined
+              : getScanBatchSize(remaining, scanBatchLimit)
           forceRefreshNext = false
           lastPrepareWasRefresh = refreshBatch
           logSyncBatch(
             syncLogPrefix,
-            `preparing batch ${preparingBatch} (size ${prepareBatchSize}${refreshBatch ? ', refresh' : ''})...`
+            `preparing batch ${preparingBatch} (size ${prepareBatchSize ?? 'auto'}${refreshBatch ? ', refresh' : ''})...`
           )
           if (isCancelled()) {
             aborted = true
@@ -6930,3 +6994,8 @@ export class BackgroundZcashWalletRuntime {
 }
 
 export const backgroundZcashWalletRuntime = new BackgroundZcashWalletRuntime()
+
+// Sync tests transpile this module with unknown imports stubbed as {}.
+if (typeof registerZcashOneClickRuntime === 'function') {
+  registerZcashOneClickRuntime(backgroundZcashWalletRuntime)
+}

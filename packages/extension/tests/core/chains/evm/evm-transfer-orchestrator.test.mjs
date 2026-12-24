@@ -1503,6 +1503,32 @@ test('clears terminal history while preserving an exact signed broadcast retry',
   expect(submittedBytes).toEqual([rawTransaction, rawTransaction])
 })
 
+test('returns a completed broadcast without waiting for monitoring callbacks', async () => {
+  let release
+  const blocked = new Promise(resolve => {
+    release = resolve
+  })
+  const testHarness = harness({
+    onBroadcastAccepted: () => blocked,
+    onMonitoringRequired: () => blocked
+  })
+  const prepared = await prepare(testHarness.orchestrator)
+  let timer
+  const submitted = await Promise.race([
+    testHarness.orchestrator.approve({
+      scope,
+      transactionId: prepared.graph.root.id,
+      payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
+    }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('broadcast waited on monitoring')), 1_000)
+    })
+  ]).finally(() => clearTimeout(timer))
+  expect(submitted.status).toBe('broadcast')
+  expect(submitted.graph.root.status).toBe('broadcast')
+  release()
+})
+
 test('rejects a signed raw transaction that does not match the reviewed transfer', async () => {
   const calls = []
   const testHarness = harness({

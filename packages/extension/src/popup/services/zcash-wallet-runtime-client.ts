@@ -7,8 +7,7 @@ import type { SoftwareAccountPathFamily } from '@/core/wallet/software-account-p
 import type { NearMnemonicCreateRouteName } from '@/core/chains/near/mnemonic-create'
 import type { SoftwareWalletAddressPreview } from '@/background/software-wallet-provisioning'
 import { getResponseErrorMessage } from '@/lib/errors'
-import { parseVotingProgress, votingProgressMessage } from '@/lib/voting'
-import type { Translator } from '@/i18n/translator'
+import { parseVotingProgress, type VotingProgress } from '@/lib/voting'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import type { WalletRemovalNearAck } from '@/background/near/wallet-removal-near-ack'
 import type { WalletBackupVerification } from '@/core/wallet/secret-phrase-backup'
@@ -905,10 +904,12 @@ export const zcashWalletRuntimeClient = Object.freeze({
           readonly accountId: string
           readonly roundId: string
           readonly decisions?: readonly BallotDecision[]
+          readonly retryRejected?: true
         },
-    onProgress?: (message: string) => void,
-    t?: Translator
+    onProgress?: (progress: VotingProgress) => void,
+    signal?: AbortSignal
   ): Promise<T> {
+    signal?.throwIfAborted()
     const reportsProgress =
       input.action === 'submitDelegation' ||
       input.action === 'submitBallot' ||
@@ -918,10 +919,16 @@ export const zcashWalletRuntimeClient = Object.freeze({
       if (getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'offscreen-document') return
       const progress = parseVotingProgress(message)
       if (!progress || progress.progressId !== progressId) return
-      const label = votingProgressMessage(progress, t)
-      if (label) onProgress?.(label)
+      onProgress?.(progress)
     }
-    if (progressId) chrome.runtime.onMessage.addListener(listener)
+    const detach = () => {
+      chrome.runtime.onMessage.removeListener(listener)
+      signal?.removeEventListener('abort', detach)
+    }
+    if (progressId) {
+      chrome.runtime.onMessage.addListener(listener)
+      signal?.addEventListener('abort', detach, { once: true })
+    }
     try {
       const response = await expectSuccess(
         { type: 'RUN_ZCASH_VOTING', ...input, ...(progressId ? { progressId } : {}) },
@@ -929,7 +936,7 @@ export const zcashWalletRuntimeClient = Object.freeze({
       )
       return response.result as T
     } finally {
-      if (progressId) chrome.runtime.onMessage.removeListener(listener)
+      if (progressId && !signal?.aborted) detach()
     }
   }
 })

@@ -82,7 +82,7 @@ const FAILURE_LABELS = {
 } as const satisfies Record<TransactionFailureCode, MessageKey>
 
 export function activityActionLabel(
-  action: ActivityAction['label'] | 'Send to shield',
+  action: ActivityAction['label'] | 'Send to shield' | 'Gas Station Deposit',
   t: Translator
 ): string {
   switch (action) {
@@ -100,6 +100,8 @@ export function activityActionLabel(
       return t('portfolio.swap')
     case 'Send to shield':
       return t('activity.sendToShield')
+    case 'Gas Station Deposit':
+      return t('gasStation.depositActivity')
     case 'Shield':
     case 'Unshield':
       return action
@@ -212,12 +214,21 @@ export function getActivityAccountRouteLabel(
   return `${source} → ${route.sourceFundingSource ? 'NEAR Confidential' : label(route.destinationAccountMode)}`
 }
 
+export function isGasStationDepositActivity(item: ActivityItem): boolean {
+  return (
+    item.snapshot?.protocol?.provider === 'near-intents' &&
+    item.snapshot.protocol.kind === 'swap' &&
+    item.snapshot.protocol.userAction === 'gas-station-deposit'
+  )
+}
+
 export function getActivityRouteTitle(
   item: ActivityItem,
   route: ActivitySwapPresentation,
   perspective: ActivityPerspective = {},
   detail = false
-): ActivityAction['label'] | 'Send to shield' {
+): ActivityAction['label'] | 'Send to shield' | 'Gas Station Deposit' {
+  if (isGasStationDepositActivity(item)) return 'Gas Station Deposit'
   if (detail && isPublicSendToShield(item, perspective, route)) return 'Send to shield'
   if (
     item.snapshot?.shield ||
@@ -1435,6 +1446,7 @@ function getActivityTitle(
   route?: ActivitySwapPresentation | null,
   t: Translator = english
 ): string {
+  if (isGasStationDepositActivity(item)) return t('gasStation.depositActivity')
   if (item.snapshot?.shield)
     return activityActionLabel(getActivityAction(item, perspective, route).label, t)
   if (isConfidentialFundingActivity(item))
@@ -1481,6 +1493,8 @@ export function getActivityRowTextPresentation(
   const isIncoming = item.kind === 'receive' || direction === 'incoming'
   const action = getActivityAction(item, perspective, route)
   const actionLabel = activityActionLabel(action.label, t)
+  if (isGasStationDepositActivity(item))
+    return { title: t('gasStation.depositActivity'), subtitle: networkName }
   if (isPublicSendToShield(item, perspective, route))
     return { title: t('common.send'), subtitle: t('activity.toShield') }
 

@@ -42,6 +42,7 @@ export interface ConfidentialDepositPrepareInput {
   readonly amountRaw: string
   readonly feeTier?: NetworkFeeTier
   readonly feeSelection?: EvmFeeSelection
+  readonly gasStationBuffer?: boolean
   // Absent for legacy private funding, which signs from the Main address.
   readonly sourceDomain?: 'public' | 'private'
   /** Quote origin. Bridge deposits require the catalog `1cs_v1:near:` id. */
@@ -176,6 +177,7 @@ export class EvmConfidentialDepositAdapter implements ConfidentialDepositAdapter
         amountRaw: input.amountRaw
       },
       rpc: this.rpc(input.chainId),
+      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
     })
     const signing = await this.transactions.prepareTransaction({

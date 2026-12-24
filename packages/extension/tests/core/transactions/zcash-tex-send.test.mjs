@@ -5,7 +5,7 @@ import {
   assertZcashTransferFunding,
   hasTransparentIncludingUnifiedEncoding,
   parseZcashRecipient,
-  resolveZcashTransferFundingSource,
+  resolveProviderPayment,
   zcashTransferOutputAddress
 } from '../../../src/core/zcash/address.ts'
 import {
@@ -46,6 +46,14 @@ test('both networks route Bonsai addresses through NU8 and require that path for
     [bonsaiTestnet, 'testnet']
   ]) {
     assert.equal(hasTransparentIncludingUnifiedEncoding(address), true)
+    assert.deepEqual(resolveProviderPayment(address, network), {
+      fundingSource: 'shielded',
+      nu8: true
+    })
+    assert.throws(() =>
+      resolveProviderPayment(address, network === 'mainnet' ? 'testnet' : 'mainnet')
+    )
+    assert.throws(() => resolveProviderPayment(address, network, 'transparent', 'memo'))
     assert.doesNotThrow(() => assertZcashTransferFunding(address, 'bonsai'))
     assert.throws(() => zcashTransferOutputAddress(address, network, 'transparent'))
     const { prefix, words } = bech32m.decode(address, false)
@@ -61,20 +69,30 @@ test('both networks route Bonsai addresses through NU8 and require that path for
   }
   const { words } = bech32m.decode(bonsaiTestnet, false)
   for (const prefix of ['te', 'tetest', 'zu', 'zutest']) {
-    assert.equal(hasTransparentIncludingUnifiedEncoding(bech32m.encode(prefix, words, false)), false)
+    assert.equal(
+      hasTransparentIncludingUnifiedEncoding(bech32m.encode(prefix, words, false)),
+      false
+    )
   }
 })
 
 test('NU8 quote failure only marks the amount when funds do not cover payment and fee', () => {
-  const wrapper = 'An generic error occurred: Failed to propose transfer. Possibly insufficient permitted funds:'
-  const insufficient = getNu8SendQuoteFailure(new Error(
-    `${wrapper} InsufficientFunds { available: Zatoshis(1000000), required: Zatoshis(1010000) }`
-  ), false)
+  const wrapper =
+    'An generic error occurred: Failed to propose transfer. Possibly insufficient permitted funds:'
+  const insufficient = getNu8SendQuoteFailure(
+    new Error(
+      `${wrapper} InsufficientFunds { available: Zatoshis(1000000), required: Zatoshis(1010000) }`
+    ),
+    false
+  )
   assert.equal(insufficient.amountError, true)
   assert.equal(insufficient.retryable, false)
   assert.match(insufficient.message, /amount and network fee/)
   assert.deepEqual(getNu8SendQuoteFailure(null, true), insufficient)
-  const incompatible = getNu8SendQuoteFailure(new Error(`${wrapper} IncompatibleTxVersion(Nu7)`), false)
+  const incompatible = getNu8SendQuoteFailure(
+    new Error(`${wrapper} IncompatibleTxVersion(Nu7)`),
+    false
+  )
   assert.equal(incompatible.amountError, false)
   assert.match(incompatible.message, /incompatible/)
   const unknown = getNu8SendQuoteFailure(new Error(`${wrapper} UnknownProposalError`), false)
@@ -125,14 +143,15 @@ test('only Legacy payments can spend directly to TEX recipients on either networ
   )
 })
 
-test('the provider defaults TEX to transparent without enabling Bonsai funding', () => {
-  const tex = parseZcashRecipient(mainnet, 'mainnet')
-  const regular = parseZcashRecipient(transparentMainnet, 'mainnet')
-  assert.equal(resolveZcashTransferFundingSource(tex, undefined), 'transparent')
-  assert.equal(resolveZcashTransferFundingSource(regular, undefined), 'shielded')
-  assert.equal(resolveZcashTransferFundingSource(regular, 'transparent'), 'transparent')
-  assert.throws(() => resolveZcashTransferFundingSource(tex, 'bonsai'), /fundingSource/)
-  assert.throws(() => resolveZcashTransferFundingSource(tex, null), /fundingSource/)
+test('the provider defaults TEX to Legacy and never switches explicit Bonsai funding', () => {
+  const source = (address, requested) =>
+    resolveProviderPayment(address, 'mainnet', requested).fundingSource
+  assert.equal(source(mainnet), 'transparent')
+  assert.equal(source(transparentMainnet), 'shielded')
+  assert.equal(source(transparentMainnet, 'transparent'), 'transparent')
+  assert.equal(source(transparentMainnet, 'bonsai'), 'bonsai')
+  assert.throws(() => source(mainnet, 'bonsai'), /Legacy/)
+  assert.throws(() => source(mainnet, null), /funding source/)
 })
 
 test('Sapling addresses are validated as Bech32, including data characters 0 and l', () => {

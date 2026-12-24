@@ -1,5 +1,10 @@
-import { formatInsufficientBalance } from '@/lib/format'
+import { english, type Translator } from '@/i18n/translator'
+import {
+  formatInsufficientBalance,
+  formatInsufficientNativeAndGasStationBalance
+} from '@/lib/format'
 import { InsufficientBalanceError } from '@/lib/errors'
+import { exceedsGasStationBalance } from '@/popup/pages/gas-station/gas-panel/fee-display'
 import { assertRoutableAssetId } from './send-transfer-model'
 import { EvmWalletClientError } from './evm-wallet-client'
 
@@ -145,6 +150,40 @@ export function getEvmTransferBalanceError(input: {
     return formatInsufficientBalance(input.nativeSymbol)
   }
   return null
+}
+
+/** Token sends pay gas from the native asset, so a fee shortfall is not a send-asset error. */
+export function getEvmSendNativeFeeError(input: {
+  readonly assetKind: 'native' | 'token'
+  readonly payer: 'token' | 'station'
+  readonly tokenFeeBalanceError: string | null
+  readonly previewBalanceError: string | null
+}): string | null {
+  if (input.assetKind !== 'token' || input.payer === 'station') return null
+  return input.tokenFeeBalanceError ?? input.previewBalanceError
+}
+
+export function resolveEvmSendNetworkFeeNotice(
+  input: {
+    readonly nativeFeeError: string | null
+    readonly nativeSymbol?: string
+    readonly gasStationSupported: boolean
+    readonly stationAvailable: string | null
+    readonly stationFreezeUsd: string | null
+  },
+  t: Translator = english
+): string | null {
+  if (!input.nativeFeeError) return null
+  if (
+    input.gasStationSupported &&
+    input.stationAvailable !== null &&
+    (input.stationAvailable === '0' ||
+      (input.stationFreezeUsd !== null &&
+        exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable)))
+  ) {
+    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
+  }
+  return input.nativeFeeError
 }
 
 export function resolveEvmNativeMaximumAmount(

@@ -5,6 +5,8 @@ import { test } from 'node:test'
 import { isAccountNetworkEnabled } from '../../../src/core/wallet/account-network-selection.ts'
 import { waitForSharedPromise } from '../../../src/lib/async-utils.ts'
 import { bonsaiQueryFailure } from '../../../src/core/zcash/wallet-rpc-errors.ts'
+import { ZcashSyncRequiredError } from '../../../src/core/zcash/transfer-result.ts'
+import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine.ts'
 
 const require = createRequire(import.meta.url)
@@ -368,7 +370,7 @@ function createPauseScheduler(overrides = {}) {
   }
   const noop = () => {}
   const wallets = [
-    { id: 'wallet', accounts: [{ id: 'account' }] },
+    { id: 'wallet', accounts: [overrides.account ?? { id: 'account' }] },
     { id: 'wallet-other', accounts: [{ id: 'other-account' }] }
   ]
   return loadScheduler({
@@ -385,7 +387,14 @@ function createPauseScheduler(overrides = {}) {
       signalSyncAbort: overrides.signalSyncAbort ?? (async () => {})
     },
     '@/config/wallet': {
-      WALLET_CONFIG: { SYNC: { INIT_READY_TIMEOUT_MS: 1000, MAX_BLOCKING_WAIT_MS: 1000 } }
+      WALLET_CONFIG: {
+        SYNC: { ...WALLET_CONFIG.SYNC, INIT_READY_TIMEOUT_MS: 1000, MAX_BLOCKING_WAIT_MS: 1000 }
+      }
+    },
+    '@/store/account-data-store': {
+      useAccountDataStore: {
+        getState: () => ({ getBalance: overrides.getBalance ?? (() => null) })
+      }
     },
     '@/store/wallet-store': {
       waitForHydration: async () => {},
@@ -408,9 +417,50 @@ function createPauseScheduler(overrides = {}) {
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
     '@/core/zcash/wallet-rpc-errors': { bonsaiQueryFailure },
+    '@/core/zcash/transfer-result': { ZcashSyncRequiredError },
     '@/lib/errors': { isRpcEndpointError: overrides.isRpcEndpointError ?? (() => false) }
   })
 }
+
+test(
+  'settlement rechecks pending Bonsai funds without blocking transaction completion',
+  { timeout: 5000 },
+  async context => {
+    const started = deferred()
+    const release = deferred()
+    const heights = []
+    const scheduler = createPauseScheduler({
+      getBalance: () => ({ bonsaiAccount: { pendingZats: '5' } }),
+      runtime: {
+        getWalletScannedHeight: () => 21,
+        refreshBonsaiBalance: async (walletId, signal, height) => {
+          assert.equal(walletId, 'wallet')
+          heights.push(height)
+          if (heights.length === 1) {
+            started.resolve(signal)
+            await release.promise
+          }
+          if (heights.length <= 2) throw new ZcashSyncRequiredError()
+          if (heights.length === 3) throw new Error('History unavailable')
+        }
+      }
+    })
+    context.mock.timers.enable({ apis: ['setTimeout'] })
+    const settled = scheduler.runTransactionSettlement('testnet', 'wallet', 'account', 21)
+    const signal = await started.promise
+    assert.equal(await settled, 'completed')
+    assert.equal(scheduler.requestPassiveSync(), false)
+    assert.equal(signal.aborted, false)
+    release.resolve()
+    await new Promise(resolve => setImmediate(resolve))
+    const pollMs = WALLET_CONFIG.SYNC.BACKGROUND_POLL_MINUTES * 60_000
+    for (const delay of [WALLET_CONFIG.SYNC.INIT_RETRY_DELAY_MS, pollMs, pollMs]) {
+      context.mock.timers.tick(delay)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    assert.deepEqual(heights, [21, 21, 21, undefined])
+  }
+)
 
 test(
   'Bonsai discovery survives a transparent history failure and a transaction pause',
@@ -798,6 +848,52 @@ test('a pause during balance refresh prevents later history I/O', async () => {
   assert.equal(await task, 'completed')
   assert.equal(historyRefreshes, 0)
   assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 100), true)
+})
+
+test('scans and transparent history proceed while removal waits for the scoped Bonsai probe to exit', async () => {
+  const release = deferred()
+  const probes = []
+  const account = { id: 'account' }
+  const transparent = deferred()
+  let balance = 0
+  const scheduler = createPauseScheduler({
+    account,
+    runtime: {
+      syncBlocks: async (_wallet, _account, options) => {
+        options.scheduleBonsaiAddresses()
+        return { status: 'completed' }
+      },
+      initializeBonsaiAddresses: async (_wallet, _account, signal) => {
+        probes.push(signal)
+        await release.promise
+      },
+      refreshBonsaiBalance: async () => {
+        balance++
+      },
+      backfillTransparentHistory: async () => {
+        transparent.resolve()
+      }
+    }
+  })
+  await scheduler.run()
+  await transparent.promise
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(balance, 0)
+  account.networkAddresses = { testnet: { bonsai: 'existing' } }
+  await scheduler.run()
+  assert.equal(probes.length, 1)
+  assert.equal(balance, 1)
+  scheduler.pauseForTx()
+  await scheduler.prepareAccountRemoval('wallet-other')
+  await scheduler.prepareWalletRemoval('wallet-other')
+  assert.equal(probes[0].aborted, false)
+  const removal = scheduler.prepareWalletRemoval('wallet')
+  assert.equal(probes[0].aborted, true)
+  assert.equal(await scheduler.waitForWalletSyncIdle('wallet', 10), false)
+  release.resolve()
+  await removal
+  scheduler.resumeAfterTx()
+  assert.equal(await scheduler.waitForActiveSyncIdle(100), true)
 })
 
 test('wallet removal leaves another scan alone and rejects a target that cannot stop', async () => {

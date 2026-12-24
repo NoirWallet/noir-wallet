@@ -9,6 +9,7 @@ import {
 } from '@/core/chains/near/near-incognito-move'
 import {
   resolveRheaPrivateTransferToken,
+  type RheaSwapEvmTransactionPlan,
   type RheaSwapQuoteMode,
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
@@ -16,6 +17,7 @@ import { findRheaSwapDescriptorForWalletChain } from './cross-chain-send-assets'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
 import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { evmWalletClient, type EvmFeeEstimate } from './evm-wallet-client'
 import { rheaSwapClient } from './rhea-swap-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
@@ -49,6 +51,15 @@ export interface BalanceTransferEstimate {
   }
   /** Native yocto that must remain outside a direct NEAR amount. Not part of the displayed fee. */
   readonly nativeHoldRaw?: string
+  readonly sourceEvmFee?: {
+    readonly gasLimit: string
+    readonly maxFeePerGasWei: string | null
+    readonly maxPriorityFeePerGasWei: string | null
+    readonly gasPriceWei: string | null
+    readonly transactionType?: 'legacy' | 'eip1559'
+    readonly tierMaximumFeeWei?: EvmFeeEstimate['tierMaximumFeeWei']
+    readonly l1FeeWei?: string
+  }
   readonly time: string
 }
 
@@ -76,6 +87,78 @@ export function clusterTransferEstimate(
   }
 }
 
+async function estimateDirectSourceNetworkFee(
+  input: {
+    readonly asset: PortfolioAssetView
+    readonly chain: PortfolioChainView
+    readonly nativeFeeAsset: PortfolioAssetView
+    readonly sender: string
+    readonly executionMode: 'main' | 'private'
+    readonly feeSelection?: EvmFeeSelection
+    readonly stationPaysGas?: boolean
+    readonly signal: AbortSignal
+  },
+  plan: RheaSwapEvmTransactionPlan
+): Promise<Required<Pick<BalanceTransferEstimate, 'sourceNetworkFee' | 'sourceEvmFee'>>> {
+  const approval = await requiredRheaEvmApproval({
+    approval: plan.approval,
+    chainId: input.chain.chain.id,
+    owner: input.sender,
+    executionMode: input.executionMode,
+    getTokenAllowance: evmWalletClient.getTokenAllowance
+  })
+  const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
+  const feeOptions = {
+    executionMode: input.executionMode,
+    ...(input.feeSelection ? { feeSelection: input.feeSelection } : {}),
+    ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+  }
+  const fees: EvmFeeEstimate[] = []
+  for (const call of calls) {
+    input.signal.throwIfAborted()
+    const forApproval = call === approval?.transaction
+    // Native Direct plans with empty calldata are plain transfers.
+    fees.push(
+      input.asset.asset.kind === 'native' && call.data === '0x' && !forApproval
+        ? await evmWalletClient.estimateTransferFee(
+            {
+              assetId: input.asset.asset.id,
+              recipient: call.to,
+              amountRaw: call.value
+            },
+            feeOptions
+          )
+        : await evmWalletClient.estimateContractCallFee(
+            {
+              chainId: input.chain.chain.id,
+              contractAddress: call.to,
+              valueRaw: call.value,
+              calldata: call.data
+            },
+            feeOptions
+          )
+    )
+  }
+  input.signal.throwIfAborted()
+  const lastFee = fees[fees.length - 1]!
+  return {
+    sourceNetworkFee: {
+      raw: fees.reduce((sum, item) => sum + BigInt(item.maximumFeeWei), 0n).toString(),
+      symbol: input.nativeFeeAsset.metadata.symbol,
+      decimals: input.nativeFeeAsset.metadata.decimals
+    },
+    sourceEvmFee: {
+      gasLimit: lastFee.gasLimit,
+      maxFeePerGasWei: lastFee.maxFeePerGasWei,
+      maxPriorityFeePerGasWei: lastFee.maxPriorityFeePerGasWei,
+      gasPriceWei: lastFee.gasPriceWei ?? null,
+      transactionType: lastFee.transactionType,
+      ...(lastFee.tierMaximumFeeWei ? { tierMaximumFeeWei: lastFee.tierMaximumFeeWei } : {}),
+      ...(lastFee.l1FeeWei ? { l1FeeWei: lastFee.l1FeeWei } : {})
+    }
+  }
+}
+
 export async function estimateDirectTransfer(input: {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
@@ -87,12 +170,14 @@ export async function estimateDirectTransfer(input: {
   readonly executionMode: 'main' | 'private'
   readonly slippageBps: number
   readonly quoteMode: RheaSwapQuoteMode
+  readonly feeSelection?: EvmFeeSelection
+  readonly stationPaysGas?: boolean
   readonly signal: AbortSignal
 }): Promise<BalanceTransferEstimate> {
-  if (
-    input.destinationAsset &&
-    input.destinationAsset.asset.chainId !== input.asset.asset.chainId
-  ) {
+  if (input.destinationAsset) {
+    if (input.destinationAsset.asset.chainId === input.asset.asset.chainId) {
+      throw new Error('This destination is unavailable for the transfer')
+    }
     return estimateCrossChainPrivateTransfer(input)
   }
   if (input.chain.chain.family === 'near') return estimateNearDirectTransfer(input)
@@ -110,10 +195,6 @@ export async function estimateDirectTransfer(input: {
   )
   const token = preferWalletEvmQuoteToken(input.asset, catalogToken)
   if (!token) throw new Error('This asset is unavailable for the transfer')
-  const destination = input.destinationAsset ? toWalletEvmQuoteToken(input.destinationAsset) : token
-  if (!destination || (input.destinationAsset && destination.rheaChainId === token.rheaChainId)) {
-    throw new Error('This destination is unavailable for the transfer')
-  }
   const asset = (item: typeof token) => ({
     chain: item.rheaChainId,
     address: item.rheaAddress,
@@ -124,9 +205,9 @@ export async function estimateDirectTransfer(input: {
   const quote = await rheaSwapClient.quote(
     {
       fromChain: token.rheaChainId,
-      toChain: destination.rheaChainId,
+      toChain: token.rheaChainId,
       tokenIn: asset(token),
-      tokenOut: asset(destination),
+      tokenOut: asset(token),
       amountIn: input.amountRaw,
       sender: input.sender,
       recipient: input.recipient,
@@ -134,48 +215,10 @@ export async function estimateDirectTransfer(input: {
       quoteMode: input.quoteMode,
       confidentiality: 'basic'
     },
-    input.executionMode === 'private'
-      ? input.destinationAsset
-        ? 'private-cross-chain-withdraw'
-        : 'private-transfer'
-      : 'public-private-move'
+    input.executionMode === 'private' ? 'private-transfer' : 'public-private-move'
   )
   try {
     input.signal.throwIfAborted()
-    if (input.destinationAsset) {
-      const review = await rheaSwapClient.prepare(quote.quoteHandle)
-      input.signal.throwIfAborted()
-      if (
-        !review.isCrossChain ||
-        review.quoteHandle !== quote.quoteHandle ||
-        review.recipient.toLowerCase() !== input.recipient.toLowerCase() ||
-        review.fromChain !== token.rheaChainId ||
-        review.toChain !== destination.rheaChainId ||
-        review.execution.chain !== token.rheaChainId ||
-        (review.execution.kind !== 'evm-transaction' && review.execution.kind !== 'evm-signature')
-      ) {
-        throw new Error('Cross-chain transfer execution is unavailable')
-      }
-      if (input.executionMode === 'private') {
-        if (review.execution.kind !== 'evm-transaction')
-          throw new Error('Cross-chain transfer execution is unavailable')
-        const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
-        input.signal.throwIfAborted()
-        if (
-          plan.quoteHandle !== review.quoteHandle ||
-          plan.executionId !== review.executionId ||
-          String(plan.transaction.chainId) !== token.rheaChainId ||
-          (plan.transaction.from !== null &&
-            plan.transaction.from.toLowerCase() !== input.sender.toLowerCase())
-        )
-          throw new Error('Cross-chain transfer execution is unavailable')
-      }
-      return {
-        expiresAt: Math.min(quote.expiresAt ?? Infinity, Date.now() + 30_000),
-        routeFeeRaw: null,
-        time: formatTransferTime(review.timeEstimateSeconds, DIRECT_MAXIMUM_MINUTES)
-      }
-    }
     let result: BalanceTransferEstimate = {
       expiresAt: Math.min(quote.expiresAt ?? Infinity, Date.now() + 30_000),
       routeFeeRaw: routeFee(input.amountRaw, quote.estimatedOut),
@@ -192,52 +235,13 @@ export async function estimateDirectTransfer(input: {
       if (review.execution.kind !== 'evm-transaction') return result
       const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
       input.signal.throwIfAborted()
-      const approval = await requiredRheaEvmApproval({
-        approval: plan.approval,
-        chainId: input.chain.chain.id,
-        owner: input.sender,
-        executionMode: input.executionMode,
-        getTokenAllowance: evmWalletClient.getTokenAllowance
-      })
-      const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
-      const fees: EvmFeeEstimate[] = []
-      for (const call of calls) {
-        input.signal.throwIfAborted()
-        // Native RHEA deposits are value transfers. Empty calldata is rejected by the contract estimator.
-        const nativeValueTransfer = input.asset.asset.kind === 'native' && call.data === '0x'
-        fees.push(
-          nativeValueTransfer
-            ? await evmWalletClient.estimateTransferFee(
-                {
-                  assetId: input.asset.asset.id,
-                  recipient: call.to,
-                  amountRaw: call.value
-                },
-                { executionMode: input.executionMode }
-              )
-            : await evmWalletClient.estimateContractCallFee(
-                {
-                  chainId: input.chain.chain.id,
-                  contractAddress: call.to,
-                  valueRaw: call.value,
-                  calldata: call.data
-                },
-                { executionMode: input.executionMode }
-              )
-        )
-      }
-      input.signal.throwIfAborted()
+      if (!input.nativeFeeAsset) return result
       return {
         ...result,
-        ...(input.nativeFeeAsset
-          ? {
-              sourceNetworkFee: {
-                raw: fees.reduce((sum, item) => sum + BigInt(item.maximumFeeWei), 0n).toString(),
-                symbol: input.nativeFeeAsset.metadata.symbol,
-                decimals: input.nativeFeeAsset.metadata.decimals
-              }
-            }
-          : {})
+        ...(await estimateDirectSourceNetworkFee(
+          { ...input, nativeFeeAsset: input.nativeFeeAsset },
+          plan
+        ))
       }
     } catch {
       input.signal.throwIfAborted()
@@ -366,7 +370,11 @@ async function estimateCrossChainPrivateTransfer(
     input.signal.throwIfAborted()
     const review = await rheaSwapClient.prepare(quote.quoteHandle)
     input.signal.throwIfAborted()
-    const expectedKind = token.rheaChainId === 'near' ? 'near-transaction-batch' : 'evm-transaction'
+    const validExecution =
+      token.rheaChainId === 'near'
+        ? review.execution.kind === 'near-transaction-batch'
+        : review.execution.kind === 'evm-transaction' ||
+          (input.executionMode === 'main' && review.execution.kind === 'evm-signature')
     if (
       !review.isCrossChain ||
       review.quoteHandle !== quote.quoteHandle ||
@@ -375,12 +383,13 @@ async function estimateCrossChainPrivateTransfer(
       review.fromChain !== token.rheaChainId ||
       review.toChain !== destination.rheaChainId ||
       review.execution.chain !== token.rheaChainId ||
-      review.execution.kind !== expectedKind
+      !validExecution
     ) {
       throw new Error('Cross-chain transfer execution is unavailable')
     }
+    let plan: RheaSwapEvmTransactionPlan | null = null
     if (input.executionMode === 'private' && token.rheaChainId !== 'near') {
-      const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
+      plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
       input.signal.throwIfAborted()
       if (
         plan.quoteHandle !== review.quoteHandle ||
@@ -392,10 +401,25 @@ async function estimateCrossChainPrivateTransfer(
         throw new Error('Cross-chain transfer execution is unavailable')
       }
     }
-    return {
+    const result: BalanceTransferEstimate = {
       expiresAt: Math.min(quote.expiresAt ?? Infinity, Date.now() + 30_000),
       routeFeeRaw: null,
       time: formatTransferTime(review.timeEstimateSeconds, DIRECT_MAXIMUM_MINUTES)
+    }
+    if (review.execution.kind !== 'evm-transaction' || !input.nativeFeeAsset) return result
+    try {
+      plan ??= await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
+      input.signal.throwIfAborted()
+      return {
+        ...result,
+        ...(await estimateDirectSourceNetworkFee(
+          { ...input, nativeFeeAsset: input.nativeFeeAsset },
+          plan
+        ))
+      }
+    } catch {
+      input.signal.throwIfAborted()
+      return result
     }
   } finally {
     await rheaSwapClient.discard(quote.quoteHandle).catch(() => {})

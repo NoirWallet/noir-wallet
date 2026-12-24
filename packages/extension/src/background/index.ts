@@ -11,10 +11,19 @@ import { isBoundPrivateMove, prepareBoundIncognito } from './hardware/private-ac
 import { lookupTokenContractIcon } from './token-contract-icon'
 import {
   handleWalletSurfaceReadyMessage,
+  openNetworkManager,
   openTokenManager,
   openWalletActivity
 } from './wallet-surface'
 import { handleEvmWalletChoiceMessage } from './evm-wallet-choice'
+import {
+  bindDappDocument,
+  dappApprovalMetadata,
+  getDappSender,
+  deliverDappEvent,
+  type DAppTabInfo,
+  type DappDocument
+} from './dapp-document'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import {
   isAccountChainEnabled,
@@ -23,7 +32,13 @@ import {
   parseSelectedNetworkFamilies,
   resolveNetworkChanges
 } from '@/core/wallet/account-network-selection'
-import { readWalletMetadata, setAccountNetworkSelection } from '@/lib/wallet-metadata-storage'
+import {
+  readWalletMetadata,
+  setAccountNetworkSelection,
+  WALLET_STATE_KEY
+} from '@/lib/wallet-metadata-storage'
+import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
+import { invalidateVotingDrafts } from '@/lib/voting-draft'
 import { COMBINED_EVM_SWAP_ALARM, CombinedEvmSwap } from './combined-evm-swap'
 import {
   saveSwapApprovalContinuation,
@@ -50,7 +65,11 @@ import {
 import { toShieldProviderErrorShape } from '@/core/dapp/shield-provider'
 import { evmDAppOperationStore } from './evm-dapp-operation-store'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
-import { FOREGROUND_ZCASH_PROBE_PORT, UI_CONFIG } from '@/config/extension'
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  FOREGROUND_ZCASH_PROBE_PORT,
+  UI_CONFIG
+} from '@/config/extension'
 import { WALLET_CONFIG, ZEC_DECIMALS, type MnemonicWordCount } from '@/config/wallet'
 import {
   DEFAULT_NETWORK,
@@ -135,6 +154,7 @@ import {
   consumePreparedHardwareSignRequest,
   hardwareSignRequestDeadline,
   isHardwareSignRequestFresh,
+  launchMultichainHardwareSignTab,
   readHardwareSignRequest,
   writePreparedHardwareSignRequest
 } from '@/lib/hardware-tab'
@@ -165,7 +185,7 @@ import {
   prewarmTransportTunnelInOffscreen
 } from '@/core/worker/client'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
-import { transportPrewarmOrigins } from '@/core/transport/protocol'
+import { routesThroughTunnel, transportPrewarmOrigins } from '@/core/transport/protocol'
 import { readTransportRouting, transportSendTimeout } from '@/core/transport/preferences'
 import { createTransportRoutingSettings } from './transport-routing-settings'
 import {
@@ -220,6 +240,18 @@ import {
 import { AutoLockCoordinator, WALLET_AUTO_LOCK_ALARM } from './auto-lock'
 import { credentialLifecycle, type WalletUpgrade } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
+import { handleNoirAccountTokenMessage, clearNoirAccountToken } from './noir-account-token'
+import {
+  bindActiveGasStationAddress,
+  handleGasStationBinding,
+  handleGasStationWithdrawal,
+  scopedGasStationApiFor
+} from './gas-station'
+import {
+  GAS_STATION_FUNDING_ALARM,
+  GasStationFundingCoordinator,
+  handleGasStationFundingMessage
+} from './gas-station-funding-coordinator'
 import { registerZcashMempool } from './zcash-mempool'
 import {
   selectProjectedAccountForNetworkSwitch,
@@ -227,7 +259,6 @@ import {
 } from './account-switch'
 import type { ZcashWalletCore } from '@/core/zcash/wallet-core'
 import {
-  getContentScriptSenderOrigin,
   getOwnExtensionSenderContext,
   hasExactRuntimeKeys,
   isOwnExtensionRouteSender,
@@ -316,6 +347,8 @@ import {
   computeEvmSigningPayloadFingerprint,
   createConfiguredEvmRpcClient,
   EvmRpcError,
+  evmStationEstimateOverrideBalance,
+  isEvmStateOverrideUnsupported,
   type EvmSigningPreparePayload,
   ChromeSessionEvmPendingTransferStore,
   type PeaEvmExecutionAccount,
@@ -878,6 +911,45 @@ const combinedEvmSwap = new CombinedEvmSwap({
     }
   }
 })
+const gasStationFundingRepository = new IndexedDbTransactionRepository()
+const gasStationFundingCoordinator = new GasStationFundingCoordinator({
+  network: DEFAULT_NETWORK,
+  repository: gasStationFundingRepository,
+  readActiveScope: readActiveWalletScope,
+  readUnlockEpoch: async keyDomainId =>
+    (await credentialSession.getCredentialBinding(keyDomainId)).globalUnlockEpoch,
+  isUnlocked: () =>
+    walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
+  isUnavailable: () => networkRestartRequired || walletLockCleanupPending,
+  apiFor: scopedGasStationApiFor,
+  bindAddress: (family, address) =>
+    bindActiveGasStationAddress({
+      network: DEFAULT_NETWORK,
+      family,
+      address,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    }),
+  continuation: {
+    now: Date.now,
+    isUnlocked: () =>
+      walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
+    readActiveScope: readActiveWalletScope,
+    router: () => evmTransferRouter,
+    rhea: rheaSwapService,
+    combined: combinedEvmSwap,
+    confidential: () => confidentialFundingCoordinator,
+    openHardwareSignTab: async transactionId => {
+      const request = await evmTransferRouter?.getExternalSigningRequest(transactionId)
+      await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
+    }
+  },
+  scheduleAlarm: async () => {
+    if (!(await chrome.alarms.get(GAS_STATION_FUNDING_ALARM))) {
+      await chrome.alarms.create(GAS_STATION_FUNDING_ALARM, { delayInMinutes: 0.5 })
+    }
+  }
+})
 const rheaSwapTransactionMonitor = rheaSwapService
   ? new RheaSwapTransactionMonitor(rheaSwapService, {
       loadZcashAccountScopes: getZcashAccountScopes,
@@ -1192,7 +1264,8 @@ const currentDAppEvmNetworks = new CurrentDAppEvmNetworkCoordinator({
       true,
       context.activeChainId,
       context.authorizationRevision,
-      validate
+      validate,
+      undefined
     )
 })
 
@@ -1303,7 +1376,7 @@ async function dispatchDAppChainRequest(
     readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
   },
   origin: string,
-  tabInfo: { readonly title?: string; readonly favIconUrl?: string; readonly pageUrl?: string },
+  tabInfo: DAppTabInfo,
   expectedChainId?: string
 ): Promise<unknown> {
   if (chainId === 'evm') {
@@ -1328,9 +1401,6 @@ async function dispatchDAppChainRequest(
       }
     )
     if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
-    if (isConnect || request.method === 'wallet_revokePermissions') {
-      await multichainSessionDAppHandler?.notifySessionChanged(origin)
-    }
     if (request.method === 'wallet_revokePermissions') evmDAppOrigins.invalidate(origin)
     return result
   }
@@ -1421,7 +1491,7 @@ async function handleEvmDAppNetworkRequest(
   requested: ParsedEip1193ChainRequest,
   origin: string,
   action: 'switch' | 'add',
-  tabInfo: { readonly title?: string; readonly favIconUrl?: string; readonly pageUrl?: string }
+  tabInfo: DAppTabInfo
 ): Promise<void> {
   const runtime = await evmDAppOrigins.get(origin)
   const networkState = await dappManager.getEvmNetworkState(origin)
@@ -1445,6 +1515,7 @@ async function handleEvmDAppNetworkRequest(
   }
   const unlockEpoch = await readEvmDAppNetworkUnlockEpoch(actor?.walletId ?? null)
   const validateRequest = async (): Promise<void> => {
+    await tabInfo.sourceDocument?.check()
     const currentActor = await readEvmDAppNetworkActor()
     if (
       sourceRuntimeKey !== multichainRuntimeKey ||
@@ -1499,7 +1570,8 @@ async function handleEvmDAppNetworkRequest(
           approvedByUser,
           networkState?.activeChainId ?? null,
           authorizationRevision,
-          validateRequest
+          validateRequest,
+          tabInfo
         ),
       requestApproval: async (approvalOrigin, approvalAction, data) => {
         const executionMode = actor
@@ -1515,8 +1587,7 @@ async function handleEvmDAppNetworkRequest(
         return dappHandler.requestExternalApproval(approvalOrigin, approvalAction, {
           ...data,
           executionMode,
-          ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-          ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+          ...dappApprovalMetadata(tabInfo)
         })
       }
     }
@@ -1529,7 +1600,8 @@ function commitEvmDAppActiveChain(
   approvedByUser: boolean,
   expectedActiveChainId: string | null,
   expectedRevision: number,
-  validateRequest: () => Promise<void>
+  validateRequest: () => Promise<void>,
+  tabInfo: DAppTabInfo | undefined
 ): Promise<void> {
   return accountContextTransition.runActiveOperation(async () => {
     await validateRequest()
@@ -1543,7 +1615,7 @@ function commitEvmDAppActiveChain(
     const handler = await evmDAppOrigins.get(origin)
     await handler.notifyChainChanged(Number(parseChainId(chainId).reference), origin)
     await handler.notifyAccountsChanged(origin)
-    await multichainSessionDAppHandler?.notifySessionChanged(origin)
+    await multichainSessionDAppHandler?.notifySessionChanged(origin, { request: tabInfo })
   })
 }
 
@@ -1891,6 +1963,7 @@ async function reloadMultichainRuntime(
     ? resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
     : undefined
   multichainSessionDAppHandler = new BackgroundMultichainSessionDAppHandler({
+    openNetworkManager,
     openTokenManager,
     readTokenList: async scope => {
       const model = await balanceStore.readCachedActive()
@@ -2555,6 +2628,9 @@ async function switchGlobalNetworkMode(target: Network): Promise<{ restartRequir
   })
 }
 accountContextTransition.registerInvalidator({
+  invalidate: request => invalidateVotingDrafts(request).catch(() => {})
+})
+accountContextTransition.registerInvalidator({
   invalidate: async request => {
     await swapActions?.invalidate(request)
   }
@@ -2816,6 +2892,9 @@ const backgroundNetworkServicesReady = multichainStartupReady
       await scheduleRheaSwapTransactionMonitorRetry().catch(console.error)
     }
     await nearIntentsTransactionMonitor?.init()
+    await gasStationFundingCoordinator.resume().catch(error => {
+      console.warn('[Gas Station Funding] Resume failed:', error)
+    })
   })
   .catch(error => {
     console.warn('[Background] Network runtime initialization failed:', error)
@@ -3155,6 +3234,12 @@ chrome.alarms.onAlarm.addListener(alarm => {
     void multichainStartupReady.then(() => combinedEvmSwap.poll()).catch(console.error)
     return
   }
+  if (alarm.name === GAS_STATION_FUNDING_ALARM) {
+    void multichainStartupReady
+      .then(() => gasStationFundingCoordinator.resume())
+      .catch(console.error)
+    return
+  }
   if (alarm.name === NETWORK_MODE_RESTART_ALARM) {
     void chrome.alarms.clear(NETWORK_MODE_RESTART_ALARM).finally(() => chrome.runtime.reload())
     return
@@ -3246,6 +3331,16 @@ chrome.alarms.onAlarm.addListener(alarm => {
 })
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
+  const descriptor = areaName === 'session' && changes[CREDENTIAL_SESSION_DESCRIPTOR_KEY]
+  if (
+    (descriptor &&
+      (descriptor.oldValue?.globalUnlockEpoch !== descriptor.newValue?.globalUnlockEpoch ||
+        JSON.stringify(descriptor.oldValue?.unlockedCredentials) !==
+          JSON.stringify(descriptor.newValue?.unlockedCredentials))) ||
+    (areaName === 'local' && (changes[WALLET_STATE_KEY] || changes[SETTINGS_STORAGE_KEY]))
+  ) {
+    void runtimeNetworkReady.then(() => invalidateVotingDrafts()).catch(() => {})
+  }
   if (areaName === 'local' && changes[RPC_REGISTRY_CACHE_KEY]?.newValue !== undefined) {
     void applyRefreshedZcashRpcPool(true).catch(error => {
       console.warn('[Background] RPC registry reload failed:', error)
@@ -3358,6 +3453,14 @@ function assertViewingKeyExportAvailable(signal?: AbortSignal): void {
 
 const transportRoutingSettings = createTransportRoutingSettings({
   applySendTimeout: () => enqueueZeroIndexerUpdate(applyLatestZeroIndexerRuntime),
+  reloadWalletConnections: async () => {
+    if (networkRestartRequired) return
+    await waitForHydration()
+    await accountContextTransition.runActiveOperation(() =>
+      backgroundZcashWalletRuntime.reloadZcashRpcConnections('routing_switch')
+    )
+    syncScheduler.onRequestSync()
+  },
   openTunnel: async () => prewarmTransportTunnelInOffscreen(await getTransportPrewarmOrigins()),
   closeTunnel: async () => {
     await closeTransportTunnelInOffscreen()
@@ -3369,15 +3472,17 @@ const transportRoutingSettings = createTransportRoutingSettings({
 /** The Zcash destinations to prove ahead of routed requests; empty while nothing is routed. */
 async function getTransportPrewarmOrigins(): Promise<string[]> {
   const routing = await readTransportRouting()
-  if (!routing.enabled || !Object.values(routing.groups).some(Boolean)) return []
+  if (!routesThroughTunnel(routing)) return []
   const zeroIndexer = routing.groups.broadcast
     ? await readZeroIndexerEnabled()
         .then(enabled => getZeroIndexerBroadcastOptions(DEFAULT_NETWORK, enabled))
         .catch(() => null)
     : null
+  // The ordinary RPC answers the fee quote and takes the broadcast a ZeroIndexer node does not,
+  // so it is proven first and never waits behind a node the tunnel cannot reach.
   return transportPrewarmOrigins([
-    ...(zeroIndexer?.urls ?? []),
-    getNetworkConfig(DEFAULT_NETWORK).rpcUrl
+    getNetworkConfig(DEFAULT_NETWORK).rpcUrl,
+    ...(zeroIndexer?.urls ?? [])
   ])
 }
 
@@ -3418,6 +3523,62 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (runtimeMessage.type === 'GET_NOIR_ACCOUNT_TOKEN') {
+    handleNoirAccountTokenMessage(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (
+    runtimeMessage.type === 'GAS_STATION_FUNDING_START' ||
+    runtimeMessage.type === 'GAS_STATION_FUNDING_GET'
+  ) {
+    handleGasStationFundingMessage(
+      runtimeMessage,
+      sender,
+      sendResponse,
+      gasStationFundingCoordinator
+    )
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_BIND_ADDRESS') {
+    handleGasStationBinding(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_WITHDRAWAL') {
+    handleGasStationWithdrawal(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      readLocalAddresses: async (accountId, family) => {
+        const catalog = await accountNetworksCoordinator.readCatalog()
+        const account = catalog?.accounts.find(item => item.active && item.accountId === accountId)
+        const prefix = family === 'evm' ? 'eip155:' : family === 'solana' ? 'solana:' : 'near:'
+        return (
+          account?.networks
+            .filter(item => item.chainId.startsWith(prefix))
+            .flatMap(item =>
+              item.addresses
+                .filter(address => address.privacy === 'transparent')
+                .map(address => address.value)
+            ) ?? []
+        )
+      },
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
   if (runtimeMessage.type === 'DAPP_REQUEST') {
     const candidateRequestId = runtimeMessage.requestId
     const requestId =
@@ -3426,8 +3587,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       candidateRequestId.length <= 128
         ? candidateRequestId
         : undefined
-    const origin = getContentScriptSenderOrigin(sender, chrome.runtime.id)
-    if (!origin) {
+    const requester = getDappSender(sender)
+    if (!requester) {
       sendResponse({
         ...(requestId ? { requestId } : {}),
         error: 'Unauthorized dApp request sender'
@@ -3435,6 +3596,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       return true
     }
 
+    const { access, frame } = requester
+    const origin = access.siteKey
     let parsedMessage
     try {
       parsedMessage = parseDAppRuntimeRequestMessage(runtimeMessage)
@@ -3451,8 +3614,17 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       sendResponse({ requestId: parsedMessage.requestId, ...response })
     }
 
-    let viewingKeySource: { signal: AbortSignal; dispose: () => void } | undefined
-    if (parsedMessage.request.method === 'zcash_exportViewingKey') {
+    let approvalSource: { signal: AbortSignal; dispose: () => void } | undefined
+    const { method, params } = parsedMessage.request
+    const invokedRequest =
+      method === 'wallet_invokeMethod' && isRuntimeRecord(params)
+        ? Reflect.get(params, 'request')
+        : null
+    if (
+      method === 'zcash_exportViewingKey' ||
+      method === 'zcash_signBonsaiMessage' ||
+      (isRuntimeRecord(invokedRequest) && invokedRequest.method === 'zcash_signBonsaiMessage')
+    ) {
       const tabId = sender.tab?.id
       if (tabId === undefined || sender.documentLifecycle !== 'active') {
         respond({ error: 'The requesting page is no longer active' })
@@ -3472,7 +3644,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       chrome.tabs.onRemoved.addListener(onRemoved)
       chrome.tabs.onUpdated.addListener(onUpdated)
       const timeout = setTimeout(abort, 120_000)
-      viewingKeySource = {
+      approvalSource = {
         signal: lifetime.signal,
         dispose: () => {
           clearTimeout(timeout)
@@ -3482,6 +3654,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       }
     }
 
+    let sourceDocument: DappDocument | undefined
     const handling = trustedStorageAccessReady.then(async storageRestricted => {
       if (!storageRestricted) {
         respond({ error: 'Wallet security initialization failed' })
@@ -3489,11 +3662,16 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       }
 
       try {
-        if (viewingKeySource) {
+        sourceDocument = await bindDappDocument(
+          frame,
+          parsedMessage.chainId,
+          parsedMessage.request.method
+        )
+        if (approvalSource && method === 'zcash_exportViewingKey') {
           await ensureDAppHandlerReady()
-          const { signal } = viewingKeySource
+          const { signal } = approvalSource
           assertViewingKeyExportAvailable(signal)
-          const result = await dappHandler.exportViewingKey(origin, signal)
+          const result = await dappHandler.exportViewingKey(origin, signal, sourceDocument)
           assertViewingKeyExportAvailable(signal)
           respond({ result })
           return
@@ -3545,10 +3723,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           })
           return
         }
-        if (
-          isExplicitMultichainConnectRequest(parsedMessage) ||
-          (chainId === 'multichain' && request.method === 'wallet_createSession')
-        ) {
+        const isConnect = isExplicitMultichainConnectRequest(parsedMessage)
+        if (isConnect) {
           const unlockRequired = await needsUnlock({
             hasUnlockSession: () => credentialSession.hasUnlockSession()
           })
@@ -3561,6 +3737,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               : null
           const activeAccount = await accountNetworksCoordinator.readActiveAccount()
           const automaticSession =
+            access.allowFirstPartyAutoConnect &&
             chainId === 'multichain' &&
             request.method === 'wallet_createSession' &&
             (await dappManager.canAutoConnectSession(origin))
@@ -3586,15 +3763,19 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           : typeof sender.tab?.favIconUrl === 'string' && sender.tab.favIconUrl.length > 0
             ? sender.tab.favIconUrl
             : declaredFaviconUrl
-        const tabInfo = {
-          ...(sender.tab?.title === undefined ? {} : { title: sender.tab.title }),
-          ...(tabFaviconUrl === undefined ? {} : { favIconUrl: tabFaviconUrl }),
-          ...(sender.tab?.url === undefined ? {} : { pageUrl: sender.tab.url }),
-          ...(sender.tab?.windowId === undefined ? {} : { windowId: sender.tab.windowId })
+        sourceDocument?.signal.throwIfAborted()
+        const tabInfo: DAppTabInfo = {
+          access,
+          ...(approvalSource && { signal: approvalSource.signal }),
+          windowId: sender.tab?.windowId,
+          ...(sourceDocument
+            ? { sourceDocument, pageUrl: sender.url, favIconUrl: declaredFaviconUrl }
+            : { title: sender.tab?.title, favIconUrl: tabFaviconUrl, pageUrl: sender.tab?.url })
         }
         let result: unknown
         if (chainId === 'shield') {
           result = await handleShieldDappChainRequest({
+            checkDocument: sourceDocument?.check,
             method: request.method,
             params: request.params,
             origin,
@@ -3602,10 +3783,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             promptUnlock: () => promptUnlock({ sourceWindowId: sender.tab?.windowId }),
             readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
             requestExternalApproval: (approvalOrigin, action, summary, options) =>
-              dappHandler.requestExternalApproval(approvalOrigin, action, summary, options)
+              dappHandler.requestExternalApproval(approvalOrigin, action, summary, {
+                ...options,
+                sourceDocument
+              })
           })
         } else if (chainId === 'multichain' && isWorkbenchRuntimeMethod(request.method)) {
-          if (!workbenchDAppHandler) {
+          if (!access.allowWorkbench || !workbenchDAppHandler) {
             throw new Caip25ProviderError(
               4200,
               'The Noir workbench methods are unavailable in this wallet build.'
@@ -3632,19 +3816,19 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
               ...(request.params === undefined ? {} : { params: request.params })
             },
             origin,
-            { ...tabInfo, windowId: sender.tab?.windowId }
+            tabInfo
           )
           if (previousChainId !== null) await notifyEvmSiteChainChanged(origin, previousChainId)
         } else {
           result = await dispatchDAppChainRequest(chainId, request, origin, tabInfo)
           if (
-            isExplicitMultichainConnectRequest(parsedMessage) ||
+            isConnect ||
             request.method === 'zcash_requestAccounts' ||
             request.method === 'zcash_disconnect' ||
             request.method === 'disconnect' ||
             request.method === 'wallet_revokePermissions'
           ) {
-            await multichainSessionDAppHandler?.notifySessionChanged(origin)
+            await multichainSessionDAppHandler?.notifySessionChanged(origin, { request: tabInfo })
           }
         }
         respond({ result })
@@ -3667,7 +3851,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         })
       }
     })
-    void handling.finally(() => viewingKeySource?.dispose())
+    void handling.finally(() => {
+      sourceDocument?.dispose()
+      approvalSource?.dispose()
+    })
     return true
   }
 
@@ -4122,6 +4309,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             error: error instanceof Error ? error.message : 'EVM signing conformance failed'
           })
         })
+      return true
+    }
+
+    if (rpcMessage.method === 'noir-identity.sign') {
+      sendResponse({ error: 'Account signing is Background-only' })
       return true
     }
 
@@ -5256,12 +5448,33 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                                 data,
                                 valueRaw: value
                               })
-                              return withFetchBatchTimeout(5_000, signal =>
-                                rpc.estimateGasAfterCall(
-                                  toCall(approval.transaction),
-                                  toCall(transaction),
-                                  signal
-                                )
+                              return withFetchBatchTimeout(
+                                DEFAULT_REQUEST_TIMEOUT_MS,
+                                async signal => {
+                                  const preceding = toCall(approval.transaction)
+                                  const swap = toCall(transaction)
+                                  const nativeBalance = BigInt(
+                                    await rpc.getNativeBalance(sender, signal)
+                                  )
+                                  const stateOverride = {
+                                    address: sender,
+                                    balanceRaw: evmStationEstimateOverrideBalance(
+                                      nativeBalance,
+                                      BigInt(transaction.value)
+                                    )
+                                  }
+                                  try {
+                                    return await rpc.estimateGasAfterCall(
+                                      preceding,
+                                      swap,
+                                      signal,
+                                      stateOverride
+                                    )
+                                  } catch (error) {
+                                    if (!isEvmStateOverrideUnsupported(error)) throw error
+                                    return rpc.estimateGasAfterCall(preceding, swap, signal)
+                                  }
+                                }
                               )
                             }
                           )
@@ -5473,13 +5686,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         ? evmTransferRouter.estimateTransferFee(
             message.intent,
             message.feeSelection,
-            message.executionMode
+            message.executionMode,
+            message.stationPaysGas
           )
         : message.type === 'ESTIMATE_EVM_CONTRACT_CALL_FEE'
           ? evmTransferRouter.estimateContractCallFee(
               message.intent,
               message.feeSelection,
-              message.executionMode
+              message.executionMode,
+              message.stationPaysGas
             )
           : message.type === 'PREPARE_EVM_TRANSFER'
             ? (async () => {
@@ -7360,6 +7575,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (isRuntimeRecord(message) && message.type === 'DAPP_REGISTER_EVENT_DOCUMENT') {
+    void deliverDappEvent(message.id, sender).then(
+      () => sendResponse(null),
+      () => sendResponse(null)
+    )
+    return true
+  }
   if (handleWalletSurfaceReadyMessage(message, sender)) return false
   if (
     isRuntimeRecord(message) &&
@@ -7563,12 +7785,7 @@ function restoreBackgroundZcashRuntimeFromSession(): Promise<boolean> {
 async function handleDAppRequest(
   request: any,
   origin: string,
-  tabInfo: {
-    readonly title?: string
-    readonly favIconUrl?: string
-    readonly pageUrl?: string
-    readonly windowId?: number
-  } = {}
+  tabInfo: DAppTabInfo = {}
 ): Promise<any> {
   try {
     await ensureDAppHandlerReady()
@@ -7583,7 +7800,7 @@ async function handleDAppRequest(
       ) {
         return null
       }
-      return dappHandler.getSilentAccounts(origin)
+      return dappHandler.getSilentAccounts(origin, tabInfo)
     }
 
     // Silent methods never trigger unlock
@@ -7925,6 +8142,7 @@ async function beginWalletLockQuiesce(): Promise<
   cancelNearAccessKeyWork()
   zcashRecoveryScopeVersion++
   walletLockCleanupPending = true
+  void clearNoirAccountToken().catch(() => {})
   mempool.stop()
   void cancelDeviceInteractions('Wallet was locked. Review this action again.').catch(() => {})
   backgroundZcashWalletRuntime.beginLock()
@@ -7975,6 +8193,7 @@ async function performWalletLockState(): Promise<void> {
   mempool.stop()
   syncScheduler.pauseForTx()
   try {
+    await clearNoirAccountToken()
     await cancelDeviceInteractions('Wallet was locked. Review this action again.')
     pendingRequestsManager.cancelAll()
     syncScheduler.abortSync()
@@ -8021,6 +8240,7 @@ async function performKeyringRuntimesResetAfterCredentialChange(): Promise<void>
   const [zcashResult, ...results] = await Promise.allSettled([
     backgroundZcashWalletRuntime.lock(),
     credentialSession.lock(),
+    clearNoirAccountToken(),
     forwardKeyringRpcToOffscreen<boolean>('worker.recreate', {
       walletId: '__password_change__'
     })
@@ -8387,7 +8607,12 @@ async function handleSwitchWalletAccount(walletId: string, accountId: string) {
       !isZcashHardwareKeySource(wallet.keySource) &&
       backgroundZcashWalletRuntime.needsSyncCredential(walletId)
     ) {
-      await credentialSession.getCredentialBinding(walletId)
+      if (!(await credentialSession.bindZcashCredential(walletId))) {
+        throw new Error('Wallet is locked. Please unlock and try again.')
+      }
+      if (!(await backgroundZcashWalletRuntime.restoreFromCredentialSession(walletId, accountId))) {
+        throw new Error('Wallet credential session could not restore the selected account')
+      }
     }
     const selection = await switchActiveAccountPersistently(walletId, accountId, reuseScan)
     const assertCurrent = captureAccountSwitchCompletion(walletId, accountId)

@@ -45,10 +45,8 @@ import { PageTabsList, PageTabsTrigger } from '@/popup/components/common/PageTab
 import { Button } from '@/popup/components/ui/button'
 import { BalanceSkeleton } from '@/popup/components/ui/skeleton'
 import { buildShieldActionPath, SHIELD_ACTIONS } from '@/popup/services/shield-action-selection'
-import {
-  resolveShieldZcashVaultEntry,
-  shieldZcashEnablePath
-} from '@/popup/services/shield-zcash-entry'
+import { resolveShieldZcashVaultEntry } from '@/popup/services/shield-zcash-entry'
+import { accountNetworksPath } from '@/lib/wallet-entry'
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { formatShieldProviderFiat } from '@/popup/services/shield-provider-presentation'
@@ -451,7 +449,7 @@ function ShieldProviderContent() {
                       variant="secondary"
                       className="h-10 px-4"
                       onClick={() =>
-                        navigate(shieldZcashEnablePath(currentWalletId, currentAccountId))
+                        navigate(accountNetworksPath(currentWalletId, currentAccountId))
                       }
                     >
                       {t('portfolio.enableZcash')}

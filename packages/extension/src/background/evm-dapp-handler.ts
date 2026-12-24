@@ -46,6 +46,7 @@ import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { BackgroundEvmTransferController } from './evm-transfer-controller'
 import type { EvmDAppOperationRecord } from './evm-dapp-operation-store'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
+import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 import type {
   EvmDAppPrivateTransferPort,
   EvmDAppPrivateTransferPreparation
@@ -191,18 +192,7 @@ export interface EvmDAppRequest {
   readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
 }
 
-export interface EvmDAppTabInfo {
-  readonly title?: string
-  readonly favIconUrl?: string
-  readonly pageUrl?: string
-}
-
-function dappApprovalMetadata(tabInfo: EvmDAppTabInfo): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-    ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-  })
-}
+export type EvmDAppTabInfo = DAppTabInfo
 
 function evmDappContractRpc(rpc: EvmDAppReadRpc) {
   return {
@@ -430,7 +420,12 @@ export class BackgroundEvmDAppHandler {
   async connectCurrentAccountToDApp(origin: string): Promise<void> {
     this.assertActiveRuntime()
     const active = await this.requireUnlockedActiveAccount()
-    await this.options.manager.addEvmAuthorizedAccount(origin, this.chainId, active.reference)
+    await this.options.manager.addEvmAuthorizedAccount(
+      origin,
+      this.chainId,
+      active.reference,
+      active.executionMode
+    )
     const accounts = await this.getAccounts(origin)
     await this.options.approval.broadcastProviderEvent(origin, 'evm', 'accountsChanged', accounts)
   }
@@ -461,7 +456,11 @@ export class BackgroundEvmDAppHandler {
       throw new Eip1193ProviderError(5100, 'The requested CAIP-25 scope is not an EVM chain.')
     }
     const active = await this.requireUnlockedActiveAccount()
-    const existing = await this.options.manager.getChainAuthorization(origin, chainId)
+    const existing = await this.options.manager.getChainAuthorization(
+      origin,
+      chainId,
+      active.executionMode
+    )
     const available = await this.listAvailableAccounts(active)
     const accounts = available.map(item =>
       Object.freeze({
@@ -473,6 +472,7 @@ export class BackgroundEvmDAppHandler {
       chainId,
       chainName: scope.chainName,
       iconChain: scope.iconChain,
+      executionMode: active.executionMode,
       accounts: Object.freeze(accounts),
       preselectedIds: Object.freeze(
         accounts
@@ -494,7 +494,10 @@ export class BackgroundEvmDAppHandler {
   ): Promise<DAppSessionAccountSelection> {
     this.assertActiveRuntime()
     const current = await this.requireUnlockedActiveAccount()
-    if (!activeDAppSessionAccountMatches(proposal, current)) {
+    if (
+      proposal.executionMode !== current.executionMode ||
+      !activeDAppSessionAccountMatches(proposal, current)
+    ) {
       throw new Eip1193ProviderError(
         4100,
         'The active EVM account changed. Review the connection request again.'
@@ -512,14 +515,18 @@ export class BackgroundEvmDAppHandler {
 
   private async getAccounts(origin: string, sessionChainId?: string): Promise<readonly string[]> {
     try {
-      const chainId = parseChainId(sessionChainId ?? this.chainId).id
-      if (parseChainId(chainId).namespace !== 'eip155') return Object.freeze([])
+      const chain = parseChainId(sessionChainId ?? this.chainId)
+      if (chain.namespace !== 'eip155') return Object.freeze([])
       const revision = await this.options.manager.getAuthorizationRevision(origin)
       const active = await this.requireUnlockedActiveAccount()
-      const authorization = await this.options.manager.getChainAuthorization(origin, chainId)
+      const authorization = await this.options.manager.getChainAuthorization(
+        origin,
+        chain.id,
+        active.executionMode
+      )
       if (
         !authorization ||
-        (!sessionChainId &&
+        (sessionChainId === undefined &&
           !authorization.accounts.some(account => accountRefsEqual(account, active.reference)))
       ) {
         return Object.freeze([])
@@ -638,7 +645,11 @@ export class BackgroundEvmDAppHandler {
   ): Promise<AuthorizedEvmDAppAccount> {
     const authorizationRevision = await this.options.manager.getAuthorizationRevision(origin)
     const active = await this.requireUnlockedActiveAccount()
-    const authorization = await this.options.manager.getChainAuthorization(origin, this.chainId)
+    const authorization = await this.options.manager.getChainAuthorization(
+      origin,
+      this.chainId,
+      active.executionMode
+    )
     if (
       !authorization ||
       !authorization.accounts.some(account => accountRefsEqual(account, active.reference)) ||
@@ -683,7 +694,11 @@ export class BackgroundEvmDAppHandler {
     const enableAccountNetwork = this.options.enableAccountNetwork
     const active = await this.requireUnlockedActiveAccount(enableAccountNetwork !== undefined)
     const enableNetwork = !active.networkEnabled
-    const existing = await this.options.manager.getChainAuthorization(origin, this.chainId)
+    const existing = await this.options.manager.getChainAuthorization(
+      origin,
+      this.chainId,
+      active.executionMode
+    )
     if (
       !forceReview &&
       !enableNetwork &&
@@ -723,8 +738,7 @@ export class BackgroundEvmDAppHandler {
         required: accountRefsEqual(item.reference, active.reference)
       })),
       preselectedIds,
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved) {
       throw new Eip1193ProviderError(4001, 'User rejected the connection request.')
@@ -749,18 +763,21 @@ export class BackgroundEvmDAppHandler {
         ) {
           throw new Eip1193ProviderError(4100, 'Site authorization changed. Connect again.')
         }
+        await tabInfo.sourceDocument?.check()
         await enableAccountNetwork(current.reference)
         if (!activeAccountsEqual(await this.requireUnlockedActiveAccount(), active)) {
           throw new Eip1193ProviderError(4100, 'Wallet account changed. Connect again.')
         }
       }
+      await tabInfo.sourceDocument?.check()
       await this.options.manager.setEvmAuthorizedAccounts(
         origin,
         tabInfo,
         chosen.map(item => item.reference),
         current.reference,
         authorizationRevision,
-        this.chainId
+        this.chainId,
+        active.executionMode
       )
       return Object.freeze([...new Set(chosen.map(item => item.address))])
     })
@@ -896,6 +913,7 @@ export class BackgroundEvmDAppHandler {
             tabInfo,
             signal: this.lifetime.signal,
             ensureIdentity: async () => {
+              await tabInfo.sourceDocument?.check()
               await this.requireUnchangedExecutionIdentity(origin, active)
             }
           }
@@ -1260,6 +1278,7 @@ export class BackgroundEvmDAppHandler {
           )
         }
         await this.requireUnchangedExecutionIdentity(origin, active)
+        await tabInfo.sourceDocument?.check()
         privateState.prepared = null
         const destinationHash = await confidential.execute(decision.signingHost ?? {})
         await this.requireUnchangedExecutionIdentity(origin, active)
@@ -1273,6 +1292,7 @@ export class BackgroundEvmDAppHandler {
         prepared.graph.root.id,
         prepared.review.payloadFingerprint.digestHex,
         async context => {
+          await tabInfo.sourceDocument?.check()
           const current = await this.requireUnchangedExecutionIdentity(origin, active)
           if (
             current.context.generationId !== context.generationId ||
@@ -1347,6 +1367,7 @@ export class BackgroundEvmDAppHandler {
       const { summary, payloadFingerprint, expiresAt } = prepared
       const validate = async () => {
         await this.requireUnchangedExecutionIdentity(origin, active)
+        await tabInfo.sourceDocument?.check()
         if (Date.now() >= expiresAt) {
           throw new Eip1193ProviderError(-32000, 'The signing review has expired.')
         }

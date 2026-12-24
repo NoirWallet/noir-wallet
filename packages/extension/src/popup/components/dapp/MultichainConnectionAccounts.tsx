@@ -11,6 +11,7 @@ import {
   type MultichainConnectionScope
 } from '@/popup/services/dapp-connection-presentation'
 import { ChainIcon } from '../common/ChainIcon'
+import { ZcashConnectionAddresses } from './ZcashConnectionAddresses'
 
 interface MultichainConnectionAccountsProps {
   readonly scopes: readonly MultichainConnectionScope[]
@@ -174,12 +175,16 @@ export function MultichainConnectionAccounts({
                             {scope.networks!.map(network => network.chainName).join(', ')}
                           </p>
                         )}
-                        <p
-                          title={option.address}
-                          className="mt-1 truncate font-mono text-[11px] text-muted"
-                        >
-                          {formatSortAddress(option.address)}
-                        </p>
+                        {option.addresses ? (
+                          <ZcashConnectionAddresses addresses={option.addresses} />
+                        ) : (
+                          <p
+                            title={option.address}
+                            className="mt-1 truncate font-mono text-[11px] text-muted"
+                          >
+                            {formatSortAddress(option.address)}
+                          </p>
+                        )}
                       </div>
                     </div>
                   )

@@ -989,6 +989,7 @@ function lockHarness({
         state.sessionLocked = true
       }
     },
+    async clearNoirAccountToken() {},
     confidentialFundingStore: {
       async clearAllSessions() {
         state.confidentialSessionsCleared = true

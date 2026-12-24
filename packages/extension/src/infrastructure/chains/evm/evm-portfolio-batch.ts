@@ -1,4 +1,10 @@
-import { decodeFunctionResult, encodeFunctionData, erc20Abi, multicall3Abi } from 'viem'
+import {
+  decodeFunctionResult,
+  encodeFunctionData,
+  erc20Abi,
+  multicall3Abi,
+  toFunctionSelector
+} from 'viem'
 import { findBuiltinEvmNetworkConfig } from '@/config/networks'
 import {
   findChainEndpointOverride,
@@ -12,6 +18,22 @@ import { createEvmRpcClient, EvmRpcError, type EvmContractRpc } from './evm-rpc-
 const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11'
 const BATCH_SIZE = 50
 const PREFERRED_BALANCE_TIMEOUT_MS = 2_500
+
+export async function readEvmMulticall(
+  rpc: EvmContractRpc,
+  calls: readonly { target: `0x${string}`; allowFailure: boolean; callData: `0x${string}` }[],
+  signal: AbortSignal
+) {
+  const data = encodeFunctionData({ abi: multicall3Abi, functionName: 'aggregate3', args: [calls] })
+  const result = await rpc.callContract(MULTICALL3, data, signal)
+  const items = decodeFunctionResult({
+    abi: multicall3Abi,
+    functionName: 'aggregate3',
+    data: result as `0x${string}`
+  })
+  if (items.length !== calls.length) throw new Error('Invalid Multicall response length')
+  return items
+}
 
 export function resolvePreferredEvmPortfolioRpc(
   network: Network,
@@ -38,9 +60,11 @@ export async function readPreferredEvmPortfolioBalances(
   rpc: EvmContractRpc,
   assets: readonly AssetRegistryEntry[],
   addresses: readonly `0x${string}`[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onBlockHeight?: (height: number) => void
 ): Promise<ReadonlyMap<string, ReadonlyMap<string, string>>> {
   const balances = new Map<string, Map<string, string>>()
+  let lowestBlock = Infinity
   const deadline = AbortSignal.timeout(PREFERRED_BALANCE_TIMEOUT_MS)
   const preferredSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
   const throwIfCancelled = () => {
@@ -77,20 +101,21 @@ export async function readPreferredEvmPortfolioBalances(
                 })
               : encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [address] })
         }))
+        if (onBlockHeight)
+          calls.push({
+            target: MULTICALL3,
+            allowFailure: true,
+            callData: toFunctionSelector('getBlockNumber()')
+          })
         try {
-          const data = encodeFunctionData({
-            abi: multicall3Abi,
-            functionName: 'aggregate3',
-            args: [calls]
-          })
-          const result = await rpc.callContract(MULTICALL3, data, preferredSignal)
-          const items = decodeFunctionResult({
-            abi: multicall3Abi,
-            functionName: 'aggregate3',
-            data: result as `0x${string}`
-          })
-          if (items.length !== batch.length) break
+          const items = await readEvmMulticall(rpc, calls, preferredSignal)
           items.forEach(({ success, returnData }, index) => {
+            if (index === batch.length) {
+              const height =
+                success && /^0x[0-9a-fA-F]{64}$/.test(returnData) ? Number(returnData) : NaN
+              lowestBlock = Math.min(lowestBlock, height)
+              return
+            }
             if (success && /^0x[0-9a-fA-F]{64}$/.test(returnData)) {
               accountBalances.set(batch[index].asset.id, BigInt(returnData).toString())
             }
@@ -102,5 +127,12 @@ export async function readPreferredEvmPortfolioBalances(
     })
   )
   throwIfCancelled()
+  if (
+    onBlockHeight &&
+    Number.isSafeInteger(lowestBlock) &&
+    addresses.every(address => balances.get(address)?.size === assets.length)
+  ) {
+    onBlockHeight(lowestBlock)
+  }
   return balances
 }

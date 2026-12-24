@@ -2,6 +2,7 @@ import type { Network } from '@/types'
 import { NOIR_RECEIVE_REFERRAL, NOIR_SEND_REFERRAL } from '@/config/intents'
 import { isAddress } from 'viem'
 import { parseZcashAddress } from '@/core/address-book/address-book'
+import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { formatBaseUnitDecimalAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { resolveManagedIntentsAssets } from '@/core/services/intents-managed-assets'
 import { getPrivateCrossChainTransferAssetGroup } from '@/core/chains/cross-chain-asset-group'
@@ -84,8 +85,12 @@ export interface ShieldDappCoordinatorOptions extends Pick<
     scope: ShieldAccountScope,
     identity: ConfidentialSigningIdentity
   ) => Promise<OneClickViewer>
-  readonly prepare: (value: PrepareConfidentialFundingInput) => Promise<ConfidentialFundingReview>
+  readonly prepare: (
+    siteFingerprint: string,
+    value: PrepareConfidentialFundingInput
+  ) => Promise<ConfidentialFundingReview>
   readonly createExternalDeposit: (
+    siteFingerprint: string,
     value: CreateExternalShieldDepositInput
   ) => Promise<ExternalShieldDeposit>
   readonly refreshBalances: (
@@ -105,9 +110,9 @@ export interface ShieldDappCoordinatorOptions extends Pick<
   readonly isIdleShieldPlan: (plan: ConfidentialFundingPlan) => boolean
 }
 
-/** Plans are reused only for the same site, so one site cannot cancel or observe another's plan. */
-async function shieldDappDedupKey(origin: string): Promise<string> {
-  return `shield-dapp:${await fingerprintConfidentialValue(origin)}`
+export function shieldDappSiteFingerprint(origin: string): Promise<string> {
+  parseDappSiteKey(origin)
+  return fingerprintConfidentialValue(origin)
 }
 
 function quoteDeadline(quote: ConfidentialQuote): number {
@@ -468,7 +473,8 @@ export class ShieldDappCoordinator {
     if (!source.chainId.startsWith('eip155:')) throw new Error('Shield chain is invalid.')
     if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
     const chainName = this.shieldProductChains().resolve(source.chainId).displayName
-    const review = await this.options.prepare({
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
+    const review = await this.options.prepare(siteFingerprint, {
       network: input.scope.network,
       keyDomainId: input.scope.keyDomainId,
       accountId: input.scope.accountId,
@@ -488,8 +494,7 @@ export class ShieldDappCoordinator {
         assetId: source.assetId,
         protocolAssetId: source.protocolAssetId
       },
-      slippageBps: 50,
-      dedupKey: await shieldDappDedupKey(input.origin)
+      slippageBps: 50
     })
     return Object.freeze({
       planId: review.planId,
@@ -525,7 +530,8 @@ export class ShieldDappCoordinator {
     // Each Receive click is its own deposit. A stable fingerprint would return an
     // earlier quote for the same amount, including one that is still unpaid.
     const requestId = crypto.randomUUID()
-    const deposit = await this.options.createExternalDeposit({
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
+    const deposit = await this.options.createExternalDeposit(siteFingerprint, {
       network: input.scope.network,
       keyDomainId: input.scope.keyDomainId,
       accountId: input.scope.accountId,
@@ -595,6 +601,7 @@ export class ShieldDappCoordinator {
     if (input.scope.network !== this.options.network)
       throw new Error('Active Wallet Account changed')
     const source = this.resolveShieldCatalogToken(input.token.chainId, input.token.assetId)
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
     if (input.destination.kind === 'confidential') {
       const target = this.resolveTransferDestinationToken(source, input.destination.chainId)
       let amountRaw: string
@@ -605,7 +612,7 @@ export class ShieldDappCoordinator {
       }
       if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
       const chains = this.shieldProductChains()
-      const review = await this.options.prepare({
+      const review = await this.options.prepare(siteFingerprint, {
         network: input.scope.network,
         keyDomainId: input.scope.keyDomainId,
         accountId: input.scope.accountId,
@@ -626,8 +633,7 @@ export class ShieldDappCoordinator {
           protocolAssetId: target.protocolAssetId
         },
         confidentialRecipient: input.destination.accountId,
-        slippageBps: 50,
-        dedupKey: await shieldDappDedupKey(input.origin)
+        slippageBps: 50
       })
       return Object.freeze({
         planId: review.planId,
@@ -660,7 +666,7 @@ export class ShieldDappCoordinator {
     }
     if (!/^[1-9]\d*$/.test(amountRaw)) throw new Error('Shield amount is invalid.')
     const chains = this.shieldProductChains()
-    const review = await this.options.prepare({
+    const review = await this.options.prepare(siteFingerprint, {
       network: input.scope.network,
       keyDomainId: input.scope.keyDomainId,
       accountId: input.scope.accountId,
@@ -681,8 +687,7 @@ export class ShieldDappCoordinator {
         protocolAssetId: destination.protocolAssetId
       },
       externalRecipient: recipient,
-      slippageBps: 50,
-      dedupKey: await shieldDappDedupKey(input.origin)
+      slippageBps: 50
     })
     return Object.freeze({
       planId: review.planId,
@@ -731,21 +736,28 @@ export class ShieldDappCoordinator {
   }
 
   async readShieldDappStatus(input: {
+    readonly origin: string
     readonly scope: ShieldAccountScope
     readonly operationId: string
   }): Promise<ShieldDappOperationReport> {
     if (input.scope.network !== this.options.network)
       throw new Error('Confidential network changed')
+    const siteFingerprint = await shieldDappSiteFingerprint(input.origin)
+    const inScope = (record: ConfidentialFundingPlan | ExternalShieldDeposit) =>
+      record.dappSiteFingerprint === siteFingerprint &&
+      record.network === input.scope.network &&
+      record.keyDomainId === input.scope.keyDomainId &&
+      record.accountId === input.scope.accountId &&
+      ('planId' in record ? record.planId : record.depositId) === input.operationId
     const plan = await this.options.store.getPlan(input.operationId).catch(() => null)
     if (plan) {
-      if (!this.shieldRecordInScope(plan, input.scope)) {
-        return unknownShieldDappOperation(input.operationId)
-      }
+      if (!inScope(plan)) return unknownShieldDappOperation(input.operationId)
       const current = await this.observeShieldPlan(plan)
+      if (!inScope(current)) return unknownShieldDappOperation(input.operationId)
       return this.reportStoredShieldDappPlan(current)
     }
     const deposit = await this.options.store.getExternalDeposit(input.operationId).catch(() => null)
-    if (!deposit || !this.shieldRecordInScope(deposit, input.scope)) {
+    if (!deposit || !inScope(deposit)) {
       return unknownShieldDappOperation(input.operationId)
     }
     let current = deposit
@@ -756,6 +768,7 @@ export class ShieldDappCoordinator {
         (await this.options.store.getExternalDeposit(deposit.depositId).catch(() => null)) ??
         deposit
     }
+    if (!inScope(current)) return unknownShieldDappOperation(input.operationId)
     return shieldDappOperationReport(
       current.depositId,
       'receive',
@@ -890,18 +903,6 @@ export class ShieldDappCoordinator {
       ...(depositAddress ? { depositAddress } : {}),
       ...(depositMemo ? { depositMemo } : {})
     })
-  }
-
-  private shieldRecordInScope(
-    record: Readonly<{ network: Network; keyDomainId: string; accountId: string }>,
-    scope: ShieldAccountScope
-  ): boolean {
-    return (
-      record.network === this.options.network &&
-      record.network === scope.network &&
-      record.keyDomainId === scope.keyDomainId &&
-      record.accountId === scope.accountId
-    )
   }
 
   private async observeShieldPlan(plan: ConfidentialFundingPlan): Promise<ConfidentialFundingPlan> {

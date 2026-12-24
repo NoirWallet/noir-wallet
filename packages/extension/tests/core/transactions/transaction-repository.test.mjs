@@ -7,6 +7,8 @@ import {
   InMemoryTransactionRepository,
   TRANSACTION_REPOSITORY_LIMITS
 } from '../../../src/infrastructure/persistence/repositories/index.ts'
+import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
+import { createGasStationFundingActivityGraph } from '../../../src/background/gas-station-funding-activity.ts'
 import {
   parseTransactionEventId,
   parseTransactionId,
@@ -111,6 +113,29 @@ test.describe('Transaction repository', () => {
         })
       )
     ).rejects.toThrow(/signed origin transaction evidence/)
+    assertPersistableTransactionGraph(
+      createGasStationFundingActivityGraph(
+        {
+          id: 'task-persist',
+          keyDomainId: 'key-domain:1',
+          accountId: 'account:1',
+          chainId: ethereumChainId,
+          transactionId: 'transaction:evm:task-persist',
+          segmentId: 'segment:evm:task-persist',
+          activity: {
+            kind: 'transfer',
+            senderAddress: '0xabc',
+            recipientAddress: '0xdef',
+            recipientChainId: ethereumChainId,
+            assetId: 'eip155:1/slip44:60',
+            amountRaw: '1',
+            feeAssetId: 'eip155:1/slip44:60',
+            feeLimitRaw: '1'
+          }
+        },
+        1_000
+      )
+    )
   })
 
   test('creates idempotently without overwriting an ID conflict', async () => {

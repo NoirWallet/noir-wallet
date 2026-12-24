@@ -288,6 +288,7 @@ export interface ConfidentialFundingPlan {
   readonly backendStatus?: string
   readonly errorStatus?: string
   readonly dedupKey?: string
+  readonly dappSiteFingerprint?: string
   readonly createdAt: number
   readonly updatedAt: number
 }
@@ -361,6 +362,8 @@ export interface ConfidentialFundingPreview {
   readonly expiresAt: number
   readonly appFeeBps?: number
   readonly timeEstimateSeconds?: number
+  /** Origin-chain deposit address from the same live quote used for this preview. */
+  readonly depositAddress?: string
 }
 
 export interface ConfidentialFundingProgress {

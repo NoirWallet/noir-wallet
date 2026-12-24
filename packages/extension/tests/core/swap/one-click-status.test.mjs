@@ -509,6 +509,77 @@ test('Ledger NEAR Incognito orders need an explicit 1Click status authorization'
   assert.equal(await authorize(false), false)
 })
 
+test('unready Zcash 1Click authorization restores the credential session before signing', async t => {
+  const walletAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  setupWallet(t, { transparent: walletAddress, transparentAddressIndex: 0 })
+  const { resolveOneClickSigner } =
+    await import('../../../src/background/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+  const { backgroundZcashWalletRuntime } =
+    await import('../../../src/background/zcash-wallet-runtime.ts')
+  const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+  const core = {
+    isReady: () => true,
+    signMessage: t.mock.fn(async () => ({
+      address: walletAddress,
+      signature: 'synthetic-zcash-signature'
+    }))
+  }
+  let ready = false
+  t.mock.method(credentialSession, 'getCredentialBinding', async () => ({ kind: 'credential' }))
+  t.mock.method(credentialSession, 'getZcashPublicKey', async () => ({ address: walletAddress }))
+  t.mock.method(credentialSession, 'bindZcashCredential', async walletId => {
+    assert.equal(walletId, scope.walletId)
+    return true
+  })
+  t.mock.method(backgroundZcashWalletRuntime, 'getReadyAccountCore', () => (ready ? core : null))
+  t.mock.method(backgroundZcashWalletRuntime, 'restoreFromCredentialSession', async () => {
+    ready = true
+    return true
+  })
+  t.mock.method(backgroundZcashWalletRuntime, 'getWalletCore', async () => {
+    throw new Error('Wallet not unlocked')
+  })
+  t.mock.method(syncScheduler, 'waitForWalletSyncIdle', async () => true)
+
+  const sign = await resolveOneClickSigner({
+    ...scope,
+    viewer: { chainFamily: 'zcash', walletAddress, signingMode: 'transparent' }
+  })
+  assert.deepEqual(await sign({ message, expiresAt: Date.now() + 60_000 }), {
+    signature: 'synthetic-zcash-signature'
+  })
+  assert.equal(core.signMessage.mock.callCount(), 1)
+})
+
+test('unavailable Zcash 1Click signer does not surface Wallet not unlocked', async t => {
+  const walletAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  setupWallet(t, { transparent: walletAddress, transparentAddressIndex: 0 })
+  const { resolveOneClickSigner } =
+    await import('../../../src/background/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+  const { backgroundZcashWalletRuntime } =
+    await import('../../../src/background/zcash-wallet-runtime.ts')
+  const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+  t.mock.method(credentialSession, 'getCredentialBinding', async () => ({ kind: 'credential' }))
+  t.mock.method(credentialSession, 'bindZcashCredential', async () => false)
+  t.mock.method(backgroundZcashWalletRuntime, 'getReadyAccountCore', () => null)
+  t.mock.method(backgroundZcashWalletRuntime, 'restoreFromCredentialSession', async () => false)
+  t.mock.method(backgroundZcashWalletRuntime, 'getWalletCore', async () => ({
+    isReady: () => false,
+    signMessage: async () => {
+      throw new Error('Wallet not unlocked')
+    }
+  }))
+  t.mock.method(syncScheduler, 'waitForWalletSyncIdle', async () => true)
+
+  const sign = await resolveOneClickSigner({
+    ...scope,
+    viewer: { chainFamily: 'zcash', walletAddress, signingMode: 'transparent' }
+  })
+  assert.equal(await sign({ message, expiresAt: Date.now() + 60_000 }), null)
+})
+
 function fixture() {
   const saved = new Map()
   const tokens = {

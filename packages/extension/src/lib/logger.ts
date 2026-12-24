@@ -219,7 +219,7 @@ interface DiagnosticLogDraft {
 const encoder = new TextEncoder()
 const SECRET_KEY =
   /mnemonic|seed|password|passphrase|private.?key|spending.?key|viewing.?key|ufvk|ciphertext|key.?material|secret|credential|signature|memo|token|auth/i
-const PRIVATE_KEY = /amount|balance|value|fee|price|usd/i
+const PRIVATE_KEY = /amount|balance|value|fee|price|usd|^bonsai$/i
 const IDENTIFIER_KEY =
   /address|wallet.?id|account.?id|transaction.?id|tx.?hash|txid|request.?id|origin|domain|hostname|endpoint/i
 
@@ -254,7 +254,7 @@ function redactText(input: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [Redacted]')
     .replace(/\buview(?:test)?1[a-z0-9]+\b/gi, '[Viewing key redacted]')
     .replace(
-      /["']?\b(amount|balance|fee|price|value|usd(?:\s*value)?|transparent|shielded|sapling|orchard|ironwood|unshielded|spendable|available|pending|total)(?:\s+balance)?\b["']?\s*[:=]\s*["']?-?\d+(?:\.\d+)?/gi,
+      /["']?\b(amount|balance|fee|price|value|usd(?:\s*value)?|transparent|shielded|bonsai|sapling|orchard|ironwood|unshielded|spendable|available|pending|total)(?:\s+balance)?\b["']?\s*[:=]\s*["']?-?\d+(?:\.\d+)?/gi,
       '$1=[Redacted]'
     )
     .replace(

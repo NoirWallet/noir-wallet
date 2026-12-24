@@ -3,6 +3,7 @@ import type { ActivityItem } from '@/core/activity'
 import { TokenIcon } from '../tokens/TokenIcon'
 import {
   hasMatchingActivityTokenIcons,
+  isGasStationDepositActivity,
   resolveActivityEvmAssetChainIconAlias,
   type ActivitySwapPresentation
 } from '@/popup/services/multichain-activity-presentation'
@@ -25,10 +26,14 @@ export function ActivityRouteTokenIcons({
     size === 'detail'
       ? resolveActivityEvmAssetChainIconAlias(route.destination?.assetId)
       : undefined
+  const isGasDeposit = isGasStationDepositActivity(item)
   const singleAsset =
-    !exchange || (sourceChain === destinationChain && hasMatchingActivityTokenIcons(route))
-  const primaryAsset =
-    !exchange && route.isExternalDeposit
+    isGasDeposit ||
+    !exchange ||
+    (sourceChain === destinationChain && hasMatchingActivityTokenIcons(route))
+  const primaryAsset = isGasDeposit
+    ? route.source
+    : !exchange && route.isExternalDeposit
       ? (route.destination ?? route.source)
       : (route.source ?? route.destination)
   const iconSize = size === 'detail' ? 40 : singleAsset ? 36 : 30

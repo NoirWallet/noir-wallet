@@ -177,7 +177,7 @@ export function RouterProvider({ children, initialPath = '/' }: RouterProviderPr
     ? ['/?domain=shield', initialPath]
     : isPersistentHardwareWalletSurface(window.location.search)
       ? [initialPath]
-      : initialPath === '/manage-tokens'
+      : initialPath === '/manage-tokens' || initialPath.startsWith('/account-networks?')
         ? ['/?domain=public', initialPath]
         : [initialPath]
   return (

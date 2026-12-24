@@ -4,14 +4,9 @@ import { createEvmWalletRuntimeError } from '@/core/chains/evm'
 import { parseAssetId } from '@/core/chains/registry'
 import {
   applyTokenDisplayPolicy,
-  PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS,
   type PortfolioReadModel,
   type TokenDisplayPolicy
 } from '@/core/portfolio'
-import {
-  BitcoinDiscoveryReadError,
-  BitcoinPortfolioCoordinatorError
-} from '@/infrastructure/chains/bitcoin'
 import {
   deleteIndexedDbPortfolioCache,
   IndexedDbPortfolioCacheRepository
@@ -19,14 +14,17 @@ import {
 import { subscribeTransactionPortfolioInvalidations } from '@/infrastructure/persistence/repositories/transaction-portfolio-invalidation'
 import { PortfolioCoordinatorError } from '@/infrastructure/portfolio'
 import type { BackgroundPortfolioService } from '@/infrastructure/portfolio/background-portfolio-service'
-import { DedupPromise, withTimeout } from '@/lib/async-utils'
+import { withTimeout } from '@/lib/async-utils'
 import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
 import { BitcoinAddressBalancesCoordinator } from '@/background/bitcoin-address-balances'
 import { VisibleRecovery } from '@/store/visible-recovery'
-import { needsPortfolioBalanceRecovery } from '@/core/portfolio/recovery'
+import {
+  balanceRetryDelay,
+  PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
+} from '@/core/portfolio/refresh-policy'
 import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-source'
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
 import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
@@ -38,7 +36,12 @@ const BALANCE_ALARM = 'noir:balances:refresh'
 const CONFIDENTIAL_RECOVERY_DELAY_MS = 30_000
 
 type ConfidentialDemand = Readonly<{ walletId: string; accountId: string; authorize: boolean }>
-type BalanceDemand = Readonly<{ visible: boolean; confidential: ConfidentialDemand | null }>
+type Focus = Readonly<{ walletId: string; accountId: string; chainId: string }>
+type BalanceDemand = Readonly<{
+  visible: boolean
+  confidential: ConfidentialDemand | null
+  focused?: Focus[]
+}>
 
 function parseBalanceDemand(value: unknown): BalanceDemand | null {
   if (typeof value === 'boolean') return { visible: value, confidential: null }
@@ -50,6 +53,16 @@ function parseBalanceDemand(value: unknown): BalanceDemand | null {
   )
     return null
   const confidential = 'confidential' in value ? value.confidential : null
+  const focused =
+    'focused' in value && Array.isArray(value.focused)
+      ? value.focused.filter(
+          (item): item is Focus =>
+            item &&
+            typeof item.walletId === 'string' &&
+            typeof item.accountId === 'string' &&
+            typeof item.chainId === 'string'
+        )
+      : []
   if (
     confidential &&
     typeof confidential === 'object' &&
@@ -62,6 +75,7 @@ function parseBalanceDemand(value: unknown): BalanceDemand | null {
   ) {
     return {
       visible: value.visible,
+      focused,
       confidential: {
         walletId: confidential.walletId,
         accountId: confidential.accountId,
@@ -69,7 +83,7 @@ function parseBalanceDemand(value: unknown): BalanceDemand | null {
       }
     }
   }
-  return { visible: value.visible, confidential: null }
+  return { visible: value.visible, confidential: null, focused }
 }
 
 type BalanceScope = PortfolioReadModel['scope']
@@ -95,8 +109,12 @@ export class BalanceStore {
   private readonly bitcoin = new BitcoinAddressBalancesCoordinator()
   private readonly bitcoinReads = new Map<string, ReturnType<typeof this.bitcoin.readActive>>()
   private readonly ports = new Map<chrome.runtime.Port, BalanceDemand>()
-  private readonly visibleRefresh = new DedupPromise<boolean>()
-  private readonly portfolioRecovery = new VisibleRecovery(() => this.refreshVisiblePortfolio())
+  private wakeTimer?: ReturnType<typeof setTimeout>
+  private wakeTime = Infinity
+  private readonly portfolioRecovery = new VisibleRecovery(
+    () => this.refreshVisiblePortfolio(),
+    balanceRetryDelay
+  )
   private readonly confidentialRecovery = new VisibleRecovery(
     () => this.refreshVisibleConfidential(),
     () => CONFIDENTIAL_RECOVERY_DELAY_MS
@@ -112,13 +130,13 @@ export class BalanceStore {
   }
 
   constructor(private readonly options: BalanceStoreOptions) {
-    subscribeTransactionPortfolioInvalidations(async ({ scope, chainIds }) => {
+    subscribeTransactionPortfolioInvalidations(async ({ scope, chainIds, confirmed }) => {
       const coordinator = this.coordinator
       if (!coordinator) return
       try {
         await coordinator.invalidate(scope, chainIds, { refresh: false })
         if (scope.network !== DEFAULT_NETWORK || !(await coordinator.isActiveAccount(scope))) return
-        void coordinator.refreshActive(chainIds, { automatic: true }).catch(error => {
+        void coordinator.refreshActive(chainIds, { confirmed }).catch(error => {
           logger.warn('Portfolio transaction refresh failed', undefined, undefined, error)
         })
       } catch (error) {
@@ -136,6 +154,7 @@ export class BalanceStore {
     nearPortfolioOptions?: PortfolioConfiguration[5]
   ): void {
     this.portfolioRecovery.reset()
+    this.clearWake()
     this.confidentialRecovery.reset()
     this.coordinator?.dispose()
     this.coordinator = createBackgroundPortfolioCoordinator(
@@ -154,10 +173,24 @@ export class BalanceStore {
           logger.warn('Confidential balance projection failed', undefined, undefined, error)
           return model
         }
+      },
+      {
+        isFocused: (scope, chainId) =>
+          [...this.ports.values()].some(
+            demand =>
+              demand.visible &&
+              demand.focused?.some(
+                item =>
+                  item.walletId === scope.keyDomainId &&
+                  item.accountId === scope.accountId &&
+                  item.chainId === chainId
+              )
+          ),
+        wakeAt: time => this.wakeAt(time)
       }
     )
     if (this.hasVisibleConsumer()) {
-      this.portfolioRecovery.schedule()
+      this.refreshVisible()
       this.updateConfidentialRecovery()
     }
   }
@@ -216,9 +249,24 @@ export class BalanceStore {
     port.onMessage.addListener((message: unknown) => {
       const demand = parseBalanceDemand(message)
       if (!demand || !this.ports.has(port)) return
+      const previous = this.ports.get(port)
       const wasVisible = this.hasVisibleConsumer()
       this.ports.set(port, demand)
       if (demand.visible && !wasVisible) this.refreshVisible()
+      else if (
+        demand.visible &&
+        demand.focused?.some(
+          focus =>
+            !previous?.visible ||
+            !previous.focused?.some(
+              item =>
+                item.walletId === focus.walletId &&
+                item.accountId === focus.accountId &&
+                item.chainId === focus.chainId
+            )
+        )
+      )
+        this.refreshVisible(false)
       this.onVisibilityChanged()
     })
     return true
@@ -272,7 +320,10 @@ export class BalanceStore {
   }
 
   private onVisibilityChanged(): void {
-    if (!this.hasVisibleConsumer()) this.portfolioRecovery.reset()
+    if (!this.hasVisibleConsumer()) {
+      this.clearWake()
+      this.portfolioRecovery.reset()
+    }
     this.updateConfidentialRecovery()
     this.updateAlarm()
   }
@@ -295,6 +346,24 @@ export class BalanceStore {
     else this.confidentialRecovery.reset()
   }
 
+  private clearWake(): void {
+    clearTimeout(this.wakeTimer)
+    this.wakeTime = Infinity
+  }
+
+  private wakeAt(time: number): void {
+    if (!this.hasVisibleConsumer() || time >= this.wakeTime) return
+    this.clearWake()
+    this.wakeTime = time
+    this.wakeTimer = setTimeout(
+      () => {
+        this.clearWake()
+        this.refreshVisible(false)
+      },
+      Math.max(0, time - Date.now()) + 100
+    )
+  }
+
   private updateAlarm(): void {
     this.alarmQueue = this.alarmQueue
       .then(async () => {
@@ -307,16 +376,16 @@ export class BalanceStore {
       .catch(() => {})
   }
 
-  private refreshVisible(): void {
-    void this.refreshVisiblePortfolio()
+  private refreshVisible(refreshConfidential = true): void {
+    void this.refreshVisiblePortfolio(refreshConfidential)
       .then(needsRecovery => {
         if (needsRecovery && this.hasVisibleConsumer()) this.portfolioRecovery.schedule()
       })
       .catch(() => {})
   }
 
-  private refreshVisiblePortfolio(): Promise<boolean> {
-    return this.visibleRefresh.run(async () => {
+  private async refreshVisiblePortfolio(refreshConfidential = true): Promise<boolean> {
+    try {
       await this.options.ready()
       const coordinator = this.coordinator
       if (
@@ -326,17 +395,12 @@ export class BalanceStore {
         coordinator !== this.coordinator
       )
         return false
-      try {
-        const model = await coordinator.refreshActive(undefined, { automatic: true })
-        return (
-          coordinator === this.coordinator &&
-          this.hasVisibleConsumer() &&
-          needsPortfolioBalanceRecovery(model, 'ready')
-        )
-      } catch {
-        return coordinator === this.coordinator && this.hasVisibleConsumer()
-      }
-    })
+      await coordinator.refreshActive(undefined, { automatic: true, refreshConfidential })
+      return false
+    } catch (error) {
+      console.error('[Portfolio] Automatic refresh failed:', error)
+      return this.hasVisibleConsumer()
+    }
   }
 
   private async refreshVisibleConfidential(): Promise<boolean> {
@@ -491,19 +555,11 @@ export class BalanceStore {
     if (error instanceof Error && 'balanceErrorCode' in error) {
       return { error: error.message, balanceErrorCode: error.balanceErrorCode }
     }
-    const bitcoin =
-      error instanceof PortfolioCoordinatorError &&
-      error.cause instanceof BitcoinPortfolioCoordinatorError
-        ? error.cause
-        : null
-    console.warn(
-      '[Portfolio] Request failed at stage:',
-      error instanceof PortfolioCoordinatorError ? error.stage : 'unknown',
-      'Bitcoin stage:',
-      bitcoin?.stage ?? 'unknown',
-      'Discovery stage:',
-      bitcoin?.cause instanceof BitcoinDiscoveryReadError ? bitcoin.cause.stage : 'unknown'
-    )
+    if (error instanceof PortfolioCoordinatorError) {
+      console.error('[Portfolio] Request failed at stage:', error.stage, error.cause)
+    } else {
+      console.error('[Portfolio] Request failed:', error)
+    }
     return { error: mapEvmWalletRuntimeError(error) }
   }
 }

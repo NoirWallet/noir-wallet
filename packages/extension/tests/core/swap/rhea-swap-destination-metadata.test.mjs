@@ -19,7 +19,7 @@ const sender = '0x1111111111111111111111111111111111111111'
 const recipient = '0x2222222222222222222222222222222222222222'
 
 function quoteBinding(
-  tokenOut = { rheaChainId: '56', assetId: 'bsc-usdc', symbol: 'USDC', decimals: 18 }
+  tokenOut = { rheaChainId: '56', assetId: destinationAssetId, symbol: 'USDC', decimals: 18 }
 ) {
   return createRheaSwapBinding({
     source: {
@@ -28,8 +28,8 @@ function quoteBinding(
       chain: { chain: { id: 'eip155:42161' } },
       asset: { asset: { id: sourceAssetId } }
     },
-    destinationChainId: 'eip155:56',
-    destinationAssetId,
+    portfolio: null,
+    purpose: 'wallet-swap',
     tokenIn: { rheaChainId: '42161', assetId: 'arb-usdc' },
     tokenOut,
     quote: {
@@ -121,7 +121,7 @@ test('RHEA binding rejects invalid destination metadata', () => {
 test('catalog labels outside wallet display limits do not block a RHEA quote', () => {
   const binding = quoteBinding({
     rheaChainId: '56',
-    assetId: 'bsc-usdc',
+    assetId: destinationAssetId,
     symbol: 'S'.repeat(33),
     decimals: 18
   })

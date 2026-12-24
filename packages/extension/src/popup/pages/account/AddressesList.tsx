@@ -44,7 +44,7 @@ import { cn } from '@/lib/utils'
 import { formatSortAddress, getAccountDisplayName } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { useBonsaiAddress } from '@/popup/hooks/usePortfolioSnapshot'
+import { useBonsaiAddress, usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
 import { AccountAvatar } from '../../components/account/AccountAvatar'
 import { manageableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
 import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
@@ -516,6 +516,14 @@ function AccountAddressesList({
   const [loadAttempt, setLoadAttempt] = useState(0)
   const bonsai = useBonsaiAddress(walletId, accountId)
   const [qrTarget, setQrTarget] = useState<AddressQrTarget | null>(null)
+  const [params] = useSearchParams()
+  const receiveChain =
+    qrTarget && !qrTarget.displayName ? qrTarget.network.chain.id : params.get('chainId')
+  usePortfolioSnapshot(walletId, accountId, {
+    enabled: active && receive,
+    autoRefresh: false,
+    focusedChainId: receiveChain ?? undefined
+  })
   const quantumSafeQr = qrTarget !== null && zcashAddressSource(qrTarget.address) === 'bonsai'
   const [privateAddressAction, setPrivateAddressAction] = useState<{
     readonly address: string

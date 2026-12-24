@@ -155,6 +155,43 @@ export class CredentialSessionCoordinator {
     )
   }
 
+  async getBonsaiSigner(walletId: string, network: Network, accountIndex: number) {
+    const binding = await this.getCredentialBinding(walletId)
+    const request = {
+      walletId,
+      network,
+      accountIndex,
+      globalUnlockEpoch: binding.globalUnlockEpoch,
+      credentialGenerationId: binding.credentialGenerationId
+    } satisfies RPCSchema['credential.getBonsaiSigningAddress']['request']
+    const address = await forwardKeyringRpcToOffscreen<string>(
+      'credential.getBonsaiSigningAddress',
+      request
+    )
+    if (!address) throw new Error('Quantum-Safe signing address is unavailable.')
+    return {
+      address,
+      sign: async (message: string, assertAuthorized: () => Promise<void>) => {
+        const state = await forwardKeyringRpcToOffscreen<'locked' | 'unlocked'>(
+          'credential.getState',
+          { walletId, ...binding }
+        )
+        if (state !== 'unlocked' && !(await this.bindZcashCredential(walletId))) {
+          throw new Error('Wallet credential is not available in the active session')
+        }
+        await assertAuthorized()
+        return forwardKeyringRpcToOffscreen<RPCSchema['credential.signBonsaiMessage']['response']>(
+          'credential.signBonsaiMessage',
+          {
+            ...request,
+            message,
+            expectedAddress: address
+          } satisfies RPCSchema['credential.signBonsaiMessage']['request']
+        )
+      }
+    }
+  }
+
   exportZcashViewingKey(
     keyDomainId: string,
     network: Network,

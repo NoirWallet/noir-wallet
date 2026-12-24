@@ -160,7 +160,12 @@ export function pruneMempoolReceives(keep: (row: ZcashMempoolReceive) => boolean
 type ProvisionalReceipt = Pick<
   Transaction,
   'id' | 'txHash' | 'fromType' | 'to' | 'amount' | 'timestamp'
-> & { expired?: boolean }
+> &
+  (
+    | { status: 'pending' }
+    | { status: 'confirming'; confirmations: number; requiredConfirmations?: number }
+    | { status: 'failed'; failureReason: 'expired' }
+  )
 
 function receiptKey(hash: string, pool: Transaction['fromType'], to = '') {
   return `${normalizeTxHash(hash)}:${pool}:${pool === 'bonsai' ? to : ''}`
@@ -217,13 +222,23 @@ function localReceipts(
     const amount = safeBig(tx.amount).minus(fee ?? 0)
     if (!amount.gt(0) || !amount.eq(amount.round(ZEC_DECIMALS))) continue
     const hash = normalizeTxHash(tx.txHash)
+    const { confirmations = 0, requiredConfirmations } = tx
+    const confirming =
+      tx.status === 'confirming' &&
+      Number.isSafeInteger(confirmations) &&
+      confirmations > 0 &&
+      (requiredConfirmations === undefined ||
+        (Number.isSafeInteger(requiredConfirmations) && requiredConfirmations > 0))
     receipts.set(receiptKey(hash, pool, tx.to), {
       id: pool === 'bonsai' ? bonsaiTransactionId(hash) : `receive:${tx.id}`,
       txHash: hash,
       fromType: pool,
       to: tx.to,
       amount: amount.toFixed(),
-      timestamp: tx.timestamp
+      timestamp: tx.timestamp,
+      ...(confirming
+        ? { status: 'confirming', confirmations, requiredConfirmations }
+        : { status: 'pending' })
     })
   }
   return receipts
@@ -277,12 +292,13 @@ export function reconcileMempoolReceives(
       if (known.has(row.txHash) || received.has(key)) {
         rows.delete(id)
       } else if (!scan) {
+        if (incoming.get(key)?.status === 'confirming') continue
         incoming.set(key, {
           id: row.bonsaiAddress
             ? bonsaiTransactionId(row.txHash, row.outputIndex)
             : `wasm_${row.txHash}`,
           txHash: row.txHash,
-          expired: row.expired,
+          ...(row.expired ? { status: 'failed', failureReason: 'expired' } : { status: 'pending' }),
           fromType: pool,
           to: row.bonsaiAddress ?? '',
           amount: formatBaseUnitDecimalAmount(row.amountZatoshis, ZEC_DECIMALS),
@@ -320,16 +336,9 @@ export async function loadMempoolActivity(
   )
   return rows
     .filter(row => row.fromType !== 'bonsai' || isBonsaiEnabled(network))
-    .map(({ expired, ...row }) => ({
+    .map(row => ({
       ...mapZcashV1TransactionToActivityItem(
-        {
-          ...row,
-          network,
-          type: 'receive',
-          from: '',
-          fee: '0',
-          ...(expired ? { status: 'failed', failureReason: 'expired' } : { status: 'pending' })
-        },
+        { ...row, network, type: 'receive', from: '', fee: '0' },
         scope,
         undefined,
         true

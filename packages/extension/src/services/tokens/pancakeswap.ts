@@ -6,10 +6,22 @@ import { InFlightRequests } from '@/lib/async-utils'
 import { request } from '@/lib/fetch'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 
-const ICON_CACHE_TTL_MS = 60_000
-const MAX_ICON_CACHE_ENTRIES = 512
-const icons = new Map<string, { iconUrl: string | undefined; expiresAt: number }>()
-const pendingIcons = new InFlightRequests<string | undefined>()
+export interface LaunchpadToken {
+  readonly assetId: string
+  readonly address: `0x${string}`
+  readonly platform?: 'flap' | 'four-meme'
+  readonly destinationPool?: string
+}
+
+interface TokenInfo {
+  readonly metadata?: AssetDisplayMetadata
+  readonly launchpad?: LaunchpadToken
+}
+
+const TOKEN_BATCH_SIZE = 30
+const MAX_TOKEN_CACHE_ENTRIES = 512
+const tokenCache = new Map<string, { info: TokenInfo; expiresAt: number }>()
+const pendingTokens = new InFlightRequests<Map<string, TokenInfo>>()
 
 const NATIVE_ADDRESS = '0x0000000000000000000000000000000000000000'
 const PANCAKESWAP_CHAINS = new Set(['eip155:1', 'eip155:56', 'eip155:8453', 'eip155:42161'])
@@ -39,8 +51,33 @@ export function pancakeSwapKey(assetId: string): string | null {
   }
 }
 
-export async function readPancakeSwapTokens(assetIds: readonly string[], signal?: AbortSignal) {
-  const tokens = new Map<string, AssetDisplayMetadata>()
+function parseLaunchpad(
+  assetId: string,
+  extensions: unknown,
+  classification: unknown
+): TokenInfo['launchpad'] {
+  const extra = extensions && typeof extensions === 'object' ? extensions : {}
+  const labels = Array.isArray(classification) ? classification : []
+  const name =
+    'launchpad' in extra
+      ? extra.launchpad
+      : labels.find(label => label === 'flap' || label === 'four-meme')
+  const token = bscToken(assetId)
+  if (!token) return
+  if (name === 'four-meme') return { ...token, platform: name }
+  if (name !== 'flap') return
+  const pool = 'destinationPool' in extra ? extra.destinationPool : undefined
+  if (pool != null && (typeof pool !== 'string' || !/^0x[\da-f]{40}$/i.test(pool))) return
+  return { ...token, platform: name, destinationPool: pool?.toLowerCase() }
+}
+
+function bscToken(assetId: string): LaunchpadToken | undefined {
+  const address = /^eip155:56\/erc20:(0x[\da-f]{40})$/i.exec(assetId)?.[1]
+  if (address) return { assetId, address: address.toLowerCase() as `0x${string}` }
+}
+
+async function fetchTokens(assetIds: readonly string[], signal?: AbortSignal) {
+  const tokens = new Map<string, TokenInfo>()
   if (DEFAULT_NETWORK !== 'mainnet' || signal?.aborted) return tokens
   const requested = new Map<string, string>()
   for (const assetId of assetIds) {
@@ -69,6 +106,7 @@ export async function readPancakeSwapTokens(assetIds: readonly string[], signal?
       continue
     const assetId = requested.get(`${item.chainId}:${item.address.toLowerCase()}`)
     if (!assetId || tokens.has(assetId)) continue
+    const launchpad = parseLaunchpad(assetId, item.extensions, item.classification)
     try {
       const metadata = parseAssetDisplayMetadata({
         name: item.name,
@@ -79,26 +117,76 @@ export async function readPancakeSwapTokens(assetIds: readonly string[], signal?
           ? { iconUrl: item.logoURI }
           : {})
       })
-      tokens.set(assetId, metadata)
+      tokens.set(assetId, { metadata, launchpad })
     } catch {
-      continue
+      if (launchpad) tokens.set(assetId, { launchpad })
+    }
+  }
+  for (const id of requested.values()) {
+    const info = tokens.get(id) ?? {}
+    const expiresAt = Date.now() + (info.launchpad ? 60 * 60_000 : 60_000)
+    tokenCache.delete(id)
+    tokenCache.set(id, { info, expiresAt })
+    if (tokenCache.size > MAX_TOKEN_CACHE_ENTRIES)
+      tokenCache.delete(tokenCache.keys().next().value!)
+  }
+  return tokens
+}
+
+export async function readPancakeSwapTokens(assetIds: readonly string[], signal?: AbortSignal) {
+  const tokens = new Map<string, AssetDisplayMetadata>()
+  for (const [id, info] of await fetchTokens(assetIds, signal)) {
+    if (info.metadata) tokens.set(id, info.metadata)
+  }
+  return tokens
+}
+
+async function lookupTokens(assetIds: readonly string[]) {
+  const tokens = new Map<string, TokenInfo>()
+  if (DEFAULT_NETWORK !== 'mainnet') return tokens
+  const requests = new Set<Promise<Map<string, TokenInfo>>>()
+  const missing: string[] = []
+  for (const id of assetIds) {
+    const cached = tokenCache.get(id)
+    if (cached && cached.expiresAt > Date.now()) tokens.set(id, cached.info)
+    else {
+      const pending = pendingTokens.get(id)
+      if (pending) requests.add(pending)
+      else missing.push(id)
+    }
+  }
+  for (let offset = 0; offset < missing.length; offset += TOKEN_BATCH_SIZE) {
+    const batch = missing.slice(offset, offset + TOKEN_BATCH_SIZE)
+    requests.add(pendingTokens.start(batch, () => fetchTokens(batch)))
+  }
+  for (const result of await Promise.allSettled(requests)) {
+    if (result.status === 'fulfilled') {
+      for (const [id, info] of result.value) tokens.set(id, info)
     }
   }
   return tokens
 }
 
+export async function resolveBscLaunchpads(assetIds: readonly string[]) {
+  const ids = assetIds.filter(id => id.startsWith('eip155:56/erc20:'))
+  const tokens = await lookupTokens(ids)
+  const fourMeme: LaunchpadToken[] = []
+  const flap: LaunchpadToken[] = []
+  const unclassified: LaunchpadToken[] = []
+  const other: string[] = []
+  for (const id of assetIds) {
+    const launchpad = tokens.get(id)?.launchpad
+    if (launchpad?.platform === 'four-meme') fourMeme.push(launchpad)
+    else if (launchpad) flap.push(launchpad)
+    else {
+      other.push(id)
+      const token = bscToken(id)
+      if (token) unclassified.push(token)
+    }
+  }
+  return { fourMeme, flap, unclassified, other }
+}
+
 export async function getPancakeSwapTokenIcon(assetId: string): Promise<string | undefined> {
-  const cached = icons.get(assetId)
-  if (cached && cached.expiresAt > Date.now()) return cached.iconUrl
-  return (
-    pendingIcons.get(assetId) ??
-    pendingIcons.start([assetId], async () => {
-      const tokens = await readPancakeSwapTokens([assetId])
-      const iconUrl = tokens.get(assetId)?.iconUrl
-      icons.delete(assetId)
-      if (icons.size >= MAX_ICON_CACHE_ENTRIES) icons.delete(icons.keys().next().value!)
-      icons.set(assetId, { iconUrl, expiresAt: Date.now() + ICON_CACHE_TTL_MS })
-      return iconUrl
-    })
-  ).catch(() => undefined)
+  return (await lookupTokens([assetId])).get(assetId)?.metadata?.iconUrl
 }

@@ -4,6 +4,8 @@ import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { canInjectDappProvider } from '../../../src/core/dapp/access-policy.ts'
+import { isProviderEvent } from '../../../src/core/dapp/provider-events.ts'
 
 const { rdns: NOIR_WALLET_RDNS } = JSON.parse(
   readFileSync(new URL('../../../../sdk/package.json', import.meta.url), 'utf8')
@@ -38,12 +40,19 @@ function withoutImport(source, moduleName) {
   )
 }
 
+const providerBody = [
+  '@/core/dapp/access-policy',
+  '@/core/dapp/provider-events',
+  './solana-wallet-standard',
+  './near-connect-wallet',
+  './provider-brand'
+].reduce(withoutImport, providerSource)
 const executableProviderSource = `${providerBrandSource
   .replace('import.meta.env.NOIR_PROVIDER_ICON_DATA_URL', JSON.stringify(providerIconDataUrl))
   .replaceAll(
     'export ',
     ''
-  )}\n${withoutImport(walletStandardSource, './provider-brand').replaceAll('export ', '')}\n${withoutImport(nearConnectWalletSource, './provider-brand').replaceAll('export ', '')}\n${withoutImport(withoutImport(withoutImport(providerSource, './solana-wallet-standard'), './near-connect-wallet'), './provider-brand')}`
+  )}\n${withoutImport(walletStandardSource, './provider-brand').replaceAll('export ', '')}\n${withoutImport(nearConnectWalletSource, './provider-brand').replaceAll('export ', '')}\n${providerBody}`
   .replace('import.meta.env.NOIR_APP_VERSION', '__APP_VERSION__')
   .replace('import.meta.env.NOIR_NETWORK_MODE', '__NETWORK_MODE__')
   .replace('import.meta.env.NOIR_WALLET_RDNS', JSON.stringify(NOIR_WALLET_RDNS))
@@ -231,6 +240,8 @@ function createHarness(
 
   vm.runInNewContext(compiledProvider, {
     window: windowMock,
+    canInjectDappProvider,
+    isProviderEvent,
     crypto,
     TextDecoder,
     TextEncoder,

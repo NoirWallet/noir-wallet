@@ -183,12 +183,34 @@ test('protected Intents quote requires a matching request echo', async () => {
       amount: '1000000',
       refundTo: '0x1111111111111111111111111111111111111111',
       recipient: 'u1destination',
+      gasDepositsChainFamily: 'near',
+      gasDepositsAddress: 'gas-station.near',
       validateQuoteRequest: true,
       viewer: { chainFamily: 'zcash', walletAddress: 't1viewer', signingMode: 'transparent' }
     }
     const { viewer, ...withoutViewer } = request
     expect((await fetchQuote(withoutViewer)).quoteStatus).toBe('error')
     expect(requestedBody).toBeUndefined()
+    expect((await fetchQuote(request)).quoteStatus).toBe('error')
+    expect(requestedBody).toMatchObject({
+      gasDepositsChainFamily: 'near',
+      gasDepositsAddress: 'gas-station.near'
+    })
+    globalThis.fetch = async () =>
+      Response.json({
+        ...response(),
+        quoteRequest: Object.fromEntries(
+          Object.entries(requestedBody).filter(
+            ([key]) => key !== 'gasDepositsChainFamily' && key !== 'gasDepositsAddress'
+          )
+        )
+      })
+    expect((await fetchQuote(request)).quoteStatus).toBe('success')
+    globalThis.fetch = async () =>
+      Response.json({
+        ...response(),
+        quoteRequest: { ...requestedBody, gasDepositsAddress: 'other.near' }
+      })
     expect((await fetchQuote(request)).quoteStatus).toBe('error')
     globalThis.fetch = async () =>
       new Response(

@@ -198,32 +198,6 @@ export function parseEvmPrivateTransferApproval(
   })
 }
 
-export function formatDAppHost(origin: string): string {
-  try {
-    return new URL(origin).host
-  } catch {
-    return origin
-  }
-}
-
-export function resolveDAppFaviconPageUrl(data: unknown, origin: string): string {
-  const candidate =
-    typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? Reflect.get(data, 'faviconPageUrl')
-      : undefined
-  if (typeof candidate !== 'string') return origin
-  try {
-    const expectedOrigin = new URL(origin).origin
-    const parsed = new URL(candidate)
-    if (parsed.origin !== expectedOrigin) return origin
-    parsed.search = ''
-    parsed.hash = ''
-    return parsed.href
-  } catch {
-    return origin
-  }
-}
-
 export function parseBitcoinSigningSummary(
   value: unknown,
   operation: 'transaction' | 'message'

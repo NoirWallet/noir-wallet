@@ -33,6 +33,10 @@ export function CrossChainSendReviewView({
   approval,
   isPreparingReview,
   isSending,
+  submitting,
+  submissionTitle,
+  submissionDescription,
+  cancelDisabled,
   reviewedQuoteReady,
   quoteExpired,
   quoteAcceptanceLabel,
@@ -64,6 +68,10 @@ export function CrossChainSendReviewView({
   readonly approval?: { readonly amountRaw: string; readonly spender: string }
   readonly isPreparingReview: boolean
   readonly isSending: boolean
+  readonly submitting?: boolean
+  readonly submissionTitle?: string
+  readonly submissionDescription?: string
+  readonly cancelDisabled?: boolean
   readonly reviewedQuoteReady: boolean
   readonly quoteExpired: boolean
   readonly quoteAcceptanceLabel?: string
@@ -256,7 +264,10 @@ export function CrossChainSendReviewView({
       {...primaryAction}
       confirming={isSending}
       preparing={isPreparingReview}
-      submitting={isSending}
+      submitting={submitting ?? isSending}
+      submissionTitle={submissionTitle}
+      submissionDescription={submissionDescription}
+      cancelDisabled={cancelDisabled}
       onCancel={onCancel}
     />
   )

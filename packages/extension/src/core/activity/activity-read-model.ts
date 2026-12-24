@@ -258,6 +258,19 @@ export function isActivityReceive(item: ActivityItem): boolean {
   )
 }
 
+function isHiddenGasStationIncoming(
+  item: ActivityItem,
+  hiddenIncomingHashes: ReadonlySet<string>
+): boolean {
+  if (!hiddenIncomingHashes.size || item.source !== 'rpc' || !isActivityReceive(item)) return false
+  const origin = item.segments.find(segment => segment.role === 'origin') ?? item.segments[0]
+  const hash = origin?.evidence?.transactionHash
+  if (!origin || origin.target.kind !== 'onchain' || !hash) return false
+  return hiddenIncomingHashes.has(
+    `${origin.target.chainId}:${normalizeHexHash(origin.target.chainId, hash)}`
+  )
+}
+
 function activityRecordKey(item: ActivityItem): string {
   return `${item.source}:${item.id}`
 }
@@ -434,6 +447,18 @@ function assertItem(item: ActivityItem, scope: ActivityScope): void {
     throw new Error('Activity item does not match the requested Account scope')
   }
   parseAssetDomains(item.assetDomains, item.source)
+  if (item.provisional && item.status === 'confirming') {
+    const [segment] = item.segments
+    if (
+      item.segments.length !== 1 ||
+      segment.status !== 'confirming' ||
+      segment.target.kind !== 'onchain' ||
+      !segment.evidence?.transactionHash ||
+      !segment.evidence.confirmations
+    ) {
+      throw new Error('Invalid provisional Activity confirmation')
+    }
+  }
   if (
     item.cancellationStatus !== undefined &&
     (!isActivityCancellationStatus(item.cancellationStatus) ||
@@ -596,6 +621,7 @@ export function parseActivityItem(value: unknown, scope: ActivityScope): Activit
         value.source !== 'zcash-v1' ||
         value.kind !== 'receive' ||
         (value.status !== 'broadcast' &&
+          value.status !== 'confirming' &&
           !(value.status === 'failed' && value.failureCode === 'cancelled')))) ||
     (value.cancellationStatus !== undefined &&
       !isActivityCancellationStatus(value.cancellationStatus))
@@ -742,6 +768,7 @@ export function buildActivityReadModel(input: {
   readonly zcashItems?: readonly ActivityItem[]
   readonly supplementalItems?: readonly ActivityItem[]
   readonly privateExecutionAddresses?: readonly string[]
+  readonly hiddenIncomingHashes?: readonly { readonly chainId: string; readonly hash: string }[]
   readonly limit?: number
   readonly hasMore?: boolean
 }): ActivityReadModel {
@@ -776,6 +803,13 @@ export function buildActivityReadModel(input: {
   const failedCancellationHashes = new Map<string, Set<string>>()
   const hiddenEvmReplacements = new Set<string>()
   const hiddenEvmReplacementKeys = new Set<string>()
+  const hiddenIncomingHashes = new Set(
+    (input.hiddenIncomingHashes ?? []).flatMap(value =>
+      value.chainId && value.hash
+        ? [`${value.chainId}:${normalizeHexHash(value.chainId, value.hash)}`]
+        : []
+    )
+  )
   const originals = new Map(input.localGraphs.map(graph => [graph.root.id, graph]))
   const cancellations = new Map<
     string,
@@ -933,12 +967,16 @@ export function buildActivityReadModel(input: {
         })
       })
       .filter(item => !isUnbroadcastUserCancellation(item)),
-    ...[...zcashItems, ...supplementalItems].filter(
-      item =>
-        !hiddenEvmReplacementKeys.size ||
-        !scopesMatch(item.scope, scope) ||
-        !itemIdentityKeys(item).some(key => hiddenEvmReplacementKeys.has(key))
-    )
+    ...[...zcashItems, ...supplementalItems].filter(item => {
+      if (
+        hiddenEvmReplacementKeys.size &&
+        scopesMatch(item.scope, scope) &&
+        itemIdentityKeys(item).some(key => hiddenEvmReplacementKeys.has(key))
+      ) {
+        return false
+      }
+      return !isHiddenGasStationIncoming(item, hiddenIncomingHashes)
+    })
   ]
   for (const item of candidates) assertItem(item, scope)
   candidates.sort(

@@ -193,6 +193,45 @@ export class IndexedDbTransactionRepository implements TransactionRepository {
     return result
   }
 
+  async replaceNonTerminal(value: TransactionGraph): Promise<TransactionMutationResult> {
+    const graph = parseTransactionGraph(value)
+    assertPersistableTransactionGraph(graph)
+    return runWithTransactionV2Database(this.databaseName, database =>
+      runTransaction(
+        database,
+        [TRANSACTION_V2_DATABASE_STORES.graphs, TRANSACTION_V2_DATABASE_STORES.events],
+        'readwrite',
+        async transaction => {
+          const graphStore = transaction.objectStore(TRANSACTION_V2_DATABASE_STORES.graphs)
+          const eventStore = transaction.objectStore(TRANSACTION_V2_DATABASE_STORES.events)
+          const rawExisting = await requestResult<unknown>(graphStore.get(graph.root.id))
+          if (rawExisting === undefined) {
+            return Object.freeze({ status: 'not-found' as const })
+          }
+          const existing = parseStoredTransactionGraphRecord(rawExisting).graph
+          if (!transactionGraphMatchesScope(existing, graph.root.scope)) {
+            return Object.freeze({ status: 'not-found' as const })
+          }
+          if (existing.root.status === 'final' || existing.root.status === 'failed') {
+            return Object.freeze({ status: 'revision-conflict' as const, graph: existing })
+          }
+          graphStore.put(createStoredTransactionGraphRecord(graph))
+          for (const [eventId, fingerprint] of collectKnownTransactionEvents(graph)) {
+            const rawEvent = await requestResult<unknown>(
+              eventStore.get(eventKey(graph.root.id, eventId))
+            )
+            if (rawEvent === undefined) {
+              eventStore.add(
+                createStoredTransactionEventRecord(graph.root.id, eventId, fingerprint)
+              )
+            }
+          }
+          return Object.freeze({ status: 'applied' as const, graph })
+        }
+      )
+    )
+  }
+
   async get(
     scopeValue: TransactionAccountScope,
     transactionIdValue: TransactionId

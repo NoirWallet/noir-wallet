@@ -432,7 +432,6 @@ export function createBackgroundConfidentialFundingCoordinator(
     ...nativeZecFunding,
     assetMappings: Object.freeze([...mappings.values()]),
     ...(nearShieldEnabled ? { nearDeposit: createNearShieldDeposit(storage, near.rpcUrl) } : {}),
-    isOwnEvmTaskLeg: (scope, address) => isTaskPeaLegAddress(scope, 'evm', address),
     ...(options.solanaShield
       ? {
           // Refunds and payouts stay with this account: its own Solana address, or a task leg.

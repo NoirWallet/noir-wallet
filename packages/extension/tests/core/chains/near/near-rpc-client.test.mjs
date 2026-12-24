@@ -1,10 +1,13 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import * as transactions from 'near-api-js/lib/transaction.js'
+import * as utils from 'near-api-js/lib/utils/index.js'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
 import { classifyTransportRequest } from '../../../../src/core/transport/route-policy.ts'
 import { createConfiguredNearRpcClient } from '../../../../src/infrastructure/chains/near/near-configured-rpc-client.ts'
 import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
+import { createJsonRpcFailoverFetch } from '../../../../src/infrastructure/chains/json-rpc-failover-fetch.ts'
 import {
   createNearRpcClient,
   NearRpcError
@@ -508,15 +511,51 @@ test.describe('NEAR JSON-RPC client', () => {
   })
 
   test('broadcasts only a bounded canonical signed transaction', async () => {
-    const transactionHash = 'SysvarC1ock11111111111111111111111111111111'
+    const transaction = transactions.createTransaction(
+      'alice.testnet',
+      utils.PublicKey.from(publicKey),
+      'bob.testnet',
+      1n,
+      [transactions.transfer(1n)],
+      new Uint8Array(32)
+    )
+    const signed = new transactions.SignedTransaction({
+      transaction,
+      signature: new transactions.Signature({ keyType: 0, data: new Uint8Array(64).fill(7) })
+    })
+    const payload = Buffer.from(signed.encode()).toString('base64')
+    const transactionHash = 'CuZe4yZWnLhaqjDvktfwp9XNydg8zeR858qTaQMJx1VD'
     const state = harness(body => jsonResult(body, transactionHash))
 
-    await expect(state.client.broadcastSignedTransaction('AQ==')).resolves.toBe(transactionHash)
+    await expect(state.client.broadcastSignedTransaction(payload)).resolves.toBe(transactionHash)
     expect(state.calls[0].body).toEqual({
       jsonrpc: '2.0',
       id: 1,
       method: 'broadcast_tx_async',
-      params: ['AQ==']
+      params: [payload]
+    })
+    const endpoints = [{ url: 'https://primary.example' }, { url: 'https://backup.example' }]
+    const rpcFetch = createJsonRpcFailoverFetch(
+      endpoints,
+      async () => {},
+      async (url, init) => {
+        const body = JSON.parse(init.body)
+        return url === endpoints[0].url
+          ? Response.json({
+              jsonrpc: '2.0',
+              id: body.id,
+              error: { code: -32000, message: 'rejected' }
+            })
+          : jsonResult(body, blockHash)
+      }
+    )
+    const managed = createNearRpcClient(
+      { chainId: NEAR_NETWORKS.testnet.chainId, rpcUrl: endpoints[0].url },
+      undefined,
+      rpcFetch
+    )
+    await expect(managed.broadcastSignedTransaction(payload)).rejects.toMatchObject({
+      code: 'invalid-response'
     })
     await expect(state.client.broadcastSignedTransaction('not-base64')).rejects.toThrow(
       /signed transaction/
@@ -741,7 +780,11 @@ test('NEAR public send fails over a FastNEAR 429 to a bundled backup', async () 
   globalThis.fetch = async (input, init) => {
     const url = String(input)
     const body = JSON.parse(init.body)
-    calls.push({ host: new URL(url).host, method: body.method, requestType: body.params?.request_type })
+    calls.push({
+      host: new URL(url).host,
+      method: body.method,
+      requestType: body.params?.request_type
+    })
     if (
       url.includes('free.rpc.fastnear.com') &&
       body.params?.request_type === 'view_access_key_list'

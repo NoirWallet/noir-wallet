@@ -1,4 +1,7 @@
 import { FetchError } from '@/lib/fetch'
+import { Transaction } from 'bitcoinjs-lib'
+import { broadcastTransaction } from '../transaction-broadcast'
+import { broadcastSignedBitcoinTransaction } from './bitcoin-transaction-observer'
 import {
   createBitcoinEsploraClient,
   type BitcoinActivityHistoryRpc,
@@ -209,11 +212,6 @@ export function createBitcoinEsploraFailoverClient(
   const fetchImplementation = dependencies.fetchImplementation
   const now = dependencies.now ?? Date.now
   const minimumRequestIntervalMs = parseMinimumRequestInterval(config.minimumRequestIntervalMs)
-  const paceRequestStart = createRequestStartPacer(
-    minimumRequestIntervalMs,
-    now,
-    dependencies.delay ?? defaultDelay
-  )
   const defaultCooldownMs = parseDuration(
     config.defaultRateLimitCooldownMs,
     DEFAULT_RATE_LIMIT_COOLDOWN_MS,
@@ -228,7 +226,14 @@ export function createBitcoinEsploraFailoverClient(
     throw new Error('Bitcoin RPC maximum rate-limit cooldown is too small')
   }
 
-  const endpoints = parseEndpoints(config, fetchImplementation)
+  const endpoints = parseEndpoints(config, fetchImplementation).map(state => ({
+    ...state,
+    paceRequestStart: createRequestStartPacer(
+      minimumRequestIntervalMs,
+      now,
+      dependencies.delay ?? defaultDelay
+    )
+  }))
   let activeIndex = 0
   let lastBlockedError: BitcoinRpcError | undefined
 
@@ -254,6 +259,36 @@ export function createBitcoinEsploraFailoverClient(
     return indices
   }
 
+  const ensureAttested = async (index: number, signal?: AbortSignal) => {
+    const state = endpoints[index]
+    if (!state.attested) {
+      let pending = state.attestations.get(signal)
+      if (!pending) {
+        pending = state
+          .paceRequestStart(signal)
+          .then(() => state.client.assertExpectedChain(signal))
+          .then(() => {
+            state.attested = true
+          })
+          .finally(() => {
+            state.attestations.delete(signal)
+          })
+        state.attestations.set(signal, pending)
+      }
+      await pending
+    }
+  }
+
+  const recordFailure = (state: EndpointState, error: BitcoinRpcError) => {
+    if (isRateLimited(error)) markRateLimited(state, error)
+    else markTransientFailure(state)
+    lastBlockedError = error
+  }
+
+  const unavailable = () =>
+    lastBlockedError ??
+    new BitcoinRpcError('rate-limited', 'All Bitcoin RPC endpoints are cooling down')
+
   const run = async <T>(
     operation: (state: EndpointState) => Promise<T>,
     signal?: AbortSignal,
@@ -263,44 +298,22 @@ export function createBitcoinEsploraFailoverClient(
       throw new BitcoinRpcError('cancelled', 'Bitcoin RPC request was cancelled')
     }
 
-    let lastRetryableError: BitcoinRpcError | undefined
     for (const index of orderedAvailableIndices()) {
       const state = endpoints[index]
       if (state.blockedUntil > now()) continue
       try {
-        if (attest && !state.attested) {
-          const existingAttestation = state.attestations.get(signal)
-          const attestation =
-            existingAttestation ??
-            paceRequestStart(signal)
-              .then(() => state.client.assertExpectedChain(signal))
-              .then(() => {
-                state.attested = true
-              })
-              .finally(() => {
-                state.attestations.delete(signal)
-              })
-          if (!existingAttestation) state.attestations.set(signal, attestation)
-          await attestation
-        }
-        await paceRequestStart(signal)
+        if (attest) await ensureAttested(index, signal)
+        await state.paceRequestStart(signal)
         const result = await operation(state)
         activeIndex = index
         return result
       } catch (error) {
         if (!isRetryableEndpointFailure(error)) throw error
-        if (isRateLimited(error)) markRateLimited(state, error)
-        else markTransientFailure(state)
-        lastRetryableError = error
-        lastBlockedError = error
+        recordFailure(state, error)
       }
     }
 
-    throw (
-      lastRetryableError ??
-      lastBlockedError ??
-      new BitcoinRpcError('rate-limited', 'All Bitcoin RPC endpoints are cooling down')
-    )
+    throw unavailable()
   }
 
   return Object.freeze({
@@ -324,8 +337,39 @@ export function createBitcoinEsploraFailoverClient(
       run(state => state.client.getAddressTransactions(address, signal), signal),
     getFeeEstimates: async (signal?: AbortSignal) =>
       run(state => state.client.getFeeEstimates(signal), signal),
-    broadcastRawTransaction: async (rawTransactionHex: string, signal?: AbortSignal) =>
-      run(state => state.client.broadcastRawTransaction(rawTransactionHex, signal), signal),
+    broadcastRawTransaction: async (rawTransactionHex: string, signal?: AbortSignal) => {
+      const available = orderedAvailableIndices()
+      if (!available.length) throw unavailable()
+      const expectedTransactionId = Transaction.fromHex(rawTransactionHex).getId()
+      activeIndex = await broadcastTransaction(
+        available,
+        async (index, attempt) => {
+          const state = endpoints[index]
+          if (state.blockedUntil > now()) throw unavailable()
+          try {
+            await ensureAttested(index, attempt)
+            await state.paceRequestStart(attempt)
+            attempt.throwIfAborted()
+            await broadcastSignedBitcoinTransaction({
+              rawTransactionHex,
+              expectedTransactionId,
+              rpc: state.client,
+              signal: attempt
+            })
+            return index
+          } catch (error) {
+            if (!attempt.aborted && isRetryableEndpointFailure(error)) recordFailure(state, error)
+            throw error
+          }
+        },
+        {
+          signal,
+          url: index => config.endpoints[index].baseUrl,
+          isRejection: error => error instanceof BitcoinRpcError && error.code === 'rpc-error'
+        }
+      )
+      return expectedTransactionId
+    },
     getTransactionStatus: async (transactionId: string, signal?: AbortSignal) =>
       run(state => state.client.getTransactionStatus(transactionId, signal), signal),
     getRawTransaction: async (transactionId: string, signal?: AbortSignal) =>

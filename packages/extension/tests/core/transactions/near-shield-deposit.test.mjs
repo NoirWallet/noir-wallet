@@ -714,6 +714,7 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       recipientType: 'CONFIDENTIAL_INTENTS'
     })
     expect(state.quotes.slice(1).every(quote => quote.signerId === lowercaseRecipient)).toBe(true)
+    expect(state.quotes.slice(1).every(quote => quote.refundTo === lowercaseRecipient)).toBe(true)
     expect(state.quotes.slice(1).every(quote => quote.recipient === peaAccount)).toBe(true)
     expect(state.quotes.slice(1).every(quote => quote.depositType === 'CONFIDENTIAL_INTENTS')).toBe(
       true
@@ -738,6 +739,7 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       recipientType: 'CONFIDENTIAL_INTENTS'
     })
     expect(state.quotes.slice(1).every(quote => quote.signerId === nearAccount)).toBe(true)
+    expect(state.quotes.slice(1).every(quote => quote.refundTo === nearAccount)).toBe(true)
     expect(state.quotes.slice(1).every(quote => quote.recipient === peaAccount)).toBe(true)
 
     state.quotes.length = 0
@@ -898,7 +900,9 @@ test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is M
   t.mock.method(IndexedDbStorageV2Repository.prototype, 'getActivePointer', () =>
     storedNear.getActivePointer()
   )
-  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', () => storedNear.getSnapshot())
+  t.mock.method(IndexedDbStorageV2Repository.prototype, 'getSnapshot', () =>
+    storedNear.getSnapshot()
+  )
   const previousChrome = globalThis.chrome
   try {
     installNearKeyCatalog(nearAccessKeyCatalog('ml-dsa-65'))

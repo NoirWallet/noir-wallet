@@ -159,6 +159,7 @@ function hostFor(providerId: string): TransportTunnelSupervisor {
     healthCheckTimeoutMs: PRIVATE_TRANSPORT.healthCheckTimeoutMs,
     recheckTimeoutMs: PRIVATE_TRANSPORT.recheckTimeoutMs,
     healthFreshMs: PRIVATE_TRANSPORT.healthFreshMs,
+    rejectionMemoryMs: PRIVATE_TRANSPORT.destinationRejectionMemoryMs,
     idleCloseMs: PRIVATE_TRANSPORT.idleCloseMs,
     fetchTimeoutMs: PRIVATE_TRANSPORT.fetchTimeoutMs,
     maxBuildAttempts: PRIVATE_TRANSPORT.maxTunnelBuildAttempts,

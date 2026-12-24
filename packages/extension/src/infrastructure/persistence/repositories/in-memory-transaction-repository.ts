@@ -72,6 +72,35 @@ export class InMemoryTransactionRepository implements TransactionRepository {
     return Object.freeze({ status: 'created', graph })
   }
 
+  async replaceNonTerminal(value: TransactionGraph): Promise<TransactionMutationResult> {
+    const graph = parseTransactionGraph(value)
+    const existing = this.graphs.get(graph.root.id)
+    if (!existing || !transactionGraphMatchesScope(existing, graph.root.scope)) {
+      return Object.freeze({ status: 'not-found' })
+    }
+    if (existing.root.status === 'final' || existing.root.status === 'failed') {
+      return Object.freeze({ status: 'revision-conflict', graph: existing })
+    }
+    this.graphs.set(graph.root.id, graph)
+    for (const segment of existing.segments) {
+      if (segment.target.kind !== 'onchain') continue
+      const chainIds = this.byChain.get(segment.target.chainId)
+      chainIds?.delete(graph.root.id)
+    }
+    for (const segment of graph.segments) {
+      if (segment.target.kind !== 'onchain') continue
+      const chainIds = this.byChain.get(segment.target.chainId) ?? new Set()
+      chainIds.add(graph.root.id)
+      this.byChain.set(segment.target.chainId, chainIds)
+    }
+    const knownEvents = this.eventFingerprints.get(graph.root.id) ?? new Map()
+    for (const [eventId, fingerprint] of collectKnownTransactionEvents(graph)) {
+      knownEvents.set(eventId, fingerprint)
+    }
+    this.eventFingerprints.set(graph.root.id, knownEvents)
+    return Object.freeze({ status: 'applied', graph })
+  }
+
   async get(
     scopeValue: TransactionAccountScope,
     transactionIdValue: TransactionId

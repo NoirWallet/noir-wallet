@@ -1,6 +1,10 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
 import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
-import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
+import {
+  addEvmL1FeeWei,
+  type EvmFeeEstimate,
+  type EvmFeeSelection
+} from '@/infrastructure/chains/evm'
 import type { NetworkFeeTier, TransactionGraph } from '@/core/transactions/domain'
 import {
   parseNearIntentsTransactionBinding,
@@ -10,6 +14,7 @@ import {
 } from '@/core/transactions/domain'
 import type { QuoteResult, SwapToken } from '@/core/services/intents-api'
 import type {
+  PrivateQuotePurpose,
   RheaSwapQuoteView,
   RheaSwapEvmCallView,
   RheaSwapReviewView,
@@ -17,7 +22,9 @@ import type {
 } from '@/core/services/rhea-swap'
 import {
   getRheaSwapQuoteDeadline,
+  isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
+  rheaFeePurpose,
   resolveRheaSwapCanonicalAssetId
 } from '@/core/services/rhea-swap'
 import {
@@ -270,13 +277,18 @@ export type QuoteDepositTransferSubmission =
 export async function loadQuoteDepositEvmFeePreviews(
   prepared: Extract<PreparedQuoteDepositTransfer, { family: 'evm' }>,
   executionMode: QuoteDepositExecutionMode,
-  reviewedTier?: NetworkFeeTier
+  reviewedTier?: NetworkFeeTier,
+  stationPaysGas = false
 ): Promise<NetworkFeePreviews> {
   const transaction = prepared.review.graph.root.intent?.evm?.unsignedTransaction
   if (!transaction) return {}
 
   const { source } = prepared
-  const options = { feeTier: reviewedTier ?? 'low', executionMode } as const
+  const options = {
+    feeTier: reviewedTier ?? ('low' as const),
+    executionMode,
+    ...(stationPaysGas ? { stationPaysGas: true } : {})
+  }
   const estimate =
     transaction.input === '0x' && source.asset.asset.kind === 'native'
       ? await evmWalletClient.estimateTransferFee(
@@ -315,6 +327,7 @@ export interface QuoteDepositTransferClient {
     readonly feeTier?: NetworkFeeTier
     readonly feeSelection?: EvmFeeSelection
     readonly executionMode?: QuoteDepositExecutionMode
+    readonly stationPaysGas?: boolean
     readonly evmTransaction?: RheaSwapEvmCallView
     readonly quotedAmountRaw?: string
   }) => Promise<QuoteDepositMaximum>
@@ -337,15 +350,15 @@ type NearIntentsQuote = NonNullable<NonNullable<QuoteResult['quoteSuccessResult'
 
 export function createRheaSwapBinding(input: {
   readonly source: WalletOwnedQuoteAsset
-  readonly destinationAssetId: string
-  readonly destinationChainId: string
+  readonly portfolio: PortfolioReadModel | null
+  readonly purpose: PrivateQuotePurpose
   readonly tokenIn: RheaSwapToken
   readonly tokenOut: RheaSwapToken
   readonly quote: RheaSwapQuoteView
   readonly review: RheaSwapReviewView
   readonly confidentiality?: 'basic'
-  readonly userAction?: 'transfer'
 }): RheaSwapTransactionBinding {
+  const destination = resolveRheaSwapDestinationIdentity(input.tokenOut, input.portfolio)
   const sourceTarget =
     input.review.execution.kind === 'evm-signature' ||
     input.review.execution.kind === 'solana-transaction'
@@ -368,7 +381,10 @@ export function createRheaSwapBinding(input: {
     schemaVersion: 1,
     provider: 'rhea-cross-chain-dex',
     kind: 'swap',
-    ...(input.userAction === undefined ? {} : { userAction: input.userAction }),
+    ...(rheaFeePurpose(input.purpose) === 'send' ? { userAction: 'transfer' } : {}),
+    ...(isPrivateWithdrawPurpose(input.purpose)
+      ? { balanceTransfer: 'withdraw', refundDomain: 'shield' }
+      : {}),
     quoteHandle: input.quote.quoteHandle,
     executionId: input.review.executionId,
     router: input.review.router,
@@ -386,8 +402,8 @@ export function createRheaSwapBinding(input: {
       protocolAssetId: input.tokenIn.assetId
     },
     destination: {
-      chainId: input.destinationChainId,
-      assetId: input.destinationAssetId,
+      chainId: destination.chainId,
+      assetId: destination.assetId,
       protocolChainId: input.tokenOut.rheaChainId,
       protocolAssetId: input.tokenOut.assetId,
       recipient: input.quote.recipient,
@@ -716,6 +732,7 @@ export function createNearIntentsSwapBinding(input: {
   readonly amountInRaw: string
   readonly recipient: string
   readonly quote: NearIntentsQuote
+  readonly userAction?: 'transfer' | 'gas-station-deposit'
   readonly now?: number
 }): NearIntentsTransactionBinding {
   if (
@@ -762,6 +779,7 @@ export function createNearIntentsSwapBinding(input: {
     schemaVersion: 1,
     provider: 'near-intents',
     kind: 'swap',
+    ...(input.userAction ? { userAction: input.userAction } : {}),
     depositAddress: input.quote.depositAddress,
     refundAddress: input.source.refundAddress,
     expiresAt,
@@ -797,6 +815,10 @@ function assertQuoteDepositMode(
   }
 }
 
+function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
+  return BigInt(addEvmL1FeeWei(estimate.maximumFeeWei, estimate.l1FeeWei))
+}
+
 export function createQuoteDepositTransferClient(options: {
   readonly evm: Pick<
     EvmWalletClient,
@@ -830,7 +852,8 @@ export function createQuoteDepositTransferClient(options: {
         const prepareOptions = {
           ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
           ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
-          ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode })
+          ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
         }
         const transaction = input.evmTransaction
         const quotedAmountRaw =
@@ -871,7 +894,7 @@ export function createQuoteDepositTransferClient(options: {
                 prepareOptions
               )
         if (isNative && !transaction && estimate.amountIndependent !== true) {
-          const initialFee = BigInt(estimate.maximumFeeWei)
+          const initialFee = evmMaximumFeeRaw(estimate)
           const initialMaximum = availableRaw - initialFee - (initialFee + 3n) / 4n
           let candidate = initialMaximum < availableRaw / 2n ? initialMaximum : availableRaw / 2n
           let settled = false
@@ -885,7 +908,7 @@ export function createQuoteDepositTransferClient(options: {
               },
               prepareOptions
             )
-            const fee = BigInt(checked.maximumFeeWei)
+            const fee = evmMaximumFeeRaw(checked)
             const next = availableRaw - fee - (fee + 3n) / 4n
             if (next === candidate) {
               estimate = checked
@@ -896,7 +919,7 @@ export function createQuoteDepositTransferClient(options: {
           }
           if (!settled) throw new Error('Unable to calculate a spendable EVM maximum')
         }
-        const feeRaw = BigInt(estimate.maximumFeeWei)
+        const feeRaw = evmMaximumFeeRaw(estimate)
         // Max needs room for a fresh RHEA quote and EVM fee calculation before signing.
         const feeHeadroomRaw = (feeRaw + 3n) / 4n
         const amountRaw = isNative

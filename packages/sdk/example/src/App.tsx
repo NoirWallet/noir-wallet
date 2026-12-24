@@ -18,13 +18,14 @@ import {
   type SigningMode,
   type Network
 } from '@noir-wallet/sdk'
+import { Check, Copy, RefreshCw } from 'lucide-react'
 import { MessageVerification, type VerificationForm } from './MessageVerification'
 import {
   BitcoinExample,
-  ExampleChainIcon,
+  ExampleLayout,
   EvmExample,
+  formatError,
   NativeTransferExample,
-  ProviderSwitcher,
   type ExampleNavigationProps,
   type ExampleProviderId
 } from './ProviderExamples'
@@ -40,7 +41,7 @@ type TabId = 'overview' | 'send' | 'signing' | 'tools' | 'batch'
 const ACCOUNT_ADDRESSES = [
   { id: 'transparent', label: 'Transparent' },
   { id: 'shielded', label: 'Shielded' },
-  { id: 'bonsai', label: 'Quantum-Safe Address' }
+  { id: 'bonsai', label: 'Quantum-Safe' }
 ] as const
 
 const PUBLIC_KEY_MODES: { id: SigningMode; label: string }[] = [
@@ -96,7 +97,7 @@ function CopyButton({
 }) {
   return (
     <button className="copy-btn" onClick={() => onCopy(text, id)} title="Copy">
-      {copied === id ? <span className="copied">✓</span> : <span>📋</span>}
+      {copied === id ? <Check size={15} className="copied" /> : <Copy size={15} />}
     </button>
   )
 }
@@ -180,7 +181,7 @@ function formatBalance(value?: string): string {
 
 function BalanceGrid({ balance }: { balance: Balance }) {
   return (
-    <div className="balance-grid balance-grid-compact">
+    <div>
       <div className="balance-item">
         <span className="balance-label">Transparent</span>
         <span className="balance-value">{formatBalance(balance.transparent)}</span>
@@ -190,7 +191,7 @@ function BalanceGrid({ balance }: { balance: Balance }) {
         <span className="balance-value">{formatBalance(balance.shielded)}</span>
       </div>
       <div className="balance-item">
-        <span className="balance-label">Bonsai (Quantum-Safe)</span>
+        <span className="balance-label">Quantum-Safe</span>
         <span className="balance-value">{formatBalance(balance.bonsai)}</span>
       </div>
       <div className="balance-item">
@@ -198,7 +199,7 @@ function BalanceGrid({ balance }: { balance: Balance }) {
         <span className="balance-value highlight">{formatBalance(balance.total)}</span>
       </div>
       {balance.available != null && (
-        <div className="balance-item balance-item-full">
+        <div className="balance-item">
           <span className="balance-label">Available</span>
           <span className="balance-value">{formatBalance(balance.available)}</span>
         </div>
@@ -359,7 +360,9 @@ function ZcashExample({
 }) {
   const isInstalled = !!noirWallet
   const [addresses, setAddresses] = useState<ZcashConnectResult | null>(null)
+  const [addressResult, setAddressResult] = useState('')
   const [balance, setBalance] = useState<ZcashBalanceResult | null>(null)
+  const [balanceLoading, setBalanceLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const connected = !!addresses
@@ -438,6 +441,7 @@ function ZcashExample({
   const refreshBalance = useCallback(async () => {
     if (!noirWallet || balanceRequest.current === null) return
     const request = ++balanceRequest.current
+    setBalanceLoading(true)
     setError(null)
     try {
       const result = await noirWallet.zcash.getBalance()
@@ -446,6 +450,8 @@ function ZcashExample({
       if (request === balanceRequest.current) {
         setError(err instanceof Error ? err.message : 'Failed to load balances')
       }
+    } finally {
+      if (request === balanceRequest.current) setBalanceLoading(false)
     }
   }, [noirWallet])
 
@@ -478,6 +484,21 @@ function ZcashExample({
       onAuthorizationChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Connection failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const queryAddresses = async () => {
+    if (!noirWallet) return
+    setLoading(true)
+    setError(null)
+    setAddressResult('')
+    try {
+      const result = await noirWallet.zcash.getAddresses()
+      setAddressResult(JSON.stringify(result, null, 2))
+    } catch (error) {
+      setError(formatError(error))
     } finally {
       setLoading(false)
     }
@@ -652,77 +673,35 @@ function ZcashExample({
     { id: 'send', label: 'Send' },
     { id: 'signing', label: 'Sign & Verify' },
     { id: 'tools', label: 'Tools' },
-    { id: 'batch', label: 'Batch' }
+    { id: 'batch', label: 'Wallets' }
   ]
 
   return (
-    <div className="app">
-      <header className="header">
-        <div className="header-content">
-          <div className="logo">
-            <a href={import.meta.env.BASE_URL} className="logo-link">
-              <img
-                src={`${import.meta.env.BASE_URL}logo.png`}
-                alt="Noir Wallet"
-                className="logo-img"
-              />
-              <span className="logo-text">
-                <span className="logo-noir">Noir </span>
-                <span className="logo-wallet">Wallet</span>
-              </span>
-            </a>
-            <span className="logo-badge">SDK Example V2</span>
-          </div>
-          <div className="header-status">
-            {!isInstalled && <span className="status-badge unavailable">Not detected</span>}
-            {isInstalled && !connected && (
-              <span className="status-badge ready">Provider ready</span>
-            )}
-            {connected && <span className="status-badge connected">Connected</span>}
-          </div>
-        </div>
-      </header>
-
-      <main className="main">
-        <section className="page-intro">
-          <div>
-            <p className="eyebrow">Noir Wallet developer tools</p>
-            <h1>Multichain SDK Playground</h1>
-          </div>
-        </section>
-        <ProviderSwitcher {...exampleNavigation} />
+    <ExampleLayout
+      navigation={exampleNavigation}
+      available={isInstalled}
+      connected={connected}
+      label="Zcash"
+      iconUrl={getExampleChainIconUrl('zcash')}
+      actions={
+        !connected && (
+          <button className="btn btn-secondary btn-sm" onClick={connect} disabled={loading}>
+            {loading ? 'Connecting…' : 'Connect Zcash'}
+          </button>
+        )
+      }
+    >
+      <div className="zcash-tools">
         {error && <div className="message error">{error}</div>}
-
         {!isInstalled && (
-          <div className="card install-prompt">
-            <div className="empty-state-icon">N</div>
-            <p>Install Noir Wallet to sign messages and send transactions.</p>
-          </div>
+          <p className="message">Install Noir Wallet to sign messages and send transactions.</p>
         )}
-
-        {isInstalled && !connected && (
-          <div className="card connect-section">
-            <ExampleChainIcon
-              className="empty-state-icon"
-              iconUrl={getExampleChainIconUrl('zcash')}
-              label="Zcash"
-            />
-            <p>Authorize this example to access the selected Noir Wallet account.</p>
-            <button className="btn btn-primary" onClick={connect} disabled={loading}>
-              {loading ? (
-                <>
-                  <span className="spinner"></span>
-                  Connecting...
-                </>
-              ) : (
-                'Connect Noir Wallet'
-              )}
-            </button>
-          </div>
+        {!connected && (
+          <details className="offline-verification">
+            <summary>Verify a signature offline</summary>
+            {verification}
+          </details>
         )}
-
-        {!connected && verification}
-
         {connected && (
           <>
             <nav className="tab-nav">
@@ -730,24 +709,28 @@ function ZcashExample({
                 <button
                   key={tab.id}
                   className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
+                  aria-pressed={activeTab === tab.id}
                   onClick={() => setActiveTab(tab.id)}
                 >
                   {tab.label}
                 </button>
               ))}
-              <button
-                className="btn btn-danger btn-xs tab-disconnect"
-                onClick={disconnect}
-                disabled={loading}
-              >
-                Disconnect
-              </button>
             </nav>
 
             {activeTab === 'overview' && (
               <div className="tab-panel grid-2">
                 <div className="card card-compact">
-                  <h2>Account</h2>
+                  <div className="card-header">
+                    <h2>Account</h2>
+                    <button
+                      className="btn btn-secondary btn-xs"
+                      disabled={loading}
+                      title="zcash.getAddresses()"
+                      onClick={queryAddresses}
+                    >
+                      Fetch addresses
+                    </button>
+                  </div>
                   <div className="account-addresses">
                     {ACCOUNT_ADDRESSES.map(({ id, label }) => {
                       const address = addresses[id]
@@ -767,17 +750,33 @@ function ZcashExample({
                         </div>
                       )
                     })}
+                    {addressResult && (
+                      <details className="session-response">
+                        <summary title="zcash.getAddresses()">View address response (JSON)</summary>
+                        <pre className="result-code">{addressResult}</pre>
+                      </details>
+                    )}
                   </div>
                 </div>
 
                 <div className="card card-compact">
                   <div className="card-header">
                     <h2>Balance</h2>
-                    <button className="btn btn-secondary btn-xs" onClick={refreshBalance}>
-                      Refresh
+                    <button
+                      className="btn btn-secondary btn-xs"
+                      onClick={refreshBalance}
+                      disabled={balanceLoading}
+                    >
+                      <RefreshCw size={14} aria-hidden="true" /> Refresh
                     </button>
                   </div>
-                  {balance && <BalanceGrid balance={balance} />}
+                  {balance ? (
+                    <BalanceGrid balance={balance} />
+                  ) : (
+                    <p role="status" className="card-hint">
+                      {balanceLoading ? 'Loading balance…' : 'Balance unavailable'}
+                    </p>
+                  )}
                   {balance && (
                     <div className="btn-row">
                       {(['transparent', 'bonsai'] as const).map(source => {
@@ -1171,7 +1170,7 @@ function ZcashExample({
                 <div className="card card-compact">
                   <div className="card-header">
                     <h2>Multi-wallet access</h2>
-                    <div className="btn-row">
+                    <div className="provider-actions">
                       <button
                         className="btn btn-primary btn-xs"
                         onClick={connect}
@@ -1188,13 +1187,18 @@ function ZcashExample({
                           Refresh Balances
                         </button>
                       )}
+                      <button
+                        className="btn btn-secondary btn-xs"
+                        title="zcash.disconnect()"
+                        onClick={disconnect}
+                        disabled={loading}
+                      >
+                        Disconnect site
+                      </button>
                     </div>
                   </div>
                   {batchAccounts.length === 0 && !error && (
-                    <div className="message">
-                      No wallets authorized yet. Click "Connect Multiple" and pick wallets in the
-                      popup.
-                    </div>
+                    <div className="message">No additional wallets authorized.</div>
                   )}
                   {batchAccounts.length > 0 && (
                     <div className="batch-list">
@@ -1246,12 +1250,8 @@ function ZcashExample({
             )}
           </>
         )}
-      </main>
-
-      <footer className="footer">
-        <p>Noir Wallet SDK Example V2</p>
-      </footer>
-    </div>
+      </div>
+    </ExampleLayout>
   )
 }
 

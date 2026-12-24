@@ -682,8 +682,8 @@ test.describe('quote deposit transfer client', () => {
 
     const binding = createRheaSwapBinding({
       source,
-      destinationAssetId: 'near:mainnet/slip44:397',
-      destinationChainId: 'near:mainnet',
+      portfolio: null,
+      purpose: 'wallet-swap',
       tokenIn,
       tokenOut,
       quote,
@@ -710,8 +710,8 @@ test.describe('quote deposit transfer client', () => {
     }
     const input = {
       source,
-      destinationAssetId: 'eip155:1/slip44:60',
-      destinationChainId: 'eip155:1',
+      portfolio: null,
+      purpose: 'private-swap',
       tokenIn: token,
       tokenOut: token,
       quote: {

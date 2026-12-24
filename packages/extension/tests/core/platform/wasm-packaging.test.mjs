@@ -20,6 +20,9 @@ const multichainSyncScript = path.resolve(
   '../../scripts/sync-multichain-wasm-pkg.mjs'
 )
 const zcashSyncScript = path.resolve(extensionDir, '../../scripts/sync-wasm-pkg.js')
+const { sourceCommit: zcashCommit } = JSON.parse(
+  await readFile(path.resolve(extensionDir, '../../scripts/zcash-wasm-source.lock.json'), 'utf8')
+)
 const buildSurfaceScript = path.join(extensionDir, 'scripts/verify-build-surface.mjs')
 const pinnedZcashRuntime = path.join(extensionDir, 'src/core/zcash/pinned-wasm.ts')
 const zcashWorker = path.join(extensionDir, 'src/core/worker/zcash.worker.ts')
@@ -210,17 +213,20 @@ test.describe('WASM package integrity', () => {
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: 'zcash-wallet-c01da7a-v1',
-        sourceCommit: 'c01da7a0ea1ca01996931273a1912318c044cfb0',
+        abiVersion: `zcash-wallet-${zcashCommit.slice(0, 7)}-v1`,
+        sourceCommit: zcashCommit,
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
     expect(zcashManifest.capabilities).toContain('credential.validate-12')
     expect(zcashManifest.capabilities).not.toContain('credential.create-12')
+    expect(zcashManifest.capabilities).toContain('zcash.bonsai.interruptible-receive')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.mainnet')
     expect(zcashManifest.capabilities).toContain('zcash.bonsai.testnet')
+    expect(zcashManifest.capabilities).toContain('zcash.message.bonsai.sign')
     expect(zcashManifest.capabilities).toContain('zcash.sync.interruptible-batch')
     expect(zcashManifest.capabilities).toContain('zcash.lightwalletd.failover')
+    expect(zcashManifest.capabilities).toContain('zcash.transaction.parallel-broadcast')
     expect(zcashManifest.capabilities).toContain('zcash.mempool.scan')
     await expect(
       verifyWasmPackageIntegrity(multichainPackageDir, multichainManifest)
@@ -250,7 +256,7 @@ test.describe('WASM package integrity', () => {
     const source = await readFile(zcashSyncScript, 'utf8')
     const ignoredPaths = await readFile(prettierIgnore, 'utf8')
 
-    expect(source).toContain("const SOURCE_COMMIT = 'c01da7a0ea1ca01996931273a1912318c044cfb0'")
+    expect(source).toContain(`const SOURCE_COMMIT = '${zcashCommit}'`)
     expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
     expect(source).toContain("const WASM_OPT_VERSION = '117'")
     expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')

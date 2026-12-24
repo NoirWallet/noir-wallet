@@ -12,6 +12,7 @@ import type { SigningInteraction } from '@/infrastructure/keyring/multichain/sig
 import type { DAppExecutionMode } from '@/core/dapp/dapp-execution-mode'
 import type { DAppHandler } from './dapp-handler'
 import type { DAppChainAccountDescriptor } from './dapp-chain-account-catalog'
+import { dappApprovalMetadata, type DAppTabInfo } from './dapp-document'
 import {
   activeDAppSessionAccountMatches,
   selectDAppSessionAccounts,
@@ -89,11 +90,7 @@ export interface NativeTransferDAppRequest {
   readonly params?: readonly unknown[]
 }
 
-export interface NativeTransferDAppTabInfo {
-  readonly title?: string
-  readonly favIconUrl?: string
-  readonly pageUrl?: string
-}
+export type NativeTransferDAppTabInfo = DAppTabInfo
 
 interface ActiveDAppAccount<
   Context extends ActiveNativeTransferContext = ActiveNativeTransferContext
@@ -191,6 +188,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
   const { chainId, operation, summary, payloadFingerprint, expiresAt, commandId } = prepared
   const validate = async () => {
     assertNativeAuthorization(active, await options.loadAuthorizedAccount(origin))
+    await tabInfo.sourceDocument?.check()
     if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt)
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
@@ -214,8 +212,7 @@ export async function confirmNativeDAppSigning<Action extends string>(
       chainName: options.network.displayName,
       review: { chainId, operation, summary, payloadFingerprint, expiresAt },
       ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved)
       throw new NativeTransferProviderError(4001, `User rejected the ${operation} request.`)
@@ -273,6 +270,7 @@ export async function confirmNativeDAppSigningBatch<Action extends string>(
   const expiresAt = Math.min(...prepared.map(item => item.expiresAt))
   const validate = async () => {
     assertNativeAuthorization(active, await options.loadAuthorizedAccount(origin))
+    await tabInfo.sourceDocument?.check()
     if (!Number.isSafeInteger(expiresAt) || Date.now() >= expiresAt)
       throw new NativeTransferProviderError(4100, 'The signing request expired. Review it again.')
   }
@@ -340,8 +338,7 @@ export async function confirmNativeDAppSigningBatch<Action extends string>(
         expiresAt
       },
       ...(request.executionMode === undefined ? {} : { executionMode: request.executionMode }),
-      ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-      ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+      ...dappApprovalMetadata(tabInfo)
     })
     if (!decision.approved)
       throw new NativeTransferProviderError(4001, `User rejected the ${first.operation} request.`)
@@ -644,8 +641,7 @@ export class BackgroundNativeTransferDAppHandler<
           required: accountRefsEqual(item.reference, active.reference)
         })),
         preselectedIds,
-        ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-        ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
+        ...dappApprovalMetadata(tabInfo)
       }
     )
     if (!decision.approved) {
@@ -667,6 +663,7 @@ export class BackgroundNativeTransferDAppHandler<
           `The active ${this.options.familyName} account must remain authorized.`
         )
       }
+      await tabInfo.sourceDocument?.check()
       await this.options.manager.setChainAuthorizedAccounts(
         origin,
         tabInfo,

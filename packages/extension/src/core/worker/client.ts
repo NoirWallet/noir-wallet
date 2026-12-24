@@ -32,7 +32,7 @@ import type {
 } from './types'
 import type { Network } from '@/types'
 import { DEFAULT_NETWORK, getNetworkConfig } from '@/lib/runtime-network'
-import { DedupPromise, ReadyFlag, TimeoutError } from '@/lib/async-utils'
+import { DedupPromise, ReadyFlag, TimeoutError, waitForSharedPromise } from '@/lib/async-utils'
 import { WALLET_CONFIG } from '@/config/wallet'
 import { PRIVATE_TRANSPORT } from '@/config/private-transport'
 import {
@@ -50,6 +50,7 @@ import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { decodeWorkerRpcError, type WorkerRpcErrorResponse } from './rpc-errors'
 import { readZeroIndexerOptionsForWorker } from '@/infrastructure/chains/zero-indexer-preferences'
 import type { ZeroIndexerOptions } from '@/core/zcash/zero-indexer'
+import { saveWalletDb } from '@/lib/indexed-db'
 
 const { LIGHT, MEDIUM, WASM_HEAVY, TRANSACTION } = WALLET_CONFIG.SYNC.RPC_TIMEOUT_MS
 const syncOwner: SyncOwner = {
@@ -143,6 +144,7 @@ const RPC_TIMEOUTS: Record<string, number> = {
   'wallet.interruptSyncBatch': LIGHT,
   'wallet.processTransparentHistory': WASM_HEAVY,
   'wallet.cancelTransparentHistory': LIGHT,
+  'credential.cancelBonsaiReceiveAddresses': LIGHT,
   'wallet.syncSessionSetup': WASM_HEAVY,
   'wallet.syncNextBatch': WASM_HEAVY,
   'wallet.dbToBytes': WASM_HEAVY,
@@ -194,6 +196,9 @@ const LIGHTWALLETD_NETWORK_METHODS = new Set([
 export function getRpcTimeout(method: string, fallbackCount = 0): number {
   const timeout = RPC_TIMEOUTS[method] || RPC_TIMEOUTS.default
   if (!fallbackCount || !LIGHTWALLETD_NETWORK_METHODS.has(method)) return timeout
+  // The wallet's direct 10 s per request: one for the primary node, two for each fallback. A
+  // wallet built while requests are routed allows each one longer; its caller stops waiting
+  // here all the same, and the page's own bound on an estimate is shorter still.
   return Math.max(timeout, (1 + 2 * fallbackCount) * 10_000 + 5_000)
 }
 
@@ -968,13 +973,47 @@ export class ZcashWorkerClient {
     return this.request('wallet.getBonsaiStatus', { walletId: this.wid() })
   }
 
-  async getBonsaiReceiveAddresses(network: Network, globalUnlockEpoch: string) {
-    await this.ensureInitialized()
-    return this.request('credential.getBonsaiReceiveAddresses', {
-      walletId: this.wid(),
-      network,
-      globalUnlockEpoch
-    })
+  async getBonsaiReceiveAddresses(
+    network: Network,
+    globalUnlockEpoch: string,
+    signal: AbortSignal
+  ): Promise<RPCSchema['credential.getBonsaiReceiveAddresses']['response']> {
+    if (signal.aborted) return []
+    await waitForSharedPromise(this.ensureInitialized(), signal)
+    const method = 'credential.getBonsaiReceiveAddresses'
+    const target = { walletId: this.wid(), requestId: crypto.randomUUID() }
+    const payload = { ...target, network, globalUnlockEpoch }
+    return forwardToOffscreen(
+      method,
+      payload,
+      undefined,
+      async timeout => {
+        if (signal.aborted) return { result: [] }
+        const request = sendOffscreenRpcOnce(method, payload, timeout)
+        const cancelMethod = 'credential.cancelBonsaiReceiveAddresses'
+        let cancellation: Promise<unknown> | undefined
+        const cancel = () => {
+          cancellation ??= sendOffscreenRpcOnce(
+            cancelMethod,
+            target,
+            getRpcTimeout(cancelMethod)
+          ).catch(() => {})
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+        try {
+          const response = await request
+          return signal.aborted ? { result: [] } : response
+        } catch (error) {
+          cancel()
+          await cancellation
+          if (signal.aborted) return { result: [] }
+          throw error
+        } finally {
+          signal.removeEventListener('abort', cancel)
+        }
+      },
+      this.lightwalletdFallbackUrls.length
+    )
   }
 
   async getBonsaiAccountPage(
@@ -1181,7 +1220,6 @@ export class ZcashWorkerClient {
       })
       if (options?.requireWrite && saved !== true) throw new Error('Wallet snapshot was not saved')
     } else {
-      const { saveWalletDb } = await import('@/lib/indexed-db')
       const result = await this.requestToWorker('wallet.dbToBytes', { walletId: this.wid() })
       const chunks = (Array.isArray(result) ? result : [result]).map(c =>
         c instanceof Uint8Array ? c : new Uint8Array(c as ArrayBuffer)

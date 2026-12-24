@@ -331,6 +331,7 @@ export class BackgroundNearDAppHandler {
       const result = await this.options.runActiveOperation(async () => {
         const current = await this.loadExecutionAccount(origin)
         assertNativeAuthorization(account, current)
+        await tabInfo.sourceDocument?.check()
         try {
           return await this.options.rpc.broadcastSignedTransactionAndWait(transaction)
         } catch (error) {

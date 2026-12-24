@@ -25,6 +25,7 @@ export interface ReadEvmPortfolioInput {
   readonly assets: AssetRegistry
   readonly rpc: EvmBalanceRpc
   readonly preferredBalanceRpc?: EvmContractRpc
+  readonly onBlockHeight?: (height: number) => void
   readonly privateAddress?: string
   readonly publicOnly?: boolean
   readonly signal?: AbortSignal
@@ -175,7 +176,8 @@ export async function readEvmPortfolioSource(
         input.preferredBalanceRpc,
         assets,
         addresses,
-        input.signal
+        input.signal,
+        input.onBlockHeight
       )
     : undefined
   let fallbackError: EvmRpcError | undefined

@@ -1,6 +1,8 @@
+import { waitForSharedPromise } from '@/lib/async-utils'
 import type { RPCMethod } from './types'
 
 export const CONCURRENT_WALLET_READS: ReadonlySet<RPCMethod> = new Set<RPCMethod>([
+  'credential.getBonsaiReceiveAddresses',
   'wallet.getAccountHdIndex',
   'wallet.getAccountBirthday',
   'wallet.getUnifiedAddresses',
@@ -21,8 +23,8 @@ export class WalletOperationQueue {
     return this.operations.keys()
   }
 
-  runRead<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
-    return this.enqueue(walletId, operation, 'read')
+  runRead<T>(walletId: string, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.enqueue(walletId, operation, 'read', signal)
   }
 
   run<T>(walletId: string, operation: () => Promise<T>): Promise<T> {
@@ -50,7 +52,8 @@ export class WalletOperationQueue {
   private async enqueue<T>(
     walletId: string,
     operation: () => Promise<T>,
-    mode: 'read' | 'write' | 'lifecycle'
+    mode: 'read' | 'write' | 'lifecycle',
+    signal?: AbortSignal
   ): Promise<T> {
     let wallet = this.operations.get(walletId)
     if (!wallet) {
@@ -59,7 +62,11 @@ export class WalletOperationQueue {
     }
     const pending = [this.globalLifecycle, mode === 'read' ? wallet.lifecycle : wallet.write]
     if (mode === 'lifecycle') pending.push(...wallet.reads)
-    const result = Promise.allSettled(pending).then(() => operation())
+    const ready = Promise.allSettled(pending)
+    const result = (signal ? waitForSharedPromise(ready, signal) : ready).then(() => {
+      signal?.throwIfAborted()
+      return operation()
+    })
     if (mode === 'read') wallet.reads.add(result)
     else wallet.write = result
     if (mode === 'lifecycle') wallet.lifecycle = result

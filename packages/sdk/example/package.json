@@ -9,11 +9,12 @@
     "dev": "pnpm run build:deps && vite",
     "build": "pnpm run build:deps && tsc && vite build",
     "preview": "vite preview",
-    "type-check": "tsc --noEmit"
+    "type-check": "pnpm run build:deps && tsc --noEmit"
   },
   "dependencies": {
     "@noir-wallet/sdk": "workspace:*",
     "@noir-wallet/zcash-verify": "workspace:*",
+    "lucide-react": "0.468.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "viem": "^2.55.19"

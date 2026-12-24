@@ -49,7 +49,10 @@ function getSwapQuoteErrorMessage(error: unknown): string {
 /**
  * Fetches cross-chain swap quote from the API
  */
-export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
+export async function fetchQuote(
+  params: QuoteParams,
+  endpoint?: { readonly apiUrl?: string; readonly accessToken?: string }
+): Promise<QuoteResult> {
   assertMainnetProtocolFeature('Swap')
   try {
     const requestBody = createOneClickQuoteRequest({
@@ -58,6 +61,12 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       amount: params.amount,
       refundTo: params.refundTo,
       recipient: params.recipient,
+      ...(params.gasDepositsChainFamily
+        ? {
+            gasDepositsChainFamily: params.gasDepositsChainFamily,
+            gasDepositsAddress: params.gasDepositsAddress
+          }
+        : {}),
       dry: false,
       swapType: 'EXACT_INPUT',
       refundType: 'ORIGIN_CHAIN',
@@ -71,7 +80,8 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
       requestBody,
       (url, init) => request(url, { ...init, timeoutMs: 20_000, maxBytes: 1024 * 1024 }),
       { viewer: params.viewer, signal: params.signal },
-      __RHEA_SWAP_ACCESS_TOKEN__
+      endpoint?.accessToken ?? __RHEA_SWAP_ACCESS_TOKEN__,
+      endpoint?.apiUrl
     )
 
     if (isRecord(data) && data.quote) {
@@ -93,6 +103,10 @@ export async function fetchQuote(params: QuoteParams): Promise<QuoteResult> {
             'recipientType',
             'depositType'
           ].some(key => echoed[key] !== requestBody[key as keyof typeof requestBody]) ||
+          (params.gasDepositsChainFamily !== undefined &&
+            (['gasDepositsChainFamily', 'gasDepositsAddress'] as const).some(
+              key => echoed[key] !== undefined && echoed[key] !== requestBody[key]
+            )) ||
           !sameAddress(echoed.refundTo, requestBody.refundTo) ||
           !sameAddress(echoed.recipient, requestBody.recipient) ||
           !matchesOneClickQuoteViewer(echoed, params.viewer) ||

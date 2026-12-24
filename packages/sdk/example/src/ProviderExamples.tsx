@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
+  ChevronDown,
+  ChevronRight,
+  Coins,
+  Database,
+  LogOut,
+  Play,
+  Plus,
+  Wallet
+} from 'lucide-react'
+import {
   addEvmNetwork,
   detectBitcoinProvider,
   detectEvmProvider,
@@ -33,7 +43,11 @@ import {
   parseEvmNetworkRequest,
   type EvmNetworkExample
 } from './evm-network-catalog'
-import { buildExampleMultichainSessionRequest } from './multichain-session-request'
+import {
+  buildExampleMultichainSessionRequest,
+  sessionReadLabel,
+  sessionResultSummary
+} from './multichain-session-request'
 
 const NOIR_TEST_BENCH_ABI = [
   {
@@ -84,7 +98,7 @@ export interface ExampleNavigationProps {
   onSyncEvmNetwork: (network: EvmNetworkExample) => void
 }
 
-export function ExampleChainIcon({
+function ExampleChainIcon({
   iconUrl,
   label,
   className
@@ -97,17 +111,242 @@ export function ExampleChainIcon({
     <span className={`${className} example-chain-icon`} aria-hidden="true">
       <span>{label.slice(0, 1)}</span>
       <img
+        key={iconUrl}
         src={iconUrl}
         alt=""
-        onError={event => {
-          event.currentTarget.hidden = true
+        onLoad={event => {
+          event.currentTarget.style.visibility = 'visible'
         }}
       />
     </span>
   )
 }
 
-export function ProviderSwitcher({
+function MultichainSessionBar({
+  networkMode,
+  selectedEvmNetwork,
+  evmChainId
+}: Pick<ExampleNavigationProps, 'networkMode' | 'selectedEvmNetwork' | 'evmChainId'>) {
+  const [session, setSession] = useState<Caip25Session | null>(null)
+  const [sessionLoading, setSessionLoading] = useState(false)
+  const [sessionError, setSessionError] = useState<string | null>(null)
+  const [result, setResult] = useState<{ summary: string; json: string } | null>(null)
+  const [showData, setShowData] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [query, setQuery] = useState('getTokenList')
+  const revision = useRef(0)
+  const wallet = getNoirWallet()
+  const multichain = wallet?.multichain
+  useEffect(() => {
+    if (!multichain) return
+    const initial = revision.current
+    const handleSessionChanged = (next: Caip25Session | null) => {
+      revision.current++
+      setResult(null)
+      setNotice('')
+      setSessionError(null)
+      setSession(next && Object.keys(next.scopes).length > 0 ? next : null)
+    }
+    multichain.on('wallet_sessionChanged', handleSessionChanged)
+    void multichain
+      .getSession()
+      .then(next => {
+        if (initial === revision.current) handleSessionChanged(next)
+      })
+      .catch(error => {
+        if (initial === revision.current) setSessionError(formatError(error))
+      })
+    return () => {
+      revision.current++
+      multichain.removeListener('wallet_sessionChanged', handleSessionChanged)
+    }
+  }, [multichain])
+
+  const reads = Object.entries(session?.scopes ?? {}).flatMap(([scope, grant]) =>
+    grant.methods
+      .filter(method =>
+        ['eth_chainId', 'eth_accounts', 'zcash_getAccounts', 'getAccounts'].includes(method)
+      )
+      .map(method => ({ scope, request: { method } }))
+  )
+  const selected = reads.find(({ scope, request }) => `${scope}/${request.method}` === query)
+  const canListTokens = typeof multichain?.getTokenList === 'function'
+  const currentQuery =
+    selected || (query === 'getTokenList' && canListTokens) ? query : 'getSession'
+
+  const run = async (
+    action: 'connect' | 'revoke' | 'openNetworkManager' | 'openTokenManager' | 'query'
+  ) => {
+    if (!multichain || !wallet || sessionLoading) return
+    const current = ++revision.current
+    setSessionLoading(true)
+    setSessionError(null)
+    setNotice('')
+    setResult(null)
+    try {
+      if (action === 'connect') {
+        const next = await multichain.createSession(
+          buildExampleMultichainSessionRequest(
+            wallet,
+            networkMode,
+            evmChainId && !getEvmNetworkExample(evmChainId)
+              ? evmChainId
+              : selectedEvmNetwork.request.chainId
+          )
+        )
+        if (current === revision.current) setSession(next)
+      } else if (action === 'revoke') {
+        await multichain.revokeSession()
+        if (current === revision.current) setSession(null)
+      } else if (action === 'query') {
+        const response = selected
+          ? await multichain.invokeMethod(selected)
+          : currentQuery === 'getTokenList'
+            ? await multichain.getTokenList()
+            : await multichain.getSession()
+        if (current === revision.current) {
+          const summary = sessionResultSummary(selected?.request.method ?? currentQuery, response)
+          setResult({ summary, json: JSON.stringify(response, null, 2) })
+        }
+      } else {
+        if (action === 'openNetworkManager') await multichain.openNetworkManager()
+        else await multichain.openTokenManager()
+        if (current === revision.current) {
+          setNotice(
+            action === 'openNetworkManager' ? 'Add Networks opened' : 'Token Manager opened'
+          )
+        }
+      }
+    } catch (error) {
+      if (current === revision.current) setSessionError(formatError(error))
+    } finally {
+      setSessionLoading(false)
+    }
+  }
+
+  const count = Object.keys(session?.scopes ?? {}).length
+  return (
+    <section className="multichain-session-bar" aria-label="Wallet connection">
+      <div className="session-summary">
+        <Wallet size={19} aria-hidden="true" />
+        <strong>
+          {session
+            ? `${count} ${count === 1 ? 'network' : 'networks'} connected`
+            : multichain
+              ? 'Wallet not connected'
+              : 'Noir Wallet not detected'}
+        </strong>
+      </div>
+      {session && multichain ? (
+        <>
+          <div className="provider-actions">
+            {typeof multichain.openNetworkManager === 'function' && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                title="multichain.openNetworkManager()"
+                disabled={sessionLoading}
+                onClick={() => void run('openNetworkManager')}
+              >
+                <Plus size={16} aria-hidden="true" /> Add Networks
+              </button>
+            )}
+            {typeof multichain.openTokenManager === 'function' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title="multichain.openTokenManager()"
+                disabled={sessionLoading}
+                onClick={() => void run('openTokenManager')}
+              >
+                <Coins size={16} aria-hidden="true" /> Manage Tokens
+              </button>
+            )}
+            <button
+              className="btn btn-secondary btn-sm"
+              aria-expanded={showData}
+              onClick={() => setShowData(!showData)}
+            >
+              <Database size={15} aria-hidden="true" /> Wallet data{' '}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              title="Disconnect all networks"
+              disabled={sessionLoading}
+              onClick={() => void run('revoke')}
+            >
+              <LogOut size={15} aria-hidden="true" /> Disconnect all
+            </button>
+          </div>
+          {showData && (
+            <div className="session-query">
+              <select
+                className="input input-sm"
+                aria-label="Session query"
+                value={currentQuery}
+                disabled={sessionLoading}
+                onChange={event => {
+                  setQuery(event.target.value)
+                  setResult(null)
+                  setNotice('')
+                  setSessionError(null)
+                }}
+              >
+                <option value="getSession">Connected networks and permissions</option>
+                {canListTokens && <option value="getTokenList">Token list</option>}
+                {reads.map(({ scope, request }) => (
+                  <option key={`${scope}/${request.method}`} value={`${scope}/${request.method}`}>
+                    {sessionReadLabel(scope, request.method)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title={selected ? `invokeMethod · ${currentQuery}` : `multichain.${currentQuery}()`}
+                disabled={sessionLoading}
+                onClick={() => void run('query')}
+              >
+                <Play size={14} aria-hidden="true" /> Run query
+              </button>
+              {result && (
+                <details className="session-response">
+                  <summary>{result.summary} · View JSON</summary>
+                  <div className="label">
+                    {selected ? `invokeMethod · ${currentQuery}` : `${currentQuery}()`}
+                  </div>
+                  <pre className="result-code">{result.json}</pre>
+                </details>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        multichain && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            title="multichain.createSession()"
+            disabled={sessionLoading}
+            onClick={() => void run('connect')}
+          >
+            {sessionLoading ? 'Connecting…' : 'Connect all networks'}
+          </button>
+        )
+      )}
+      {sessionError && (
+        <span className="multichain-session-error" role="alert">
+          {sessionError}
+        </span>
+      )}
+      {notice && <span role="status">{notice}</span>}
+    </section>
+  )
+}
+
+function ProviderSwitcher({
   active,
   onChange,
   networkMode,
@@ -116,65 +355,6 @@ export function ProviderSwitcher({
   onSelectEvmNetwork,
   evmChainId
 }: ExampleNavigationProps) {
-  const [session, setSession] = useState<Caip25Session | null>(null)
-  const [sessionLoading, setSessionLoading] = useState(false)
-  const [sessionError, setSessionError] = useState<string | null>(null)
-  const wallet = getNoirWallet()
-  const multichain = wallet?.multichain
-  useEffect(() => {
-    if (!multichain) return
-    let active = true
-    const applySession = (next: Caip25Session | null) => {
-      if (active) setSession(next && Object.keys(next.scopes).length > 0 ? next : null)
-    }
-    const handleSessionChanged = (next: Caip25Session) => applySession(next)
-    multichain.on('wallet_sessionChanged', handleSessionChanged)
-    void multichain
-      .getSession()
-      .then(applySession)
-      .catch(() => {})
-    return () => {
-      active = false
-      multichain.removeListener('wallet_sessionChanged', handleSessionChanged)
-    }
-  }, [multichain])
-
-  const createMultichainSession = async () => {
-    if (!multichain || !wallet) return
-    setSessionLoading(true)
-    setSessionError(null)
-    try {
-      const next = await multichain.createSession(
-        buildExampleMultichainSessionRequest(
-          wallet,
-          networkMode,
-          evmChainId && !getEvmNetworkExample(evmChainId)
-            ? evmChainId
-            : selectedEvmNetwork.request.chainId
-        )
-      )
-      setSession(next)
-    } catch (error) {
-      setSessionError(formatError(error))
-    } finally {
-      setSessionLoading(false)
-    }
-  }
-
-  const revokeMultichainSession = async () => {
-    if (!multichain) return
-    setSessionLoading(true)
-    setSessionError(null)
-    try {
-      await multichain.revokeSession()
-      setSession(null)
-    } catch (error) {
-      setSessionError(formatError(error))
-    } finally {
-      setSessionLoading(false)
-    }
-  }
-
   const options = [
     {
       id: 'zcash' as const,
@@ -197,168 +377,139 @@ export function ProviderSwitcher({
       id: 'near' as const,
       label: networkMode === 'mainnet' ? 'NEAR' : 'NEAR Testnet',
       iconUrl: getExampleChainIconUrl('near')
-    }
+    },
+    ...(evmChainId && !getEvmNetworkExample(evmChainId)
+      ? [
+          {
+            id: 'evm' as const,
+            label: `Custom EVM (${evmChainId})`,
+            iconUrl: getExampleChainIconUrl('custom-evm'),
+            network: undefined
+          }
+        ]
+      : [])
   ]
+  type Option = (typeof options)[number]
+  const keyOf = (option: Option) =>
+    option.id === 'evm' ? (option.network?.request.chainId ?? evmChainId) : option.id
+  const selected = active === 'evm' ? evmChainId || selectedEvmNetwork.request.chainId : active
+  const choose = (option: Option) => {
+    if (option.id === 'evm' && option.network) onSelectEvmNetwork(option.network)
+    onChange(option.id)
+  }
   return (
-    <nav className="provider-network-nav" aria-label="Provider examples">
-      <div className="multichain-session-bar">
-        <div>
-          <strong>CAIP-25 multichain session</strong>
-          <span>
-            {session
-              ? `${Object.keys(session.scopes).length} networks authorized`
-              : 'Connect once, then use every authorized provider.'}
-          </span>
-          {sessionError && <span className="multichain-session-error">{sessionError}</span>}
-        </div>
-        {session ? (
+    <nav className="provider-network-nav" aria-label="Networks">
+      <h2>Networks</h2>
+      <div className="network-mode-tabs" aria-label="Example network mode">
+        {(['mainnet', 'testnet'] as const).map(mode => (
           <button
+            key={mode}
             type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={sessionLoading}
-            onClick={() => void revokeMultichainSession()}
+            aria-pressed={networkMode === mode}
+            onClick={() => onNetworkModeChange(mode)}
           >
-            Revoke session
+            {mode === 'mainnet' ? 'Mainnet' : 'Testnet'}
           </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={!multichain || sessionLoading}
-            onClick={() => void createMultichainSession()}
-          >
-            {sessionLoading ? 'Connecting…' : 'Connect all networks'}
-          </button>
-        )}
+        ))}
       </div>
-      <div className="provider-network-nav-heading">
-        <div>
-          <span className="section-kicker">Provider examples</span>
-          <h2>Networks</h2>
-        </div>
-        <div className="network-mode-tabs" aria-label="Example network mode">
-          {(['mainnet', 'testnet'] as const).map(mode => (
-            <button
-              key={mode}
-              type="button"
-              className={networkMode === mode ? 'active' : ''}
-              aria-pressed={networkMode === mode}
-              onClick={() => onNetworkModeChange(mode)}
-            >
-              {mode === 'mainnet' ? 'Mainnet' : 'Testnet'}
-            </button>
-          ))}
-        </div>
-      </div>
+      <select
+        className="input network-select"
+        aria-label="Network"
+        value={selected}
+        onChange={event => {
+          const next = options.find(option => keyOf(option) === event.target.value)
+          if (next) choose(next)
+        }}
+      >
+        {options.map(option => (
+          <option key={keyOf(option)} value={keyOf(option)}>
+            {option.label}
+          </option>
+        ))}
+      </select>
       <div className="provider-network-grid">
-        {options.map(option => {
-          const selected =
-            active === option.id &&
-            (option.id !== 'evm' ||
-              (evmChainId
-                ? option.network.request.chainId === evmChainId
-                : option.network === selectedEvmNetwork))
-          return (
-            <button
-              key={option.id === 'evm' ? option.network.request.chainId : option.id}
-              type="button"
-              className={`provider-network-button ${selected ? 'active' : ''}`}
-              aria-label={option.label}
-              aria-pressed={selected}
-              onClick={() => {
-                if (option.id === 'evm') onSelectEvmNetwork(option.network)
-                onChange(option.id)
-              }}
-            >
-              <ExampleChainIcon
-                className="provider-network-icon-frame"
-                iconUrl={option.iconUrl}
-                label={option.label}
-              />
-              <span>{option.label}</span>
-            </button>
-          )
-        })}
-        {evmChainId && !getEvmNetworkExample(evmChainId) && (
+        {options.map(option => (
           <button
+            key={keyOf(option)}
             type="button"
-            className={`provider-network-button ${active === 'evm' ? 'active' : ''}`}
-            aria-label={`Custom EVM (${evmChainId})`}
-            aria-pressed={active === 'evm'}
-            onClick={() => onChange('evm')}
+            className="provider-network-button"
+            aria-pressed={selected === keyOf(option)}
+            onClick={() => choose(option)}
           >
             <ExampleChainIcon
               className="provider-network-icon-frame"
-              iconUrl={getExampleChainIconUrl('custom-evm')}
-              label="Custom EVM"
+              iconUrl={option.iconUrl}
+              label={option.label}
             />
-            <span>{`Custom EVM (${evmChainId})`}</span>
+            <span>{option.label}</span>
+            {selected === keyOf(option) && <ChevronRight size={16} aria-hidden="true" />}
           </button>
-        )}
+        ))}
       </div>
     </nav>
   )
 }
 
-function ExampleLayout({
+export function ExampleLayout({
   navigation,
   available,
   connected,
+  label,
+  iconUrl,
+  actions,
   children
 }: {
   navigation: ExampleNavigationProps
   available: boolean
   connected: boolean
+  label: string
+  iconUrl: string
+  actions: ReactNode
   children: ReactNode
 }) {
-  const statusClass = !available ? 'unavailable' : connected ? 'connected' : 'ready'
-  const statusLabel = !available
-    ? 'Provider unavailable'
-    : connected
-      ? 'Connected'
-      : 'Provider ready'
-
   return (
     <div className="app">
       <header className="header">
         <div className="header-content">
-          <div className="logo">
-            <a href={import.meta.env.BASE_URL} className="logo-link">
-              <img
-                src={`${import.meta.env.BASE_URL}logo.png`}
-                alt="Noir Wallet"
-                className="logo-img"
-              />
-              <span className="logo-text">
-                <span className="logo-noir">Noir </span>
-                <span className="logo-wallet">Wallet</span>
-              </span>
-            </a>
-            <span className="logo-badge">SDK Example V2</span>
-          </div>
-          <span className={`status-badge ${statusClass}`}>{statusLabel}</span>
+          <a href={import.meta.env.BASE_URL} className="logo-link">
+            <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="logo-img" />
+            <span>
+              Noir <span className="logo-wallet">Wallet</span>
+            </span>
+          </a>
+          <h1>SDK Playground</h1>
         </div>
       </header>
       <main className="main">
-        <section className="page-intro">
-          <div>
-            <p className="eyebrow">Noir Wallet developer tools</p>
-            <h1>Multichain SDK Playground</h1>
+        <MultichainSessionBar {...navigation} />
+        <div className="workspace">
+          <ProviderSwitcher {...navigation} />
+          <div className="network-workspace">
+            <div className="provider-summary">
+              <div className="provider-summary-copy">
+                <ExampleChainIcon className="provider-hero-icon" iconUrl={iconUrl} label={label} />
+                <div>
+                  <h2>{label}</h2>
+                  <span className={`status-badge ${connected ? 'connected' : ''}`}>
+                    {!available ? 'Unavailable' : connected ? 'Connected' : 'Not connected'}
+                  </span>
+                </div>
+              </div>
+              {available && actions && <div className="provider-actions">{actions}</div>}
+            </div>
+            {children}
           </div>
-        </section>
-        <ProviderSwitcher {...navigation} />
-        {children}
+        </div>
       </main>
-      <footer className="footer">
-        <p>Noir Wallet SDK Example V2</p>
-      </footer>
     </div>
   )
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message
-  return 'The wallet request failed.'
+export function formatError(error: unknown): string {
+  if (!(error instanceof Error) || !error.message) return 'The wallet request failed.'
+  return 'code' in error && typeof error.code === 'number'
+    ? `${error.code}: ${error.message}`
+    : error.message
 }
 
 function utf8ToHex(value: string): string {
@@ -782,22 +933,10 @@ export function EvmExample({ navigation }: { navigation: ExampleNavigationProps 
       navigation={{ ...navigation, evmChainId: chainId }}
       available={provider !== null}
       connected={account !== ''}
-    >
-      {!provider && <div className="message warning">EVM provider is not enabled.</div>}
-      <section className="provider-summary card">
-        <div className="provider-summary-copy">
-          <ExampleChainIcon
-            className="provider-hero-icon"
-            iconUrl={networkIconUrl}
-            label={networkLabel}
-          />
-          <div>
-            <p className="section-kicker">Selected provider</p>
-            <h2>EVM provider</h2>
-            <p>{networkLabel}</p>
-          </div>
-        </div>
-        <div className="provider-actions">
+      label={networkLabel}
+      iconUrl={networkIconUrl}
+      actions={
+        <>
           <button
             className="btn btn-primary"
             onClick={() => void connect()}
@@ -812,8 +951,10 @@ export function EvmExample({ navigation }: { navigation: ExampleNavigationProps 
           >
             Disconnect
           </button>
-        </div>
-      </section>
+        </>
+      }
+    >
+      {!provider && <div className="message warning">EVM provider is not enabled.</div>}
       <div className="tab-panel grid-2">
         <section className="card card-compact">
           <h2>Account &amp; network</h2>
@@ -1165,22 +1306,14 @@ export function BitcoinExample({ navigation }: { navigation: ExampleNavigationPr
     })
 
   return (
-    <ExampleLayout navigation={navigation} available={provider !== null} connected={account !== ''}>
-      {!provider && <div className="message warning">Bitcoin provider is not enabled.</div>}
-      <section className="provider-summary card">
-        <div className="provider-summary-copy">
-          <ExampleChainIcon
-            className="provider-hero-icon"
-            iconUrl={getExampleChainIconUrl('bitcoin')}
-            label="Bitcoin"
-          />
-          <div>
-            <p className="section-kicker">Selected provider</p>
-            <h2>Bitcoin provider</h2>
-            <p>Typed access to accounts, BIP-322 signatures, PSBTs, and transactions.</p>
-          </div>
-        </div>
-        <div className="provider-actions">
+    <ExampleLayout
+      navigation={navigation}
+      available={provider !== null}
+      connected={account !== ''}
+      label="Bitcoin"
+      iconUrl={getExampleChainIconUrl('bitcoin')}
+      actions={
+        <>
           <button
             className="btn btn-primary"
             onClick={() => void connect()}
@@ -1195,8 +1328,10 @@ export function BitcoinExample({ navigation }: { navigation: ExampleNavigationPr
           >
             Disconnect
           </button>
-        </div>
-      </section>
+        </>
+      }
+    >
+      {!provider && <div className="message warning">Bitcoin provider is not enabled.</div>}
       <div className="tab-panel grid-2">
         <section className="card card-compact">
           <h2>Account &amp; network</h2>
@@ -1466,22 +1601,14 @@ export function NativeTransferExample({
   }
 
   return (
-    <ExampleLayout navigation={navigation} available={provider !== null} connected={account !== ''}>
-      {!provider && <div className="message warning">{displayName} provider is not enabled.</div>}
-      <section className="provider-summary card">
-        <div className="provider-summary-copy">
-          <ExampleChainIcon
-            className="provider-hero-icon"
-            iconUrl={getExampleChainIconUrl(chain)}
-            label={displayName}
-          />
-          <div>
-            <p className="section-kicker">Mainnet &amp; Testnet provider</p>
-            <h2>{displayName} dApp provider</h2>
-            <p>Connect and request standard transaction or message signatures.</p>
-          </div>
-        </div>
-        <div className="provider-actions">
+    <ExampleLayout
+      navigation={navigation}
+      available={provider !== null}
+      connected={account !== ''}
+      label={displayName}
+      iconUrl={getExampleChainIconUrl(chain)}
+      actions={
+        <>
           <button
             className="btn btn-primary"
             disabled={!provider || busy}
@@ -1511,8 +1638,10 @@ export function NativeTransferExample({
           >
             Disconnect
           </button>
-        </div>
-      </section>
+        </>
+      }
+    >
+      {!provider && <div className="message warning">{displayName} provider is not enabled.</div>}
       <div className="tab-panel grid-2">
         <section className="card card-compact">
           <h2>{chain === 'near' ? 'Account & network' : 'Authorized account'}</h2>

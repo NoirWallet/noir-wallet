@@ -30,6 +30,8 @@ export interface QuoteParams {
   amount: string
   refundTo: string
   recipient: string
+  gasDepositsChainFamily?: 'evm' | 'solana' | 'near'
+  gasDepositsAddress?: string
   slippageTolerance?: number
   validateQuoteRequest?: boolean
   viewer: OneClickViewer | null

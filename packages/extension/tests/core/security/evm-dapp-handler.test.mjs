@@ -12,6 +12,8 @@ import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-d
 
 import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
+import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { BUILTIN_EVM_NETWORKS, EVM_NETWORKS } from '../../../src/config/networks.ts'
 import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
@@ -311,6 +313,70 @@ function harness(overrides = {}) {
 }
 
 test.describe('Background EVM dApp handler', () => {
+  test('only a reviewed reconnect exposes a different execution mode to an iframe', async () => {
+    const storage = {}
+    const manager = new DAppManager({
+      get: async () => structuredClone(storage),
+      set: async values => Object.assign(storage, structuredClone(values))
+    })
+    const origin = 'https://dapp.example'
+    const frame = dappSiteKey(origin, 'https://top.example')
+    const main = account.chainAccount.identity.value
+    let identity = { mode: 'main', address: main }
+    const { handler, events, approvalCalls, messageRequests } = harness({
+      manager,
+      resolveExecutionIdentity: async () => identity
+    })
+    const connect = { method: 'eth_requestAccounts' }
+    const accounts = { method: 'eth_accounts' }
+    await handler.request(connect, origin, {})
+    await handler.request(connect, frame, {})
+    identity = { mode: 'private', address: privateExecutionAddress }
+    expect(await handler.request(accounts, origin, {})).toEqual([privateExecutionAddress])
+    expect(await handler.request(accounts, frame, {})).toEqual([])
+    await handler.notifyAccountsChanged(frame)
+    expect(events.at(-1).data).toEqual([])
+    await expect(
+      handler.request(
+        { method: 'personal_sign', params: ['0x12', privateExecutionAddress] },
+        frame,
+        {}
+      )
+    ).rejects.toMatchObject({ code: 4100 })
+    expect(messageRequests).toHaveLength(0)
+    expect(await handler.request(connect, frame, {})).toEqual([privateExecutionAddress])
+    expect(approvalCalls.at(-1).data.executionMode).toBe('private')
+    expect(await handler.getSessionAccounts(frame)).toEqual([privateExecutionAddress])
+  })
+
+  test('a replaced document cannot persist a connection or confirm a prepared message', async () => {
+    let confirmed = false
+    const { handler, getAuthorization, cancelledSigningCommands } = harness({
+      messageExecution: {
+        async confirm() {
+          confirmed = true
+        }
+      }
+    })
+    const origin = 'https://dapp.example'
+    const expired = {
+      sourceDocument: { check: () => Promise.reject(new Error('Document changed')) }
+    }
+    const connect = { method: 'eth_requestAccounts' }
+    await expect(handler.request(connect, origin, expired)).rejects.toThrow('Document changed')
+    expect(getAuthorization()).toBeNull()
+    await handler.request(connect, origin, {})
+    await expect(
+      handler.request(
+        { method: 'personal_sign', params: ['0x12', account.chainAccount.identity.value] },
+        origin,
+        expired
+      )
+    ).rejects.toMatchObject({ code: -32000, message: 'Unable to sign the reviewed message.' })
+    expect(confirmed).toBe(false)
+    expect(cancelledSigningCommands).toEqual(['signing-1'])
+  })
+
   test('returns code 4001 without granting EVM access when the user rejects connection', async () => {
     const state = harness({
       approval: {

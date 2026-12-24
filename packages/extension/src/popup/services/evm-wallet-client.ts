@@ -91,6 +91,7 @@ export interface EvmTransferPrepareOptions {
   readonly feeSelection?: EvmFeeSelection
   readonly executionMode?: 'main' | 'private'
   readonly debugRequestId?: string
+  readonly stationPaysGas?: boolean
 }
 
 export interface EvmContractCallPrepareOptions {
@@ -99,6 +100,7 @@ export interface EvmContractCallPrepareOptions {
   readonly feeSelection?: EvmFeeSelection
   readonly executionMode?: 'main' | 'private'
   readonly debugRequestId?: string
+  readonly stationPaysGas?: boolean
 }
 
 export interface EvmExternalSigningRequest extends DeviceTransfer<'evm'> {
@@ -114,11 +116,17 @@ export interface EvmExternalSigningRequest extends DeviceTransfer<'evm'> {
 export interface EvmWalletClient {
   readonly estimateTransferFee: (
     intent: EvmTransferIntent,
-    options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'executionMode'>
+    options?: Pick<
+      EvmTransferPrepareOptions,
+      'feeTier' | 'feeSelection' | 'executionMode' | 'stationPaysGas'
+    >
   ) => Promise<EvmFeeEstimate>
   readonly estimateContractCallFee: (
     intent: EvmContractCallIntent,
-    options?: Pick<EvmContractCallPrepareOptions, 'feeTier' | 'feeSelection' | 'executionMode'>
+    options?: Pick<
+      EvmContractCallPrepareOptions,
+      'feeTier' | 'feeSelection' | 'executionMode' | 'stationPaysGas'
+    >
   ) => Promise<EvmFeeEstimate>
   readonly getConfirmationEstimate: (request: {
     readonly chainId: string
@@ -216,16 +224,24 @@ function parseFeeEstimate(
   const hasAmountIndependent = Object.prototype.hasOwnProperty.call(record, 'amountIndependent')
   const hasFeeModel = Object.prototype.hasOwnProperty.call(record, 'transactionType')
   const hasTierPreviews = Object.prototype.hasOwnProperty.call(record, 'tierMaximumFeeWei')
+  const hasL1Fee = Object.prototype.hasOwnProperty.call(record, 'l1FeeWei')
   assertExactKeys(
     record,
     [
       ...expectedKeys,
       ...(hasFeeModel ? ['transactionType', 'gasPriceWei'] : []),
       ...(hasTierPreviews ? ['tierMaximumFeeWei'] : []),
-      ...(hasAmountIndependent ? ['amountIndependent'] : [])
+      ...(hasAmountIndependent ? ['amountIndependent'] : []),
+      ...(hasL1Fee ? ['l1FeeWei'] : [])
     ],
     'EVM fee estimate'
   )
+  if (
+    hasL1Fee &&
+    (typeof record.l1FeeWei !== 'string' || !/^(0|[1-9][0-9]{0,77})$/.test(record.l1FeeWei))
+  ) {
+    throw new Error('Invalid EVM L1 fee estimate')
+  }
   if (hasAmountIndependent && typeof record.amountIndependent !== 'boolean') {
     throw new Error('Invalid EVM amount-independent estimate')
   }
@@ -688,7 +704,10 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
     },
     estimateTransferFee: async (
       intent: EvmTransferIntent,
-      options?: Pick<EvmTransferPrepareOptions, 'feeTier' | 'feeSelection' | 'executionMode'>
+      options?: Pick<
+        EvmTransferPrepareOptions,
+        'feeTier' | 'feeSelection' | 'executionMode' | 'stationPaysGas'
+      >
     ) => {
       const parsedIntent = parseClientInput(() => parseEvmTransferIntent(intent))
       if (options?.feeTier !== undefined && options.feeSelection !== undefined) {
@@ -703,13 +722,17 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
       if (executionMode !== 'main' && executionMode !== 'private') {
         throw new EvmWalletClientError('invalid-response', 'Invalid EVM transfer execution mode')
       }
+      if (options?.stationPaysGas !== undefined && typeof options.stationPaysGas !== 'boolean') {
+        throw new EvmWalletClientError('invalid-response', 'Invalid EVM station gas payment flag')
+      }
       const chainId = parseAssetId(parsedIntent.assetId).chainId
       return send(
         {
           type: 'ESTIMATE_EVM_TRANSFER_FEE',
           intent: parsedIntent,
           ...(parsedFeeSelection === undefined ? {} : { feeSelection: parsedFeeSelection }),
-          executionMode
+          executionMode,
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         },
         value =>
           parseFeeEstimate(
@@ -721,7 +744,10 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
     },
     estimateContractCallFee: async (
       intent: EvmContractCallIntent,
-      options?: Pick<EvmContractCallPrepareOptions, 'feeTier' | 'feeSelection' | 'executionMode'>
+      options?: Pick<
+        EvmContractCallPrepareOptions,
+        'feeTier' | 'feeSelection' | 'executionMode' | 'stationPaysGas'
+      >
     ) => {
       const parsedIntent = parseClientInput(() => parseEvmContractCallIntent(intent))
       if (options?.feeTier !== undefined && options.feeSelection !== undefined) {
@@ -739,12 +765,16 @@ export function createEvmWalletClient(sendMessage: RuntimeMessenger): EvmWalletC
           'Invalid EVM contract call execution mode'
         )
       }
+      if (options?.stationPaysGas !== undefined && typeof options.stationPaysGas !== 'boolean') {
+        throw new EvmWalletClientError('invalid-response', 'Invalid EVM station gas payment flag')
+      }
       return send(
         {
           type: 'ESTIMATE_EVM_CONTRACT_CALL_FEE',
           intent: parsedIntent,
           ...(parsedFeeSelection === undefined ? {} : { feeSelection: parsedFeeSelection }),
-          executionMode
+          executionMode,
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         },
         value => parseFeeEstimate(value, parsedIntent.chainId, false)
       )

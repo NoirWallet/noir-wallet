@@ -56,6 +56,8 @@ function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_
 }
 const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
 const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
+const rheaApiUrl = process.env.RHEA_API_URL ?? localDevelopmentEnv.RHEA_API_URL
+const noirApiUrl = process.env.NOIR_API_URL ?? localDevelopmentEnv.NOIR_API_URL
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
 const bscTaskRpcUrls = resolveBscTaskRpcUrls(
   process.env.BSC_TASK_RPC_URLS ?? localDevelopmentEnv.BSC_TASK_RPC_URLS
@@ -155,6 +157,8 @@ export default defineConfig({
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
+    __RHEA_API_URL__: JSON.stringify(rheaApiUrl),
+    __NOIR_API_URL__: JSON.stringify(noirApiUrl),
     __BSC_TASK_RPC_URLS__: JSON.stringify(bscTaskRpcUrls),
     __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),

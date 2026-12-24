@@ -1,4 +1,5 @@
 import dayjs from './dayjs'
+import { english, type Translator } from '@/i18n/translator'
 import type { AddressType } from '@/types/wallet'
 import { formatBlockExplorerLink, resolveZcashExplorer } from './block-explorer-preferences'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -93,6 +94,16 @@ export function formatShieldSymbol(symbol?: string) {
 export function formatInsufficientBalance(symbol?: string): string {
   const displaySymbol = formatSymbol(symbol)
   return displaySymbol ? `Insufficient ${displaySymbol} balance` : 'Insufficient balance'
+}
+
+export function formatInsufficientNativeAndGasStationBalance(
+  symbol?: string,
+  t: Translator = english
+): string {
+  const displaySymbol = formatSymbol(symbol)
+  return displaySymbol
+    ? t('gasStation.insufficientNativeAndStation', { symbol: displaySymbol })
+    : t('gasStation.insufficientStation')
 }
 
 const explorerUrls: Record<string, string> = {
@@ -266,7 +277,8 @@ export function getChainFromAssetId(assetId: string): string {
     if (tokenId.startsWith('zec.')) return 'zcash'
     const prefix = tokenId.split(/[.-]/)[0]
     if (prefix && assetChainMap[prefix]) return assetChainMap[prefix]
-    if (tokenId.endsWith('.near')) return 'near'
+    // NEP-141 contracts live on NEAR, including implicit accounts with no .near suffix.
+    if (parts[0] === 'nep141' || tokenId.endsWith('.near')) return 'near'
   }
   return assetChainMap[parts[0]] || parts[0]
 }

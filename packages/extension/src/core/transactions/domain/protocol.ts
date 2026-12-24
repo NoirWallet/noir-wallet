@@ -26,7 +26,7 @@ export interface NearIntentsTransactionBinding extends OneClickOrder {
   readonly schemaVersion: 1
   readonly provider: 'near-intents'
   readonly kind: 'swap' | 'supply'
-  readonly userAction?: 'transfer'
+  readonly userAction?: 'transfer' | 'gas-station-deposit'
   readonly refundAddress: string
   readonly expiresAt: number
   readonly origin: NearIntentsAssetBinding
@@ -181,7 +181,8 @@ export function parseNearIntentsTransactionBinding(value: unknown): NearIntentsT
     value.provider !== 'near-intents' ||
     (value.kind !== 'swap' && value.kind !== 'supply') ||
     (value.userAction !== undefined &&
-      (value.userAction !== 'transfer' || value.kind !== 'swap')) ||
+      ((value.userAction !== 'transfer' && value.userAction !== 'gas-station-deposit') ||
+        value.kind !== 'swap')) ||
     !Number.isSafeInteger(value.expiresAt) ||
     (value.expiresAt as number) <= 0
   ) {
@@ -191,7 +192,9 @@ export function parseNearIntentsTransactionBinding(value: unknown): NearIntentsT
     schemaVersion: 1,
     provider: 'near-intents',
     kind: value.kind,
-    ...(value.userAction === undefined ? {} : { userAction: 'transfer' as const }),
+    ...(value.userAction === undefined
+      ? {}
+      : { userAction: value.userAction as 'transfer' | 'gas-station-deposit' }),
     depositAddress: parseString(value.depositAddress, 'Near Intents deposit address'),
     ...(value.depositMemo === undefined
       ? {}

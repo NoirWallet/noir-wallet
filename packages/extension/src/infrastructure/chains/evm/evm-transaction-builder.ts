@@ -12,18 +12,23 @@ import { parseEvmAccountBinding } from './evm-account'
 import {
   deriveEvmFeeTierQuote,
   deriveEvmLegacyFeeQuote,
+  inflateGasStationGas,
   padEvmGasEstimate,
   type EvmFeeSelection,
   type EvmFeeTierQuote
 } from './evm-fee-tier'
 import {
   EvmRpcError,
+  evmStationEstimateOverrideBalance,
   isEvmMinimumReturnRevert,
+  isEvmStateOverrideUnsupported,
   type EvmBroadcastRpc,
   type EvmDAppReadRpc,
   type EvmRpcCall,
+  type EvmSenderBalanceOverride,
   type EvmTransactionRpc
 } from './evm-rpc-client'
+import { addEvmL1FeeWei, isOpStackEvmChain, unsignedEvmTransactionSize } from './evm-op-stack-fee'
 
 const ETHEREUM_MAINNET_PRIORITY_FEE_FLOOR_WEI = 10_000_000n
 const EVM_SIMPLE_TRANSFER_GAS = 21_000n
@@ -161,6 +166,8 @@ export interface BuildEvmTransferInput {
   readonly nonceFloor?: string
   readonly signal?: AbortSignal
   readonly now?: () => number
+  readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
 }
 
 export interface EvmReviewedFeeBudget {
@@ -181,6 +188,8 @@ export interface BuildEvmContractCallInput {
   readonly nonceFloor?: string
   readonly signal?: AbortSignal
   readonly now?: () => number
+  readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
 }
 
 export interface EvmFeeEstimate {
@@ -193,6 +202,7 @@ export interface EvmFeeEstimate {
   readonly gasPriceWei?: string | null
   readonly amountIndependent?: boolean
   readonly tierMaximumFeeWei?: Partial<Record<NetworkFeeTier, string>>
+  readonly l1FeeWei?: string
 }
 
 export interface BuildEvmCancelInput {
@@ -766,6 +776,31 @@ function numericChainId(chainId: ChainId): string {
   return match[1]
 }
 
+async function estimateOpStackL1FeeWei(
+  input: Pick<BuildEvmContractCallInput, 'chainId' | 'rpc' | 'signal'>,
+  transaction: {
+    readonly type: 'legacy' | 'eip1559'
+    readonly nonce: string
+    readonly gasLimit: string
+    readonly to: string
+    readonly value: string
+    readonly input: string
+    readonly gasPrice?: string
+    readonly maxFeePerGas?: string
+    readonly maxPriorityFeePerGas?: string
+  }
+): Promise<string | undefined> {
+  if (!isOpStackEvmChain(input.chainId)) return undefined
+  if (!input.rpc.getOpStackL1FeeUpperBound) {
+    throw new EvmTransactionError('simulation-failed', 'OP Stack L1 fee estimation is unavailable')
+  }
+  const unsignedTxSize = unsignedEvmTransactionSize({
+    ...transaction,
+    chainId: numericChainId(input.chainId)
+  })
+  return input.rpc.getOpStackL1FeeUpperBound(unsignedTxSize, input.signal)
+}
+
 function createTransferCall(
   input: BuildEvmTransferInput,
   from: string
@@ -882,6 +917,19 @@ function createContractCall(input: BuildEvmContractCallInput, from: string): Pre
   })
 }
 
+async function withStationStateOverride<T>(
+  override: EvmSenderBalanceOverride | undefined,
+  run: (stateOverride?: EvmSenderBalanceOverride) => Promise<T>
+): Promise<T> {
+  if (override === undefined) return run()
+  try {
+    return await run(override)
+  } catch (error) {
+    if (isEvmStateOverrideUnsupported(error)) return run()
+    throw error
+  }
+}
+
 async function estimatePreparedCallFee(
   input: Pick<
     BuildEvmContractCallInput,
@@ -892,9 +940,12 @@ async function estimatePreparedCallFee(
     | 'feeTier'
     | 'signal'
     | 'reviewedFeeBudget'
+    | 'stationPaysGas'
+    | 'gasStationBuffer'
   >,
   transactionCall: PreparedEvmCall,
-  includeTiers = false
+  includeTiers = false,
+  estimateOnly = false
 ) {
   const [nativeBalanceRaw, blockFee] = await Promise.all([
     input.rpc.getNativeBalance(transactionCall.call.from, input.signal),
@@ -902,19 +953,62 @@ async function estimatePreparedCallFee(
   ])
   const nativeBalance = parseRpcUint256(nativeBalanceRaw, 'EVM native balance')
   const transactionValue = BigInt(transactionCall.transactionValue)
+  const stationPaysGas = input.stationPaysGas === true
+  // Token and contract calls still need native gas unless Gas Station is paying it.
   if (
     nativeBalance < transactionValue ||
-    (nativeBalance === 0n && transactionCall.kind !== 'native-transfer')
+    (!stationPaysGas && nativeBalance === 0n && transactionCall.kind !== 'native-transfer')
   ) {
     insufficientFunds(minimumFundingDetails(nativeBalance, transactionValue))
   }
-  const simulation = input.rpc.simulateCall(transactionCall.call, input.signal).catch(error => {
+  const fundedSenderOverride = Object.freeze({
+    address: transactionCall.call.from,
+    balanceRaw: evmStationEstimateOverrideBalance(nativeBalance, transactionValue)
+  })
+  const stateOverride = stationPaysGas ? fundedSenderOverride : undefined
+  // Fee quotes must still succeed when a native Max spend leaves no room for gas.
+  const quoteCall = async (
+    run: (call: EvmRpcCall, override?: EvmSenderBalanceOverride) => Promise<string>
+  ): Promise<string> => {
+    try {
+      return await withStationStateOverride(stateOverride, override =>
+        run(transactionCall.call, override)
+      )
+    } catch (error) {
+      if (!estimateOnly || !isInsufficientFundsRpcError(error)) throw error
+      if (!stateOverride) {
+        try {
+          return await run(transactionCall.call, fundedSenderOverride)
+        } catch (overrideError) {
+          if (
+            !isEvmStateOverrideUnsupported(overrideError) &&
+            !isInsufficientFundsRpcError(overrideError)
+          ) {
+            throw overrideError
+          }
+        }
+      }
+      if (
+        transactionCall.kind === 'native-transfer' &&
+        nativeBalance > 0n &&
+        transactionCall.call.valueRaw !== '0'
+      ) {
+        return await run(Object.freeze({ ...transactionCall.call, valueRaw: '0' }))
+      }
+      throw error
+    }
+  }
+  const simulation = quoteCall((call, override) =>
+    input.rpc.simulateCall(call, input.signal, override)
+  ).catch(error => {
     const cause = error instanceof EvmRpcError ? (error.cause ?? error) : undefined
     if (isInsufficientFundsRpcError(error)) insufficientFunds(undefined, cause)
     if (error instanceof EvmRpcError && error.code !== 'rpc-error') throw error
     throw preflightError(error, 'EVM transaction simulation failed', cause)
   })
-  const gas = input.rpc.estimateGas(transactionCall.call, input.signal).catch(error => {
+  const gas = quoteCall((call, override) =>
+    input.rpc.estimateGas(call, input.signal, override)
+  ).catch(error => {
     if (error instanceof EvmRpcError && error.code === 'rpc-error') {
       const cause = error.cause ?? error
       if (isInsufficientFundsRpcError(error)) insufficientFunds(undefined, cause)
@@ -978,6 +1072,14 @@ async function estimatePreparedCallFee(
     : defaultGasLimit
   if (gasLimit < estimatedGas) {
     throw new EvmTransactionError('invalid-intent', 'Gas limit is below the estimated gas required')
+  }
+  let bufferedDefaultGasLimit = defaultGasLimit
+  if (input.gasStationBuffer === true) {
+    gasLimit = inflateGasStationGas(gasLimit)
+    bufferedDefaultGasLimit = inflateGasStationGas(defaultGasLimit)
+    if (gasLimit > MAXIMUM_UINT64 || bufferedDefaultGasLimit > MAXIMUM_UINT64) {
+      throw new EvmTransactionError('fee-overflow', 'EVM gas limit exceeds signer limits')
+    }
   }
   const blockNumber = parseRpcUint64(blockFee.blockNumber, 'EVM block number')
   const transactionType: 'legacy' | 'eip1559' =
@@ -1050,8 +1152,29 @@ async function estimatePreparedCallFee(
     throw new EvmTransactionError('fee-overflow', 'EVM maximum fee exceeds signer limits')
   }
   const maximumGasCost = gasLimit * maximumFee
-  const requiredNativeBalance = transactionValue + maximumGasCost
-  if (nativeBalance < requiredNativeBalance) {
+  const nonce = isOpStackEvmChain(input.chainId)
+    ? parseRpcUint64(
+        await input.rpc.getPendingNonce(transactionCall.call.from, input.signal),
+        'EVM pending nonce'
+      ).toString()
+    : '0'
+  const l1FeeWei = await estimateOpStackL1FeeWei(input, {
+    type: transactionType,
+    nonce,
+    gasLimit: gasLimit.toString(),
+    to: transactionCall.transactionTo,
+    value: transactionCall.transactionValue,
+    input: transactionCall.transactionInput,
+    ...(transactionType === 'legacy'
+      ? { gasPrice: maximumFee.toString() }
+      : {
+          maxFeePerGas: maximumFee.toString(),
+          maxPriorityFeePerGas: feeQuote.maxPriorityFeePerGas.toString()
+        })
+  })
+  const totalFee = BigInt(addEvmL1FeeWei(maximumGasCost.toString(), l1FeeWei))
+  const requiredNativeBalance = transactionValue + totalFee
+  if (!estimateOnly && !stationPaysGas && nativeBalance < requiredNativeBalance) {
     const shortfall = requiredNativeBalance - nativeBalance
     throw new EvmTransactionError(
       'insufficient-funds',
@@ -1060,7 +1183,7 @@ async function estimatePreparedCallFee(
         requiredNativeBalanceRaw: requiredNativeBalance.toString(),
         availableNativeBalanceRaw: nativeBalance.toString(),
         shortfallRaw: shortfall.toString(),
-        maximumGasCostRaw: maximumGasCost.toString(),
+        maximumGasCostRaw: totalFee.toString(),
         transactionValueRaw: transactionCall.transactionValue
       })
     )
@@ -1069,17 +1192,18 @@ async function estimatePreparedCallFee(
   if (includeTiers) {
     for (const tier of NETWORK_FEE_TIERS) {
       const { maxFeePerGas } = quoteFee({ tier })
-      const fee = defaultGasLimit * maxFeePerGas
+      const fee = bufferedDefaultGasLimit * maxFeePerGas
       if (
         maxFeePerGas > 0n &&
         maxFeePerGas <= MAXIMUM_UINT64 &&
-        transactionValue + fee <= nativeBalance
+        (stationPaysGas ||
+          transactionValue + BigInt(addEvmL1FeeWei(fee.toString(), l1FeeWei)) <= nativeBalance)
       ) {
         tierMaximumFeeWei[tier] = fee.toString()
       }
     }
   }
-  return { gasLimit, feeQuote, blockNumber, transactionType, tierMaximumFeeWei }
+  return { gasLimit, feeQuote, blockNumber, transactionType, tierMaximumFeeWei, l1FeeWei }
 }
 
 async function estimateEvmCall(
@@ -1097,10 +1221,10 @@ async function estimateEvmCall(
         )
       : Promise.resolve(false)
   const [fee, recipientHasNoCode] = await Promise.all([
-    estimatePreparedCallFee(input, call, true),
+    estimatePreparedCallFee(input, call, true, true),
     codeIsEmpty
   ])
-  const { gasLimit, feeQuote, transactionType, tierMaximumFeeWei } = fee
+  const { gasLimit, feeQuote, transactionType, tierMaximumFeeWei, l1FeeWei } = fee
   return Object.freeze({
     chainId: input.chainId,
     transactionType,
@@ -1110,6 +1234,7 @@ async function estimateEvmCall(
     gasPriceWei: transactionType === 'legacy' ? feeQuote.maxFeePerGas.toString() : null,
     gasLimit: gasLimit.toString(),
     tierMaximumFeeWei: Object.freeze(tierMaximumFeeWei),
+    ...(l1FeeWei ? { l1FeeWei } : {}),
     ...(call.kind === 'native-transfer' &&
     gasLimit === EVM_SIMPLE_TRANSFER_GAS &&
     recipientHasNoCode
@@ -1145,6 +1270,8 @@ async function buildPreparedEvmTransaction(
     | 'nonceFloor'
     | 'signal'
     | 'now'
+    | 'stationPaysGas'
+    | 'gasStationBuffer'
   >,
   preparedCall: (from: string) => PreparedEvmCall
 ): Promise<PreparedEvmTransfer> {
@@ -1358,13 +1485,28 @@ export async function buildEvmSpeedUpTransaction(
   }
   const nativeBalance = parseRpcUint256(nativeBalanceRaw, 'EVM native balance')
   const maximumGasCost = BigInt(transaction.gasLimit) * maximumFeePerGas
-  const requiredNativeBalance = BigInt(transaction.value) + maximumGasCost
+  const l1FeeWei = await estimateOpStackL1FeeWei(input, {
+    type: transaction.type,
+    nonce: transaction.nonce,
+    gasLimit: transaction.gasLimit,
+    to: transaction.to,
+    value: transaction.value,
+    input: transaction.input,
+    ...(transaction.type === 'legacy'
+      ? { gasPrice: transaction.gasPrice }
+      : {
+          maxFeePerGas: transaction.maxFeePerGas,
+          maxPriorityFeePerGas: transaction.maxPriorityFeePerGas
+        })
+  })
+  const totalFee = BigInt(addEvmL1FeeWei(maximumGasCost.toString(), l1FeeWei))
+  const requiredNativeBalance = BigInt(transaction.value) + totalFee
   if (!input.estimateOnly && nativeBalance < requiredNativeBalance) {
     insufficientFunds({
       requiredNativeBalanceRaw: requiredNativeBalance.toString(),
       availableNativeBalanceRaw: nativeBalance.toString(),
       shortfallRaw: (requiredNativeBalance - nativeBalance).toString(),
-      maximumGasCostRaw: maximumGasCost.toString(),
+      maximumGasCostRaw: totalFee.toString(),
       transactionValueRaw: transaction.value
     })
   }
@@ -1479,12 +1621,23 @@ async function buildEvmSelfTransaction(
     throw new EvmTransactionError('fee-overflow', 'EVM cancel fee exceeds signer limits')
   }
   const maximumGasCost = gasLimit * maxFeePerGas
-  if (!input.estimateOnly && nativeBalance < maximumGasCost) {
+  const l1FeeWei = await estimateOpStackL1FeeWei(input, {
+    type: 'eip1559',
+    nonce: nonce.toString(),
+    gasLimit: gasLimit.toString(),
+    to: account.address,
+    value: '0',
+    input: '0x',
+    maxFeePerGas: maxFeePerGas.toString(),
+    maxPriorityFeePerGas: maxPriorityFeePerGas.toString()
+  })
+  const totalFee = BigInt(addEvmL1FeeWei(maximumGasCost.toString(), l1FeeWei))
+  if (!input.estimateOnly && nativeBalance < totalFee) {
     insufficientFunds({
-      requiredNativeBalanceRaw: maximumGasCost.toString(),
+      requiredNativeBalanceRaw: totalFee.toString(),
       availableNativeBalanceRaw: nativeBalance.toString(),
-      shortfallRaw: (maximumGasCost - nativeBalance).toString(),
-      maximumGasCostRaw: maximumGasCost.toString(),
+      shortfallRaw: (totalFee - nativeBalance).toString(),
+      maximumGasCostRaw: totalFee.toString(),
       transactionValueRaw: '0'
     })
   }

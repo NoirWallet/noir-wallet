@@ -505,15 +505,20 @@ test.describe('Solana JSON-RPC client', () => {
   })
 
   test('broadcasts only a bounded base64 transaction and validates the returned signature', async () => {
-    const state = harness(body => jsonResult(body, signature))
+    const transaction = Buffer.alloc(66)
+    transaction[0] = 1
+    transaction[64] = 1
+    const signed = transaction.toString('base64')
+    const expected = `${'1'.repeat(63)}2`
+    const state = harness(body => jsonResult(body, expected))
 
-    await expect(state.client.broadcastSignedTransaction('AQ==')).resolves.toBe(signature)
+    await expect(state.client.broadcastSignedTransaction(signed)).resolves.toBe(expected)
     expect(state.calls[0].body).toEqual({
       jsonrpc: '2.0',
       id: 1,
       method: 'sendTransaction',
       params: [
-        'AQ==',
+        signed,
         {
           encoding: 'base64',
           skipPreflight: false,
@@ -523,19 +528,23 @@ test.describe('Solana JSON-RPC client', () => {
       ]
     })
     await expect(
-      state.client.broadcastSignedTransaction('AQ==', undefined, {
+      state.client.broadcastSignedTransaction(signed, undefined, {
         preflightCommitment: 'processed',
         minContextSlot: 42,
         skipPreflight: true,
         maxRetries: 7
       })
-    ).resolves.toBe(signature)
+    ).resolves.toBe(expected)
     expect(state.calls[1].body.params[1]).toEqual({
       encoding: 'base64',
       skipPreflight: true,
       preflightCommitment: 'processed',
       maxRetries: 7,
       minContextSlot: 42
+    })
+    const mismatch = harness(body => jsonResult(body, signature))
+    await expect(mismatch.client.broadcastSignedTransaction(signed)).rejects.toMatchObject({
+      code: 'invalid-response'
     })
     await expect(state.client.broadcastSignedTransaction('not-base64')).rejects.toThrow(
       /signed transaction/

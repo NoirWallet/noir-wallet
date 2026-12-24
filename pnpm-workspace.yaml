@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - '!packages/zcash-wallet-wasm'
   - 'packages/sdk/example'
 allowBuilds:
   bigint-buffer: true

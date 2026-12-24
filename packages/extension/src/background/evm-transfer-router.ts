@@ -28,12 +28,16 @@ export interface BackgroundEvmTransferRouteController {
   readonly estimateTransferFee: (
     intentValue: unknown,
     feeSelectionValue?: unknown,
-    executionModeValue?: unknown
+    executionModeValue?: unknown,
+    executionAccount?: PeaEvmExecutionAccount,
+    stationPaysGasValue?: unknown
   ) => Promise<EvmFeeEstimate>
   readonly estimateContractCallFee: (
     intentValue: unknown,
     feeSelectionValue?: unknown,
-    executionModeValue?: unknown
+    executionModeValue?: unknown,
+    executionAccount?: PeaEvmExecutionAccount,
+    stationPaysGasValue?: unknown
   ) => Promise<EvmFeeEstimate>
   readonly prepare: (
     intentValue: unknown,
@@ -42,7 +46,11 @@ export interface BackgroundEvmTransferRouteController {
     executionModeValue?: unknown,
     executionAccount?: PeaEvmExecutionAccount,
     rheaSwapBindingValue?: unknown,
-    debugRequestId?: string
+    debugRequestId?: string,
+    ignoredPendingTransactionId?: string,
+    existingTransactionId?: string,
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly prepareContractCall: (
     intentValue: unknown,
@@ -51,7 +59,11 @@ export interface BackgroundEvmTransferRouteController {
     executionAccount?: PeaEvmExecutionAccount,
     executionModeValue?: unknown,
     debugRequestId?: string,
-    reviewedFeeBudget?: EvmReviewedFeeBudget
+    reviewedFeeBudget?: EvmReviewedFeeBudget,
+    ignoredPendingTransactionId?: string,
+    existingTransactionId?: string,
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ) => Promise<BackgroundEvmTransferReview>
   readonly getTokenAllowance: (
     token: string,
@@ -182,14 +194,17 @@ export class BackgroundEvmTransferRouter {
   async estimateTransferFee(
     intentValue: unknown,
     feeSelectionValue?: unknown,
-    executionMode: EvmTransferExecutionMode = 'main'
+    executionMode: EvmTransferExecutionMode = 'main',
+    stationPaysGasValue?: unknown
   ): Promise<EvmFeeEstimate> {
     const intent = parseEvmTransferIntent(intentValue)
     const chainId = parseAssetId(intent.assetId).chainId
     const result = await this.requireController(chainId).estimateTransferFee(
       intent,
       feeSelectionValue,
-      executionMode
+      executionMode,
+      undefined,
+      stationPaysGasValue
     )
     if (result.chainId !== chainId)
       throw new Error('EVM fee estimate was returned by the wrong network controller')
@@ -199,13 +214,16 @@ export class BackgroundEvmTransferRouter {
   async estimateContractCallFee(
     intentValue: unknown,
     feeSelectionValue?: unknown,
-    executionMode: EvmTransferExecutionMode = 'main'
+    executionMode: EvmTransferExecutionMode = 'main',
+    stationPaysGasValue?: unknown
   ): Promise<EvmFeeEstimate> {
     const intent = parseEvmContractCallIntent(intentValue)
     const result = await this.requireController(intent.chainId).estimateContractCallFee(
       intent,
       feeSelectionValue,
-      executionMode
+      executionMode,
+      undefined,
+      stationPaysGasValue
     )
     if (result.chainId !== intent.chainId)
       throw new Error('EVM fee estimate was returned by the wrong network controller')
@@ -218,7 +236,10 @@ export class BackgroundEvmTransferRouter {
     feeTierValue?: unknown,
     executionMode: EvmTransferExecutionMode = 'main',
     rheaSwapBindingValue?: unknown,
-    debugRequestId?: string
+    debugRequestId?: string,
+    existingTransactionId?: string,
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const chainId = parseAssetId(intent.assetId).chainId
@@ -230,7 +251,11 @@ export class BackgroundEvmTransferRouter {
       executionMode,
       undefined,
       rheaSwapBindingValue,
-      debugRequestId
+      debugRequestId,
+      undefined,
+      existingTransactionId,
+      existingSegmentId,
+      gasStationBuffer
     )
     if (result.review.chainId !== chainId) {
       throw new Error('Prepared EVM transfer was returned by the wrong network controller')
@@ -244,7 +269,10 @@ export class BackgroundEvmTransferRouter {
     rheaSwapBindingValue?: unknown,
     executionMode: EvmTransferExecutionMode = 'main',
     debugRequestId?: string,
-    reviewedFeeBudget?: EvmReviewedFeeBudget
+    reviewedFeeBudget?: EvmReviewedFeeBudget,
+    existingTransactionId?: string,
+    existingSegmentId?: string,
+    gasStationBuffer?: boolean
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const controller = this.requireController(intent.chainId)
@@ -255,7 +283,11 @@ export class BackgroundEvmTransferRouter {
       undefined,
       executionMode,
       debugRequestId,
-      reviewedFeeBudget
+      reviewedFeeBudget,
+      undefined,
+      existingTransactionId,
+      existingSegmentId,
+      gasStationBuffer
     )
     if (result.review.chainId !== intent.chainId) {
       throw new Error('Prepared EVM contract call was returned by the wrong network controller')

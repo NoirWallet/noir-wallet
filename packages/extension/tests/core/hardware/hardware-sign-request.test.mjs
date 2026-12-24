@@ -501,31 +501,22 @@ test.describe('Hardware sign request handoff', () => {
     expect(() => parseHardwareSignRequest({ ...base, kind: 'unshield' })).toThrow(
       'Invalid hardware signing request fields'
     )
-    expect(
-      parseHardwareSignRequest({
-        ...base,
-        kind: 'send',
-        to: 'u1recipient',
-        memo: '',
-        dappRequestId: 'dapp-request-1',
-        authorizationRevision: 7,
-        origin: 'https://dapp.example'
-      })
-    ).toMatchObject({
+    const send = {
+      ...base,
       kind: 'send',
+      to: 'u1recipient',
       memo: '',
+      dappRequestId: 'dapp-request-1',
       origin: 'https://dapp.example',
       authorizationRevision: 7
-    })
+    }
+    expect(parseHardwareSignRequest(send)).toEqual(send)
+    expect(() => parseHardwareSignRequest({ ...send, authorizationRevision: undefined })).toThrow(
+      'Invalid hardware dApp request binding'
+    )
     expect(() =>
-      parseHardwareSignRequest({
-        ...base,
-        kind: 'send',
-        to: 'u1recipient',
-        dappRequestId: 'dapp-request-1',
-        origin: 'https://dapp.example'
-      })
-    ).toThrow('Invalid hardware dApp request binding')
+      parseHardwareSignRequest({ ...send, origin: JSON.stringify([send.origin, send.origin]) })
+    ).toThrow(/origin/i)
     expect(
       parseHardwareSignRequest({
         ...base,
@@ -599,17 +590,22 @@ test.describe('Hardware sign request handoff', () => {
     }
   })
 
-  test('deletes a valid prepared record when it no longer matches the original request', async () => {
+  test('consumes a prepared dApp request only for the original site, authorization and payment', async () => {
     const originalChrome = globalThis.chrome
     const removed = []
+    const frame = 'https://dapp.example'
     const originalRequest = {
       kind: 'send',
+      origin: JSON.stringify(['https://host.example', frame]),
+      dappRequestId: 'dapp-request-1',
+      authorizationRevision: 7,
       walletId: 'wallet-1',
       accountId: 'account-1',
       to: 'u1original',
       amount: '1',
       createdAt: Date.now()
     }
+    let prepared = originalRequest
     globalThis.chrome = {
       storage: {
         session: {
@@ -619,7 +615,7 @@ test.describe('Hardware sign request handoff', () => {
                 key,
                 key.startsWith('hw_sign_prepared_')
                   ? {
-                      request: { ...originalRequest, to: 'u1substituted' },
+                      request: prepared,
                       fullPcztBase64: 'YWJjZA=='
                     }
                   : originalRequest
@@ -631,8 +627,21 @@ test.describe('Hardware sign request handoff', () => {
     }
 
     try {
-      await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toBeNull()
-      expect(removed).toEqual([['hw_sign_request-1', 'hw_sign_prepared_request-1']])
+      await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toMatchObject({
+        request: originalRequest
+      })
+      for (const change of [
+        { to: 'u1substituted' },
+        { accountId: 'account-2' },
+        { authorizationRevision: 8 },
+        { origin: frame },
+        { origin: JSON.stringify(['https://other.example', frame]) }
+      ]) {
+        prepared = { ...originalRequest, ...change }
+        removed.length = 0
+        await expect(consumePreparedHardwareSignRequest('request-1')).resolves.toBeNull()
+        expect(removed).toEqual([['hw_sign_request-1', 'hw_sign_prepared_request-1']])
+      }
     } finally {
       if (originalChrome === undefined) delete globalThis.chrome
       else globalThis.chrome = originalChrome

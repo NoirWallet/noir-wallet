@@ -130,6 +130,7 @@ interface SwapInputViewProps {
   recipientError?: string | null
   slippage: number
   networkFee?: string
+  networkFeeControl?: ReactNode
   quoteFee?: ReactNode
   isQuoting: boolean
   quoteError?: string | null
@@ -599,6 +600,7 @@ export function SwapInputView({
   recipientError,
   slippage,
   networkFee,
+  networkFeeControl,
   quoteFee,
   isQuoting,
   quoteError,
@@ -660,7 +662,9 @@ export function SwapInputView({
       : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
   const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
   const providerNetworkFeeLabel =
-    isZecSource && networkFee !== undefined ? `${formatFeeAmount(networkFee)} ZEC` : null
+    !networkFeeControl && isZecSource && networkFee !== undefined
+      ? `${formatFeeAmount(networkFee)} ZEC`
+      : null
   const providerFees =
     quoteFee || providerNetworkFeeLabel ? (
       <div className="mt-1.5 space-y-1.5 text-muted">
@@ -683,7 +687,7 @@ export function SwapInputView({
     <>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2">
         {topContent}
-        <div className="relative">
+        <div className="relative z-0">
           <SwapAssetCard
             direction="From"
             token={tokenIn}
@@ -819,6 +823,7 @@ export function SwapInputView({
             details={providerFees}
           />
         )}
+        {networkFeeControl}
 
         {onEnableReceiveNetwork && (
           <Button
@@ -875,7 +880,7 @@ export function SwapInputView({
                 {outputSymbol(tokenOut) || '—'}
               </span>
             </div>
-            {networkFee && isZecSource && !showProviderCard && (
+            {networkFee && isZecSource && !showProviderCard && !networkFeeControl && (
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted">{t('send.networkFee')}</span>
                 <span>

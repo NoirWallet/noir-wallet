@@ -132,6 +132,12 @@ const ERROR_MAPPINGS: ErrorMapping[] = [
     retryable: false
   },
   {
+    pattern:
+      /^Wallet sync (?:did not stop before (?:account )?removal|is still running\. Please try again\.)$/i,
+    message: 'Wallet sync is still running. Please try again.',
+    retryable: true
+  },
+  {
     pattern: /SYNC_BUSY|wallet sync in progress|wallet reload in progress/i,
     message: 'Wallet is syncing. Please try again after sync completes.',
     retryable: true

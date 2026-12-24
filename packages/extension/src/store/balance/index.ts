@@ -60,7 +60,6 @@ interface ConfidentialBalanceState {
 
 export interface PortfolioRefreshOptions {
   readonly chainIds?: readonly string[]
-  readonly additionalChainIds?: readonly string[]
   readonly forceDiscovery?: boolean
   readonly refreshConfidential?: boolean
 }
@@ -70,6 +69,7 @@ interface Entry {
   snapshot: PortfolioSnapshot
   initialChainBalancesPending?: boolean
   readonly listeners: Set<() => void>
+  readonly focusedChains: Map<() => void, string>
   read?: Promise<PortfolioReadModel | null>
   queuedRead?: Promise<PortfolioReadModel | null>
   readonly refreshes: Map<string, Promise<PortfolioReadModel | null>>
@@ -432,6 +432,7 @@ function getEntry(key: string, scope?: PortfolioSnapshotScope): Entry | undefine
       ? { ...sharedSnapshot, confidential: emptyConfidentialState }
       : loadingSnapshot,
     listeners: new Set(),
+    focusedChains: new Map(),
     refreshes: new Map(),
     initialRefreshes: new Set(),
     confidentialListeners: new Set(),
@@ -500,6 +501,13 @@ function hasPortfolioData(model: PortfolioReadModel | null): boolean {
       model.assets.length ||
       model.confidential?.assets.length)
   )
+}
+
+function publishPortfolioModel(entry: Entry, model: PortfolioReadModel): void {
+  const hasData = hasPortfolioData(model)
+  if (!hasData && hasPortfolioData(entry.snapshot.model)) return
+  const status = hasData ? 'ready' : model.status === 'error' ? 'error' : 'loading'
+  publish(entry, { model, status, settled: status !== 'loading' })
 }
 
 function onPortfolioUpdated(message: unknown, sender: chrome.runtime.MessageSender): void {
@@ -576,7 +584,22 @@ function watchBalanceVisibility(): () => void {
         )
       : []
   const recovery = new VisibleRecovery(async () => {
-    await Promise.all(coldPortfolioKeys().map(key => readPortfolioSnapshot(key)))
+    await Promise.all(
+      coldPortfolioKeys().map(async key => {
+        await readPortfolioSnapshot(key)
+        const entry = entries.get(key)
+        if (
+          entry?.listeners.size &&
+          entry.initialRefreshes.size &&
+          !entry.snapshot.model &&
+          !entry.refreshes.size
+        ) {
+          await refreshPortfolioSnapshot(key, false, {
+            refreshConfidential: entry.initialRefreshes.has(true)
+          })
+        }
+      })
+    )
     return coldPortfolioKeys().length > 0
   })
   const scheduleReconnect = () => {
@@ -598,6 +621,13 @@ function watchBalanceVisibility(): () => void {
       const confidential = active.flatMap(entry => [...entry.confidentialRecovery.values()])
       port.postMessage({
         visible: isWalletPageActive(),
+        focused: active.flatMap(entry =>
+          [...new Set(entry.focusedChains.values())].map(chainId => ({
+            walletId: entry.scope.walletId,
+            accountId: entry.scope.accountId,
+            chainId
+          }))
+        ),
         confidential:
           confidential.length && active[0]
             ? {
@@ -764,6 +794,7 @@ export function subscribePortfolioSnapshot(
   listener: () => void,
   options: {
     autoRefresh: boolean
+    focusedChainId?: string
     refreshConfidential: boolean
     confidentialAuthorize?: boolean
     retryConfidentialInBackground?: boolean
@@ -772,6 +803,7 @@ export function subscribePortfolioSnapshot(
   const entry = entries.get(key)
   if (!entry) return () => {}
   entry.listeners.add(listener)
+  if (options.focusedChainId) entry.focusedChains.set(listener, options.focusedChainId)
   entry.unsubscribeUpdates ??= subscribePortfolioUpdates(entry.scope, () => {
     void readPortfolioSnapshot(key, true)
   })
@@ -817,7 +849,8 @@ export function subscribePortfolioSnapshot(
         publish(entry, { ...entry.snapshot, confidential: emptyConfidentialState })
       }
     }
-    if (entry.confidentialRecovery.delete(listener)) reportBalanceDemand?.()
+    const removedFocus = entry.focusedChains.delete(listener)
+    if (entry.confidentialRecovery.delete(listener) || removedFocus) reportBalanceDemand?.()
     stopWatchingIfIdle()
   }
 }
@@ -868,27 +901,27 @@ export function readPortfolioSnapshot(
     unsubscribeWallet()
     unsubscribeSettings()
   }
-  const operation: Promise<PortfolioReadModel | null> = balanceTransport
-    .getPortfolio('read', {
+  const operation: Promise<PortfolioReadModel | null> = withTimeout(
+    balanceTransport.getPortfolio('read', {
       expectedWalletId: entry.scope.walletId,
       expectedAccountId: entry.scope.accountId,
       detailAssetId: entry.scope.detailAssetId
-    })
+    }),
+    DEFAULT_REQUEST_TIMEOUT_MS,
+    'Portfolio read'
+  )
     .then(model => {
       if (!isCurrent()) return null
       if (entry.queuedRead) return entry.snapshot.model
       if (isPortfolioModelForScope(model, entry.scope.walletId, entry.scope.accountId)) {
-        const hasData = hasPortfolioData(model)
-        if (hasData || !hasPortfolioData(entry.snapshot.model)) {
-          const status = hasData ? 'ready' : model.status === 'error' ? 'error' : 'loading'
-          publish(entry, { model, status, settled: status !== 'loading' })
-        }
+        publishPortfolioModel(entry, model)
         return model
       }
       return null
     })
-    .catch(() => {
+    .catch(error => {
       if (!isCurrent()) return null
+      console.error('[Portfolio] Cache read failed:', error)
       if (entry.queuedRead) return entry.snapshot.model
       if (!entry.snapshot.model && entry.refreshes.size === 0) {
         publish(entry, { model: null, status: 'error', settled: true })
@@ -911,7 +944,10 @@ export function refreshPortfolioSnapshot(
   force = false,
   options: PortfolioRefreshOptions = {}
 ): Promise<boolean> {
-  return refreshChainBalances(key, force, options).then(Boolean, () => false)
+  return refreshChainBalances(key, force, options).then(Boolean, error => {
+    console.error('[Portfolio] Refresh failed:', error)
+    return false
+  })
 }
 
 export function refreshPortfolioForActiveAccount(
@@ -937,9 +973,7 @@ function refreshChainBalances(
 ): Promise<PortfolioReadModel | null> {
   const entry = entries.get(key)
   if (!entry || !scopeIsActive(entry)) return Promise.resolve(null)
-  const chainIds = [
-    ...new Set([...(options.chainIds ?? []), ...(options.additionalChainIds ?? [])])
-  ].sort()
+  const chainIds = [...new Set(options.chainIds)].sort()
   const automatic = !force && !options.forceDiscovery
   if (automatic && !isWalletPageActive()) return Promise.resolve(entry.snapshot.model)
   const requestKey = JSON.stringify([
@@ -953,22 +987,37 @@ function refreshChainBalances(
   const coversAllChains = chainIds.length === 0
   const run = Promise.resolve().then(async () => {
     if (!scopeIsActive(entry)) return null
-    if (!entry.snapshot.model) {
+    const previous = entry.snapshot.model
+    if (!previous && (!automatic || entry.snapshot.status !== 'error')) {
       publish(entry, { ...entry.snapshot, status: 'loading', settled: false })
     }
-    const refreshed = await balanceTransport.getPortfolio('refresh', {
-      expectedWalletId: entry.scope.walletId,
-      expectedAccountId: entry.scope.accountId,
-      automatic,
-      chainIds: coversAllChains ? undefined : chainIds,
-      forceDiscovery: options.forceDiscovery,
-      refreshConfidential: options.refreshConfidential,
-      waitForTokenDiscovery:
-        coversAllChains && entry.initialChainBalancesPending === true && !entry.scope.detailAssetId
-    })
+    const refreshed = await withTimeout(
+      balanceTransport.getPortfolio('refresh', {
+        expectedWalletId: entry.scope.walletId,
+        expectedAccountId: entry.scope.accountId,
+        automatic,
+        chainIds: coversAllChains ? undefined : chainIds,
+        forceDiscovery: options.forceDiscovery,
+        refreshConfidential: options.refreshConfidential,
+        waitForTokenDiscovery:
+          coversAllChains &&
+          entry.initialChainBalancesPending === true &&
+          !entry.scope.detailAssetId
+      }),
+      DEFAULT_REQUEST_TIMEOUT_MS,
+      'Portfolio refresh'
+    )
     if (!scopeIsActive(entry)) return null
     if (!isPortfolioModelForScope(refreshed, entry.scope.walletId, entry.scope.accountId)) {
       throw new Error('Portfolio response does not match the active Account')
+    }
+    if (
+      !entry.scope.detailAssetId &&
+      (entry.snapshot.model === previous || !hasPortfolioData(entry.snapshot.model))
+    ) {
+      publishPortfolioModel(entry, refreshed)
+      if (entry.read) void readPortfolioSnapshot(key, true)
+      return refreshed
     }
     const model = await readPortfolioSnapshot(key, true)
     if (!scopeIsActive(entry)) return null

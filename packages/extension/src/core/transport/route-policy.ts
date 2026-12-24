@@ -6,11 +6,13 @@
  * the account's activity history. Everything else is sent directly.
  */
 
-import { transportProvider } from '../../config/private-transport.ts'
+import { PRIVATE_TRANSPORT, transportProvider } from '../../config/private-transport.ts'
 import {
   TRANSPORT_CATEGORY_GROUPS,
   type TransportRouteCategory,
   TRANSPORT_UNAVAILABLE_ERROR,
+  lightwalletdMethod,
+  routesThroughTunnel,
   type TransportRouting,
   type TransportRouteGroup
 } from './protocol'
@@ -83,8 +85,31 @@ export function isUserAwaitedTransportKind(kind: TransportRequestKind): boolean 
   )
 }
 
+/**
+ * Whether the tunnel must have just reached the destination before a request of `kind` enters
+ * it. A submission cannot be repeated once it was sent, so it gets that proof. A read reports
+ * an unreachable destination itself: with a pool of nodes behind it, proving each node first
+ * holds every read behind a queue of checks its caller has long stopped waiting for.
+ */
 export function needsProvenDestination(kind: TransportRequestKind): boolean {
-  return isSubmissionKind(kind) || kind === 'swapPreparation' || kind in TRANSPORT_CATEGORY_GROUPS
+  return isSubmissionKind(kind) || kind === 'swapPreparation'
+}
+
+/**
+ * The limits a Zcash wallet gives its lightwalletd nodes while its requests may leave through
+ * the tunnel; a wallet takes them when it is built. `null` is a choice that could not be read
+ * and counts as routed: too long a bound only slows a failover, while the direct bound gives up
+ * on every routed answer.
+ */
+export function routedLightwalletdLimits(routing: TransportRouting | null): {
+  requestTimeoutMs?: number
+  transparentHistoryConcurrency?: number
+} {
+  if (routing && !routesThroughTunnel(routing)) return {}
+  return {
+    requestTimeoutMs: PRIVATE_TRANSPORT.lightwalletdRequestTimeoutMs,
+    transparentHistoryConcurrency: PRIVATE_TRANSPORT.lightwalletdHistoryConcurrency
+  }
 }
 
 export function isTransportRequestKind(value: unknown): value is TransportRequestKind {
@@ -212,8 +237,7 @@ export function lightwalletdKind(
   purpose?: RequestPurpose,
   syncing = false
 ): TransportRouteCategory | null {
-  const method = /\/cash\.z\.wallet\.sdk\.rpc\.CompactTxStreamer\/(\w+)$/.exec(url.pathname)?.[1]
-  switch (method) {
+  switch (lightwalletdMethod(url)) {
     case 'SendTransaction':
       return 'broadcast'
     case 'GetStandardFee':
@@ -222,8 +246,9 @@ export function lightwalletdKind(
       if (syncing || purpose === 'metadata') return null
       return purpose === 'history' ? 'transparentHistory' : 'transactionLookup'
     case 'GetTaddressTxids':
-    case 'GetTaddressTransactions':
       return syncing ? null : 'transparentHistory'
+    case 'GetTaddressTransactions':
+      return 'transparentHistory'
     default:
       return null
   }
@@ -231,6 +256,8 @@ export function lightwalletdKind(
 
 const ARBITRUM_NODE_INTERFACE = '0x00000000000000000000000000000000000000c8'
 const GAS_ESTIMATE_L1_COMPONENT_SELECTOR = '0x77d488a2'
+const OP_STACK_GAS_PRICE_ORACLE = '0x420000000000000000000000000000000000000f'
+const GET_L1_FEE_UPPER_BOUND_SELECTOR = '0xf1c7a58b'
 
 function evmCallKind(params: unknown): TransportRequestKind | null {
   if (!Array.isArray(params)) return null
@@ -238,10 +265,11 @@ function evmCallKind(params: unknown): TransportRequestKind | null {
   const call = params[0]
   if (!call || typeof call !== 'object' || Array.isArray(call)) return null
   const { to, data } = call as Record<string, unknown>
-  return typeof to === 'string' &&
-    to.toLowerCase() === ARBITRUM_NODE_INTERFACE &&
-    typeof data === 'string' &&
-    data.slice(0, 10).toLowerCase() === GAS_ESTIMATE_L1_COMPONENT_SELECTOR
+  if (typeof to !== 'string' || typeof data !== 'string') return null
+  const target = to.toLowerCase()
+  const selector = data.slice(0, 10).toLowerCase()
+  return (target === ARBITRUM_NODE_INTERFACE && selector === GAS_ESTIMATE_L1_COMPONENT_SELECTOR) ||
+    (target === OP_STACK_GAS_PRICE_ORACLE && selector === GET_L1_FEE_UPPER_BOUND_SELECTOR)
     ? 'evmEstimate'
     : null
 }

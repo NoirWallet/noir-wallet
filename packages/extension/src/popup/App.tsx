@@ -71,6 +71,7 @@ import { Receive } from './pages/portfolio/Receive'
 
 // Swap Page
 import { Swap } from './pages/swap/Swap'
+import { GasStation } from './pages/gas-station/page'
 
 // Hardware Wallet Pages (full-tab flows)
 import { KeystoneConnect } from './pages/hardware/KeystoneConnect'
@@ -308,6 +309,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/shield-funds" element={<LegacyShieldFundsRedirect />} />
       <Route path="/receive" element={<Receive />} />
       <Route path="/shield-swap" element={<Swap />} />
+      <Route path="/gas-station" element={<GasStation />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/default-evm-wallet" element={<DefaultEvmWallet />} />
       <Route path="/general" element={<General />} />
@@ -354,18 +356,18 @@ function AppContent() {
   const location = useLocation()
   useWalletSurfaceNavigation(!isLoading && !initializationFailure)
   usePersistedExtensionContextSync()
-  const { navigate } = useNavigate()
+  const { replace } = useNavigate()
   const promptPathRef = useRef('/')
-  const navigateRef = useRef(navigate)
+  const replaceRef = useRef(replace)
   promptPathRef.current = `${location.pathname}${location.search}`
-  navigateRef.current = navigate
+  replaceRef.current = replace
 
   // useNavigate() changes whenever the pathname changes. Reconnecting the prompt
   // port on that change drops the in-flight approval before the page can load it.
   useEffect(
     () =>
       connectExtensionPromptSurface(
-        path => navigateRef.current(path),
+        path => replaceRef.current(path),
         () => promptPathRef.current
       ),
     []

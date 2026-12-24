@@ -371,6 +371,9 @@ export const sendMessages = {
     '此筆交易使用您新增的自訂代幣合約。請確認網路、代幣和收款人。'
   ],
   submitting: ['Transaction Submitting', '거래 제출 중', '正在提交交易'],
+  requestingGas: ['Requesting gas', '가스 요청 중', '正在申請 Gas'],
+  gasProcessing: ['Processing', '처리 중', '處理中'],
+  gasSent: ['Sent, waiting for confirmation', '전송됨, 확인 대기 중', '已發出，等待確認'],
   reconfirming: ['Reconfirming Transaction', '거래 재확인 중', '正在重新確認交易'],
   checkingConfirmations: [
     'Checking confirmations again. No action needed.',

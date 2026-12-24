@@ -1,3 +1,4 @@
+import { RHEA_API_URL } from '@/config/intents'
 import { writeLocalActivity } from '@/infrastructure/persistence/repositories/local-activity'
 import { encodeFunctionData, erc20Abi, isAddress } from 'viem'
 import {
@@ -787,7 +788,7 @@ export function createBackgroundRheaSwapService(
   }
   const confidentialConfig = getConfidentialFundingNetworkConfig('mainnet')
   const client = new RheaSwapCatalogClient({
-    baseUrl: 'https://api.rhea.finance',
+    baseUrl: RHEA_API_URL,
     accessTokens,
     timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     ...(confidentialConfig
@@ -830,6 +831,7 @@ export async function recordRheaSwapGraphBroadcast(graph: TransactionGraph): Pro
   }
   const rheaSwapService = createBackgroundRheaSwapService()
   if (!rheaSwapService) throw new Error('RHEA Swap is unavailable')
+  await chrome.alarms.create(RHEA_SWAP_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
   try {
     await rheaSwapService.recordTransactionSubmission(binding.quoteHandle, sourceHash)
     console.info('[RHEA Swap Monitor] Source submission recorded', {

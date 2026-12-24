@@ -1,16 +1,35 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  handleShieldDAppRequest,
-  resolveShieldDappScope
-} from '../../../src/background/shield-dapp-handler.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
 import {
   TransactionSubmissionUnknownError,
   ZcashFeeQuoteExpiredError
 } from '../../../src/core/zcash/transfer-result.ts'
+
+const storage = {
+  async get() {
+    return {}
+  },
+  async set() {},
+  async remove() {}
+}
+globalThis.location = { href: 'chrome-extension://test/index.html', pathname: '/index.html' }
+globalThis.chrome = {
+  storage: { local: storage, session: storage, onChanged: { addListener() {} } },
+  runtime: {
+    id: 'test',
+    getURL: path => `chrome-extension://test${path}`,
+    async sendMessage() {}
+  }
+}
+
+const { handleShieldDAppRequest, resolveShieldDappScope } = await import(
+  '../../../src/background/shield-dapp-handler.ts'
+)
 
 const scope = {
   network: 'mainnet',
@@ -19,8 +38,19 @@ const scope = {
 }
 const operationId = 'd065c72d-9db6-411d-ab1b-f5e977b5c55a'
 const site = 'https://shop.example'
+const embeddedSite = dappSiteKey(site, 'https://host.example')
 const depositAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
 const zcashChainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+const publicTransferParams = {
+  layer: 'near-confidential',
+  token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
+  amount: '0.10',
+  destination: {
+    kind: 'public',
+    chainId: 'eip155:1',
+    address: '0x1111111111111111111111111111111111111111'
+  }
+}
 
 function shieldDeposit(expiresAt) {
   return {
@@ -38,58 +68,39 @@ function shieldDeposit(expiresAt) {
   }
 }
 
-function authorizedShieldInput(method, coordinator, extras = {}) {
-  return {
-    method,
-    params: { layer: 'near-confidential' },
-    coordinator,
-    origin: site,
-    scope,
-    readScope: async () => scope,
-    walletConnected: async () => true,
-    ...extras
-  }
-}
-
 function grantedSite(input) {
   return {
     origin: site,
+    scope,
     readScope: async () => scope,
     walletConnected: async () => true,
     ...input
   }
 }
 
-test('refresh status reads the stored Shield operation for the active account', async () => {
-  let queried = null
-  const result = await handleShieldDAppRequest(
-    grantedSite({
-      method: 'shield_getTransactionStatus',
-      params: { layer: 'near-confidential', operationId },
-      coordinator: {
-        readShieldDappStatus: async input => {
-          queried = input
-          return {
-            id: input.operationId,
-            layer: 'near-confidential',
-            action: 'receive',
-            status: 'processing',
-            providerStatus: 'PROCESSING'
-          }
-        }
-      },
-      scope
-    })
-  )
-
-  assert.deepEqual(queried, { scope, operationId })
-  assert.deepEqual(result, {
+test('refresh status checks and queries the exact site pair without exposing it', async () => {
+  const report = {
     id: operationId,
     layer: 'near-confidential',
     action: 'receive',
     status: 'processing',
     providerStatus: 'PROCESSING'
-  })
+  }
+  const result = await handleShieldDAppRequest(
+    grantedSite({
+      origin: embeddedSite,
+      walletConnected: async key => key === embeddedSite,
+      method: 'shield_getTransactionStatus',
+      params: { layer: 'near-confidential', operationId },
+      coordinator: {
+        readShieldDappStatus: async input => {
+          assert.deepEqual(input, { origin: embeddedSite, scope, operationId })
+          return { ...report }
+        }
+      }
+    })
+  )
+  assert.deepEqual(result, report)
 })
 
 test('public Shield transfer prepares, asks for approval, and confirms', async () => {
@@ -97,21 +108,13 @@ test('public Shield transfer prepares, asks for approval, and confirms', async (
   const result = await handleShieldDAppRequest(
     grantedSite({
       method: 'shield_transfer',
-      params: {
-        layer: 'near-confidential',
-        token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
-        amount: '0.10',
-        destination: {
-          kind: 'public',
-          chainId: 'eip155:1',
-          address: '0x1111111111111111111111111111111111111111'
-        }
-      },
+      params: publicTransferParams,
       coordinator: {
         prepareShieldDappTransfer: async input => {
           calls.push(['prepare', input])
           return {
             planId: operationId,
+            phase: 'prepared',
             payloadFingerprint: 'a'.repeat(64),
             amount: '0.10',
             symbol: 'BNB',
@@ -158,7 +161,6 @@ test('public Shield transfer prepares, asks for approval, and confirms', async (
           calls.push(['cancel', planId])
         }
       },
-      scope,
       requestApproval: async (action, summary) => {
         calls.push(['approval', action, summary])
         return true
@@ -213,6 +215,7 @@ test('Shield receive approval shows the source account, quote, and network fee',
       coordinator: {
         prepareShieldDappReceive: async () => ({
           planId: operationId,
+          phase: 'prepared',
           payloadFingerprint: 'b'.repeat(64),
           amount: '0.10',
           symbol: 'BNB',
@@ -236,7 +239,6 @@ test('Shield receive approval shows the source account, quote, and network fee',
           throw new Error('not called')
         }
       },
-      scope,
       requestApproval: async (action, approval) => {
         summary = { action, approval }
         return true
@@ -309,12 +311,13 @@ test('Shield Deposit renews its fee within the original approval', async testCon
         expectedSymbol: 'ZEC'
       }),
       quoteShieldDappZcashReceive: async (input, reviewed) => {
-        assert.deepEqual(input, { scope, operationId, payloadFingerprint })
+        assert.deepEqual(input, { origin: site, scope, operationId, payloadFingerprint })
         if (reviewed) assert.equal(reviewed, payment)
         return latest
       },
-      submitShieldDappZcashReceive: async ({ payment: approvedPayment, verifySite }) => {
+      submitShieldDappZcashReceive: async ({ origin, payment: approvedPayment, verifySite }) => {
         submissions++
+        assert.equal(origin, site)
         assert.equal(approvedPayment, latest)
         await verifySite()
         if (failSubmission) throw failSubmission()
@@ -322,8 +325,7 @@ test('Shield Deposit renews its fee within the original approval', async testCon
       },
       confirm: unexpectedPlanAction,
       cancel: unexpectedPlanAction
-    },
-    scope
+    }
   })
   const assertActive = () => {}
   const confirmReceive = (requestApproval, overrides) => {
@@ -470,7 +472,10 @@ test('Shield Deposit renews its fee within the original approval', async testCon
 
 test('the native Shield deposit enforces expiry and coalesces duplicate confirmations', async testContext => {
   const now = 1_000
-  const deposit = shieldDeposit(now + 60_000)
+  const deposit = {
+    ...shieldDeposit(now + 60_000),
+    dappSiteFingerprint: await fingerprintConfidentialValue(embeddedSite)
+  }
   let record = deposit
   let clock = now
   let feeHasChanged = false
@@ -503,9 +508,22 @@ test('the native Shield deposit enforces expiry and coalesces duplicate confirma
   testContext.mock.method(coordinator, 'readShieldDappStatus', async () => ({
     status: record.phase
   }))
-  const quoteInput = { scope, operationId, payloadFingerprint: deposit.requestId }
+  const quoteInput = {
+    origin: embeddedSite,
+    scope,
+    operationId,
+    payloadFingerprint: deposit.requestId
+  }
   assert.equal(await coordinator.quoteShieldDappZcashReceive(quoteInput), payment)
-  const input = { payment, verifySite: async () => {} }
+  const input = { origin: embeddedSite, payment, verifySite: async () => {} }
+  await assert.rejects(
+    coordinator.quoteShieldDappZcashReceive({ ...quoteInput, origin: site }),
+    /deposit is unavailable/i
+  )
+  await assert.rejects(
+    coordinator.submitShieldDappZcashReceive({ ...input, origin: site }),
+    /deposit is unavailable/i
+  )
 
   clock = deposit.expiresAt
   await assert.rejects(coordinator.quoteShieldDappZcashReceive(quoteInput), /quote has expired/i)
@@ -514,6 +532,7 @@ test('the native Shield deposit enforces expiry and coalesces duplicate confirma
   await assert.rejects(coordinator.submitShieldDappZcashReceive(input), ZcashFeeQuoteExpiredError)
   clock = now
   for (const change of [
+    { dappSiteFingerprint: await fingerprintConfidentialValue(site) },
     { depositAddress: 'new-deposit-address' },
     { refundAddress: deposit.refundAddress.toUpperCase() },
     { amountRaw: '20000000' },
@@ -762,6 +781,7 @@ test('rejected Shield receive cancels the prepared plan and returns 4001', async
             calls.push('prepare')
             return {
               planId: operationId,
+              phase: 'prepared',
               payloadFingerprint: 'c'.repeat(64),
               amount: '0.10',
               symbol: 'BNB',
@@ -782,7 +802,6 @@ test('rejected Shield receive cancels the prepared plan and returns 4001', async
             throw new Error('not called')
           }
         },
-        scope,
         requestApproval: async () => false
       })
     ),
@@ -818,8 +837,7 @@ test('confidential Shield transfer accepts another EVM account', async () => {
             destination: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714', symbol: 'BNB' }
           }
         }
-      },
-      scope
+      }
     })
   )
   const prepared = await handleShieldDAppRequest(
@@ -840,6 +858,7 @@ test('confidential Shield transfer accepts another EVM account', async () => {
           calls.push(input.destination)
           return {
             planId: operationId,
+            phase: 'prepared',
             payloadFingerprint: 'c'.repeat(64),
             amount: '0.10',
             symbol: 'BNB',
@@ -865,7 +884,6 @@ test('confidential Shield transfer accepts another EVM account', async () => {
           throw new Error('not called')
         }
       },
-      scope,
       requestApproval: async (_action, summary) => {
         calls.push(summary.destinationChainName)
         return true
@@ -929,7 +947,6 @@ test('confidential Shield transfer returns a started plan without confirming aga
           throw new Error('not called')
         }
       },
-      scope,
       requestApproval: async () => {
         throw new Error('not called')
       }
@@ -960,7 +977,6 @@ test('Shield transfer rejects a selected destination token', async () => {
             throw new Error('not called')
           }
         },
-        scope,
         requestApproval: async () => true
       })
     ),
@@ -988,7 +1004,6 @@ test('confidential Shield transfer rejects a non-EVM or zero account', async () 
               throw new Error('not called')
             }
           },
-          scope,
           requestApproval: async () => true
         })
       ),
@@ -1003,28 +1018,17 @@ test('status refresh rejects a missing or malformed operation id', async () => {
       throw new Error('not called')
     }
   }
-  await assert.rejects(
-    handleShieldDAppRequest(
-      grantedSite({
-        method: 'shield_getTransactionStatus',
-        params: { layer: 'near-confidential' },
-        coordinator,
-        scope
-      })
-    ),
-    error => error instanceof ShieldProviderError && error.code === -32602
-  )
-  await assert.rejects(
-    handleShieldDAppRequest(
-      grantedSite({
-        method: 'shield_getTransactionStatus',
-        params: { layer: 'near-confidential', operationId: 'not an id' },
-        coordinator,
-        scope
-      })
-    ),
-    error => error instanceof ShieldProviderError && error.code === -32602
-  )
+  for (const params of [
+    { layer: 'near-confidential' },
+    { layer: 'near-confidential', operationId: 'not an id' }
+  ]) {
+    await assert.rejects(
+      handleShieldDAppRequest(
+        grantedSite({ method: 'shield_getTransactionStatus', params, coordinator })
+      ),
+      error => error instanceof ShieldProviderError && error.code === -32602
+    )
+  }
 })
 
 test('imported EVM account supplies a Shield scope after the retained pointer is cleared', () => {
@@ -1086,8 +1090,7 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
             calls.push(input.swapType)
             return { ...quote, swapType }
           }
-        },
-        scope
+        }
       })
     )
   }
@@ -1109,8 +1112,7 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
           calls.push(input.swapType ?? 'omitted')
           return { ...quote, action: 'transfer' }
         }
-      },
-      scope
+      }
     })
   )
   assert.deepEqual(calls, ['EXACT_INPUT', 'EXACT_OUTPUT', 'FLEX_INPUT', 'omitted'])
@@ -1131,8 +1133,7 @@ test('Shield quote accepts a swap type and rejects an unsupported one', async ()
           quoteShieldDapp: async () => {
             throw new Error('not called')
           }
-        },
-        scope
+        }
       })
     ),
     error => error instanceof ShieldProviderError && /swap type is invalid/i.test(error.message)
@@ -1168,24 +1169,14 @@ test('a disconnected site cannot read or use Shield account data', async () => {
         amount: '0.10'
       }
     ],
-    [
-      'shield_transfer',
-      {
-        layer: 'near-confidential',
-        token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
-        amount: '0.10',
-        destination: {
-          kind: 'public',
-          chainId: 'eip155:1',
-          address: '0x1111111111111111111111111111111111111111'
-        }
-      }
-    ]
+    ['shield_transfer', publicTransferParams]
   ]
   for (const [method, params] of requests) {
     await assert.rejects(
       handleShieldDAppRequest(
-        authorizedShieldInput(method, coordinator, {
+        grantedSite({
+          method,
+          coordinator,
           params,
           walletConnected: async () => false,
           requestApproval: async () => true
@@ -1202,11 +1193,13 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
   let connected = true
   await assert.rejects(
     handleShieldDAppRequest(
-      authorizedShieldInput(
-        'shield_transfer',
-        {
+      grantedSite({
+        method: 'shield_transfer',
+        params: publicTransferParams,
+        coordinator: {
           prepareShieldDappTransfer: async () => ({
             planId: operationId,
+            phase: 'prepared',
             payloadFingerprint: 'd'.repeat(64),
             amount: '0.10',
             symbol: 'BNB',
@@ -1225,24 +1218,12 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
             calls.push('confirm')
           }
         },
-        {
-          params: {
-            layer: 'near-confidential',
-            token: { chainId: 'eip155:56', assetId: 'eip155:56/slip44:714' },
-            amount: '0.10',
-            destination: {
-              kind: 'public',
-              chainId: 'eip155:1',
-              address: '0x1111111111111111111111111111111111111111'
-            }
-          },
-          walletConnected: async () => connected,
-          requestApproval: async () => {
-            connected = false
-            return true
-          }
+        walletConnected: async () => connected,
+        requestApproval: async () => {
+          connected = false
+          return true
         }
-      )
+      })
     ),
     error => error instanceof ShieldProviderError && error.code === 4100
   )
@@ -1252,14 +1233,92 @@ test('a Shield transfer disconnected during approval is cancelled before confirm
 test('Shield balance refresh returns the connected account balances', async () => {
   const balances = [{ chainId: 'eip155:1', symbol: 'ETH', amount: '1' }]
   const result = await handleShieldDAppRequest(
-    authorizedShieldInput('shield_refreshBalances', {
-      refreshShieldDappBalances: async accountScope => {
-        assert.deepEqual(accountScope, scope)
-        return balances
+    grantedSite({
+      method: 'shield_refreshBalances',
+      params: { layer: 'near-confidential' },
+      coordinator: {
+        refreshShieldDappBalances: async accountScope => {
+          assert.deepEqual(accountScope, scope)
+          return balances
+        }
       }
     })
   )
   assert.deepEqual(result, { layer: 'near-confidential', balances })
+})
+
+test('four.meme quote and MCA 1Click methods require a connected site', async () => {
+  const fourMeme = {
+    chain: 56,
+    token: {
+      chainId: 56,
+      assetId: 'eip155:56/erc20:0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb'
+    },
+    referenceId: 'order-1'
+  }
+  const requests = [
+    ['shield_getQuote', { layer: 'omni-trade', amount: '0.10', fourMeme }],
+    [
+      'shield_quoteFourMemeMcaSetup',
+      {
+        layer: 'near-confidential',
+        amount: '0.10',
+        fourMeme,
+        dry: true,
+        paymentAmount: '63000',
+        refundTo: '0x2222222222222222222222222222222222222222',
+        customRecipientMsg: '{"w":[]}'
+      }
+    ],
+    [
+      'shield_getFourMemeMcaSetupStatus',
+      {
+        fourMeme,
+        depositAddress: '0x3333333333333333333333333333333333333333'
+      }
+    ]
+  ]
+  for (const [method, params] of requests) {
+    await assert.rejects(
+      handleShieldDAppRequest(
+        grantedSite({
+          method,
+          params,
+          coordinator: null,
+          walletConnected: async () => false
+        })
+      ),
+      error => error instanceof ShieldProviderError && error.code === 4100
+    )
+  }
+})
+
+test('four.meme execution rejects dApp build and review payloads', async () => {
+  await assert.rejects(
+    handleShieldDAppRequest(
+      grantedSite({
+        method: 'shield_receive',
+        coordinator: null,
+        params: {
+          layer: 'near-confidential',
+          amount: '0.10',
+          fourMeme: {
+            chain: 56,
+            token: {
+              chainId: 56,
+              assetId: 'eip155:56/erc20:0x1ba42e5193dfa8b03d15dd1b86a3113bbbef8eeb'
+            },
+            referenceId: 'order-1'
+          },
+          requestId: 'shield-1',
+          quoteId: 'quote-1',
+          build: {},
+          review: {}
+        }
+      })
+    ),
+    error => error instanceof ShieldProviderError && /receive is invalid/i.test(error.message)
+  )
 })
 
 test('Shield scope prefers the Storage V2 account over a stale retained pointer', () => {

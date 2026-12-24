@@ -171,6 +171,11 @@ export const transactionMessages = {
     '이전된 자금에는 더 이상 개인정보 보호가 적용되지 않습니다.',
     '轉移後的資金將不再享有隱私保護。'
   ],
+  acknowledgeUnshield: [
+    'I understand this amount will be public.',
+    '이 수량이 공개됨을 이해합니다.',
+    '我瞭解此金額將會公開。'
+  ],
   acknowledgeMigration: [
     'I understand this amount becomes visible on-chain, and this transfer cannot be undone.',
     '이 수량이 블록체인에 공개되며 이 전송을 되돌릴 수 없음을 이해합니다.',

@@ -22,7 +22,8 @@ import {
   type TransactionGraph,
   type TransactionId,
   type TransactionLifecycleStatus,
-  type TransactionSegmentEvent
+  type TransactionSegmentEvent,
+  type TransactionSegmentId
 } from '@/core/transactions/domain'
 import type {
   NearIntentsTransactionBinding,
@@ -128,6 +129,8 @@ export interface PrepareEvmTransferInput {
   readonly feeSelection?: EvmFeeSelection
   readonly reviewedFeeBudget?: EvmReviewedFeeBudget
   readonly feeTier?: NetworkFeeTier
+  readonly stationPaysGas?: boolean
+  readonly gasStationBuffer?: boolean
   readonly signingMode?: 'internal' | 'external'
   readonly externalSigner?: Omit<EvmExternalSignerBinding, 'requestId'>
   readonly signal?: AbortSignal
@@ -143,6 +146,9 @@ export interface PrepareEvmTransferInput {
   readonly nonceRecoveryNonce?: string
   /** Unbroadcast review being replaced. It must not consume the next nonce. */
   readonly ignoredPendingTransactionId?: TransactionId
+  /** Reuse the Activity record created when Gas Station funding started. */
+  readonly existingTransactionId?: TransactionId
+  readonly existingSegmentId?: TransactionSegmentId
 }
 
 export interface EvmNonceRecoveryState {
@@ -288,7 +294,13 @@ export class EvmTransferOrchestrator {
   async estimateFee(
     input: Pick<
       PrepareEvmTransferInput,
-      'chainAccount' | 'intent' | 'executionAccount' | 'feeSelection' | 'feeTier' | 'signal'
+      | 'chainAccount'
+      | 'intent'
+      | 'executionAccount'
+      | 'feeSelection'
+      | 'feeTier'
+      | 'signal'
+      | 'stationPaysGas'
     >
   ): Promise<EvmFeeEstimate> {
     const buildInput = {
@@ -299,6 +311,7 @@ export class EvmTransferOrchestrator {
       ...(input.executionAccount === undefined ? {} : { executionAccount: input.executionAccount }),
       ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
       ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
       signal: input.signal
     }
     return 'calldata' in input.intent
@@ -731,6 +744,7 @@ export class EvmTransferOrchestrator {
       rpc: this.rpc,
       ...(input.feeSelection === undefined ? {} : { feeSelection: input.feeSelection }),
       ...(input.feeTier === undefined ? {} : { feeTier: input.feeTier }),
+      ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
       ...(nonceFloor === undefined ? {} : { nonceFloor }),
       signal: input.signal,
       now: this.now
@@ -821,15 +835,18 @@ export class EvmTransferOrchestrator {
     })
 
     const id = this.createId()
-    const transactionId = parseTransactionId(`transaction:evm:${id}`)
-    const segmentId = parseTransactionSegmentId(`segment:evm:${id}`)
+    const transactionId = input.existingTransactionId ?? parseTransactionId(`transaction:evm:${id}`)
+    const segmentId = input.existingSegmentId ?? parseTransactionSegmentId(`segment:evm:${id}`)
+    const graphId = transactionId.startsWith('transaction:evm:')
+      ? transactionId.slice('transaction:evm:'.length)
+      : id
     const nearIntents = input.nearIntentsBinding
       ? Object.freeze({
           binding: input.nearIntentsBinding,
           segmentIds: Object.freeze({
-            relay: parseTransactionSegmentId(`segment:evm:${id}:relay`),
-            destination: parseTransactionSegmentId(`segment:evm:${id}:destination`),
-            refund: parseTransactionSegmentId(`segment:evm:${id}:refund`)
+            relay: parseTransactionSegmentId(`segment:evm:${graphId}:relay`),
+            destination: parseTransactionSegmentId(`segment:evm:${graphId}:destination`),
+            refund: parseTransactionSegmentId(`segment:evm:${graphId}:refund`)
           })
         })
       : undefined
@@ -837,9 +854,9 @@ export class EvmTransferOrchestrator {
       ? Object.freeze({
           binding: input.rheaSwapBinding,
           segmentIds: Object.freeze({
-            relay: parseTransactionSegmentId(`segment:evm:${id}:rhea-relay`),
-            destination: parseTransactionSegmentId(`segment:evm:${id}:rhea-destination`),
-            refund: parseTransactionSegmentId(`segment:evm:${id}:rhea-refund`)
+            relay: parseTransactionSegmentId(`segment:evm:${graphId}:rhea-relay`),
+            destination: parseTransactionSegmentId(`segment:evm:${graphId}:rhea-destination`),
+            refund: parseTransactionSegmentId(`segment:evm:${graphId}:rhea-refund`)
           })
         })
       : undefined
@@ -1806,7 +1823,8 @@ export class EvmTransferOrchestrator {
       accepted = await this.rpc.hasTransaction(pending.transactionHash, signal).catch(() => false)
     }
     if (!accepted) {
-      await Promise.resolve(this.onPendingBroadcast?.()).catch(() => {})
+      // Scheduling recovery must not keep a signed transaction from returning to the caller.
+      void Promise.resolve(this.onPendingBroadcast?.()).catch(() => {})
       const result = { status: 'signed-pending-broadcast' as const, graph: signedGraph }
       return Object.freeze(Object.defineProperty(result, 'cause', { value: broadcastError }))
     }
@@ -1814,12 +1832,11 @@ export class EvmTransferOrchestrator {
       transactionHash: pending.transactionHash
     })
     await this.pendingStore.delete(pending.transactionId)
-    await Promise.all([
-      Promise.resolve(this.onBroadcastAccepted?.(graph, currentGraph === undefined)).catch(
-        () => {}
-      ),
-      Promise.resolve(this.onMonitoringRequired?.()).catch(() => {})
-    ])
+    // Combined Swap progress stays on Submitting until this method returns.
+    void Promise.resolve(this.onBroadcastAccepted?.(graph, currentGraph === undefined)).catch(
+      () => {}
+    )
+    void Promise.resolve(this.onMonitoringRequired?.()).catch(() => {})
     return Object.freeze({ status: 'broadcast', graph })
   }
 
