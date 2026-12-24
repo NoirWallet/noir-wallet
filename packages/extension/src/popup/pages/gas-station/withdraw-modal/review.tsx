@@ -1,4 +1,6 @@
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
+import { localizeGasStationMessage } from '../localize'
 import { Button } from '@/popup/components/ui/button'
 import { GasStationReviewRow } from '../components/review-row'
 import type { WithdrawalIntent } from '../hooks/use-withdraw'
@@ -22,25 +24,39 @@ export function GasStationWithdrawReview({
   onBack,
   onConfirm
 }: GasStationWithdrawReviewProps) {
-  const confirmLabel = busy ? 'Submitting…' : retryPending ? 'Retry same withdrawal' : 'Confirm'
+  const { t } = useTranslation()
+  const confirmLabel = busy
+    ? t('gasStation.submitting')
+    : retryPending
+      ? t('gasStation.retrySameWithdrawal')
+      : t('common.confirm')
 
   return (
-    <section aria-label="Review gas withdrawal" className="mt-[18px]">
+    <section aria-label={t('gasStation.reviewWithdrawal')} className="mt-[18px]">
       <dl>
-        <GasStationReviewRow label="Amount (including fee)" value={`$${intent.amount}`} />
         <GasStationReviewRow
-          label="Receive"
+          label={t('gasStation.amountIncludingFee')}
+          value={`$${intent.amount}`}
+        />
+        <GasStationReviewRow
+          label={t('gasStation.receive')}
           value={
             estimatedReceive
-              ? `${estimatedReceive} on ${intent.chain.toUpperCase()}`
-              : `${intent.token} on ${intent.chain.toUpperCase()}`
+              ? t('gasStation.receiveOnChain', {
+                  amount: estimatedReceive,
+                  chain: intent.chain.toUpperCase()
+                })
+              : t('gasStation.tokenOnChain', {
+                  token: intent.token,
+                  chain: intent.chain.toUpperCase()
+                })
           }
         />
-        <GasStationReviewRow label="To" value={formatSortAddress(intent.recipient)} />
+        <GasStationReviewRow label={t('send.to')} value={formatSortAddress(intent.recipient)} />
       </dl>
       {error && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-          {error}
+          {localizeGasStationMessage(error, t)}
         </p>
       )}
       <div className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2.5">
@@ -52,7 +68,7 @@ export function GasStationWithdrawReview({
           disabled={busy || retryPending}
           onClick={onBack}
         >
-          Back
+          {t('common.back')}
         </Button>
         <Button type="button" size="wallet" disabled={busy} isLoading={busy} onClick={onConfirm}>
           {confirmLabel}

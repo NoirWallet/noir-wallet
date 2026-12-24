@@ -1,16 +1,20 @@
 import { formatInsufficientBalance } from '@/lib/format'
+import { english, type Translator } from '@/i18n/translator'
 import { exceedsGasStationBalance } from './fee-display'
 
 /** Fee-only balance notice; transfer principal is checked by the owning form. */
-export function resolveGasPayerBalanceNotice(input: {
-  readonly payer: 'token' | 'station'
-  readonly nativeSymbol: string
-  readonly nativeAvailableRaw: string | null
-  readonly feeRaw: string | null
-  readonly l1FeeWei?: string | null
-  readonly stationAvailable: string | null
-  readonly stationFreezeUsd: string | null
-}): string | null {
+export function resolveGasPayerBalanceNotice(
+  input: {
+    readonly payer: 'token' | 'station'
+    readonly nativeSymbol: string
+    readonly nativeAvailableRaw: string | null
+    readonly feeRaw: string | null
+    readonly l1FeeWei?: string | null
+    readonly stationAvailable: string | null
+    readonly stationFreezeUsd: string | null
+  },
+  t: Translator = english
+): string | null {
   const {
     payer,
     nativeSymbol,
@@ -25,13 +29,13 @@ export function resolveGasPayerBalanceNotice(input: {
     l1FeeWei && /^\d+$/.test(l1FeeWei) ? BigInt(feeRaw) + BigInt(l1FeeWei) : BigInt(feeRaw)
   const nativeInsufficient = nativeAvailableRaw !== null && BigInt(nativeAvailableRaw) < totalFeeRaw
   if (payer === 'station') {
-    if (stationAvailable === '0') return 'No balance in the Gas Station'
+    if (stationAvailable === '0') return t('gasStation.noStationBalance')
     if (
       stationAvailable !== null &&
       stationFreezeUsd !== null &&
       exceedsGasStationBalance(stationFreezeUsd, stationAvailable)
     )
-      return 'Insufficient Gas Station balance'
+      return t('gasStation.insufficientStationBalance')
     return null
   }
   if (!nativeInsufficient) return null
@@ -41,6 +45,6 @@ export function resolveGasPayerBalanceNotice(input: {
     (stationAvailable === '0' ||
       (stationFreezeUsd !== null && exceedsGasStationBalance(stationFreezeUsd, stationAvailable)))
   )
-    return `${nativeNotice}. Gas Station balance is also insufficient.`
+    return t('gasStation.nativeAndStationInsufficient', { notice: nativeNotice })
   return nativeNotice
 }

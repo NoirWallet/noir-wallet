@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { CustomGasDialog } from '@/popup/components/transaction/NetworkFeeTierPicker'
@@ -40,6 +41,7 @@ export function GasStationPanelPreview({
   onPayerChange,
   customGas
 }: GasStationPanelPreviewProps) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [customGasOpen, setCustomGasOpen] = useState(false)
   const navigate = useNavigate()
@@ -50,7 +52,7 @@ export function GasStationPanelPreview({
         <PopoverPrimitive.Trigger asChild>
           <button
             type="button"
-            aria-label="Gas options"
+            aria-label={t('gasStation.gasOptions')}
             aria-expanded={open}
             className="inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
           >

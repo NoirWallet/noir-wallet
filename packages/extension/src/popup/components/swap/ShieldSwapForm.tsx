@@ -719,15 +719,18 @@ export function ShieldSwapForm({
     previewRequest &&
     !formNetworkFee.loading &&
     currentFormFee !== null
-      ? resolveGasPayerBalanceNotice({
-          payer: gasStationSupported ? gas.payer : 'token',
-          nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
-          nativeAvailableRaw: nativeFeeRaw,
-          feeRaw: currentFormFee.raw,
-          l1FeeWei: formNetworkFee.value?.l1FeeWei,
-          stationAvailable: stationFee.available,
-          stationFreezeUsd: stationFee.freezeUsd
-        })
+      ? resolveGasPayerBalanceNotice(
+          {
+            payer: gasStationSupported ? gas.payer : 'token',
+            nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
+            nativeAvailableRaw: nativeFeeRaw,
+            feeRaw: currentFormFee.raw,
+            l1FeeWei: formNetworkFee.value?.l1FeeWei,
+            stationAvailable: stationFee.available,
+            stationFreezeUsd: stationFee.freezeUsd
+          },
+          t
+        )
       : null
   const openStationReview = async (feeSelection: EvmFeeSelection = evmMoveFee) => {
     if (
@@ -1502,10 +1505,10 @@ export function ShieldSwapForm({
               gas.fundingPhase === 'funding')
           }
           submissionTitle={
-            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus)?.submissionTitle
+            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)?.submissionTitle
           }
           submissionDescription={
-            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus)?.submissionDescription
+            gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)?.submissionDescription
           }
           cancelDisabled={false}
           preparing={refreshingReview}

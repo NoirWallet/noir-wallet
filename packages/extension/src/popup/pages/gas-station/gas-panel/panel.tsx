@@ -1,4 +1,6 @@
 import { useRef } from 'react'
+import { useTranslation } from '@/i18n'
+import { localizeGasStationMessage } from '../localize'
 import { GasStationPanelRates } from './components/rates'
 import { GasStationPanelEmpty } from './components/empty'
 import { gasStationApi } from '../api/popup-client'
@@ -39,6 +41,7 @@ export function GasStationPanel({
   onPayerChange: (payer: 'token' | 'station') => void
   onDeposit: () => void
 }) {
+  const { t } = useTranslation()
   const {
     selectedSpeed,
     onSelectSpeed,
@@ -155,7 +158,7 @@ export function GasStationPanel({
   return (
     <div
       className="flex h-[260px] w-[254px] flex-col rounded-lg bg-[#313141] p-1 text-white shadow-xl"
-      aria-label="Gas options"
+      aria-label={t('gasStation.gasOptions')}
     >
       <GasStationPanelTabs selected={payer} onSelect={onPayerChange} />
       {payer === 'station' ? (
@@ -166,8 +169,8 @@ export function GasStationPanel({
                 onDeposit={onDeposit}
                 message={
                   available === '0'
-                    ? 'No balance in the Gas Station'
-                    : 'Insufficient Gas Station balance'
+                    ? t('gasStation.noStationBalance')
+                    : t('gasStation.insufficientStationBalance')
                 }
               />
               {!noStationBalance && (
@@ -201,9 +204,11 @@ export function GasStationPanel({
               speeds={noStationBalance ? tiers : undefined}
             />
           )}
-          {error && <p className="px-2 text-xs text-[#BCBCC8]">{error}</p>}
+          {error && (
+            <p className="px-2 text-xs text-[#BCBCC8]">{localizeGasStationMessage(error, t)}</p>
+          )}
           {!resolvedOperation.supported && (
-            <p className="px-2 text-xs text-[#BCBCC8]">Gas Station is unavailable on this chain</p>
+            <p className="px-2 text-xs text-[#BCBCC8]">{t('gasStation.unavailableOnChain')}</p>
           )}
         </div>
       ) : (

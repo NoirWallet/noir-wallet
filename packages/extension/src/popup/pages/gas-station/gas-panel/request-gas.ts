@@ -1,6 +1,8 @@
+import { english, type Translator } from '@/i18n/translator'
 import { NoirApiError } from '@/services/noir-api-client'
 import type { GasStationApi } from '../api/endpoints'
 import { GasStationBindingError } from '../ensure-binding'
+import { localizeGasStationMessage } from '../localize'
 
 export const GAS_REQUEST_TERMINAL = new Set(['SETTLED', 'RELEASED', 'REJECTED', 'FAILED'])
 
@@ -70,26 +72,26 @@ export async function requestGasThenContinue<T>(input: {
   return input.continue()
 }
 
-export function gasStationErrorMessage(cause: unknown): string {
+export function gasStationErrorMessage(cause: unknown, t: Translator = english): string {
   if (cause instanceof GasRequestStopped || cause instanceof GasStationBindingError)
-    return cause.message
+    return localizeGasStationMessage(cause.message, t)
   if (cause instanceof NoirApiError) {
     switch (cause.code) {
       case 600002:
-        return 'Bind the sending address before requesting Gas.'
+        return t('gasStation.bindBeforeGas')
       case 600003:
-        return "The required Gas amount is outside this chain's funding limits."
+        return t('gasStation.gasAmountOutOfRange')
       case 600004:
-        return 'Gas Station balance is unavailable. Deposit to continue.'
+        return t('gasStation.balanceUnavailableDeposit')
       case 600008:
-        return 'The gas price is unavailable. Try again later.'
+        return t('gasStation.gasPriceUnavailable')
       case 2004:
-        return 'A new Gas Station submission requires a new attempt.'
+        return t('gasStation.newAttemptRequired')
       default:
-        return 'The gas request could not be submitted. Try again.'
+        return t('gasStation.gasRequestFailed')
     }
   }
-  return 'The gas request could not be submitted. Try again.'
+  return t('gasStation.gasRequestFailed')
 }
 
 function abortError(signal: AbortSignal): Error {

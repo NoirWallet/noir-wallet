@@ -1,4 +1,6 @@
+import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
+import { localizeGasStationMessage } from '../localize'
 import { useDeposit } from '../hooks/use-deposit'
 import { HistoryLoadingIcon } from '../icons/history-loading'
 import { GasStationDepositReview } from './review'
@@ -18,6 +20,7 @@ export function GasStationDepositDialog({
   onOpenChange,
   onUpdate
 }: GasStationDepositDialogProps) {
+  const { t } = useTranslation()
   const deposit = useDeposit({ open, onOpenChange, onUpdate })
   const {
     amount,
@@ -61,7 +64,7 @@ export function GasStationDepositDialog({
         >
           <div className="flex h-[34px] items-start justify-between px-1">
             <DialogTitle className="text-lg font-medium leading-[23px]">
-              {reviewActive ? 'Confirm Deposit' : 'Gas Deposit'}
+              {reviewActive ? t('send.confirmDeposit') : t('gasStation.gasDeposit')}
             </DialogTitle>
             <button
               type="button"
@@ -69,7 +72,7 @@ export function GasStationDepositDialog({
                 if (deposit.canClose) onOpenChange(false)
               }}
               className="flex size-6 items-center justify-center text-white focus-visible:outline-2 focus-visible:outline-[#00D18A]"
-              aria-label="Close gas deposit"
+              aria-label={t('gasStation.closeDeposit')}
             >
               <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
                 <path
@@ -107,12 +110,12 @@ export function GasStationDepositDialog({
           {!reviewActive && (
             <>
               <div className="mt-[13px] flex items-center justify-between text-sm leading-[18px]">
-                <span className="text-[#A7A9AF]">Est. Receive</span>
+                <span className="text-[#A7A9AF]">{t('gasStation.estReceive')}</span>
                 <span className="font-medium">
                   {quoteLoading ? (
                     <span
                       role="status"
-                      aria-label="Loading deposit quote"
+                      aria-label={t('gasStation.loadingDepositQuote')}
                       className="inline-flex items-center justify-end"
                     >
                       <HistoryLoadingIcon />
@@ -128,12 +131,12 @@ export function GasStationDepositDialog({
               </div>
               {selectedAsset && !ownedSelection && (
                 <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-                  Switch to the selected account before depositing.
+                  {t('gasStation.switchAccountBeforeDeposit')}
                 </p>
               )}
               {quoteError?.key === quoteKey && (
                 <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-                  {quoteError.message}
+                  {localizeGasStationMessage(quoteError.message, t)}
                 </p>
               )}
               <button
@@ -150,7 +153,11 @@ export function GasStationDepositDialog({
                 onClick={() => void prepare()}
                 className="mt-[47px] flex h-[45px] w-full items-center justify-center rounded-lg bg-[#00D18A] text-base font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {busy ? 'Preparing…' : quoteLoading ? 'Loading quote…' : 'Deposit'}
+                {busy
+                  ? t('gasStation.preparing')
+                  : quoteLoading
+                    ? t('gasStation.loadingQuote')
+                    : t('portfolio.deposit')}
               </button>
             </>
           )}
@@ -160,14 +167,14 @@ export function GasStationDepositDialog({
               quote={reviewActive.quote}
               recipient={reviewActive.recipient}
               busy={busy}
-              error={sendError}
+              error={sendError ? localizeGasStationMessage(sendError, t) : sendError}
               onConfirm={() => void confirm()}
               onCancel={deposit.cancelReview}
             />
           )}
           {sendError && !reviewActive && (
             <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-              {sendError}
+              {localizeGasStationMessage(sendError, t)}
             </p>
           )}
         </DialogContent>

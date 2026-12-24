@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { ChainSelector } from '@/popup/components/common/ChainSelector'
 import { NetworkSelectorTrigger } from '@/popup/components/common/NetworkSelectorTrigger'
@@ -35,17 +36,22 @@ export function GasStationWithdrawDestination({
   onChainChange,
   destination
 }: GasStationWithdrawDestinationProps) {
+  const { t } = useTranslation()
   const [networkOpen, setNetworkOpen] = useState(false)
   return (
     <section className="mt-[32px]">
       <div className="flex items-center justify-between gap-2 text-sm leading-[18px]">
-        <span className="font-medium text-[#A7A9AF]">Send to</span>
+        <span className="font-medium text-[#A7A9AF]">{t('gasStation.sendTo')}</span>
         <NetworkSelectorTrigger
-          name={chain ? (chainLabels[chain.chain] ?? chain.chain.toUpperCase()) : 'Select network'}
+          name={
+            chain
+              ? (chainLabels[chain.chain] ?? chain.chain.toUpperCase())
+              : t('common.selectNetwork')
+          }
           icon={chain ? (chainIcons[chain.chain] ?? chain.chain) : undefined}
           iconSize={20}
           onSelect={() => setNetworkOpen(true)}
-          ariaLabel="Select withdrawal network"
+          ariaLabel={t('gasStation.selectWithdrawalNetwork')}
         />
       </div>
       <div
@@ -66,7 +72,7 @@ export function GasStationWithdrawDestination({
         }))}
         selectedId={chain?.chain}
         onSelect={onChainChange}
-        title="Select withdrawal network"
+        title={t('gasStation.selectWithdrawalNetwork')}
       />
     </section>
   )

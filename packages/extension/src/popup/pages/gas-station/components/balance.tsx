@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
 import { Popover, PopoverContent, PopoverTrigger } from '@/popup/components/ui/popover'
 import { useSettingsStore } from '@/store/settings-store'
@@ -7,10 +8,8 @@ import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scop
 import { GasStationIcon } from '../icons/pump'
 import { PriorityInfoIcon } from '../icons/priority-info'
 
-const PRIORITY_USE_HELP =
-  'When enabled, Gas Station balance will be used first to pay transaction fees instead of native tokens.'
-
 function PriorityUseHelp() {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
 
   return (
@@ -18,7 +17,7 @@ function PriorityUseHelp() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="About priority use"
+          aria-label={t('gasStation.aboutPriorityUse')}
           className="inline-flex size-3.5 shrink-0 items-center justify-center text-[#8B8E93] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           onMouseEnter={() => setOpen(true)}
           onMouseLeave={() => setOpen(false)}
@@ -38,13 +37,14 @@ function PriorityUseHelp() {
         onCloseAutoFocus={event => event.preventDefault()}
         className="pointer-events-none w-64 max-w-[calc(100vw-2rem)] p-3 text-xs leading-5"
       >
-        {PRIORITY_USE_HELP}
+        {t('gasStation.priorityUseHelp')}
       </PopoverContent>
     </Popover>
   )
 }
 
 export function GasStationBalance({ available }: { available: string }) {
+  const { t } = useTranslation()
   const { network, walletId, accountId } = useGasStationAccountScope()
   const scope = walletId && accountId ? gasStationBalanceScope(network, walletId, accountId) : null
   const priorityUse = useSettingsStore(state =>
@@ -72,15 +72,17 @@ export function GasStationBalance({ available }: { available: string }) {
       <p className="mt-5 text-[32px] font-medium leading-[42px]">
         {formatFiatAmount(available, { showSign: true })}
       </p>
-      <h2 className="text-sm font-medium leading-[18px] text-[#A7A9AF]">Gas Balance</h2>
+      <h2 className="text-sm font-medium leading-[18px] text-[#A7A9AF]">
+        {t('gasStation.gasBalance')}
+      </h2>
       <div className="mt-5 flex items-center gap-1">
-        <span className="text-xs leading-4">Priority use</span>
+        <span className="text-xs leading-4">{t('gasStation.priorityUse')}</span>
         <PriorityUseHelp />
         <button
           type="button"
           role="switch"
           aria-checked={priorityUse}
-          aria-label="Priority use"
+          aria-label={t('gasStation.priorityUse')}
           disabled={!hydrated || !scope}
           onClick={() => {
             if (scope) setPriorityUse(scope, !priorityUse)

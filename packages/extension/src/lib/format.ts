@@ -1,4 +1,5 @@
 import dayjs from './dayjs'
+import { english, type Translator } from '@/i18n/translator'
 import type { AddressType } from '@/types/wallet'
 import { formatBlockExplorerLink, resolveZcashExplorer } from './block-explorer-preferences'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
@@ -94,11 +95,14 @@ export function formatInsufficientBalance(symbol?: string): string {
   return displaySymbol ? `Insufficient ${displaySymbol} balance` : 'Insufficient balance'
 }
 
-export function formatInsufficientNativeAndGasStationBalance(symbol?: string): string {
+export function formatInsufficientNativeAndGasStationBalance(
+  symbol?: string,
+  t: Translator = english
+): string {
   const displaySymbol = formatSymbol(symbol)
   return displaySymbol
-    ? `Insufficient ${displaySymbol} and Gas Station balance.`
-    : 'Insufficient Gas Station balance.'
+    ? t('gasStation.insufficientNativeAndStation', { symbol: displaySymbol })
+    : t('gasStation.insufficientStation')
 }
 
 const explorerUrls: Record<string, string> = {

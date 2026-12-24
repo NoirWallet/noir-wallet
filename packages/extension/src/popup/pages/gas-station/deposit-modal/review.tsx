@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import type { QuoteResult } from '@/core/services/intents-api'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -31,6 +32,7 @@ export function GasStationDepositReview({
   busy = false,
   error
 }: GasStationDepositReviewProps) {
+  const { t } = useTranslation()
   const [now, setNow] = useState(Date.now())
   const intent = prepared.review.graph.root.intent
   const binding = intent?.protocol
@@ -87,23 +89,23 @@ export function GasStationDepositReview({
     : '—'
 
   return (
-    <section aria-label="Review gas deposit" className="mt-[18px]">
+    <section aria-label={t('gasStation.reviewDeposit')} className="mt-[18px]">
       <dl>
-        <GasStationReviewRow label="Send" value={`${sourceAmount} ${source.symbol}`} />
+        <GasStationReviewRow label={t('common.send')} value={`${sourceAmount} ${source.symbol}`} />
         <GasStationReviewRow
-          label={prepared.family === 'evm' ? 'Max network fee' : 'Network fee'}
+          label={prepared.family === 'evm' ? t('send.maxNetworkFee') : t('send.networkFee')}
           value={fee ? `${fee.amount} ${fee.symbol}` : '—'}
         />
         <GasStationReviewRow
-          label="Deposit address"
+          label={t('gasStation.depositAddress')}
           value={destination ? formatSortAddress(destination) : '—'}
         />
-        <GasStationReviewRow label="Expected" value={`${expected} USDC`} />
-        <GasStationReviewRow label="Minimum" value={`${minimum} USDC`} />
+        <GasStationReviewRow label={t('gasStation.expected')} value={`${expected} USDC`} />
+        <GasStationReviewRow label={t('gasStation.minimum')} value={`${minimum} USDC`} />
       </dl>
       {!valid && (
         <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-          Quote or transfer is no longer valid. Get a new quote.
+          {t('gasStation.quoteInvalid')}
         </p>
       )}
       {error && (
@@ -120,7 +122,7 @@ export function GasStationDepositReview({
           disabled={busy}
           onClick={onCancel}
         >
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button
           type="button"
@@ -129,7 +131,7 @@ export function GasStationDepositReview({
           isLoading={busy}
           onClick={onConfirm}
         >
-          {busy ? 'Submitting…' : 'Confirm'}
+          {busy ? t('gasStation.submitting') : t('common.confirm')}
         </Button>
       </div>
     </section>

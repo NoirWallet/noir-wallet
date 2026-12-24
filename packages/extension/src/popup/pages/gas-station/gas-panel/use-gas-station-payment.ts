@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
+import { localizeGasStationMessage } from '../localize'
 import { useSettingsStore } from '@/store/settings-store'
 import { currentGasStationChains, gasStationBalanceScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
@@ -33,6 +35,7 @@ export function useGasStationPayment(input: {
   readonly requestedPayer?: 'token' | 'station' | null
   readonly initialPayer?: 'token' | 'station' | null
 }) {
+  const { t } = useTranslation()
   const [payer, setPayerState] = useState<'token' | 'station'>(
     input.requestedPayer ?? input.initialPayer ?? 'token'
   )
@@ -117,14 +120,15 @@ export function useGasStationPayment(input: {
   const openReview = (draft: Parameters<typeof openEvmGasStationReview>[0]) => {
     const catalog = chains ?? currentGasStationChains()
     if (!supportsGasStation({ chainId: draft.chainId }, catalog)) {
-      return { ok: false as const, error: 'Gas Station is unavailable on this chain' }
+      return { ok: false as const, error: t('gasStation.unavailableOnChain') }
     }
     const opened = openEvmGasStationReview({ ...draft, chains: catalog })
     if (opened.ok) {
       reviewRef.current = opened.review
       setReview(opened.review)
+      return opened
     }
-    return opened
+    return { ok: false as const, error: localizeGasStationMessage(opened.error, t) }
   }
   const fund = async (request: {
     readonly review: GasStationReview
@@ -146,7 +150,12 @@ export function useGasStationPayment(input: {
         fundingTask.current = null
         setFundingPhase(null)
         setFundingStatus(null)
-        return { error: finished.error ?? 'The gas request was not completed.' }
+        return {
+          error: localizeGasStationMessage(
+            finished.error ?? t('gasStation.gasRequestIncomplete'),
+            t
+          )
+        }
       }
       await request.continue(finished)
       fundingTask.current = null
@@ -154,7 +163,7 @@ export function useGasStationPayment(input: {
     }
     if (!frozen && request.review.intentKey !== intentKey.current) return
     if (request.review.feeKey !== request.feeKey) {
-      return { error: 'The transaction changed. Refresh the Gas Station quote.' }
+      return { error: t('gasStation.quoteRefresh') }
     }
     setFundingPhase('funding')
     setFundingStatus('PENDING')
@@ -179,7 +188,12 @@ export function useGasStationPayment(input: {
       })
       if (finished.status === 'failed') {
         fundingTask.current = null
-        return { error: finished.error ?? 'The gas request was not completed.' }
+        return {
+          error: localizeGasStationMessage(
+            finished.error ?? t('gasStation.gasRequestIncomplete'),
+            t
+          )
+        }
       }
       await request.continue(finished)
       fundingTask.current = null
@@ -188,7 +202,7 @@ export function useGasStationPayment(input: {
     } catch (cause) {
       fundingTask.current = null
       return {
-        error: request.describeError(cause)
+        error: localizeGasStationMessage(request.describeError(cause), t)
       }
     } finally {
       // Success keeps the waiting shell until the parent hands off to the result page.
@@ -219,7 +233,8 @@ export function useGasStationPayment(input: {
       activity: request.activity,
       expiresAt: request.expiresAt,
       continue: request.continue,
-      describeError: request.describeError
+      describeError: request.describeError,
+      t
     })
 
   return {

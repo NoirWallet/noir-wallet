@@ -1,4 +1,6 @@
+import { english, type Translator } from '@/i18n/translator'
 import { currentGasStationChains } from '@/store/gas-station-store'
+import { localizeGasStationMessage } from '../localize'
 import { supportsGasStation } from './dispatch'
 import { openEvmGasStationReview, type GasStationReview } from './evm'
 import type {
@@ -30,19 +32,21 @@ export async function confirmWithGasStation(input: {
   readonly expiresAt: number
   readonly continue: (task?: GasStationFundingTask) => Promise<void>
   readonly describeError: (cause: unknown) => string
+  readonly t?: Translator
 }): Promise<{ error: string | null }> {
+  const t = input.t ?? english
   if (input.payer !== 'station') {
     await input.continue()
     return { error: null }
   }
   if (!supportsGasStation({ chainId: input.chainId }, currentGasStationChains())) {
-    return { error: 'Gas Station is unavailable on this chain' }
+    return { error: t('gasStation.unavailableOnChain') }
   }
   let review = input.review
   if (!review) {
-    if (!input.draft) return { error: 'Gas Station is unavailable on this chain' }
+    if (!input.draft) return { error: t('gasStation.unavailableOnChain') }
     const opened = input.openReview(input.draft)
-    if (!opened.ok) return { error: opened.error }
+    if (!opened.ok) return { error: localizeGasStationMessage(opened.error, t) }
     review = opened.review
   }
   const result = await input.fund({
@@ -54,5 +58,5 @@ export async function confirmWithGasStation(input: {
     continue: input.continue,
     describeError: input.describeError
   })
-  return { error: result?.error ?? null }
+  return { error: result?.error ? localizeGasStationMessage(result.error, t) : null }
 }

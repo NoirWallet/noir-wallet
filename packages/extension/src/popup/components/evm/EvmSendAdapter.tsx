@@ -85,22 +85,28 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
   })
   const networkFeeMessage =
     state.asset.asset.kind === 'token' && state.feePreview.amountRaw && !state.feePreview.loading
-      ? (resolveGasPayerBalanceNotice({
-          payer: gasStation.supported ? state.gasPayer : 'token',
-          nativeSymbol: state.nativeSymbol,
-          nativeAvailableRaw: state.nativeAvailableRaw,
-          feeRaw: state.feePreview.amountRaw,
-          l1FeeWei: state.feePreview.details?.l1FeeWei,
-          stationAvailable: stationFee.available,
-          stationFreezeUsd: stationFee.freezeUsd
-        }) ?? (state.gasPayer === 'token' ? nativeFeeError : null))
-      : resolveEvmSendNetworkFeeNotice({
-          nativeFeeError,
-          nativeSymbol: state.nativeSymbol,
-          gasStationSupported: gasStation.supported,
-          stationAvailable: stationFee.available,
-          stationFreezeUsd: stationFee.freezeUsd
-        })
+      ? (resolveGasPayerBalanceNotice(
+          {
+            payer: gasStation.supported ? state.gasPayer : 'token',
+            nativeSymbol: state.nativeSymbol,
+            nativeAvailableRaw: state.nativeAvailableRaw,
+            feeRaw: state.feePreview.amountRaw,
+            l1FeeWei: state.feePreview.details?.l1FeeWei,
+            stationAvailable: stationFee.available,
+            stationFreezeUsd: stationFee.freezeUsd
+          },
+          t
+        ) ?? (state.gasPayer === 'token' ? nativeFeeError : null))
+      : resolveEvmSendNetworkFeeNotice(
+          {
+            nativeFeeError,
+            nativeSymbol: state.nativeSymbol,
+            gasStationSupported: gasStation.supported,
+            stationAvailable: stationFee.available,
+            stationFreezeUsd: stationFee.freezeUsd
+          },
+          t
+        )
   const actions = getEvmSendActions(state, t('send.sendPrivately'), Boolean(networkFeeMessage))
   return (
     <SendTransferScreen
@@ -296,7 +302,7 @@ function getEvmSendReview(state: EvmSendTransferState, t: Translator): SendRevie
     const stale =
       stationReview.intentKey !== intentKey ||
       stationReview.feeKey !== `${intentKey}:${JSON.stringify(state.feeSelection)}`
-    const submission = gasStationSubmissionCopy(fundingPhase, fundingStatus)
+    const submission = gasStationSubmissionCopy(fundingPhase, fundingStatus, t)
     return {
       asset: {
         assetId: asset.asset.id,

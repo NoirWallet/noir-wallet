@@ -96,6 +96,7 @@ export function activityActionLabel(
     case 'Send to shield':
       return t('activity.sendToShield')
     case 'Gas Station Deposit':
+      return t('gasStation.depositActivity')
     case 'Shield':
     case 'Unshield':
       return action
@@ -1310,7 +1311,7 @@ function getActivityTitle(
   route?: ActivitySwapPresentation | null,
   t: Translator = english
 ): string {
-  if (isGasStationDepositActivity(item)) return 'Gas Station Deposit'
+  if (isGasStationDepositActivity(item)) return t('gasStation.depositActivity')
   if (item.snapshot?.shield)
     return activityActionLabel(getActivityAction(item, perspective, route).label, t)
   if (isConfidentialFundingActivity(item))
@@ -1348,7 +1349,7 @@ export function getActivityRowTextPresentation(
   const action = getActivityAction(item, perspective, route)
   const actionLabel = activityActionLabel(action.label, t)
   if (isGasStationDepositActivity(item))
-    return { title: 'Gas Station Deposit', subtitle: networkName }
+    return { title: t('gasStation.depositActivity'), subtitle: networkName }
   if (isPublicSendToShield(item, perspective, route))
     return { title: t('common.send'), subtitle: t('activity.toShield') }
 

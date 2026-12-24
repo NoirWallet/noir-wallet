@@ -1,5 +1,7 @@
+import { useTranslation } from '@/i18n'
 import { PageHeader } from '../../../components/common/PageHeader'
 
 export function GasStationHeader() {
-  return <PageHeader title="Gas Station" showBack />
+  const { t } = useTranslation()
+  return <PageHeader title={t('gasStation.title')} showBack />
 }

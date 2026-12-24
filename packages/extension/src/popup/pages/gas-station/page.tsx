@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { GasStationEmpty } from './empty'
 import { GasStationNonEmpty } from './non-empty'
 import { HistorySkeleton } from './components/history'
@@ -9,6 +10,7 @@ import { useHistory } from './hooks/use-history'
 import { useGasStationAccountScope } from './hooks/use-gas-station-account-scope'
 
 export function GasStation() {
+  const { t } = useTranslation()
   const { network, walletId, loading: identityLoading } = useGasStationAccountScope()
   const scope = walletId ? gasStationWalletScope(network, walletId) : null
   const { balance, loading: balanceLoading } = useBalance(gasStationApi, scope)
@@ -37,7 +39,7 @@ export function GasStation() {
   if (!history.result) {
     return (
       <div role="alert" className="p-4 text-white">
-        Unable to load history
+        {t('gasStation.unableToLoadHistory')}
       </div>
     )
   }
@@ -57,7 +59,7 @@ export function GasStation() {
   if (!balance) {
     return (
       <div role="alert" className="p-4 text-white">
-        Gas Station balance is unavailable. Return to Home to refresh it.
+        {t('gasStation.balanceUnavailable')}
       </div>
     )
   }

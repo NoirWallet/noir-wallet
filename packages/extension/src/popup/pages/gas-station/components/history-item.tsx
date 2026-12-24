@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { Tooltip } from '@/popup/components/ui/tooltip'
 
 import { HistoryExternalIcon } from '../icons/history-external'
@@ -27,6 +28,7 @@ export function GasStationHistoryItem({
   failureReason = '',
   explorerUrl = ''
 }: HistoryItemProps) {
+  const { t } = useTranslation()
   const marked = loading || failed
   const showFailureReason = failed && Boolean(failureReason)
   const item = (
@@ -54,7 +56,7 @@ export function GasStationHistoryItem({
               href={explorerUrl}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="View on explorer"
+              aria-label={t('gasStation.viewOnExplorer')}
               className="inline-flex text-[#A7A9AF] hover:text-white"
             >
               <HistoryExternalIcon />
@@ -68,10 +70,10 @@ export function GasStationHistoryItem({
           role="status"
           aria-label={
             loading
-              ? 'Loading transaction'
+              ? t('gasStation.loadingTransaction')
               : showFailureReason
-                ? `Failed transaction: ${failureReason}`
-                : 'Failed transaction'
+                ? t('gasStation.failedTransactionReason', { reason: failureReason })
+                : t('gasStation.failedTransaction')
           }
         >
           {loading ? <HistoryLoadingIcon /> : <HistoryFailedIcon />}

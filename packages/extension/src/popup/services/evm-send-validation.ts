@@ -1,3 +1,4 @@
+import { english, type Translator } from '@/i18n/translator'
 import {
   formatInsufficientBalance,
   formatInsufficientNativeAndGasStationBalance
@@ -162,13 +163,16 @@ export function getEvmSendNativeFeeError(input: {
   return input.tokenFeeBalanceError ?? input.previewBalanceError
 }
 
-export function resolveEvmSendNetworkFeeNotice(input: {
-  readonly nativeFeeError: string | null
-  readonly nativeSymbol?: string
-  readonly gasStationSupported: boolean
-  readonly stationAvailable: string | null
-  readonly stationFreezeUsd: string | null
-}): string | null {
+export function resolveEvmSendNetworkFeeNotice(
+  input: {
+    readonly nativeFeeError: string | null
+    readonly nativeSymbol?: string
+    readonly gasStationSupported: boolean
+    readonly stationAvailable: string | null
+    readonly stationFreezeUsd: string | null
+  },
+  t: Translator = english
+): string | null {
   if (!input.nativeFeeError) return null
   if (
     input.gasStationSupported &&
@@ -177,7 +181,7 @@ export function resolveEvmSendNetworkFeeNotice(input: {
       (input.stationFreezeUsd !== null &&
         exceedsGasStationBalance(input.stationFreezeUsd, input.stationAvailable)))
   ) {
-    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol)
+    return formatInsufficientNativeAndGasStationBalance(input.nativeSymbol, t)
   }
   return input.nativeFeeError
 }

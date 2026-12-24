@@ -3530,15 +3530,18 @@ function SwapWorkflow({
     previewFormEvmFee &&
     !formNetworkFee.loading &&
     formNetworkFee.review?.quoteHandle === quoteResult?.quoteHandle
-      ? resolveGasPayerBalanceNotice({
-          payer: gasStationSupported ? gas.payer : 'token',
-          nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
-          nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
-          feeRaw: previewFormEvmFee.amountRaw,
-          l1FeeWei: previewFormEvmFee.feeEstimate.l1FeeWei,
-          stationAvailable: swapStationFee.available,
-          stationFreezeUsd: swapStationFee.freezeUsd
-        })
+      ? resolveGasPayerBalanceNotice(
+          {
+            payer: gasStationSupported ? gas.payer : 'token',
+            nativeSymbol: formatSymbol(walletOwnedSource.networkFeeAsset.metadata.symbol),
+            nativeAvailableRaw: walletOwnedSource.networkFeeAsset.balance.availableRaw,
+            feeRaw: previewFormEvmFee.amountRaw,
+            l1FeeWei: previewFormEvmFee.feeEstimate.l1FeeWei,
+            stationAvailable: swapStationFee.available,
+            stationFreezeUsd: swapStationFee.freezeUsd
+          },
+          t
+        )
       : null
   const applyFormEvmFeeSelection = (selection: EvmFeeSelection) => {
     const approval = formNetworkFee.evm?.afterApproval != null
@@ -6680,7 +6683,7 @@ function SwapWorkflow({
               symbol: combinedFeeAsset.metadata.symbol
             }
           : undefined
-      const stationSubmission = gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus)
+      const stationSubmission = gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)
       const reviewSubmitting = sendPhase === 'submitting' || sendPhase === 'funding'
       const refreshingMaximumReview = reviewAfterQuoteRefresh.current !== null
       const minAmountOut = rheaReview.minAmountOut

@@ -1,6 +1,8 @@
+import { useTranslation } from '@/i18n'
 import { LowBalanceIcon } from '../icons/low-balance'
 
 export function GasStationLowBalanceHint() {
+  const { t } = useTranslation()
   return (
     <div
       role="status"
@@ -9,9 +11,7 @@ export function GasStationLowBalanceHint() {
       <span className="shrink-0">
         <LowBalanceIcon />
       </span>
-      <p className="text-[14px] leading-[1.2]">
-        Your gas balance is low (under $1.00). Deposit more to keep transactions running smoothly.
-      </p>
+      <p className="text-[14px] leading-[1.2]">{t('gasStation.lowBalance')}</p>
     </div>
   )
 }

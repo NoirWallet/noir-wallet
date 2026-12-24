@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from '@/i18n'
+import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { gasStationBalanceScope, gasStationWalletScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
@@ -33,6 +35,7 @@ export function GasStationWithdrawDialog({
   onOpenChange: (open: boolean) => void
   onUpdate?: () => void
 }) {
+  const { t } = useTranslation()
   const { activeAccount, contextChanging, walletId, accountId, network } =
     useGasStationAccountScope()
   const scope =
@@ -168,13 +171,13 @@ export function GasStationWithdrawDialog({
       >
         <div className="flex h-[34px] items-start justify-between px-1">
           <DialogTitle className="text-lg font-medium leading-[23px]">
-            {withdrawal.review ? 'Confirm Withdrawal' : 'Withdraw'}
+            {withdrawal.review ? t('gasStation.confirmWithdrawal') : t('portfolio.withdraw')}
           </DialogTitle>
           <button
             type="button"
             onClick={close}
             className="flex size-6 items-center justify-center text-white"
-            aria-label="Close gas withdrawal"
+            aria-label={t('gasStation.closeWithdrawal')}
           >
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
               <path
@@ -205,12 +208,12 @@ export function GasStationWithdrawDialog({
               destination={destination}
             />
             <div className="mt-[13px] flex items-center justify-between text-sm leading-[18px]">
-              <span className="text-[#A7A9AF]">Est. Receive</span>
+              <span className="text-[#A7A9AF]">{t('gasStation.estReceive')}</span>
               <span className="font-medium">
                 {quote.quoteLoading ? (
                   <span
                     role="status"
-                    aria-label="Loading withdrawal quote"
+                    aria-label={t('gasStation.loadingWithdrawalQuote')}
                     className="inline-flex items-center justify-end"
                   >
                     <HistoryLoadingIcon />
@@ -223,17 +226,17 @@ export function GasStationWithdrawDialog({
               </span>
             </div>
             {chain && validAmount && units(amount) > units(chain.withdraw_max_usd) && (
-              <p role="status">
-                This withdrawal requires manual review; balance is not frozen during review.
-              </p>
+              <p role="status">{t('gasStation.manualReview')}</p>
             )}
             {quote.quoteError && (
               <p role="alert" className="mt-3 text-sm text-[#FFB5B5]">
-                {quote.quoteError}
+                {localizeGasStationMessage(quote.quoteError, t)}
               </p>
             )}
-            {error && <p role="alert">{error}</p>}
-            {withdrawal.error && <p role="alert">{withdrawal.error}</p>}
+            {error && <p role="alert">{localizeGasStationMessage(error, t)}</p>}
+            {withdrawal.error && (
+              <p role="alert">{localizeGasStationMessage(withdrawal.error, t)}</p>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -248,7 +251,7 @@ export function GasStationWithdrawDialog({
               disabled={!canContinue || withdrawal.busy}
               className="mt-[28px] flex h-[45px] w-full items-center justify-center rounded-lg bg-[#00D18A] text-base font-semibold text-black disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {withdrawal.busy ? 'Preparing…' : 'Withdraw'}
+              {withdrawal.busy ? t('gasStation.preparing') : t('portfolio.withdraw')}
             </button>
           </>
         ) : (
@@ -261,7 +264,9 @@ export function GasStationWithdrawDialog({
             }
             busy={withdrawal.busy}
             retryPending={withdrawal.retryPending}
-            error={withdrawal.error}
+            error={
+              withdrawal.error ? localizeGasStationMessage(withdrawal.error, t) : withdrawal.error
+            }
             onBack={withdrawal.cancel}
             onConfirm={confirmWithdrawal}
           />

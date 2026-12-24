@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
 import { gasStationWalletScope } from '@/store/gas-station-store'
 import { gasStationApi } from './api/popup-client'
@@ -12,6 +13,7 @@ export function GasStationEntry({
   onClick: () => void
   switching: boolean
 }) {
+  const { t } = useTranslation()
   const { network, walletId, loading: identityLoading } = useGasStationAccountScope()
   const scope = walletId ? gasStationWalletScope(network, walletId) : null
   const { balance, loading } = useBalance(gasStationApi, scope)
@@ -24,7 +26,9 @@ export function GasStationEntry({
       onClick={onClick}
       disabled={unavailable}
       className="group wallet-interactive relative w-fit shrink-0 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2 disabled:cursor-not-allowed"
-      aria-label={amount ? `Gas Station, ${amount}` : 'Gas Station balance unavailable'}
+      aria-label={
+        amount ? t('gasStation.entryBalance', { amount }) : t('gasStation.entryUnavailable')
+      }
       aria-busy={pending}
     >
       <div className="flex h-[30px] min-w-[75px] items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2 text-sm font-normal leading-[18px] text-white">
@@ -39,7 +43,7 @@ export function GasStationEntry({
         aria-hidden="true"
         className="pointer-events-none absolute top-[42px] left-1/2 z-10 flex h-10 w-[105px] -translate-x-1/2 items-center rounded-lg bg-[#313141] px-[15px] text-sm font-normal leading-[18px] whitespace-nowrap text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
       >
-        Gas Station
+        {t('gasStation.title')}
       </div>
     </button>
   )

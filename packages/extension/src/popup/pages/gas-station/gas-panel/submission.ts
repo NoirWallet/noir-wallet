@@ -1,6 +1,9 @@
+import { english, type Translator } from '@/i18n/translator'
+
 export function gasStationSubmissionCopy(
   phase: 'funding' | 'submitting' | null,
-  status: string | null
+  status: string | null,
+  t: Translator = english
 ):
   | {
       readonly submissionTitle: string
@@ -9,7 +12,8 @@ export function gasStationSubmissionCopy(
   | undefined {
   if (phase !== 'funding') return undefined
   return {
-    submissionTitle: 'Requesting gas',
-    submissionDescription: status === 'SENT' ? 'Sent, waiting for confirmation' : 'Processing'
+    submissionTitle: t('gasStation.requestingGas'),
+    submissionDescription:
+      status === 'SENT' ? t('gasStation.sentWaiting') : t('portfolio.processing')
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from '@/i18n'
 import Big from '@/lib/big'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { QuoteResult } from '@/core/services/intents-api'
@@ -56,6 +57,7 @@ interface UseDepositOptions {
 }
 
 export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) {
+  const { t } = useTranslation()
   const [amount, setAmount] = useState('')
   const [amountUnit, setAmountUnit] = useState<'usd' | 'token'>('usd')
   const [selectedAmount, setSelectedAmount] = useState<string | null>(null)
@@ -514,7 +516,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setPendingReport(pending)
       keepSendErrorRef.current = false
       setSendError(null)
-      toast.success('Deposit submitted', 'Your deposit is awaiting confirmation.')
+      toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
       onOpenChange(false)
       preparedRef.current = null
       setPreparedSend(null)

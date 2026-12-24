@@ -1,3 +1,5 @@
+import { useTranslation } from '@/i18n'
+
 interface GasStationWithdrawAmountProps {
   amount: string
   available: string | null
@@ -15,12 +17,13 @@ export function GasStationWithdrawAmount({
   assets,
   onAssetChange
 }: GasStationWithdrawAmountProps) {
+  const { t } = useTranslation()
   return (
     <section className="flex flex-col items-center">
       <div
         className="flex h-8 items-center rounded-lg border border-white/15 bg-white/5 p-[2px]"
         role="group"
-        aria-label="Withdrawal asset"
+        aria-label={t('gasStation.withdrawalAsset')}
       >
         {(['USDT', 'USDC'] as const).map(option => (
           <button
@@ -53,7 +56,7 @@ export function GasStationWithdrawAmount({
             value={amount}
             onChange={event => onAmountChange(event.target.value)}
             placeholder="0.00"
-            aria-label="Withdrawal amount in USD including fee"
+            aria-label={t('gasStation.withdrawalAmount')}
             className="col-start-1 row-start-1 w-full min-w-0 bg-transparent outline-none placeholder:text-white/30"
           />
         </span>
@@ -66,7 +69,7 @@ export function GasStationWithdrawAmount({
           onClick={() => available !== null && onAmountChange(available)}
           className="rounded-md bg-white/5 px-2 py-0.5 disabled:cursor-not-allowed"
         >
-          Max
+          {t('send.max')}
         </button>
       </div>
     </section>

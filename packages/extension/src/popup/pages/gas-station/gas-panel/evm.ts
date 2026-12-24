@@ -1,3 +1,4 @@
+import { english } from '@/i18n/translator'
 import { addEvmL1FeeWei, type EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount } from '@/lib/number-format'
 import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
@@ -40,7 +41,7 @@ export function openEvmGasStationReview(input: {
   } catch (cause) {
     return {
       ok: false,
-      error: cause instanceof Error ? cause.message : 'Gas Station is unavailable on this chain'
+      error: cause instanceof Error ? cause.message : english('gasStation.unavailableOnChain')
     }
   }
   const operation = createGasStationOperation(
@@ -57,7 +58,7 @@ export function openEvmGasStationReview(input: {
     input.chains
   )
   if (!operation.supported || funded === '0') {
-    return { ok: false, error: 'Gas Station is unavailable on this chain' }
+    return { ok: false, error: english('gasStation.unavailableOnChain') }
   }
   return {
     ok: true,

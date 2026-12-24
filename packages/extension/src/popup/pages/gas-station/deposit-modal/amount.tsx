@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { formatFiatAmount, formatTokenQuantity } from '@/lib/number-format'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
 import type { DepositAsset } from './deposit-assets'
@@ -25,6 +26,7 @@ export function GasStationDepositAmount({
   onToggleAmountUnit,
   onMax
 }: GasStationDepositAmountProps) {
+  const { t } = useTranslation()
   const usdMode = amountUnit === 'usd'
   const secondaryAmount = usdMode
     ? tokenAmount === null
@@ -39,7 +41,7 @@ export function GasStationDepositAmount({
       <div className="flex items-center justify-between gap-2">
         <label className="flex min-w-0 flex-1 items-center text-xl font-semibold leading-[26px] text-white">
           <span className="sr-only">
-            {usdMode ? 'Deposit amount in USD' : 'Deposit amount in token'}
+            {usdMode ? t('gasStation.depositAmountUsd') : t('gasStation.depositAmountToken')}
           </span>
           {usdMode ? (
             <span aria-hidden="true" className={amount === '0' ? 'text-white/30' : undefined}>
@@ -53,14 +55,16 @@ export function GasStationDepositAmount({
             placeholder="0.00"
             onChange={event => onAmountChange(event.target.value)}
             className="min-w-0 w-full bg-transparent text-white outline-none placeholder:text-white/30"
-            aria-label={usdMode ? 'Deposit amount in USD' : 'Deposit amount in token'}
+            aria-label={
+              usdMode ? t('gasStation.depositAmountUsd') : t('gasStation.depositAmountToken')
+            }
           />
         </label>
         <button
           type="button"
           onClick={onSelectAsset}
           className="flex h-9 min-w-[103px] shrink-0 items-center gap-2 rounded-full bg-white/[0.06] py-[5px] pl-1.5 pr-3 text-base font-medium leading-[21px] text-white focus-visible:outline-2 focus-visible:outline-[#00D18A]"
-          aria-label="Select deposit asset"
+          aria-label={t('gasStation.selectDepositAsset')}
         >
           {asset ? (
             <TokenIcon
@@ -71,7 +75,7 @@ export function GasStationDepositAmount({
               size={26}
             />
           ) : null}
-          <span className="max-w-[65px] truncate">{asset?.symbol ?? 'Select'}</span>
+          <span className="max-w-[65px] truncate">{asset?.symbol ?? t('gasStation.select')}</span>
           <svg
             aria-hidden="true"
             width="7.65079"
@@ -92,7 +96,9 @@ export function GasStationDepositAmount({
             onClick={onToggleAmountUnit}
             disabled={!asset}
             className="inline-flex size-4 shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#00D18A]"
-            aria-label={usdMode ? 'Switch to token amount' : 'Switch to USD amount'}
+            aria-label={
+              usdMode ? t('gasStation.switchToTokenAmount') : t('gasStation.switchToUsdAmount')
+            }
           >
             <svg
               aria-hidden="true"
@@ -126,9 +132,9 @@ export function GasStationDepositAmount({
             onClick={onMax}
             disabled={!asset}
             className="flex h-5 w-[39px] items-center justify-center rounded-[6px] bg-white/[0.06] text-xs font-medium leading-4 text-[#8B8E93] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-[#00D18A]"
-            aria-label="Use maximum available balance"
+            aria-label={t('gasStation.useMaxBalance')}
           >
-            Max
+            {t('send.max')}
           </button>
         </span>
       </div>

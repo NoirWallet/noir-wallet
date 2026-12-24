@@ -1,3 +1,5 @@
+import { useTranslation } from '@/i18n'
+
 type PanelTab = 'token' | 'station'
 
 export function GasStationPanelTabs({
@@ -7,16 +9,17 @@ export function GasStationPanelTabs({
   selected: PanelTab
   onSelect: (tab: PanelTab) => void
 }) {
+  const { t } = useTranslation()
   return (
     <div
       role="tablist"
-      aria-label="Gas fee source"
+      aria-label={t('gasStation.gasFeeSource')}
       className="flex h-[38px] rounded-lg bg-[#202029] p-1"
     >
       {(
         [
-          ['token', 'Gas Token'],
-          ['station', 'Gas Station']
+          ['token', t('gasStation.gasToken')],
+          ['station', t('gasStation.title')]
         ] as const
       ).map(([tab, label]) => (
         <button

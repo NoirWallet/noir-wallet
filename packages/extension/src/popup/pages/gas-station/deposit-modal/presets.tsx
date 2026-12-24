@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import Big from '@/lib/big'
 
 const presets = ['2', '10', '20']
@@ -19,12 +20,13 @@ export function GasStationDepositPresets({
   onSelect,
   toTokenAmount
 }: GasStationDepositPresetsProps) {
+  const { t } = useTranslation()
   const usdMode = amountUnit === 'usd'
   return (
     <div
       className="mt-4 grid grid-cols-3 gap-[10px]"
       role="group"
-      aria-label="Quick deposit amounts"
+      aria-label={t('gasStation.quickDepositAmounts')}
     >
       {presets.map(amount => {
         const tokenAmount = formatPresetTokenAmount(toTokenAmount(amount))

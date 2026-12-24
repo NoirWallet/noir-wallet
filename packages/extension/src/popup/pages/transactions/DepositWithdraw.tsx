@@ -2231,15 +2231,18 @@ function DepositWithdrawForm({
       : depositSelected
         ? depositEstimate.loading
         : directEstimate.loading)
-      ? resolveGasPayerBalanceNotice({
-          payer: gasStationSupported ? gas.payer : 'token',
-          nativeSymbol: formatSymbol(nativeFeeAsset?.metadata.symbol ?? ''),
-          nativeAvailableRaw: nativeFeeRaw,
-          feeRaw: formNetworkFee?.raw ?? null,
-          l1FeeWei: formNetworkFeeDetails?.l1FeeWei,
-          stationAvailable: depositStationFee.available,
-          stationFreezeUsd: depositStationFee.freezeUsd
-        })
+      ? resolveGasPayerBalanceNotice(
+          {
+            payer: gasStationSupported ? gas.payer : 'token',
+            nativeSymbol: formatSymbol(nativeFeeAsset?.metadata.symbol ?? ''),
+            nativeAvailableRaw: nativeFeeRaw,
+            feeRaw: formNetworkFee?.raw ?? null,
+            l1FeeWei: formNetworkFeeDetails?.l1FeeWei,
+            stationAvailable: depositStationFee.available,
+            stationFreezeUsd: depositStationFee.freezeUsd
+          },
+          t
+        )
       : null
   const clusterEstimateWithFee =
     clusterEstimate.value && clusterFormFee
@@ -3170,7 +3173,7 @@ function DepositWithdrawForm({
         />
       ) : null
     const networkFee = shieldReviewView.sourceNetworkFee
-    const stationSubmission = gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus)
+    const stationSubmission = gasStationSubmissionCopy(gas.fundingPhase, gas.fundingStatus, t)
     return (
       <div className="page-container">
         <TransactionReviewView

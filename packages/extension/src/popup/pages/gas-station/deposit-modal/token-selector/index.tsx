@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import { TokenIcon } from '@/popup/components/tokens/TokenIcon'
@@ -15,6 +16,7 @@ export function GasStationDepositTokenSelector({
   onOpenChange,
   onSelect
 }: GasStationDepositTokenSelectorProps) {
+  const { t } = useTranslation()
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null)
   const { tokens, loading, error, refresh } = useDepositTokenSelector(open)
   const selectedTokenVisible = tokens.some(token => token.id === selectedTokenId)
@@ -27,16 +29,18 @@ export function GasStationDepositTokenSelector({
         showCloseButton={false}
         className="gap-0 rounded-t-2xl border-foreground/10 bg-popover p-0 text-foreground"
       >
-        <DialogTitle className="sr-only">Select Token</DialogTitle>
-        <DialogDescription className="sr-only">Choose a token to deposit</DialogDescription>
+        <DialogTitle className="sr-only">{t('common.selectToken')}</DialogTitle>
+        <DialogDescription className="sr-only">
+          {t('gasStation.chooseDepositToken')}
+        </DialogDescription>
         <div className="flex h-14 shrink-0 items-center justify-between px-5">
           <h2 aria-hidden="true" className="text-lg font-medium">
-            Select Token
+            {t('common.selectToken')}
           </h2>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            aria-label="Close token selection"
+            aria-label={t('gasStation.closeTokenSelection')}
             className="flex size-8 items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-primary"
           >
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none">
@@ -50,12 +54,16 @@ export function GasStationDepositTokenSelector({
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto overscroll-contain pb-4">
-          {loading && <p className="px-4 py-6 text-center text-sm text-muted">Loading tokens…</p>}
+          {loading && (
+            <p className="px-4 py-6 text-center text-sm text-muted">
+              {t('gasStation.loadingTokens')}
+            </p>
+          )}
           {!loading && error != null && (
             <div className="px-4 py-6 text-center text-sm text-muted">
-              Tokens unavailable.{' '}
+              {t('gasStation.tokensUnavailable')}{' '}
               <button type="button" className="text-primary" onClick={() => void refresh()}>
-                Retry
+                {t('common.retry')}
               </button>
             </div>
           )}
@@ -117,7 +125,9 @@ export function GasStationDepositTokenSelector({
               </div>
             ))}
           {!loading && error == null && tokens.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-muted">No tokens available</p>
+            <p className="px-4 py-6 text-center text-sm text-muted">
+              {t('gasStation.noTokensAvailable')}
+            </p>
           )}
         </div>
       </DialogContent>

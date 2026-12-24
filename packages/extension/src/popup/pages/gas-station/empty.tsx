@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useTranslation, type MessageKey } from '@/i18n'
 import { GasStationDepositDialog } from './deposit-modal/dialog'
 import { GasStationDepositButton } from './deposit-modal/button'
 import { GasStationHeader } from './components/header'
@@ -7,14 +8,15 @@ import { GasStationCheckIcon } from './icons/check'
 import { GasStationIcon } from './icons/pump'
 import { useIndependentAccountHint } from './hooks/use-independent-account-hint'
 
-const benefits = [
-  'No extra fees to pay gas',
-  'Supports all networks on Noir',
-  'Use for all wallets on Noir',
-  'Use for all transactions'
+const benefits: readonly MessageKey[] = [
+  'gasStation.benefitNoExtraFees',
+  'gasStation.benefitAllNetworks',
+  'gasStation.benefitAllWallets',
+  'gasStation.benefitAllTransactions'
 ]
 
 export function GasStationEmpty({ onUpdate }: { onUpdate?: () => void }) {
+  const { t } = useTranslation()
   const [depositOpen, setDepositOpen] = useState(false)
   const showIndependentAccountHint = useIndependentAccountHint(true)
 
@@ -33,7 +35,7 @@ export function GasStationEmpty({ onUpdate }: { onUpdate?: () => void }) {
               <GasStationIcon />
             </div>
             <h2 className="mt-5 max-w-[194px] text-center text-lg font-medium leading-[23px]">
-              One Gas Station for All Networks &amp; Wallets
+              {t('gasStation.emptyTitle')}
             </h2>
           </div>
           <ul className="mt-[35px] space-y-[30px] pl-8">
@@ -45,7 +47,7 @@ export function GasStationEmpty({ onUpdate }: { onUpdate?: () => void }) {
                 <span className="flex size-[25px] shrink-0 items-center justify-center rounded-full bg-[#00D18A]/20 text-[#00D18A]">
                   <GasStationCheckIcon />
                 </span>
-                <span>{benefit}</span>
+                <span>{t(benefit)}</span>
               </li>
             ))}
           </ul>

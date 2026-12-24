@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useTranslation } from '@/i18n'
 import { formatSortAddress, formatTimestamp } from '@/lib/format'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -13,8 +14,13 @@ import { isGasStationHistoryFailed, isGasStationHistoryPending } from '../histor
 import { GasStationHistoryItem } from './history-item'
 
 export function HistorySkeleton() {
+  const { t } = useTranslation()
   return (
-    <ul role="status" aria-label="Loading history" className="border-t border-white/[0.08]">
+    <ul
+      role="status"
+      aria-label={t('gasStation.loadingHistory')}
+      className="border-t border-white/[0.08]"
+    >
       {Array.from({ length: 3 }, (_, index) => (
         <li
           key={index}
@@ -57,6 +63,7 @@ export function GasStationHistory({
   error: unknown
   loadMore: () => Promise<void>
 }) {
+  const { t } = useTranslation()
   const { chains } = useChains(gasStationApi)
   const network = useWalletStore(state => state.currentNetwork)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -78,10 +85,12 @@ export function GasStationHistory({
 
   return (
     <section className="mt-[46px]">
-      <h2 className="px-1 pb-[14px] text-sm font-medium leading-[18px]">History</h2>
-      {Boolean(error) && !result && <p role="alert">Unable to load history</p>}
+      <h2 className="px-1 pb-[14px] text-sm font-medium leading-[18px]">
+        {t('gasStation.history')}
+      </h2>
+      {Boolean(error) && !result && <p role="alert">{t('gasStation.unableToLoadHistory')}</p>}
       {showSkeleton && <HistorySkeleton />}
-      {!loading && result?.list.length === 0 && <p>No activity yet</p>}
+      {!loading && result?.list.length === 0 && <p>{t('gasStation.noActivity')}</p>}
       {!showSkeleton && (
         <>
           <ul className="border-t border-white/[0.08]">
@@ -90,10 +99,10 @@ export function GasStationHistory({
               const failed = isGasStationHistoryFailed(item)
               const label =
                 item.type === 'gas_request'
-                  ? 'Gas'
+                  ? t('gasStation.historyGas')
                   : item.type === 'withdraw'
-                    ? 'Withdraw'
-                    : 'Deposit'
+                    ? t('portfolio.withdraw')
+                    : t('portfolio.deposit')
               return (
                 <GasStationHistoryItem
                   key={item.id}
@@ -101,14 +110,19 @@ export function GasStationHistory({
                   chain={item.chain}
                   amount={
                     failed
-                      ? 'Failed'
+                      ? t('activity.failed')
                       : item.type === 'deposit' && item.status === 'REPORTED'
-                        ? 'Pending'
+                        ? t('activity.pending')
                         : `${item.direction === 'in' ? '+' : '-'}$${item.amount_usd}`
                   }
                   detail={
                     item.counterparty
-                      ? `${item.direction === 'in' ? 'From' : 'To'}: ${formatSortAddress(item.counterparty)}`
+                      ? t(
+                          item.direction === 'in'
+                            ? 'gasStation.counterpartyFrom'
+                            : 'gasStation.counterpartyTo',
+                          { address: formatSortAddress(item.counterparty) }
+                        )
                       : ''
                   }
                   date={formatTimestamp(item.created_at)}
@@ -127,13 +141,13 @@ export function GasStationHistory({
           </ul>
           {loadingMore && (
             <p role="status" className="px-1 py-3 text-center text-xs text-muted">
-              Loading
+              {t('gasStation.loadingMore')}
             </p>
           )}
           {Boolean(error) && result && (
             <InlineError
               className="px-1 py-3"
-              message="Unable to load history"
+              message={t('gasStation.unableToLoadHistory')}
               onRetry={() => void loadMore()}
               retrying={loading}
             />

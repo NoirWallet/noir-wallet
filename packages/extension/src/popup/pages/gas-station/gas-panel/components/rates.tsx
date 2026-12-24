@@ -1,3 +1,4 @@
+import { useTranslation } from '@/i18n'
 import { feeGwei, fixedFour } from '../fee-display'
 import { SelectedIcon } from '../icons/selected'
 import { ChevronRightIcon } from '../icons/chevron-right'
@@ -30,8 +31,15 @@ export function GasStationPanelRates({
   insufficient?: Partial<Record<GasSpeed, boolean>>
   speeds?: readonly GasSpeed[]
 }) {
+  const { t } = useTranslation()
+  const speedLabel = {
+    low: t('send.feeLow'),
+    standard: t('send.feeStandard'),
+    fast: t('send.feeFast'),
+    custom: t('send.customToken')
+  } as const
   return (
-    <div role="radiogroup" aria-label="Gas speed" className="mt-[7px]">
+    <div role="radiogroup" aria-label={t('gasStation.gasSpeed')} className="mt-[7px]">
       {speeds.map(speed => {
         const cost = stationCosts?.[speed]
         const rate = tierRates?.[speed]
@@ -49,7 +57,7 @@ export function GasStationPanelRates({
         return (
           <span
             key={speed}
-            title={unaffordable ? 'Insufficient balance' : undefined}
+            title={unaffordable ? t('swap.insufficient') : undefined}
             className="block"
           >
             <button
@@ -66,7 +74,7 @@ export function GasStationPanelRates({
               className={`flex h-12 w-full items-center justify-between rounded-md px-2 text-left text-sm text-white hover:bg-[#3E3E4F] disabled:pointer-events-none disabled:cursor-default disabled:opacity-60 ${selected === speed ? 'bg-[#3E3E4F]' : ''}`}
             >
               <span className="flex min-w-0 items-center gap-1">
-                <span className="font-medium">{speed[0].toUpperCase() + speed.slice(1)}</span>
+                <span className="font-medium">{speedLabel[speed]}</span>
                 {displayedRate && (
                   <span className="whitespace-nowrap text-xs text-[#8B8E93]">{displayedRate}</span>
                 )}
@@ -78,12 +86,12 @@ export function GasStationPanelRates({
               >
                 {customUnset ? (
                   <>
-                    Edit
+                    {t('common.edit')}
                     <ChevronRightIcon />
                   </>
                 ) : (
                   <>
-                    {displayedCost ?? (loading ? 'Calculating…' : '—')}
+                    {displayedCost ?? (loading ? t('gasStation.calculating') : '—')}
                     {speed === 'custom' && <ChevronRightIcon />}
                   </>
                 )}
