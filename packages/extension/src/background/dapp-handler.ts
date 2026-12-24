@@ -520,7 +520,7 @@ export class DAppHandler {
       promptSourceOptions(tabInfo)
     )
     if (!approved) {
-      throw new Error('User rejected the request')
+      throw new Caip25ProviderError(4001, 'User rejected the request')
     }
     await accountContextTransition.runActiveOperation(async () => {
       const { authorization } = await this.resolveSessionAccountSelection(
@@ -889,7 +889,7 @@ export class DAppHandler {
     }
 
     if (!(await dappManager.canAutoConnect(origin))) {
-      throw new Error('Not authorized. Call zcash_requestAccounts first.')
+      throw new Caip25ProviderError(4100, 'Not authorized. Call zcash_requestAccounts first.')
     }
     const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
     await rehydrateWalletStore()
@@ -1310,7 +1310,7 @@ export class DAppHandler {
           },
           { ...promptSourceOptions(tabInfo), zcashContext: context }
         )
-        if (!decision.approved) throw new Error('User rejected the transaction')
+        if (!decision.approved) throw new Caip25ProviderError(4001, 'User rejected the transaction')
         const review = bonsaiReview ?? decision.paymentReview
         if (
           sourceAddress &&
@@ -1625,7 +1625,8 @@ export class DAppHandler {
     const epoch = await credentialSession.getUnlockEpoch()
     if (!epoch) throw new Error('Wallet is locked. Unlock and try again.')
     const bound = await resolveAccount()
-    if (!bound) throw new Error('Not authorized. Connect this site to Zcash first.')
+    if (!bound)
+      throw new Caip25ProviderError(4100, 'Not authorized. Connect this site to Zcash first.')
     const state = useWalletStore.getState()
     const { currentNetwork: network, currentWalletId, currentAccountId } = state
     const { derivationIndex } = bound.account
@@ -1700,7 +1701,8 @@ export class DAppHandler {
           { sourceDocument, zcashContext: context }
         )
         context.signal.throwIfAborted()
-        if (!decision.approved) throw new Error('User rejected the viewing key request')
+        if (!decision.approved)
+          throw new Caip25ProviderError(4001, 'User rejected the viewing key request')
         await context.assertAuthorized()
         return backgroundZcashWalletRuntime.exportViewingKey(bound.walletId, bound.accountId)
       }
@@ -1748,7 +1750,8 @@ export class DAppHandler {
           { ...promptSourceOptions(tabInfo), zcashContext: context }
         )
         context.signal.throwIfAborted()
-        if (!decision.approved) throw new Error('User rejected the signature request')
+        if (!decision.approved)
+          throw new Caip25ProviderError(4001, 'User rejected the signature request')
         return accountContextTransition.runActiveOperation(async () => {
           await context.assertAuthorized()
           const { address, pubkey, signature } = await signer.sign(
@@ -1791,7 +1794,7 @@ export class DAppHandler {
       )
 
     if (!approved) {
-      throw new Error('User rejected the signature request')
+      throw new Caip25ProviderError(4001, 'User rejected the signature request')
     }
 
     return this.runBoundZcashIdentityOperation(
@@ -1858,7 +1861,7 @@ export class DAppHandler {
     )
 
     if (!approved) {
-      throw new Error('User rejected the shield request')
+      throw new Caip25ProviderError(4001, 'User rejected the shield request')
     }
     const approvedFee = requireApprovedZcashFeeQuote({
       marginalFeeZats,
@@ -2093,12 +2096,12 @@ export class DAppHandler {
   private async ensurePermission(origin: string): Promise<BoundZcashAccount> {
     if (await dappManager.isRevoked(origin)) {
       this.permissions.delete(origin)
-      throw new Error('Not authorized. Call zcash_requestAccounts first.')
+      throw new Caip25ProviderError(4100, 'Not authorized. Call zcash_requestAccounts first.')
     }
     const bound = await this.getBoundZcashAccount(origin)
     if (!bound) {
       this.permissions.delete(origin)
-      throw new Error('Not authorized. Call zcash_requestAccounts first.')
+      throw new Caip25ProviderError(4100, 'Not authorized. Call zcash_requestAccounts first.')
     }
     this.setPermissionForAccount(origin, bound.account)
     return bound

@@ -14,6 +14,7 @@ import { AccountContextTransitionCoordinator } from '../../../src/background/acc
 import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
 import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
+import { Caip25ProviderError } from '../../../src/core/dapp/caip25.ts'
 import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
 import { dappSiteKey, parseDappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { getShieldableTransparentBalance } from '../../../src/core/zcash/shielding.ts'
@@ -394,6 +395,7 @@ function balanceHandlerFixture(manager) {
       getConnectionChainAuthorization
     },
     '@/core/dapp/access-policy': { canAutoAuthorize },
+    '@/core/dapp/caip25': { Caip25ProviderError },
     '@/core/wallet/account-network-selection': { isAccountProjected },
     '@/core/wallet/balance-summary': { toZcashProviderBalance },
     '@/core/zcash/address': { resolveProviderPayment },

@@ -3498,9 +3498,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                     ? toNativeTransferProviderErrorShape(error)
                     : parsedMessage.chainId === 'shield'
                       ? toShieldProviderErrorShape(error)
-                      : error instanceof Error
-                        ? error.message
-                        : 'dApp request failed'
+                      : error instanceof Caip25ProviderError ||
+                          error instanceof Eip1193ProviderError
+                        ? { code: error.code, message: error.message }
+                        : error instanceof Error
+                          ? error.message
+                          : 'dApp request failed'
         })
       }
     })
