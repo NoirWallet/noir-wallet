@@ -85,6 +85,9 @@ export interface NearWalletClient {
     }>
   ) => Promise<NearTransferReview>
   readonly preparePrivateSend: (intent: NearPrivateSendIntent) => Promise<NearTransferReview>
+  readonly prepareIncognitoDirectTransfer: (
+    intent: NearTransferIntent
+  ) => Promise<NearTransferReview>
   readonly getPendingTransfer: (transactionId: TransactionId) => Promise<NearTransferReview | null>
   readonly approveTransfer: (
     transactionId: TransactionId,
@@ -542,6 +545,24 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
           }
         },
         value => parseReview(value)
+      )
+    },
+    prepareIncognitoDirectTransfer: async (intentValue: NearTransferIntent) => {
+      const intent = parseClientInput(() => parseIntent(intentValue))
+      if (!intent.assetId.endsWith('/slip44:397')) {
+        throw new NearWalletClientError('invalid-request', 'The NEAR wallet request is invalid')
+      }
+      return send(
+        {
+          type: 'PREPARE_NEAR_TRANSFER',
+          intent: {
+            kind: 'near-incognito-direct-transfer',
+            assetId: intent.assetId,
+            recipient: intent.recipient,
+            amountRaw: intent.amountRaw
+          }
+        },
+        value => parseReview(value, undefined, intent)
       )
     },
     getPendingTransfer: async (transactionIdValue: TransactionId) => {

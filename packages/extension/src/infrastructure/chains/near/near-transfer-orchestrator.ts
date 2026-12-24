@@ -118,10 +118,16 @@ interface PrepareNearTransferBaseInput {
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
 }
 
+type NearTransferSigningFields = Readonly<{
+  readonly signerId?: string
+  readonly signingKind?: 'near-transaction' | 'pea-near-transaction'
+}>
+
 export type PrepareNearTransferInput = PrepareNearTransferBaseInput &
   (
-    | Readonly<{ readonly assetId: string; readonly amountRaw: string }>
-    | Readonly<{ readonly depositYocto: string }>
+    | (Readonly<{ readonly assetId: string; readonly amountRaw: string }> &
+        NearTransferSigningFields)
+    | (Readonly<{ readonly depositYocto: string }> & NearTransferSigningFields)
     | Readonly<{
         readonly kind: 'intents-deposit'
         readonly amountRaw: string
@@ -276,10 +282,12 @@ export class NearTransferOrchestrator {
       throw new Error('NEAR transfer asset does not match its ChainAccount')
     }
     if (asset.asset.kind === 'native') {
+      const signerId =
+        'signerId' in input && input.signerId ? input.signerId : input.chainAccount.identity.value
       return prepareNearNativeTransfer({
         chainId: input.chainAccount.scope.chainId,
         accountIndex: input.accountIndex,
-        signerId: input.chainAccount.identity.value,
+        signerId,
         publicKey: input.publicKey,
         receiverId: input.receiverId,
         depositYocto: amountRaw,
@@ -307,11 +315,23 @@ export class NearTransferOrchestrator {
       signingKind: 'near-transaction' | 'pea-near-transaction'
     }>
   > {
-    if (!('kind' in input) || input.kind !== 'intents-deposit') {
+    const intentsDeposit = 'kind' in input && input.kind === 'intents-deposit'
+    const requestedKind = 'signingKind' in input ? input.signingKind : undefined
+    const requestedSigner = 'signerId' in input ? input.signerId : undefined
+    if (
+      !intentsDeposit &&
+      requestedKind !== 'pea-near-transaction' &&
+      requestedSigner === undefined
+    ) {
       return Object.freeze({ input, signingKind: 'near-transaction' as const })
     }
-    const signingKind = input.signingKind ?? 'near-transaction'
-    const signerId = input.signerId ?? input.chainAccount.identity.value
+    if (!intentsDeposit) {
+      const nativeAssetId = `${input.chainAccount.scope.chainId}/slip44:397`
+      const native = !('assetId' in input) || input.assetId === nativeAssetId
+      if (!native) throw new Error('The private transfer could not be prepared.')
+    }
+    const signingKind = requestedKind ?? 'near-transaction'
+    const signerId = requestedSigner ?? input.chainAccount.identity.value
     if (signingKind === 'pea-near-transaction') {
       const derived = this.deriveNearPea
         ? await this.deriveNearPea(

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
+import { isDevelopmentBuild } from '@/config/build-channel'
 import { resolveActiveEvmNetworkConfig } from '@/core/chains/evm-runtime-config'
 import { useTranslation } from '@/i18n'
 import { resolveSolanaFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
@@ -149,6 +150,22 @@ export function DeveloperSettings() {
             <Switch checked={networkMode === 'testnet'} />
           )}
         </button>
+
+        {isDevelopmentBuild() && (
+          <button
+            type="button"
+            onClick={() => navigate('/developer-incognito-near-send')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-card p-4 text-left transition-colors hover:bg-white/5"
+          >
+            <div className="min-w-0">
+              <span className="text-sm font-medium text-foreground">Incognito NEAR send</span>
+              <p className="mt-1 text-xs leading-5 text-muted">
+                Transfer native NEAR from this account&apos;s Incognito address.
+              </p>
+            </div>
+            <Icon icon="lucide:chevron-right" width={18} className="shrink-0 text-muted" />
+          </button>
+        )}
 
         {taskFundingAvailable && activeAccount?.walletSource.kind === 'software' && (
           <button

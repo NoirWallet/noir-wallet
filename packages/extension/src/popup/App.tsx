@@ -97,6 +97,7 @@ import { ChangePassword } from './pages/settings/ChangePassword'
 import { About } from './pages/settings/About'
 import { Help } from './pages/settings/Help'
 import { DeveloperSettings } from './pages/settings/DeveloperSettings'
+import { IncognitoNearDirectSend } from './pages/settings/IncognitoNearDirectSend'
 import { AddressBook } from './pages/settings/AddressBook'
 import { TermsOfUse } from './pages/settings/TermsOfUse'
 import { ViewSeedPhrase } from './pages/settings/ViewSeedPhrase'
@@ -105,6 +106,7 @@ import { TaskFunding } from './pages/settings/TaskFunding'
 import { TaskWallets } from './pages/TaskWallets'
 import { taskWalletsEnabled } from './hooks/useTaskWallets'
 import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
+import { isDevelopmentBuild } from '@/config/build-channel'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { VotingRounds } from './pages/voting/VotingRounds'
 import { VotingRound } from './pages/voting/VotingRound'
@@ -335,6 +337,16 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       />
       <Route path="/zero-indexer-nodes" element={<ZeroIndexerNodes />} />
       <Route path="/developer-settings" element={<DeveloperSettings />} />
+      <Route
+        path="/developer-incognito-near-send"
+        element={
+          isDevelopmentBuild() ? (
+            <IncognitoNearDirectSend />
+          ) : (
+            <Navigate replace to="/developer-settings" />
+          )
+        }
+      />
       <Route path="/address-book" element={<AddressBook />} />
       <Route path="/change-password" element={<ChangePassword />} />
       <Route path="/about" element={<About />} />

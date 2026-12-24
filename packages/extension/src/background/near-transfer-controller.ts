@@ -1,7 +1,12 @@
+import { isDevelopmentBuild } from '@/config/build-channel'
 import type { ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily } from '@/core/accounts/application/key-source-chain-policy'
 import { parseNearAccountId } from '@/core/chains/near'
 import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
+import {
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID
+} from '@/core/chains/near/near-portfolio-assets'
 import { describeNearPrivateSendRoute } from '@/popup/services/near-send-routing'
 import type { KeyDomainSource } from '@/core/keyring/domain'
 import { parseNearIntentsTransactionBinding } from '@/core/transactions/domain'
@@ -58,6 +63,15 @@ interface NearIntentsDepositIntent {
   readonly memo: string
 }
 
+interface NearIncognitoDirectTransferIntent {
+  readonly kind: 'near-incognito-direct-transfer'
+  readonly assetId: string
+  readonly recipient: string
+  readonly amountRaw: string
+}
+
+const NEAR_IMPLICIT_ACCOUNT = /^[0-9a-f]{64}$/
+
 const MAXIMUM_U128 = 340_282_366_920_938_463_463_374_607_431_768_211_455n
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -89,6 +103,30 @@ function isNearPrivateSendIntent(value: unknown): value is NearPrivateSendIntent
     typeof value.deadline === 'string' &&
     Number.isSafeInteger(value.slippageTolerance)
   )
+}
+
+function parseIncognitoDirectTransferIntent(
+  value: unknown
+): NearIncognitoDirectTransferIntent | null {
+  if (!isPlainRecord(value) || value.kind !== 'near-incognito-direct-transfer') return null
+  const keys = ['kind', 'assetId', 'recipient', 'amountRaw']
+  if (
+    Object.keys(value).length !== keys.length ||
+    !keys.every(key => Object.prototype.hasOwnProperty.call(value, key)) ||
+    typeof value.assetId !== 'string' ||
+    typeof value.recipient !== 'string' ||
+    typeof value.amountRaw !== 'string' ||
+    !/^[1-9][0-9]*$/.test(value.amountRaw) ||
+    BigInt(value.amountRaw) > MAXIMUM_U128
+  ) {
+    throw new Error('Invalid NEAR transfer intent')
+  }
+  return Object.freeze({
+    kind: 'near-incognito-direct-transfer',
+    assetId: value.assetId,
+    recipient: parseNearAccountId(value.recipient),
+    amountRaw: value.amountRaw
+  })
 }
 
 function parseIntentsDepositIntent(value: unknown): NearIntentsDepositIntent | null {
@@ -170,6 +208,13 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
       }
       return this.preparePrivateSend(intentValue)
     }
+    const incognitoDirect = parseIncognitoDirectTransferIntent(intentValue)
+    if (incognitoDirect) {
+      if (nearIntentsBindingValue !== undefined) {
+        throw new Error('The private transfer could not be prepared.')
+      }
+      return this.prepareIncognitoDirectTransfer(incognitoDirect)
+    }
     const intentsDeposit = parseIntentsDepositIntent(intentValue)
     if (intentsDeposit) return this.prepareIntentsDeposit(intentsDeposit, nearIntentsBindingValue)
     return super.prepare(intentValue, nearIntentsBindingValue)
@@ -198,6 +243,61 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           kind: 'intents-deposit',
           amountRaw: intent.amountRaw,
           memo: intent.memo
+        })
+      )
+    })
+  }
+
+  private async prepareIncognitoDirectTransfer(
+    intent: NearIncognitoDirectTransferIntent
+  ): Promise<BackgroundNearTransferReview> {
+    return accountContextTransition.runActiveOperation(async () => {
+      if (!isDevelopmentBuild()) {
+        throw new Error('The private transfer could not be prepared.')
+      }
+      const context = await this.requireNearContext()
+      if (context.chainAccount.identity.kind !== 'account-identifier') {
+        throw new Error('The private transfer could not be prepared.')
+      }
+      if (
+        context.chainAccount.scope.chainId !== NEAR_MAINNET_CHAIN_ID ||
+        intent.assetId !== NEAR_MAINNET_NATIVE_ASSET_ID
+      ) {
+        throw new Error('NEAR transfer asset does not match the active network')
+      }
+      if (!supportsNearPrivateExecution(context.keyDomainSource, context.accountIndex)) {
+        throw new Error('This account cannot sign an Incognito NEAR transfer.')
+      }
+      if (!this.nearOptions.deriveNearPea) {
+        throw new Error('This account has no Incognito NEAR address.')
+      }
+      let peaImplicitAccountId: string
+      try {
+        peaImplicitAccountId = (
+          await this.nearOptions.deriveNearPea(
+            context.chainAccount.scope.keyDomainId,
+            context.accountIndex
+          )
+        ).address
+      } catch {
+        throw new Error('This account has no Incognito NEAR address.')
+      }
+      const mainAccountId = context.chainAccount.identity.value
+      if (
+        !NEAR_IMPLICIT_ACCOUNT.test(peaImplicitAccountId) ||
+        peaImplicitAccountId === mainAccountId
+      ) {
+        throw new Error('This account has no Incognito NEAR address.')
+      }
+      return toBackgroundReview(
+        await this.nearOptions.orchestrator.prepare({
+          chainAccount: context.chainAccount,
+          accountIndex: context.accountIndex,
+          publicKey: context.publicKey,
+          receiverId: intent.recipient,
+          depositYocto: intent.amountRaw,
+          signerId: peaImplicitAccountId,
+          signingKind: 'pea-near-transaction'
         })
       )
     })

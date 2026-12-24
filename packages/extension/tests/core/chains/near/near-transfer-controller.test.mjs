@@ -96,6 +96,128 @@ test('rechecks dApp authorization inside the serialized NEAR approval boundary',
   expect(calls).toEqual([])
 })
 
+const mainnetChainId = 'near:mainnet'
+const peaAccountId = 'cd'.repeat(32)
+const mainnetRecipient = 'bob.near'
+const mainnetAccount = Object.freeze({
+  ...chainAccount,
+  scope: { ...chainAccount.scope, chainId: mainnetChainId }
+})
+const mainnetContext = Object.freeze({
+  ...activeContext,
+  chainAccount: mainnetAccount
+})
+
+function withBuildChannel(channel, run) {
+  const previous = globalThis.__BUILD_CHANNEL__
+  globalThis.__BUILD_CHANNEL__ = channel
+  return Promise.resolve()
+    .then(run)
+    .finally(() => {
+      if (previous === undefined) delete globalThis.__BUILD_CHANNEL__
+      else globalThis.__BUILD_CHANNEL__ = previous
+    })
+}
+
+function setupIncognito(context = mainnetContext, pea = peaAccountId) {
+  const harness = setup(context)
+  harness.controller = new BackgroundNearTransferController({
+    orchestrator: {
+      prepare: async input => (
+        harness.calls.push(['prepare', input]),
+        {
+          graph: { root: { id: 'transaction:near:prepared' } },
+          signing: {
+            commandId: 'signing-command:near:review',
+            chainId: context.chainAccount.scope.chainId,
+            operation: 'transaction',
+            summary: { schema: 'near.transaction.v1' },
+            payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+            execution: { kind: 'internal' },
+            expiresAt: 5_000
+          },
+          debit: { maximumFeeRaw: '10', storageReserveRaw: '20' }
+        }
+      ),
+      getPendingApproval: async () => null,
+      approve: async () => ({ status: 'broadcast', graph: {} }),
+      reject: async () => ({ root: { status: 'failed' } }),
+      resumeBroadcast: async () => ({ status: 'signed-pending-broadcast', graph: {} })
+    },
+    loadActiveContext: async () => context,
+    deriveNearPea: async () => ({ address: pea })
+  })
+  return harness
+}
+
+test('binds a development Incognito direct transfer to the derived PEA', async () => {
+  await withBuildChannel('development', async () => {
+    const { calls, controller } = setupIncognito()
+    const intent = {
+      kind: 'near-incognito-direct-transfer',
+      assetId: `${mainnetChainId}/slip44:397`,
+      recipient: mainnetRecipient,
+      amountRaw: '1000000000000000000000'
+    }
+    await expect(controller.prepare(intent)).resolves.toMatchObject({
+      graph: { root: { id: 'transaction:near:prepared' } }
+    })
+    expect(calls).toEqual([
+      [
+        'prepare',
+        {
+          chainAccount: mainnetAccount,
+          accountIndex: 3,
+          publicKey,
+          receiverId: mainnetRecipient,
+          depositYocto: '1000000000000000000000',
+          signerId: peaAccountId,
+          signingKind: 'pea-near-transaction'
+        }
+      ]
+    ])
+    await expect(controller.prepare({ ...intent, memo: 'forged' })).rejects.toThrow(/invalid/i)
+  })
+})
+
+test('rejects Incognito direct transfers outside development or PEA signing', async () => {
+  const intent = {
+    kind: 'near-incognito-direct-transfer',
+    assetId: `${mainnetChainId}/slip44:397`,
+    recipient: mainnetRecipient,
+    amountRaw: '1'
+  }
+  await withBuildChannel('production', async () => {
+    const production = setupIncognito()
+    await expect(production.controller.prepare(intent)).rejects.toThrow(/could not be prepared/i)
+    expect(production.calls).toEqual([])
+  })
+  await withBuildChannel('development', async () => {
+    const token = setupIncognito()
+    await expect(
+      token.controller.prepare({
+        ...intent,
+        assetId: `${mainnetChainId}/nep141:wrap.near`
+      })
+    ).rejects.toThrow(/active network/i)
+    expect(token.calls).toEqual([])
+
+    const missingPea = setupIncognito(mainnetContext, mainnetAccount.identity.value)
+    await expect(missingPea.controller.prepare(intent)).rejects.toThrow(
+      /no Incognito NEAR address/i
+    )
+    expect(missingPea.calls).toEqual([])
+
+    const imported = setupIncognito({
+      ...mainnetContext,
+      accountIndex: 1,
+      keyDomainSource: { kind: 'private-key', chainFamily: 'near', accountIndex: 1 }
+    })
+    await expect(imported.controller.prepare(intent)).rejects.toThrow(/cannot sign/i)
+    expect(imported.calls).toEqual([])
+  })
+})
+
 test('rejects cross-network assets and unsupported hardware signing', async () => {
   const { calls, controller } = setup()
   await expect(

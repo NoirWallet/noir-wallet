@@ -50,6 +50,27 @@ export function readNearSendSpendableRaw(
   return source === 'incognito' ? '0' : (balance.availableRaw ?? '0')
 }
 
+/** Limits an Incognito Send asset to the PEA on-chain balance before transfer checks. */
+export function projectNearIncognitoSendAsset<
+  T extends {
+    readonly balance: NearSwapBalanceRaw & {
+      readonly availableRaw: string
+      readonly spendableRaw: string
+    }
+  }
+>(asset: T): T {
+  const raw = readNearSendSpendableRaw(asset.balance, 'incognito')
+  if (raw === asset.balance.availableRaw && raw === asset.balance.spendableRaw) return asset
+  return Object.freeze({
+    ...asset,
+    balance: Object.freeze({
+      ...asset.balance,
+      availableRaw: raw,
+      spendableRaw: raw
+    })
+  })
+}
+
 /** Limits a Public Send asset to the Main-account balance before transfer checks. */
 export function projectNearPublicSendAsset<
   T extends {

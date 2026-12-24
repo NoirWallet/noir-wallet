@@ -8,6 +8,7 @@ import {
   getBundledInitialProductAssetDefinitions,
   parseChainId
 } from '../../../../src/core/chains/registry/index.ts'
+import { nearPublicKeyFromImplicitAccountId } from '../../../../src/core/chains/near/index.ts'
 import {
   ChromeSessionNearPendingTransferStore,
   computeNearTransactionFingerprint,
@@ -170,14 +171,15 @@ function harness(options = {}) {
   const orchestrator = new NearTransferOrchestrator({
     repository,
     pendingStore,
-    signer: signer(calls),
+    signer: options.signer ?? signer(calls),
     rpc: options.rpc ?? rpc(),
     assets,
     now: () => 1_000,
     createId: () => `test-${++id}`,
     onPendingBroadcast: options.onPendingBroadcast,
     canBroadcastSigned: options.canBroadcastSigned,
-    onMonitoringRequired: options.onMonitoringRequired
+    onMonitoringRequired: options.onMonitoringRequired,
+    deriveNearPea: options.deriveNearPea
   })
   return { orchestrator, repository, pendingStore, calls }
 }
@@ -376,6 +378,81 @@ test('rejects a tampered persisted approval before consuming the signing command
   const graph = await repository.get(scope, approval.graph.root.id)
   expect(graph).toBeNull()
   expect(calls.map(call => call[0])).toEqual(['prepare', 'cancel'])
+})
+
+test('prepares a native NEAR transfer with the derived Incognito signer', async () => {
+  const peaAccountId = 'cd'.repeat(32)
+  const peaPublicKey = nearPublicKeyFromImplicitAccountId(peaAccountId)
+  const calls = []
+  const { orchestrator, pendingStore } = harness({
+    deriveNearPea: async () => ({ address: peaAccountId }),
+    signer: {
+      prepare: async (keyDomainId, payload) => {
+        calls.push(['prepare', keyDomainId, payload])
+        return {
+          commandId: 'signing-command:near:transfer',
+          chainId,
+          operation: 'transaction',
+          summary: {
+            schema: 'near.transaction.v1',
+            chainId,
+            operation: 'transaction',
+            review: { level: 'standard', issues: [] },
+            fields: {
+              signerId: payload.transaction.signerId,
+              publicKey: peaPublicKey,
+              nonce: '42',
+              receiverId,
+              blockHash,
+              actions: [{ kind: 'transfer', depositYocto: '2000000000000000000000000' }]
+            }
+          },
+          payloadFingerprint: {
+            algorithm: 'sha256',
+            digestHex: await computeNearTransactionFingerprint(payload.transaction)
+          },
+          execution: { kind: 'internal' },
+          expiresAt: 5_000
+        }
+      },
+      confirm: async () => ({
+        kind: 'signed-payload',
+        payload: { encoding: 'base64', value: 'AQ==' },
+        transactionId: blockHash
+      }),
+      cancel: async () => {}
+    }
+  })
+  const approval = await orchestrator.prepare({
+    chainAccount: account,
+    accountIndex: 0,
+    publicKey,
+    receiverId,
+    depositYocto: '2000000000000000000000000',
+    signerId: peaAccountId,
+    signingKind: 'pea-near-transaction'
+  })
+  expect(approval.graph.root.intent.sender.address).toBe(peaAccountId)
+  expect(calls[0][2]).toMatchObject({
+    kind: 'pea-near-transaction',
+    transaction: { signerId: peaAccountId }
+  })
+  expect((await pendingStore.get(approval.graph.root.id)).mode).toBe('private')
+
+  const mismatched = harness({
+    deriveNearPea: async () => ({ address: 'ef'.repeat(32) })
+  })
+  await expect(
+    mismatched.orchestrator.prepare({
+      chainAccount: account,
+      accountIndex: 0,
+      publicKey,
+      receiverId,
+      depositYocto: '2000000000000000000000000',
+      signerId: peaAccountId,
+      signingKind: 'pea-near-transaction'
+    })
+  ).rejects.toThrow(/does not match its parent account/)
 })
 
 test('does not persist a rejected NEAR approval as Activity', async () => {

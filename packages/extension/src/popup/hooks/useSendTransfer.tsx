@@ -92,6 +92,12 @@ export interface SendTransferConfig<R extends TransferReview, S extends Transfer
     readonly disablePrivateExecutionAddresses?: boolean
     readonly recipientExecutionMode?: 'main' | 'private'
   }
+  readonly estimateNativeMaximum?: (input: { readonly recipient: string }) => Promise<{
+    readonly amountRaw: string
+    readonly networkFeeRaw: string
+    readonly networkFeeSymbol: string
+    readonly networkFeeDecimals: number
+  }>
 }
 
 export function useSendTransfer<R extends TransferReview, S extends TransferSubmission>(
@@ -173,15 +179,17 @@ export function useSendTransfer<R extends TransferReview, S extends TransferSubm
                     priceUsd
                   ),
           estimate: () =>
-            estimateNativeTransferMaximum({
-              source: createNativeTransferSource({
-                asset,
-                chain,
-                availableRaw: asset.balance.availableRaw,
-                sender: ''
-              }),
-              recipient: parsedRecipient ?? ''
-            })
+            config.estimateNativeMaximum
+              ? config.estimateNativeMaximum({ recipient: parsedRecipient ?? '' })
+              : estimateNativeTransferMaximum({
+                  source: createNativeTransferSource({
+                    asset,
+                    chain,
+                    availableRaw: asset.balance.availableRaw,
+                    sender: ''
+                  }),
+                  recipient: parsedRecipient ?? ''
+                })
         }
       : undefined
   })
