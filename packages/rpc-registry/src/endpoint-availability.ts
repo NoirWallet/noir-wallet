@@ -6,7 +6,7 @@ import {
   type MonitorSnapshot
 } from './alert-state'
 import { publicRpcEndpoint, type RpcRegistryDocument } from './registry'
-import { isMonitoringOnly, resultKey, type ProbeResult } from './types'
+import { isMonitoringOnly, resultKey, type ProbeCheck, type ProbeResult } from './types'
 
 const DELIST_AFTER = 3
 
@@ -68,6 +68,36 @@ export function reconcileStoredAvailability({
     }
   }
   return { snapshot: { ...snapshot, checks }, quarantine: retainedQuarantine }
+}
+
+export interface DueRetryTarget {
+  only?: ProbeCheck[]
+  fullHistory: boolean
+}
+
+export function selectDueRetryChecks(
+  snapshot: MonitorSnapshot,
+  quarantine: EndpointQuarantine,
+  now: number
+): Map<string, DueRetryTarget> {
+  const due = new Map<string, DueRetryTarget>()
+  for (const state of Object.values(snapshot.checks)) {
+    if (state.nextRetryAt === undefined || state.nextRetryAt > now) continue
+    const key = `${state.chainId}:${state.targetId}`
+    const existing = due.get(key)
+    const needsFullHistory = Boolean(existing?.fullHistory || state.fullHistory)
+    // Quarantined endpoints may have skipped dependent checks (GetBlockRange, GetTreeState,
+    // GetBlock, GetTransaction) while GetLatestBlock failed; run a full target probe so
+    // dependent RPCs are verified before relisting while preserving fullHistory scope.
+    if (quarantine[key]) {
+      due.set(key, { only: undefined, fullHistory: needsFullHistory })
+      continue
+    }
+    const checks = existing?.only ?? []
+    checks.push({ check: state.check, pool: state.pool, fullHistory: state.fullHistory })
+    due.set(key, { only: checks, fullHistory: needsFullHistory })
+  }
+  return due
 }
 
 export function updateEndpointQuarantine(

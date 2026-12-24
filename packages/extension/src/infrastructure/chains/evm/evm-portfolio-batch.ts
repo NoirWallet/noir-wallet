@@ -58,47 +58,52 @@ export async function readPreferredEvmPortfolioBalances(
       (asset.kind === 'native' && asset.namespace === 'slip44') ||
       (asset.kind === 'token' && asset.namespace === 'erc20')
   )
+  const chunks: AssetRegistryEntry[][] = []
+  for (let offset = 0; offset < supported.length; offset += BATCH_SIZE) {
+    chunks.push(supported.slice(offset, offset + BATCH_SIZE))
+  }
   await Promise.all(
     addresses.map(async address => {
       const accountBalances = new Map<string, string>()
       balances.set(address, accountBalances)
-      for (let offset = 0; offset < supported.length; offset += BATCH_SIZE) {
-        if (preferredSignal.aborted) break
-        const batch = supported.slice(offset, offset + BATCH_SIZE)
-        const calls = batch.map(({ asset }) => ({
-          target: asset.kind === 'native' ? MULTICALL3 : (asset.reference as `0x${string}`),
-          allowFailure: true,
-          callData:
-            asset.kind === 'native'
-              ? encodeFunctionData({
-                  abi: multicall3Abi,
-                  functionName: 'getEthBalance',
-                  args: [address]
-                })
-              : encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [address] })
-        }))
-        try {
-          const data = encodeFunctionData({
-            abi: multicall3Abi,
-            functionName: 'aggregate3',
-            args: [calls]
-          })
-          const result = await rpc.callContract(MULTICALL3, data, preferredSignal)
-          const items = decodeFunctionResult({
-            abi: multicall3Abi,
-            functionName: 'aggregate3',
-            data: result as `0x${string}`
-          })
-          if (items.length !== batch.length) break
-          items.forEach(({ success, returnData }, index) => {
-            if (success && /^0x[0-9a-fA-F]{64}$/.test(returnData)) {
-              accountBalances.set(batch[index].asset.id, BigInt(returnData).toString())
-            }
-          })
-        } catch {
-          break
-        }
-      }
+      await Promise.all(
+        chunks.map(async batch => {
+          if (preferredSignal.aborted) return
+          const calls = batch.map(({ asset }) => ({
+            target: asset.kind === 'native' ? MULTICALL3 : (asset.reference as `0x${string}`),
+            allowFailure: true,
+            callData:
+              asset.kind === 'native'
+                ? encodeFunctionData({
+                    abi: multicall3Abi,
+                    functionName: 'getEthBalance',
+                    args: [address]
+                  })
+                : encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [address] })
+          }))
+          try {
+            const data = encodeFunctionData({
+              abi: multicall3Abi,
+              functionName: 'aggregate3',
+              args: [calls]
+            })
+            const result = await rpc.callContract(MULTICALL3, data, preferredSignal)
+            const items = decodeFunctionResult({
+              abi: multicall3Abi,
+              functionName: 'aggregate3',
+              data: result as `0x${string}`
+            })
+            if (items.length !== batch.length) return
+            items.forEach(({ success, returnData }, index) => {
+              if (success && /^0x[0-9a-fA-F]{64}$/.test(returnData)) {
+                accountBalances.set(batch[index].asset.id, BigInt(returnData).toString())
+              }
+            })
+          } catch {
+            return
+          }
+        })
+      )
     })
   )
   throwIfCancelled()

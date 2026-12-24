@@ -18,6 +18,7 @@ import {
   EvmRpcError,
   readEvmPortfolioSource
 } from '../../../../src/infrastructure/chains/evm/index.ts'
+import { readPreferredEvmPortfolioBalances } from '../../../../src/infrastructure/chains/evm/evm-portfolio-batch.ts'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')
@@ -342,5 +343,54 @@ test.describe('EVM portfolio source reader', () => {
     )
     expect(cancellationError).toBeInstanceOf(EvmRpcError)
     expect(cancellationError.code).toBe('cancelled')
+  })
+
+  test('runs multi-chunk Multicall3 batches concurrently and keeps healthy batches when one fails', async () => {
+    const manyAssets = Array.from({ length: 120 }, (_, index) => {
+      const reference = `0x${(index + 1).toString(16).padStart(40, '0')}`
+      return {
+        asset: {
+          id: `${chainId}/erc20:${reference}`,
+          chainId,
+          kind: 'token',
+          namespace: 'erc20',
+          reference
+        }
+      }
+    })
+    let inFlight = 0
+    let maxInFlight = 0
+    let batchNumber = 0
+    const balances = await readPreferredEvmPortfolioBalances(
+      {
+        assertExpectedChain: async () => {},
+        getCode: async () => '0x',
+        callContract: async (_contract, data) => {
+          const current = batchNumber++
+          inFlight += 1
+          maxInFlight = Math.max(maxInFlight, inFlight)
+          await new Promise(resolve => setTimeout(resolve, 25))
+          inFlight -= 1
+          if (current === 0) throw new Error('batch 0 reverted')
+          const {
+            args: [calls]
+          } = decodeFunctionData({ abi: multicall3Abi, data })
+          return encodeFunctionResult({
+            abi: multicall3Abi,
+            functionName: 'aggregate3',
+            result: calls.map(() => ({
+              success: true,
+              returnData: encodeAbiParameters([{ type: 'uint256' }], [42n])
+            }))
+          })
+        }
+      },
+      manyAssets,
+      [account.identity.value]
+    )
+
+    expect(batchNumber).toBe(3)
+    expect(maxInFlight).toBe(3)
+    expect(balances.get(account.identity.value)?.size).toBe(70)
   })
 })

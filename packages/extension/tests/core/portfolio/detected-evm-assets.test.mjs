@@ -23,7 +23,10 @@ import {
   incomingEvmTokenReceipts
 } from '../../../src/services/tokens/detected-evm-asset-coordinator.ts'
 import { TokenTradabilityService } from '../../../src/services/tokens/token-tradability.ts'
-import { getPancakeSwapTokenIcon } from '../../../src/services/tokens/pancakeswap.ts'
+import {
+  getPancakeSwapTokenIcon,
+  readPancakeSwapTokens
+} from '../../../src/services/tokens/pancakeswap.ts'
 
 const NOW = 1_800_000_000_000
 const ADDRESS = `0x${'1'.repeat(40)}`
@@ -642,5 +645,43 @@ test('migrates legacy protocol defaults without overriding an explicit hidden pr
     })
   } finally {
     globalThis.chrome = previousChrome
+  }
+})
+
+test('batches PancakeSwap token metadata lookups by 30 and isolates batch failures', async () => {
+  const assetIds = Array.from({ length: 65 }, (_, index) => {
+    const address = `0x${(index + 1).toString(16).padStart(40, '0')}`
+    return `eip155:1/erc20:${address}`
+  })
+  const previousFetch = globalThis.fetch
+  const batchSizes = []
+  let callIndex = 0
+  globalThis.fetch = async input => {
+    const url = new URL(String(input))
+    const entries = (url.searchParams.get('tokens') ?? '').split(',').filter(Boolean)
+    batchSizes.push(entries.length)
+    if (callIndex++ === 0) return new Response('unavailable', { status: 503 })
+    return new Response(
+      JSON.stringify({
+        tokens: entries.map(entry => {
+          const [chainId, address] = entry.split(':')
+          return {
+            chainId: Number(chainId),
+            address,
+            name: `Token ${address.slice(-4)}`,
+            symbol: `T${address.slice(-3).toUpperCase()}`,
+            decimals: 18
+          }
+        })
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+  try {
+    const metadata = await readPancakeSwapTokens(assetIds)
+    expect(batchSizes).toEqual([30, 30, 5])
+    expect(metadata.size).toBe(35)
+  } finally {
+    globalThis.fetch = previousFetch
   }
 })
