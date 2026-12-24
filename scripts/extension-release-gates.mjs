@@ -372,6 +372,7 @@ if (isCli) {
       if (!directory) throw new Error('Candidate artifact directory is required')
       const metadata = verifyReleaseArtifact(directory, {
         mode: 'candidate',
+        version: env.CONFIRM_VERSION,
         repository: env.GITHUB_REPOSITORY,
         runId: env.CANDIDATE_RUN_ID,
         runAttempt: env.CANDIDATE_RUN_ATTEMPT,

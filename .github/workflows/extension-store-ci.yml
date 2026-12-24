@@ -2,11 +2,15 @@ name: Extension Store Rehearsal
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'release/**']
     paths:
       - '.github/workflows/extension-release.yml'
       - '.github/workflows/publish-extension.yml'
       - '.github/workflows/extension-store-ci.yml'
+      - '.github/workflows/extension-preview-comment.yml'
+      - 'scripts/ci-validated-scope.mjs'
+      - 'scripts/extension-preview-comment.mjs'
+      - 'tests/**'
       - 'scripts/extension-store-*.mjs'
       - 'scripts/extension-release*.mjs'
       - 'scripts/extract-changelog.mjs'
@@ -18,13 +22,6 @@ on:
       - 'packages/extension/src/config/extension.ts'
       - 'packages/extension/src/lib/extension-update.ts'
       - 'packages/extension/src/lib/fetch/**'
-      - 'packages/extension/tests/core/platform/extension-release.test.mjs'
-      - 'packages/extension/tests/core/platform/extension-release-history.test.mjs'
-      - 'packages/extension/tests/core/platform/extension-crx.test.mjs'
-      - 'packages/extension/tests/core/platform/extension-store.test.mjs'
-      - 'packages/extension/tests/core/platform/store-release-journal.test.mjs'
-      - 'packages/extension/tests/fixtures/chromium-valid-no-publisher.crx3'
-      - 'packages/extension/tests/fixtures/store-zip.mjs'
       - '.node-version'
 
 permissions:
@@ -48,13 +45,8 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Verify release and store contracts without production credentials
-        run: >-
-          node --test packages/extension/tests/core/platform/extension-release.test.mjs
-          packages/extension/tests/core/platform/extension-release-history.test.mjs
-          packages/extension/tests/core/platform/extension-crx.test.mjs
-          packages/extension/tests/core/platform/extension-store.test.mjs
-          packages/extension/tests/core/platform/store-release-journal.test.mjs
+      - name: Verify repository scripts without production credentials
+        run: node --test tests/*.test.mjs
       - name: Sign a synthetic ZIP using a temporary RSA key
         id: sign
         run: node scripts/extension-store-rehearsal.mjs create rehearsal

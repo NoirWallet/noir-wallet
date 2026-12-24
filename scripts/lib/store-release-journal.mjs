@@ -321,8 +321,10 @@ async function requireHistoricalReceipts({
   for (const listed of workflowRuns) {
     const title = typeof listed.display_title === 'string' ? listed.display_title.toLowerCase() : ''
     const sourceTitle =
-      /^publish accepted build ([1-9]\d*) attempt ([1-9]\d*) source ([0-9a-f]{40})$/.exec(title)
-    if (title !== legacyTitle && sourceTitle?.[3] !== binding.sourceSha) continue
+      /^(?:v\d+\.\d+\.\d+ · publish extension · build #|publish accepted build )[1-9]\d* attempt [1-9]\d* source ([0-9a-f]{40})$/.exec(
+        title
+      )
+    if (title !== legacyTitle && sourceTitle?.[1] !== binding.sourceSha) continue
     if (
       !Number.isSafeInteger(listed.id) ||
       listed.id <= 0 ||
