@@ -485,6 +485,8 @@ Switching cancels that site's pending chain-specific requests and emits `chainCh
 For `eth_requestAccounts`, closing the wallet's unlock window cancels the request with `4001`.
 An `eth_sendTransaction` request with insufficient funds returns `-32000` before opening
 transaction approval; the error identifies insufficient funds for the transaction and network fee.
+Leave `nonce` out: the wallet sets the nonce and the fees itself, and rejects a request that
+includes a `nonce` with `4200`.
 
 For a connected Private EVM account, ordinary transfers default to a direct on-chain transfer.
 The user can select **Send privately** in wallet approval for a supported transfer. This route

@@ -10,7 +10,7 @@ import {
 } from '../src/feedback-api.ts'
 import { FeedbackStore, NOTICES_PER_HOUR, SENDER_LIMITS, senderOf } from '../src/feedback-store.ts'
 import { isSlackWebhook, postToSlack, slackMessage } from '../src/slack.ts'
-import { checkShieldedAddress, decodeBech32 } from '../src/zcash-address.ts'
+import { checkShieldedAddress, decodeBech32m } from '../src/zcash-address.ts'
 
 const origin = 'https://www.zknoir.com'
 const START = Date.parse('2026-12-09T00:00:00Z')
@@ -206,7 +206,8 @@ test('letters are checked before they are kept', async t => {
     [{ ...LETTER, letter: undefined }, 'INVALID_LETTER'],
     [{ ...LETTER, address: '' }, 'INVALID_ADDRESS'],
     [{ ...LETTER, address: 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU' }, 'INVALID_ADDRESS'],
-    [{ ...LETTER, address: `${SAPLING.slice(0, -1)}q` }, 'INVALID_ADDRESS'],
+    [{ ...LETTER, address: SAPLING }, 'INVALID_ADDRESS'],
+    [{ ...LETTER, address: UNIFIED.slice(0, -1) }, 'INVALID_ADDRESS'],
     [{ ...LETTER, link: 'javascript:alert(1)' }, 'INVALID_LINK'],
     [{ ...LETTER, link: 'docs.google.com/document/d/1' }, 'INVALID_LINK'],
     [{ ...LETTER, link: `https://example.com/${'a'.repeat(500)}` }, 'INVALID_LINK'],
@@ -232,7 +233,7 @@ test('optional parts may be left out, and the letter keeps its line breaks', asy
   const response = await handleFeedbackRequest(
     post({
       letter: '  I wish Noir could\r\nshow my shielded and transparent balances apart.  ',
-      address: ` ${SAPLING.toUpperCase().slice(0, 40)}\n${SAPLING.toUpperCase().slice(40)} `,
+      address: ` ${UNIFIED.toUpperCase().slice(0, 40)}\n${UNIFIED.toUpperCase().slice(40)} `,
       persona: null,
       link: '',
       contact: '   '
@@ -249,7 +250,7 @@ test('optional parts may be left out, and the letter keeps its line breaks', asy
       prompts: [],
       letter: 'I wish Noir could\nshow my shielded and transparent balances apart.',
       link: null,
-      address: SAPLING,
+      address: UNIFIED,
       contact: null,
       round: 1,
       number: 1,
@@ -532,9 +533,7 @@ test('CSV cells that look like formulas are shown as text', () => {
   )
 })
 
-test('shielded addresses pass and everything else is turned away with the reason', () => {
-  assert.equal(SAPLING.length, 78)
-  assert.deepEqual(checkShieldedAddress(SAPLING), { ok: true, address: SAPLING })
+test('unified addresses pass and everything else is turned away with the reason', () => {
   assert.deepEqual(checkShieldedAddress(UNIFIED), { ok: true, address: UNIFIED })
   assert.deepEqual(checkShieldedAddress(UNIFIED.toUpperCase()), { ok: true, address: UNIFIED })
   assert.deepEqual(checkShieldedAddress(` ${UNIFIED.slice(0, 50)}\n${UNIFIED.slice(50)} `), {
@@ -546,8 +545,7 @@ test('shielded addresses pass and everything else is turned away with the reason
     checkShieldedAddress(`${UNIFIED.slice(0, 10)}${UNIFIED.slice(10).toUpperCase()}`),
     invalid
   )
-  assert.deepEqual(checkShieldedAddress(`${SAPLING.slice(0, 20)}x${SAPLING.slice(21)}`), invalid)
-  assert.deepEqual(checkShieldedAddress(encode('zs', bytes(42, 1), 'bech32')), invalid)
+  assert.deepEqual(checkShieldedAddress(`${UNIFIED.slice(0, 20)}x${UNIFIED.slice(21)}`), invalid)
   assert.deepEqual(checkShieldedAddress(encode('u', bytes(61, 7), 'bech32')), invalid)
   assert.deepEqual(checkShieldedAddress(encode('u', bytes(40, 7), 'bech32m')), invalid)
   assert.deepEqual(
@@ -564,12 +562,17 @@ test('shielded addresses pass and everything else is turned away with the reason
   ]) {
     assert.deepEqual(checkShieldedAddress(transparent), { ok: false, problem: 'transparent' })
   }
-  assert.deepEqual(checkShieldedAddress(encode('tu', bytes(48, 5), 'bech32m')), {
-    ok: false,
-    problem: 'quantumSafe'
-  })
+  for (const [address, problem] of [
+    [encode('tu', bytes(48, 5), 'bech32m'), 'quantumSafe'],
+    [SAPLING, 'sapling'],
+    [encode('zu', bytes(48, 5), 'bech32m'), 'newUnified'],
+    [`0x${'aB'.repeat(20)}`, 'evm']
+  ]) {
+    assert.deepEqual(checkShieldedAddress(address), { ok: false, problem })
+  }
   for (const testnet of [
     encode('utest', bytes(61, 7), 'bech32m'),
+    encode('zutest', bytes(48, 5), 'bech32m'),
     encode('ztestsapling', bytes(43, 1), 'bech32'),
     encode('tutest', bytes(48, 5), 'bech32m'),
     't2HifwjUj9uyxr9bknR8LFuQbc98c3iacNq'
@@ -578,15 +581,14 @@ test('shielded addresses pass and everything else is turned away with the reason
   }
 })
 
-test('the Bech32 and Bech32m checks agree with the BIP 173 and BIP 350 test vectors', () => {
+test('the Bech32m check agrees with the BIP 350 test vectors, and turns Bech32 away', () => {
   for (const text of [
     'A12UEL5L',
     'a12uel5l',
     'abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw',
     'split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w'
   ]) {
-    assert.notEqual(decodeBech32(text, 'bech32', 90), null, text)
-    assert.equal(decodeBech32(text, 'bech32m', 90), null, text)
+    assert.equal(decodeBech32m(text), null, text)
   }
   for (const text of [
     'A1LQFN3A',
@@ -594,10 +596,9 @@ test('the Bech32 and Bech32m checks agree with the BIP 173 and BIP 350 test vect
     'abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx',
     'split1checkupstagehandshakeupstreamerranterredcaperredlc445v'
   ]) {
-    assert.notEqual(decodeBech32(text, 'bech32m', 90), null, text)
-    assert.equal(decodeBech32(text, 'bech32', 90), null, text)
+    assert.notEqual(decodeBech32m(text), null, text)
   }
-  assert.deepEqual(decodeBech32('a12uel5l', 'bech32', 90), { prefix: 'a', words: [] })
+  assert.deepEqual(decodeBech32m('a1lqfn3a'), { prefix: 'a', words: [] })
   assert.equal(encode('a', [], 'bech32'), 'a12uel5l')
   assert.equal(encode('a', [], 'bech32m'), 'a1lqfn3a')
 })

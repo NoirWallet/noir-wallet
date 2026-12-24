@@ -120,7 +120,7 @@ export const FEATURES: Feature[] = [
   {
     id: 'defi',
     title: 'Use DeFi Privately',
-    body: 'Trade and run your DeFi strategies from a clean on-chain identity, with no public link to your main account.',
+    body: 'Trade and run your DeFi strategies from a clean on-chain identity, funded through Shield to keep it apart from your main account.',
     alt: 'Noir Wallet on the Incognito account, $1,232.06, connected to app.aave.com as 0x69...a8f4, in front of the app it is connected to.',
     // One picture: the wallet, the blurred app behind it and the address callout
     layers: [{ src: `${DIR}defi.webp`, x: -41, y: 18, w: 570, h: 577 }]
@@ -177,7 +177,7 @@ export const ACCOUNTS: {
     name: 'Incognito',
     intro: 'Use DeFi without connecting your main address.',
     detail: 'A separate address derived from the same recovery phrase and funded through Shield.',
-    who: 'Apps and the public see your Incognito address, which is not linked to you.',
+    who: 'Apps and the public see your Incognito address and what it does, but not your main address.',
     when: 'When you want your trades and strategies to be protected.'
   }
 ]

@@ -690,6 +690,12 @@
     flex-basis: 100%;
   }
 }
+/* The longest hint still fits its blank on the smallest phones */
+@media (max-width: 349px) {
+  .fr-line input::placeholder {
+    font-size: 13px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .fr-review[open],
   .fr-tag.is-open i {
