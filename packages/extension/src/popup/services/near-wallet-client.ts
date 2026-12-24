@@ -7,6 +7,7 @@ import {
 import { parseAssetId, parseChainId } from '@/core/chains/registry'
 import { parseSigningSummary, type NearTransactionSummary } from '@/core/keyring/domain'
 import {
+  getTransactionProtocolIntentKind,
   parseTransactionGraph,
   parseTransactionId,
   type NearIntentsTransactionBinding,
@@ -45,6 +46,7 @@ export interface NearTransferReview {
   readonly debit: {
     readonly maximumFeeRaw: string
     readonly storageReserveRaw: string
+    readonly attachedDepositsRaw: string
     readonly wrapAmountRaw?: string
     readonly storageFeeRaw?: string
   }
@@ -82,9 +84,13 @@ export interface NearWalletClient {
     intent: NearTransferIntent,
     options?: Readonly<{
       nearIntentsBinding?: NearIntentsTransactionBinding
+      stationPaysGas?: boolean
     }>
   ) => Promise<NearTransferReview>
-  readonly preparePrivateSend: (intent: NearPrivateSendIntent) => Promise<NearTransferReview>
+  readonly preparePrivateSend: (
+    intent: NearPrivateSendIntent,
+    options?: Readonly<{ stationPaysGas?: boolean }>
+  ) => Promise<NearTransferReview>
   readonly getPendingTransfer: (transactionId: TransactionId) => Promise<NearTransferReview | null>
   readonly approveTransfer: (
     transactionId: TransactionId,
@@ -241,7 +247,7 @@ function parseReview(
   const record = readRecord(value, 'NEAR transfer review')
   assertExactKeys(record, ['graph', 'debit', 'review'], 'NEAR transfer review')
   const graph = parseTransactionGraph(record.graph)
-  if (graph.root.status !== 'prepared' || graph.root.kind !== 'transfer') {
+  if (graph.root.status !== 'prepared') {
     throw new Error('NEAR transfer review requires a prepared transfer')
   }
   if (expectedTransactionId !== undefined && graph.root.id !== expectedTransactionId) {
@@ -254,8 +260,14 @@ function parseReview(
   assertExactKeys(
     debit,
     exposesIntentsDeposit
-      ? ['maximumFeeRaw', 'storageReserveRaw', 'wrapAmountRaw', 'storageFeeRaw']
-      : ['maximumFeeRaw', 'storageReserveRaw'],
+      ? [
+          'maximumFeeRaw',
+          'storageReserveRaw',
+          'attachedDepositsRaw',
+          'wrapAmountRaw',
+          'storageFeeRaw'
+        ]
+      : ['maximumFeeRaw', 'storageReserveRaw', 'attachedDepositsRaw'],
     'NEAR transfer debit'
   )
   const unsigned = (value: unknown): string | null =>
@@ -264,11 +276,13 @@ function parseReview(
       : null
   const maximumFeeRaw = unsigned(debit.maximumFeeRaw)
   const storageReserveRaw = unsigned(debit.storageReserveRaw)
+  const attachedDepositsRaw = unsigned(debit.attachedDepositsRaw)
   const wrapAmountRaw = exposesIntentsDeposit ? unsigned(debit.wrapAmountRaw) : undefined
   const storageFeeRaw = exposesIntentsDeposit ? unsigned(debit.storageFeeRaw) : undefined
   if (
     maximumFeeRaw === null ||
     storageReserveRaw === null ||
+    attachedDepositsRaw === null ||
     maximumFeeRaw !== graph.root.intent?.feeLimit?.amountRaw ||
     (exposesIntentsDeposit &&
       (typeof wrapAmountRaw !== 'string' || typeof storageFeeRaw !== 'string'))
@@ -305,6 +319,26 @@ function parseReview(
     operation: 'transaction'
   })
   if (summary.schema !== 'near.transaction.v1') throw new Error('Invalid NEAR review summary')
+  const protocol = graph.root.intent?.protocol
+  if (protocol === undefined) {
+    if (graph.root.kind !== 'transfer' || graph.segments.length !== 1) {
+      throw new Error('NEAR signing review does not match its transaction graph')
+    }
+  } else {
+    const sourceTarget =
+      protocol.provider === 'near-intents' ? protocol.depositAddress : protocol.sourceTarget
+    if (
+      graph.root.kind !== getTransactionProtocolIntentKind(protocol) ||
+      protocol.origin.chainId !== chain.id ||
+      graph.root.intent?.recipient?.address !== sourceTarget ||
+      graph.segments.length !== 4 ||
+      graph.segments.filter(segment => segment.role === 'relay').length !== 1 ||
+      graph.segments.filter(segment => segment.role === 'destination').length !== 1 ||
+      graph.segments.filter(segment => segment.role === 'refund').length !== 1
+    ) {
+      throw new Error('NEAR signing review has an invalid protocol graph')
+    }
+  }
   const segments = graph.segments.filter(
     candidate =>
       candidate.role === 'origin' &&
@@ -440,7 +474,6 @@ function parseReview(
   }
   if (
     segments.length !== 1 ||
-    graph.segments.length !== 1 ||
     graph.root.intent?.sender?.chainId !== chain.id ||
     graph.root.intent.recipient?.chainId !== chain.id ||
     summary.fields.signerId !== graph.root.intent.sender.address ||
@@ -462,6 +495,7 @@ function parseReview(
     debit: Object.freeze({
       maximumFeeRaw,
       storageReserveRaw,
+      attachedDepositsRaw,
       ...(intentsDepositDebit ?? {})
     }),
     review: Object.freeze({
@@ -511,6 +545,7 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
       intentValue: NearTransferIntent,
       options?: Readonly<{
         nearIntentsBinding?: NearIntentsTransactionBinding
+        stationPaysGas?: boolean
       }>
     ) => {
       const intent = parseClientInput(() => parseIntent(intentValue))
@@ -520,12 +555,16 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
           intent,
           ...(options?.nearIntentsBinding === undefined
             ? {}
-            : { nearIntentsBinding: options.nearIntentsBinding })
+            : { nearIntentsBinding: options.nearIntentsBinding }),
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         },
         value => parseReview(value, undefined, intent)
       )
     },
-    preparePrivateSend: async (intentValue: NearPrivateSendIntent) => {
+    preparePrivateSend: async (
+      intentValue: NearPrivateSendIntent,
+      options?: Readonly<{ stationPaysGas?: boolean }>
+    ) => {
       const intent = parseClientInput(() => parsePrivateSendIntent(intentValue))
       return send(
         {
@@ -539,7 +578,8 @@ export function createNearWalletClient(sendMessage: NearRuntimeMessenger): NearW
             slippageTolerance: intent.slippageTolerance,
             deadline: intent.deadline,
             quote: intent.quote
-          }
+          },
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         },
         value => parseReview(value)
       )

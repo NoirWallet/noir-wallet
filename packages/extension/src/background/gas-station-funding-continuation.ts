@@ -8,6 +8,8 @@ import type {
   PrepareConfidentialFundingInput
 } from './confidential-funding-coordinator'
 import type { RheaSwapService } from './rhea-swap-service'
+import type { BackgroundNearTransferController } from './near-transfer-controller'
+import type { createRheaSwapActions } from './rhea-swap-actions'
 import { saveSwapApprovalContinuation } from './swap-approval-continuation'
 import type { GasStationFundingResult, GasStationFundingTask } from './gas-station-funding-task'
 
@@ -27,7 +29,9 @@ export interface GasStationFundingContinuationDeps {
     accountId: string
   } | null>
   readonly router: () => BackgroundEvmTransferRouter | null
+  readonly near: () => BackgroundNearTransferController | null
   readonly rhea: RheaSwapService | null
+  readonly rheaActions: () => ReturnType<typeof createRheaSwapActions> | null
   readonly combined: CombinedEvmSwap | null
   readonly confidential: () => ConfidentialFundingCoordinator | null
   readonly openHardwareSignTab: (transactionId: string) => Promise<void>
@@ -65,14 +69,59 @@ async function approvePrepared(
   return router.approve(transactionId, fingerprint)
 }
 
+async function continueNearPublicSend(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<GasStationFundingResult> {
+  if (task.continuation.kind !== 'public-send') throw new Error('Invalid public send continuation')
+  const near = deps.near()
+  if (!near) throw new Error('NEAR transfers are unavailable')
+  const continuation = task.continuation
+  const prepare = () =>
+    near.prepare({
+      assetId: continuation.assetId,
+      recipient: continuation.recipient,
+      amountRaw: continuation.amountRaw
+    })
+  let prepared
+  try {
+    prepared = await prepare()
+  } catch (cause) {
+    if (!(cause instanceof Error) || !/insufficient/i.test(cause.message)) throw cause
+    prepared = await prepare()
+  }
+  const signerId =
+    prepared.review.summary.schema === 'near.transaction.v1' &&
+    'signerId' in prepared.review.summary.fields
+      ? prepared.review.summary.fields.signerId
+      : null
+  if (signerId !== continuation.sourceAddress) {
+    await near.reject(prepared.graph.root.id).catch(() => {})
+    throw new Error('Check the sending account and review the transfer again.')
+  }
+  const approved = await near.approve(
+    prepared.graph.root.id,
+    prepared.review.payloadFingerprint.digestHex
+  )
+  return {
+    kind: 'public-send',
+    transactionId: approved.graph.root.id,
+    transactionHash: originHash(approved.graph),
+    status: approved.status,
+    graph: approved.graph
+  }
+}
+
 async function continuePublicSend(
   task: GasStationFundingTask,
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   if (task.continuation.kind !== 'public-send') throw new Error('Invalid public send continuation')
+  if (task.chainId.startsWith('near:')) return continueNearPublicSend(task, deps)
   const router = deps.router()
   if (!router) throw new Error('EVM transfers are unavailable')
   const continuation = task.continuation
+  if (!continuation.feeSelection) throw new Error('Invalid public send continuation')
   const prepare = () =>
     router.prepare(
       {
@@ -148,15 +197,60 @@ async function continueConfidential(
   }
 }
 
+async function continueNearSwap(
+  task: GasStationFundingTask,
+  deps: GasStationFundingContinuationDeps
+): Promise<GasStationFundingResult> {
+  if (task.continuation.kind !== 'swap') throw new Error('Invalid swap continuation')
+  const actions = deps.rheaActions()
+  const rhea = deps.rhea
+  if (!actions || !rhea) throw new Error('Swap is unavailable')
+  const continuation = task.continuation
+  if (continuation.binding.expiresAt <= deps.now()) {
+    throw new Error('The swap quote expired. Get a new quote.')
+  }
+  await rhea.readQuoteView(continuation.quoteHandle)
+  await actions.cancel(continuation.quoteHandle).catch(() => {})
+  const prepared = await actions.prepare(
+    continuation.quoteHandle,
+    continuation.binding,
+    continuation.executionMode
+  )
+  const confirmed = await actions.confirm(
+    continuation.quoteHandle,
+    prepared.review.payloadFingerprint,
+    async () => {}
+  )
+  const graph = 'graph' in confirmed ? confirmed.graph : undefined
+  const transactionId =
+    graph?.root.id ??
+    ('transactionId' in confirmed ? confirmed.transactionId : continuation.quoteHandle)
+  const transactionHash = graph
+    ? originHash(graph)
+    : 'sourceHash' in confirmed
+      ? confirmed.sourceHash
+      : 'submission' in confirmed
+        ? confirmed.submission.sourceHash
+        : undefined
+  return {
+    kind: 'swap',
+    transactionId,
+    transactionHash,
+    status: 'broadcast'
+  }
+}
+
 async function continueSwap(
   task: GasStationFundingTask,
   deps: GasStationFundingContinuationDeps
 ): Promise<GasStationFundingResult> {
   if (task.continuation.kind !== 'swap') throw new Error('Invalid swap continuation')
+  if (task.continuation.sourceChainId.startsWith('near:')) return continueNearSwap(task, deps)
   const router = deps.router()
   const rhea = deps.rhea
   if (!router || !rhea) throw new Error('Swap is unavailable')
   const continuation = task.continuation
+  if (!continuation.feeSelection) throw new Error('Invalid swap continuation')
   if (continuation.binding.expiresAt <= deps.now()) {
     throw new Error('The swap quote expired. Get a new quote.')
   }

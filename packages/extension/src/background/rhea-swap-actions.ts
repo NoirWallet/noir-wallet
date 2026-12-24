@@ -120,10 +120,18 @@ export function createRheaSwapActions(
         )
       )
     },
-    async prepare(handle: string, binding: RheaSwapTransactionBinding, mode: unknown) {
+    async prepare(
+      handle: string,
+      binding: RheaSwapTransactionBinding,
+      mode: unknown,
+      options?: Readonly<{ stationPaysGas?: boolean }>
+    ) {
       const { build } = await readBoundSwapBuild(service, binding)
       const action = resolve(build.execution.kind)
-      return { kind: action.kind, review: await action.execution.prepare(handle, binding, mode) }
+      return {
+        kind: action.kind,
+        review: await action.execution.prepare(handle, binding, mode, options)
+      }
     },
     async confirm(handle: string, fingerprint: string, validate: () => Promise<void>) {
       if (handle.startsWith('near-wrap:'))

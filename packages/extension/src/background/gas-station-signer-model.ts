@@ -1,6 +1,6 @@
 import type { ChainId } from '@/core/chains/domain'
 import type { KeyDomainSource } from '@/core/keyring/domain'
-import { getEvmNetworkConfigs } from '@/config/networks'
+import { getEvmNetworkConfigs, getNearNetworkConfig } from '@/config/networks'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 import type { Network } from '@/types'
@@ -13,17 +13,33 @@ export type GasStationSigner =
       chainId: ChainId
       addressIndex: number
     }>
+  | Readonly<{
+      kind: 'near'
+      address: string
+      chainId: ChainId
+      accountIndex: number
+    }>
 
-export type GasStationIdentityProof = Readonly<{
-  family: 'zec' | 'evm'
-  address: string
-  signature: string
-}>
+export type GasStationIdentityProof = Readonly<
+  | {
+      family: 'zec' | 'evm'
+      address: string
+      signature: string
+    }
+  | {
+      family: 'near'
+      address: string
+      signature: string
+      public_key: string
+      nonce: string
+    }
+>
 
 export function supportsGasStationSigning(source: KeyDomainSource | undefined): boolean {
   return (
     source?.kind === 'software' ||
-    (source?.kind === 'private-key' && source.chainFamily === 'eip155')
+    (source?.kind === 'private-key' &&
+      (source.chainFamily === 'eip155' || source.chainFamily === 'near'))
   )
 }
 
@@ -54,6 +70,24 @@ export function resolveGasStationSignerFromSnapshot(
   }
   if (wallet.source.kind === 'software') return { kind: 'zec' }
 
+  if (wallet.source.kind === 'private-key' && wallet.source.chainFamily === 'near') {
+    const chainId = getNearNetworkConfig(network).chainId
+    const chain = snapshot.chainAccounts.find(
+      item =>
+        item.scope.keyDomainId === keyDomainId &&
+        item.scope.accountId === accountId &&
+        item.scope.chainId === chainId &&
+        item.identity.kind === 'account-identifier'
+    )
+    if (!chain) throw new Error('NEAR Gas Station address unavailable')
+    return {
+      kind: 'near',
+      address: chain.identity.value.toLowerCase(),
+      chainId: chain.scope.chainId,
+      accountIndex: account.accountIndex
+    }
+  }
+
   const eligible = new Set(getEvmNetworkConfigs(network).map(item => item.chainId))
   const chain = snapshot.chainAccounts.find(
     item =>
@@ -73,8 +107,19 @@ export function resolveGasStationSignerFromSnapshot(
 }
 
 export function gasStationSignerFields(proof: GasStationIdentityProof): {
-  readonly signer_family?: 'evm'
-  readonly signer_address?: string
+  readonly signer_family: 'zec' | 'evm' | 'near'
+  readonly signer_address: string
+  readonly public_key?: string
+  readonly nonce?: string
 } {
-  return proof.family === 'evm' ? { signer_family: 'evm', signer_address: proof.address } : {}
+  const signer_address = proof.address.toLowerCase()
+  if (proof.family === 'near') {
+    return {
+      signer_family: 'near',
+      signer_address,
+      public_key: proof.public_key,
+      nonce: proof.nonce
+    }
+  }
+  return { signer_family: proof.family, signer_address }
 }

@@ -380,6 +380,7 @@ import {
 } from '@/core/portfolio'
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
+import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import {
@@ -929,7 +930,9 @@ const gasStationFundingCoordinator = new GasStationFundingCoordinator({
       walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
     readActiveScope: readActiveWalletScope,
     router: () => evmTransferRouter,
+    near: () => nearTransferController,
     rhea: rheaSwapService,
+    rheaActions: () => swapActions,
     combined: combinedEvmSwap,
     confidential: () => confidentialFundingCoordinator,
     openHardwareSignTab: async transactionId => {
@@ -3566,11 +3569,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         return (
           account?.networks
             .filter(item => item.chainId.startsWith(prefix))
-            .flatMap(item =>
-              item.addresses
-                .filter(address => address.privacy === 'transparent')
-                .map(address => address.value)
-            ) ?? []
+            .flatMap(item => selectGasStationWithdrawAddresses(family, item.addresses)) ?? []
         )
       },
       isUnavailable: () => networkRestartRequired || walletLockCleanupPending
@@ -5515,7 +5514,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                             parseRheaSwapTransactionBinding(message.binding)
                           )
                           if (!binding) throw new Error('Swap binding is unavailable')
-                          return actions.prepare(handle, binding, mode)
+                          return actions.prepare(
+                            handle,
+                            binding,
+                            mode,
+                            message.stationPaysGas === true ? { stationPaysGas: true } : undefined
+                          )
                         })
                       }
                       return runWithSigningHost(sender, () =>
@@ -5908,7 +5912,9 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const nearController = nearTransferController
     const operation =
       message.type === 'PREPARE_NEAR_TRANSFER'
-        ? nearController.prepare(message.intent, message.nearIntentsBinding)
+        ? nearController.prepare(message.intent, message.nearIntentsBinding, {
+            stationPaysGas: message.stationPaysGas === true
+          })
         : message.type === 'GET_PENDING_NEAR_TRANSFER'
           ? nearController.getPendingApproval(message.transactionId)
           : message.type === 'APPROVE_NEAR_TRANSFER'

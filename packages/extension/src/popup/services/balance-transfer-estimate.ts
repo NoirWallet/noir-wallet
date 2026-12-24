@@ -48,6 +48,8 @@ export interface BalanceTransferEstimate {
     readonly raw: string
     readonly symbol: string
     readonly decimals: number
+    readonly storageReserveRaw?: string
+    readonly attachedDepositsRaw?: string
   }
   /** Native yocto that must remain outside a direct NEAR amount. Not part of the displayed fee. */
   readonly nativeHoldRaw?: string

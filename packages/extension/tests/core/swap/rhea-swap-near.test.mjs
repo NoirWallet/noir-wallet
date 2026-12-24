@@ -1857,7 +1857,9 @@ test('NEAR batch review rejects a missing or non-canonical network fee', () => {
     sender,
     summaries: [{}],
     payloadFingerprint: 'a'.repeat(64),
-    expiresAt: 5_000
+    expiresAt: 5_000,
+    storageReserveYocto: '1000',
+    attachedDepositsYocto: '1'
   }
   expect(() => parseRheaSwapNearTransactionBatchReview(review)).toThrow(/invalid fields/)
   for (const networkFeeYocto of ['01', '-1', '1.0', '']) {

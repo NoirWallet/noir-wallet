@@ -907,7 +907,10 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
         }
       : {
           required: { quoteHandle: isRheaSwapQuoteHandle, binding: isRheaSwapBinding },
-          optional: { executionMode: mode => mode === 'main' || mode === 'private' }
+          optional: {
+            executionMode: mode => mode === 'main' || mode === 'private',
+            stationPaysGas: isBoolean
+          }
         },
   CONFIRM_RHEA_SWAP_EXECUTION: (value): RuntimeMessageSchema => ({
     required: {
@@ -1135,7 +1138,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   RESUME_SOLANA_TRANSFER: { required: { transactionId: isShortString } },
   PREPARE_NEAR_TRANSFER: {
     required: { intent: isRecord },
-    optional: { nearIntentsBinding: isRecord }
+    optional: { nearIntentsBinding: isRecord, stationPaysGas: isBoolean }
   },
   GET_PENDING_NEAR_TRANSFER: { required: { transactionId: isShortString } },
   APPROVE_NEAR_TRANSFER: {

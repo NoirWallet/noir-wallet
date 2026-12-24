@@ -532,6 +532,7 @@ test('forwards an intents deposit without loosening a native transfer intent', a
           debit: {
             maximumFeeRaw: '10',
             storageReserveRaw: '20',
+            attachedDepositsRaw: '70',
             wrapAmountRaw: '30',
             storageFeeRaw: '40'
           }

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import {
   calculateGasFunding,
+  calculateNearGasFunding,
   validateGasFundingRange
 } from '../../../src/popup/pages/gas-station/gas-panel/requirement.ts'
 import {
@@ -34,7 +35,10 @@ import {
 } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
-import { ensureGasStationAddressBound } from '../../../src/popup/pages/gas-station/ensure-binding.ts'
+import {
+  ensureGasStationAddressBound,
+  ensureGasStationDepositRefundBound
+} from '../../../src/popup/pages/gas-station/ensure-binding.ts'
 import {
   gasStationBalanceScope,
   useGasStationBindingStore,
@@ -66,7 +70,14 @@ const gasStationCatalog = [
   catalogChain('eth', 1, { gas_min_amount: '10', gas_max_amount: '30' }),
   catalogChain('bnb', 56),
   catalogChain('base', 8453),
-  catalogChain('op', 10)
+  catalogChain('op', 10),
+  catalogChain('near', 0, {
+    chain_family: 'near',
+    native_symbol: 'NEAR',
+    native_decimals: 24,
+    gas_min_amount: '1',
+    gas_max_amount: '100000000000000000000000000'
+  })
 ]
 
 test('fee payer balance notices distinguish native gas from Gas Station funding', () => {
@@ -207,6 +218,37 @@ test('Gas Station funds the full network fee regardless of native balance and ne
       calculateGasFunding({ nativeBalance: '99', nativePrincipal: '100', maximumNetworkFee: '20' }),
     /principal/
   )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '1000',
+      nativePrincipal: '0',
+      maximumNetworkFee: '20',
+      storageReserve: '100',
+      attachedDeposits: '1'
+    }),
+    '125'
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '2000',
+      nativePrincipal: '500',
+      maximumNetworkFee: '20',
+      storageReserve: '100',
+      attachedDeposits: '1250000000000000000001'
+    }),
+    '1250000000000000000125'
+  )
+  assert.throws(
+    () =>
+      calculateNearGasFunding({
+        nativeBalance: '99',
+        nativePrincipal: '100',
+        maximumNetworkFee: '20',
+        storageReserve: '100',
+        attachedDeposits: '1'
+      }),
+    /principal/
+  )
   assert.equal(validateGasFundingRange('15', '10', '20'), true)
   assert.equal(validateGasFundingRange('0', '0', '0'), false)
   assert.equal(validateGasFundingRange('21', '10', '20'), false)
@@ -285,6 +327,27 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   )
   assert.equal(
     supportsGasStation({ chainId: 'solana:mainnet', family: 'solana' }, gasStationCatalog),
+    false
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'public' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'private' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'shield' },
+      gasStationCatalog
+    ),
     false
   )
   assert.equal(supportsGasStation({}, gasStationCatalog), false)
@@ -686,6 +749,93 @@ test('Gas Station reuses a cached address binding and binds only when the accoun
       /bind failed/
     )
     assert.equal(store.hasVerifiedBinding(scope, 'evm', normalized), false)
+  } finally {
+    useGasStationBindingStore.getState().clearVerifiedBindings()
+  }
+})
+
+test('Gas Station deposit binds the refund address only for the main wallet account', async () => {
+  const scope = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
+  const address = '0xAbCd000000000000000000000000000000000001'
+  const normalized = address.toLowerCase()
+  const store = useGasStationBindingStore.getState()
+  try {
+    store.clearVerifiedBindings()
+    let lookups = 0
+    let binds = 0
+    const api = {
+      bindings: async () => {
+        lookups += 1
+        return {
+          supported_families: ['evm'],
+          items: [{ chain_family: 'evm', address: normalized, bound: false }]
+        }
+      }
+    }
+    const bindAddress = async () => {
+      binds += 1
+    }
+
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      accountIndex: 1,
+      scope,
+      family: 'evm',
+      address,
+      api,
+      bindAddress
+    })
+    assert.equal(lookups, 0)
+    assert.equal(binds, 0)
+
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-other',
+      accountIndex: 0,
+      scope,
+      family: 'evm',
+      address,
+      api,
+      bindAddress
+    })
+    assert.equal(lookups, 0)
+    assert.equal(binds, 0)
+
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      accountIndex: 0,
+      scope,
+      family: 'evm',
+      address,
+      api,
+      bindAddress
+    })
+    assert.equal(lookups, 1)
+    assert.equal(binds, 1)
+
+    store.clearVerifiedBindings()
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      accountIndex: 0,
+      scope,
+      family: 'evm',
+      address,
+      api: {
+        bindings: async () => {
+          lookups += 1
+          return {
+            supported_families: ['evm'],
+            items: [{ chain_family: 'evm', address: normalized, bound: true }]
+          }
+        }
+      },
+      bindAddress
+    })
+    assert.equal(lookups, 2)
+    assert.equal(binds, 1)
   } finally {
     useGasStationBindingStore.getState().clearVerifiedBindings()
   }

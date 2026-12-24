@@ -221,7 +221,11 @@ type ExecutionOptions<Pending extends StoredReview, Review, Result, Input> = {
   submit: (pending: Pending, recovering: boolean, validate: () => Promise<void>) => Promise<Result>
   cancelCommands: (pending: Pending) => Promise<void>
 }
-type QuoteInput = { binding: RheaSwapTransactionBinding; mode: 'main' | 'private' }
+type QuoteInput = {
+  binding: RheaSwapTransactionBinding
+  mode: 'main' | 'private'
+  stationPaysGas?: boolean
+}
 export function createRheaSwapExecution<Pending extends StoredSwapReview, Review>(
   options: Omit<
     ExecutionOptions<Pending, Review, RheaSwapSignedOrderResult, QuoteInput>,
@@ -230,22 +234,38 @@ export function createRheaSwapExecution<Pending extends StoredSwapReview, Review
     build: (
       handle: string,
       binding: RheaSwapTransactionBinding,
-      mode: QuoteInput['mode']
+      mode: QuoteInput['mode'],
+      options?: Readonly<{ stationPaysGas?: boolean }>
     ) => Promise<{ pending: Pending; review: Review }>
   }
 ) {
   const action = createSwapExecution<Pending, Review, RheaSwapSignedOrderResult, QuoteInput>({
     ...options,
-    build: (handle, { binding, mode }) => options.build(handle, binding, mode)
+    build: (handle, { binding, mode, stationPaysGas }) =>
+      options.build(
+        handle,
+        binding,
+        mode,
+        stationPaysGas === true ? { stationPaysGas: true } : undefined
+      )
   })
   return {
     ...action,
-    async prepare(quoteHandle: string, bindingValue: unknown, mode: unknown = 'main') {
+    async prepare(
+      quoteHandle: string,
+      bindingValue: unknown,
+      mode: unknown = 'main',
+      prepareOptions?: Readonly<{ stationPaysGas?: boolean }>
+    ) {
       if (mode !== 'main' && mode !== 'private')
         throw new Error('RHEA Swap execution mode is invalid')
       const binding = parseRheaSwapTransactionBinding(bindingValue)
       if (binding.quoteHandle !== quoteHandle) throw new Error('RHEA Swap quote handle changed')
-      return action.prepare(quoteHandle, { binding, mode })
+      return action.prepare(quoteHandle, {
+        binding,
+        mode,
+        ...(prepareOptions?.stationPaysGas === true ? { stationPaysGas: true } : {})
+      })
     }
   }
 }

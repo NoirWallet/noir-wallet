@@ -339,6 +339,7 @@ export interface QuoteDepositTransferClient {
     readonly rheaSwapBinding?: RheaSwapTransactionBinding
     readonly feeTier?: NetworkFeeTier
     readonly executionMode?: QuoteDepositExecutionMode
+    readonly stationPaysGas?: boolean
   }) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
     prepared: PreparedQuoteDepositTransfer
@@ -1068,7 +1069,10 @@ export function createQuoteDepositTransferClient(options: {
             recipient: input.depositAddress,
             amountRaw
           },
-          { nearIntentsBinding }
+          {
+            nearIntentsBinding,
+            ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+          }
         )
         return Object.freeze({ family: 'near' as const, source: input.source, review })
       }

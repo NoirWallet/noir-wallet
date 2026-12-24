@@ -162,22 +162,26 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
 
   override async prepare(
     intentValue: unknown,
-    nearIntentsBindingValue?: unknown
+    nearIntentsBindingValue?: unknown,
+    options?: Readonly<{ stationPaysGas?: boolean }>
   ): Promise<BackgroundNearTransferReview> {
     if (isNearPrivateSendIntent(intentValue)) {
       if (nearIntentsBindingValue !== undefined) {
         throw new Error('The private transfer could not be prepared.')
       }
-      return this.preparePrivateSend(intentValue)
+      return this.preparePrivateSend(intentValue, options)
     }
     const intentsDeposit = parseIntentsDepositIntent(intentValue)
-    if (intentsDeposit) return this.prepareIntentsDeposit(intentsDeposit, nearIntentsBindingValue)
-    return super.prepare(intentValue, nearIntentsBindingValue)
+    if (intentsDeposit) {
+      return this.prepareIntentsDeposit(intentsDeposit, nearIntentsBindingValue, options)
+    }
+    return super.prepare(intentValue, nearIntentsBindingValue, options)
   }
 
   private async prepareIntentsDeposit(
     intent: NearIntentsDepositIntent,
-    nearIntentsBindingValue: unknown
+    nearIntentsBindingValue: unknown,
+    options?: Readonly<{ stationPaysGas?: boolean }>
   ): Promise<BackgroundNearTransferReview> {
     const nearIntentsBinding =
       nearIntentsBindingValue === undefined
@@ -197,14 +201,16 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           ...(nearIntentsBinding === undefined ? {} : { nearIntentsBinding }),
           kind: 'intents-deposit',
           amountRaw: intent.amountRaw,
-          memo: intent.memo
+          memo: intent.memo,
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         })
       )
     })
   }
 
   private async preparePrivateSend(
-    intent: NearPrivateSendIntent
+    intent: NearPrivateSendIntent,
+    options?: Readonly<{ stationPaysGas?: boolean }>
   ): Promise<BackgroundNearTransferReview> {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireNearContext()
@@ -259,7 +265,8 @@ export class BackgroundNearTransferController extends BackgroundNativeTransferCo
           kind: 'intents-deposit',
           amountRaw: described.intentsDeposit.amountRaw,
           signerId: described.signing.signerId,
-          signingKind: described.signing.kind
+          signingKind: described.signing.kind,
+          ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
         })
       )
     })

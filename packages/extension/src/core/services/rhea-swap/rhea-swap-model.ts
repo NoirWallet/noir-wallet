@@ -942,6 +942,8 @@ export interface RheaSwapNearTransactionBatchReview {
   readonly expiresAt: number
   /** Expected burned NEAR gas for the transactions this review will sign. */
   readonly networkFeeYocto: string
+  readonly storageReserveYocto: string
+  readonly attachedDepositsYocto: string
 }
 
 export interface RheaSwapSignedOrderResult {

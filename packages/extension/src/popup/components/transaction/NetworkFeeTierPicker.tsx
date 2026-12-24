@@ -45,6 +45,7 @@ interface LiveFeePickerProps {
   readonly selection?: EvmFeeSelection
   readonly amount: string
   readonly symbol: string
+  readonly displayValue?: ReactNode
   readonly onTierChange: (tier: NetworkFeeTier) => void | Promise<void>
   readonly onSelectionChange?: (selection: EvmFeeSelection) => void | Promise<void>
   readonly disabled?: boolean
@@ -112,7 +113,7 @@ export function NetworkFeeTierPicker(props: LiveFeePickerProps | ZcashFeePickerP
     loadTierPreviews,
     presentation = 'picker'
   } = props
-  const value = <AmountDisplay value={amount} symbol={symbol} profile="fee" />
+  const value = props.displayValue ?? <AmountDisplay value={amount} symbol={symbol} profile="fee" />
   const label = t(selection && selection.kind !== 'tier' ? 'send.customToken' : feeTierKeys[tier])
   if (presentation === 'display') {
     return <FeePickerSummary value={value} label={label} layout={layout} disabled={disabled} />
@@ -148,6 +149,19 @@ function feePickerLayoutClass(layout: 'stacked' | 'inline') {
   )
 }
 
+function FeePickerChevron({ open }: { readonly open?: boolean }) {
+  return (
+    <Icon
+      icon="lucide:chevron-right"
+      className={cn(
+        'size-3.5 shrink-0 transition-transform motion-reduce:transition-none',
+        open === undefined ? 'group-aria-expanded:rotate-90' : open && 'rotate-90'
+      )}
+      aria-hidden="true"
+    />
+  )
+}
+
 function FeePickerSummary({
   value,
   label,
@@ -169,7 +183,7 @@ function FeePickerSummary({
         )}
       >
         {label}
-        <Icon icon="lucide:chevron-down" className="size-3.5" aria-hidden="true" />
+        <FeePickerChevron />
       </span>
     </div>
   )
@@ -202,7 +216,7 @@ function FeePickerDialog({
             aria-label={t('send.editFee')}
           >
             {label}
-            <Icon icon="lucide:chevron-down" className="size-3.5" aria-hidden="true" />
+            <FeePickerChevron open={open} />
           </button>
         </DialogTrigger>
       </div>

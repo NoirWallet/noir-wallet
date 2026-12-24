@@ -79,13 +79,15 @@ import {
 } from '@/popup/services/swap-quote-error-message'
 import {
   createGasStationPreview,
-  GasStationFeeControl,
-  GasStationFeeDisplay,
+  GasStationFeeUsd,
+  GasStationNetworkFee,
   gasStationSubmissionCopy,
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationPayment,
-  useGasStationSupport
+  useGasStationSupport,
+  nearGasStationReviewDraft,
+  nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
 import { getTransferDomainBalanceRaw } from '@/popup/services/private-balance-transfer'
 import {
@@ -228,6 +230,8 @@ export function ShieldSwapForm({
       gasPriceWei?: string | null
       transactionType?: 'legacy' | 'eip1559'
       l1FeeWei?: string
+      storageReserveRaw?: string
+      attachedDepositsRaw?: string
     }
   }> | null>(null)
   const [activeActivity, setActiveActivity] = useState<Readonly<{
@@ -732,11 +736,22 @@ export function ShieldSwapForm({
     walletId: account?.walletId ?? null,
     networkMode: network,
     chainId: from?.chain.chain.id ?? '',
-    feeAmountRaw: currentFormFee?.raw ?? null,
+    feeAmountRaw:
+      from?.chain.chain.family === 'near' && currentFormFee
+        ? nearGasStationPreviewFundingAmount({
+            nativeBalance: nativeFeeRaw,
+            nativePrincipal:
+              from.asset.asset.kind === 'native' ? (previewRequest?.source.amountRaw ?? '0') : '0',
+            maximumNetworkFee: currentFormFee.raw,
+            storageReserve: currentFormFee.storageReserveRaw,
+            attachedDeposits: currentFormFee.attachedDepositsRaw
+          })
+        : (currentFormFee?.raw ?? null),
     standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
     nativeDecimals: nativeFeeAsset?.metadata.decimals,
     feeLoading: formNetworkFee.loading,
-    l1FeeWei: formNetworkFee.value?.l1FeeWei
+    l1FeeWei: formNetworkFee.value?.l1FeeWei,
+    payer: gas.payer
   })
   const gasBalanceNotice =
     from?.asset.asset.kind === 'token' &&
@@ -793,23 +808,44 @@ export function ShieldSwapForm({
       }
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
       const intentKey = JSON.stringify(request)
-      const opened = gas.openReview({
-        intentKey,
-        sourceAddress,
-        nativeBalance: nativeFeeRaw,
-        nativePrincipal: from.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
-        maximumNetworkFee: fee.raw,
-        l1FeeWei: fee.l1FeeWei,
-        scope: JSON.stringify([
-          network,
-          account.walletId,
-          account.accountId,
-          from.chain.chain.id,
-          sourceAddress
-        ]),
-        chainId: from.chain.chain.id,
-        feeKey: `${intentKey}:${fee.raw}`
-      })
+      const opened = gas.openReview(
+        from.chain.chain.id.startsWith('near:')
+          ? nearGasStationReviewDraft({
+              intentKey,
+              sourceAddress,
+              nativeBalance: nativeFeeRaw,
+              nativePrincipal: from.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
+              maximumNetworkFee: fee.raw,
+              storageReserve: fee.storageReserveRaw,
+              attachedDeposits: fee.attachedDepositsRaw,
+              scope: JSON.stringify([
+                network,
+                account.walletId,
+                account.accountId,
+                from.chain.chain.id,
+                sourceAddress
+              ]),
+              chainId: from.chain.chain.id,
+              feeKey: `${intentKey}:${fee.raw}`
+            })
+          : {
+              intentKey,
+              sourceAddress,
+              nativeBalance: nativeFeeRaw,
+              nativePrincipal: from.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
+              maximumNetworkFee: fee.raw,
+              l1FeeWei: fee.l1FeeWei,
+              scope: JSON.stringify([
+                network,
+                account.walletId,
+                account.accountId,
+                from.chain.chain.id,
+                sourceAddress
+              ]),
+              chainId: from.chain.chain.id,
+              feeKey: `${intentKey}:${fee.raw}`
+            }
+      )
       if (!opened.ok) {
         setError(opened.error)
         return
@@ -1070,26 +1106,48 @@ export function ShieldSwapForm({
       try {
         const funded = await gas.confirm({
           feeKey,
-          draft: {
-            intentKey,
-            sourceAddress,
-            nativeBalance: nativeFeeRaw,
-            nativePrincipal:
-              stationDraft.from.asset.asset.kind === 'native'
-                ? stationDraft.request.source.amountRaw
-                : '0',
-            maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
-            l1FeeWei: stationDraft.sourceNetworkFee.l1FeeWei,
-            scope: JSON.stringify([
-              network,
-              account.walletId,
-              account.accountId,
-              stationDraft.from.chain.chain.id,
-              sourceAddress
-            ]),
-            chainId: stationDraft.from.chain.chain.id,
-            feeKey
-          },
+          draft: stationDraft.from.chain.chain.id.startsWith('near:')
+            ? nearGasStationReviewDraft({
+                intentKey,
+                sourceAddress,
+                nativeBalance: nativeFeeRaw,
+                nativePrincipal:
+                  stationDraft.from.asset.asset.kind === 'native'
+                    ? stationDraft.request.source.amountRaw
+                    : '0',
+                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
+                storageReserve: stationDraft.sourceNetworkFee.storageReserveRaw ?? '0',
+                attachedDeposits: stationDraft.sourceNetworkFee.attachedDepositsRaw ?? '0',
+                scope: JSON.stringify([
+                  network,
+                  account.walletId,
+                  account.accountId,
+                  stationDraft.from.chain.chain.id,
+                  sourceAddress
+                ]),
+                chainId: stationDraft.from.chain.chain.id,
+                feeKey
+              })
+            : {
+                intentKey,
+                sourceAddress,
+                nativeBalance: nativeFeeRaw,
+                nativePrincipal:
+                  stationDraft.from.asset.asset.kind === 'native'
+                    ? stationDraft.request.source.amountRaw
+                    : '0',
+                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
+                l1FeeWei: stationDraft.sourceNetworkFee.l1FeeWei,
+                scope: JSON.stringify([
+                  network,
+                  account.walletId,
+                  account.accountId,
+                  stationDraft.from.chain.chain.id,
+                  sourceAddress
+                ]),
+                chainId: stationDraft.from.chain.chain.id,
+                feeKey
+              },
           describeError: cause => getSwapQuoteFailureMessage(cause),
           expiresAt: stationDraft.preview.expiresAt,
           continuation: {
@@ -1314,13 +1372,12 @@ export function ShieldSwapForm({
       prepared.review.minimumOutputRaw,
       prepared.to.asset.metadata.decimals
     )
+    const quoteWithdrawFeeRaw =
+      'quoteWithdrawFeeRaw' in prepared.review ? prepared.review.quoteWithdrawFeeRaw : undefined
     const feeAmount =
-      !prepared.review.quoteWithdrawFeeRaw || prepared.review.quoteWithdrawFeeRaw === '0'
+      !quoteWithdrawFeeRaw || quoteWithdrawFeeRaw === '0'
         ? null
-        : formatBaseUnitDecimalAmount(
-            prepared.review.quoteWithdrawFeeRaw,
-            prepared.to.asset.metadata.decimals
-          )
+        : formatBaseUnitDecimalAmount(quoteWithdrawFeeRaw, prepared.to.asset.metadata.decimals)
     const appFeeBps = prepared.review.quoteAppFeeBps ?? 0
     const currentRate = formatShieldSwapPreviewRate(
       prepared.amount,
@@ -1408,16 +1465,65 @@ export function ShieldSwapForm({
               ? [
                   {
                     label: 'Network fee',
-                    content: (
-                      <AmountDisplay
-                        value={formatBaseUnitAmount(
-                          prepared.review.sourceNetworkFee.raw,
-                          prepared.review.sourceNetworkFee.decimals
-                        )}
-                        symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
-                        profile="fee"
-                      />
-                    )
+                    content:
+                      gasStationSupported && nativeFeeAsset && from ? (
+                        <GasStationNetworkFee
+                          preview={createGasStationPreview({
+                            walletId: account?.walletId ?? null,
+                            accountId: account?.accountId ?? null,
+                            networkMode: network,
+                            chainId: from.chain.chain.id,
+                            feeSelection: evmMoveFee,
+                            feePreview: {
+                              amountRaw: prepared.review.sourceNetworkFee.raw,
+                              fundingAmountRaw:
+                                from.chain.chain.family === 'near'
+                                  ? nearGasStationPreviewFundingAmount({
+                                      nativeBalance: nativeFeeRaw,
+                                      nativePrincipal:
+                                        from.asset.asset.kind === 'native'
+                                          ? (previewRequest?.source.amountRaw ?? '0')
+                                          : '0',
+                                      maximumNetworkFee: prepared.review.sourceNetworkFee.raw,
+                                      storageReserve:
+                                        prepared.review.sourceNetworkFee.storageReserveRaw,
+                                      attachedDeposits:
+                                        prepared.review.sourceNetworkFee.attachedDepositsRaw
+                                    })
+                                  : undefined,
+                              loading: false,
+                              details: clusterNetworkFeeDetails(prepared.review.sourceNetworkFee)
+                            },
+                            nativeDecimals: nativeFeeAsset.metadata.decimals,
+                            nativeSymbol: formatSymbol(nativeFeeAsset.metadata.symbol),
+                            payer: gas.payer,
+                            onPayerChange: gas.setPayer,
+                            onSelectSpeed: tier => setEvmMoveFee({ kind: 'tier', tier }),
+                            onFeeSelectionChange: setEvmMoveFee
+                          })}
+                          amount={formatBaseUnitAmount(
+                            prepared.review.sourceNetworkFee.raw,
+                            prepared.review.sourceNetworkFee.decimals
+                          )}
+                          symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
+                          usd={stationFee.displayUsd}
+                          feeSelection={evmMoveFee}
+                          details={clusterNetworkFeeDetails(prepared.review.sourceNetworkFee)}
+                          onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
+                          onSelectionChange={setEvmMoveFee}
+                        />
+                      ) : gasStationSupported ? (
+                        <GasStationFeeUsd usd={stationFee.displayUsd} />
+                      ) : (
+                        <AmountDisplay
+                          value={formatBaseUnitAmount(
+                            prepared.review.sourceNetworkFee.raw,
+                            prepared.review.sourceNetworkFee.decimals
+                          )}
+                          symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
+                          profile="fee"
+                        />
+                      )
                   }
                 ]
               : []),
@@ -1634,7 +1740,7 @@ export function ShieldSwapForm({
         {gasStationSupported && nativeFeeAsset ? (
           <div className="mt-3 flex items-center justify-between gap-3 text-xs">
             <span className="text-muted">Network fee</span>
-            <GasStationFeeControl
+            <GasStationNetworkFee
               preview={createGasStationPreview({
                 walletId: account?.walletId ?? null,
                 accountId: account?.accountId ?? null,
@@ -1643,6 +1749,19 @@ export function ShieldSwapForm({
                 feeSelection: evmMoveFee,
                 feePreview: {
                   amountRaw: currentFormFee?.raw ?? null,
+                  fundingAmountRaw:
+                    from?.chain.chain.family === 'near' && currentFormFee
+                      ? nearGasStationPreviewFundingAmount({
+                          nativeBalance: nativeFeeRaw,
+                          nativePrincipal:
+                            from.asset.asset.kind === 'native'
+                              ? (previewRequest?.source.amountRaw ?? '0')
+                              : '0',
+                          maximumNetworkFee: currentFormFee.raw,
+                          storageReserve: currentFormFee.storageReserveRaw,
+                          attachedDeposits: currentFormFee.attachedDepositsRaw
+                        })
+                      : undefined,
                   loading: previewLoading || formNetworkFee.loading,
                   details: clusterNetworkFeeDetails(formNetworkFee.value)
                 },
@@ -1653,21 +1772,19 @@ export function ShieldSwapForm({
                 onSelectSpeed: tier => setEvmMoveFee({ kind: 'tier', tier }),
                 onFeeSelectionChange: setEvmMoveFee
               })}
-            >
-              <GasStationFeeDisplay
-                amount={
-                  currentFormFee
-                    ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
-                    : '—'
-                }
-                symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
-                feeSelection={evmMoveFee}
-                details={clusterNetworkFeeDetails(formNetworkFee.value)}
-                loading={previewLoading || formNetworkFee.loading}
-                onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
-                onSelectionChange={setEvmMoveFee}
-              />
-            </GasStationFeeControl>
+              amount={
+                currentFormFee
+                  ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
+                  : '—'
+              }
+              symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
+              usd={stationFee.displayUsd}
+              feeSelection={evmMoveFee}
+              details={clusterNetworkFeeDetails(formNetworkFee.value)}
+              loading={previewLoading || formNetworkFee.loading}
+              onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
+              onSelectionChange={setEvmMoveFee}
+            />
           </div>
         ) : null}
         {actionError || balanceNotice ? (

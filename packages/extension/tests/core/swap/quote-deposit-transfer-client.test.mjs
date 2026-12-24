@@ -885,7 +885,7 @@ test.describe('quote deposit transfer client', () => {
                 }
               }
             },
-            debit: { maximumFeeRaw: '700', storageReserveRaw: '20' },
+            debit: { maximumFeeRaw: '700', storageReserveRaw: '20', attachedDepositsRaw: '0' },
             review: {
               summary: {
                 schema: 'near.transaction.v1',

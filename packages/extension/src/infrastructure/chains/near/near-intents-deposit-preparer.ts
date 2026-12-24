@@ -62,6 +62,7 @@ export interface PrepareNearConfidentialFungibleDepositInput {
   readonly originAssetId?: string
   readonly rpc: PrepareNearIntentsDepositInput['rpc']
   readonly signal?: AbortSignal
+  readonly stationPaysGas?: boolean
 }
 
 export interface PreparedNearConfidentialFungibleDeposit {
@@ -114,6 +115,7 @@ export interface PrepareNearIntentsDepositInput {
     | 'isTransferRecipientRegistered'
   >
   readonly signal?: AbortSignal
+  readonly stationPaysGas?: boolean
 }
 
 export interface PreparedNearIntentsDeposit {
@@ -340,7 +342,7 @@ export async function prepareNearIntentsDeposit(
     maximumFee + storageReserve + plan.nativeAttachedYocto,
     'NEAR total debit'
   )
-  if (amount > maximum || totalRequired > balance) {
+  if (input.stationPaysGas !== true && (amount > maximum || totalRequired > balance)) {
     throw new NearTransferError(
       'insufficient-funds',
       formatNearBalanceShortage(balance.toString(), totalRequired.toString())
@@ -814,7 +816,10 @@ export async function prepareNearConfidentialFungibleDeposit(
     maximumFee + storageReserve + plan.nativeAttachedYocto,
     'NEAR total debit'
   )
-  if (totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')) {
+  if (
+    input.stationPaysGas !== true &&
+    totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
+  ) {
     throw new NearTransferError(
       'insufficient-funds',
       'NEAR balance cannot cover the fungible deposit fee and storage reserve'

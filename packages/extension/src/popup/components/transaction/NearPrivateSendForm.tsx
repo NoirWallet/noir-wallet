@@ -1,5 +1,5 @@
 import { Icon } from '@iconify/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
@@ -24,6 +24,8 @@ import {
   type NearPublicPrivateSendPreview
 } from '@/popup/hooks/useNearPublicPrivateSendPreview'
 import { carryQuotePreview } from '@/popup/hooks/useQuoteReview'
+import { usePortfolioSnapshot } from '@/popup/hooks/usePortfolioSnapshot'
+import { useTransferFeePreview } from '@/popup/hooks/useTransferFeePreview'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useNavigate } from '@/popup/provider/Router'
 import { readNearSendSpendableRaw } from '@/popup/services/near-quote-asset-execution'
@@ -55,6 +57,15 @@ import { getSwapQuoteNotice } from '@/popup/services/swap-quote-error-message'
 import { isRheaSwapQuoteFresh } from '@/popup/services/swap-page-model'
 import { formatSendReviewAmounts, parseSendAmount } from '@/popup/services/send-transfer-model'
 import { openModal } from '@/popup/provider/ModalManager'
+import {
+  createNearGasStationPreview,
+  GasStationNetworkFee,
+  nearGasStationPreviewFundingAmount,
+  useGasStationFormFeeBalance,
+  useGasStationPayment,
+  useGasStationSupport
+} from '@/popup/pages/gas-station/gas-panel'
+import { useWalletStore } from '@/store/wallet-store'
 
 const PRIVATE_PREPARE_ERROR = 'The private transfer could not be prepared.'
 const RAW_AMOUNT = /^(?:0|[1-9][0-9]*)$/
@@ -109,6 +120,20 @@ export function NearPrivateSendForm({
 }) {
   const asset = selection.asset
   const chain = selection.chain
+  const walletId = useWalletStore(state => state.currentWalletId)
+  const accountId = useWalletStore(state => state.currentAccountId)
+  const networkMode = useWalletStore(state => state.currentNetwork)
+  const gasStationSupported = useGasStationSupport({
+    chainId: chain.chain.id,
+    family: chain.chain.family,
+    sourceDomain: source === 'incognito' ? 'private' : 'public'
+  })
+  const gas = useGasStationPayment({
+    active: source === 'main',
+    intentKey: `${asset.asset.id}:${initialRecipient}:${initialAmount}`,
+    chainId: chain.chain.id
+  })
+  const lastNearDebit = useRef<NearTransferReview['debit'] | null>(null)
   const networkName = formatPortfolioNetworkName(chain)
   const [recipient, setRecipient] = useState(initialRecipient)
   const [amount, setAmount] = useState(initialAmount)
@@ -190,6 +215,61 @@ export function NearPrivateSendForm({
     amountRaw,
     spendable
   })
+  const portfolio = usePortfolioSnapshot(walletId, accountId, {
+    enabled: source === 'main' && gasStationSupported,
+    focusedChainId: chain.chain.id
+  })
+  const nativeFeeAsset =
+    portfolio.model?.assets.find(
+      item => item.asset.chainId === chain.chain.id && item.asset.kind === 'native'
+    ) ?? (asset.asset.kind === 'native' ? asset : null)
+  const nativeAvailableRaw = nativeFeeAsset?.balance.availableRaw ?? availableRaw
+  const estimateFee = useCallback(async () => {
+    if (!parsedRecipient || !amountRaw) throw new Error('Incomplete NEAR transfer')
+    let value: NearTransferReview | null = null
+    try {
+      value = await nearWalletClient.prepareTransfer(
+        { assetId: asset.asset.id, recipient: parsedRecipient, amountRaw },
+        { stationPaysGas: true }
+      )
+      lastNearDebit.current = value.debit
+      return value.graph.root.intent?.networkFee?.amountRaw ?? value.debit.maximumFeeRaw
+    } finally {
+      if (value) await nearWalletClient.rejectTransfer(value.graph.root.id).catch(() => undefined)
+    }
+  }, [amountRaw, asset.asset.id, parsedRecipient])
+  const feePreview = useTransferFeePreview({
+    enabled:
+      source === 'main' &&
+      gasStationSupported &&
+      spendable &&
+      parsedRecipient !== null &&
+      amountRaw !== null &&
+      review === null,
+    requestKey: `${asset.asset.id}:${parsedRecipient ?? ''}:${amountRaw ?? ''}`,
+    estimate: estimateFee
+  })
+  const nearFundingAmount =
+    lastNearDebit.current && feePreview.amountRaw
+      ? nearGasStationPreviewFundingAmount({
+          nativeBalance: nativeAvailableRaw,
+          nativePrincipal: asset.asset.kind === 'native' ? (amountRaw ?? '0') : '0',
+          maximumNetworkFee: lastNearDebit.current.maximumFeeRaw,
+          storageReserve: lastNearDebit.current.storageReserveRaw,
+          attachedDeposits: lastNearDebit.current.attachedDepositsRaw
+        })
+      : null
+  const stationFee = useGasStationFormFeeBalance({
+    enabled:
+      source === 'main' && gasStationSupported && Boolean(nearFundingAmount) && !feePreview.loading,
+    walletId,
+    networkMode,
+    chainId: chain.chain.id,
+    feeAmountRaw: nearFundingAmount,
+    nativeDecimals: 24,
+    feeLoading: feePreview.loading,
+    payer: gas.payer
+  })
   const accountMessage =
     accountState.status === 'loading'
       ? 'Loading account...'
@@ -252,7 +332,10 @@ export function NearPrivateSendForm({
           }),
           { ...rheaQuoteTerms(quoted.quote), sourceAmount: amountRaw }
         ),
-        { replace: true }
+        {
+          replace: true,
+          state: { gasPayer: gas.payer }
+        }
       )
     } catch (caught) {
       setError(textFailure(getRheaSwapErrorMessage(caught)))
@@ -501,6 +584,27 @@ export function NearPrivateSendForm({
                 preview={publicPreview.preview}
               />
             )}
+            {source === 'main' && gasStationSupported && (
+              <GasStationNetworkFee
+                preview={createNearGasStationPreview({
+                  walletId,
+                  accountId,
+                  networkMode,
+                  chainId: chain.chain.id,
+                  feePreview: {
+                    amountRaw: feePreview.amountRaw,
+                    fundingAmountRaw: nearFundingAmount,
+                    loading: publicPreview.loading || feePreview.loading
+                  },
+                  nativeDecimals: 24,
+                  payer: gas.payer,
+                  onPayerChange: gas.setPayer,
+                  onSelectSpeed: () => undefined
+                })}
+                usd={stationFee.displayUsd}
+                loading={publicPreview.loading || feePreview.loading}
+              />
+            )}
             {insufficient && (
               <p role="alert" className="text-xs text-danger">
                 Insufficient {asset.metadata.symbol} balance.
@@ -568,7 +672,30 @@ export function NearPrivateSendForm({
                   { label: 'Network', content: networkName },
                   {
                     label: 'Network fee',
-                    content: <AmountDisplay value={reviewAmounts.fee} symbol="NEAR" profile="fee" />
+                    content:
+                      source === 'main' && gasStationSupported ? (
+                        <GasStationNetworkFee
+                          preview={createNearGasStationPreview({
+                            walletId,
+                            accountId,
+                            networkMode,
+                            chainId: chain.chain.id,
+                            feePreview: {
+                              amountRaw: feePreview.amountRaw,
+                              fundingAmountRaw: nearFundingAmount,
+                              loading: publicPreview.loading || feePreview.loading
+                            },
+                            nativeDecimals: 24,
+                            payer: gas.payer,
+                            onPayerChange: gas.setPayer,
+                            onSelectSpeed: () => undefined
+                          })}
+                          usd={stationFee.displayUsd}
+                          loading={publicPreview.loading || feePreview.loading}
+                        />
+                      ) : (
+                        <AmountDisplay value={reviewAmounts.fee} symbol="NEAR" profile="fee" />
+                      )
                   },
                   ...(reviewAmounts.total === null
                     ? []

@@ -635,9 +635,18 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       },
       adapter: {
         kind: 'near',
-        async prepareDeposit() {
+        async prepareDeposit(input) {
           state.prepared += 1
-          throw new Error('cluster preview must not prepare a deposit')
+          state.feeCalls.push(input)
+          return {
+            commandId: 'near-cluster-fee',
+            preparedTransfer: {
+              maximumFeeYocto: '2100000000000000000000',
+              storageReserveYocto: '1000000000000000000000',
+              wrapAmountYocto: '0',
+              storageFeeYocto: '0'
+            }
+          }
         },
         async estimateNetworkFee(input) {
           state.feeCalls.push(input)
@@ -746,15 +755,16 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
     await expect(coordinator.preview(route, true)).resolves.toEqual({
       raw: '2100000000000000000000',
       symbol: 'NEAR',
-      decimals: 24
+      decimals: 24,
+      storageReserveRaw: '1000000000000000000000',
+      attachedDepositsRaw: '0'
     })
-    expect(state.prepared).toBe(0)
+    expect(state.prepared).toBe(1)
     expect(state.plans).toBe(0)
     expect(state.feeCalls).toEqual([
       expect.objectContaining({
         chainId: 'near:mainnet',
         assetId: 'near:mainnet/slip44:397',
-        recipient: nearAccount,
         amountRaw: '1000',
         sourceDomain: 'public'
       })
@@ -956,7 +966,7 @@ test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is M
   }
 })
 
-test('NEAR Incognito cluster preview accepts wNEAR and rejects a wNEAR shield deposit', async () => {
+test('NEAR Incognito cluster preview accepts wNEAR and a wNEAR shield deposit', async () => {
   const wrappedAssetId = 'near:mainnet/nep141:wrap.near'
   const protocolAssetId = 'nep141:wrap.near'
   const peaAccount = 'b'.repeat(64)
@@ -1086,8 +1096,12 @@ test('NEAR Incognito cluster preview accepts wNEAR and rejects a wNEAR shield de
         operation: 'deposit',
         destinationDomain: 'shield'
       })
-    ).rejects.toThrow('Confidential preview route is invalid')
-    expect(state.quotes).toEqual([])
+    ).resolves.toMatchObject({
+      amountOutRaw: '1000',
+      minimumOutputRaw: '1000'
+    })
+    expect(state.quotes.length).toBeGreaterThan(0)
+    state.quotes.length = 0
     await expect(
       coordinator.preview({
         ...route,

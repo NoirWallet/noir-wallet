@@ -28,6 +28,8 @@ const {
 } = await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
 const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
   await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+const { selectGasStationWithdrawAddresses } =
+  await import('../../../src/lib/gas-station-withdrawal-addresses.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
 import {
   isDepositTokenAmountInput,
@@ -161,12 +163,12 @@ test('Gas Station catalog keeps only currently supported wallet chains after /ch
   ]
   assert.deepEqual(
     filterSupportedGasStationChains(advertised, 'mainnet').map(chain => chain.chain),
-    ['eth', 'bnb', 'base', 'arb', 'pol']
+    ['eth', 'bnb', 'base', 'arb', 'pol', 'near']
   )
   useGasStationChainStore.getState().setChains('mainnet', advertised)
   assert.deepEqual(
     useGasStationChainStore.getState().chainSnapshot?.chains.map(chain => chain.chain),
-    ['eth', 'bnb', 'base', 'arb', 'pol']
+    ['eth', 'bnb', 'base', 'arb', 'pol', 'near']
   )
   assert.deepEqual(useGasStationChainStore.getState().chainSnapshot?.depositTarget, {
     recipient,
@@ -462,6 +464,28 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('Gas Station NEAR withdrawal drops the same-key implicit receive address', () => {
+  const named = 'alice.near'
+  const implicit = 'ab'.repeat(32)
+  assert.deepEqual(
+    selectGasStationWithdrawAddresses('near', [
+      { value: named, privacy: 'transparent' },
+      { value: implicit, privacy: 'transparent' }
+    ]),
+    [named]
+  )
+  assert.deepEqual(
+    selectGasStationWithdrawAddresses('near', [{ value: implicit, privacy: 'transparent' }]),
+    [implicit]
+  )
+  assert.deepEqual(
+    selectGasStationWithdrawAddresses('evm', [
+      { value: '0x' + 'ab'.repeat(20), privacy: 'transparent' }
+    ]),
+    ['0x' + 'ab'.repeat(20)]
+  )
 })
 
 test('Gas Station withdrawal quote matches NEAR USDC to the selected destination asset', async () => {
@@ -912,6 +936,90 @@ test('Gas Station bind and withdraw accept paired signer fields for imported EVM
         signer_address: address
       }),
     /Invalid Gas Station signer/
+  )
+})
+
+test('Gas Station NEAR bind, withdraw and gas request require public_key and nonce', async () => {
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async () => new Response(JSON.stringify({ code: 0, data: { id: '1' } }), { status: 200 })
+  })
+  const nearAddress = 'alice.near'
+  const publicKey = `ed25519:${'1'.repeat(43)}`
+  const nonce = `${'A'.repeat(43)}=`
+  const signature = `${'A'.repeat(86)}==`
+  assert.throws(
+    () =>
+      client.bind({
+        time: Date.now(),
+        base_signature: signature,
+        signer_family: 'near',
+        signer_address: nearAddress,
+        items: [
+          {
+            chain_family: 'near',
+            address: nearAddress,
+            time: Date.now(),
+            signature,
+            public_key: publicKey,
+            nonce
+          }
+        ]
+      }),
+    /Invalid NEAR Gas Station proof/
+  )
+  assert.throws(
+    () =>
+      client.bind({
+        time: Date.now(),
+        base_signature: signature,
+        signer_family: 'near',
+        signer_address: nearAddress,
+        base_public_key: publicKey,
+        base_nonce: nonce,
+        items: [
+          {
+            chain_family: 'near',
+            address: nearAddress,
+            time: Date.now(),
+            signature,
+            public_key: publicKey
+          }
+        ]
+      }),
+    /Invalid binding request|Invalid NEAR Gas Station proof/
+  )
+  assert.throws(
+    () =>
+      client.createWithdrawal({
+        idempotency_key: 'key-near',
+        chain: 'near',
+        token: 'USDC',
+        recipient: nearAddress,
+        amount: '10.5',
+        time: Date.now(),
+        signature,
+        signer_family: 'near',
+        signer_address: nearAddress,
+        public_key: publicKey
+      }),
+    /Invalid NEAR Gas Station proof/
+  )
+  assert.throws(
+    () =>
+      client.createGasRequest({
+        idempotency_key: 'gas-near',
+        chain: 'near',
+        recipient: nearAddress,
+        amount: '1000',
+        time: Date.now(),
+        signature,
+        signer_family: 'near',
+        signer_address: nearAddress,
+        nonce
+      }),
+    /Invalid NEAR Gas Station proof/
   )
 })
 

@@ -35,7 +35,7 @@ function setup(context = activeContext) {
   const prepared = Object.freeze({
     graph: { root: { id: 'transaction:near:prepared' } },
     signing,
-    debit: { maximumFeeRaw: '10', storageReserveRaw: '20' }
+    debit: { maximumFeeRaw: '10', storageReserveRaw: '20', attachedDepositsRaw: '0' }
   })
   const orchestrator = {
     prepare: async input => (calls.push(['prepare', input]), prepared),
@@ -65,7 +65,7 @@ test('binds a strict native transfer intent to the active NEAR account index', a
   }
   await expect(controller.prepare(intent)).resolves.toMatchObject({
     graph: { root: { id: 'transaction:near:prepared' } },
-    debit: { maximumFeeRaw: '10', storageReserveRaw: '20' },
+    debit: { maximumFeeRaw: '10', storageReserveRaw: '20', attachedDepositsRaw: '0' },
     review: { chainId, operation: 'transaction' }
   })
   expect(calls).toEqual([

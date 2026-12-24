@@ -6,6 +6,7 @@ import type { QuoteResult } from '@/core/services/intents-api'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 import { gasStationApi } from '../api/popup-client'
+import { ensureGasStationDepositRefundBound } from '../ensure-binding'
 import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -111,8 +112,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const selectedAssetRef = useRef<typeof selectedAsset>(null)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  // Post-submit warnings must survive a later quote refresh so the user does not send twice.
+  // Post-submit warnings must survive a later quote refresh of the same amount.
   const keepSendErrorRef = useRef(false)
+  const sendErrorAmountRef = useRef<string | null>(null)
   const [pendingReport, setPendingReport] = useState<{
     address: string
     scope: string
@@ -389,10 +391,13 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }, [quoteEligible, quoteKey])
 
   useEffect(() => {
-    // A new quote is a new deposit try, unless the previous submit outcome is still unknown.
-    if (keepSendErrorRef.current) return
+    // Keep the uncertain-submit warning across automatic quote refreshes of the same amount.
+    // A different amount is a new deposit try and must clear that warning before the next quote.
+    if (keepSendErrorRef.current && sendErrorAmountRef.current === amount) return
+    keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
-  }, [quoteKey])
+  }, [amount, quoteKey])
 
   useEffect(() => {
     if (!preparedSend || (open && preparedKey === depositIntentKey)) return
@@ -447,18 +452,33 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       !depositTarget ||
       !quoteAmount ||
       !family ||
+      (family !== 'evm' && family !== 'solana' && family !== 'near') ||
       !normalizedRefund ||
+      !selectedWalletId ||
+      activeAccount?.accountIndex === undefined ||
       network !== 'mainnet'
     )
       return
     busyRef.current = true
     setBusy(true)
     keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     const startedIntent = readDepositIntent()
     const depositStillCurrent = () =>
       openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
+      await ensureGasStationDepositRefundBound({
+        mainKeyDomainId: accountCatalog?.mainKeyDomainId,
+        keyDomainId: selectedWalletId,
+        accountIndex: activeAccount.accountIndex,
+        scope,
+        family,
+        address: normalizedRefund,
+        api: gasStationApi,
+        isCurrent: depositStillCurrent
+      })
+      if (!depositStillCurrent()) return
       const send = await prepareGasStationDepositSend({
         context: {
           network,
@@ -504,6 +524,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     busyRef.current = true
     setBusy(true)
     keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     try {
       const submission = await approveGasStationDepositSend(send)
@@ -512,6 +533,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         setPreparedSend(null)
         setPreparedKey(null)
         keepSendErrorRef.current = true
+        sendErrorAmountRef.current = amount
         setSendError(
           'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
         )
@@ -523,6 +545,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       }
       setPendingReport(pending)
       keepSendErrorRef.current = false
+      sendErrorAmountRef.current = null
       setSendError(null)
       toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
       onOpenChange(false)
@@ -543,6 +566,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setPreparedSend(null)
       setPreparedKey(null)
       keepSendErrorRef.current = true
+      sendErrorAmountRef.current = amount
       setSendError(
         `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
       )
@@ -560,6 +584,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setPickerOpen(false)
       setSelectedAsset(null)
       keepSendErrorRef.current = false
+      sendErrorAmountRef.current = null
       setSendError(null)
     }
   }, [open])

@@ -54,7 +54,7 @@ export function GasStationPanelPreview({
             type="button"
             aria-label={t('gasStation.gasOptions')}
             aria-expanded={open}
-            className="inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
+            className="group inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
           >
             {children}
           </button>

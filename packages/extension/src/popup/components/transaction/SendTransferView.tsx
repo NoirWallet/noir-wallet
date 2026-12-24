@@ -12,6 +12,7 @@ import {
 import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
 import { TransactionReviewParty } from './TransactionReviewParty'
+import { GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
 
 type DestinationPicker = Pick<
   ComponentProps<typeof ChainSelector>,
@@ -99,6 +100,11 @@ export interface SendTransferViewState {
   readonly continueTransfer: () => Promise<void>
   readonly closeReview: () => Promise<void>
   readonly approveTransfer: () => Promise<void>
+  readonly gasStation?: {
+    readonly preview: import('@/popup/pages/gas-station/gas-panel').GasStationPanelPreviewModel
+    readonly notice: string | null
+    readonly feeUsd: string | null
+  }
 }
 
 export function SendTransferView({
@@ -157,7 +163,9 @@ export function SendTransferView({
         globalNotice:
           !state.recipientInvalid && state.error
             ? { message: state.error.message, action: state.error.action }
-            : null,
+            : !state.recipientInvalid && state.gasStation?.notice
+              ? { message: state.gasStation.notice, tone: 'warning' }
+              : null,
         footer: (
           <SendFormActions
             disabled={state.continueDisabled}
@@ -169,17 +177,25 @@ export function SendTransferView({
         children: (
           <SendRouteInfoCard
             networkFee={
-              <span>
-                {state.feePreviewLoading && (
-                  <Icon
-                    icon="lucide:loader-circle"
-                    width={14}
-                    height={14}
-                    className="mr-1 inline animate-spin"
-                  />
-                )}
-                {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
-              </span>
+              state.gasStation ? (
+                <GasStationNetworkFee
+                  preview={state.gasStation.preview}
+                  usd={state.gasStation.feeUsd}
+                  loading={state.feePreviewLoading}
+                />
+              ) : (
+                <span>
+                  {state.feePreviewLoading && (
+                    <Icon
+                      icon="lucide:loader-circle"
+                      width={14}
+                      height={14}
+                      className="mr-1 inline animate-spin"
+                    />
+                  )}
+                  {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
+                </span>
+              )
             }
             {...routeInfo}
             registration={
@@ -240,9 +256,16 @@ export function SendTransferView({
             ...(review.beforeFeeRows ?? []),
             {
               label: t('send.networkFee'),
-              content: review.feeContent ?? (
-                <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
-              )
+              content:
+                review.feeContent ??
+                (state.gasStation ? (
+                  <GasStationNetworkFee
+                    preview={state.gasStation.preview}
+                    usd={state.gasStation.feeUsd}
+                  />
+                ) : (
+                  <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
+                ))
             },
             ...(review.total !== null
               ? [

@@ -27,6 +27,29 @@ export function calculateGasFunding(input: GasFundingRequirement): string {
   return inflateGasStationFunding(fee).toString()
 }
 
+export interface NearGasFundingRequirement {
+  readonly nativeBalance: string
+  readonly nativePrincipal: string
+  readonly maximumNetworkFee: string
+  readonly storageReserve: string
+  readonly attachedDeposits: string
+}
+
+/** NEAR funding covers inflated network fee, storage reserve, and attached deposits. */
+export function calculateNearGasFunding(input: NearGasFundingRequirement): string {
+  const parse = (value: string): bigint => {
+    if (!NATIVE_AMOUNT.test(value)) throw new Error('Invalid native asset amount')
+    return BigInt(value)
+  }
+  const balance = parse(input.nativeBalance)
+  const principal = parse(input.nativePrincipal)
+  const fee = parse(input.maximumNetworkFee)
+  const reserve = parse(input.storageReserve)
+  const deposits = parse(input.attachedDeposits)
+  if (balance < principal) throw new Error('Insufficient native balance for transaction principal')
+  return (inflateGasStationFunding(fee) + reserve + deposits).toString()
+}
+
 export function validateGasFundingRange(amount: string, minimum: string, maximum: string): boolean {
   const value = BigInt(amount)
   return (

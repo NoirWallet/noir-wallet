@@ -57,6 +57,8 @@ export interface BindRequest {
   items: BindItem[]
   signer_family?: ChainFamily
   signer_address?: string
+  base_public_key?: string
+  base_nonce?: string
 }
 export interface BindResult {
   bound: Array<{ chain_family: string; address: string }>
@@ -85,6 +87,8 @@ export interface CreateGasRequest {
   signature: string
   signer_family?: ChainFamily
   signer_address?: string
+  public_key?: string
+  nonce?: string
 }
 export interface GasRequest {
   id: string
@@ -111,6 +115,8 @@ export interface CreateWithdrawalRequest {
   signature: string
   signer_family?: ChainFamily
   signer_address?: string
+  public_key?: string
+  nonce?: string
 }
 export interface Withdrawal {
   id: string
@@ -309,6 +315,9 @@ function positive(value: string): void {
 function time(value: number): void {
   if (!num(value) || value < 0) throw new TypeError('Invalid timestamp')
 }
+const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
+const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
+
 function optionalSigner(body: { signer_family?: unknown; signer_address?: unknown }): void {
   const hasFamily = body.signer_family !== undefined
   const hasAddress = body.signer_address !== undefined
@@ -320,6 +329,17 @@ function optionalSigner(body: { signer_family?: unknown; signer_address?: unknow
     !body.signer_address
   ) {
     throw new TypeError('Invalid Gas Station signer')
+  }
+}
+
+function requireNearProof(publicKey: unknown, nonce: unknown): void {
+  if (
+    !str(publicKey) ||
+    !NEAR_PUBLIC_KEY.test(publicKey) ||
+    !str(nonce) ||
+    !NEAR_NONCE.test(nonce)
+  ) {
+    throw new TypeError('Invalid NEAR Gas Station proof')
   }
 }
 
@@ -379,6 +399,10 @@ export class GasStationApi extends GasStationClient {
     ) {
       throw new TypeError('Invalid binding request')
     }
+    if (body.signer_family === 'near') requireNearProof(body.base_public_key, body.base_nonce)
+    for (const item of body.items) {
+      if (obj(item) && item.chain_family === 'near') requireNearProof(item.public_key, item.nonce)
+    }
     return this.post('/v1/account/bindings', body, bindResult, signal)
   }
   reportDeposit(body: DepositReportRequest, signal?: AbortSignal): Promise<DepositReport> {
@@ -404,6 +428,7 @@ export class GasStationApi extends GasStationClient {
     required(body.signature)
     time(body.time)
     optionalSigner(body)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
     return this.post('/v1/gas-station/gas-requests', body, submission, signal).then(data => ({
       ...data,
       id: String(data.id)
@@ -425,6 +450,7 @@ export class GasStationApi extends GasStationClient {
     required(body.signature)
     time(body.time)
     optionalSigner(body)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
     if (body.token !== 'USDC' && body.token !== 'USDT') throw new TypeError('Invalid token')
     if (
       !str(body.amount) ||

@@ -2,16 +2,22 @@ import { request } from '@/lib/fetch'
 import { NOIR_API_URL } from '@/services/noir-api-client'
 
 type LoginProof = {
-  family?: 'zec' | 'evm'
+  family?: 'zec' | 'evm' | 'near'
   address: string
   time: number
   signature: string
+  public_key?: string
+  nonce?: string
 }
 
 const ZEC_LOGIN_ADDRESS = /^[0-9a-fA-F]{66}$/
 const ZEC_LOGIN_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 const EVM_LOGIN_ADDRESS = /^0x[0-9a-fA-F]{40}$/
 const EVM_LOGIN_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
+const NEAR_LOGIN_ADDRESS = /^[a-z0-9_.-]{2,64}$/
+const NEAR_LOGIN_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
+const NEAR_LOGIN_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
+const NEAR_LOGIN_NONCE = /^[A-Za-z0-9+/]{43}=$/
 
 /** The proof is created by the trusted keyring/Worker; this module never receives a private key. */
 export class AccountTokenClient {
@@ -38,17 +44,31 @@ export class AccountTokenClient {
       Number.isSafeInteger(proof.time) &&
       (family === 'evm'
         ? EVM_LOGIN_ADDRESS.test(proof.address) && EVM_LOGIN_SIGNATURE.test(proof.signature)
-        : family === 'zec' &&
-          ZEC_LOGIN_ADDRESS.test(proof.address) &&
-          ZEC_LOGIN_SIGNATURE.test(proof.signature))
+        : family === 'near'
+          ? NEAR_LOGIN_ADDRESS.test(proof.address) &&
+            NEAR_LOGIN_SIGNATURE.test(proof.signature) &&
+            typeof proof.public_key === 'string' &&
+            NEAR_LOGIN_PUBLIC_KEY.test(proof.public_key) &&
+            typeof proof.nonce === 'string' &&
+            NEAR_LOGIN_NONCE.test(proof.nonce)
+          : family === 'zec' &&
+            ZEC_LOGIN_ADDRESS.test(proof.address) &&
+            ZEC_LOGIN_SIGNATURE.test(proof.signature))
     if (!validProof) {
       throw new TypeError('Invalid account login proof')
     }
     const url = new URL('/v1/account/token', this.origin)
-    if (family === 'evm') url.searchParams.set('family', 'evm')
-    url.searchParams.set('address', family === 'evm' ? proof.address.toLowerCase() : proof.address)
+    if (family === 'evm' || family === 'near') url.searchParams.set('family', family)
+    url.searchParams.set(
+      'address',
+      family === 'evm' || family === 'near' ? proof.address.toLowerCase() : proof.address
+    )
     url.searchParams.set('time', String(proof.time))
     url.searchParams.set('signature', proof.signature)
+    if (family === 'near') {
+      url.searchParams.set('public_key', proof.public_key!)
+      url.searchParams.set('nonce', proof.nonce!)
+    }
     const response = await request(url, {
       responseType: 'response',
       acceptHttpErrors: 'status-only',

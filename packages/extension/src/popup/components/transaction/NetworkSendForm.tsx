@@ -121,7 +121,7 @@ export function NetworkSendForm(
             feeDecimals: 9,
             feeSymbol: 'SOL',
             totalLabel: t('portfolio.total'),
-            prepare: solanaWalletClient.prepareTransfer,
+            prepare: intent => solanaWalletClient.prepareTransfer(intent),
             approve: (transactionId, payloadFingerprint) =>
               approveWalletTransfer(hostedSigning, () =>
                 solanaWalletClient.approveTransfer(transactionId, payloadFingerprint)

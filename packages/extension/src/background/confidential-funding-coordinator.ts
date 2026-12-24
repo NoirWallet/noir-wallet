@@ -925,9 +925,18 @@ function reviewFromPlan(
     ...(nearPrepared && sourceFeeAsset
       ? {
           sourceNetworkFee: Object.freeze({
-            raw: nearPrepared.expectedFeeYocto,
+            raw: nearPrepared.maximumFeeYocto,
             symbol: sourceFeeAsset.metadata.symbol,
-            decimals: sourceFeeAsset.metadata.decimals
+            decimals: sourceFeeAsset.metadata.decimals,
+            storageReserveRaw: nearPrepared.storageReserveYocto,
+            attachedDepositsRaw:
+              'wrapAmountYocto' in nearPrepared && 'storageFeeYocto' in nearPrepared
+                ? (
+                    BigInt(nearPrepared.wrapAmountYocto) + BigInt(nearPrepared.storageFeeYocto)
+                  ).toString()
+                : 'storageFeeYocto' in nearPrepared
+                  ? (BigInt(nearPrepared.storageFeeYocto) + 1n).toString()
+                  : '0'
           })
         }
       : {}),
@@ -2342,12 +2351,14 @@ export class ConfidentialFundingCoordinator {
   async preview(value: PrepareConfidentialFundingInput, clusterFeeOnly = false) {
     const input = this.parseInput(value)
     const allowedPreviewOperations: readonly string[] = clusterFeeOnly
-      ? ['cluster', 'deposit', 'swap']
+      ? ['cluster', 'deposit', 'withdraw', 'swap']
       : ['cluster', 'deposit', 'withdraw', 'swap']
     if (
       !input.operation ||
       !allowedPreviewOperations.includes(input.operation) ||
-      (input.operation === 'deposit' && !input.source.chainId.startsWith('eip155:'))
+      (input.operation === 'deposit' &&
+        !input.source.chainId.startsWith('eip155:') &&
+        !input.source.chainId.startsWith('near:'))
     ) {
       throw new Error('Confidential preview route is invalid')
     }
@@ -2607,7 +2618,10 @@ export class ConfidentialFundingCoordinator {
   ): Promise<FundingNetworkFee | null> {
     if (input.sourceDomain === 'shield') return null
     if (parseChainId(input.source.chainId).namespace === 'near') {
-      return input.operation === 'cluster'
+      return input.operation === 'cluster' ||
+        input.operation === 'deposit' ||
+        input.operation === 'withdraw' ||
+        input.operation === 'swap'
         ? this.previewNearClusterNetworkFee(input, identity, chainId)
         : null
     }
@@ -2661,12 +2675,12 @@ export class ConfidentialFundingCoordinator {
   }
 
   private async previewNearClusterNetworkFee(
-    input: ClusterFundingInput,
+    input: PrepareConfidentialFundingInput,
     identity: ConfidentialSigningIdentity,
     chainId: ChainId
   ): Promise<NonNullable<ConfidentialFundingReview['sourceNetworkFee']> | null> {
     const adapter = this.options.nearDeposit?.adapter
-    if (!adapter || typeof adapter.estimateNetworkFee !== 'function') return null
+    if (!adapter) return null
     if (input.sourceDomain !== 'public' && input.sourceDomain !== 'private') return null
     const feeAsset = this.options.assets
       .list(parseChainId(input.source.chainId).id)
@@ -2674,21 +2688,36 @@ export class ConfidentialFundingCoordinator {
     if (!feeAsset) return null
     try {
       const quote = await this.clusterDepositQuote(input, identity, 'prefetch')
-      const raw = await adapter.estimateNetworkFee({
+      const prepared = await adapter.prepareDeposit({
         identity,
-        chainId: input.source.chainId,
+        chainId: parseChainId(input.source.chainId).id,
         assetId: input.source.assetId,
         recipient: quote.quote.depositAddress,
         amountRaw: input.source.amountRaw,
         originAssetId: input.source.protocolAssetId,
-        sourceDomain: input.sourceDomain
+        sourceDomain: input.sourceDomain,
+        stationPaysGas: input.stationPaysGas === true
       })
+      const transfer = prepared.preparedTransfer
+      if (!('maximumFeeYocto' in transfer) || !('storageReserveYocto' in transfer)) return null
+      const attachedDepositsRaw =
+        'wrapAmountYocto' in transfer && 'storageFeeYocto' in transfer
+          ? (BigInt(transfer.wrapAmountYocto) + BigInt(transfer.storageFeeYocto)).toString()
+          : 'storageFeeYocto' in transfer
+            ? (BigInt(transfer.storageFeeYocto) + 1n).toString()
+            : '0'
       this.assertSameAccount(identity, await this.options.signer.resolveIdentity(chainId))
-      if (!/^(?:0|[1-9][0-9]*)$/.test(raw) || quoteDeadline(quote) <= this.now()) return null
+      if (quoteDeadline(quote) <= this.now()) {
+        await adapter.cancelDeposit({ identity, commandId: prepared.commandId }).catch(() => {})
+        return null
+      }
+      await adapter.cancelDeposit({ identity, commandId: prepared.commandId }).catch(() => {})
       return Object.freeze({
-        raw,
+        raw: transfer.maximumFeeYocto,
         symbol: feeAsset.metadata.symbol,
-        decimals: feeAsset.metadata.decimals
+        decimals: feeAsset.metadata.decimals,
+        storageReserveRaw: transfer.storageReserveYocto,
+        attachedDepositsRaw
       })
     } catch {
       return null
@@ -3013,6 +3042,7 @@ export class ConfidentialFundingCoordinator {
       amountRaw: input.source.amountRaw,
       originAssetId: input.source.protocolAssetId,
       ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {}),
       ...(input.feeSelection ? { feeSelection: input.feeSelection } : { feeTier: input.feeTier })
     })
 
@@ -3314,7 +3344,8 @@ export class ConfidentialFundingCoordinator {
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
             : { feeTier: input.feeTier }),
-          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
         })
       : undefined
     const createdAt = this.now()
@@ -3476,7 +3507,8 @@ export class ConfidentialFundingCoordinator {
           ...(input.feeSelection
             ? { feeSelection: input.feeSelection }
             : { feeTier: input.feeTier }),
-          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
+          ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {}),
+          ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
         })
       : undefined
     const createdAt = this.now()

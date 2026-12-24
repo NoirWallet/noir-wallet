@@ -22,7 +22,7 @@ export interface DepositSendContext {
   readonly portfolio: PortfolioReadModel
   readonly catalog: readonly SwapToken[]
   readonly target: GasStationDepositTarget | null
-  /** Verified wallet-owned refund address for the selected source; no Gas Station address binding is required. */
+  /** Verified wallet-owned refund address for the selected source. */
   readonly boundRefundAddress: string
   /** Recheck the active wallet, account and network immediately before signing. */
   readonly isActive: () => boolean

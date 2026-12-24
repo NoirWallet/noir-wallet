@@ -353,12 +353,14 @@ export function SwapReviewView({
               {quoteRefreshing ? (
                 <span className="inline-block h-4 w-24 animate-pulse rounded bg-card" />
               ) : (
-                <AmountDisplay
-                  value={sourceNetworkFee.amount}
-                  symbol={sourceNetworkFee.symbol}
-                  profile="fee"
-                  className="font-sans tabular-nums"
-                />
+                (sourceFeeControl ?? (
+                  <AmountDisplay
+                    value={sourceNetworkFee.amount}
+                    symbol={sourceNetworkFee.symbol}
+                    profile="fee"
+                    className="font-sans tabular-nums"
+                  />
+                ))
               )}
             </DetailItem>
           )}

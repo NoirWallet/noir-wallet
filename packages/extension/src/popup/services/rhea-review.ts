@@ -209,6 +209,7 @@ export async function prepareRheaEvmReview(
 type WalletReviewInput = Omit<RheaEvmReviewInput, 'source' | 'execution'> & {
   readonly source: WalletOwnedQuoteAsset
   readonly review: RheaSwapReviewView
+  readonly stationPaysGas?: boolean
 }
 
 export async function prepareWalletReview(input: WalletReviewInput): Promise<
@@ -248,7 +249,11 @@ export async function prepareWalletReview(input: WalletReviewInput): Promise<
   }
   if (!isCurrent()) return { kind: 'cancelled' }
   const signing = await measure('rhea-prepare-execution', () =>
-    rheaSwapClient.prepareExecution(binding, executionMode)
+    rheaSwapClient.prepareExecution(
+      binding,
+      executionMode,
+      input.stationPaysGas === true ? { stationPaysGas: true } : undefined
+    )
   )
   return { kind: 'signing', signing }
 }

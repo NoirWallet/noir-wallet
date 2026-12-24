@@ -244,6 +244,26 @@ test.describe('NEAR native transfer preparation', () => {
       ).rejects.toMatchObject({ code: entry.code })
     }
 
+    const stationPays = harness({
+      getAccount: async accountId => account(accountId, '2000000000000000000000000')
+    })
+    await expect(
+      prepareNearNativeTransfer({
+        chainId: 'near:testnet',
+        accountIndex: 0,
+        signerId,
+        publicKey,
+        receiverId,
+        depositYocto: '2000000000000000000000000',
+        rpc: stationPays.rpc,
+        stationPaysGas: true
+      })
+    ).resolves.toMatchObject({
+      depositYocto: '2000000000000000000000000',
+      maximumFeeYocto: '446365125000000000000',
+      storageReserveYocto: '1000000000000000000000'
+    })
+
     await expect(
       prepareNearNativeTransfer({
         chainId: 'near:testnet',

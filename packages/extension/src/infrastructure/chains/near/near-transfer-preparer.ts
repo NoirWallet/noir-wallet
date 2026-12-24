@@ -76,6 +76,7 @@ export interface PrepareNearNativeTransferInput {
     | 'getNativeTransferCostConfig'
   >
   readonly signal?: AbortSignal
+  readonly stationPaysGas?: boolean
 }
 
 export interface NearTransferTransaction {
@@ -135,6 +136,7 @@ export interface PrepareNearTokenTransferInput {
     | 'isTransferRecipientRegistered'
   >
   readonly signal?: AbortSignal
+  readonly stationPaysGas?: boolean
 }
 
 export interface PreparedNearTokenTransfer {
@@ -627,9 +629,15 @@ export async function prepareNearNativeTransfer(
   )
   const totalRequired = checkedU128(deposit + maximumFee + storageReserve, 'NEAR total debit')
   const balance = parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
-  if (totalRequired > balance) {
+  if (deposit > balance) {
     throw new NearTransferError(
-      deposit > balance ? 'insufficient-funds' : 'insufficient-fee-reserve',
+      'insufficient-funds',
+      `NEAR balance cannot cover the transfer, maximum fee, and storage reserve, totalRequired: ${formatNearAmount(totalRequired)}, balance: ${formatNearAmount(balance)}`
+    )
+  }
+  if (input.stationPaysGas !== true && totalRequired > balance) {
+    throw new NearTransferError(
+      'insufficient-fee-reserve',
       `NEAR balance cannot cover the transfer, maximum fee, and storage reserve, totalRequired: ${formatNearAmount(totalRequired)}, balance: ${formatNearAmount(balance)}`
     )
   }
@@ -764,7 +772,10 @@ export async function prepareNearTokenTransfer(
     maximumFee + storageReserve + 1n + registrationDeposit,
     'NEAR total debit'
   )
-  if (totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')) {
+  if (
+    input.stationPaysGas !== true &&
+    totalRequired > parseUnsigned(sender.amountRaw, MAXIMUM_U128, 'NEAR sender balance')
+  ) {
     throw new NearTransferError(
       'insufficient-fee-reserve',
       'NEAR balance cannot cover the token transfer fee and storage reserve'

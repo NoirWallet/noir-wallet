@@ -188,6 +188,8 @@ export type ClusterNetworkFee = Readonly<{
   transactionType?: 'legacy' | 'eip1559'
   tierMaximumFeeWei?: Partial<Record<NetworkFeeTier, string>>
   l1FeeWei?: string
+  storageReserveRaw?: string
+  attachedDepositsRaw?: string
 }>
 
 export function previewClusterFeeTier(
@@ -264,6 +266,12 @@ function parseClusterNetworkFee(value: unknown): ClusterNetworkFee | null {
       : {}),
     ...(typeof value.l1FeeWei === 'string' && /^(0|[1-9][0-9]{0,77})$/.test(value.l1FeeWei)
       ? { l1FeeWei: value.l1FeeWei }
+      : {}),
+    ...(typeof value.storageReserveRaw === 'string' && /^\d+$/.test(value.storageReserveRaw)
+      ? { storageReserveRaw: value.storageReserveRaw }
+      : {}),
+    ...(typeof value.attachedDepositsRaw === 'string' && /^\d+$/.test(value.attachedDepositsRaw)
+      ? { attachedDepositsRaw: value.attachedDepositsRaw }
       : {})
   })
 }
@@ -403,7 +411,11 @@ function parseReview(value: unknown): ConfidentialFundingReview {
     (review.sourceNetworkFee !== undefined &&
       (!/^\d+$/.test(review.sourceNetworkFee.raw) ||
         typeof review.sourceNetworkFee.symbol !== 'string' ||
-        !Number.isSafeInteger(review.sourceNetworkFee.decimals))) ||
+        !Number.isSafeInteger(review.sourceNetworkFee.decimals) ||
+        (review.sourceNetworkFee.storageReserveRaw !== undefined &&
+          !/^\d+$/.test(review.sourceNetworkFee.storageReserveRaw)) ||
+        (review.sourceNetworkFee.attachedDepositsRaw !== undefined &&
+          !/^\d+$/.test(review.sourceNetworkFee.attachedDepositsRaw)))) ||
     (review.sourceEvmFee !== undefined &&
       (!isRecord(review.sourceEvmFee) ||
         !/^\d+$/.test(review.sourceEvmFee.gasLimit) ||

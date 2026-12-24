@@ -530,13 +530,19 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       ),
     prepareExecution: async (
       input: RheaSwapTransactionBinding | NearWrapExchange,
-      executionMode: 'main' | 'private' = 'main'
+      executionMode: 'main' | 'private' = 'main',
+      options?: Readonly<{ stationPaysGas?: boolean }>
     ): Promise<RheaExecutionReview> =>
       request(
         {
           type: 'PREPARE_RHEA_SWAP_EXECUTION',
           ...('quoteHandle' in input
-            ? { quoteHandle: input.quoteHandle, binding: input, executionMode }
+            ? {
+                quoteHandle: input.quoteHandle,
+                binding: input,
+                executionMode,
+                ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+              }
             : { exchange: input })
         },
         value => parseExecutionReview(value, input)

@@ -919,7 +919,8 @@ export function createBatchExecution(options: BatchOptions) {
   async function buildQuoted(
     quoteHandle: string,
     binding: RheaSwapTransactionBinding,
-    mode: 'main' | 'private'
+    mode: 'main' | 'private',
+    prepareOptions?: Readonly<{ stationPaysGas?: boolean }>
   ) {
     const plan = await options.service.readNearTransactionBatchPlan(quoteHandle)
     const build = await options.service.readPreparedBuild(quoteHandle)
@@ -954,7 +955,10 @@ export function createBatchExecution(options: BatchOptions) {
     let requests = originalRequests
     if (directDeposit) {
       requests = directDeposit
-      if (binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID) {
+      if (
+        binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID &&
+        prepareOptions?.stationPaysGas !== true
+      ) {
         await assertNativeNearBalance(sender, requests)
       }
     } else if (
@@ -966,7 +970,7 @@ export function createBatchExecution(options: BatchOptions) {
       )
     ) {
       requests = await nativeNearWrapBatch(plan, sender, originalRequests, true)
-      await assertNativeNearBalance(sender, requests)
+      if (prepareOptions?.stationPaysGas !== true) await assertNativeNearBalance(sender, requests)
     } else if (binding.origin.assetId === NEAR_MAINNET_WRAPPED_ASSET_ID) {
       const balance = await options.rpc.getFungibleTokenBalance('wrap.near', sender)
       if (
@@ -983,6 +987,25 @@ export function createBatchExecution(options: BatchOptions) {
       requests = spent.transactions
     }
     const signed = await prepareNearSigningBatch(identity, requests)
+    const [account, costs] = await Promise.all([
+      options.rpc.getAccount(sender),
+      options.rpc.getNativeTransferCostConfig()
+    ])
+    if (
+      !account ||
+      !Number.isSafeInteger(account.storageUsage) ||
+      account.storageUsage < 0 ||
+      !/^(?:0|[1-9][0-9]*)$/.test(costs.storageAmountPerByteRaw)
+    ) {
+      throw new Error('RHEA Swap NEAR account balance is unavailable')
+    }
+    const attachedDepositsYocto = requests.reduce(
+      (total, transaction) =>
+        total + transaction.actions.reduce((sum, action) => sum + BigInt(action.deposit), 0n),
+      0n
+    )
+    const nativePrincipal =
+      binding.origin.assetId === NEAR_MAINNET_NATIVE_ASSET_ID ? BigInt(plan.amountIn) : 0n
     const pending = parsePending({
       schemaVersion: 1,
       quoteHandle: plan.quoteHandle,
@@ -1018,7 +1041,15 @@ export function createBatchExecution(options: BatchOptions) {
         summaries: signed.summaries,
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
-        networkFeeYocto: signed.networkFeeYocto
+        networkFeeYocto: signed.networkFeeYocto,
+        storageReserveYocto: nearAccountStorageReserveYocto(
+          BigInt(account.storageUsage),
+          BigInt(costs.storageAmountPerByteRaw)
+        ).toString(),
+        attachedDepositsYocto: (attachedDepositsYocto > nativePrincipal
+          ? attachedDepositsYocto - nativePrincipal
+          : 0n
+        ).toString()
       })
     }
   }
@@ -1633,7 +1664,15 @@ export function createBatchExecution(options: BatchOptions) {
         summaries: signed.summaries,
         payloadFingerprint: pending.payloadFingerprint,
         expiresAt: pending.expiresAt,
-        networkFeeYocto: signed.networkFeeYocto
+        networkFeeYocto: signed.networkFeeYocto,
+        storageReserveYocto: '0',
+        attachedDepositsYocto: requests
+          .reduce(
+            (total, transaction) =>
+              total + transaction.actions.reduce((sum, action) => sum + BigInt(action.deposit), 0n),
+            0n
+          )
+          .toString()
       })
     }
   }

@@ -223,6 +223,50 @@ test('prepares, approves, signs and broadcasts a native NEAR transfer', async ()
   expect(monitoringCalls).toBe(1)
 })
 
+test('approves a Gas Station deposit bound as a NEAR Intents swap graph', async () => {
+  const { orchestrator } = harness()
+  const approval = await orchestrator.prepare({
+    chainAccount: account,
+    accountIndex: 0,
+    publicKey,
+    receiverId,
+    depositYocto: '2000000000000000000000000',
+    nearIntentsBinding: {
+      schemaVersion: 1,
+      provider: 'near-intents',
+      kind: 'swap',
+      userAction: 'gas-station-deposit',
+      depositAddress: receiverId,
+      refundAddress: signerId,
+      expiresAt: 10_000,
+      origin: {
+        chainId,
+        assetId: `${chainId}/slip44:397`,
+        protocolAssetId: 'nep141:near'
+      },
+      destination: {
+        chainId: 'eip155:1',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId: 'nep141:eth.omft.near',
+        recipient: '0x1111111111111111111111111111111111111111',
+        expectedAmountRaw: '1',
+        minimumAmountRaw: '1'
+      }
+    }
+  })
+  expect(approval.graph.root.kind).toBe('swap')
+  expect(approval.graph.segments).toHaveLength(4)
+
+  const result = await orchestrator.approve({
+    scope,
+    transactionId: approval.graph.root.id,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(result.status).toBe('broadcast')
+  expect(result.graph.root.kind).toBe('swap')
+  expect(result.graph.root.status).toBe('broadcast')
+})
+
 test('persists signed bytes before broadcast and resumes without signing twice', async () => {
   let allowBroadcast = false
   let pendingBroadcastCalls = 0

@@ -202,7 +202,17 @@ test('Gas Station identity resolves only the main wallet index zero account', ()
 test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip155 keys', () => {
   assert.equal(supportsGasStationSigning({ kind: 'software' }), true)
   assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'eip155' }), true)
+  assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'near' }), true)
   assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'solana' }), false)
+  assert.equal(
+    supportsGasStationSigning({
+      kind: 'hardware',
+      vendor: 'ledger',
+      firmwareProfile: 'ledger-live',
+      capabilities: ['near']
+    }),
+    false
+  )
   assert.deepEqual(
     resolveGasStationSignerFromSnapshot(
       {
@@ -236,7 +246,84 @@ test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip1
     resolveGasStationSignerFromSnapshot(importedSnapshot, 'wallet-evm', 'account-evm', 'mainnet'),
     { kind: 'evm', address: evmAddress, chainId: 'eip155:1', addressIndex: 0 }
   )
-  assert.deepEqual(gasStationSignerFields({ family: 'zec', address: 'aa', signature: 'bb' }), {})
+  assert.deepEqual(
+    resolveGasStationSignerFromSnapshot(
+      {
+        ...importedSnapshot,
+        keyDomains: [
+          {
+            id: 'wallet-near',
+            credentialRef: 'cred-near',
+            source: { kind: 'private-key', chainFamily: 'near' },
+            displayName: 'Imported NEAR',
+            createdAt: 1
+          }
+        ],
+        accounts: [
+          {
+            id: 'account-near',
+            keyDomainId: 'wallet-near',
+            accountIndex: 0,
+            displayName: 'Imported NEAR',
+            createdAt: 1
+          }
+        ],
+        chainAccounts: [
+          {
+            id: 'chain-near',
+            scope: { keyDomainId: 'wallet-near', accountId: 'account-near', chainId: 'near:mainnet' },
+            derivation: { scheme: 'imported', path: 'm' },
+            identity: { kind: 'account-identifier', value: 'Alice.near' },
+            createdAt: 1
+          }
+        ]
+      },
+      'wallet-near',
+      'account-near',
+      'mainnet'
+    ),
+    { kind: 'near', address: 'alice.near', chainId: 'near:mainnet', accountIndex: 0 }
+  )
+  assert.throws(
+    () =>
+      resolveGasStationSignerFromSnapshot(
+        {
+          ...importedSnapshot,
+          keyDomains: [
+            {
+              id: 'wallet-sol',
+              credentialRef: 'cred-sol',
+              source: { kind: 'private-key', chainFamily: 'solana' },
+              displayName: 'Imported Solana',
+              createdAt: 1
+            }
+          ]
+        },
+        'wallet-sol',
+        'account-evm',
+        'mainnet'
+      ),
+    /signing account unavailable/
+  )
+  assert.deepEqual(gasStationSignerFields({ family: 'zec', address: 'aa', signature: 'bb' }), {
+    signer_family: 'zec',
+    signer_address: 'aa'
+  })
+  assert.deepEqual(
+    gasStationSignerFields({
+      family: 'near',
+      address: 'alice.near',
+      signature: `${'A'.repeat(86)}==`,
+      public_key: `ed25519:${'1'.repeat(43)}`,
+      nonce: `${'A'.repeat(43)}=`
+    }),
+    {
+      signer_family: 'near',
+      signer_address: 'alice.near',
+      public_key: `ed25519:${'1'.repeat(43)}`,
+      nonce: `${'A'.repeat(43)}=`
+    }
+  )
   assert.deepEqual(
     gasStationSignerFields({
       family: 'evm',
@@ -292,4 +379,36 @@ test('Account login accepts EVM personal_sign proofs and keeps ZEC proofs unchan
   const zecUrl = new URL(requests[1])
   assert.equal(zecUrl.searchParams.get('family'), null)
   assert.equal(zecUrl.searchParams.get('address'), 'ab'.repeat(33))
+})
+
+test('Account login accepts NEAR NEP-413 proofs and rejects missing public key or nonce', async () => {
+  const requests = []
+  const client = new AccountTokenClient('https://apinoir.refburrow.top', async url => {
+    requests.push(String(url))
+    return new Response(JSON.stringify({ code: 0, data: 'a'.repeat(64) }), { status: 200 })
+  })
+  const proof = {
+    family: 'near',
+    address: 'alice.near',
+    time: Date.now(),
+    signature: `${'A'.repeat(86)}==`,
+    public_key: `ed25519:${'1'.repeat(43)}`,
+    nonce: `${'A'.repeat(43)}=`
+  }
+  await assert.rejects(
+    client.login({ ...proof, public_key: undefined }),
+    /Invalid account login proof/
+  )
+  await assert.rejects(client.login({ ...proof, nonce: undefined }), /Invalid account login proof/)
+  await assert.rejects(
+    client.login({ ...proof, public_key: `ml-dsa-65:${'1'.repeat(43)}` }),
+    /Invalid account login proof/
+  )
+  const token = await client.login(proof)
+  assert.equal(token, 'a'.repeat(64))
+  const loginUrl = new URL(requests[0])
+  assert.equal(loginUrl.searchParams.get('family'), 'near')
+  assert.equal(loginUrl.searchParams.get('address'), 'alice.near')
+  assert.equal(loginUrl.searchParams.get('public_key'), proof.public_key)
+  assert.equal(loginUrl.searchParams.get('nonce'), proof.nonce)
 })

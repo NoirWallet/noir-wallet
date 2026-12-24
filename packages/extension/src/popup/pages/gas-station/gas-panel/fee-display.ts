@@ -11,6 +11,12 @@ export function fixedFour(value: string): string {
   return new Big(value).toFixed(4, Big.roundHalfUp)
 }
 
+/** Form rows show the same four-decimal USD quote as the Gas Station panel. */
+export function formatGasStationFeeUsd(value: string | null | undefined): string {
+  if (!value || !decimal(value)) return '—'
+  return `$${fixedFour(value)}`
+}
+
 export function feeGwei(feeWei: string, gasLimit: string): string | null {
   if (!integer(feeWei) || !integer(gasLimit) || gasLimit === '0') return null
   return `${new Big(feeWei).div(gasLimit).div('1000000000').toFixed(4, Big.roundHalfUp)} Gwei`

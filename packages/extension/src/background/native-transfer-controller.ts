@@ -117,7 +117,11 @@ export class BackgroundNativeTransferController<
     this.label = adapter.family === 'near' ? 'NEAR' : 'Solana'
   }
 
-  async prepare(intentValue: unknown, nearIntentsBindingValue?: unknown): Promise<Review> {
+  async prepare(
+    intentValue: unknown,
+    nearIntentsBindingValue?: unknown,
+    options?: Readonly<{ stationPaysGas?: boolean }>
+  ): Promise<Review> {
     const intent = this.parseIntent(intentValue)
     const binding =
       nearIntentsBindingValue === undefined
@@ -128,9 +132,10 @@ export class BackgroundNativeTransferController<
       if (!intent.assetId.startsWith(`${context.chainAccount.scope.chainId}/`)) {
         throw new Error(`${this.label} transfer asset does not match the active network`)
       }
-      const prepared = await this.options.orchestrator.prepare(
-        this.adapter.toPrepareInput(context, intent, binding)
-      )
+      const prepared = await this.options.orchestrator.prepare({
+        ...this.adapter.toPrepareInput(context, intent, binding),
+        ...(options?.stationPaysGas === true ? { stationPaysGas: true } : {})
+      })
       return this.adapter.toReview(prepared)
     })
   }

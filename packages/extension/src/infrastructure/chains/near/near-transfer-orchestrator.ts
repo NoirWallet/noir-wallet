@@ -11,6 +11,7 @@ import type {
   SigningResult
 } from '@/core/keyring/ports'
 import {
+  getTransactionProtocolIntentKind,
   type NearIntentsTransactionBinding,
   parseTransactionEventId,
   parseTransactionId,
@@ -43,6 +44,7 @@ import {
   prepareNearTokenTransfer,
   type PreparedNearTransfer
 } from './near-transfer-preparer'
+import type { PreparedNearConfidentialFungibleDeposit } from './near-intents-deposit-preparer'
 import { createNearTransferGraph } from './near-transaction-graph'
 
 function nearTransferPayload<Kind extends 'near-transaction' | 'pea-near-transaction'>(
@@ -116,6 +118,7 @@ interface PrepareNearTransferBaseInput {
   readonly receiverId: string
   readonly signal?: AbortSignal
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
+  readonly stationPaysGas?: boolean
 }
 
 export type PrepareNearTransferInput = PrepareNearTransferBaseInput &
@@ -137,6 +140,7 @@ export interface PreparedNearTransferApproval {
   readonly debit: {
     readonly maximumFeeRaw: string
     readonly storageReserveRaw: string
+    readonly attachedDepositsRaw: string
     readonly wrapAmountRaw?: string
     readonly storageFeeRaw?: string
   }
@@ -184,10 +188,25 @@ function isUnrecoverableSigningError(error: unknown): boolean {
   )
 }
 
-function transferDebit(prepared: PreparedNearTransfer): PreparedNearTransferApproval['debit'] {
+function transferDebit(
+  prepared: PreparedNearTransfer | PreparedNearConfidentialFungibleDeposit
+): PreparedNearTransferApproval['debit'] {
+  const attachedDepositsRaw =
+    'kind' in prepared && prepared.kind === 'intents-deposit'
+      ? (BigInt(prepared.wrapAmountYocto) + BigInt(prepared.storageFeeYocto)).toString()
+      : 'kind' in prepared && prepared.kind === 'confidential-ft-deposit'
+        ? (BigInt(prepared.storageFeeYocto) + 1n).toString()
+        : 'kind' in prepared && prepared.kind === 'token'
+          ? (
+              BigInt(prepared.totalRequiredYocto) -
+              BigInt(prepared.maximumFeeYocto) -
+              BigInt(prepared.storageReserveYocto)
+            ).toString()
+          : '0'
   return Object.freeze({
     maximumFeeRaw: prepared.maximumFeeYocto,
     storageReserveRaw: prepared.storageReserveYocto,
+    attachedDepositsRaw,
     ...('kind' in prepared && prepared.kind === 'intents-deposit'
       ? {
           wrapAmountRaw: prepared.wrapAmountYocto,
@@ -265,7 +284,8 @@ export class NearTransferOrchestrator {
         amountRaw: input.amountRaw,
         ...(input.memo === undefined ? {} : { memo: input.memo }),
         rpc: this.rpc,
-        signal: input.signal
+        signal: input.signal,
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
       })
     }
     const assetId =
@@ -284,7 +304,8 @@ export class NearTransferOrchestrator {
         receiverId: input.receiverId,
         depositYocto: amountRaw,
         rpc: this.rpc,
-        signal: input.signal
+        signal: input.signal,
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
       })
     }
     return prepareNearTokenTransfer({
@@ -297,7 +318,8 @@ export class NearTransferOrchestrator {
       contractId: asset.asset.reference.replace(/%5F/gi, '_'),
       amountRaw,
       rpc: this.rpc,
-      signal: input.signal
+      signal: input.signal,
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
     })
   }
 
@@ -697,7 +719,12 @@ export class NearTransferOrchestrator {
           candidate.target.kind === 'onchain' &&
           candidate.target.chainId.startsWith('near:')
       )
-      if (graph?.root.kind === 'transfer' && segment) {
+      if (
+        (graph?.root.kind === 'transfer' ||
+          graph?.root.kind === 'swap' ||
+          graph?.root.kind === 'supply') &&
+        segment
+      ) {
         const occurredAt = this.timestamp()
         await this.applyStatus(
           { scope, transactionId, segmentId: segment.id },
@@ -727,10 +754,22 @@ export class NearTransferOrchestrator {
         ? pending.prepared.amountRaw
         : pending.prepared.depositYocto
       const recipientId = tokenTransfer ? pending.prepared.recipientId : pending.prepared.receiverId
+      const protocol = intent?.protocol
+      const expectedKind =
+        protocol === undefined ? 'transfer' : getTransactionProtocolIntentKind(protocol)
+      const protocolMatches =
+        protocol === undefined
+          ? graph.segments.length === 1
+          : protocol.provider === 'near-intents' &&
+            protocol.origin.chainId === pending.prepared.chainId &&
+            protocol.origin.assetId === primaryAssetId &&
+            protocol.depositAddress === recipientId &&
+            graph.segments.length === 4
       return (
         graph.root.id === pending.transactionId &&
         scopesMatch(graph.root.scope, pending.scope) &&
-        graph.root.kind === 'transfer' &&
+        graph.root.kind === expectedKind &&
+        protocolMatches &&
         (graph.root.status === 'prepared' || graph.root.status === 'approved') &&
         intent?.schemaVersion === 1 &&
         intent.primaryAmount?.assetId === primaryAssetId &&

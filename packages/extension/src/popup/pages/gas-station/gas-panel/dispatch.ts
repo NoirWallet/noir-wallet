@@ -1,7 +1,6 @@
 import type { GasStationChain } from '../api/endpoints'
 import { findGasEnabledStationChain } from './operation'
 
-/** Solana and NEAR join this lookup when their fee adapters exist. */
 export type GasStationFamily = 'evm' | 'solana' | 'near'
 
 export interface GasStationTransactionSupport {
@@ -15,7 +14,9 @@ export function resolveGasStationFamily(
   chains: readonly GasStationChain[] | null | undefined
 ): GasStationFamily | null {
   const listed = findGasEnabledStationChain(chains, chainId)
-  return listed?.chain_family === 'evm' ? 'evm' : null
+  return listed?.chain_family === 'evm' || listed?.chain_family === 'near'
+    ? listed.chain_family
+    : null
 }
 
 /** Shield routes settle through NEAR Intents, so the wallet never broadcasts a Gas Station fee payment. */
@@ -24,7 +25,8 @@ export function supportsGasStation(
   chains: readonly GasStationChain[] | null | undefined
 ): boolean {
   if (!transaction.chainId) return false
-  if (transaction.family != null && transaction.family !== 'evm') return false
+  if (transaction.family != null && transaction.family !== 'evm' && transaction.family !== 'near')
+    return false
   if (transaction.sourceDomain === 'shield') return false
   return resolveGasStationFamily(transaction.chainId, chains) !== null
 }

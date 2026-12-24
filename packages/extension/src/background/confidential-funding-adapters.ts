@@ -47,6 +47,7 @@ export interface ConfidentialDepositPrepareInput {
   readonly sourceDomain?: 'public' | 'private'
   /** Quote origin. Bridge deposits require the catalog `1cs_v1:near:` id. */
   readonly originAssetId?: string
+  readonly stationPaysGas?: boolean
 }
 
 export interface ConfidentialDepositConfirmation {
@@ -373,7 +374,8 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
         amountRaw: input.amountRaw,
         wrapShortfall: binding.asset.wrapShortfall,
         ...(binding.asset.wrapShortfall ? { wrappedBalanceRaw: '0' } : {}),
-        rpc: this.rpc
+        rpc: this.rpc,
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
       })
       if (
         prepared.kind !== 'intents-deposit' ||
@@ -395,7 +397,8 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
       depositAddress: binding.depositAddress,
       amountRaw: input.amountRaw,
       ...(input.originAssetId === undefined ? {} : { originAssetId: input.originAssetId }),
-      rpc: this.rpc
+      rpc: this.rpc,
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
     })
     if (
       !fungibleDepositMatchesQuote(

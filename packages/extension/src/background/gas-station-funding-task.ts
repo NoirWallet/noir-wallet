@@ -48,7 +48,7 @@ export type GasStationFundingContinuation =
       assetId: string
       recipient: string
       amountRaw: string
-      feeSelection: EvmFeeSelection
+      feeSelection?: EvmFeeSelection
       sourceAddress: string
     }>
   | Readonly<{
@@ -56,7 +56,7 @@ export type GasStationFundingContinuation =
       quoteHandle: string
       binding: RheaSwapTransactionBinding
       executionMode: 'main' | 'private'
-      feeSelection: EvmFeeSelection
+      feeSelection?: EvmFeeSelection
       allowCombinedApproval: boolean
       approvalMode: 'unavailable' | 'separate' | 'combined' | 'hosted'
       sourceChainId: string

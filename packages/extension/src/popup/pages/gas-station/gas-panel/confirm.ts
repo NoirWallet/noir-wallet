@@ -3,6 +3,11 @@ import { currentGasStationChains } from '@/store/gas-station-store'
 import { localizeGasStationMessage } from '../localize'
 import { supportsGasStation } from './dispatch'
 import { openEvmGasStationReview, type GasStationReview } from './evm'
+import { openNearGasStationReview } from './near'
+
+type GasStationReviewDraft =
+  | Parameters<typeof openEvmGasStationReview>[0]
+  | Parameters<typeof openNearGasStationReview>[0]
 import type {
   GasStationFundingActivityIntent,
   GasStationFundingContinuation,
@@ -15,8 +20,8 @@ export async function confirmWithGasStation(input: {
   readonly payer: 'token' | 'station'
   readonly chainId: string
   readonly review: GasStationReview | null
-  readonly openReview: (draft: Parameters<typeof openEvmGasStationReview>[0]) => OpenReviewResult
-  readonly draft?: Parameters<typeof openEvmGasStationReview>[0]
+  readonly openReview: (draft: GasStationReviewDraft) => OpenReviewResult
+  readonly draft?: GasStationReviewDraft
   readonly fund: (request: {
     readonly review: GasStationReview
     readonly feeKey: string
