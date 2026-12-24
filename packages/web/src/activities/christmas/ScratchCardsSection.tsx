@@ -97,8 +97,11 @@ export function ScratchCardsSection({
   }
 
   return (
-    <section className="mt-[70px] px-[70px] max-[1100px]:px-2" aria-labelledby="xs-cards-title">
-      <div className="flex items-start justify-between gap-4 max-[759px]:flex-col">
+    <section
+      className="mx-auto max-w-[1310px] mt-[70px] px-[10px] max-[1100px]:px-2"
+      aria-labelledby="xs-cards-title"
+    >
+      <div className="px-[30px] flex items-start justify-between gap-4 max-[759px]:flex-col">
         <div>
           <h2 className="text-[30px] font-semibold leading-[1.2]" id="xs-cards-title">
             Your Scratch cards
@@ -148,7 +151,7 @@ export function ScratchCardsSection({
 
       {showCards ? (
         <>
-          <div className="relative mt-[30px]">
+          <div className="relative mt-[10px] py-[20px] px-[30px]">
             <div
               className={`grid grid-cols-3 gap-4 max-[1100px]:grid-cols-2 max-[759px]:grid-cols-1 ${
                 locked ? 'blur-[6px]' : ''
@@ -180,7 +183,7 @@ export function ScratchCardsSection({
           </div>
 
           {locked ? (
-            <div className="mt-10">
+            <div className="mt-5 px-[30px]">
               <h3 className="text-[21px] font-semibold leading-[1.5] text-[#ffc300]">
                 Post to unlock your codes
               </h3>
