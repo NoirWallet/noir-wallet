@@ -79,6 +79,28 @@ function isCanonicalNearTokenAsset(assetId: string | undefined): boolean {
   return assetId === NEAR_MAINNET_NATIVE_ASSET_ID || assetId === NEAR_WRAPPED_PROTOCOL_ASSET_ID
 }
 
+const BNB_NEAR_CONTRACT = '0x1fa4a73a3f0133f0025378af00236f3abdee5d63'
+const BNB_NEAR_ASSET_ID = `eip155:56/erc20:${BNB_NEAR_CONTRACT}`
+const BNB_NEAR_PROTOCOL_ASSET_ID = `nep141:bnb-${BNB_NEAR_CONTRACT}.omdep.near`
+
+function isBnbNearTokenAsset({
+  assetId,
+  token,
+  blockchain
+}: {
+  readonly assetId?: string
+  readonly token?: { readonly contractAddress?: string | null; readonly blockchain?: string }
+  readonly blockchain?: string
+}): boolean {
+  const normalizedAssetId = assetId?.toLowerCase()
+  if (normalizedAssetId === BNB_NEAR_ASSET_ID || normalizedAssetId === BNB_NEAR_PROTOCOL_ASSET_ID) {
+    return true
+  }
+  if (token?.contractAddress?.toLowerCase() !== BNB_NEAR_CONTRACT) return false
+  const chain = (token.blockchain ?? blockchain)?.trim().toLowerCase()
+  return chain === 'bsc' || chain === 'bnb' || chain === 'eip155:56'
+}
+
 function iconPathname(value: string): string | null {
   try {
     return new URL(value).pathname
@@ -199,6 +221,7 @@ export function getTokenIconCandidates({
   icon,
   assetId,
   symbol,
+  blockchain,
   bundledIcon,
   contractIcon,
   nativeReceipt
@@ -211,7 +234,9 @@ export function getTokenIconCandidates({
   const preferredNativeIcon =
     assetId && findBundledWalletMarketAssetId(assetId) === MARKET_ASSETS.avax
       ? nativeIcon
-      : !onChainWrappedNear && isCanonicalNearTokenAsset(assetId)
+      : !onChainWrappedNear &&
+          (isCanonicalNearTokenAsset(assetId) ||
+            isBnbNearTokenAsset({ assetId, token, blockchain }))
         ? nativeAssetIconUrls[MARKET_ASSETS.near]
         : undefined
   const candidates = [

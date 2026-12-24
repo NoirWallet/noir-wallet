@@ -141,8 +141,7 @@ test('uses trusted built-in native assets only for a branded fallback', () => {
 })
 
 test('prefers the bundled native NEAR icon over provider artwork', () => {
-  const whiteNear =
-    'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
+  const whiteNear = 'https://ref-new-1.s3.amazonaws.com/token/7ed44e2efd01104e008d40a3a2269240.jpg'
   const greenProvider =
     'https://ref-new-1.s3.amazonaws.com/token/30c6d25381569047197b438656d22c7b.jpg'
   const bundledNear =
@@ -201,6 +200,35 @@ test('prefers the bundled native NEAR icon over provider artwork', () => {
       nativeReceipt: true
     })[0]
   ).toBe(bundledNear)
+
+  const pancakeNear =
+    'https://tokens.pancakeswap.finance/images/0x1Fa4a73a3F0133f0025378af00236f3aBDEE5D63.png'
+  const bnbNearAssetId = 'eip155:56/erc20:0x1fa4a73a3f0133f0025378af00236f3abdee5d63'
+  const bnbNearProtocolId = 'nep141:bnb-0x1fa4a73a3f0133f0025378af00236f3abdee5d63.omdep.near'
+  expect(
+    getTokenIconCandidates({
+      assetId: bnbNearAssetId,
+      symbol: 'NEAR',
+      icon: pancakeNear
+    })[0]
+  ).toBe(bundledNear)
+  expect(
+    getTokenIconCandidates({
+      assetId: bnbNearProtocolId,
+      icon: pancakeNear,
+      token: {
+        blockchain: 'bsc',
+        contractAddress: '0x1Fa4a73a3F0133f0025378af00236f3aBDEE5D63',
+        icon: pancakeNear
+      }
+    })[0]
+  ).toBe(bundledNear)
+  expect(
+    getTokenIconCandidates({
+      assetId: 'eip155:56/erc20:0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
+      icon: pancakeNear
+    })[0]
+  ).toBe(pancakeNear)
 })
 
 test('uses a cached CoinGecko metadata icon without deriving another image URL', () => {
