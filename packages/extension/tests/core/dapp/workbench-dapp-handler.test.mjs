@@ -673,7 +673,7 @@ test('authorizes a task only after the user approves its exact policy', async ()
   for (const params of [
     { taskSequence: 4, durationMs: 3_600_000, solana: { ...POLICY, chainId: CHAIN_ID } },
     { taskSequence: 4, durationMs: 59_999, solana: POLICY },
-    { taskSequence: 4, durationMs: 7 * 24 * 3_600_000 + 1, solana: POLICY },
+    { taskSequence: 4, durationMs: 3_600_001, solana: POLICY },
     { taskSequence: 9, durationMs: 3_600_000, solana: POLICY }
   ]) {
     const { handler: invalid, calls: invalidCalls } = createHandler()
@@ -1503,6 +1503,11 @@ test('funding a BSC task can allow trading on it in the same window, up to all o
   for (const params of [
     { taskSequence: 4, totalRaw: '10000000000000000', authorize: { ...authorize, tokens: [] } },
     { taskSequence: 4, totalRaw: '10000000000000000', authorize: { ...authorize, durationMs: 1 } },
+    {
+      taskSequence: 4,
+      totalRaw: '10000000000000000',
+      authorize: { ...authorize, durationMs: 3_600_001 }
+    },
     { taskSequence: 4, totalRaw: '10000000000000000', authorize: { ...authorize, chainId: 'x' } },
     // A task funded from Shield BNB to trade in bnbZEC names its bnbZEC cap.
     { taskSequence: 4, totalRaw: '10000000000000000', pay: 'zec', authorize }
