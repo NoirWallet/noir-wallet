@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { reportExtensionPreview } from '../../../../../scripts/extension-preview-comment.mjs'
+import { reportExtensionPreview } from '../scripts/extension-preview-comment.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const sha = 'a'.repeat(40)

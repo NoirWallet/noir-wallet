@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { signCrx3, verifyCrx3 } from './lib/crx3.mjs'
 import { readZipManifest } from './lib/release-zip.mjs'
-import { createTestZip } from '../packages/extension/tests/fixtures/store-zip.mjs'
+import { createTestZip } from '../tests/fixtures/store-zip.mjs'
 
 // Only synthetic content and an ephemeral key cross the CI artifact boundary.
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')

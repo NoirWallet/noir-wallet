@@ -11,7 +11,7 @@ import {
   packageReleaseArtifact,
   prereleaseNotes,
   verifyReleaseArtifact
-} from '../../../../../scripts/extension-release.mjs'
+} from '../scripts/extension-release.mjs'
 import {
   resolveMergedReleaseSource,
   resolveReleaseSource,
@@ -20,21 +20,19 @@ import {
   validateCandidateRun,
   validateCurrentCandidate,
   validatePublicationTarget
-} from '../../../../../scripts/extension-release-gates.mjs'
+} from '../scripts/extension-release-gates.mjs'
 import {
   needsWriteIntent,
   selectStoreAsset,
   sendStoreNotification,
   signCandidate,
   verifyStoreBundle
-} from '../../../../../scripts/extension-store-release.mjs'
-import { createTestZip } from '../../fixtures/store-zip.mjs'
+} from '../scripts/extension-store-release.mjs'
+import { createTestZip } from './fixtures/store-zip.mjs'
 
-const SCRIPT = fileURLToPath(
-  new URL('../../../../../scripts/extension-release.mjs', import.meta.url)
-)
+const SCRIPT = fileURLToPath(new URL('../scripts/extension-release.mjs', import.meta.url))
 const GATE_SCRIPT = fileURLToPath(
-  new URL('../../../../../scripts/extension-release-gates.mjs', import.meta.url)
+  new URL('../scripts/extension-release-gates.mjs', import.meta.url)
 )
 const SOURCE_SHA = 'a'.repeat(40)
 const WORKFLOW_SHA = 'b'.repeat(40)

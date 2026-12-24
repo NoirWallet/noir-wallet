@@ -5,7 +5,7 @@ import {
   collectReleaseCommits,
   formatReleaseCommitLog,
   validateReleaseCommits
-} from '../../../../../scripts/lib/extension-release-history.mjs'
+} from '../scripts/lib/extension-release-history.mjs'
 
 const sha = digit => digit.repeat(40)
 const commit = (digit, message, parents = [sha('f')]) => ({

@@ -1,14 +1,14 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { verifyWriteIntent } from '../../../../../scripts/extension-store-release.mjs'
+import { verifyWriteIntent } from '../scripts/extension-store-release.mjs'
 
 import {
   loadReleaseJournal,
   makeReceipt,
   receiptArtifactName,
   validateBinding
-} from '../../../../../scripts/lib/store-release-journal.mjs'
+} from '../scripts/lib/store-release-journal.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const sha = digit => digit.repeat(40)
@@ -148,7 +148,10 @@ function githubFixture(artifacts, options = {}) {
           total_count: options.artifactTotal ?? artifacts.length,
           artifacts: selected.map(({ bytes, ...item }) => item)
         },
-        { headers: options.pageSize * page < artifacts.length ? { Link: `<${nextPage}>; rel="next"` } : {} }
+        {
+          headers:
+            options.pageSize * page < artifacts.length ? { Link: `<${nextPage}>; rel="next"` } : {}
+        }
       )
     }
     if (route === 'actions/workflows/publish-extension.yml') {
@@ -333,7 +336,10 @@ describe('Store release journal', () => {
       id: index + 1,
       name: `other-${index}`
     }))
-    const { value, calls } = await restore([...filler, target], { pageSize: 100, artifactTotal: 102 })
+    const { value, calls } = await restore([...filler, target], {
+      pageSize: 100,
+      artifactTotal: 102
+    })
     assert.deepEqual(value.upload, result())
     assert.ok(calls.some(call => call.url.includes('page=2')))
 
@@ -342,12 +348,6 @@ describe('Store release journal', () => {
   })
 
   it('blocks when a previous store operation lost all same-version receipts', async () => {
-    const historyRuns = [
-      historicRun(51),
-      historicRun(99, {
-        title: `publish accepted build ${binding.candidateRunId} attempt ${binding.candidateRunAttempt} source ${binding.sourceSha}`
-      })
-    ]
     const historyJobs = {
       '51/1': [
         historicJob(51, 'upload', [
@@ -360,10 +360,17 @@ describe('Store release journal', () => {
         ])
       ]
     }
-    await assert.rejects(
-      restore([], { historyRuns, historyJobs }),
-      /missing release journal receipt/
-    )
+    for (const title of [
+      `v${binding.version} · Publish Extension · Build #54321 attempt 1 source ${binding.sourceSha}`,
+      `publish accepted build 54321 attempt 1 source ${binding.sourceSha}`,
+      `publish accepted build ${binding.candidateRunId} attempt ${binding.candidateRunAttempt}`
+    ]) {
+      const historyRuns = [historicRun(51, { title }), historicRun(99)]
+      await assert.rejects(
+        restore([], { historyRuns, historyJobs }),
+        /missing release journal receipt/
+      )
+    }
   })
 
   it('allows previous GitHub-only and pre-intent failures to retry', async () => {
