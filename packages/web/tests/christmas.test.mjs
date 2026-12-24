@@ -236,13 +236,19 @@ test('odds, draws, and prize badges come from campaign prize fields', () => {
   const tiers = prizeTiersView(live)
   assert.equal(tiers[0].amountLabel, 'Up to 0.0005 BNB')
   assert.equal(tiers[1].amountLabel, '0.0004 BNB')
-  assert.equal(tiers[0].remainingLabel, 'x5')
-  assert.equal(tiers[4].remainingLabel, 'x100')
+  assert.equal(tiers[0].remainingLabel, 'x3')
+  assert.equal(tiers[0].won, false)
+  assert.equal(tiers[4].remainingLabel, 'x96')
   assert.equal(tiers[0].oddsPercent, '16%')
   assert.equal(
     prizeTiersView(campaign({ prizes: [{ ...live.prizes[0], max_winners: 5, revealed_count: 4 }] }))[0]
       .remainingLabel,
-    'x5'
+    'x1'
+  )
+  assert.equal(
+    prizeTiersView(campaign({ prizes: [{ ...live.prizes[0], max_winners: 5, revealed_count: 5 }] }))[0]
+      .won,
+    true
   )
 })
 

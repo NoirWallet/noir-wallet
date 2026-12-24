@@ -26,6 +26,18 @@ const GIFT_SIZE: Record<ChristmasPrizeIconSize, string> = {
   sm: 'h-[30px] w-[36px]'
 }
 
+const OPEN_GIFT_SIZE: Record<ChristmasPrizeIconSize, string> = {
+  lg: 'h-[54px] w-[55px]',
+  md: 'h-[52px] w-[53px]',
+  sm: 'h-[39px] w-[40px]'
+}
+
+const WON_SIZE: Record<ChristmasPrizeIconSize, string> = {
+  lg: 'text-[12px]',
+  md: 'text-[10px]',
+  sm: 'text-[9px]'
+}
+
 const SKELETON = 'block animate-shield-sk bg-white/12 motion-reduce:animate-none'
 
 export function PrizePanel({
@@ -47,7 +59,7 @@ export function PrizePanel({
 
   return (
     <aside
-      className="relative isolate min-h-[350px] overflow-visible rounded-[20px] bg-[#16161d] p-[30px] max-[759px]:p-5"
+      className="relative isolate min-h-[350px] overflow-visible rounded-[20px] bg-[#16161d] p-[30px] px-[26px] max-[759px]:p-5"
       aria-label="Prize pool"
       aria-busy={load.phase === 'loading'}
     >
@@ -91,7 +103,7 @@ export function PrizePanel({
           {campaign ? DRAWS_FORMAT.format(drawsSoFar(campaign)) : '—'}
         </p>
       )}
-      <ul className="!mt-7 flex !list-none justify-between gap-2 !p-0 max-[1100px]:flex-wrap">
+      <ul className="!mt-7 flex !list-none justify-between items-end gap-2 !p-0 max-[1100px]:flex-wrap">
         {load.phase === 'loading'
           ? [0, 1, 2, 3, 4].map(index => (
               <li key={index} className="flex min-w-0 flex-1 flex-col items-center">
@@ -128,21 +140,44 @@ function PrizeTier({
     <li
       className="group relative flex min-w-0 flex-1 flex-col items-center outline-none focus-visible:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00d18a] max-[1100px]:flex-[1_1_88px]"
       tabIndex={0}
-      aria-label={`${tier.amountLabel}, odds per draw ${tier.oddsPercent}`}
+      aria-label={
+        tier.won
+          ? `${tier.amountLabel}, won, odds per draw ${tier.oddsPercent}`
+          : `${tier.amountLabel}, ${tier.remainingLabel} left, odds per draw ${tier.oddsPercent}`
+      }
       onMouseEnter={onOpen}
       onMouseLeave={onClose}
       onFocus={onOpen}
       onBlur={onClose}
     >
       <div className="relative grid min-h-[42px] cursor-pointer items-end justify-items-center">
-        <img className={GIFT_SIZE[tier.iconSize]} src="/activities/christmas/gift.svg" alt="" />
-        <span
-          className={`absolute -top-2 -right-2.5 inline-flex h-4 min-w-5 items-center justify-center rounded-[6px] border border-[#16161d] px-1 text-[11px] font-medium leading-[1.2] ${BADGE_TONE[tier.badgeTone]}`}
-        >
-          {tier.remainingLabel}
-        </span>
+        {tier.won ? (
+          <>
+            <img
+              className={OPEN_GIFT_SIZE[tier.iconSize]}
+              src="/activities/christmas/gift-open.svg"
+              alt=""
+            />
+            <span
+              className={`pointer-events-none absolute left-[36%] top-[68%] -translate-x-1/2 -translate-y-1/2 font-medium leading-[1.2] text-white opacity-60 ${WON_SIZE[tier.iconSize]}`}
+            >
+              WON
+            </span>
+          </>
+        ) : (
+          <>
+            <img className={GIFT_SIZE[tier.iconSize]} src="/activities/christmas/gift.svg" alt="" />
+            <span
+              className={`absolute -top-2 -right-2.5 inline-flex h-4 min-w-5 items-center justify-center rounded-[6px] border border-[#16161d] px-1 text-[11px] font-medium leading-[1.2] ${BADGE_TONE[tier.badgeTone]}`}
+            >
+              {tier.remainingLabel}
+            </span>
+          </>
+        )}
       </div>
-      <p className="!mt-2 text-center text-[13px] font-medium leading-[1.2] whitespace-nowrap">
+      <p
+        className={`!mt-2 text-center text-[13px] font-medium leading-[1.2] whitespace-nowrap ${tier.won ? 'opacity-60' : ''}`}
+      >
         {tier.amountLabel}
       </p>
       {oddsOpen ? (

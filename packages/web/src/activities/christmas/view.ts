@@ -32,6 +32,7 @@ export interface ChristmasPrizeTierView {
   readonly id: string
   readonly amountLabel: string
   readonly remainingLabel: string
+  readonly won: boolean
   readonly badgeTone: ChristmasPrizeBadgeTone
   readonly iconSize: ChristmasPrizeIconSize
   readonly oddsPercent: string
@@ -137,10 +138,7 @@ export function rulesSections(campaign: ScratchCampaign | null): readonly {
   readonly items: readonly string[]
 }[] {
   const unit = campaign?.unit_usd ?? DEFAULT_UNIT_USD
-  const tolerance = campaign?.tolerance_usd ?? '1'
-  const codesPerShield = codesFromShieldUsd(unit, tolerance)
   const endLabel = campaign ? DATE_FORMAT.format(new Date(campaign.end_time * 1000)) : null
-  const seed = campaign?.seed_commitment ?? null
   return [
     {
       title: 'How to Join',
@@ -156,7 +154,6 @@ export function rulesSections(campaign: ScratchCampaign | null): readonly {
       title: 'Eligibility',
       items: [
         `Every full $${unit} in a single shield earns one code; leftovers don't carry over.`,
-        `A single shield counts as floor((usd + ${tolerance}) / ${unit}) codes. For example, $${unit} with the $${tolerance} tolerance still earns ${codesPerShield} code.`,
         'Each code works once, only for the wallet that earned it.',
         "Shielding, unshielding, and re-shielding the same funds doesn't earn new codes.",
         'Dollar value is fixed at the time of each shield.'
@@ -177,9 +174,6 @@ export function rulesSections(campaign: ScratchCampaign | null): readonly {
           ? `Codes expire when the campaign ends on ${endLabel}, or earlier if the pool runs out.`
           : 'Codes expire when the campaign ends, or earlier if the pool runs out.',
         'Odds and the total prize pool are published above.',
-        seed
-          ? `Draw seed commitment: ${seed}`
-          : 'The draw seed commitment is published with the campaign.',
         'Random prizes tied to deposits may fall under lottery rules in some countries.'
       ]
     }
@@ -248,10 +242,12 @@ function prizeTierView(
   denom: number
 ): ChristmasPrizeTierView {
   const highest = prize.amount === highestAmount
+  const remaining = Math.max(0, prize.max_winners - prize.revealed_count)
   return {
     id: prize.tier,
     amountLabel: highest ? `Up to ${prize.amount} BNB` : `${prize.amount} BNB`,
-    remainingLabel: `x${prize.max_winners}`,
+    remainingLabel: `x${remaining}`,
+    won: remaining < 1,
     badgeTone: index === 0 ? 'gold' : index >= 3 ? 'gray' : 'green',
     iconSize: index === 0 ? 'lg' : index === 1 ? 'md' : 'sm',
     oddsPercent: oddsPercent(prize.slots, denom)
