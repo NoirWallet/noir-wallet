@@ -63,6 +63,7 @@ export interface TransactionMutationResult {
 
 export interface TransactionRepository {
   create(graph: TransactionGraph): Promise<TransactionCreateResult>
+  replaceNonTerminal(graph: TransactionGraph): Promise<TransactionMutationResult>
   get(
     scope: TransactionAccountScope,
     transactionId: TransactionId

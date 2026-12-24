@@ -372,10 +372,11 @@ export function resolveSwapReviewAction(input: {
   readonly hasDepositAddress: boolean
   readonly hasSigningReview: boolean
   readonly hasPreparedTransfer: boolean
+  readonly stationEstimateReady?: boolean
 }): 'zcash-transfer' | 'wallet-signing' | 'wallet-transfer' | 'unavailable' {
   if (input.hasSigningReview) return 'wallet-signing'
   if (input.isZecSource) return input.hasDepositAddress ? 'zcash-transfer' : 'unavailable'
-  if (input.hasPreparedTransfer) return 'wallet-transfer'
+  if (input.hasPreparedTransfer || input.stationEstimateReady) return 'wallet-transfer'
   return 'unavailable'
 }
 

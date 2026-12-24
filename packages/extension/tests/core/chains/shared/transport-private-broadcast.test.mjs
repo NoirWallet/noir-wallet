@@ -164,6 +164,7 @@ test('sync reads go direct only during sync without queued or running sends', as
   await assert.rejects(
     adapter.duringWalletSync(async () => {
       await read()
+      await assert.rejects(runtime.fetch(service + 'GetTaddressTransactions'), blocked)
       await assert.rejects(runtime.fetch(send()), blocked)
       await assert.rejects(runtime.fetch(service + 'GetStandardFee'), blocked)
       const first = adapter.beginSend()
@@ -290,4 +291,26 @@ test('tunnel failures preserve unsent versus unknown through WASM wrapping, with
   error = 'tunnel connection interrupted'
   assert.equal(await message(), TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE)
   assert.deepEqual(direct, [])
+})
+
+test('the Worker learns the saved routing choice, or that it cannot be learned', async t => {
+  const unconnected = worker(t)
+  assert.equal(await unconnected.adapter.routing(), null)
+
+  const connected = worker(t)
+  connected.connect(async () => response())
+  assert.deepEqual(await connected.adapter.routing(), enabled)
+  assert.equal(await connected.adapter.usesPrivateBroadcast(), true)
+
+  const unreadable = worker(t)
+  unreadable.connect(
+    async () => response(),
+    async () => {
+      throw new Error('Private broadcast preference is unavailable')
+    }
+  )
+  assert.equal(await unreadable.adapter.routing(), null)
+  await assert.rejects(unreadable.adapter.usesPrivateBroadcast(), {
+    message: TRANSPORT_UNAVAILABLE_ERROR
+  })
 })

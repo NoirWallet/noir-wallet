@@ -14,6 +14,7 @@ import type {
   NativeTransferDAppTabInfo
 } from './native-transfer-dapp-handler'
 import type { ActiveNearTransferContext } from './near-transfer-controller'
+import { dappApprovalMetadata } from './dapp-document'
 import type {
   DAppSessionAccountProposal,
   DAppSessionAccountSelection
@@ -28,15 +29,6 @@ import {
 } from './near-dapp-codecs'
 
 const MAXIMUM_U64 = 18_446_744_073_709_551_615n
-
-function dappApprovalMetadata(
-  tabInfo: NativeTransferDAppTabInfo
-): Readonly<Record<string, string>> {
-  return Object.freeze({
-    ...(tabInfo.favIconUrl === undefined ? {} : { favicon: tabInfo.favIconUrl }),
-    ...(tabInfo.pageUrl === undefined ? {} : { faviconPageUrl: tabInfo.pageUrl })
-  })
-}
 
 export interface NearDAppRequest {
   readonly method: NearDAppRuntimeMethod
@@ -245,6 +237,7 @@ export class BackgroundNearDAppHandler {
               'The active NEAR account changed. Review the transaction again.'
             )
           }
+          await tabInfo.sourceDocument?.check()
           const result = await this.options.signer.confirm(
             active.reference.walletId,
             prepared.commandId,
@@ -284,6 +277,7 @@ export class BackgroundNearDAppHandler {
             'The active NEAR account changed. Review the transaction again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         return this.options.rpc.broadcastSignedTransactionAndWait(transaction)
       })
       results.push(result)
@@ -348,6 +342,7 @@ export class BackgroundNearDAppHandler {
             'The active NEAR account changed. Review the message again.'
           )
         }
+        await tabInfo.sourceDocument?.check()
         return this.options.signer.confirm(
           active.reference.walletId,
           prepared.commandId,

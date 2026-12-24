@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import { BackgroundMultichainSessionDAppHandler } from '../../../src/background/multichain-session-dapp-handler.ts'
 import { selectDAppSessionAccounts } from '../../../src/background/dapp-session-accounts.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
+import { resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
 
 const ethereum = 'eip155:1'
 const custom = 'eip155:4663'
@@ -39,6 +40,7 @@ function createHandler({
   readFirstPartySnapshot,
   readTokenList,
   openTokenManager,
+  openNetworkManager,
   readZcashAccounts = async () => [],
   executionAccounts = [address]
 } = {}) {
@@ -50,6 +52,7 @@ function createHandler({
     network: 'mainnet',
     readTokenList,
     openTokenManager,
+    openNetworkManager,
     ...(readFirstPartySnapshot === undefined ? {} : { readFirstPartySnapshot }),
     evmNetworks: [ethereum, custom].map(chainId => ({
       networkMode: 'mainnet',
@@ -103,6 +106,11 @@ function createHandler({
       cancelPendingApprovals: () => 0
     },
     zcash: {
+      getSessionAccountAddresses: async () => ({
+        transparent: 't-other',
+        shielded: 'other-address',
+        bonsai: 'pq-other'
+      }),
       prepareSessionAccountSelection: async () => proposal(),
       resolveSessionAccountSelection: async (value, ids) => selectDAppSessionAccounts(value, ids),
       getSessionAccounts: readZcashAccounts,
@@ -131,16 +139,18 @@ function createHandler({
   return { handler, approvals, events, invocations, getStored: () => stored }
 }
 
-test('token metadata and manager require the current authorized account and reject context changes', async () => {
+test('token metadata and wallet managers require the current authorized account and reject context changes', async () => {
   const initialSnapshot = {
     identity: 'one',
     activeReference: reference,
+    canManageNetworks: true,
     executionMode: 'main',
     accounts: { [ethereum]: [{ reference, address, label: 'Account 1' }] }
   }
   let snapshot = initialSnapshot
   let reads = 0
   let opens = 0
+  const networkOpens = []
   let changeDuringRead = false
   const metadata = [
     {
@@ -166,10 +176,14 @@ test('token metadata and manager require the current authorized account and reje
     },
     openTokenManager: async () => {
       opens++
+    },
+    openNetworkManager: async (account, windowId) => {
+      networkOpens.push({ account, windowId })
     }
   })
   const origin = 'https://dapp.example'
-  for (const method of ['wallet_getTokenList', 'wallet_openTokenManager']) {
+  const networkRequest = { method: 'wallet_openNetworkManager' }
+  for (const method of ['wallet_getTokenList', 'wallet_openTokenManager', networkRequest.method]) {
     await expect(handler.request({ method }, origin, {})).rejects.toMatchObject({ code: 4100 })
   }
   expect(reads).toBe(0)
@@ -189,7 +203,15 @@ test('token metadata and manager require the current authorized account and reje
     handler.request({ method: 'wallet_openTokenManager' }, origin, {})
   ).resolves.toBeNull()
   expect(opens).toBe(1)
-  snapshot = { ...snapshot, activeReference: { walletId: 'other', accountId: 'other' } }
+  await expect(
+    handler.request({ ...networkRequest, params: { accountId: 'other' } }, origin, {})
+  ).rejects.toMatchObject({ code: -32602 })
+  await expect(handler.request(networkRequest, origin, { windowId: 7 })).resolves.toBeNull()
+  snapshot = { ...initialSnapshot, canManageNetworks: false }
+  await expect(handler.request(networkRequest, origin, {})).rejects.toMatchObject({ code: 4200 })
+  snapshot = { ...initialSnapshot, activeReference: { walletId: 'other', accountId: 'other' } }
+  await expect(handler.request(networkRequest, origin, {})).rejects.toMatchObject({ code: 4100 })
+  expect(networkOpens).toEqual([{ account: reference, windowId: 7 }])
   await expect(
     handler.request({ method: 'wallet_getTokenList' }, origin, {})
   ).rejects.toMatchObject({ code: 4100 })
@@ -374,6 +396,7 @@ test('multichain Connect offers other wallets without granting an unchecked or s
         const [current, optional] = choices
         expect(optional.preselectedIds).toEqual([])
         expect(optional.accounts).toMatchObject([{ required: false, label: 'Other wallet' }])
+        if (inactiveChain === zcash) expect(optional.accounts[0].addresses.bonsai).toBe('pq-other')
         if (mode === 'changed') snapshot = { ...snapshot, identity: 'changed-generation' }
         return {
           [current.chainId]: current.preselectedIds,
@@ -489,11 +512,18 @@ function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
   }
 }
 
-test('first-party session reads connect every enabled network and synchronize account changes', async () => {
-  for (const origin of ['https://app.zknoir.com', 'https://noirdevelop.refburrow.top']) {
+test('first-party session reads connect every enabled network and synchronize account changes', async context => {
+  globalThis.__PR_APP_ORIGIN__ = 'https://preview.example'
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
+  for (const origin of ['https://app.zknoir.com', globalThis.__PR_APP_ORIGIN__]) {
     const { handler, manager, state, other, zcash, bitcoin, approvals, getWrites, createAgain } =
       firstPartyFixture()
-    const read = () => handler.request({ method: 'wallet_getSession' }, origin, {})
+    const top = { access: resolveDappAccess(origin) }
+    const frame = { access: resolveDappAccess(origin, origin) }
+    const read = () => handler.request({ method: 'wallet_getSession' }, origin, top)
+    expect(await handler.request({ method: 'wallet_getSession' }, origin, frame)).toBeNull()
+    await handler.notifySessionChanged(origin, { request: frame })
+    expect(getWrites()).toBe(0)
     const [session, concurrent] = await Promise.all([read(), read()])
     expect(concurrent).toEqual(session)
     expect(Object.keys(session.scopes)).toEqual([zcash, ethereum, custom, bitcoin])
@@ -518,7 +548,7 @@ test('first-party session reads connect every enabled network and synchronize ac
     const updated = await read()
     expect(updated.scopes[ethereum].accounts).toHaveLength(2)
     expect((await manager.getEvmAuthorization(origin)).accounts).toEqual([reference, other])
-    expect(await createAgain().request({ method: 'wallet_getSession' }, origin, {})).toEqual(
+    expect(await createAgain().request({ method: 'wallet_getSession' }, origin, top)).toEqual(
       updated
     )
 
@@ -530,8 +560,9 @@ test('first-party session reads connect every enabled network and synchronize ac
 
 test('automatic session events hide unavailable Zcash identities and preserve the grant for switching back', async () => {
   const { handler, manager, state, other, zcash, events } = firstPartyFixture()
-  const origin = 'https://noirdevelop.refburrow.top'
-  const read = () => handler.request({ method: 'wallet_getSession' }, origin, {})
+  const origin = 'https://app.zknoir.com'
+  const read = () =>
+    handler.request({ method: 'wallet_getSession' }, origin, { access: resolveDappAccess(origin) })
   expect((await read()).scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
 
   state.zcashAddresses = []
@@ -545,6 +576,49 @@ test('automatic session events hide unavailable Zcash identities and preserve th
   expect(events.at(-1)[3].scopes[zcash].accounts).toEqual([`${zcash}:u1publicfixture`])
 })
 
+test('iframe sessions withhold both catalog and private addresses until mode approval', async () => {
+  const privateAddress = '0x3333333333333333333333333333333333333333'
+  const executionAccounts = [address]
+  const { handler, state, events, approvals, manager, invocations } = firstPartyFixture({
+    executionAccounts
+  })
+  const tab = { access: resolveDappAccess('https://app.zknoir.com', 'https://top.example') }
+  const frame = tab.access.siteKey
+  const connect = {
+    method: 'wallet_createSession',
+    params: { scopes: { [ethereum]: { methods: ['eth_accounts'], notifications: [] } } }
+  }
+  const read = () => handler.request({ method: 'wallet_getSession' }, frame, tab)
+  const expired = {
+    ...tab,
+    sourceDocument: { check: () => Promise.reject(new Error('Document changed')) }
+  }
+  await expect(handler.request(connect, frame, expired)).rejects.toThrow('Document changed')
+  expect(await manager.getConnection(frame)).toBeNull()
+  const initial = await handler.request(connect, frame, tab)
+  expect(initial.scopes[ethereum].accounts).toEqual([`${ethereum}:${address}`])
+  executionAccounts[0] = privateAddress
+  state.snapshot = { ...state.snapshot, identity: 'private', executionMode: 'private' }
+  await handler.notifyAllSessionsChanged({ storedAuthorizationOnly: true })
+  expect(events.at(-1)[3].scopes[ethereum].accounts).toEqual([])
+  await expect(
+    handler.request(
+      {
+        method: 'wallet_invokeMethod',
+        params: { scope: ethereum, request: { method: 'eth_accounts' } }
+      },
+      frame,
+      tab
+    )
+  ).rejects.toMatchObject({ code: 4100 })
+  expect(invocations).toHaveLength(0)
+  const reconnected = await handler.request(connect, frame, tab)
+  expect(approvals.at(-1).data.executionMode).toBe('private')
+  expect(reconnected.scopes[ethereum].accounts).toEqual([`${ethereum}:${privateAddress}`])
+  state.snapshot = { ...state.snapshot, identity: 'main', executionMode: 'main' }
+  expect((await read()).scopes[ethereum].accounts).toEqual([])
+})
+
 test('notifications based on stored authorization update the mode address without granting accounts', async () => {
   const privateAddress = '0x3333333333333333333333333333333333333333'
   const executionAccounts = [address]
@@ -552,7 +626,9 @@ test('notifications based on stored authorization update the mode address withou
     executionAccounts
   })
   const origin = 'https://app.zknoir.com'
-  await handler.request({ method: 'wallet_getSession' }, origin, {})
+  await handler.request({ method: 'wallet_getSession' }, origin, {
+    access: resolveDappAccess(origin)
+  })
   const writes = getWrites()
   const revision = await manager.getAuthorizationRevision(origin)
   executionAccounts[0] = privateAddress
@@ -598,10 +674,11 @@ test('official Connect all skips connection approval while third-party Connect r
       }
     }
   }
-  const origin = 'https://noirdevelop.refburrow.top'
+  const origin = 'https://app.zknoir.com'
+  const top = { access: resolveDappAccess(origin) }
   const [, session] = await Promise.all([
-    handler.request({ method: 'wallet_getSession' }, origin, {}),
-    handler.request(request, origin, {})
+    handler.request({ method: 'wallet_getSession' }, origin, top),
+    handler.request(request, origin, top)
   ])
   expect(session.properties).toEqual({ application: 'Official application' })
   expect(session.scopes[zcash].accounts).toHaveLength(1)
@@ -617,18 +694,20 @@ test('official Connect all skips connection approval while third-party Connect r
 test('automatic refresh preserves chain revocation and declines changed or locked snapshots', async () => {
   const { handler, manager, bitcoin, state, approvals } = firstPartyFixture()
   const origin = 'https://app.zknoir.com'
-  await handler.request({ method: 'wallet_getSession' }, origin, {})
+  const top = { access: resolveDappAccess(origin) }
+  const read = () => handler.request({ method: 'wallet_getSession' }, origin, top)
+  await read()
   await manager.removeChainAuthorization(origin, bitcoin)
-  const retained = await handler.request({ method: 'wallet_getSession' }, origin, {})
+  const retained = await read()
   expect(retained.scopes[bitcoin]).toBeUndefined()
   expect(await manager.getChainAuthorization(origin, bitcoin)).toBeNull()
   await manager.removeConnection(origin)
   const snapshot = state.snapshot
   state.snapshot = null
-  expect(await handler.request({ method: 'wallet_getSession' }, origin, {})).toBeNull()
+  expect(await read()).toBeNull()
   expect(await manager.getCaip25Session(origin)).toBeNull()
   state.snapshot = snapshot
-  const restored = await handler.request({ method: 'wallet_getSession' }, origin, {})
+  const restored = await read()
   expect(restored).toBeNull()
   expect(await manager.isRevoked(origin)).toBe(true)
   expect(await manager.canAutoConnectSession(origin)).toBe(false)
@@ -638,7 +717,7 @@ test('automatic refresh preserves chain revocation and declines changed or locke
       params: { scopes: { [ethereum]: { methods: ['eth_accounts'], notifications: [] } } }
     },
     origin,
-    {}
+    top
   )
   expect(approvals).toHaveLength(1)
   expect(reconnected.scopes[ethereum].accounts).toHaveLength(1)
@@ -650,7 +729,7 @@ test('automatic refresh preserves chain revocation and declines changed or locke
     manager: fresh.manager,
     readFirstPartySnapshot: async () => ({ ...state.snapshot, identity: `changed-${reads++}` })
   }).handler
-  expect(await changed.request({ method: 'wallet_getSession' }, origin, {})).toBeNull()
+  expect(await changed.request({ method: 'wallet_getSession' }, origin, top)).toBeNull()
   expect(await fresh.manager.getCaip25Session(origin)).toBeNull()
 })
 
@@ -658,11 +737,10 @@ test('first-party sessions retain the current Private EVM identity without a Mai
   const privateAddress = '0x3333333333333333333333333333333333333333'
   for (const executionAccounts of [[privateAddress], [], [address]]) {
     const { handler } = firstPartyFixture({ executionAccounts, executionMode: 'private' })
-    const session = await handler.request(
-      { method: 'wallet_getSession' },
-      'https://app.zknoir.com',
-      {}
-    )
+    const origin = 'https://app.zknoir.com'
+    const session = await handler.request({ method: 'wallet_getSession' }, origin, {
+      access: resolveDappAccess(origin)
+    })
     for (const chainId of [ethereum, custom]) {
       expect(session.scopes[chainId].accounts).toEqual(
         executionAccounts[0] === privateAddress ? [`${chainId}:${privateAddress}`] : []

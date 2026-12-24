@@ -1,0 +1,1000 @@
+import { test } from 'node:test'
+import { strict as assert } from 'node:assert'
+import {
+  calculateGasFunding,
+  validateGasFundingRange
+} from '../../../src/popup/pages/gas-station/gas-panel/requirement.ts'
+import {
+  resolveGasStationFunding,
+  createGasStationOperation
+} from '../../../src/popup/pages/gas-station/gas-panel/operation.ts'
+import {
+  defaultGasPayer,
+  resolveGasStationFamily,
+  supportsGasStation,
+  swapFormStationPaysGas
+} from '../../../src/popup/pages/gas-station/gas-panel/dispatch.ts'
+import { previewGasFunding } from '../../../src/popup/pages/gas-station/gas-panel/funding.ts'
+import {
+  requestGasThenContinue,
+  gasRequestPollDelay
+} from '../../../src/popup/pages/gas-station/gas-panel/request-gas.ts'
+import {
+  exceedsGasStationBalance,
+  feeGwei,
+  fixedFour,
+  gasTokenUsd,
+  indicativeFreezeUsd,
+  referenceTierFreezeUsd
+} from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
+import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
+import { openEvmGasStationReview, createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
+import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
+import { ensureGasStationAddressBound } from '../../../src/popup/pages/gas-station/ensure-binding.ts'
+import {
+  gasStationBalanceScope,
+  useGasStationBindingStore,
+  useGasStationChainStore
+} from '../../../src/store/gas-station-store.ts'
+function catalogChain(chain, chainId, extras = {}) {
+  return {
+    chain,
+    chain_family: 'evm',
+    chain_id: chainId,
+    native_symbol: 'ETH',
+    native_decimals: 18,
+    deposit_address: '',
+    enabled: true,
+    deposit_enabled: false,
+    gas_enabled: true,
+    withdraw_enabled: true,
+    gas_min_amount: '0',
+    gas_max_amount: '0',
+    withdraw_max_usd: '100',
+    freeze_buffer_rate: '0.02',
+    service_fee_rate: '0.01',
+    tokens: [],
+    ...extras
+  }
+}
+
+const gasStationCatalog = [
+  catalogChain('eth', 1, { gas_min_amount: '10', gas_max_amount: '30' }),
+  catalogChain('bnb', 56),
+  catalogChain('base', 8453),
+  catalogChain('op', 10)
+]
+
+test('fee payer balance notices distinguish native gas from Gas Station funding', () => {
+  const base = {
+    payer: 'token',
+    nativeSymbol: 'BNB',
+    nativeAvailableRaw: '0',
+    feeRaw: '100',
+    stationAvailable: null,
+    stationFreezeUsd: null
+  }
+  assert.equal(resolveGasPayerBalanceNotice(base), 'Insufficient BNB balance')
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '0' }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '0.5', stationFreezeUsd: '0.6' }),
+    'Insufficient BNB balance. Gas Station balance is also insufficient.'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, stationAvailable: '1', stationFreezeUsd: '0.6' }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, payer: 'station', stationAvailable: '0' }),
+    'No balance in the Gas Station'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      stationAvailable: '0.5',
+      stationFreezeUsd: '0.6'
+    }),
+    'Insufficient Gas Station balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      stationAvailable: '1',
+      stationFreezeUsd: '0.6'
+    }),
+    null
+  )
+  assert.equal(resolveGasPayerBalanceNotice({ ...base, feeRaw: null }), null)
+  assert.equal(
+    resolveGasPayerBalanceNotice({ ...base, nativeAvailableRaw: '100', l1FeeWei: '1' }),
+    'Insufficient BNB balance'
+  )
+  assert.equal(
+    resolveGasPayerBalanceNotice({
+      ...base,
+      payer: 'station',
+      nativeAvailableRaw: null,
+      stationAvailable: '0'
+    }),
+    'No balance in the Gas Station'
+  )
+})
+
+test('Gas Station fee display rounds rates and USD to four decimals without floating-point loss', () => {
+  assert.equal(feeGwei('23190000000000', '100000'), '0.2319 Gwei')
+  assert.equal(feeGwei('1', '21000'), '0.0000 Gwei')
+  assert.equal(gasTokenUsd('1250000000000000', 18, '3500.12345'), '4.3751543125')
+  assert.equal(gasTokenUsd('9007199254740993', 18, '1'), '0.009007199254740993')
+  assert.equal(fixedFour('0.025249'), '0.0252')
+  const quote = {
+    price: '2',
+    estimated_freeze_usd: '0.0252',
+    freeze_buffer_rate: '0.02',
+    service_fee_rate: '0.01'
+  }
+  assert.equal(indicativeFreezeUsd('20000000000000000', '10000000000000000', quote, 18), '0.0458')
+  assert.equal(indicativeFreezeUsd('5000000000000000', '10000000000000000', quote, 18), '0.0149')
+  const reference = referenceTierFreezeUsd('10000000000000000', '10000000000000000', null, quote, 18)
+  assert.equal(reference, quote.estimated_freeze_usd)
+  assert.equal(
+    referenceTierFreezeUsd('20000000000000000', '10000000000000000', null, quote, 18),
+    indicativeFreezeUsd('24000000000000000', '12000000000000000', quote, 18)
+  )
+  assert.equal(referenceTierFreezeUsd('invalid', '100', null, quote, 18), null)
+  assert.equal(exceedsGasStationBalance('0.0253', '0.0252'), true)
+  assert.equal(exceedsGasStationBalance('0.0252', '0.0252'), false)
+})
+
+test('Gas Station tier amounts do not inherit the currently selected fee', () => {
+  const input = {
+    walletId: 'wallet',
+    accountId: 'account',
+    networkMode: 'mainnet',
+    chainId: 'eip155:1',
+    feeSelection: { kind: 'tier', tier: 'fast' },
+    feePreview: {
+      amountRaw: '500',
+      loading: false,
+      details: { tierMaximumFeeWei: { low: '100', standard: '200', fast: '300' } }
+    },
+    nativeDecimals: 18,
+    nativeSymbol: 'ETH',
+    payer: 'station',
+    onPayerChange: () => undefined,
+    onSelectSpeed: () => undefined,
+    onFeeSelectionChange: () => undefined,
+    chains: gasStationCatalog
+  }
+  const preview = createEvmGasStationPreview(input)
+  assert.equal(preview.operation.amount, '500')
+  assert.deepEqual(preview.fee.tierAmounts, { low: '100', standard: '200', fast: '300' })
+})
+
+test('Gas Station funds the full network fee regardless of native balance and never covers principal', () => {
+  assert.equal(
+    calculateGasFunding({ nativeBalance: '105', nativePrincipal: '100', maximumNetworkFee: '20' }),
+    '24'
+  )
+  assert.equal(
+    calculateGasFunding({ nativeBalance: '120', nativePrincipal: '100', maximumNetworkFee: '20' }),
+    '24'
+  )
+  assert.equal(
+    calculateGasFunding({
+      nativeBalance: '9007199254740993',
+      nativePrincipal: '0',
+      maximumNetworkFee: '20'
+    }),
+    '24'
+  )
+  assert.throws(
+    () =>
+      calculateGasFunding({ nativeBalance: '99', nativePrincipal: '100', maximumNetworkFee: '20' }),
+    /principal/
+  )
+  assert.equal(validateGasFundingRange('15', '10', '20'), true)
+  assert.equal(validateGasFundingRange('0', '0', '0'), false)
+  assert.equal(validateGasFundingRange('21', '10', '20'), false)
+  const chain = gasStationCatalog[0]
+  const operation = {
+    scope: 'wallet:account:eth',
+    chain: 'eth',
+    chainId: 'eip155:1',
+    sourceAddress: '0x123',
+    nativeBalance: '105',
+    nativePrincipal: '100',
+    maximumNetworkFee: '20',
+    feeLoading: false,
+    supported: true
+  }
+  assert.equal(resolveGasStationFunding([chain], operation)?.amount, '24')
+  assert.equal(resolveGasStationFunding([chain], { ...operation, chainId: 'eip155:2' }), null)
+  assert.equal(
+    resolveGasStationFunding([chain], { ...operation, nativeBalance: '125' })?.amount,
+    '24'
+  )
+  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '7' }), null)
+  assert.equal(resolveGasStationFunding([chain], { ...operation, maximumNetworkFee: '28' }), null)
+  const { chain: _chain, supported: _supported, ...input } = operation
+  assert.deepEqual(createGasStationOperation(input, gasStationCatalog), operation)
+  assert.equal(
+    createGasStationOperation({ ...input, chainId: 'eip155:8453' }, gasStationCatalog).supported,
+    true
+  )
+  assert.equal(
+    createGasStationOperation({ ...input, chainId: 'eip155:8453' }, gasStationCatalog).chain,
+    'base'
+  )
+  assert.equal(
+    createGasStationOperation({ ...input, chainId: 'eip155:10' }, gasStationCatalog).supported,
+    false
+  )
+  assert.equal(createGasStationOperation({ ...input, chainId: 'eip155:8453' }).supported, false)
+  assert.equal(resolveGasStationFamily('eip155:1', gasStationCatalog), 'evm')
+  assert.equal(resolveGasStationFamily('eip155:8453', gasStationCatalog), 'evm')
+  assert.equal(resolveGasStationFamily('solana:mainnet', gasStationCatalog), null)
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'eip155:56', family: 'evm', sourceDomain: 'private' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'eip155:1', family: 'evm', sourceDomain: 'shield' },
+      gasStationCatalog
+    ),
+    false
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'eip155:8453', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'eip155:10', family: 'evm', sourceDomain: 'public' },
+      gasStationCatalog
+    ),
+    false
+  )
+  assert.equal(
+    supportsGasStation({ chainId: 'solana:mainnet', family: 'solana' }, gasStationCatalog),
+    false
+  )
+  assert.equal(supportsGasStation({}, gasStationCatalog), false)
+  assert.equal(
+    supportsGasStation({ chainId: 'eip155:1', family: 'evm', sourceDomain: 'public' }, null),
+    false
+  )
+  assert.equal(defaultGasPayer({ priority: false, supported: true }), 'token')
+  assert.equal(defaultGasPayer({ priority: true, supported: false }), 'token')
+  assert.equal(defaultGasPayer({ priority: true, supported: true }), 'station')
+  assert.equal(defaultGasPayer({ priority: false, supported: false }), 'token')
+  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'token' }), false)
+  assert.equal(swapFormStationPaysGas({ supported: true, payer: 'station' }), true)
+  assert.equal(swapFormStationPaysGas({ supported: false, payer: 'station' }), false)
+  const opened = openEvmGasStationReview({
+    intentKey: 'send:1',
+    sourceAddress: '0xabc',
+    nativeBalance: '105',
+    nativePrincipal: '100',
+    maximumNetworkFee: '20',
+    scope: 'wallet:account:eth',
+    chainId: 'eip155:1',
+    feeKey: 'send:1:fast',
+    chains: gasStationCatalog
+  })
+  assert.equal(opened.ok, true)
+  if (opened.ok) {
+    assert.deepEqual(opened.review, {
+      intentKey: 'send:1',
+      chainId: 'eip155:1',
+      chain: 'eth',
+      sourceAddress: '0xabc',
+      feeRaw: '24',
+      feeKey: 'send:1:fast'
+    })
+  }
+  assert.equal(
+    openEvmGasStationReview({
+      intentKey: 'send:1',
+      sourceAddress: '0xabc',
+      nativeBalance: '99',
+      nativePrincipal: '100',
+      maximumNetworkFee: '20',
+      scope: 'wallet:account:eth',
+      chainId: 'eip155:1',
+      feeKey: 'send:1:fast',
+      chains: gasStationCatalog
+    }).ok,
+    false
+  )
+  const baseOpened = openEvmGasStationReview({
+    intentKey: 'send:base',
+    sourceAddress: '0xabc',
+    nativeBalance: '105',
+    nativePrincipal: '100',
+    maximumNetworkFee: '20',
+    l1FeeWei: '3',
+    scope: 'wallet:account:base',
+    chainId: 'eip155:8453',
+    feeKey: 'send:base:fast',
+    chains: gasStationCatalog
+  })
+  assert.equal(baseOpened.ok, true)
+  if (baseOpened.ok) {
+    assert.equal(baseOpened.review.chain, 'base')
+    assert.equal(baseOpened.review.feeRaw, '28')
+  }
+})
+
+const stationContinuation = {
+  kind: 'public-send',
+  assetId: 'eip155:1/slip44:60',
+  recipient: '0xabc',
+  amountRaw: '1',
+  feeSelection: { kind: 'tier', tier: 'fast' },
+  sourceAddress: '0xabc'
+}
+const stationActivity = {
+  kind: 'transfer',
+  senderAddress: '0xabc',
+  recipientAddress: '0xabc',
+  recipientChainId: 'eip155:1',
+  assetId: 'eip155:1/slip44:60',
+  amountRaw: '1',
+  feeAssetId: 'eip155:1/slip44:60',
+  feeLimitRaw: '1'
+}
+
+test('Gas Station confirm continues token payers and funds station payers only when the fee key matches', async () => {
+  useGasStationChainStore.getState().setChains('mainnet', gasStationCatalog)
+  let continued = 0
+  const token = await confirmWithGasStation({
+    payer: 'token',
+    chainId: 'eip155:1',
+    review: null,
+    openReview: () => ({ ok: false, error: 'unused' }),
+    fund: async () => {
+      throw new Error('token payer must not fund')
+    },
+    feeKey: 'send:1:fast',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(token.error, null)
+  assert.equal(continued, 1)
+
+  const review = {
+    intentKey: 'send:1',
+    chainId: 'eip155:1',
+    chain: 'eth',
+    sourceAddress: '0xabc',
+    feeRaw: '20',
+    feeKey: 'send:1:fast'
+  }
+  const funded = []
+  const station = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    review,
+    openReview: () => ({ ok: true, review }),
+    fund: async request => {
+      funded.push(request.feeKey)
+      if (request.review.feeKey !== request.feeKey) {
+        return { error: 'The transaction changed. Refresh the Gas Station quote.' }
+      }
+      await request.continue()
+      return { error: null }
+    },
+    feeKey: 'send:1:fast',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(station.error, null)
+  assert.equal(continued, 2)
+  assert.deepEqual(funded, ['send:1:fast'])
+
+  const stale = await confirmWithGasStation({
+    payer: 'station',
+    chainId: 'eip155:1',
+    review,
+    openReview: () => ({ ok: true, review }),
+    fund: async request => {
+      if (request.review.feeKey !== request.feeKey) {
+        return { error: 'The transaction changed. Refresh the Gas Station quote.' }
+      }
+      await request.continue()
+      return { error: null }
+    },
+    feeKey: 'send:1:standard',
+    continuation: stationContinuation,
+    activity: stationActivity,
+    expiresAt: 1,
+    continue: async () => {
+      continued += 1
+    },
+    describeError: () => 'failed'
+  })
+  assert.equal(stale.error, 'The transaction changed. Refresh the Gas Station quote.')
+  assert.equal(continued, 2)
+  assert.deepEqual(gasStationSubmissionCopy('funding', 'SENT'), {
+    submissionTitle: 'Requesting gas',
+    submissionDescription: 'Sent, waiting for confirmation'
+  })
+  assert.deepEqual(gasStationSubmissionCopy('funding', 'PENDING'), {
+    submissionTitle: 'Requesting gas',
+    submissionDescription: 'Processing'
+  })
+  assert.equal(gasStationSubmissionCopy('submitting', 'SETTLED'), undefined)
+})
+
+test('Gas Station quote requests only the chain and amount', async () => {
+  const calls = []
+  const request = { chain: 'eth', amount: '20' }
+  const api = {
+    quote: async (chain, amount) => {
+      calls.push([chain, amount])
+      return {
+        price: '1',
+        price_time: 1,
+        amount_usd: '1',
+        freeze_buffer_rate: '0',
+        service_fee_rate: '0',
+        estimated_freeze_usd: '1'
+      }
+    }
+  }
+  assert.equal((await previewGasFunding(request, () => request, api)).estimated_freeze_usd, '1')
+  assert.deepEqual(calls, [['eth', '24']])
+  await assert.rejects(
+    previewGasFunding(request, () => ({ chain: 'eth', amount: '21' }), api),
+    /changed/
+  )
+})
+
+test('Gas request polling continues only after SETTLED and reuses the supplied key', async () => {
+  assert.equal(gasRequestPollDelay(0, 2_500), 2_500)
+  assert.equal(gasRequestPollDelay(0, 180_001), 15_000)
+  const statuses = ['PENDING', 'SENT', 'SETTLED']
+  let reads = 0
+  let continued = 0
+  const keys = []
+  const api = {
+    createGasRequest: async body => {
+      keys.push(body.idempotency_key)
+      return { id: '9', status: 'PENDING' }
+    },
+    gasRequest: async () => ({ status: statuses[reads++ % statuses.length], error: null })
+  }
+  const input = {
+    api,
+    request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+    idempotencyKey: 'same-key',
+    signal: new AbortController().signal,
+    onStatus: () => {},
+    wait: async () => {},
+    continue: async () => {
+      continued += 1
+    }
+  }
+  await requestGasThenContinue(input)
+  await requestGasThenContinue(input)
+  assert.equal(continued, 2)
+  assert.deepEqual(keys, ['same-key', 'same-key'])
+  assert.equal(reads, 6)
+})
+
+test('Gas request terminal failures do not continue the transaction', async () => {
+  for (const status of ['RELEASED', 'REJECTED', 'FAILED']) {
+    let continued = 0
+    await assert.rejects(
+      requestGasThenContinue({
+        api: {
+          createGasRequest: async () => ({ id: '9', status: 'PENDING' }),
+          gasRequest: async () => ({
+            status,
+            error: status === 'REJECTED' || status === 'FAILED' ? 'Recipient is not bound' : null
+          })
+        },
+        request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+        idempotencyKey: 'once',
+        signal: new AbortController().signal,
+        onStatus: () => {},
+        wait: async () => {},
+        continue: async () => {
+          continued += 1
+        }
+      }),
+      status === 'RELEASED' ? /released/ : /not bound/
+    )
+    assert.equal(continued, 0)
+  }
+})
+
+test('An aborted gas request does not continue the transaction', async () => {
+  let continued = 0
+  const controller = new AbortController()
+  await assert.rejects(
+    requestGasThenContinue({
+      api: {
+        createGasRequest: async () => ({ id: '9', status: 'PENDING' }),
+        gasRequest: async () => ({ status: 'SETTLED', error: null })
+      },
+      request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+      idempotencyKey: 'once',
+      signal: controller.signal,
+      onStatus: () => {},
+      wait: async () => {
+        controller.abort()
+      },
+      continue: async () => {
+        continued += 1
+      }
+    })
+  )
+  assert.equal(continued, 0)
+})
+
+test('Gas Station reuses a cached address binding and binds only when the account is unbound', async () => {
+  const scope = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
+  const address = '0xAbCd000000000000000000000000000000000001'
+  const normalized = address.toLowerCase()
+  const store = useGasStationBindingStore.getState()
+  try {
+    store.setVerifiedBinding(scope, 'evm', normalized)
+    let lookups = 0
+    let binds = 0
+    const cached = await ensureGasStationAddressBound({
+      scope,
+      family: 'evm',
+      address,
+      api: {
+        bindings: async () => {
+          lookups += 1
+          return { supported_families: ['evm'], items: [] }
+        }
+      },
+      bindAddress: async () => {
+        binds += 1
+      }
+    })
+    assert.equal(cached, normalized)
+    assert.equal(lookups, 0)
+    assert.equal(binds, 0)
+
+    store.clearVerifiedBindings()
+    const alreadyBound = await ensureGasStationAddressBound({
+      scope,
+      family: 'evm',
+      address,
+      api: {
+        bindings: async requested => {
+          lookups += 1
+          assert.deepEqual(requested, [`evm:${normalized}`])
+          return {
+            supported_families: ['evm'],
+            items: [{ chain_family: 'evm', address: normalized, bound: true }]
+          }
+        }
+      },
+      bindAddress: async () => {
+        binds += 1
+      }
+    })
+    assert.equal(alreadyBound, normalized)
+    assert.equal(lookups, 1)
+    assert.equal(binds, 0)
+    assert.equal(store.hasVerifiedBinding(scope, 'evm', normalized), true)
+
+    store.clearVerifiedBindings()
+    const bound = await ensureGasStationAddressBound({
+      scope,
+      family: 'evm',
+      address,
+      api: {
+        bindings: async () => {
+          lookups += 1
+          return {
+            supported_families: ['evm'],
+            items: [{ chain_family: 'evm', address: normalized, bound: false }]
+          }
+        }
+      },
+      bindAddress: async (family, boundAddress) => {
+        binds += 1
+        assert.equal(family, 'evm')
+        assert.equal(boundAddress, normalized)
+      }
+    })
+    assert.equal(bound, normalized)
+    assert.equal(lookups, 2)
+    assert.equal(binds, 1)
+    assert.equal(store.hasVerifiedBinding(scope, 'evm', normalized), true)
+
+    store.clearVerifiedBindings()
+    await assert.rejects(
+      ensureGasStationAddressBound({
+        scope,
+        family: 'evm',
+        address,
+        api: {
+          bindings: async () => ({
+            supported_families: ['evm'],
+            items: [{ chain_family: 'evm', address: normalized, bound: false }]
+          })
+        },
+        bindAddress: async () => {
+          throw new Error('bind failed')
+        }
+      }),
+      /bind failed/
+    )
+    assert.equal(store.hasVerifiedBinding(scope, 'evm', normalized), false)
+  } finally {
+    useGasStationBindingStore.getState().clearVerifiedBindings()
+  }
+})
+
+test('Request gas creates one Activity record and continues after the popup is gone', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  let continued = 0
+  let releaseContinue
+  const continueGate = new Promise(resolve => {
+    releaseContinue = resolve
+  })
+  let createdIds = 0
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      bindings: async () => ({
+        supported_families: ['evm'],
+        items: [{ chain_family: 'evm', address: '0xabc', bound: true }]
+      }),
+      createGasRequest: async () => ({ id: 'gas-1', status: 'SETTLED' }),
+      gasRequest: async () => ({
+        id: 'gas-1',
+        status: 'SETTLED',
+        error: null,
+        tx_hash: `0x${'a'.repeat(64)}`
+      })
+    }),
+    bindAddress: async () => {},
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 1_000,
+    createId: () => `task-${++createdIds}`,
+    storage,
+    continueTask: async task => {
+      await continueGate
+      continued += 1
+      return { kind: 'public-send', transactionId: task.transactionId, status: 'broadcast' }
+    }
+  })
+  const input = {
+    chainId: 'eip155:1',
+    chain: 'eth',
+    recipient: '0xabc',
+    amount: '20',
+    intentKey: 'send:1',
+    expiresAt: 2_000,
+    continuation: {
+      kind: 'public-send',
+      assetId: 'eip155:1/slip44:60',
+      recipient: '0xdef',
+      amountRaw: '1',
+      feeSelection: { kind: 'tier', tier: 'fast' },
+      sourceAddress: '0xabc'
+    },
+    activity: stationActivity
+  }
+  const started = await coordinator.start(input)
+  const duplicate = await coordinator.start(input)
+  assert.equal(duplicate.id, started.id)
+  const graphs = await repository.list({ scope: activityScope })
+  assert.equal(graphs.length, 1)
+  assert.equal(graphs[0].root.status, 'created')
+  releaseContinue()
+  await coordinator.resume()
+  assert.equal(continued, 1)
+  const completed = await coordinator.get(started.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
+})
+
+test('Request gas marks the same Activity record failed when gas is released', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const repository = new InMemoryTransactionRepository()
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  let createdIds = 0
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'account' }
+  const activityScope = { keyDomainId: 'wallet', accountId: 'account' }
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository,
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      bindings: async () => ({
+        supported_families: ['evm'],
+        items: [{ chain_family: 'evm', address: '0xabc', bound: true }]
+      }),
+      createGasRequest: async () => ({ id: 'gas-2', status: 'RELEASED' }),
+      gasRequest: async () => ({ id: 'gas-2', status: 'RELEASED', error: null })
+    }),
+    bindAddress: async () => {},
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 1_000,
+    createId: () => `task-fail-${++createdIds}`,
+    storage
+  })
+  const started = await coordinator.start({
+    chainId: 'eip155:1',
+    chain: 'eth',
+    recipient: '0xabc',
+    amount: '20',
+    intentKey: 'send:2',
+    expiresAt: 2_000,
+    continuation: stationContinuation,
+    activity: stationActivity
+  })
+  await coordinator.resume()
+  const task = await coordinator.get(started.id)
+  assert.equal(task.status, 'failed')
+  const graphs = await repository.list({ scope: activityScope })
+  assert.equal(graphs.length, 1)
+  assert.equal(graphs[0].root.status, 'failed')
+})
+
+test('Gas Station combined Swap starts from the pending Incognito approval', async () => {
+  const { continueGasStationFunding } =
+    await import('../../../src/background/gas-station-funding-continuation.ts')
+  const owner = `0x${'2'.repeat(40)}`
+  const token = `0x${'3'.repeat(40)}`
+  const target = `0x${'4'.repeat(40)}`
+  const approvalId = 'transaction:evm:approval'
+  const binding = {
+    schemaVersion: 1,
+    provider: 'rhea-cross-chain-dex',
+    kind: 'swap',
+    quoteHandle: 'rhea-quote:incognito',
+    executionId: 'execution:incognito',
+    router: 'test-router',
+    sourceTarget: target,
+    sender: owner,
+    originAmountRaw: '1000',
+    expiresAt: 10_000,
+    isCrossChain: false,
+    origin: {
+      chainId: 'eip155:1',
+      assetId: `eip155:1/erc20:${token}`,
+      protocolChainId: '1',
+      protocolAssetId: token
+    },
+    destination: {
+      chainId: 'eip155:1',
+      assetId: 'eip155:1/slip44:60',
+      protocolChainId: '1',
+      protocolAssetId: 'native',
+      recipient: owner,
+      expectedAmountRaw: '900',
+      minimumAmountRaw: '850'
+    }
+  }
+  const calls = []
+  const result = await continueGasStationFunding(
+    {
+      id: 'gas-task',
+      idempotencyKey: 'gas-key',
+      network: 'mainnet',
+      keyDomainId: 'wallet',
+      accountId: 'account',
+      unlockEpoch: 'epoch',
+      chainId: 'eip155:1',
+      chain: 'eth',
+      recipient: owner,
+      amount: '20',
+      intentKey: binding.quoteHandle,
+      expiresAt: 10_000,
+      transactionId: 'transaction:evm:gas-station',
+      segmentId: 'segment:evm:gas-station',
+      continuation: {
+        kind: 'swap',
+        quoteHandle: binding.quoteHandle,
+        binding,
+        executionMode: 'private',
+        feeSelection: { kind: 'tier', tier: 'standard' },
+        allowCombinedApproval: true,
+        isHardwareWallet: false,
+        isLedgerWallet: false,
+        sourceChainId: 'eip155:1',
+        sourceAssetId: binding.origin.assetId,
+        sourceAddress: owner,
+        sourceAssetKind: 'token',
+        nativeBalanceRaw: '0',
+        amountIn: '1000',
+        destinationAssetId: binding.destination.assetId,
+        recipientAddress: owner,
+        destinationMode: 'main',
+        customRecipient: false
+      },
+      activity: {
+        kind: 'swap',
+        senderAddress: owner,
+        recipientAddress: owner,
+        recipientChainId: 'eip155:1',
+        assetId: binding.origin.assetId,
+        amountRaw: '1000',
+        feeAssetId: 'eip155:1/slip44:60',
+        feeLimitRaw: '20'
+      },
+      createdAt: 1,
+      updatedAt: 1,
+      status: 'submitting',
+      gasStatus: 'SETTLED',
+      gasRequestId: 'gas-1',
+      error: null,
+      result: null
+    },
+    {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => ({
+        network: 'mainnet',
+        keyDomainId: 'wallet',
+        accountId: 'account'
+      }),
+      router: () => ({
+        getTokenAllowance: async (_chain, _token, _spender, allowanceOwner, mode) => {
+          assert.equal(allowanceOwner, owner)
+          assert.equal(mode, 'private')
+          return '0'
+        },
+        prepareContractCall: async (_intent, _fee, reviewedBinding, mode) => {
+          assert.equal(reviewedBinding, undefined)
+          assert.equal(mode, 'private')
+          calls.push('prepare-approval')
+          return {
+            graph: { root: { id: approvalId } },
+            review: {
+              payloadFingerprint: { digestHex: 'a'.repeat(64) },
+              summary: {
+                schema: 'evm.transaction.v1',
+                fields: {
+                  maximumFeeWei: '50000',
+                  maxFeePerGasWei: '1',
+                  gasPriceWei: null
+                }
+              }
+            }
+          }
+        },
+        approve: async () => {
+          calls.push('approve-approval')
+          throw new Error('combined Swap must keep the approval pending')
+        }
+      }),
+      rhea: {
+        readQuoteView: async () => ({}),
+        readEvmTransactionPlan: async () => ({
+          executionId: binding.executionId,
+          transaction: { chainId: 1, to: target, data: '0x1234', value: '0' },
+          approval: {
+            transaction: { chainId: 1, to: token, data: '0xdeadbeef', value: '0' },
+            spender: target,
+            amountRaw: '1000'
+          },
+          walletGasLimit: '500000'
+        }),
+        estimateEvmTransactionPlan: async () => ({
+          executionId: binding.executionId,
+          transaction: { chainId: 1, to: target, data: '0x1234', value: '0' },
+          approval: {
+            transaction: { chainId: 1, to: token, data: '0xdeadbeef', value: '0' },
+            spender: target,
+            amountRaw: '1000'
+          },
+          walletGasLimit: '500000'
+        })
+      },
+      combined: {
+        start: async input => {
+          assert.equal(input.approvalId, approvalId)
+          assert.equal(input.executionMode, 'private')
+          assert.equal(input.existingTransactionId, 'transaction:evm:gas-station')
+          assert.equal(input.existingSegmentId, 'segment:evm:gas-station')
+          assert.equal(input.gasStationBuffer, true)
+          assert.equal(input.feeBudgetWei, '600000')
+          calls.push('start-combined')
+          return { status: 'approving', approvalId }
+        }
+      },
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    }
+  )
+  assert.deepEqual(result, {
+    kind: 'swap',
+    transactionId: approvalId,
+    status: 'approving',
+    combined: true
+  })
+  assert.deepEqual(calls, ['prepare-approval', 'start-combined'])
+})

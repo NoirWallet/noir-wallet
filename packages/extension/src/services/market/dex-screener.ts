@@ -4,13 +4,14 @@ import { request } from '@/lib/fetch'
 
 export const DEX_SCREENER_PAIR_URL = 'https://api.dexscreener.com/latest/dex/pairs'
 export const DEX_SCREENER_TOKEN_PAIRS_URL = 'https://api.dexscreener.com/token-pairs/v1'
-const MAXIMUM_TRUSTED_PAIR_COUNT = 10
+export const MAXIMUM_TRUSTED_PAIR_COUNT = 10
 const MAXIMUM_TOKEN_PAIR_COUNT = 100
 const DECIMAL_PATTERN = /^(?:0|[1-9][0-9]{0,63})(?:\.[0-9]{1,18})?$/
 const PERCENT_PATTERN = /^-?(?:0|[1-9][0-9]{0,5})(?:\.[0-9]{1,8})?$/
 
 interface RequestOptions {
   readonly fetcher?: typeof fetch
+  readonly signal?: AbortSignal
   readonly timeoutMs: number
   readonly maxBytes: number
 }
@@ -115,6 +116,27 @@ export async function readDexScreenerPool(
 ): Promise<PoolOutcome> {
   const url = `${DEX_SCREENER_PAIR_URL}/${encodeURIComponent(pool.chainId)}/${encodeURIComponent(pool.pairAddress)}`
   return parsePoolResponse(await request(url, options), pool)
+}
+
+export async function readDexScreenerPools(
+  pools: readonly TrustedDexScreenerPool[],
+  options: RequestOptions
+): Promise<readonly PoolOutcome[]> {
+  if (!pools.length || pools.length > MAXIMUM_TRUSTED_PAIR_COUNT) return []
+  const chainId = pools[0].chainId
+  if (pools.some(pool => pool.chainId !== chainId)) return []
+  const pairs = pools.map(pool => encodeURIComponent(pool.pairAddress)).join(',')
+  const payload = await request(
+    `${DEX_SCREENER_PAIR_URL}/${encodeURIComponent(chainId)}/${pairs}`,
+    options
+  )
+  return pools.map(pool => {
+    try {
+      return parsePoolResponse(payload, pool)
+    } catch {
+      return { status: 'unavailable' }
+    }
+  })
 }
 
 export async function readDexScreenerTokenPairs(

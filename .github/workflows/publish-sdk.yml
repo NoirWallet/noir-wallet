@@ -1,5 +1,8 @@
 name: '[Manual] Stage SDK on npm'
-run-name: SDK ${{ inputs.release_line || 'beta' }} ${{ inputs.operation }} by @${{ github.actor }}
+run-name: >-
+  ${{ inputs.operation == 'verify'
+    && format('SDK verify · Build #{0} by @{1}', inputs.candidate_run_id, github.actor)
+    || format('v{0} · SDK {1} stage by @{2}', inputs.confirm_version || '?', inputs.release_line || 'beta', github.actor) }}
 
 on:
   workflow_dispatch:

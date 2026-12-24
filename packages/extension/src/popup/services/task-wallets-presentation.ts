@@ -42,7 +42,6 @@ export interface TaskWalletsSummary {
 export function summarizeTaskWallets(
   overview: TaskWalletsOverview | null,
   prices: Parameters<typeof taskWalletsUsd>[1] = {},
-  development?: boolean,
   t: Translator = english
 ): TaskWalletsSummary | null {
   if (!overview) return null
@@ -55,7 +54,7 @@ export function summarizeTaskWallets(
       loopId: task.loopId,
       title: taskWalletTaskTitle(task, t),
       status: taskWalletTaskStatus(task, t),
-      workbenchUrl: taskWorkbenchUrl(task, development),
+      workbenchUrl: taskWorkbenchUrl(task),
       ...taskWalletsUsd({ ...overview, tasks: [task] }, prices)
     }))
   return { liveTasks, ...taskWalletsUsd(overview, prices), tasks }
@@ -63,11 +62,11 @@ export function summarizeTaskWallets(
 
 /** A task's batch page on the workbench, which shows BSC tasks only. */
 export function taskWorkbenchUrl(
-  task: Pick<TaskWalletTask, 'chain' | 'origin' | 'taskSequence'>,
-  development?: boolean
+  task: Pick<TaskWalletTask, 'chain' | 'origin' | 'taskSequence'>
 ): string | null {
   if (task.chain !== 'bsc') return null
-  return `${workbenchOriginFor(task.origin, development)}/#/wallets/${task.taskSequence}`
+  const origin = workbenchOriginFor(task.origin)
+  return origin ? `${origin}/#/wallets/${task.taskSequence}` : null
 }
 
 /**

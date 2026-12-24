@@ -7,6 +7,7 @@ import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/so
 import { OneClickAuthorizationRequired } from '../../../src/background/one-click-status-client.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import {
   createConfidentialFundingGraph,
   fingerprintConfidentialValue,
@@ -29,6 +30,8 @@ import {
 } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const scope = { keyDomainId: 'wallet:one', accountId: 'account:one' }
+const shieldSite = 'https://shop.example'
+const shieldScope = { network: 'mainnet', ...scope }
 const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const solanaKey = label => encodeSolanaBase58(createHash('sha256').update(label).digest())
 const signerId = '0x1111111111111111111111111111111111111111'
@@ -732,6 +735,167 @@ test.describe('confidential funding persisted recovery', () => {
     expect(harness.state.submissions).toBe(1)
   })
 
+  test('authorizes Ledger Shield deposits and finishes a receive that already arrived', async () => {
+    const planId = 'hardware-direct-deposit'
+    const transactionId = `tx:confidential:${planId}`
+    const protocolAssetId = 'nep141:eth.omft.near'
+    const depositAddress = '0x3333333333333333333333333333333333333333'
+    const transactionHash = `0x${'cd'.repeat(32)}`
+    const state = { orderAuthorized: false, orderSignatures: 0 }
+    let plan = serializeConfidentialFundingPlan({
+      schemaVersion: 1,
+      planId,
+      transactionId,
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      phase: 'deposit-confirming',
+      source: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        amountRaw: '1000',
+        address: signerId
+      },
+      destination: {
+        chainId: 'eip155:1',
+        chainName: 'eth',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId,
+        address: signerId
+      },
+      signerId,
+      addressIndex: 0,
+      slippageBps: 100,
+      requiresDeposit: true,
+      confidentialBaselineRaw: '0',
+      depositQuote: {
+        correlationId: 'quote-one',
+        oneClickOrder: ownerOrder(depositAddress),
+        quoteRequest: {},
+        quote: {
+          amountIn: '1000',
+          amountOut: '990',
+          minAmountOut: '980',
+          depositAddress,
+          deadline: new Date(60_000).toISOString()
+        }
+      },
+      preparedDeposit: {
+        commandId: 'command-one',
+        payloadFingerprint: 'a'.repeat(64),
+        expiresAt: 60_000,
+        preparedTransfer: {},
+        rawTransaction: '0xdeadbeef',
+        transactionHash
+      },
+      approvalFingerprint: 'b'.repeat(64),
+      approvalExpiresAt: 60_000,
+      expectedOutputRaw: '990',
+      minimumOutputRaw: '980',
+      splitSourceAmounts: [],
+      withdraws: [],
+      createdAt: now,
+      updatedAt: now
+    })
+    const repository = new SignedTransactionRepository()
+    const graph = createConfidentialFundingGraph({
+      planId,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      scope,
+      source: { ...plan.source, transactionHash },
+      destination: { ...plan.destination, expectedAmountRaw: plan.expectedOutputRaw },
+      withdrawDepositAddresses: [],
+      requiresDeposit: true,
+      now
+    })
+    await repository.create({
+      ...graph,
+      root: { ...graph.root, status: 'confirming' },
+      segments: graph.segments.map(segment =>
+        segment.role === 'origin'
+          ? { ...segment, status: 'final' }
+          : segment.role === 'relay'
+            ? { ...segment, status: 'confirming' }
+            : segment
+      )
+    })
+    const coordinator = new ConfidentialFundingCoordinator({
+      network: 'mainnet',
+      authorizeOneClickOrderOwner: async (account, sign) => {
+        expect(account.viewer.walletAddress).toBe(signerId)
+        await sign({ message: 'order status', expiresAt: now + 60_000 })
+        state.orderAuthorized = true
+      },
+      queryOneClickOrderStatus: async ({ requireAuthorization }) => {
+        if (!state.orderAuthorized) {
+          if (requireAuthorization) throw new OneClickAuthorizationRequired()
+          return null
+        }
+        return ownerStatus({ status: 'SUCCESS', settledAmountOutRaw: '980' })
+      },
+      api: {
+        getBalances: async () => [
+          { tokenId: confidentialPrivateTokenId(protocolAssetId), available: '980' }
+        ]
+      },
+      store: {
+        getPlan: async () => structuredClone(plan),
+        putPlan: async next => {
+          plan = serializeConfidentialFundingPlan(next)
+        },
+        getSession: async () => ({
+          accessToken: 'session',
+          refreshToken: 'refresh',
+          expiresAt: 1_000_000,
+          refreshExpiresAt: 2_000_000
+        }),
+        putBalances: async () => {}
+      },
+      signer: {
+        resolveIdentity: async () => ({
+          address: signerId,
+          addressIndex: 0,
+          context: {
+            keyDomainSource: { kind: 'hardware', vendor: 'ledger' },
+            chainAccount: { scope: { ...scope, chainId: 'eip155:1' } }
+          }
+        }),
+        signHardwarePersonalMessage: async input => {
+          await input.hardwareReview.validate()
+          expect(input.hardwareReview.purpose).toBe('confidential-order-status')
+          state.orderSignatures += 1
+          return new Uint8Array(65)
+        }
+      },
+      repository,
+      assets: {},
+      evmNetworks: [],
+      assetMappings: [],
+      now: () => now,
+      scheduleMonitoring: async () => {}
+    })
+
+    await expect(coordinator.continuePlan(planId)).resolves.toMatchObject({
+      phase: 'needs-auth',
+      resumePhase: 'deposit-confirming'
+    })
+    expect(state.orderSignatures).toBe(0)
+    expect((await repository.get(scope, transactionId)).root.status).not.toBe('final')
+
+    await coordinator.confirm(planId, plan.approvalFingerprint)
+    await expect(coordinator.continuePlan(planId)).resolves.toMatchObject({ phase: 'ready' })
+    expect(state.orderSignatures).toBe(1)
+    const settled = await repository.get(scope, transactionId)
+    expect(settled.segments.find(segment => segment.role === 'relay').status).toBe('final')
+    expect(settled.root.status).toBe('final')
+  })
+
   test('waits for a user before resuming an unsigned hardware Shield intent', async () => {
     const h = directPreparationHarness()
     h.state.hardware = true
@@ -1295,15 +1459,17 @@ test.describe('confidential funding persisted recovery', () => {
     expect(h.state.signatures).toBe(0)
   })
 
-  test('previews Cluster from dry deposit and split quotes without preparing or reserving funds', async () => {
+  test('previews Cluster from a live deposit quote and split quotes without preparing or reserving funds', async () => {
     const h = directPreparationHarness()
+    const originDepositAddress = '0x3333333333333333333333333333333333333333'
     h.state.quoteOverride = input =>
       input.depositType === 'ORIGIN_CHAIN'
         ? {
             amountOut: '57',
             minAmountOut: '56',
             deadline: new Date(h.state.now + 30_000).toISOString(),
-            timeEstimate: 8
+            timeEstimate: 8,
+            depositAddress: input.dry ? '' : originDepositAddress
           }
         : {
             amountOut: (BigInt(input.amountRaw) - 1n).toString(),
@@ -1322,23 +1488,49 @@ test.describe('confidential funding persisted recovery', () => {
       amountOutRaw: '54',
       minimumOutputRaw: '51',
       expiresAt: h.state.now + 30_000,
-      timeEstimateSeconds: 25
+      timeEstimateSeconds: 25,
+      depositAddress: originDepositAddress
     })
     expect(h.state.quoteCalls).toHaveLength(4)
-    expect(h.state.quoteCalls.every(quote => quote.dry)).toBe(true)
     expect(h.state.quoteCalls[0]).toMatchObject({
       amountRaw: '60',
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'CONFIDENTIAL_INTENTS',
-      referral: 'noir_receive'
+      referral: 'noir_receive',
+      dry: false
     })
+    expect(h.state.quoteCalls.slice(1).every(quote => quote.dry)).toBe(true)
     expect(h.state.quoteCalls.slice(1)).toHaveLength(3)
     expect(h.state.quoteCalls.slice(1).every(quote => quote.referral === 'noir_send')).toBe(true)
     expect(
       h.state.quoteCalls.slice(1).reduce((sum, quote) => sum + BigInt(quote.amountRaw), 0n)
     ).toBe(57n)
-    expect(h.state.formalQuotes).toBe(0)
+    expect(h.state.formalQuotes).toBe(1)
     expect(h.state.signatures).toBe(0)
+    expect(h.plans.size).toBe(0)
+
+    h.state.quoteCalls.length = 0
+    const deposit = {
+      ...h.request('60'),
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield'
+    }
+    const depositPreview = await h.coordinator.preview(deposit)
+    expect(depositPreview).toMatchObject({
+      amountOutRaw: '57',
+      minimumOutputRaw: '56',
+      depositAddress: originDepositAddress
+    })
+    expect(h.state.quoteCalls).toHaveLength(1)
+    expect(h.state.quoteCalls[0]).toMatchObject({
+      amountRaw: '60',
+      depositType: 'ORIGIN_CHAIN',
+      recipientType: 'CONFIDENTIAL_INTENTS',
+      referral: 'noir_receive',
+      dry: false
+    })
+    expect(h.state.formalQuotes).toBe(2)
     expect(h.plans.size).toBe(0)
 
     h.state.quoteCalls.length = 0
@@ -1358,7 +1550,7 @@ test.describe('confidential funding persisted recovery', () => {
     h.state.quoteOverride = input => ({
       ...(input.depositType === 'ORIGIN_CHAIN'
         ? {
-            depositAddress: input.dry ? '' : '0x3333333333333333333333333333333333333333',
+            depositAddress: input.dry ? '' : originDepositAddress,
             timeEstimate: 8
           }
         : { timeEstimate: 17 })
@@ -1379,12 +1571,41 @@ test.describe('confidential funding persisted recovery', () => {
       h.coordinator.preview(privateCluster, true),
       h.coordinator.preview(privateCluster, true)
     ])
-    expect(fees[0]).toMatchObject({ symbol: 'ETH', decimals: 18 })
+    expect(fees[0]).toMatchObject({
+      symbol: 'ETH',
+      decimals: 18,
+      gasLimit: '21000',
+      transactionType: 'eip1559'
+    })
     expect(BigInt(fees[0].raw)).toBeGreaterThan(0n)
     expect(fees[1]).toEqual(fees[0])
-    expect(h.state.formalQuotes).toBe(1)
+    expect(h.state.formalQuotes).toBe(3)
     expect(h.state.preparedDeposits).toBe(0)
     expect(h.plans.size).toBe(0)
+    h.state.quoteCalls.length = 0
+    expect(await h.coordinator.preview(privateCluster, true)).toMatchObject({
+      symbol: 'ETH',
+      decimals: 18
+    })
+    expect(h.state.quoteCalls).toHaveLength(0)
+    expect(h.state.formalQuotes).toBe(3)
+
+    const privateDeposit = { ...deposit, sourceDomain: 'private' }
+    h.state.quoteCalls.length = 0
+    expect(await h.coordinator.preview(privateDeposit)).toMatchObject({
+      depositAddress: originDepositAddress
+    })
+    expect(h.state.quoteCalls).toHaveLength(1)
+    expect(h.state.formalQuotes).toBe(4)
+    h.state.quoteCalls.length = 0
+    expect(await h.coordinator.preview(privateDeposit, true)).toMatchObject({
+      symbol: 'ETH',
+      decimals: 18,
+      gasLimit: '21000',
+      transactionType: 'eip1559'
+    })
+    expect(h.state.quoteCalls).toHaveLength(0)
+    expect(h.state.formalQuotes).toBe(4)
 
     h.coordinator.rpcByChain.set('eip155:1', {
       ...rpc,
@@ -1399,28 +1620,47 @@ test.describe('confidential funding persisted recovery', () => {
       minimumOutputRaw: '60',
       timeEstimateSeconds: 25
     })
+    expect(h.state.quoteCalls.length).toBeGreaterThan(0)
+    expect(
+      h.state.quoteCalls.every(
+        quote => quote.refundTo?.toLowerCase() === quote.recipient?.toLowerCase()
+      )
+    ).toBe(true)
 
     h.coordinator.rpcByChain.set('eip155:1', rpc)
     const changedAmount = {
       ...privateCluster,
       source: { ...privateCluster.source, amountRaw: '63' }
     }
+    h.state.quoteCalls.length = 0
     const changedReview = await h.coordinator.prepare(changedAmount)
     expect(changedReview.sourceAmountRaw).toBe('63')
-    expect(h.state.formalQuotes).toBe(2)
+    expect(h.state.formalQuotes).toBe(5)
+    expect(h.state.quoteCalls.length).toBeGreaterThan(0)
+    expect(
+      h.state.quoteCalls.every(
+        quote => quote.refundTo?.toLowerCase() === quote.recipient?.toLowerCase()
+      )
+    ).toBe(true)
     const review = await h.coordinator.prepare({ ...privateCluster, dedupKey: 'review-cluster' })
-    expect(review.sourceNetworkFee).toEqual(fees[0])
-    expect(h.state.formalQuotes).toBe(2)
+    expect(review.sourceNetworkFee).toEqual({
+      raw: fees[0].raw,
+      symbol: fees[0].symbol,
+      decimals: fees[0].decimals
+    })
+    expect(h.state.formalQuotes).toBe(5)
     await h.coordinator.cancel(changedReview.planId)
     await h.coordinator.cancel(review.planId)
     await h.coordinator.preview(privateCluster, true)
     h.state.now += 60_001
     const freshReview = await h.coordinator.prepare(privateCluster)
-    expect(h.state.formalQuotes).toBe(4)
+    expect(h.state.formalQuotes).toBe(7)
     await h.coordinator.cancel(freshReview.planId)
 
     h.state.quoteOverride = input =>
-      input.depositType === 'ORIGIN_CHAIN' ? { timeEstimate: 8 } : {}
+      input.depositType === 'ORIGIN_CHAIN'
+        ? { timeEstimate: 8, depositAddress: originDepositAddress }
+        : {}
     const missingTimePreview = await h.coordinator.preview(privateCluster)
     expect(missingTimePreview.timeEstimateSeconds).toBeUndefined()
 
@@ -1432,7 +1672,7 @@ test.describe('confidential funding persisted recovery', () => {
           false
         )
       }
-      return {}
+      return input.depositType === 'ORIGIN_CHAIN' ? { depositAddress: originDepositAddress } : {}
     }
     await expect(h.coordinator.preview(cluster)).rejects.toThrow(
       'Amount is too low for bridge, try at least 80'
@@ -1443,7 +1683,7 @@ test.describe('confidential funding persisted recovery', () => {
     )
     h.state.quoteOverride = input => {
       if (input.depositType === 'CONFIDENTIAL_INTENTS') h.state.identityAccount = 'account:other'
-      return {}
+      return input.depositType === 'ORIGIN_CHAIN' ? { depositAddress: originDepositAddress } : {}
     }
     await expect(h.coordinator.preview(cluster)).rejects.toThrow('same Account')
     expect(h.plans.size).toBe(0)
@@ -1615,6 +1855,41 @@ test.describe('confidential funding persisted recovery', () => {
     )
     expect(h.state.formalQuotes).toBe(1)
     expect(h.state.signatures).toBe(1)
+  })
+
+  test('keeps identical Shield transfers and approvals separate across embedding sites', async () => {
+    const harness = directPreparationHarness([
+      { assetId: 'nep141:eth.omft.near', blockchain: 'eth', symbol: 'ETH', decimals: 18 }
+    ])
+    const request = {
+      origin: dappSiteKey(shieldSite, 'https://host.example'),
+      scope: shieldScope,
+      amount: '0.00000000000000001',
+      token: { chainId: 'eip155:1', assetId: 'eip155:1/slip44:60' },
+      destination: {
+        kind: 'public',
+        chainId: 'eip155:1',
+        address: '0x3333333333333333333333333333333333333333'
+      }
+    }
+    const first = await harness.coordinator.prepareShieldDappTransfer(request)
+    const restarted = harness.restart()
+    const repeated = await restarted.prepareShieldDappTransfer(request)
+    const second = await restarted.prepareShieldDappTransfer({
+      ...request,
+      origin: dappSiteKey(shieldSite, 'https://other.example')
+    })
+    expect(repeated.planId).toBe(first.planId)
+    expect(second.planId).not.toBe(first.planId)
+    expect(second.payloadFingerprint).not.toBe(first.payloadFingerprint)
+    const status = { scope: shieldScope, operationId: first.planId, origin: request.origin }
+    await expect(restarted.readShieldDappStatus(status)).resolves.toMatchObject({
+      status: 'awaiting-approval'
+    })
+    await expect(restarted.confirm(second.planId, first.payloadFingerprint)).rejects.toThrow(
+      'approval does not match the prepared plan'
+    )
+    expect(harness.state.signatures).toBe(0)
   })
 
   test('binds a direct Shield withdrawal fee to its review before signing', async () => {
@@ -1803,7 +2078,8 @@ test.describe('confidential funding persisted recovery', () => {
           refundType: input.refundType,
           recipient: input.recipient,
           recipientType: input.recipientType,
-          slippageTolerance: input.slippageBps
+          slippageTolerance: input.slippageBps,
+          dry: input.dry
         },
         quote: {
           amountIn: input.amountRaw,
@@ -2426,11 +2702,11 @@ test.describe('confidential funding persisted recovery', () => {
     const transactionId = `tx:confidential:${planId}`
     const protocolAssetId = 'nep141:eth.omft.near'
     let plan = serializeConfidentialFundingPlan({
+      dappSiteFingerprint: await fingerprintConfidentialValue(shieldSite),
       schemaVersion: 1,
       planId,
       transactionId,
-      network: 'mainnet',
-      ...scope,
+      ...shieldScope,
       operation: 'deposit',
       sourceDomain: 'public',
       destinationDomain: 'shield',
@@ -2532,7 +2808,8 @@ test.describe('confidential funding persisted recovery', () => {
 
     expect(
       await coordinator.readShieldDappStatus({
-        scope: { network: 'mainnet', ...scope },
+        origin: shieldSite,
+        scope: shieldScope,
         operationId: planId
       })
     ).toMatchObject({ status: 'needs-auth', action: 'receive' })
@@ -2549,11 +2826,11 @@ test.describe('confidential funding persisted recovery', () => {
     const depositAddress = '0x3333333333333333333333333333333333333333'
     const transactionHash = `0x${'cd'.repeat(32)}`
     let plan = serializeConfidentialFundingPlan({
+      dappSiteFingerprint: await fingerprintConfidentialValue(shieldSite),
       schemaVersion: 1,
       planId,
       transactionId,
-      network: 'mainnet',
-      ...scope,
+      ...shieldScope,
       operation: 'deposit',
       sourceDomain: 'public',
       destinationDomain: 'shield',
@@ -2682,7 +2959,8 @@ test.describe('confidential funding persisted recovery', () => {
     expect(
       (
         await coordinatorFor(false, 'SUCCESS').readShieldDappStatus({
-          scope: { network: 'mainnet', ...scope },
+          origin: shieldSite,
+          scope: shieldScope,
           operationId: planId
         })
       ).status

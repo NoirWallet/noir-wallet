@@ -47,12 +47,9 @@ export function ConnectionPermissionSummary({
 
 export type ApprovalRequestTone = 'standard' | 'caution' | 'blocked'
 
-interface DAppRequestHeaderProps {
-  readonly domain: string
-  readonly pageUrl: string
+interface DAppRequestHeaderProps extends DAppConnectionHeaderProps {
   readonly action: string
   readonly emphasizesDomain?: boolean
-  readonly description?: string
   readonly tone?: ApprovalRequestTone
 }
 
@@ -66,6 +63,7 @@ function createBrowserFaviconUrl(pageUrl: string): string {
 export function DAppRequestHeader({
   domain,
   pageUrl,
+  embeddingHost,
   action,
   emphasizesDomain = false,
   description,
@@ -97,7 +95,7 @@ export function DAppRequestHeader({
           {emphasizesDomain ? (
             <>
               <p className="text-sm text-muted">{action}</p>
-              <h1 className="truncate text-xl font-semibold" title={domain}>
+              <h1 className="break-all text-xl font-semibold" title={domain}>
                 {domain}
               </h1>
             </>
@@ -112,10 +110,15 @@ export function DAppRequestHeader({
               >
                 {action}
               </h1>
-              <h2 className="truncate text-sm font-normal text-muted" title={domain}>
+              <h2 className="break-all text-sm font-normal text-muted" title={domain}>
                 {domain}
               </h2>
             </>
+          )}
+          {embeddingHost && (
+            <p className="wrap-anywhere text-xs leading-4 text-muted">
+              {t('dapp.embeddedBy', { host: embeddingHost })}
+            </p>
           )}
         </div>
       </div>
@@ -124,22 +127,15 @@ export function DAppRequestHeader({
   )
 }
 
-export function DAppConnectionHeader({ domain, pageUrl, description }: DAppConnectionHeaderProps) {
+export function DAppConnectionHeader(props: DAppConnectionHeaderProps) {
   const { t } = useTranslation()
-  return (
-    <DAppRequestHeader
-      domain={domain}
-      pageUrl={pageUrl}
-      action={t('dapp.connectTo')}
-      emphasizesDomain
-      description={description}
-    />
-  )
+  return <DAppRequestHeader {...props} action={t('dapp.connectTo')} emphasizesDomain />
 }
 
 interface DAppConnectionHeaderProps {
   readonly domain: string
   readonly pageUrl: string
+  readonly embeddingHost?: string
   // What connecting lets the site do, when that is more than an ordinary connection.
   readonly description?: string
 }

@@ -24,12 +24,6 @@ import {
   TaskPeaTradeDeniedError
 } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { taskPeaAccountKey } from '../../../src/core/accounts/task-pea.ts'
-import {
-  isDashboardPreviewOrigin,
-  isDevelopmentWorkbenchOrigin,
-  isWorkbenchOrigin,
-  workbenchOriginFor
-} from '../../../src/core/dapp/first-party-policy.ts'
 import { TaskFundingLoopService } from '../../../src/background/task-funding-loop.ts'
 import { createJupiterTokenInfoReader } from '../../../src/core/services/task-funding/jupiter-tokens.ts'
 import {
@@ -205,81 +199,6 @@ test('a BSC grant lists token contracts and caps the BNB its buys spend', () => 
   assert.equal(zec.evm.pay, 'zec')
   assert.deepEqual(parseTaskPeaAuthorization(JSON.parse(JSON.stringify(zec))), zec)
   assert.throws(() => parseTaskPeaAuthorization({ ...zec, evm: { ...zec.evm, pay: 'bnb' } }), /pay/)
-})
-
-test('every build serves the hosted workbench, and only development builds a local one', () => {
-  assert.equal(isDevelopmentWorkbenchOrigin('http://localhost:5005', true), true)
-  assert.equal(isDevelopmentWorkbenchOrigin('http://127.0.0.1:5173', true), true)
-  assert.equal(isDevelopmentWorkbenchOrigin('http://localhost:5005', false), false)
-  assert.equal(isDevelopmentWorkbenchOrigin('http://localhost.evil.com:5005', true), false)
-  assert.equal(isDevelopmentWorkbenchOrigin('https://localhost:5005', true), false)
-  // The Dashboard's preview deployments, its branch and commit subdomains included, in
-  // development and Beta builds only. They are never a local workbench.
-  for (const origin of [
-    'https://noir-meme-preview.pages.dev',
-    'https://c259074f.noir-meme-preview.pages.dev',
-    'https://feat-flap.noir-meme-preview.pages.dev'
-  ]) {
-    assert.equal(isDashboardPreviewOrigin(origin, true), true)
-    assert.equal(isDashboardPreviewOrigin(origin, false), false)
-    assert.equal(isDevelopmentWorkbenchOrigin(origin, true), false)
-    assert.equal(isWorkbenchOrigin(origin), false)
-    assert.equal(workbenchOriginFor(origin, false, true), origin)
-    assert.equal(workbenchOriginFor(origin, false, false), 'https://noir-workbench.pages.dev')
-  }
-  for (const origin of [
-    'http://noir-meme-preview.pages.dev',
-    'https://a.b.noir-meme-preview.pages.dev',
-    'https://noir-meme-preview.pages.dev.evil.com',
-    'https://evilnoir-meme-preview.pages.dev',
-    'https://noir-meme-preview.pages.dev:8443',
-    'http://localhost:5005'
-  ]) {
-    assert.equal(isDashboardPreviewOrigin(origin, true), false)
-  }
-  assert.equal(isWorkbenchOrigin('https://noir-workbench.pages.dev'), true)
-  assert.equal(isWorkbenchOrigin('https://app.zknoir.com'), true)
-  // The Dashboard, in release builds too: its exact origin only.
-  assert.equal(isWorkbenchOrigin('https://www.zknoir.com'), true)
-  for (const origin of [
-    'https://zknoir.com',
-    'http://www.zknoir.com',
-    'https://www.zknoir.com:8443',
-    'https://beta.www.zknoir.com',
-    'https://dashboard.zknoir.com',
-    'https://www.zknoir.com.evil.com'
-  ]) {
-    assert.equal(isWorkbenchOrigin(origin), false)
-  }
-  // Preview deployments get their own subdomain and are not the workbench.
-  assert.equal(isWorkbenchOrigin('https://f28e0764.noir-workbench.pages.dev'), false)
-  assert.equal(isWorkbenchOrigin('http://noir-workbench.pages.dev'), false)
-})
-
-test('Beta builds serve the Dashboard preview but no local workbench, and production neither', () => {
-  const preview = 'https://feat-flap.noir-meme-preview.pages.dev'
-  const local = 'http://localhost:5005'
-  const previous = globalThis.__BUILD_CHANNEL__
-  try {
-    for (const [channel, previewServed, localServed] of [
-      ['development', true, true],
-      ['beta', true, false],
-      ['production', false, false]
-    ]) {
-      globalThis.__BUILD_CHANNEL__ = channel
-      assert.equal(isWorkbenchOrigin(preview), previewServed, channel)
-      assert.equal(isWorkbenchOrigin(local), localServed, channel)
-      assert.equal(isWorkbenchOrigin('https://www.zknoir.com'), true, channel)
-      assert.equal(
-        workbenchOriginFor(preview),
-        previewServed ? preview : 'https://noir-workbench.pages.dev',
-        channel
-      )
-    }
-  } finally {
-    if (previous === undefined) delete globalThis.__BUILD_CHANNEL__
-    else globalThis.__BUILD_CHANNEL__ = previous
-  }
 })
 
 test('the Jupiter client checks the quote it gets and builds each quote once', async () => {
@@ -946,23 +865,15 @@ test('a task being funded shows what is still to leave Shield, and when the rest
 })
 
 test('a task opens its batch page on the workbench, and several open the overview', () => {
-  const task = { chain: 'bsc', origin: 'https://app.zknoir.com', taskSequence: 17 }
-  assert.equal(taskWorkbenchUrl(task, false), 'https://app.zknoir.com/#/wallets/17')
-  // A task no workbench site trades with opens the hosted workbench, in every build.
-  const hosted = 'https://noir-workbench.pages.dev/#/wallets/17'
-  assert.equal(taskWorkbenchUrl({ ...task, origin: null }, false), hosted)
-  assert.equal(taskWorkbenchUrl({ ...task, origin: 'https://evil.example' }, false), hosted)
-  // A local workbench only by a development build.
-  const local = { ...task, origin: 'http://localhost:5004' }
-  assert.equal(taskWorkbenchUrl(local, true), 'http://localhost:5004/#/wallets/17')
-  assert.equal(taskWorkbenchUrl(local, false), hosted)
-  // The workbench does not show Solana tasks.
-  assert.equal(taskWorkbenchUrl({ ...task, chain: 'solana' }, true), null)
-
-  const url = 'https://app.zknoir.com/#/wallets/17'
+  const task = { chain: 'bsc', origin: ORIGIN, taskSequence: 17 }
+  const url = taskWorkbenchUrl(task)
+  assert.equal(url, `${ORIGIN}/#/wallets/17`)
+  assert.equal(taskWorkbenchUrl({ ...task, origin: null }), null)
+  assert.equal(taskWorkbenchUrl({ ...task, origin: 'https://evil.example' }), null)
+  assert.equal(taskWorkbenchUrl({ ...task, chain: 'solana' }), null)
   const wallets = urls =>
     taskWalletsWorkbenchUrl({ tasks: urls.map(workbenchUrl => ({ workbenchUrl })) })
   assert.equal(wallets([url]), url)
   assert.equal(wallets([null]), null)
-  assert.equal(wallets([null, url]), 'https://app.zknoir.com/#/')
+  assert.equal(wallets([null, url]), `${ORIGIN}/#/`)
 })

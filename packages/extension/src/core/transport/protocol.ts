@@ -12,6 +12,18 @@ export const TRANSPORT_UNAVAILABLE_ERROR = 'Private broadcast network unavailabl
 /** The request entered the tunnel and no answer came back; the destination may have it. */
 export const TRANSPORT_INCOMPLETE_ERROR = 'Private broadcast did not complete'
 
+/**
+ * A provider's wording for a destination that turned the tunnel's connection down itself, for
+ * example a server that speaks no protocol the tunnel does. Its answer came back through the
+ * exit, so the tunnel works, another exit would be told the same, and nothing was sent.
+ */
+export const TRANSPORT_DESTINATION_REJECTED_ERROR =
+  'Private broadcast destination rejected the connection'
+
+export function isTransportDestinationRejection(error: unknown): boolean {
+  return error instanceof Error && error.message.includes(TRANSPORT_DESTINATION_REJECTED_ERROR)
+}
+
 export interface TransportFetchRequest {
   url: string
   method: string
@@ -106,6 +118,25 @@ export function transportDestinationHost(value: string): string {
   }
 }
 
+/** The RPC a lightwalletd URL calls. */
+export function lightwalletdMethod(url: URL): string | undefined {
+  return /\/cash\.z\.wallet\.sdk\.rpc\.CompactTxStreamer\/(\w+)$/.exec(url.pathname)?.[1]
+}
+
+/**
+ * A request's destination for logs: its host and, for a lightwalletd call, the RPC it calls.
+ * Any other path, and every query, may carry an address or an access token and is left out.
+ */
+export function transportRequestLabel(value: string): string {
+  try {
+    const url = new URL(value)
+    const method = lightwalletdMethod(url)
+    return method ? `${url.host} ${method}` : url.host
+  } catch {
+    return 'unknown host'
+  }
+}
+
 /**
  * The request groups the user switches: the estimate or quote before a transaction, its
  * broadcast with the status lookups that follow, and the activity history of every chain.
@@ -160,6 +191,11 @@ export function isTransportRouting(value: unknown): value is TransportRouting {
     Object.keys(groups).length === TRANSPORT_ROUTE_GROUPS.length &&
     TRANSPORT_ROUTE_GROUPS.every(group => typeof groups[group] === 'boolean')
   )
+}
+
+/** Whether the saved choice sends any request group through the tunnel. */
+export function routesThroughTunnel(routing: TransportRouting): boolean {
+  return routing.enabled && TRANSPORT_ROUTE_GROUPS.some(group => routing.groups[group])
 }
 
 /**

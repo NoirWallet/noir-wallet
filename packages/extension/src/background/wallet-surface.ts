@@ -1,7 +1,8 @@
 import { EXTENSION_POPUP_PATH, UI_CONFIG } from '@/config/extension'
 import { InFlightRequests, ReadyFlag, SerialTaskQueue, withTimeout } from '@/lib/async-utils'
 import { getOwnExtensionSenderContext, isRuntimeRecord } from '@/lib/runtime-message-security'
-import type { ActivityRoute, WalletEntryRoute } from '@/lib/wallet-entry'
+import type { AccountRef } from '@/core/dapp/dapp-manager'
+import { accountNetworksPath, type ActivityRoute, type WalletEntryRoute } from '@/lib/wallet-entry'
 import { getAppliedSidePanelMode, openWalletPopup } from './extension-display-mode'
 
 const opening = new InFlightRequests<void>()
@@ -96,6 +97,10 @@ function openWalletEntry(route: WalletEntryRoute, windowId?: number): Promise<vo
 
 export function openTokenManager(windowId?: number): Promise<void> {
   return openWalletEntry('/manage-tokens', windowId)
+}
+
+export function openNetworkManager(account: AccountRef, windowId?: number): Promise<void> {
+  return openWalletEntry(accountNetworksPath(account.walletId, account.accountId), windowId)
 }
 
 export async function openWalletActivity(route: ActivityRoute): Promise<void> {

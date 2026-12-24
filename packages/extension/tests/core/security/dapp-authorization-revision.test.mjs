@@ -12,15 +12,20 @@ import {
 import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
 import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
-import { shouldAutoConnectDApp } from '../../../src/core/dapp/first-party-policy.ts'
+import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
+import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
+import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
+import { dappSiteKey, parseDappSiteKey } from '../../../src/core/dapp/site-scope.ts'
+import { getShieldableTransparentBalance } from '../../../src/core/zcash/shielding.ts'
+import * as sessionAccounts from '../../../src/background/dapp-session-accounts.ts'
 import { isAccountProjected } from '../../../src/core/wallet/account-network-selection.ts'
 import { toZcashProviderBalance } from '../../../src/core/wallet/balance-summary.ts'
-import {
-  parseZcashRecipient,
-  resolveZcashTransferFundingSource
-} from '../../../src/core/zcash/address.ts'
+import { resolveProviderPayment } from '../../../src/core/zcash/address.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
-import { formatBaseUnitDecimalAmount } from '../../../src/lib/number-format.ts'
+import {
+  formatBaseUnitDecimalAmount,
+  parseDisplayUnitAmount
+} from '../../../src/lib/number-format.ts'
 import { ZEC_DECIMALS } from '../../../src/config/wallet.ts'
 import { clearIdentityCache, fetchCachedIdentity } from '../../../src/core/wallet/identity-cache.ts'
 
@@ -29,6 +34,90 @@ const typescript = require('typescript')
 
 const origin = 'https://connected.example'
 const account = { walletId: 'wallet-1', accountId: 'account-1' }
+
+test('site keys retain legacy HTTP origins and accept only canonical, distinct frame pairs', async () => {
+  const legacy = 'http://legacy.example'
+  const local = 'http://localhost:5002'
+  assert.equal(dappSiteKey(legacy, legacy), legacy)
+  assert.deepEqual(parseDappSiteKey(dappSiteKey(origin, local)), { origin, topOrigin: local })
+  const longest = `https://${'a'.repeat(2040)}`
+  for (const invalid of [
+    `${origin}/`,
+    '[',
+    `["${local}", "${origin}"]`,
+    JSON.stringify([origin, origin]),
+    JSON.stringify([local, origin, origin]),
+    JSON.stringify([null, origin]),
+    JSON.stringify([`${longest}a`, origin]),
+    JSON.stringify([origin, 'http://localhost.example']),
+    JSON.stringify([origin, 'https://user@host.example'])
+  ]) {
+    assert.throws(() => parseDappSiteKey(invalid), /origin/)
+  }
+  const { manager, storage } = managerFixture()
+  const longKey = dappSiteKey(longest, origin)
+  await manager.setAuthorizedAccounts(legacy, {}, [account], account)
+  await manager.setChainAuthorizedAccounts(longKey, {}, 'near:mainnet', [account], account)
+  const invalidPair = JSON.stringify([legacy, origin])
+  await assert.rejects(manager.removeConnection(invalidPair), /origin/)
+  await assert.rejects(manager.removeEvmAuthorization(invalidPair), /origin/)
+  const restored = new DAppManager(storage)
+  assert.deepEqual(await restored.getAuthorizedAccounts(legacy), [account])
+  assert.deepEqual((await restored.getChainAuthorization(longKey, 'near:mainnet')).accounts, [
+    account
+  ])
+})
+
+test('iframe grants, sessions, network consent and revisions persist per top and request origin', async () => {
+  const { manager, storage } = managerFixture()
+  const top = 'https://top.example'
+  const frame = dappSiteKey(origin, top)
+  const otherFrame = dappSiteKey(origin, 'https://other.example')
+  const otherAccount = { walletId: 'wallet-2', accountId: 'account-2' }
+  const grant = { accounts: [otherAccount], binding: otherAccount }
+  const chainId = 'eip155:1'
+  await manager.setAuthorizedAccounts(origin, {}, [account], account)
+  assert.deepEqual(await manager.getAuthorizedAccounts(frame), [])
+  await manager.setCaip25Session(
+    frame,
+    { title: 'Top', favIconUrl: `${top}/top.ico` },
+    [{ chainId, ...grant }],
+    { scopes: [{ chainId, methods: ['eth_accounts'], notifications: [] }] },
+    grant,
+    0,
+    { executionMode: 'private' }
+  )
+  await manager.setEvmAuthorizedAccounts(otherFrame, {}, [account], account, 0, 'eip155:56', 'main')
+  const restored = new DAppManager(storage)
+  const connection = await restored.getConnection(frame)
+  assert.equal(connection.evmExecutionMode, 'private')
+  assert.equal((await restored.getConnection(otherFrame)).evmExecutionMode, 'main')
+  await assert.rejects(restored.addCaip25AuthorizedAccount(frame, [chainId], account), /Reconnect/)
+  assert.equal(connection.host, 'connected.example')
+  assert.equal(connection.favicon, `${origin}/favicon.ico`)
+  const spoofed = parseStoredDAppConnection({ ...connection, favicon: `${top}/top.ico` })
+  assert.equal(spoofed.favicon, `${origin}/favicon.ico`)
+  assert.throws(() => parseStoredDAppConnection({ ...connection, host: 'top.example' }), /host/)
+  assert.deepEqual(await restored.getAuthorizedAccounts(frame), [otherAccount])
+  assert.deepEqual((await restored.getCaip25Session(frame)).scopes[0].accounts, [otherAccount])
+  assert.equal((await restored.getEvmNetworkState(frame)).activeChainId, chainId)
+  assert.equal(await restored.getCaip25Session(otherFrame), null)
+  assert.equal(await restored.getConnection(dappSiteKey('https://sibling.example', top)), null)
+
+  const expectedRevision = await restored.getAuthorizationRevision(frame)
+  await restored.removeConnection(frame, 'site')
+  const revoked = new DAppManager(storage)
+  assert.equal(await revoked.isRevoked(frame), true)
+  assert.equal(await revoked.getCaip25Session(frame), null)
+  assert.equal(await revoked.getEvmNetworkState(frame), null)
+  await assert.rejects(
+    revoked.setAuthorizedAccounts(frame, {}, [account], account, { expectedRevision }),
+    /authorization changed/
+  )
+  assert.deepEqual(await revoked.getAuthorization(origin), { revision: 0, accounts: [account] })
+  assert.equal(await revoked.getAuthorizationRevision(otherFrame), 0)
+  assert.equal((await revoked.getEvmNetworkState(otherFrame)).activeChainId, 'eip155:56')
+})
 
 test('EVM network consent is origin-scoped, persistent, and cleared by EVM revocation', async () => {
   const { manager, storage } = managerFixture()
@@ -265,7 +354,7 @@ function balanceHandlerFixture(manager) {
       balancesAvailable = true
     }
   }
-  const session = { unlocked: true }
+  const session = { unlocked: true, epoch: 'first' }
   const sync = {
     running: false,
     pauses: 0,
@@ -278,7 +367,8 @@ function balanceHandlerFixture(manager) {
   const balance = {
     transparent: '1',
     shielded: '2',
-    total: '3',
+    bonsai: '5',
+    total: '8',
     spendable: '2',
     available: '2'
   }
@@ -303,18 +393,24 @@ function balanceHandlerFixture(manager) {
       getConnectionAccountRefs,
       getConnectionChainAuthorization
     },
-    '@/core/dapp/first-party-policy': { shouldAutoConnectDApp },
+    '@/core/dapp/access-policy': { canAutoAuthorize },
     '@/core/wallet/account-network-selection': { isAccountProjected },
     '@/core/wallet/balance-summary': { toZcashProviderBalance },
-    '@/core/zcash/address': { parseZcashRecipient, resolveZcashTransferFundingSource },
+    '@/core/zcash/address': { resolveProviderPayment },
+    '@/core/zcash/shielding': { getShieldableTransparentBalance },
     '@/core/zcash/fee-policy': { marginalFeeForTier },
-    '@/lib/number-format': { formatBaseUnitDecimalAmount },
+    '@/lib/number-format': { formatBaseUnitDecimalAmount, parseDisplayUnitAmount },
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
     },
     './credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
+        getUnlockEpoch: async () => (session.unlocked ? session.epoch : null),
+        getBonsaiSigner: async (...args) => {
+          if (!session.getBonsaiSigner) throw new Error('Bonsai unavailable')
+          return session.getBonsaiSigner(...args)
+        },
         getCredentialBinding: async () => ({ kind: 'credential' }),
         getZcashPublicKey: (...args) => session.getZcashPublicKey(...args)
       }
@@ -330,12 +426,15 @@ function balanceHandlerFixture(manager) {
       }
     },
     './dapp-message-signing': { signApprovedDAppMessage },
+    './dapp-document': { dappApprovalMetadata },
+    './dapp-session-accounts': sessionAccounts,
+    '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
     '@/core/wallet/identity-cache': { fetchCachedIdentity },
     './account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
     '@/store/wallet-store': {
-      useWalletStore: { getState: () => state },
+      useWalletStore: { getState: () => state, subscribe: () => () => {} },
       rehydrateWalletStore: async () => {}
     },
     '@/lib/wallet-metadata-storage': {
@@ -348,7 +447,7 @@ function balanceHandlerFixture(manager) {
             !balancesAvailable
               ? null
               : accountId === 'account-2'
-                ? { ...balance, total: '4' }
+                ? { ...balance, bonsai: '1', total: '4' }
                 : balance
         })
       }
@@ -388,12 +487,25 @@ function balanceHandlerFixture(manager) {
 }
 
 test('first-party silent account reads authorize without restoring the Zcash runtime', async t => {
-  for (const site of ['https://app.zknoir.com', 'https://noirdevelop.refburrow.top']) {
+  globalThis.__PR_APP_ORIGIN__ = 'https://preview.example'
+  t.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
+  for (const site of ['https://app.zknoir.com', globalThis.__PR_APP_ORIGIN__]) {
     await t.test(site, async () => {
       const { manager } = managerFixture()
       const { handler, runtime, state, enabled } = balanceHandlerFixture(manager)
       runtime.locked = true
-      const result = await handler.getSilentAccounts(site)
+      await handler.initialize()
+      const read = () =>
+        handler.handleRequest({
+          origin: site,
+          method: 'zcash_getAccounts',
+          tabInfo: { access: resolveDappAccess(site) }
+        })
+      assert.equal(
+        await handler.getSilentAccounts(site, { access: resolveDappAccess(site, site) }),
+        null
+      )
+      const result = await read()
       assert.deepEqual(
         result.accounts.map(item => item.accountId),
         ['account-1', 'account-2']
@@ -404,7 +516,7 @@ test('first-party silent account reads authorize without restoring the Zcash run
         { walletId: account.walletId, accountId: 'account-2' }
       ])
       state.currentAccountId = 'account-2'
-      assert.equal((await handler.getSilentAccounts(site)).shielded, 'zs-second')
+      assert.equal((await read()).shielded, 'zs-second')
       assert.deepEqual(
         [
           (await manager.getConnection(site)).boundWalletId,
@@ -413,14 +525,58 @@ test('first-party silent account reads authorize without restoring the Zcash run
         [account.walletId, account.accountId]
       )
       enabled.delete('account-2')
-      assert.equal(await handler.getSilentAccounts(site), null)
+      assert.equal(await read(), null)
       assert.equal((await manager.getConnection(site)).boundAccountId, account.accountId)
     })
   }
 })
 
+test('only the top-level official app can establish automatic consent for same-origin frames', async () => {
+  const { manager } = managerFixture()
+  const { handler } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  const site = 'https://app.zknoir.com'
+  const read = access =>
+    handler.handleRequest({
+      origin: access.siteKey,
+      method: 'zcash_getAddresses',
+      tabInfo: { access }
+    })
+  const embedded = resolveDappAccess(site, site)
+  await assert.rejects(read(embedded), /Not authorized/)
+  const addresses = await read(resolveDappAccess(site))
+  assert.equal(addresses.shielded, 'zs-first')
+  assert.deepEqual(await read(embedded), addresses)
+})
+
+test('automatic first-party consent never bypasses Zcash action approvals', async () => {
+  const { manager } = managerFixture()
+  const { handler } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  const site = 'https://app.zknoir.com'
+  const tabInfo = { access: resolveDappAccess(site) }
+  const transfer = { to: 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML', amount: '0.01' }
+  for (const [action, params] of [
+    ['sendTransaction', [transfer]],
+    ['sendTransaction', [{ ...transfer, fundingSource: 'transparent' }]],
+    ['signMessage', ['test message']],
+    ['shieldFunds', []]
+  ]) {
+    const reviews = []
+    handler.requestUserApprovalWithId = async (requester, type) => {
+      reviews.push([requester, type])
+      return { approved: false }
+    }
+    await assert.rejects(
+      handler.handleRequest({ origin: site, method: `zcash_${action}`, params, tabInfo }),
+      /User rejected/
+    )
+    assert.deepEqual(reviews, [[site, action]])
+  }
+})
+
 test('silent auto-connect respects site consent, unlock, and Zcash availability', async t => {
-  const site = 'https://noirdevelop.refburrow.top'
+  const site = 'https://app.zknoir.com'
   for (const boundary of ['third-party', 'revoked', 'selected-account', 'locked', 'disabled']) {
     await t.test(boundary, async () => {
       const { manager, storage } = managerFixture()
@@ -434,7 +590,9 @@ test('silent auto-connect respects site consent, unlock, and Zcash availability'
         await manager.setAuthorizedAccounts(site, {}, [account], account)
       if (boundary === 'locked') session.unlocked = false
       if (boundary === 'disabled') enabled.clear()
-      const result = await handler.getSilentAccounts(requestOrigin)
+      const result = await handler.getSilentAccounts(requestOrigin, {
+        access: resolveDappAccess(requestOrigin)
+      })
       if (boundary === 'selected-account') {
         assert.deepEqual(
           result.accounts.map(item => item.accountId),
@@ -505,42 +663,89 @@ test('legacy and batch Zcash site bindings stay isolated without changing the ac
   ])
   const { handler, state, runtime, session } = balanceHandlerFixture(manager)
   await handler.initialize()
+  const firstId = `${account.walletId}:${account.accountId}`
+  const secondId = `${second.walletId}:${second.accountId}`
+  state.getCurrentWallet().accounts[0].networkAddresses = {
+    mainnet: { bonsai: 'pq-first' },
+    testnet: { bonsai: 'other-network' }
+  }
+  session.getBonsaiSigner = async (_walletId, _network, index) => ({
+    address: index === 1 ? 'pq-second' : 'unexpected',
+    pubkey: 'not-for-connect'
+  })
+  const connect = () =>
+    handler.handleRequest({ method: 'zcash_requestAccounts', origin: secondSite })
   handler.requestUserApprovalWithId = async (_origin, action, data) => {
     assert.equal(action, 'connect')
-    assert.deepEqual(data.preselectedIds, [`${account.walletId}:${account.accountId}`])
-    return { approved: true, selectedIds: [`${second.walletId}:${second.accountId}`] }
+    assert.deepEqual(data.preselectedIds, [firstId])
+    return { approved: true, selectedIds: [secondId] }
   }
-
-  const connected = await handler.handleRequest({
-    method: 'zcash_requestAccounts',
-    origin: secondSite
-  })
+  await assert.rejects(connect(), /active Zcash account must remain authorized/)
+  handler.requestUserApprovalWithId = async () => {
+    state.currentAccountId = second.accountId
+    return { approved: true, selectedIds: [firstId, secondId] }
+  }
+  await assert.rejects(connect(), /active Zcash account changed/)
+  assert.deepEqual(await manager.getAuthorizedAccounts(secondSite), [])
+  await manager.setAuthorizedAccounts(secondSite, {}, [account], account)
+  handler.requestUserApprovalWithId = async (_origin, _action, data) => {
+    state.getCurrentWallet().accounts[0].networkAddresses.mainnet.bonsai = 'changed'
+    return { approved: true, selectedIds: data.preselectedIds }
+  }
+  await assert.rejects(connect(), /selected Zcash accounts changed/)
+  state.getCurrentWallet().accounts[0].networkAddresses.mainnet.bonsai = 'pq-first'
+  handler.requestUserApprovalWithId = async (_origin, _action, data) => {
+    assert.deepEqual(data.preselectedIds, [firstId, secondId])
+    assert.deepEqual(
+      data.accounts.map(item => item.addresses.bonsai),
+      ['pq-first', 'pq-second']
+    )
+    assert.deepEqual(
+      data.accounts.filter(item => item.required).map(item => item.id),
+      [secondId]
+    )
+    return { approved: true, selectedIds: data.preselectedIds }
+  }
+  const connected = await connect()
   assert.equal(connected.shielded, 'zs-second')
+  assert.equal(connected.bonsai, 'pq-second')
+  assert.equal('pubkey' in connected, false)
+  assert.deepEqual(connected.accounts[0].addresses, {
+    transparent: 't-second',
+    shielded: 'zs-second',
+    bonsai: 'pq-second'
+  })
+  assert.equal(connected.accounts[1].addresses.bonsai, 'pq-first')
+  assert.deepEqual(await handler.getSilentAccounts(secondSite), connected)
   assert.equal(state.currentWalletId, account.walletId)
-  assert.equal(state.currentAccountId, account.accountId)
+  assert.equal(state.currentAccountId, second.accountId)
+  assert.equal(await handler.getSilentAccounts(firstSite), null)
+  runtime.locked = true
+  const request = { method: 'zcash_getBalance', origin: secondSite }
+  const balances = await handler.handleRequest(request)
+  assert.equal(balances.total, '4')
+  assert.equal(balances.bonsai, '1')
+  assert.deepEqual(
+    balances.accounts.map(item => item.balance.bonsai),
+    ['1', '5']
+  )
+  const targeted = await handler.handleRequest({ ...request, params: [{ accountId: firstId }] })
+  assert.equal(targeted.bonsai, '5')
+  assert.equal(targeted.total, '8')
+  state.currentAccountId = account.accountId
   const legacy = await handler.getSilentAccounts(firstSite)
   assert.equal(legacy.shielded, 'zs-first')
   assert.deepEqual(
     legacy.accounts.map(item => item.accountId),
     [account.accountId]
   )
-  assert.equal((await handler.getSilentAccounts(secondSite)).shielded, 'zs-second')
-  runtime.locked = true
-  assert.equal(
-    (
-      await handler.handleRequest({
-        method: 'zcash_getBalance',
-        origin: secondSite
-      })
-    ).total,
-    '4'
-  )
+  assert.equal((await handler.getSilentAccounts(secondSite)).shielded, 'zs-first')
   assert.deepEqual(
     await handler.handleRequest({
       method: 'zcash_getAddresses',
       origin: firstSite
     }),
-    { transparent: 't-first', shielded: 'zs-first' }
+    { transparent: 't-first', shielded: 'zs-first', bonsai: 'pq-first' }
   )
 
   await manager.removeConnection(secondSite)
@@ -552,7 +757,7 @@ test('legacy and batch Zcash site bindings stay isolated without changing the ac
 
 test('Zcash dApps suspend the connection while the selected account has no Zcash', async t => {
   for (const [site, selection] of [
-    ['https://noirdevelop.refburrow.top', 'evm-only'],
+    ['https://app.zknoir.com', 'evm-only'],
     [origin, 'evm-only'],
     [origin, 'native-wallet']
   ]) {
@@ -599,7 +804,7 @@ test('Zcash dApps suspend the connection while the selected account has no Zcash
   }
 })
 
-async function verifySavedZcashSelection(site, kind, retainsSiteBinding) {
+async function verifySavedZcashSelection(site, kind) {
   const chainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
   const second = { walletId: account.walletId, accountId: 'account-2' }
   const { manager } = managerFixture()
@@ -648,32 +853,81 @@ async function verifySavedZcashSelection(site, kind, retainsSiteBinding) {
 
   await saveSelection([account])
   await handler.notifyAccountsChanged({ transparent: 't-second', shielded: 'zs-second' })
-  assert.equal(notifications.at(-1), retainsSiteBinding ? 'zs-first' : null)
-  assert.equal(
-    (await handler.getSilentAccounts(site))?.shielded,
-    retainsSiteBinding ? 'zs-first' : undefined
-  )
-  assert.deepEqual(await handler.getSessionAccounts(site), retainsSiteBinding ? ['zs-first'] : [])
+  assert.equal(notifications.at(-1), null)
+  assert.equal(await handler.getSilentAccounts(site), null)
+  assert.deepEqual(await handler.getSessionAccounts(site), [])
+  for (const method of ['zcash_getBalance', 'zcash_getPublicKey', 'zcash_signBonsaiMessage']) {
+    await assert.rejects(
+      handler.handleRequest({ origin: site, method, params: ['test'] }),
+      /Not authorized/
+    )
+  }
   assert.deepEqual(await manager.getAuthorizedAccounts(site), [account])
   state.currentAccountId = account.accountId
   assert.equal((await handler.getSilentAccounts(site))?.shielded, 'zs-first')
 }
 
 test('Zcash account changes follow the active account only within each approved selection', async t => {
-  for (const site of ['https://noirdevelop.refburrow.top', 'https://noirwallet.github.io']) {
+  for (const site of ['https://app.zknoir.com', 'https://noirwallet.github.io']) {
     for (const kind of ['legacy', 'CAIP-25']) {
-      await t.test(`${site} ${kind}`, () =>
-        verifySavedZcashSelection(site, kind, site === 'https://noirwallet.github.io')
-      )
+      await t.test(`${site} ${kind}`, () => verifySavedZcashSelection(site, kind))
     }
   }
+})
+
+test('ordinary Zcash reconnect replaces only the previous Zcash session selection', async () => {
+  const { manager } = managerFixture()
+  const { handler, state } = balanceHandlerFixture(manager)
+  const second = { walletId: account.walletId, accountId: 'account-2' }
+  const chainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+  const evm = {
+    chainId: 'eip155:1',
+    methods: ['eth_accounts'],
+    notifications: [],
+    accounts: [account]
+  }
+  await manager.setCaip25Session(
+    origin,
+    {},
+    [
+      { chainId, accounts: [account], binding: account },
+      { chainId: evm.chainId, accounts: [account], binding: account }
+    ],
+    {
+      scopes: [
+        { chainId, methods: ['zcash_getBalance'], notifications: [], accounts: [account] },
+        evm
+      ]
+    },
+    { accounts: [account, second], binding: account }
+  )
+  await handler.initialize()
+  const read = () => handler.handleRequest({ method: 'zcash_getBalance', origin })
+  assert.deepEqual(
+    (await read()).accounts.map(item => item.accountId),
+    [account.accountId]
+  )
+  state.currentAccountId = second.accountId
+  await assert.rejects(read(), /Not authorized/)
+  handler.requestUserApprovalWithId = async () => ({
+    approved: true,
+    selectedIds: [`${second.walletId}:${second.accountId}`]
+  })
+  const connected = await handler.handleRequest({ method: 'zcash_requestAccounts', origin })
+  assert.equal(connected.shielded, 'zs-second')
+  assert.deepEqual(
+    (await read()).accounts.map(item => item.accountId),
+    [second.accountId]
+  )
+  assert.deepEqual((await manager.getConnection(origin)).caip25Session.scopes, [evm])
 })
 
 test('Zcash Max uses the site-bound account and requested tier only after authorization', async () => {
   const { manager } = managerFixture()
   const bound = { walletId: account.walletId, accountId: 'account-2' }
   await manager.setAuthorizedAccounts(origin, {}, [bound], bound)
-  const { handler, runtime } = balanceHandlerFixture(manager)
+  const { handler, runtime, state } = balanceHandlerFixture(manager)
+  state.currentAccountId = bound.accountId
   await handler.initialize()
   const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
   const params = [{ to, fundingSource: 'transparent', feeTier: 'fast' }]
@@ -684,21 +938,13 @@ test('Zcash Max uses the site-bound account and requested tier only after author
   )
   const quote = { id: 'quote', standardMarginalFeeZats: 7300, expiresAt: Date.now() + 60000 }
   runtime.getWalletCore = async () => ({ getFeeQuote: async () => quote })
-  runtime.estimateMaxTransferFor = async (
-    walletId,
-    accountId,
-    destination,
-    memo,
-    rate,
-    source,
-    _debug,
-    quoteId
-  ) => {
+  runtime.estimatePayment = async (walletId, accountId, _core, payment) => {
     assert.deepEqual({ walletId, accountId }, bound)
-    assert.equal(destination, to)
-    assert.equal(source, 'transparent')
-    assert.equal(rate, marginalFeeForTier('fast', quote.standardMarginalFeeZats))
-    assert.equal(quoteId, quote.id)
+    assert.equal(payment.type, 'ESTIMATE_ZCASH_MAX_TRANSFER')
+    assert.equal(payment.to, to)
+    assert.equal(payment.fundingSource, 'transparent')
+    assert.equal(payment.marginalFeeZats, marginalFeeForTier('fast', quote.standardMarginalFeeZats))
+    assert.equal(payment.feeQuoteId, quote.id)
     return { maxAmountZats: '123456', feeZats: '87600' }
   }
   assert.deepEqual(await handler.handleRequest(request), {
@@ -707,11 +953,54 @@ test('Zcash Max uses the site-bound account and requested tier only after author
   })
 })
 
+test('Bonsai Max, send and shield bind the default receiver and never accept a changed approval fee', async () => {
+  const { manager } = managerFixture()
+  await manager.setAuthorizedAccounts(origin, {}, [account], account)
+  const { handler, state, runtime } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  const addresses = state.getAccount(account.walletId, account.accountId).addresses
+  addresses.bonsai =
+    'tu1ej886rq24fpfl53k0ku55z7a7fzeddvp3yksmxzupx4n867j60gzwax6kw8s5g8ukmlhc2g6h4vcq68r95p8a6zy'
+  const to = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
+  const transfer = { fundingSource: 'bonsai', to, amount: '0.001' }
+  runtime.getWalletCore = async () => ({})
+  runtime.runPaymentQuoteWithCatchUp = run => run()
+  runtime.estimatePayment = async (_wallet, _account, _core, payment) => {
+    assert.equal(payment.sourceAddress, addresses.bonsai)
+    assert.equal(payment.fundingSource, 'bonsai')
+    const maximum = payment.type === 'ESTIMATE_ZCASH_MAX_TRANSFER'
+    return {
+      amountZats: maximum ? '900000' : '100000',
+      ...(maximum && { maxAmountZats: '900000' }),
+      feeZats: '10000',
+      quoteId: 'a'.repeat(64)
+    }
+  }
+  const call = (method, params = []) => handler.handleRequest({ origin, method, params })
+  assert.deepEqual(await call('zcash_getMaxTransfer', [{ fundingSource: 'bonsai', to }]), {
+    maxAmount: '0.009',
+    fee: '0.0001'
+  })
+  const reviews = []
+  handler.requestUserApprovalWithId = async (_origin, action, data) => {
+    reviews.push([action, data.to, data.amount, data.bonsaiFeeZats])
+    return { approved: true, feeZats: 9999 }
+  }
+  await assert.rejects(call('zcash_sendTransaction', [transfer]), /Payment changed/)
+  await assert.rejects(call('zcash_shieldBonsaiFunds'), /Payment changed/)
+  await assert.rejects(call('zcash_shieldBonsaiFunds', [{ to }]), /does not accept/)
+  assert.deepEqual(reviews, [
+    ['sendTransaction', to, '0.001', '10000'],
+    ['shieldFunds', addresses.shielded, '0.009', '10000']
+  ])
+})
+
 test('during sync a site reads its bound balance and only pauses for a cache miss', async () => {
   const { manager } = managerFixture()
   const second = { walletId: account.walletId, accountId: 'account-2' }
   await manager.setAuthorizedAccounts(origin, {}, [second], second)
   const { handler, state, runtime, sync, setBalancesAvailable } = balanceHandlerFixture(manager)
+  state.currentAccountId = second.accountId
   await handler.initialize()
   sync.running = true
   const request = { method: 'zcash_getBalance', origin }
@@ -727,7 +1016,7 @@ test('during sync a site reads its bound balance and only pauses for a cache mis
   assert.deepEqual(refreshedWallets, [second.walletId])
   assert.equal(sync.pauses, 1)
   assert.equal(state.currentWalletId, account.walletId)
-  assert.equal(state.currentAccountId, account.accountId)
+  assert.equal(state.currentAccountId, second.accountId)
   setBalancesAvailable(false)
   runtime.refreshBalances = async () => {}
   await assert.rejects(handler.handleRequest(request), /Zcash balance is unavailable/)
@@ -776,7 +1065,7 @@ test('Zcash balance reads retain the site binding and recheck it after account r
         releaseResolution()
       }
 
-      if (change === 'none' || change === 'account') {
+      if (change === 'none') {
         const result = await reading
         assert.equal(result.total, balance.total)
         assert.deepEqual(
@@ -812,6 +1101,10 @@ test('hardware Zcash public keys stay bound to the site without enabling signing
       /not supported/
     )
     await assert.rejects(
+      handler.handleRequest({ origin, method: 'zcash_signBonsaiMessage', params: ['test'] }),
+      /software seed wallet/
+    )
+    await assert.rejects(
       handler.handleRequest({ origin, method: 'zcash_checkLendingMcaAccount' }),
       /not supported/
     )
@@ -822,6 +1115,60 @@ test('hardware Zcash public keys stay bound to the site without enabling signing
   await manager.removeConnection(origin)
   await assert.rejects(handler.handleRequest(request), /Not authorized/)
   clearIdentityCache()
+})
+
+test('Bonsai requests cannot select a receiver or fall back to transparent signing', async () => {
+  const { manager } = managerFixture()
+  const { handler } = balanceHandlerFixture(manager)
+  await handler.initialize()
+  await assert.rejects(
+    handler.handleRequest({
+      origin,
+      method: 'zcash_signBonsaiMessage',
+      params: ['test', { index: 1 }]
+    }),
+    /single message/
+  )
+  await assert.rejects(
+    handler.handleRequest({
+      origin,
+      method: 'zcash_signMessage',
+      params: ['test', { signingMode: 'bonsai' }]
+    }),
+    /Invalid signing mode/
+  )
+})
+
+test('Bonsai approval expires on identity changes and a late revocation discards the signature', async t => {
+  for (const change of ['account', 'network', 'lock', 'unlock again', 'revoke during signing']) {
+    await t.test(change, async () => {
+      const { manager } = managerFixture()
+      await manager.setAuthorizedAccounts(origin, {}, [account], account)
+      const { handler, state, session } = balanceHandlerFixture(manager)
+      await handler.initialize()
+      let signed = false
+      session.getBonsaiSigner = async () => ({
+        address: 'approved-address',
+        async sign() {
+          signed = true
+          await manager.removeConnection(origin)
+          return { address: 'approved-address', signature: 'signature', pubkey: 'pubkey' }
+        }
+      })
+      handler.createUserApprovalWithId = async () => {
+        if (change === 'account') state.currentAccountId = 'account-2'
+        if (change === 'network') state.currentNetwork = 'testnet'
+        if (change === 'lock') session.unlocked = false
+        if (change === 'unlock again') session.epoch = 'second'
+        return { approved: true }
+      }
+      await assert.rejects(
+        handler.handleRequest({ origin, method: 'zcash_signBonsaiMessage', params: ['test'] }),
+        /Wallet account or site connection changed/
+      )
+      assert.equal(signed, change === 'revoke during signing')
+    })
+  }
 })
 
 test('ready Zcash dApp identity operations leave sync running and discard revoked signatures', async () => {
@@ -851,7 +1198,7 @@ test('ready Zcash dApp identity operations leave sync running and discard revoke
       }
     }
   }
-  handler.requestUserApproval = async () => ({
+  handler.requestUserApprovalWithId = async () => ({
     ...account,
     approved: true,
     authorizationRevision: await manager.getAuthorizationRevision(origin)
@@ -1213,9 +1560,11 @@ test('EVM-only revoke advances its revision without consuming Zcash auto-connect
   assert.equal(await manager.canAutoConnect(origin), true)
 })
 
-test('first-party automatic sessions can refresh without consuming Zcash auto-connect', async () => {
+test('first-party automatic sessions can refresh without consuming Zcash auto-connect', async context => {
   const { manager, storage } = managerFixture()
-  const site = 'https://app.zknoir.com'
+  const site = 'https://preview.example'
+  globalThis.__PR_APP_ORIGIN__ = site
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
   const zcash = 'bip122:00040fe8ec8471911baa1db1266ea15d'
   const authorizations = [
     { chainId: zcash, accounts: [account], binding: account },
@@ -1229,6 +1578,9 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
   }
   await manager.setAuthorizedAccounts(site, {}, [account], account, { automatic: true })
   assert.equal(await manager.canAutoConnectSession(site), true)
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.deepEqual(await new DAppManager(storage).getAuthorizedAccounts(site), [])
+  globalThis.__PR_APP_ORIGIN__ = site
   await assert.rejects(
     manager.setCaip25Session(site, {}, authorizations, session, undefined, undefined, {
       automatic: true
@@ -1246,6 +1598,9 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
       { automatic: true }
     )
   }
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.equal(await new DAppManager(storage).getConnection(site), null)
+  globalThis.__PR_APP_ORIGIN__ = site
   const restored = new DAppManager(storage)
   assert.equal(await restored.canAutoConnectSession(site), true)
   assert.equal(await restored.canAutoConnect(site), true)
@@ -1259,16 +1614,34 @@ test('first-party automatic sessions can refresh without consuming Zcash auto-co
   })
   assert.equal(await restored.canAutoConnectSession(site), false)
   assert.equal(await restored.canAutoConnect(site), true)
+  delete globalThis.__PR_APP_ORIGIN__
+  assert.ok(await new DAppManager(storage).getCaip25Session(site))
 })
 
-test('automatic sessions respect exact origins, old manual grants, and explicit choices', async () => {
+test('automatic sessions respect exact origins, old manual grants, and explicit choices', async context => {
   const { manager, storage } = managerFixture()
-  const site = 'https://noirdevelop.refburrow.top'
+  const site = 'https://preview.example'
+  globalThis.__PR_APP_ORIGIN__ = site
+  context.after(() => Reflect.deleteProperty(globalThis, '__PR_APP_ORIGIN__'))
   const authorization = [{ chainId: 'eip155:1', accounts: [account], binding: account }]
   const session = {
     scopes: [{ chainId: 'eip155:1', methods: ['eth_accounts'], notifications: [] }]
   }
-  for (const untrusted of [origin, 'https://app.zknoir.com.evil.example']) {
+  const top = resolveDappAccess(site)
+  const sameSite = resolveDappAccess(site, site)
+  const crossSite = resolveDappAccess(site, 'https://app.zknoir.com')
+  const embedded = crossSite.siteKey
+  assert.equal(top.allowWorkbench, true)
+  assert.equal(sameSite.allowWorkbench, false)
+  assert.equal(crossSite.allowWorkbench, false)
+  assert.equal(canAutoAuthorize(embedded, top), false)
+  assert.equal(getDAppSessionScopeLimit(embedded), 16)
+  assert.equal(await manager.canAutoConnect(embedded), false)
+  await assert.rejects(
+    manager.setAuthorizedAccounts(embedded, {}, [account], account, { automatic: true }),
+    /authorization changed/
+  )
+  for (const untrusted of [origin, 'https://app.zknoir.com.evil.example', embedded]) {
     assert.equal(await manager.canAutoConnectSession(untrusted), false)
     await assert.rejects(
       manager.setCaip25Session(untrusted, {}, authorization, session, undefined, 0, {

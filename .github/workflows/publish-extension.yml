@@ -1,5 +1,8 @@
 name: '[Manual] Publish Accepted Extension'
-run-name: ${{ inputs.operation }} accepted build ${{ inputs.candidate_run_id }} attempt ${{ inputs.candidate_run_attempt }} source ${{ inputs.confirm_sha }}
+run-name: >-
+  ${{ inputs.operation == 'check-auth'
+    && 'Check Chrome Web Store authorization'
+    || format('v{0} · Publish Extension · Build #{1} attempt {2} source {3}', inputs.confirm_version || '?', inputs.candidate_run_id, inputs.candidate_run_attempt, inputs.confirm_sha) }}
 
 on:
   workflow_dispatch:
@@ -9,6 +12,10 @@ on:
         type: choice
         default: publish
         options: [publish, check-auth]
+      confirm_version:
+        description: Accepted extension version without the v prefix (required for publish)
+        required: false
+        type: string
       candidate_run_id:
         description: Successful candidate run ID (required for publish)
         required: false
@@ -84,6 +91,7 @@ jobs:
           CANDIDATE_RUN_ATTEMPT: ${{ inputs.candidate_run_attempt }}
           CANDIDATE_WORKFLOW_SHA: ${{ steps.candidate.outputs.workflow_sha }}
           CANDIDATE_EVENT: ${{ steps.candidate.outputs.candidate_event }}
+          CONFIRM_VERSION: ${{ inputs.confirm_version }}
           CONFIRM_SHA: ${{ inputs.confirm_sha }}
         run: node scripts/extension-release-gates.mjs publication release-assets
       - name: Publish accepted production ZIPs

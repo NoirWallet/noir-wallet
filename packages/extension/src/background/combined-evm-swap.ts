@@ -1,5 +1,9 @@
 import { createEvmWalletRuntimeError } from '@/core/chains/evm/runtime-contract'
-import { parseTransactionId, parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
+import {
+  parseTransactionId,
+  parseTransactionSegmentId,
+  parseRheaSwapTransactionBinding
+} from '@/core/transactions/domain'
 import type {
   RheaSwapTransactionBinding,
   TransactionAccountScope,
@@ -21,6 +25,7 @@ import {
 } from '@/infrastructure/chains/evm'
 import type { BackgroundEvmTransferRouter } from './evm-transfer-router'
 import type { EvmTransferExecutionMode } from './evm-transfer-controller'
+import { isGasStationFundingActivityGraph } from '@/infrastructure/persistence/repositories/transaction-repository-support'
 import { DedupPromise, SerialTaskQueue } from '@/lib/async-utils'
 import { getErrorCause } from '@/lib/errors'
 
@@ -69,6 +74,9 @@ export interface CombinedEvmSwapInput {
   readonly executionMode?: EvmTransferExecutionMode
   readonly feeBudgetWei: string
   readonly feeSelection: EvmFeeSelection
+  readonly existingTransactionId?: string
+  readonly existingSegmentId?: string
+  readonly gasStationBuffer?: boolean
 }
 
 interface AccountContext {
@@ -118,7 +126,9 @@ function parseInput(value: unknown): CombinedEvmSwapInput {
     !/^[1-9][0-9]{0,77}$/.test(input.feeBudgetWei) ||
     (input.executionMode !== undefined &&
       input.executionMode !== 'main' &&
-      input.executionMode !== 'private')
+      input.executionMode !== 'private') ||
+    (input.existingTransactionId === undefined) !== (input.existingSegmentId === undefined) ||
+    (input.gasStationBuffer !== undefined && typeof input.gasStationBuffer !== 'boolean')
   )
     throw new CombinedEvmSwapReviewError('invalid-input')
   return {
@@ -127,7 +137,14 @@ function parseInput(value: unknown): CombinedEvmSwapInput {
     binding: parseRheaSwapTransactionBinding(input.binding),
     executionMode: input.executionMode ?? 'main',
     feeBudgetWei: input.feeBudgetWei,
-    feeSelection: parseEvmFeeSelection(input.feeSelection)
+    feeSelection: parseEvmFeeSelection(input.feeSelection),
+    ...(input.existingTransactionId === undefined
+      ? {}
+      : {
+          existingTransactionId: parseTransactionId(input.existingTransactionId),
+          existingSegmentId: parseTransactionSegmentId(input.existingSegmentId)
+        }),
+    ...(input.gasStationBuffer === true ? { gasStationBuffer: true } : {})
   }
 }
 
@@ -312,7 +329,12 @@ export class CombinedEvmSwap {
     const issue = getCombinedApprovalReviewIssue({ binding, quote: view, build, plan, summary })
     if (issue) throw new CombinedEvmSwapReviewError(issue)
     await this.options.validateQuote(binding, input.executionMode ?? 'main')
-    const limit = getReviewedCombinedSwapFeeLimit(plan, summary.fields, input.feeBudgetWei)
+    const limit = getReviewedCombinedSwapFeeLimit(
+      plan,
+      summary.fields,
+      input.feeBudgetWei,
+      input.gasStationBuffer === true
+    )
     if (!limit) throw new CombinedEvmSwapReviewError('fee-budget-changed')
     return {
       maxFeePerGasWei: limit.maxFeePerGasWei.toString(),
@@ -327,8 +349,13 @@ export class CombinedEvmSwap {
     const { input, scope } = record
     const readReviewed = async (id: string, fingerprint: string) => {
       const persisted = await this.options.readGraph(scope, id)
+      // Gas Station keeps a created placeholder under the reserved Swap ID until signing.
       const pending =
-        !persisted || persisted.root.status === 'prepared' || persisted.root.status === 'approved'
+        !persisted ||
+        persisted.root.status === 'created' ||
+        persisted.root.status === 'prepared' ||
+        persisted.root.status === 'approved' ||
+        isGasStationFundingActivityGraph(persisted)
           ? await router.readPendingGraph(scope, id, fingerprint)
           : null
       const graph = pending?.graph ?? persisted
@@ -520,7 +547,10 @@ export class CombinedEvmSwap {
         {
           maxFeePerGas: BigInt(feeLimit.maxFeePerGasWei),
           maximumFee: BigInt(feeLimit.swapFeeWei)
-        }
+        },
+        input.existingTransactionId,
+        input.existingSegmentId,
+        input.gasStationBuffer === true
       )
     } catch (error) {
       if (error instanceof EvmTransactionError) {

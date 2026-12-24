@@ -49,10 +49,3 @@ export function resolveShieldZcashVaultEntry(input: {
     canEnableZcash
   })
 }
-
-export function shieldZcashEnablePath(
-  walletId: string,
-  accountId: string
-): `/account-networks?walletId=${string}&accountId=${string}` {
-  return `/account-networks?walletId=${encodeURIComponent(walletId)}&accountId=${encodeURIComponent(accountId)}`
-}

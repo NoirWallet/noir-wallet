@@ -149,6 +149,7 @@ export function attachShieldFundingRuntime(
 }
 
 export async function handleShieldDappChainRequest(input: {
+  readonly checkDocument?: () => Promise<void>
   readonly method: string
   readonly params: unknown
   readonly origin: string
@@ -194,13 +195,23 @@ export async function handleShieldDappChainRequest(input: {
       scope: await readShieldScope(),
       readScope: readShieldScope,
       walletConnected: async (origin, scope) => {
+        await input.checkDocument?.()
         const revision =
-          input.method === 'shield_receive'
+          input.method === 'shield_receive' ||
+          input.method === 'shield_transfer' ||
+          input.method === 'shield_approveFourMeme' ||
+          input.method === 'shield_signFourMemeMessage' ||
+          input.method === 'shield_executeFourMemeMcaFunding' ||
+          input.method === 'shield_setFourMemeStatus' ||
+          input.method === 'shield_getFourMemePayer' ||
+          input.method === 'shield_getFourMemeMcaFunding' ||
+          input.method === 'shield_quoteFourMemeMcaSetup' ||
+          input.method === 'shield_getFourMemeMcaSetupStatus'
             ? await dappManager.getAuthorizationRevision(origin)
             : undefined
         if (authorizationRevision !== undefined && authorizationRevision !== revision) return false
         const connection = await dappManager.getConnection(origin)
-        if (!connection) return false
+        if (!connection || connection.origin !== origin) return false
         const authorized = connectionAuthorizesAccountForWalletStatus(connection, {
           walletId: scope.keyDomainId,
           accountId: scope.accountId

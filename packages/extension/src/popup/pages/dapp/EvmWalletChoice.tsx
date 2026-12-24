@@ -5,20 +5,19 @@ import type { EvmWalletChoiceRequest, EvmWalletOption } from '@/lib/evm-wallet-p
 import { PageHeader } from '../../components/common/PageHeader'
 import { Button } from '../../components/ui/button'
 import { finishExtensionPrompt } from '@/popup/services/extension-prompt-surface'
+import { presentDAppSite, type DAppSite } from '@/popup/services/dapp-site'
 
-function parseChoice(value: unknown, requestId: string): EvmWalletChoiceRequest | null {
+type WalletChoice = Omit<EvmWalletChoiceRequest, 'origin'> & { readonly site: DAppSite }
+
+function parseChoice(value: unknown, requestId: string): WalletChoice | null {
   if (!value || typeof value !== 'object' || !('result' in value)) return null
   const request = value.result
   if (!request || typeof request !== 'object') return null
   if (!('requestId' in request) || request.requestId !== requestId) return null
-  if (!('origin' in request) || typeof request.origin !== 'string') return null
+  if (!('origin' in request)) return null
+  const site = presentDAppSite(request.origin)
+  if (!site) return null
   if (!('wallets' in request) || !Array.isArray(request.wallets)) return null
-  try {
-    const url = new URL(request.origin)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
-  } catch {
-    return null
-  }
   if (
     request.wallets.length === 0 ||
     !request.wallets.every(
@@ -35,7 +34,7 @@ function parseChoice(value: unknown, requestId: string): EvmWalletChoiceRequest 
     )
   )
     return null
-  return request as EvmWalletChoiceRequest
+  return { requestId, wallets: request.wallets, site }
 }
 
 function WalletIcon({ wallet }: { wallet: EvmWalletOption }) {
@@ -69,7 +68,8 @@ export function EvmWalletChoice() {
   const { t } = useTranslation()
   const [searchParams] = useSearchParams()
   const requestId = searchParams.get('requestId') ?? ''
-  const [request, setRequest] = useState<EvmWalletChoiceRequest | null>(null)
+  const [loadedRequest, setRequest] = useState<WalletChoice | null>(null)
+  const request = loadedRequest?.requestId === requestId ? loadedRequest : null
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [completed, setCompleted] = useState(false)
@@ -130,13 +130,20 @@ export function EvmWalletChoice() {
     }
   }
 
-  const host = request ? new URL(request.origin).host : null
+  const site = request?.site
 
   return (
     <div className="page-container">
       <PageHeader title={t('dapp.chooseWallet')} />
       <div className="page-content min-h-0 space-y-3">
-        {host && <p className="break-all text-sm text-muted">{host}</p>}
+        {site && (
+          <div className="wrap-anywhere text-sm text-muted">
+            <p>{site.domain}</p>
+            {site.embeddingHost && (
+              <p className="text-xs">{t('dapp.embeddedBy', { host: site.embeddingHost })}</p>
+            )}
+          </div>
+        )}
         {loading && (
           <p role="status" className="text-sm text-muted">
             {t('dapp.loadingWallets')}

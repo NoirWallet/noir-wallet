@@ -7,6 +7,7 @@ import { SIGNING_ACCOUNT_INDEX } from '@/config/wallet'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import { getBitcoinChainId } from '@/core/chains/registry'
+import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { KeyDomainId } from '@/core/keyring/domain'
 import type { PreparedSigningCommand, SigningCommandId, SigningResult } from '@/core/keyring/ports'
@@ -27,9 +28,10 @@ import {
 } from '@/lib/wallet-metadata-storage'
 import { credentialSession } from './credential-session'
 import { ChromeTaskPeaStore } from './task-pea'
+import { readZcashOneClickRuntime, readZcashOneClickSync } from './zcash-one-click-access'
 import type { OneClickAccount, OneClickTokenScope } from './one-click-status-client'
 import type { OneClickChallenge } from '@/services/swap/one-click-status-api'
-import type { FundingSource } from '@/types/wallet'
+import type { AccountData, FundingSource, WalletItem } from '@/types/wallet'
 
 const storage = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
@@ -72,23 +74,48 @@ function zcashP2pkh(address: string, scope: OneClickAccount): boolean {
   }
 }
 
+function canSignZcashOneClick(
+  wallet: WalletItem,
+  account: AccountData,
+  network: OneClickAccount['network']
+): boolean {
+  return (
+    (wallet.keySource ?? 'software') === 'software' &&
+    !wallet.privateKeyScope &&
+    isAccountNetworkEnabled(account, network, 'zcash')
+  )
+}
+
+async function restoreZcashOneClickCore(scope: OneClickAccount): Promise<ZcashWalletCore | null> {
+  const runtime = readZcashOneClickRuntime()
+  const ready = runtime.getReadyAccountCore(scope.walletId, scope.accountId)
+  if (ready) return ready
+  if (!(await credentialSession.bindZcashCredential(scope.walletId))) return null
+  if (!(await runtime.restoreFromCredentialSession(scope.walletId, scope.accountId))) return null
+  const restored = runtime.getReadyAccountCore(scope.walletId, scope.accountId)
+  if (restored) return restored
+  const core = await runtime.getWalletCore(scope.walletId, scope.accountId)
+  return core.isReady() ? core : null
+}
+
 async function runZcashOneClickIdentity<T>(
   scope: OneClickAccount,
   operation: (core: ZcashWalletCore) => Promise<T>,
   timeoutMs?: number
 ): Promise<T> {
-  const { backgroundZcashWalletRuntime } = await import('./zcash-wallet-runtime')
   const { walletId, accountId } = scope
   await credentialSession.getCredentialBinding(walletId)
-  const core = backgroundZcashWalletRuntime.getReadyAccountCore(walletId, accountId)
+  const runtime = readZcashOneClickRuntime()
+  const core = runtime.getReadyAccountCore(walletId, accountId)
   if (core) return operation(core)
 
-  const { withTxSyncPause } = await import('./sync-scheduler')
-  return withTxSyncPause(
+  return readZcashOneClickSync().withTxSyncPause(
     walletId,
     async () => {
       await credentialSession.getCredentialBinding(walletId)
-      return operation(await backgroundZcashWalletRuntime.getWalletCore(walletId, accountId))
+      const restored = await restoreZcashOneClickCore(scope)
+      if (!restored) throw new Error('Zcash 1Click signer is unavailable')
+      return operation(restored)
     },
     timeoutMs
   )
@@ -100,7 +127,7 @@ export async function resolveZcashOneClickViewer(
   fundingSource: FundingSource
 ): Promise<OneClickViewer | undefined> {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone') {
+  if (!owner || !canSignZcashOneClick(owner.wallet, owner.account, scope.network)) {
     return undefined
   }
   if (fundingSource === 'transparent') {
@@ -121,8 +148,7 @@ export async function resolveZcashOneClickViewer(
 
 async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
   const owner = await loadOneClickWallet(scope)
-  if (!owner || owner.wallet.keySource === 'ledger' || owner.wallet.keySource === 'keystone')
-    return null
+  if (!owner || !canSignZcashOneClick(owner.wallet, owner.account, scope.network)) return null
   const addresses = owner.account.networkAddresses?.[scope.network] ?? owner.account.addresses
   const derived = scope.viewer.signingMode === 'derived'
   if (
@@ -140,7 +166,6 @@ async function resolveZcashSigningTarget(scope: OneClickTokenScope) {
 async function resolveZcashSigner(scope: OneClickTokenScope) {
   if (!(await resolveZcashSigningTarget(scope))) return null
   return async (challenge: OneClickChallenge) => {
-    const { WalletSyncNotIdleError } = await import('./sync-scheduler')
     return runZcashOneClickIdentity(
       scope,
       async core => {
@@ -164,8 +189,11 @@ async function resolveZcashSigner(scope: OneClickTokenScope) {
       Math.min(20_000, challenge.expiresAt - Date.now())
     ).catch(error => {
       if (
-        error instanceof WalletSyncNotIdleError ||
-        (error instanceof Error && isRetryableWalletRpcError(error.message))
+        readZcashOneClickSync().isWalletSyncNotIdleError(error) ||
+        (error instanceof Error &&
+          (isRetryableWalletRpcError(error.message) ||
+            error.message === 'Wallet not unlocked' ||
+            error.message === 'Zcash 1Click signer is unavailable'))
       )
         return null
       throw error

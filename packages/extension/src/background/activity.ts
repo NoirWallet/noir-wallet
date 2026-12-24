@@ -29,6 +29,10 @@ import {
   createConfiguredActivityHistorySources
 } from '@/infrastructure/activity'
 import {
+  gasStationFundingIncomingHashes,
+  readGasStationFundingTasks
+} from './gas-station-funding-task'
+import {
   BITCOIN_ACTIVITY_HISTORY_LIMITS,
   IndexedDbBitcoinDiscoveryRepository,
   isActiveBitcoinAddressObservation,
@@ -1001,7 +1005,9 @@ export function createBackgroundActivityCoordinator(
           }
         }
       : {}),
-    filterLocalGraphs
+    filterLocalGraphs,
+    loadHiddenIncomingHashes: async scope =>
+      gasStationFundingIncomingHashes(await readGasStationFundingTasks(), scope)
   })
   return Object.assign(coordinator, { refreshSwapReceipt })
 }

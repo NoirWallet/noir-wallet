@@ -1,8 +1,13 @@
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
-import { resolveRheaPrivateTransferToken, type RheaSwapQuoteMode } from '@/core/services/rhea-swap'
+import {
+  resolveRheaPrivateTransferToken,
+  type RheaSwapEvmTransactionPlan,
+  type RheaSwapQuoteMode
+} from '@/core/services/rhea-swap'
 import { preferWalletEvmQuoteToken, toWalletEvmQuoteToken } from './token-address-discovery'
 import type { ConfidentialFundingPreview } from '@/core/services/confidential-funding'
 import { formatBaseUnitDecimalAmount, formatFeeAmount } from '@/lib/number-format'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
 import { evmWalletClient, type EvmFeeEstimate } from './evm-wallet-client'
 import { rheaSwapClient } from './rhea-swap-client'
 import { requiredRheaEvmApproval } from './rhea-evm-approval'
@@ -29,6 +34,15 @@ export interface BalanceTransferEstimate {
     readonly raw: string
     readonly symbol: string
     readonly decimals: number
+  }
+  readonly sourceEvmFee?: {
+    readonly gasLimit: string
+    readonly maxFeePerGasWei: string | null
+    readonly maxPriorityFeePerGasWei: string | null
+    readonly gasPriceWei: string | null
+    readonly transactionType?: 'legacy' | 'eip1559'
+    readonly tierMaximumFeeWei?: EvmFeeEstimate['tierMaximumFeeWei']
+    readonly l1FeeWei?: string
   }
   readonly time: string
 }
@@ -57,6 +71,78 @@ export function clusterTransferEstimate(
   }
 }
 
+async function estimateDirectSourceNetworkFee(
+  input: {
+    readonly asset: PortfolioAssetView
+    readonly chain: PortfolioChainView
+    readonly nativeFeeAsset: PortfolioAssetView
+    readonly sender: string
+    readonly executionMode: 'main' | 'private'
+    readonly feeSelection?: EvmFeeSelection
+    readonly stationPaysGas?: boolean
+    readonly signal: AbortSignal
+  },
+  plan: RheaSwapEvmTransactionPlan
+): Promise<Required<Pick<BalanceTransferEstimate, 'sourceNetworkFee' | 'sourceEvmFee'>>> {
+  const approval = await requiredRheaEvmApproval({
+    approval: plan.approval,
+    chainId: input.chain.chain.id,
+    owner: input.sender,
+    executionMode: input.executionMode,
+    getTokenAllowance: evmWalletClient.getTokenAllowance
+  })
+  const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
+  const feeOptions = {
+    executionMode: input.executionMode,
+    ...(input.feeSelection ? { feeSelection: input.feeSelection } : {}),
+    ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+  }
+  const fees: EvmFeeEstimate[] = []
+  for (const call of calls) {
+    input.signal.throwIfAborted()
+    const forApproval = call === approval?.transaction
+    // Native Direct plans with empty calldata are plain transfers.
+    fees.push(
+      input.asset.asset.kind === 'native' && call.data === '0x' && !forApproval
+        ? await evmWalletClient.estimateTransferFee(
+            {
+              assetId: input.asset.asset.id,
+              recipient: call.to,
+              amountRaw: call.value
+            },
+            feeOptions
+          )
+        : await evmWalletClient.estimateContractCallFee(
+            {
+              chainId: input.chain.chain.id,
+              contractAddress: call.to,
+              valueRaw: call.value,
+              calldata: call.data
+            },
+            feeOptions
+          )
+    )
+  }
+  input.signal.throwIfAborted()
+  const lastFee = fees[fees.length - 1]!
+  return {
+    sourceNetworkFee: {
+      raw: fees.reduce((sum, item) => sum + BigInt(item.maximumFeeWei), 0n).toString(),
+      symbol: input.nativeFeeAsset.metadata.symbol,
+      decimals: input.nativeFeeAsset.metadata.decimals
+    },
+    sourceEvmFee: {
+      gasLimit: lastFee.gasLimit,
+      maxFeePerGasWei: lastFee.maxFeePerGasWei,
+      maxPriorityFeePerGasWei: lastFee.maxPriorityFeePerGasWei,
+      gasPriceWei: lastFee.gasPriceWei ?? null,
+      transactionType: lastFee.transactionType,
+      ...(lastFee.tierMaximumFeeWei ? { tierMaximumFeeWei: lastFee.tierMaximumFeeWei } : {}),
+      ...(lastFee.l1FeeWei ? { l1FeeWei: lastFee.l1FeeWei } : {})
+    }
+  }
+}
+
 export async function estimateDirectTransfer(input: {
   readonly asset: PortfolioAssetView
   readonly chain: PortfolioChainView
@@ -68,6 +154,8 @@ export async function estimateDirectTransfer(input: {
   readonly executionMode: 'main' | 'private'
   readonly slippageBps: number
   readonly quoteMode: RheaSwapQuoteMode
+  readonly feeSelection?: EvmFeeSelection
+  readonly stationPaysGas?: boolean
   readonly signal: AbortSignal
 }): Promise<BalanceTransferEstimate> {
   const match = /^eip155:([1-9][0-9]*)$/.exec(input.chain.chain.id)
@@ -130,10 +218,11 @@ export async function estimateDirectTransfer(input: {
       ) {
         throw new Error('Cross-chain transfer execution is unavailable')
       }
+      let plan: RheaSwapEvmTransactionPlan | null = null
       if (input.executionMode === 'private') {
         if (review.execution.kind !== 'evm-transaction')
           throw new Error('Cross-chain transfer execution is unavailable')
-        const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
+        plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
         input.signal.throwIfAborted()
         if (
           plan.quoteHandle !== review.quoteHandle ||
@@ -144,10 +233,28 @@ export async function estimateDirectTransfer(input: {
         )
           throw new Error('Cross-chain transfer execution is unavailable')
       }
-      return {
+      const result: BalanceTransferEstimate = {
         expiresAt: Math.min(quote.expiresAt ?? Infinity, Date.now() + 30_000),
         routeFeeRaw: null,
         time: formatTransferTime(review.timeEstimateSeconds, DIRECT_MAXIMUM_MINUTES)
+      }
+      // A route quote remains useful when RPC cannot estimate its source gas.
+      try {
+        if (review.execution.kind !== 'evm-transaction' || !input.nativeFeeAsset) return result
+        if (!plan) {
+          plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
+          input.signal.throwIfAborted()
+        }
+        return {
+          ...result,
+          ...(await estimateDirectSourceNetworkFee(
+            { ...input, nativeFeeAsset: input.nativeFeeAsset },
+            plan
+          ))
+        }
+      } catch {
+        input.signal.throwIfAborted()
+        return result
       }
     }
     let result: BalanceTransferEstimate = {
@@ -166,41 +273,13 @@ export async function estimateDirectTransfer(input: {
       if (review.execution.kind !== 'evm-transaction') return result
       const plan = await rheaSwapClient.getEvmTransactionPlan(quote.quoteHandle)
       input.signal.throwIfAborted()
-      const approval = await requiredRheaEvmApproval({
-        approval: plan.approval,
-        chainId: input.chain.chain.id,
-        owner: input.sender,
-        executionMode: input.executionMode,
-        getTokenAllowance: evmWalletClient.getTokenAllowance
-      })
-      const calls = [...(approval ? [approval.transaction] : []), plan.transaction]
-      const fees: EvmFeeEstimate[] = []
-      for (const call of calls) {
-        input.signal.throwIfAborted()
-        fees.push(
-          await evmWalletClient.estimateContractCallFee(
-            {
-              chainId: input.chain.chain.id,
-              contractAddress: call.to,
-              valueRaw: call.value,
-              calldata: call.data
-            },
-            { executionMode: input.executionMode }
-          )
-        )
-      }
-      input.signal.throwIfAborted()
+      if (!input.nativeFeeAsset) return result
       return {
         ...result,
-        ...(input.nativeFeeAsset
-          ? {
-              sourceNetworkFee: {
-                raw: fees.reduce((sum, item) => sum + BigInt(item.maximumFeeWei), 0n).toString(),
-                symbol: input.nativeFeeAsset.metadata.symbol,
-                decimals: input.nativeFeeAsset.metadata.decimals
-              }
-            }
-          : {})
+        ...(await estimateDirectSourceNetworkFee(
+          { ...input, nativeFeeAsset: input.nativeFeeAsset },
+          plan
+        ))
       }
     } catch {
       input.signal.throwIfAborted()

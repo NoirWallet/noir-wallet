@@ -3,6 +3,7 @@ import { supportsEvmPrivateExecution } from '@/core/chains/evm'
 import type { SigningSummary } from '@/core/keyring/domain'
 import {
   parseTransactionId,
+  parseTransactionSegmentId,
   parseNearIntentsTransactionBinding,
   parseRheaSwapTransactionBinding,
   type RheaSwapTransactionBinding,
@@ -161,7 +162,10 @@ export class BackgroundEvmTransferController {
     executionAccount?: PeaEvmExecutionAccount,
     rheaSwapBindingValue?: unknown,
     debugRequestId?: string,
-    ignoredPendingTransactionIdValue?: string
+    ignoredPendingTransactionIdValue?: string,
+    existingTransactionIdValue?: string,
+    existingSegmentIdValue?: string,
+    gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
     const nearIntentsBinding =
@@ -183,6 +187,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM transfer execution account is ambiguous')
+    }
+    if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
+      throw new Error('Invalid EVM Gas Station buffer flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -228,7 +235,14 @@ export class BackgroundEvmTransferController {
             ...(scopedRheaSwapBinding === undefined
               ? {}
               : { rheaSwapBinding: scopedRheaSwapBinding }),
-            ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId })
+            ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId }),
+            ...(existingTransactionIdValue === undefined
+              ? {}
+              : { existingTransactionId: parseTransactionId(existingTransactionIdValue) }),
+            ...(existingSegmentIdValue === undefined
+              ? {}
+              : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {})
           })
         )
       )
@@ -239,7 +253,8 @@ export class BackgroundEvmTransferController {
     intentValue: unknown,
     feeSelectionValue?: unknown,
     executionModeValue: unknown = 'main',
-    executionAccount?: PeaEvmExecutionAccount
+    executionAccount?: PeaEvmExecutionAccount,
+    stationPaysGasValue?: unknown
   ): Promise<EvmFeeEstimate> {
     const intent = parseEvmTransferIntent(intentValue)
     const feeSelection =
@@ -249,6 +264,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM transfer execution account is ambiguous')
+    }
+    if (stationPaysGasValue !== undefined && typeof stationPaysGasValue !== 'boolean') {
+      throw new Error('Invalid EVM station gas payment flag')
     }
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
@@ -266,7 +284,8 @@ export class BackgroundEvmTransferController {
         ...(selectedExecutionAccount === undefined
           ? {}
           : { executionAccount: selectedExecutionAccount }),
-        ...(feeSelection === undefined ? {} : { feeSelection })
+        ...(feeSelection === undefined ? {} : { feeSelection }),
+        ...(stationPaysGasValue === true ? { stationPaysGas: true } : {})
       })
     })
   }
@@ -275,7 +294,8 @@ export class BackgroundEvmTransferController {
     intentValue: unknown,
     feeSelectionValue?: unknown,
     executionModeValue: unknown = 'main',
-    executionAccount?: PeaEvmExecutionAccount
+    executionAccount?: PeaEvmExecutionAccount,
+    stationPaysGasValue?: unknown
   ): Promise<EvmFeeEstimate> {
     const intent = parseEvmContractCallIntent(intentValue)
     const feeSelection = parseEvmFeeSelection(
@@ -286,6 +306,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM contract call execution account is ambiguous')
+    }
+    if (stationPaysGasValue !== undefined && typeof stationPaysGasValue !== 'boolean') {
+      throw new Error('Invalid EVM station gas payment flag')
     }
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
@@ -303,7 +326,8 @@ export class BackgroundEvmTransferController {
         ...(selectedExecutionAccount === undefined
           ? {}
           : { executionAccount: selectedExecutionAccount }),
-        feeSelection
+        feeSelection,
+        ...(stationPaysGasValue === true ? { stationPaysGas: true } : {})
       })
     })
   }
@@ -316,7 +340,10 @@ export class BackgroundEvmTransferController {
     executionModeValue: unknown = 'main',
     debugRequestId?: string,
     reviewedFeeBudget?: EvmReviewedFeeBudget,
-    ignoredPendingTransactionIdValue?: string
+    ignoredPendingTransactionIdValue?: string,
+    existingTransactionIdValue?: string,
+    existingSegmentIdValue?: string,
+    gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
     const rheaSwapBinding =
@@ -335,6 +362,9 @@ export class BackgroundEvmTransferController {
     }
     if (executionAccount !== undefined && executionModeValue !== 'main') {
       throw new Error('EVM contract call execution account is ambiguous')
+    }
+    if (gasStationBufferValue !== undefined && typeof gasStationBufferValue !== 'boolean') {
+      throw new Error('Invalid EVM Gas Station buffer flag')
     }
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
@@ -372,6 +402,13 @@ export class BackgroundEvmTransferController {
               ? {}
               : { executionAccount: selectedExecutionAccount }),
             ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId }),
+            ...(existingTransactionIdValue === undefined
+              ? {}
+              : { existingTransactionId: parseTransactionId(existingTransactionIdValue) }),
+            ...(existingSegmentIdValue === undefined
+              ? {}
+              : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {}),
             ...(context.keyDomainSource.kind === 'hardware'
               ? {
                   signingMode:

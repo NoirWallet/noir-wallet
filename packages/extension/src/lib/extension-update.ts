@@ -21,6 +21,7 @@ interface ExtensionUpdateBase {
 
 export interface AvailableExtensionUpdate extends ExtensionUpdateBase {
   status: 'available'
+  releaseNotes?: ProductReleaseNotes[]
 }
 
 interface DetectedExtensionUpdate extends ExtensionUpdateBase {
@@ -127,21 +128,22 @@ export function parseProductReleaseNotesManifest(
   return { version: release.version, changes: release.changes }
 }
 
-export function shouldNotifyExtensionUpdate(
+export function selectExtensionUpdateNotes(
   value: unknown,
   currentVersion: string,
   availableVersion: string
-): boolean {
+): ProductReleaseNotes[] {
   if (!isVersion(currentVersion)) {
     throw new Error(`Invalid current extension version: ${currentVersion}`)
   }
   if (!isVersion(availableVersion)) {
     throw new Error(`Invalid available extension version: ${availableVersion}`)
   }
-  if (compareVersions(currentVersion, availableVersion) >= 0) return false
+  if (compareVersions(currentVersion, availableVersion) >= 0) return []
 
   const releases = parseReleaseNotesManifest(value)
-  let shouldNotify = false
+  const milestones: ProductReleaseNotes[] = []
+  let target: ProductReleaseNotes | undefined
 
   for (const [version, entry] of Object.entries(releases)) {
     if (!isVersion(version)) {
@@ -154,34 +156,58 @@ export function shouldNotifyExtensionUpdate(
       continue
     }
 
-    if (parseReleaseNotesEntry(entry, version).notifyUpdate) {
-      shouldNotify = true
-    }
+    const { changes, notifyUpdate } = parseReleaseNotesEntry(entry, version)
+    if (notifyUpdate) milestones.push({ version, changes })
+    else if (version === availableVersion) target = { version, changes }
   }
 
-  return shouldNotify
+  if (milestones.length === 0) return []
+  if (target) milestones.push(target)
+  return milestones.sort((left, right) => compareVersions(right.version, left.version))
 }
 
-export function isExtensionUpdateState(value: unknown): value is ExtensionUpdateState {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+function parseCachedNotes(
+  value: unknown,
+  availableVersion: string
+): ProductReleaseNotes[] | undefined {
+  if (!Array.isArray(value) || !value.length) return undefined
+  const notes: ProductReleaseNotes[] = []
+  try {
+    for (const entry of value) {
+      assertRecord(entry, 'cached release notes')
+      const { version, changes } = entry
+      if (!isVersion(version) || compareVersions(version, availableVersion) > 0) return undefined
+      if (notes.length && compareVersions(version, notes[notes.length - 1].version) >= 0) {
+        return undefined
+      }
+      notes.push({ version, changes: parseReleaseNotesEntry({ changes }, version).changes })
+    }
+  } catch {
+    return undefined
+  }
+  return notes
+}
 
-  const state = value as Record<string, unknown>
-  if (!isVersion(state.version)) return false
-  if (
-    typeof state.detectedAt !== 'number' ||
-    !Number.isFinite(state.detectedAt) ||
-    state.detectedAt <= 0
-  ) {
-    return false
+export function parseExtensionUpdateState(value: unknown): ExtensionUpdateState | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+
+  const { version, detectedAt, status, releaseNotes } = value as Record<string, unknown>
+  if (!isVersion(version)) return null
+  if (typeof detectedAt !== 'number' || !Number.isFinite(detectedAt) || detectedAt <= 0) {
+    return null
   }
 
-  return state.status === 'available' || state.status === 'detected'
+  if (status === 'detected') return { status, version, detectedAt }
+  if (status !== 'available') return null
+  const state: AvailableExtensionUpdate = { status, version, detectedAt }
+  const notes = parseCachedNotes(releaseNotes, version)
+  if (notes) state.releaseNotes = notes
+  return state
 }
 
 export async function readExtensionUpdateState(): Promise<ExtensionUpdateState | null> {
   const stored = await chrome.storage.local.get(EXTENSION_UPDATE_STORAGE_KEY)
-  const value = stored[EXTENSION_UPDATE_STORAGE_KEY]
-  return isExtensionUpdateState(value) ? value : null
+  return parseExtensionUpdateState(stored[EXTENSION_UPDATE_STORAGE_KEY])
 }
 
 export async function writeExtensionUpdateState(state: ExtensionUpdateState): Promise<void> {

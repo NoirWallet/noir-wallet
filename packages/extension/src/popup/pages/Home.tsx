@@ -6,11 +6,7 @@ import { PageTabsList, PageTabsTrigger } from '../components/common/PageTabs'
 import { DAppConnectPrompt } from '../components/dapp/DAppConnectPrompt'
 import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
-import { AccountSwitcher } from '../components/account/AccountSwitcher'
 import type { useAccountSwitch } from '../hooks/useAccountSwitch'
-import { AccountTotalValue } from '../components/account/AccountTotalValue'
-import { resolveAccountPortfolioValue } from '../services/account-list-model'
-import { selectZcashUsdPrice } from '../hooks/useAssetPrices'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
 import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
 import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
@@ -33,9 +29,7 @@ import { getAccountDisplayName } from '@/lib/format'
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
 import { useSpeedUp } from '../hooks/useSpeedUp'
 import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
-import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
-import { SidebarModeToggle } from '../components/shell/SidebarModeToggle'
 import { HomeAdBanner } from '../components/shell/HomeAdBanner'
 import { TransportIntroSheet } from '../components/shell/TransportIntroSheet'
 import { WalletActionButton } from '@/popup/components/portfolio/WalletActionButton'
@@ -108,6 +102,7 @@ import {
   withTaskWalletsTotal
 } from '../services/task-wallets-presentation'
 import { TaskWalletsHomeRow } from '../components/portfolio/TaskWalletsHomeRow'
+import { Header } from './home/header'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
   __ENABLED_CHAIN_FEATURE_FLAGS__
@@ -348,6 +343,29 @@ export function Home({
   const hardwareWallet =
     storageV2Account?.walletSource.kind === 'hardware' ||
     isZcashHardwareKeySource(currentWallet?.keySource)
+  const selectedNetworkFamilies = currentAccount?.networkSelections?.[currentNetwork]
+  const localZcashOnlyAccount = Boolean(
+    selectedNetworkFamilies?.length && selectedNetworkFamilies.every(family => family === 'zcash')
+  )
+  const catalogZcashOnlyAccount = Boolean(
+    storageV2Account &&
+    storageV2Account.networks.length > 0 &&
+    storageV2Account.networks.every(network => network.chain.family === 'zcash')
+  )
+  const hardwareNetworksPending =
+    !storageV2Account &&
+    isZcashHardwareKeySource(currentWallet?.keySource) &&
+    (accountNetworksLoading || accountContextChanging)
+  // Gas Station identity signing is unavailable for Ledger accounts.
+  const ledgerAccount = storageV2Account
+    ? storageV2Account.walletSource.kind === 'hardware' &&
+      storageV2Account.walletSource.hardware.vendor === 'ledger'
+    : currentWallet?.keySource === 'ledger'
+  const showGasStationEntry =
+    !ledgerAccount &&
+    (storageV2Account
+      ? !catalogZcashOnlyAccount
+      : !localZcashOnlyAccount && !hardwareNetworksPending)
   const modeActionsReady =
     !accountContextChanging &&
     (hardwareWallet || !supportsEvmDAppExecutionMode || dappExecutionMode.ready)
@@ -591,7 +609,6 @@ export function Home({
     {
       bnbUsd: findAssetPrice(assetPrices, BNB_PRICE_ASSET_ID)?.priceUsd ?? null
     },
-    undefined,
     t
   )
   const portfolioDisplay = resolveHomeAssetDomainDisplay({
@@ -793,81 +810,30 @@ export function Home({
   return (
     <div className="page-container min-h-0 overflow-hidden" data-home-domain={assetDomain}>
       {defaultProvider && <TransportIntroSheet eligible={Boolean(currentWallet)} />}
-      <header className="home-wallet-header flex h-14 shrink-0 items-center justify-between gap-3 px-4">
-        <AccountSwitcher
-          key={modeScopeKey}
-          switching={Boolean(switchingTo)}
-          onSwitchAccount={onSwitchAccount}
-          accountName={accountDisplayName}
-          renderAccountTotal={account => (
-            <AccountTotalValue
-              snapshot={
-                account.active && balanceDisplay.totals.all !== null
-                  ? { totalUsd: balanceDisplay.totals.all, complete: !balanceDisplay.partial.all }
-                  : resolveAccountPortfolioValue(
-                      account.walletId,
-                      account.accountId,
-                      network,
-                      portfolioValues,
-                      balances,
-                      selectZcashUsdPrice(assetPrices, network)
-                    )
-              }
-              hidden={balancesHidden}
-              className="max-w-[65%] shrink-0 truncate text-right text-sm font-semibold"
-            />
-          )}
-          accountIdentity={effectiveAccount}
-          accountCatalog={switchingTo ? null : accountCatalog}
-          publicAccountCatalog={switchingTo?.catalog ?? publicAccountCatalog}
-          accountCatalogError={accountNetworksError}
-          defaultEvmMode={walletMode}
-          className="min-w-0"
-        />
-        <div
-          data-testid="home-header-actions"
-          inert={Boolean(switchingTo)}
-          className="flex items-center justify-end"
-        >
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-label={t('portfolio.openMenu')}
-                title={t('portfolio.menu')}
-                className="wallet-interactive flex size-7 items-center justify-center rounded-md hover:bg-white/10 active:bg-white/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
-              >
-                <Icon icon="lucide:menu" width={21} height={21} />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="end" sideOffset={8} className="w-48 border-white/10 p-1">
-              <SidebarModeToggle compact />
-              {(
-                [
-                  ['accounts', 'lucide:wallet', '/account-list'],
-                  ['dappConnections', 'lucide:plug', '/dapp-connections'],
-                  ['settings', 'lucide:settings', '/settings']
-                ] as const
-              ).map(([label, icon, path]) => (
-                <button
-                  key={path}
-                  type="button"
-                  onClick={() =>
-                    path === '/dapp-connections' ? void handleDAppClick() : navigate.navigate(path)
-                  }
-                  disabled={
-                    path === '/dapp-connections' && (!modeActionsReady || modeSwitchPending)
-                  }
-                  className="wallet-interactive flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm hover:bg-white/5 active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Icon icon={icon} width={16} height={16} />
-                  {t(`portfolio.${label}`)}
-                </button>
-              ))}
-            </PopoverContent>
-          </Popover>
-        </div>
-      </header>
+      <ExtensionUpdateBanner inert={Boolean(switchingTo)} />
+      <Header
+        scopeKey={modeScopeKey}
+        switching={Boolean(switchingTo)}
+        onSwitchAccount={onSwitchAccount}
+        accountName={accountDisplayName}
+        total={balanceDisplay.totals.all}
+        totalPartial={balanceDisplay.partial.all}
+        portfolioValues={portfolioValues}
+        balances={balances}
+        assetPrices={assetPrices}
+        network={network}
+        balancesHidden={balancesHidden}
+        accountIdentity={effectiveAccount}
+        accountCatalog={switchingTo ? null : accountCatalog}
+        publicAccountCatalog={switchingTo?.catalog ?? publicAccountCatalog}
+        accountCatalogError={accountNetworksError}
+        defaultEvmMode={walletMode}
+        className="min-w-0"
+        modeActionsReady={modeActionsReady}
+        modeSwitchPending={modeSwitchPending}
+        showGasStationEntry={showGasStationEntry}
+        onDAppClick={handleDAppClick}
+      />
 
       <div
         ref={homeScrollRegion}
@@ -923,8 +889,6 @@ export function Home({
             onOpen={openTaskWorkbench}
           />
         )}
-
-        <ExtensionUpdateBanner />
 
         <div
           data-testid="home-mode-content"
@@ -1116,13 +1080,6 @@ export function Home({
                       <Icon icon="lucide:arrow-right" width={14} aria-hidden="true" />
                     </Button>
                   </section>
-                ) : !multichainPortfolio && portfolioLoadStatus === 'error' ? (
-                  <InlineError
-                    className="mx-5 my-3"
-                    message={t('portfolio.loadPortfolioFailed')}
-                    retryLabel={t('common.retry')}
-                    onRetry={() => void refreshPortfolio(true)}
-                  />
                 ) : (
                   <MultichainPortfolioPanel
                     domain={assetDomain}

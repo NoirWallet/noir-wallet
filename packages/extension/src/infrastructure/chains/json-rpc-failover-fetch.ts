@@ -1,4 +1,5 @@
 import { FetchError, request, withFetchBatchTimeout, type RequestPurpose } from '@/lib/fetch'
+import { broadcastTransaction } from './transaction-broadcast'
 
 interface RpcEndpoint {
   readonly url: string
@@ -18,17 +19,27 @@ interface JsonRpcRequestOptions {
   readonly purpose?: RequestPurpose
 }
 
-type JsonRpcHttpResponse =
+export type JsonRpcHttpResponse =
   | { readonly ok: false; readonly status: number }
   | { readonly ok: true; readonly validJson: false }
   | { readonly ok: true; readonly validJson: true; readonly body: unknown }
 
-export type JsonRpcTransport = (
+export type JsonRpcTransport = <Result>(
   url: string,
   request: JsonRpcRequest,
-  options: JsonRpcRequestOptions,
+  options: JsonRpcRequestOptions & {
+    readonly decode: (response: JsonRpcHttpResponse) => Result
+    readonly isRejection?: (error: unknown) => boolean
+  },
   fetcher?: typeof fetch
-) => Promise<JsonRpcHttpResponse>
+) => Promise<Result>
+
+export const directJsonRpcTransport: JsonRpcTransport = async (
+  url,
+  request,
+  { decode, isRejection: _isRejection, ...options },
+  fetcher
+) => decode(await fetchJsonRpcResponse(url, request, options, fetcher))
 
 export async function fetchJsonRpcResponse(
   url: string,
@@ -84,15 +95,50 @@ export function createJsonRpcFailoverFetch(
   const verified = new Set<string>()
   let activeIndex = 0
 
-  return async (_input, request, options, fetcher = fetchImplementation) => {
+  async function verify(url: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    if (verified.has(url)) return
+    await attest(url, signal)
+    signal.throwIfAborted()
+    verified.add(url)
+  }
+
+  return async (
+    _input,
+    request,
+    { decode, isRejection, ...options },
+    fetcher = fetchImplementation
+  ) => {
     const { method, id } = request
-    const mayRetry =
-      method !== 'sendTransaction' &&
-      method !== 'broadcast_tx_async' &&
-      method !== 'broadcast_tx_commit'
-    let lastError: unknown
     const startIndex = activeIndex
-    return withFetchBatchTimeout(
+    const submit = (url: string, signal: AbortSignal) =>
+      fetchJsonRpcResponse(url, request, { ...options, signal }, fetcher)
+    if (method === 'sendTransaction' || method === 'broadcast_tx_async') {
+      const ordered = [...endpoints.slice(startIndex), ...endpoints.slice(0, startIndex)]
+      return withFetchBatchTimeout(
+        options.timeoutMs,
+        signal =>
+          broadcastTransaction(
+            ordered,
+            async ({ url }, attemptSignal) => {
+              await verify(url, attemptSignal)
+              try {
+                const response = await submit(url, attemptSignal)
+                attemptSignal.throwIfAborted()
+                return decode(response)
+              } catch (error) {
+                if (!attemptSignal.aborted && !isRejection?.(error)) verified.delete(url)
+                throw error
+              }
+            },
+            { signal, isRejection, url: endpoint => endpoint.url }
+          ),
+        options.signal
+      )
+    }
+    const mayRetry = method !== 'broadcast_tx_commit'
+    let lastError: unknown
+    const response = await withFetchBatchTimeout(
       options.timeoutMs,
       async signal => {
         for (let offset = 0; offset < endpoints.length; offset += 1) {
@@ -100,11 +146,7 @@ export function createJsonRpcFailoverFetch(
           const index = (startIndex + offset) % endpoints.length
           const url = endpoints[index].url
           try {
-            if (!verified.has(url)) {
-              await attest(url, signal)
-              signal.throwIfAborted()
-              verified.add(url)
-            }
+            await verify(url, signal)
           } catch (error) {
             if (!FetchError.canRetry(error)) throw error
             verified.delete(url)
@@ -113,12 +155,7 @@ export function createJsonRpcFailoverFetch(
             continue
           }
           try {
-            const response = await fetchJsonRpcResponse(
-              url,
-              request,
-              { ...options, signal },
-              fetcher
-            )
+            const response = await submit(url, signal)
             signal.throwIfAborted()
             if (mayRetry && isRetryableJsonRpcResponse(response, id)) {
               lastError = new Error('RPC endpoint returned an invalid or unavailable response')
@@ -139,5 +176,6 @@ export function createJsonRpcFailoverFetch(
       },
       options.signal
     )
+    return decode(response)
   }
 }

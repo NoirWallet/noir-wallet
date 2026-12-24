@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { ChromeSessionEvmDAppOperationStore } from '../../../src/background/evm-dapp-operation-store.ts'
+import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 
 function storageHarness(initial = {}) {
   const values = { ...initial }
@@ -34,15 +35,18 @@ const record = Object.freeze({
 })
 
 test('persists dApp operation provenance across service-worker instances and scopes it to Account', async () => {
-  const harness = storageHarness()
-  await new ChromeSessionEvmDAppOperationStore(harness.storage).put(record)
+  for (const origin of [record.origin, dappSiteKey(record.origin, 'https://host.example')]) {
+    const { storage } = storageHarness()
+    const operation = { ...record, origin }
+    await new ChromeSessionEvmDAppOperationStore(storage).put(operation)
 
-  const restored = new ChromeSessionEvmDAppOperationStore(harness.storage)
-  await expect(restored.listForScope('wallet:test', 'account:test')).resolves.toEqual([record])
-  await expect(restored.listForScope('wallet:test', 'account:other')).resolves.toEqual([])
-
-  await restored.delete(record.transactionId)
-  await expect(restored.listForScope('wallet:test', 'account:test')).resolves.toEqual([])
+    const restored = new ChromeSessionEvmDAppOperationStore(storage)
+    const list = () => restored.listForScope(record.keyDomainId, record.accountId)
+    await expect(list()).resolves.toEqual([operation])
+    await expect(restored.listForScope(record.keyDomainId, 'account:other')).resolves.toEqual([])
+    await restored.delete(record.transactionId)
+    await expect(list()).resolves.toEqual([])
+  }
 })
 
 test('rejects forged origins and storage-key mismatches', async () => {

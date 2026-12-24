@@ -1,0 +1,105 @@
+import { useState, type ReactNode } from 'react'
+import { useTranslation } from '@/i18n'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import type { EvmFeeSelection } from '@/infrastructure/chains/evm'
+import { CustomGasDialog } from '@/popup/components/transaction/NetworkFeeTierPicker'
+import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
+import { GasStationPanel, type GasStationFeeView } from './panel'
+import { useNavigate } from '../../../provider/Router'
+import type { GasStationQuoteTarget } from './operation'
+
+export type { GasStationQuoteTarget } from './operation'
+
+export interface GasStationCustomGasDialog {
+  readonly selection: EvmFeeSelection
+  readonly amount: string
+  readonly symbol: string
+  readonly customDefaults?: EvmFeeDefaults | null
+  readonly feeModel?: 'eip1559' | 'legacy'
+  readonly onSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
+}
+
+export interface GasStationPanelPreviewModel {
+  readonly operation: GasStationQuoteTarget
+  readonly balanceScope: string | null
+  readonly fee: GasStationFeeView
+  readonly payer: 'token' | 'station'
+  readonly onPayerChange: (payer: 'token' | 'station') => void
+  readonly customGas?: GasStationCustomGasDialog
+}
+
+interface GasStationPanelPreviewProps extends GasStationPanelPreviewModel {
+  readonly children: ReactNode
+}
+
+export function GasStationPanelPreview({
+  children,
+  operation,
+  balanceScope,
+  fee,
+  payer,
+  onPayerChange,
+  customGas
+}: GasStationPanelPreviewProps) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [customGasOpen, setCustomGasOpen] = useState(false)
+  const navigate = useNavigate()
+
+  return (
+    <>
+      <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal={false}>
+        <PopoverPrimitive.Trigger asChild>
+          <button
+            type="button"
+            aria-label={t('gasStation.gasOptions')}
+            aria-expanded={open}
+            className="inline-flex min-w-0 border-0 bg-transparent p-0 text-inherit"
+          >
+            {children}
+          </button>
+        </PopoverPrimitive.Trigger>
+        <PopoverPrimitive.Portal>
+          <PopoverPrimitive.Content
+            side="bottom"
+            align="end"
+            sideOffset={8}
+            onOpenAutoFocus={event => event.preventDefault()}
+            onCloseAutoFocus={event => event.preventDefault()}
+            className="z-50 outline-none"
+          >
+            <GasStationPanel
+              operation={operation}
+              balanceScope={balanceScope}
+              fee={{
+                ...fee,
+                onEditCustom: () => {
+                  setOpen(false)
+                  setCustomGasOpen(true)
+                }
+              }}
+              payer={payer}
+              onPayerChange={onPayerChange}
+              onDeposit={() => {
+                setOpen(false)
+                navigate.navigate('/gas-station')
+              }}
+            />
+          </PopoverPrimitive.Content>
+        </PopoverPrimitive.Portal>
+      </PopoverPrimitive.Root>
+      {customGas && (
+        <CustomGasDialog
+          open={customGasOpen}
+          onOpenChange={setCustomGasOpen}
+          selection={customGas.selection}
+          amount={customGas.amount}
+          symbol={customGas.symbol}
+          customDefaults={customGas.customDefaults}
+          feeModel={customGas.feeModel}
+          onSelectionChange={customGas.onSelectionChange}
+        />
+      )}
+    </>
+  )
+}

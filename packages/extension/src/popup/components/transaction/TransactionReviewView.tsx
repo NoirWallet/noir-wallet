@@ -101,6 +101,8 @@ interface TransactionReviewViewProps {
   readonly confirmTone?: 'default' | 'warning'
   readonly confirming?: boolean
   readonly submitting?: boolean
+  readonly submissionTitle?: string
+  readonly submissionDescription?: string
   readonly preparing?: boolean
   readonly confirmDisabled?: boolean
   readonly cancelDisabled?: boolean
@@ -119,6 +121,7 @@ export function SendReviewDialog({
   description,
   active = true,
   approving,
+  cancelDisabled,
   onCancel,
   onConfirm
 }: {
@@ -127,11 +130,13 @@ export function SendReviewDialog({
   readonly description: string
   readonly active?: boolean
   readonly approving: boolean
+  readonly cancelDisabled?: boolean
   readonly onCancel: () => void
   readonly onConfirm: () => void
 }) {
   const { t } = useTranslation()
   const title = t('send.confirmSend')
+  const closeDisabled = cancelDisabled ?? approving
   return (
     <TransactionReviewDialog
       open={active && review !== null}
@@ -140,7 +145,7 @@ export function SendReviewDialog({
       description={description}
       fullHeight={approving}
       onOpenChange={open => {
-        if (!open && !approving) onCancel()
+        if (!open && !closeDisabled) onCancel()
       }}
     >
       {review && (
@@ -152,7 +157,7 @@ export function SendReviewDialog({
           amountPrefix="-"
           confirming={approving}
           submitting={approving}
-          cancelDisabled={approving}
+          cancelDisabled={closeDisabled}
           onCancel={onCancel}
           onConfirm={onConfirm}
         />
@@ -183,6 +188,8 @@ export function TransactionReviewView({
   confirmTone = 'default',
   confirming = false,
   submitting = false,
+  submissionTitle,
+  submissionDescription,
   preparing = false,
   confirmDisabled = false,
   cancelDisabled = false,
@@ -195,11 +202,12 @@ export function TransactionReviewView({
     return (
       <TransactionResult
         status="loading"
-        title={t('send.submitting')}
+        title={submissionTitle ?? t('send.submitting')}
+        description={submissionDescription}
         titleId={titleId}
         layout={figma ? 'single-asset' : 'default'}
         onClose={figma && showTitle ? onCancel : undefined}
-        closeDisabled={cancelDisabled || confirming}
+        closeDisabled={cancelDisabled}
       >
         <div>
           <TransactionResultDetailRow label={t('send.amount')}>

@@ -71,6 +71,14 @@ import {
 } from './raw-wallet-engine'
 import { bindMultichainVaultPassword } from './password-binding'
 import { deriveTaskPeaPrivateKey } from './task-pea-key'
+import {
+  deriveFourMemeAddress,
+  fourMemeDerivationPath,
+  signFourMemeMessage,
+  signFourMemeTransaction,
+  signFourMemeTypedData
+} from './four-meme-key'
+import { decryptMultichainVaultSeed } from './four-meme-vault'
 
 const DEFAULT_MAX_PENDING_SIGNING = 64
 const DEFAULT_SIGNING_TTL_MS = 5 * 60_000
@@ -532,10 +540,14 @@ export class MultichainWorkerRuntime {
         return this.getCredentialState(command)
       case 'account.derive-public':
         return this.derivePublicAccount(command)
+      case 'account.derive-four-meme':
+        return this.deriveFourMemeAccount(command)
       case 'signing.prepare':
         return this.prepareSigning(command)
       case 'signing.confirm':
         return this.confirmSigning(command)
+      case 'signing.sign-four-meme':
+        return this.signFourMeme(command)
       case 'signing.verify':
         return this.verifySigning(command)
       case 'signing.cancel':
@@ -961,6 +973,109 @@ export class MultichainWorkerRuntime {
     const session = this.sessions.get(binding.keyDomainId)
     return Object.freeze({
       state: session && matchesBinding(session, binding) ? 'unlocked' : 'locked'
+    })
+  }
+
+  private async withFourMemeSeed<T>(
+    command: KeyringCommand,
+    run: (seed: Uint8Array) => Promise<T> | T
+  ): Promise<T> {
+    const binding = requireCredentialBinding(command)
+    const session = this.requireSession(binding)
+    if (session.kind !== 'mnemonic') throw new KeyringError('UNSUPPORTED_OPERATION')
+    const credential = parseInput(() => {
+      const value = readRecord(command.payload, `${command.operation} payload`)
+      return Object.freeze({
+        vault: parseRawEncryptedVault(value.vault),
+        password: parseSecret(value.password)
+      })
+    }, 'INVALID_CREDENTIAL')
+    const vaultPassword = await bindMultichainVaultPassword(credential.password)
+    let seed: Uint8Array | undefined
+    try {
+      seed = await decryptMultichainVaultSeed(credential.vault, vaultPassword)
+      return await run(seed)
+    } catch (error) {
+      if (error instanceof KeyringError) throw error
+      throw new KeyringError('INVALID_CREDENTIAL')
+    } finally {
+      seed?.fill(0)
+    }
+  }
+
+  private deriveFourMemeAccount(command: KeyringCommand) {
+    const request = parseInput(() => {
+      const value = readRecord(command.payload, 'account.derive-four-meme payload')
+      assertExactKeys(
+        value,
+        ['vault', 'password', 'accountIndex', 'addressIndex'],
+        [],
+        'account.derive-four-meme payload'
+      )
+      return Object.freeze({
+        accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX),
+        addressIndex: readSafeInteger(value.addressIndex, 'addressIndex', MAX_BIP32_INDEX)
+      })
+    })
+    return this.withFourMemeSeed(command, seed =>
+      Object.freeze({
+        address: deriveFourMemeAddress(seed, request.accountIndex, request.addressIndex),
+        derivationPath: fourMemeDerivationPath(request.accountIndex, request.addressIndex)
+      })
+    )
+  }
+
+  private signFourMeme(command: KeyringCommand) {
+    const request = parseInput(() => {
+      const value = readRecord(command.payload, 'signing.sign-four-meme payload')
+      const kind = readLiteral(value.kind, ['transaction', 'message', 'typed-data'], 'kind')
+      const required =
+        kind === 'transaction'
+          ? ['vault', 'password', 'accountIndex', 'addressIndex', 'kind', 'transaction']
+          : kind === 'message'
+            ? ['vault', 'password', 'accountIndex', 'addressIndex', 'kind', 'message']
+            : ['vault', 'password', 'accountIndex', 'addressIndex', 'kind', 'typedDataJson']
+      assertExactKeys(value, required, [], 'signing.sign-four-meme payload')
+      return Object.freeze({
+        accountIndex: readSafeInteger(value.accountIndex, 'accountIndex', MAX_BIP32_INDEX),
+        addressIndex: readSafeInteger(value.addressIndex, 'addressIndex', MAX_BIP32_INDEX),
+        kind,
+        transaction: kind === 'transaction' ? readRecord(value.transaction, 'transaction') : null,
+        message: kind === 'message' ? readString(value.message, 'message', 8_192) : null,
+        typedDataJson:
+          kind === 'typed-data' ? readString(value.typedDataJson, 'typedDataJson', 65_536) : null
+      })
+    })
+    return this.withFourMemeSeed(command, async seed => {
+      const address = deriveFourMemeAddress(seed, request.accountIndex, request.addressIndex)
+      if (request.kind === 'transaction' && request.transaction) {
+        const signed = await signFourMemeTransaction(
+          seed,
+          request.accountIndex,
+          request.addressIndex,
+          request.transaction as never
+        )
+        return Object.freeze({ address, signedTransaction: signed })
+      }
+      if (request.kind === 'message' && request.message) {
+        const signature = await signFourMemeMessage(
+          seed,
+          request.accountIndex,
+          request.addressIndex,
+          request.message
+        )
+        return Object.freeze({ address, signature })
+      }
+      if (request.kind === 'typed-data' && request.typedDataJson) {
+        const signature = await signFourMemeTypedData(
+          seed,
+          request.accountIndex,
+          request.addressIndex,
+          JSON.parse(request.typedDataJson) as never
+        )
+        return Object.freeze({ address, signature })
+      }
+      throw new KeyringError('INVALID_COMMAND')
     })
   }
 

@@ -170,9 +170,9 @@ test.describe('Speed Up replacement lifecycle', () => {
     }
   })
 
-  for (const route of ['payment', 'RHEA swap', 'Confidential swap'])
+  for (const route of ['payment', 'shield', 'RHEA swap', 'Confidential swap'])
     test(`a reviewed NU8 ${route} is claimed once and preserves uncertain submission`, () => {
-      const swap = route !== 'payment'
+      const swap = route.endsWith('swap')
       const review = {
         intent: 'payment',
         sourceAddress: 'source',
@@ -206,6 +206,7 @@ test.describe('Speed Up replacement lifecycle', () => {
         from: 'source',
         fromType: 'bonsai',
         nu8: review,
+        ...(route === 'shield' && { type: 'shield' }),
         ...(swap ? { type: 'swap', depositAddress, quoteBinding } : {})
       })
       const binding = {

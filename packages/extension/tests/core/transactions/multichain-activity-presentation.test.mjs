@@ -22,11 +22,31 @@ import {
   getClusterSettledDestination,
   getActivitySwapSourceMethodLabel,
   hasMatchingActivityTokenIcons,
+  isGasStationDepositActivity,
   isAccountModeTransfer
 } from '../../../src/popup/services/multichain-activity-presentation.ts'
 
 const transactionHash = `0x${'a'.repeat(64)}`
 const replacementTransactionHash = `0x${'b'.repeat(64)}`
+
+test('Gas Station deposit activity is labeled by its reviewed protocol intent, not by token symbols', () => {
+  const item = {
+    kind: 'swap',
+    snapshot: {
+      protocol: { provider: 'near-intents', kind: 'swap', userAction: 'gas-station-deposit' }
+    }
+  }
+  expect(isGasStationDepositActivity(item)).toBe(true)
+  expect(
+    getActivityRouteTitle(item, { sourceNetwork: 'Ethereum', destinationNetwork: 'NEAR' })
+  ).toBe('Gas Station Deposit')
+  expect(
+    isGasStationDepositActivity({
+      ...item,
+      snapshot: { protocol: { ...item.snapshot.protocol, userAction: undefined } }
+    })
+  ).toBe(false)
+})
 
 test('Activity observations stay scoped and never regress a terminal transaction', () => {
   const current = {

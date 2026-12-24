@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - 'packages/sdk/**'
+      - 'packages/extension/src/config/networks.ts'
       - 'packages/zcash-verify/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
@@ -19,7 +20,6 @@ on:
       - 'scripts/ci-validated-scope.mjs'
       - 'scripts/sdk-release.mjs'
       - 'scripts/sdk-package-check.mjs'
-      - 'scripts/run-core-tests.mjs'
       - 'scripts/register-test-loader.mjs'
       - 'scripts/typescript-test-loader.mjs'
       - '.github/workflows/publish-sdk.yml'

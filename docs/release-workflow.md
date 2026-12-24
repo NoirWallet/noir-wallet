@@ -68,7 +68,7 @@ Set the extension package version to `2.0.0-beta.N` and add its matching `CHANGE
 
 ### Release notes
 
-`CHANGELOG.md` holds developer-oriented GitHub Release notes; `packages/web/public/changelog.json` holds the concise notes shown on the website. Set `notifyUpdate: true` to prompt users to restart when Chrome offers an update that includes this release. The wallet prompt does not display the notes. Give each meaningful user-visible feature or important fix its own bullet, but combine minor fixes where appropriate. Do not pad the list or include internal refactors, tests, CI, or dependency updates unless they materially affect users. Keep the wording plain and specific. The changelog schema permits 1–8 bullets of at most 120 characters each; verify the current schema before changing this format.
+`CHANGELOG.md` holds developer-oriented GitHub Release notes; `packages/web/public/changelog.json` holds the concise notes shown on the website and in the wallet. Set `notifyUpdate: true` to prompt users to restart when Chrome offers an update that includes this release. The prompt shows notes for the offered version and any intervening releases marked `notifyUpdate: true`, newest first. Give each meaningful user-visible feature or important fix its own bullet, but combine minor fixes where appropriate. Do not pad the list or include internal refactors, tests, CI, or dependency updates unless they materially affect users. Keep the wording plain and specific. The changelog schema permits 1–8 bullets of at most 120 characters each; verify the current schema before changing this format.
 
 ### 1. Prepare and review the release source
 
@@ -90,7 +90,7 @@ After all jobs succeed, open the `v2.0.0-rc.…` prerelease on the repository's 
 
 ### 3. Promote the accepted artifact
 
-After acceptance, open **Actions → Publish Accepted Extension → Run workflow** from `main`. Leave `operation=publish` selected and enter the accepted `candidate_run_id`, `candidate_run_attempt`, and `confirm_sha`. This separate action is the production publication confirmation.
+After acceptance, open **Actions → Publish Accepted Extension → Run workflow** from `main`. Leave `operation=publish` selected and enter `confirm_version` (the accepted version without `v`, e.g. `2.0.0`), `candidate_run_id`, `candidate_run_attempt`, and `confirm_sha`. Publication stops if the version does not match the accepted artifact.
 
 The workflow verifies the candidate's origin before creating the GitHub Release and `v2.0.0` tag. It downloads and publishes the accepted ZIPs without rebuilding. With store automation enabled, separate `sign`, `upload`, `submit`, and `notify` jobs then process the production ZIP.
 

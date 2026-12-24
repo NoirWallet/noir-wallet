@@ -5,11 +5,8 @@ import {
   readEvmWalletPreference,
   type EvmWalletChoiceRequest
 } from '@/lib/evm-wallet-preference'
-import {
-  getContentScriptSenderOrigin,
-  isOwnExtensionRouteSender,
-  isTrustedExtensionSender
-} from '@/lib/runtime-message-security'
+import { isOwnExtensionRouteSender, isTrustedExtensionSender } from '@/lib/runtime-message-security'
+import { bindDappDocument, getDappSender } from './dapp-document'
 import {
   isAssignedSidePanelPromptSender,
   openExtensionPrompt,
@@ -36,10 +33,11 @@ async function requestWalletChoice(
   walletsValue: unknown,
   sender: chrome.runtime.MessageSender
 ): Promise<string> {
-  const origin = getContentScriptSenderOrigin(sender, chrome.runtime.id)
+  const requester = getDappSender(sender)
   const sourceTabId = sender.tab?.id
   const sourceWindowId = sender.tab?.windowId
-  if (!origin || sourceTabId === undefined) throw new Error('Unauthorized wallet choice request.')
+  if (!requester || sourceTabId === undefined)
+    throw new Error('Unauthorized wallet choice request.')
   const wallets = parseEvmWalletOptions(walletsValue).map(wallet =>
     wallet.id === 'noir'
       ? { id: 'noir', name: 'Noir Wallet', icon: chrome.runtime.getURL('icons/icon128.png') }
@@ -47,15 +45,17 @@ async function requestWalletChoice(
   )
   if (wallets.length === 0) throw new Error('No other EVM wallet was found. Refresh and try again.')
   if (wallets.length === 1) return wallets[0].id
+  const source = await bindDappDocument(requester.frame, 'evm', 'wallet_choice')
   if (
     pendingChoices.size >= 8 ||
     [...pendingChoices.values()].some(choice => choice.sourceTabId === sourceTabId)
   ) {
+    source?.dispose()
     throw new Error('A wallet selection is already open.')
   }
 
   const requestId = crypto.randomUUID()
-  const request: EvmWalletChoiceRequest = { requestId, origin, wallets }
+  const request: EvmWalletChoiceRequest = { requestId, origin: requester.access.siteKey, wallets }
   return new Promise<string>((resolve, reject) => {
     let settled = false
     const finish = (walletId: string | null, error?: string) => {
@@ -66,6 +66,7 @@ async function requestWalletChoice(
       chrome.tabs.onRemoved.removeListener(onTabRemoved)
       chrome.tabs.onUpdated.removeListener(onTabUpdated)
       choice.session?.finish()
+      source?.dispose()
       if (walletId) resolve(walletId)
       else reject(new Error(error ?? 'Wallet selection was cancelled.'))
     }
@@ -80,6 +81,7 @@ async function requestWalletChoice(
     }
     const timer = setTimeout(() => finish(null, 'Wallet selection timed out.'), 120_000)
     pendingChoices.set(requestId, choice)
+    source?.signal.addEventListener('abort', () => finish(null), { once: true })
     chrome.tabs.onRemoved.addListener(onTabRemoved)
     chrome.tabs.onUpdated.addListener(onTabUpdated)
     void openExtensionPrompt({
@@ -119,10 +121,7 @@ export function handleEvmWalletChoiceMessage(
   sendResponse: (response: unknown) => void
 ): boolean {
   if (message.type === 'GET_EVM_WALLET_PREFERENCE') {
-    if (
-      !getContentScriptSenderOrigin(sender, chrome.runtime.id) &&
-      !isTrustedExtensionSender(sender, chrome.runtime.id)
-    ) {
+    if (!getDappSender(sender) && !isTrustedExtensionSender(sender, chrome.runtime.id)) {
       sendResponse({ error: 'Unauthorized wallet preference request.' })
       return true
     }

@@ -1,4 +1,4 @@
-import { shouldRefreshPortfolioFromNetwork } from './refresh-policy'
+import { portfolioChainRefreshAt } from './refresh-policy'
 import type { PortfolioChainView, PortfolioReadModel } from './portfolio-types'
 
 export function hasPortfolioBalanceRefreshIssue(chains: readonly PortfolioChainView[]): boolean {
@@ -18,7 +18,7 @@ export function needsPortfolioBalanceRecovery(
     status === 'error' ||
     (model !== null &&
       hasPortfolioBalanceRefreshIssue(model.chains) &&
-      shouldRefreshPortfolioFromNetwork(model))
+      model.chains.some(chain => portfolioChainRefreshAt(chain) <= Date.now()))
   )
 }
 

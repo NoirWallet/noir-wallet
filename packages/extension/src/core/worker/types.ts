@@ -166,8 +166,28 @@ export interface RPCSchema {
     response: 'locked' | 'unlocked'
   }
   'credential.getBonsaiReceiveAddresses': {
-    request: WalletRouted & { network: Network; globalUnlockEpoch: string }
+    request: WalletRouted & { network: Network; globalUnlockEpoch: string; requestId: string }
     response: { walletId: string; accountIndex: number; bonsai: string }[]
+  }
+  'credential.cancelBonsaiReceiveAddresses': {
+    request: WalletRouted & { requestId: string }
+    response: true
+  }
+  'credential.getBonsaiSigningAddress': {
+    request: WalletRouted & {
+      network: Network
+      accountIndex: number
+      globalUnlockEpoch: string
+      credentialGenerationId: string
+    }
+    response: string
+  }
+  'credential.signBonsaiMessage': {
+    request: RPCSchema['credential.getBonsaiSigningAddress']['request'] & {
+      message: string
+      expectedAddress: string
+    }
+    response: RPCSchema['message.sign']['response']
   }
   'credential.getBonsaiAccountPage': {
     request: WalletRouted & {
@@ -569,6 +589,7 @@ export interface RPCSchema {
     request: WalletRouted & {
       accountId: number
       roundId: string
+      retryRejected?: boolean
       credentialGenerationId: string
       globalUnlockEpoch: string
       progressId?: string
@@ -603,6 +624,26 @@ export interface RPCSchema {
       pubkey: string
       address: string
     }
+  }
+
+  'noir-identity.sign': {
+    request: WalletRouted & {
+      network: Network
+      globalUnlockEpoch: string
+      intent:
+        | { kind: 'login'; time: number }
+        | { kind: 'binding'; time: number; itemsHash: string }
+        | {
+            kind: 'withdrawal'
+            time: number
+            idempotency_key: string
+            chain: string
+            token: 'USDC' | 'USDT'
+            recipient: string
+            amount: string
+          }
+    }
+    response: { address: string; signature: string }
   }
 
   // Public Key

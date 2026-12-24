@@ -243,16 +243,25 @@ export function assertZcashTransferFunding(address: string, source: FundingSourc
   if (error) throw new Error(error)
 }
 
-export function resolveZcashTransferFundingSource(
-  recipient: ZcashRecipientAddress,
-  requested: unknown
-) {
-  if (requested !== undefined && !isSupportedTransferFundingSource(requested)) {
-    throw new Error('Invalid params: "fundingSource" must be "shielded" or "transparent"')
+export function resolveProviderPayment(
+  address: string,
+  network: Network,
+  requested: unknown,
+  memo: unknown
+): { fundingSource: FundingSource; nu8: boolean } {
+  const bonsaiRecipient = hasTransparentIncludingUnifiedEncoding(address, network)
+  const recipient = bonsaiRecipient ? undefined : parseZcashRecipient(address, network)
+  const nu8 = bonsaiRecipient || requested === 'bonsai'
+  if (nu8 && memo) throw new Error('NU8 payments do not support a memo.')
+  if (memo && !recipient?.supportsMemo) {
+    throw new Error('Invalid params: memo is only supported for shielded recipients (zs/u1)')
   }
-  const source = requested ?? recipient.requiredFundingSource ?? 'shielded'
-  assertZcashTransferFunding(recipient.address, source)
-  return source
+  if (requested !== undefined && !isFundingSource(requested)) {
+    throw new Error('Invalid Zcash transfer funding source.')
+  }
+  const fundingSource = requested ?? recipient?.requiredFundingSource ?? 'shielded'
+  assertZcashTransferFunding(address, fundingSource)
+  return { fundingSource, nu8 }
 }
 
 export function zcashTransferOutputAddress(
@@ -262,7 +271,7 @@ export function zcashTransferOutputAddress(
   memo?: string
 ): string {
   const recipient = parseZcashRecipient(address, network)
-  resolveZcashTransferFundingSource(recipient, fundingSource ?? 'shielded')
+  assertZcashTransferFunding(address, requireTransferFundingSource(fundingSource))
   if (memo && !recipient.supportsMemo) throw new Error('This Zcash address cannot receive a memo.')
   return recipient.outputAddress
 }

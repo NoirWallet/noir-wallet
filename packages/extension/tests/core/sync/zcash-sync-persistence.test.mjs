@@ -23,6 +23,7 @@ const { outputText } = typescript.transpileModule(
 
 function createSync({
   snapshot = false,
+  cdn = true,
   pendingJournal = 0,
   failPersistAt = 0,
   chainTip = 3000,
@@ -123,7 +124,10 @@ function createSync({
         })
       }
     },
-    '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
+    '@/lib/runtime-network': {
+      DEFAULT_NETWORK: 'mainnet',
+      getNetworkConfig: () => ({ compactBlockCdn: cdn ? { baseUrl: 'https://cdn.test' } : null })
+    },
     '@/lib/indexed-db-quarantine': { isRecoverableSyncJournal },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },
     '@/lib/sync-abort': { clearSyncAbort: async () => {} },
@@ -262,7 +266,7 @@ function createSync({
       if (state.scannedHeight >= state.chainTip) return null
       state.pendingJournal += 1
       const rangeStart = state.scannedHeight + 1
-      const rangeEnd = Math.min(rangeStart + batchSize, state.chainTip + 1)
+      const rangeEnd = Math.min(rangeStart + (batchSize ?? 5000), state.chainTip + 1)
       const committed = nextCommittedRange?.(state, batchSizes.length) ?? { rangeStart, rangeEnd }
       if (!nextCommittedRange) state.scannedHeight = rangeEnd - 1
       if (abortAfterFirstBatch || state.scannedHeight >= (abortAtHeight ?? Infinity)) {
@@ -472,19 +476,20 @@ test('a budgeted routine catch-up persists its checkpoint and resumes from the s
   assert.equal(state.sync.syncProgress, 100)
 })
 
-for (const { gap, expected, routine = false, snapshot = true } of [
+for (const { gap, expected, routine = false, snapshot = true, cdn = true } of [
   { gap: 50, expected: [50], routine: true },
   { gap: 51, expected: [50, 1] },
   { gap: 101, expected: [51, 50], routine: true },
   { gap: 4999, expected: [...Array(9).fill(500), 499], snapshot: false },
   { gap: 5000, expected: Array(10).fill(500) },
-  { gap: 50000, expected: Array(10).fill(5000) },
-  { gap: 50001, expected: [...Array(9).fill(5000), 2501, 2500] }
+  { gap: 50000, expected: Array(10).fill(5000), routine: true },
+  { gap: 50001, expected: [...Array(9).fill(5000), 2501, 2500], cdn: false }
 ]) {
   test(`scans a backlog of ${gap} blocks in bounded batches`, async () => {
     const chainTip = 99 + gap
     const { run, state, batchSizes, progressUpdates } = createSync({
       snapshot,
+      cdn,
       chainTip,
       abortAfterFirstBatch: false
     })
@@ -510,6 +515,22 @@ for (const { gap, expected, routine = false, snapshot = true } of [
     assert.equal(progressUpdates.at(-1).syncProgress, 100)
   })
 }
+
+test('commits the actual CDN range and switches to bounded batches near the tip', async () => {
+  const { run, state, batchSizes } = createSync({
+    chainTip: 10099,
+    abortAfterFirstBatch: false,
+    nextCommittedRange(state, batch) {
+      const rangeStart = state.scannedHeight + 1
+      state.scannedHeight += batch === 1 ? 8000 : 1000
+      return { rangeStart, rangeEnd: state.scannedHeight + 1 }
+    }
+  })
+
+  assert.equal((await run({ priority: 'foreground' })).status, 'completed')
+  assert.deepEqual(batchSizes.slice(0, 3), [undefined, 1000, 1000])
+  assert.equal(state.persistedHeight, state.chainTip)
+})
 
 test('a routine scan resizes its tail when the chain tip advances', async () => {
   let state
@@ -684,7 +705,7 @@ test('cancels an in-flight historical batch without advancing the durable checkp
   })
 
   assert.deepEqual(await run({ signal: controller.signal }), { status: 'aborted' })
-  assert.deepEqual(batchSizes, [5000])
+  assert.deepEqual(batchSizes, [undefined])
   assert.equal(state.persistedHeight, 99)
   assert.equal(state.scannedHeight, 99)
   assert.equal(state.pendingJournal, 0)
@@ -704,7 +725,7 @@ test('retains a completed batch when cancellation races a reload before snapshot
   const result = await run({ signal: controller.signal })
 
   assert.equal(result.status, 'partial')
-  assert.deepEqual(batchSizes, [5000])
+  assert.deepEqual(batchSizes, [undefined])
   assert.equal(state.persistedHeight, 5099)
   assert.equal(state.pendingJournal, 0)
   assert.equal(state.job.batchCount, 1)

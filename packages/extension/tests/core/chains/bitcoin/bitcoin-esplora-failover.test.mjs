@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { Transaction } from 'bitcoinjs-lib'
 
 import { BITCOIN_NETWORKS } from '../../../../src/config/networks.ts'
 import { RPC_DEFAULT_ENDPOINTS } from '../../../../src/config/rpc-endpoints.ts'
@@ -14,6 +15,9 @@ import {
 const MAINNET = 'bip122:000000000019d6689c085ae165831e93'
 const MAINNET_GENESIS = '000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f'
 const TXID = 'a'.repeat(64)
+const transaction = new Transaction()
+transaction.addInput(Buffer.alloc(32, 1), 0)
+transaction.addOutput(Buffer.from([0x51]), 1000)
 const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'
 
 function historyTransaction() {
@@ -508,24 +512,28 @@ test.describe('Bitcoin Esplora failover', () => {
     expect(transport.requests).toHaveLength(3)
   })
 
-  test('does not replay or cool down the primary after a transport failure', async () => {
+  test('does not send to a wrong network or cool down the primary after a private transport failure', async () => {
     const failure = FetchError.transport('unsent')
     const transport = createTransport(url => {
-      if (url.endsWith('/block-height/0')) return new Response(MAINNET_GENESIS)
+      if (url.endsWith('/block-height/0'))
+        return new Response(url.includes('primary') ? MAINNET_GENESIS : 'b'.repeat(64))
       if (url.endsWith('/tx')) throw failure
       return new Response('123')
     })
     const client = createClient(transport)
-    expect((await captureError(client.broadcastRawTransaction('02000000'))).cause).toBe(failure)
+    expect((await captureError(client.broadcastRawTransaction(transaction.toHex()))).cause).toBe(
+      failure
+    )
     await expect(client.getTipHeight()).resolves.toBe(123)
     expect(transport.requests.map(request => request.url)).toEqual([
       'https://primary.example/api/block-height/0',
+      'https://fallback.example/api/block-height/0',
       'https://primary.example/api/tx',
       'https://primary.example/api/blocks/tip/height'
     ])
   })
 
-  test('rebroadcasts the exact same raw transaction only after an explicit 429', async () => {
+  test('broadcasts identical bytes and accepts the healthy endpoint despite a 429', async () => {
     const bodies = []
     const transport = createTransport((url, init) => {
       if (url.endsWith('/block-height/0')) return new Response(MAINNET_GENESIS)
@@ -533,14 +541,16 @@ test.describe('Bitcoin Esplora failover', () => {
         bodies.push(init.body)
         return url.includes('primary.example')
           ? new Response('', { status: 429 })
-          : new Response(TXID)
+          : new Response(transaction.getId())
       }
       throw new Error(`Unexpected request: ${url}`)
     })
     const client = createClient(transport)
 
-    await expect(client.broadcastRawTransaction('02000000')).resolves.toBe(TXID)
-    expect(bodies).toEqual(['02000000', '02000000'])
+    await expect(client.broadcastRawTransaction(transaction.toHex())).resolves.toBe(
+      transaction.getId()
+    )
+    expect(bodies).toEqual([transaction.toHex(), transaction.toHex()])
   })
 
   test('reads address history from the fallback only after an explicit 429', async () => {

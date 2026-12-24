@@ -208,7 +208,13 @@ export function matchesNu8PaymentRecord(record: Transaction, binding: Nu8Payment
       record.depositAddress === binding.to &&
       record.to === (quote.recipient ?? binding.to) &&
       JSON.stringify(record.quoteBinding) === JSON.stringify(quote)
-    : record.type === 'send' && !record.quoteBinding && record.to === binding.to
+    : (record.type === 'send' ||
+        (record.type === 'shield' &&
+          binding.fundingSource === 'bonsai' &&
+          review.max &&
+          review.intent === 'payment')) &&
+      !record.quoteBinding &&
+      record.to === binding.to
   return Boolean(
     recorded &&
     record.network === binding.network &&

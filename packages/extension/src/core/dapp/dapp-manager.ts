@@ -1,6 +1,9 @@
 import { parseChainId } from '@/core/chains/registry'
 import { parseStoredCaip25Session, type Caip25StoredSession } from './caip25'
+import type { DAppExecutionMode } from './dapp-execution-mode'
 import { getDAppSessionScopeLimit, shouldAutoConnectDApp } from './first-party-policy'
+import { reviewedEvmMode, storedSitePolicy } from './access-policy'
+import { parseDappSiteKey } from './site-scope'
 
 /** Reference to a specific account within a specific wallet. */
 export interface AccountRef {
@@ -26,6 +29,7 @@ export interface ConnectedDApp {
   authorizedAccounts?: AccountRef[]
   /** Shared authorization for every EVM chain. */
   evmAuthorization?: DAppAccountAuthorization
+  evmExecutionMode?: DAppExecutionMode
   /** Network consent and active network for this origin, separate from Account authorization. */
   evmNetworkState?: EvmNetworkState
   /** The last approved network was removed; Account authorization remains for a reviewed reconnect. */
@@ -152,6 +156,14 @@ interface AuthorizationState {
   readonly evmReconnectChainId?: string
 }
 
+function allowsAutomaticAuthorization(origin: string, state: AuthorizationState | undefined) {
+  return (
+    storedSitePolicy(origin).allowAutomaticAuthorization &&
+    (state === undefined || state.mode === 'unreviewed') &&
+    state?.publicExplicit !== true
+  )
+}
+
 function parseAuthorizationState(value: unknown): Record<string, AuthorizationState> {
   if (value === undefined) return Object.create(null) as Record<string, AuthorizationState>
   if (!isRecord(value)) {
@@ -159,7 +171,7 @@ function parseAuthorizationState(value: unknown): Record<string, AuthorizationSt
   }
   const states: Record<string, AuthorizationState> = Object.create(null)
   for (const [origin, state] of Object.entries(value)) {
-    parseHttpOrigin(origin)
+    parseDappSiteKey(origin)
     if (
       !isRecord(state) ||
       Object.keys(state).some(
@@ -416,18 +428,20 @@ function retainSessionScopes(
   })
 }
 
-function parseHttpOrigin(value: string): { readonly origin: string; readonly host: string } {
-  if (value.length === 0 || value.length > 2048) throw new Error('Invalid dApp origin')
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    throw new Error('Invalid dApp origin')
+function connectionSite(origin: unknown) {
+  if (typeof origin !== 'string') throw new Error('Invalid dApp origin')
+  const policy = storedSitePolicy(origin)
+  return { origin, policy, host: new URL(policy.origin).host }
+}
+
+function connectionMetadata(origin: string, title?: string, favicon?: string) {
+  const { host, policy } = connectionSite(origin)
+  return {
+    origin,
+    host,
+    name: !policy.crossOrigin && title ? title : host.slice(0, 512),
+    favicon: persistableFavicon(policy.crossOrigin ? undefined : favicon, policy.origin)
   }
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== value) {
-    throw new Error('Invalid dApp origin')
-  }
-  return { origin: url.origin, host: url.host }
 }
 
 function parseStoredText(
@@ -447,9 +461,9 @@ function parseStoredText(
 }
 
 function persistableFavicon(value: string | undefined, origin: string): string {
-  if (value === undefined || value === '') return ''
+  if (value === undefined || value === '') return fallbackFavicon(origin)
   if (typeof value !== 'string') throw new Error('Invalid dApp favicon')
-  return value.length <= MAX_NEW_FAVICON_LENGTH ? value : `${origin}/favicon.ico`
+  return value.length <= MAX_NEW_FAVICON_LENGTH ? value : fallbackFavicon(origin)
 }
 
 function parseStoredTime(value: unknown, label: string): number {
@@ -498,6 +512,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
           'boundAccountId',
           'authorizedAccounts',
           'evmAuthorization',
+          'evmExecutionMode',
           'evmNetworkState',
           'evmNetworkConsentInvalidated',
           'chainAuthorizations',
@@ -507,7 +522,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
   ) {
     throw new Error('Invalid stored dApp connection')
   }
-  const { origin, host } = parseHttpOrigin(parseStoredText(value.origin, 'origin'))
+  const { origin, policy, host } = connectionSite(value.origin)
   if (parseStoredText(value.host, 'host') !== host) {
     throw new Error('Stored dApp host does not match its origin')
   }
@@ -540,6 +555,13 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
     value.evmAuthorization === undefined
       ? undefined
       : normalizeAccountAuthorization(value.evmAuthorization as DAppAccountAuthorization)
+  const evmExecutionMode = value.evmExecutionMode
+  if (
+    evmExecutionMode !== undefined &&
+    (!policy.bindEvmMode || (evmExecutionMode !== 'main' && evmExecutionMode !== 'private'))
+  ) {
+    throw new Error('Invalid stored dApp EVM execution mode')
+  }
   const evmNetworkState =
     value.evmNetworkState === undefined
       ? undefined
@@ -565,7 +587,9 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
     name: parseStoredText(value.name, 'name', { maximumLength: 512 }),
     host,
     origin,
-    favicon: safeStoredFavicon(value.favicon, origin),
+    favicon: policy.crossOrigin
+      ? fallbackFavicon(policy.origin)
+      : safeStoredFavicon(value.favicon, policy.origin),
     connectedAt,
     lastActiveAt,
     ...(binding === null
@@ -573,6 +597,7 @@ export function parseStoredDAppConnection(value: unknown): ConnectedDApp {
       : { boundWalletId: binding.walletId, boundAccountId: binding.accountId }),
     ...(authorizedAccounts === undefined ? {} : { authorizedAccounts }),
     ...(evmAuthorization === undefined ? {} : { evmAuthorization }),
+    ...(evmExecutionMode === undefined ? {} : { evmExecutionMode }),
     ...(evmNetworkState === undefined ? {} : { evmNetworkState }),
     ...(value.evmNetworkConsentInvalidated === true
       ? { evmNetworkConsentInvalidated: true as const }
@@ -641,7 +666,8 @@ export function replaceDAppAuthorization(
   existing: ConnectedDApp | undefined,
   input: ReplaceDAppAuthorizationInput
 ): ConnectedDApp {
-  const { origin, host } = parseHttpOrigin(input.origin)
+  const { origin } = input
+  const metadata = connectionMetadata(origin, input.title, input.favicon)
   if (existing && existing.origin !== origin) {
     throw new Error('Cannot replace authorization for another dApp origin')
   }
@@ -659,10 +685,9 @@ export function replaceDAppAuthorization(
 
   return {
     id: existing?.id ?? input.id,
-    name: existing?.name ?? (input.title || host),
-    host,
-    origin,
-    favicon: existing?.favicon ?? persistableFavicon(input.favicon, origin),
+    ...metadata,
+    name: existing?.name ?? metadata.name,
+    favicon: existing?.favicon ?? metadata.favicon,
     connectedAt: existing?.connectedAt ?? activityTime,
     lastActiveAt: activityTime,
     boundWalletId: input.binding.walletId,
@@ -671,6 +696,9 @@ export function replaceDAppAuthorization(
     ...(existing?.evmAuthorization === undefined
       ? {}
       : { evmAuthorization: existing.evmAuthorization }),
+    ...(existing?.evmExecutionMode === undefined
+      ? {}
+      : { evmExecutionMode: existing.evmExecutionMode }),
     ...(existing?.evmNetworkState === undefined
       ? {}
       : { evmNetworkState: existing.evmNetworkState }),
@@ -758,9 +786,17 @@ export function summarizeDAppPrivateExecutionSupport(
 
 export function getConnectionChainAuthorization(
   dapp: ConnectedDApp,
-  chainIdValue: string
+  chainIdValue: string,
+  executionMode?: DAppExecutionMode
 ): DAppChainAuthorization | null {
   const chainId = normalizeDAppChainId(chainIdValue)
+  if (
+    isEvmChain(chainId) &&
+    storedSitePolicy(dapp.origin).bindEvmMode &&
+    (!dapp.evmExecutionMode ||
+      (executionMode !== undefined && executionMode !== dapp.evmExecutionMode))
+  )
+    return null
   if (isEvmChain(chainId) && dapp.evmAuthorization) {
     if (dapp.evmNetworkConsentInvalidated) return null
     const shared = normalizeAccountAuthorization(dapp.evmAuthorization)
@@ -804,7 +840,8 @@ export function replaceDAppChainAuthorization(
     readonly now: number
   }
 ): ConnectedDApp {
-  const { origin, host } = parseHttpOrigin(input.origin)
+  const { origin } = input
+  const metadata = connectionMetadata(origin, input.title, input.favicon)
   if (existing && existing.origin !== origin) {
     throw new Error('Cannot replace authorization for another dApp origin')
   }
@@ -820,10 +857,7 @@ export function replaceDAppChainAuthorization(
   return {
     ...(existing ?? {
       id: input.id,
-      name: input.title || host,
-      host,
-      origin,
-      favicon: persistableFavicon(input.favicon, origin),
+      ...metadata,
       connectedAt: activityTime,
       lastActiveAt: activityTime
     }),
@@ -841,6 +875,7 @@ export function replaceDAppCaip25Session(
     readonly title?: string
     readonly favicon?: string
     readonly authorizations: readonly DAppChainAuthorization[]
+    readonly executionMode?: DAppExecutionMode
     readonly session: Caip25StoredSession
     readonly zcashAuthorization?: {
       readonly accounts: readonly AccountRef[]
@@ -849,7 +884,8 @@ export function replaceDAppCaip25Session(
     readonly now: number
   }
 ): ConnectedDApp {
-  const { origin, host } = parseHttpOrigin(input.origin)
+  const { origin } = input
+  const metadata = connectionMetadata(origin, input.title, input.favicon)
   if (existing && existing.origin !== origin) {
     throw new Error('Cannot replace a CAIP-25 session for another dApp origin')
   }
@@ -860,10 +896,13 @@ export function replaceDAppCaip25Session(
   if (session.scopes.some(scope => !replacementIds.has(scope.chainId))) {
     throw new Error('Every CAIP-25 scope requires a chain authorization')
   }
-  const remaining = normalizeChainAuthorizations(existing?.chainAuthorizations, origin).filter(
-    item => !replacementIds.has(item.chainId)
-  )
   const evm = replacements.filter(item => isEvmChain(item.chainId))
+  const evmExecutionMode = evm.length ? reviewedEvmMode(origin, input.executionMode) : undefined
+  const modeChanged =
+    evmExecutionMode !== undefined && evmExecutionMode !== existing?.evmExecutionMode
+  const remaining = normalizeChainAuthorizations(existing?.chainAuthorizations, origin).filter(
+    item => !replacementIds.has(item.chainId) && !(modeChanged && isEvmChain(item.chainId))
+  )
   const sharedEvm =
     evm.length > 0 &&
     evm.every(
@@ -920,10 +959,7 @@ export function replaceDAppCaip25Session(
   return {
     ...(existing ?? {
       id: input.id,
-      name: input.title || host,
-      host,
-      origin,
-      favicon: persistableFavicon(input.favicon, origin),
+      ...metadata,
       connectedAt: activityTime,
       lastActiveAt: activityTime
     }),
@@ -936,9 +972,12 @@ export function replaceDAppCaip25Session(
           (replacementIds.has(item.chainId) ||
             !existing?.caip25Session?.scopes.some(scope => scope.chainId === item.chainId)))
     ),
+    ...(evmExecutionMode === undefined ? {} : { evmExecutionMode }),
     ...(sharedEvm
       ? { evmAuthorization: { accounts: evm[0].accounts, binding: evm[0].binding } }
-      : {}),
+      : modeChanged
+        ? { evmAuthorization: undefined }
+        : {}),
     ...(evmNetworkState === undefined ? {} : { evmNetworkState }),
     evmNetworkConsentInvalidated:
       evm.length > 0 ? undefined : existing?.evmNetworkConsentInvalidated,
@@ -1251,9 +1290,7 @@ export class DAppManager {
       const state = this.authorizationState[origin]
       const automaticState = this.getAutomaticAuthorizationState(origin)
       if (
-        (authorization?.automatic &&
-          automaticState !== undefined &&
-          (automaticState.mode !== 'unreviewed' || automaticState.publicExplicit === true)) ||
+        (authorization?.automatic && !allowsAutomaticAuthorization(origin, automaticState)) ||
         (authorization?.expectedRevision !== undefined &&
           authorization.expectedRevision !== (state?.revision ?? 0))
       ) {
@@ -1265,11 +1302,27 @@ export class DAppManager {
         origin,
         id: this.generateId(),
         title: tabInfo.title,
-        favicon: this.getFavicon(origin, tabInfo.favIconUrl),
+        favicon: tabInfo.favIconUrl,
         accounts,
         binding,
         now: Date.now()
       })
+      if (
+        !authorization?.automatic &&
+        replacement.caip25Session?.scopes.some(scope => ZCASH_DAPP_CHAIN_IDS.has(scope.chainId))
+      ) {
+        replacement.chainAuthorizations = replacement.chainAuthorizations?.filter(
+          item => !ZCASH_DAPP_CHAIN_IDS.has(item.chainId)
+        )
+        replacement.caip25Session = retainSessionScopes(
+          replacement.caip25Session,
+          new Set(
+            replacement.caip25Session.scopes
+              .map(scope => scope.chainId)
+              .filter(chainId => !ZCASH_DAPP_CHAIN_IDS.has(chainId))
+          )
+        )
+      }
       const next = new Map(this.connectedDApps)
       next.set(origin, replacement)
       const states = { ...this.authorizationState }
@@ -1282,6 +1335,8 @@ export class DAppManager {
         : (state?.revision ?? 0)
       if (!authorization?.automatic) {
         states[origin] = { ...state, revision, mode: 'approved' }
+      } else if (!existing && shouldAutoConnectDApp(origin)) {
+        states[origin] = { revision, mode: 'unreviewed', firstPartySession: 'automatic' }
       } else if (automaticState !== undefined) {
         states[origin] = { ...automaticState, revision }
       }
@@ -1289,13 +1344,26 @@ export class DAppManager {
     })
   }
 
-  async getAuthorization(origin: string): Promise<{ revision: number; accounts: AccountRef[] }> {
+  async getAuthorization(
+    origin: string,
+    zcashChainId?: string
+  ): Promise<{ revision: number; accounts: AccountRef[] }> {
     await this.waitForStableState()
     const state = this.authorizationState[origin]
     const connection = this.connectedDApps.get(origin)
+    const revision = state?.revision ?? 0
+    if (!connection || state?.mode === 'revoked') return { revision, accounts: [] }
+    const accounts = getConnectionAccountRefs(connection)
+    const scope = connection.caip25Session?.scopes.find(item => item.chainId === zcashChainId)
+    if (!scope) return { revision, accounts }
+    const chain = getConnectionChainAuthorization(connection, scope.chainId)
     return {
-      revision: state?.revision ?? 0,
-      accounts: connection && state?.mode !== 'revoked' ? getConnectionAccountRefs(connection) : []
+      revision,
+      accounts: accounts.filter(
+        ref =>
+          chain?.accounts.some(item => accountRefsEqual(item, ref)) &&
+          (scope.accounts?.some(item => accountRefsEqual(item, ref)) ?? true)
+      )
     }
   }
 
@@ -1305,8 +1373,7 @@ export class DAppManager {
 
   async canAutoConnect(origin: string): Promise<boolean> {
     await this.waitForStableState()
-    const state = this.getAutomaticAuthorizationState(origin)
-    return (state === undefined || state.mode === 'unreviewed') && state?.publicExplicit !== true
+    return allowsAutomaticAuthorization(origin, this.getAutomaticAuthorizationState(origin))
   }
 
   private getAutomaticAuthorizationState(origin: string): AuthorizationState | undefined {
@@ -1361,6 +1428,9 @@ export class DAppManager {
     accounts: AccountRef[],
     binding: AccountRef
   ): Promise<void> {
+    if (isEvmChain(chainId) && storedSitePolicy(origin).bindEvmMode) {
+      throw new Error('Reconnect from the site to review the EVM execution mode')
+    }
     return this.enqueueMutation(async () => {
       await this.initialize()
       const existing = this.connectedDApps.get(origin)
@@ -1369,7 +1439,7 @@ export class DAppManager {
         origin,
         id: this.generateId(),
         title: tabInfo.title,
-        favicon: this.getFavicon(origin, tabInfo.favIconUrl),
+        favicon: tabInfo.favIconUrl,
         chainId,
         accounts,
         binding,
@@ -1403,7 +1473,8 @@ export class DAppManager {
     accounts: AccountRef[],
     binding: AccountRef,
     expectedRevision?: number,
-    reviewedChainId?: string
+    reviewedChainId?: string,
+    executionMode?: DAppExecutionMode
   ): Promise<void> {
     return this.enqueueMutation(async () => {
       await this.initialize()
@@ -1416,7 +1487,8 @@ export class DAppManager {
       const existing = this.connectedDApps.get(origin)
       this.assertConnectionCapacity(existing)
       const authorization = normalizeAccountAuthorization({ accounts, binding })
-      const { host } = parseHttpOrigin(origin)
+      const evmExecutionMode = reviewedEvmMode(origin, executionMode)
+      const metadata = connectionMetadata(origin, tabInfo.title, tabInfo.favIconUrl)
       const now = requireMonotonicActivityTime(Date.now(), existing)
       const previousChains = normalizeChainAuthorizations(existing?.chainAuthorizations, origin)
       const existingNetwork = existing && connectionEvmNetworkState(existing)
@@ -1442,21 +1514,19 @@ export class DAppManager {
       next.set(origin, {
         ...(existing ?? {
           id: this.generateId(),
-          name: tabInfo.title || host,
-          host,
-          origin,
-          favicon: this.getFavicon(origin, tabInfo.favIconUrl),
+          ...metadata,
           connectedAt: now,
           lastActiveAt: now
         }),
         lastActiveAt: now,
         evmAuthorization: authorization,
+        ...(evmExecutionMode === undefined ? {} : { evmExecutionMode }),
         ...(evmNetworkState ? { evmNetworkState } : {}),
         evmNetworkConsentInvalidated: undefined,
         chainAuthorizations: previousChains.filter(item => !isEvmChain(item.chainId)),
         caip25Session: caip25Session ?? undefined
       })
-      const states = { ...this.authorizationState }
+      const states = this.statesForEvmReview(origin, existing, evmExecutionMode)
       const { evmReconnectChainId, ...state } = states[origin] ?? {}
       states[origin] = {
         ...state,
@@ -1581,6 +1651,7 @@ export class DAppManager {
         next.set(origin, {
           ...dapp,
           evmAuthorization: undefined,
+          evmExecutionMode: undefined,
           evmNetworkState: undefined,
           evmNetworkConsentInvalidated: undefined,
           chainAuthorizations: chainAuthorizations.length === 0 ? undefined : chainAuthorizations,
@@ -1594,17 +1665,19 @@ export class DAppManager {
 
   async getChainAuthorization(
     origin: string,
-    chainId: string
+    chainId: string,
+    executionMode?: DAppExecutionMode
   ): Promise<DAppChainAuthorization | null> {
     await this.waitForStableState()
     const dapp = this.connectedDApps.get(origin)
-    return dapp ? getConnectionChainAuthorization(dapp, chainId) : null
+    return dapp ? getConnectionChainAuthorization(dapp, chainId, executionMode) : null
   }
 
   async addEvmAuthorizedAccount(
     origin: string,
     chainIdValue: string,
-    account: AccountRef
+    account: AccountRef,
+    executionMode?: DAppExecutionMode
   ): Promise<void> {
     if (parseChainId(chainIdValue).namespace !== 'eip155') {
       throw new Error('Wallet-side account connection requires an EVM network')
@@ -1612,7 +1685,9 @@ export class DAppManager {
     return this.enqueueMutation(async () => {
       await this.initialize()
       const existing = this.connectedDApps.get(origin)
-      const authorization = existing && getConnectionChainAuthorization(existing, chainIdValue)
+      const mode = reviewedEvmMode(origin, executionMode)
+      const authorization =
+        existing && getConnectionChainAuthorization(existing, chainIdValue, mode)
       if (!existing || !authorization || existing.caip25Session) {
         throw new Error('Reconnect from the site to update this network permission')
       }
@@ -1655,6 +1730,9 @@ export class DAppManager {
     const requested = new Set(chainIds.map(normalizeDAppChainId))
     if (requested.size !== chainIds.length) {
       throw new Error('Duplicate wallet-side session chain')
+    }
+    if ([...requested].some(isEvmChain) && storedSitePolicy(origin).bindEvmMode) {
+      throw new Error('Reconnect from the site to review the EVM execution mode')
     }
     return this.enqueueMutation(async () => {
       await this.initialize()
@@ -1782,7 +1860,7 @@ export class DAppManager {
       readonly binding: AccountRef
     },
     expectedRevision?: number,
-    authorization?: { readonly automatic?: boolean }
+    authorization?: { readonly automatic?: boolean; readonly executionMode?: DAppExecutionMode }
   ): Promise<void> {
     return this.enqueueMutation(async () => {
       await this.initialize()
@@ -1802,15 +1880,16 @@ export class DAppManager {
         origin,
         id: this.generateId(),
         title: tabInfo.title,
-        favicon: this.getFavicon(origin, tabInfo.favIconUrl),
+        favicon: tabInfo.favIconUrl,
         authorizations,
+        executionMode: authorization?.executionMode,
         session,
         ...(zcashAuthorization === undefined ? {} : { zcashAuthorization }),
         now: Date.now()
       })
       const next = new Map(this.connectedDApps)
       next.set(origin, replacement)
-      const states = { ...this.authorizationState }
+      const states = this.statesForEvmReview(origin, existing, replacement.evmExecutionMode)
       const state = authorization?.automatic
         ? this.getAutomaticAuthorizationState(origin)
         : states[origin]
@@ -1992,6 +2071,9 @@ export class DAppManager {
           ...(dapp.evmAuthorization === undefined
             ? {}
             : { evmAuthorization: dapp.evmAuthorization }),
+          ...(dapp.evmExecutionMode === undefined
+            ? {}
+            : { evmExecutionMode: dapp.evmExecutionMode }),
           ...(dapp.evmNetworkState === undefined ? {} : { evmNetworkState: dapp.evmNetworkState }),
           caip25Session: dapp.caip25Session
         })
@@ -2114,7 +2196,7 @@ export class DAppManager {
         origin,
         host: url.host,
         name: url.host,
-        favicon: this.getFavicon(origin, currentTab.favIconUrl),
+        favicon: persistableFavicon(currentTab.favIconUrl, origin),
         disconnectedBySite
       }
     } catch (error) {
@@ -2162,7 +2244,23 @@ export class DAppManager {
     if (migrated) {
       await this.getStorage().set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
     }
-    this.connectedDApps = new Map(connections.map(connection => [connection.origin, connection]))
+    this.connectedDApps = new Map()
+    for (const connection of connections) {
+      const { origin } = connection
+      const state = states[origin]
+      if (state?.firstPartySession !== 'automatic' || shouldAutoConnectDApp(origin)) {
+        this.connectedDApps.set(origin, connection)
+      } else if (state.mode === 'approved') {
+        this.connectedDApps.set(origin, {
+          ...connection,
+          evmAuthorization: undefined,
+          evmNetworkState: undefined,
+          evmNetworkConsentInvalidated: undefined,
+          chainAuthorizations: undefined,
+          caip25Session: undefined
+        })
+      }
+    }
     this.authorizationState = states
     this.initialized = true
   }
@@ -2173,6 +2271,7 @@ export class DAppManager {
   ): Record<string, AuthorizationState> {
     const states = { ...this.authorizationState }
     for (const origin of origins) {
+      parseDappSiteKey(origin)
       const revision = states[origin]?.revision ?? 0
       if (revision >= Number.MAX_SAFE_INTEGER)
         throw new Error('Site authorization revision exhausted')
@@ -2186,10 +2285,24 @@ export class DAppManager {
     return states
   }
 
+  private statesForEvmReview(
+    origin: string,
+    existing: ConnectedDApp | undefined,
+    mode: DAppExecutionMode | undefined
+  ) {
+    return mode !== undefined &&
+      mode !== existing?.evmExecutionMode &&
+      existing &&
+      connectionHasEvmAuthorization(existing)
+      ? this.advanceAuthorizationRevision(origin)
+      : { ...this.authorizationState }
+  }
+
   private advanceAuthorizationRevision(
     origin: string,
     firstPartySession?: AuthorizationState['firstPartySession']
   ): Record<string, AuthorizationState> {
+    parseDappSiteKey(origin)
     const states = { ...this.authorizationState }
     const revision = states[origin]?.revision ?? 0
     if (revision >= Number.MAX_SAFE_INTEGER)
@@ -2229,21 +2342,6 @@ export class DAppManager {
 
   private generateId(): string {
     return `dapp_${crypto.randomUUID()}`
-  }
-
-  private getDefaultFavicon(origin: string): string {
-    try {
-      const url = new URL(origin)
-      return fallbackFavicon(url.origin)
-    } catch {
-      return ''
-    }
-  }
-
-  private getFavicon(origin: string, candidate?: string): string {
-    return candidate && candidate.length <= MAX_NEW_FAVICON_LENGTH
-      ? candidate
-      : this.getDefaultFavicon(origin)
   }
 }
 

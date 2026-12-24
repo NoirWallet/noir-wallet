@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { EVM_NETWORK_EXAMPLES } from '../example/src/evm-network-catalog.ts'
-
-function getChainIds(mode) {
-  return EVM_NETWORK_EXAMPLES.filter(network => network.mode === mode)
-    .map(network => network.request.chainId)
-    .sort()
-}
+import { BUILTIN_EVM_NETWORKS } from '../../extension/src/config/networks.ts'
+import { getEvmNetworkExamples } from '../example/src/evm-network-catalog.ts'
 
 test('keeps the example network catalog aligned with the released wallet networks', () => {
-  assert.deepEqual(getChainIds('mainnet'), ['0x1', '0x2105', '0x38', '0x89', '0xa4b1'].sort())
-  assert.deepEqual(
-    getChainIds('testnet'),
-    ['0x13882', '0x14a34', '0x61', '0x66eee', '0xaa36a7'].sort()
-  )
+  for (const mode of ['mainnet', 'testnet']) {
+    assert.deepEqual(
+      getEvmNetworkExamples(mode).map(network => network.request.chainId),
+      BUILTIN_EVM_NETWORKS[mode].map(
+        network => `0x${BigInt(network.chainId.slice('eip155:'.length)).toString(16)}`
+      )
+    )
+  }
 })

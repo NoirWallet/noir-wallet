@@ -22,7 +22,8 @@ import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/bui
 import {
   isLocalInstallBuild,
   resolveBscTaskRpcUrls,
-  resolveHistoryApiOrigin
+  resolveHistoryApiOrigin,
+  resolvePrOrigins
 } from './scripts/lib/extension-build-config'
 
 const require = createRequire(import.meta.url)
@@ -40,6 +41,7 @@ if (
 }
 const networkMode = requestedNetworkMode ?? 'mainnet'
 const buildChannel = process.env.BUILD_CHANNEL || 'development'
+const prOrigins = resolvePrOrigins(process.env)
 const debugLogsEnabled = buildChannel !== 'production'
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
 const localDevelopmentEnv =
@@ -56,6 +58,8 @@ function readRheaAccessToken(name: 'RHEA_SEND_ACCESS_TOKEN' | 'RHEA_SWAP_ACCESS_
 }
 const rheaSendAccessToken = readRheaAccessToken('RHEA_SEND_ACCESS_TOKEN')
 const rheaSwapAccessToken = readRheaAccessToken('RHEA_SWAP_ACCESS_TOKEN')
+const rheaApiUrl = process.env.RHEA_API_URL ?? localDevelopmentEnv.RHEA_API_URL
+const noirApiUrl = process.env.NOIR_API_URL ?? localDevelopmentEnv.NOIR_API_URL
 const historyApiOrigin = resolveHistoryApiOrigin(process.env.EVM_HISTORY_API_ORIGIN, buildChannel)
 const bscTaskRpcUrls = resolveBscTaskRpcUrls(
   process.env.BSC_TASK_RPC_URLS ?? localDevelopmentEnv.BSC_TASK_RPC_URLS
@@ -148,6 +152,8 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __BUILD_CHANNEL__: JSON.stringify(buildChannel),
+    __PR_APP_ORIGIN__: JSON.stringify(prOrigins.app),
+    __PR_WORKBENCH_ORIGIN__: JSON.stringify(prOrigins.workbench),
     __NETWORK_MODE__: JSON.stringify(networkMode),
     __DEBUG_LOGS__: JSON.stringify(debugLogsEnabled),
     __TRANSPORT_PROVIDERS__: providers.length ? JSON.stringify(providers) : 'undefined',
@@ -155,6 +161,8 @@ export default defineConfig({
     __MULTICHAIN_CONFORMANCE_RPC_ENABLED__: JSON.stringify(isPlaywrightBuild),
     __EVM_HISTORY_API_ORIGIN__: JSON.stringify(historyApiOrigin),
     __RHEA_SWAP_ACCESS_TOKEN__: JSON.stringify(rheaSwapAccessToken),
+    __RHEA_API_URL__: JSON.stringify(rheaApiUrl),
+    __NOIR_API_URL__: JSON.stringify(noirApiUrl),
     __BSC_TASK_RPC_URLS__: JSON.stringify(bscTaskRpcUrls),
     __RHEA_SEND_ACCESS_TOKEN__: JSON.stringify(rheaSendAccessToken),
     __ENABLED_CHAIN_FEATURE_FLAGS__: JSON.stringify(enabledChainFeatureFlags),

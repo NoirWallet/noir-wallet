@@ -8,7 +8,7 @@ import { TokenIcon } from '../tokens/TokenIcon'
 import { Input } from '../ui/input'
 import { Button } from '../ui/button'
 import { Switch } from '../ui/switch'
-import { ChainIcon } from '../common/ChainIcon'
+import { NetworkSelectorTrigger } from '../common/NetworkSelectorTrigger'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { BalanceSkeleton } from '../ui/skeleton'
 import { TransactionNotice, type TransactionNoticeContent } from './TransactionNotice'
@@ -191,20 +191,6 @@ function SendRecipientSection({
 }: SendFormAdapter['recipient'] & { readonly zcashLayout: boolean }) {
   const noticeId = notice ? `${field.id}-error` : undefined
   const { t } = useTranslation()
-  const networkLabel = (
-    <>
-      {network.icon && (
-        <ChainIcon
-          chain={network.icon}
-          width={zcashLayout ? 20 : 16}
-          height={zcashLayout ? 20 : 16}
-          className="shrink-0 rounded"
-          showTooltip={false}
-        />
-      )}
-      <span className="max-w-32 truncate">{network.name}</span>
-    </>
-  )
   return (
     <div className={cn('space-y-2', zcashLayout && 'pb-3')}>
       <div
@@ -214,20 +200,14 @@ function SendRecipientSection({
         )}
       >
         <SendFieldLabel>{t('send.sendTo')}</SendFieldLabel>
-        {network.onSelect ? (
-          <button
-            type="button"
-            aria-label={network.selectorLabel ?? t('send.selectNetwork', { network: network.name })}
-            onClick={network.onSelect}
-            disabled={network.disabled}
-            className="wallet-interactive inline-flex min-w-0 items-center gap-1.5 hover:text-primary disabled:opacity-50"
-          >
-            {networkLabel}
-            <Icon icon="lucide:chevron-down" width={13} height={13} className="shrink-0" />
-          </button>
-        ) : (
-          <span className="inline-flex min-w-0 items-center gap-1.5">{networkLabel}</span>
-        )}
+        <NetworkSelectorTrigger
+          name={network.name}
+          icon={network.icon}
+          iconSize={zcashLayout ? 20 : 16}
+          onSelect={network.onSelect}
+          disabled={network.disabled}
+          ariaLabel={network.selectorLabel ?? t('send.selectNetwork', { network: network.name })}
+        />
       </div>
       <SendRecipientInputCard
         {...field}
