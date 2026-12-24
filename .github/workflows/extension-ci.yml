@@ -49,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PREVIEW_BUILD_CHANNEL: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'beta' || 'development' }}
+      PR_APP_ORIGIN: ${{ vars.PR_APP_ORIGIN }}
+      PR_WORKBENCH_ORIGIN: ${{ vars.PR_WORKBENCH_ORIGIN }}
     steps:
       - name: Download public preview configuration
         if: github.event.pull_request.head.repo.full_name != github.repository && github.repository == 'NoirWallet/noir-wallet'

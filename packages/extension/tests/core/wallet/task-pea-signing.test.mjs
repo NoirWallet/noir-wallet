@@ -255,12 +255,12 @@ test('signs within the authorization without a prompt and records the spend', as
 test('asks the user when the gate cannot vouch for a transaction', async () => {
   const { calls, prompts, sign, spent } = await setup()
 
-  await expect(sign(0, '40000', 'https://noirdevelop.refburrow.top')).resolves.toMatchObject({
+  await expect(sign(0, '40000', 'https://other.example')).resolves.toMatchObject({
     approval: 'prompt'
   })
   expect(prompts).toEqual([
     {
-      origin: 'https://noirdevelop.refburrow.top',
+      origin: 'https://other.example',
       commandId: 'signing-command:task:1',
       denial: 'wrong-origin'
     }
@@ -346,7 +346,7 @@ test('disconnecting a site revokes its task authorizations in every account', as
     scene: 'meme',
     legFamilies: ['solana']
   })
-  await authorize(SCOPE, otherSiteTask.taskSequence, 'https://noirdevelop.refburrow.top')
+  await authorize(SCOPE, otherSiteTask.taskSequence, 'https://other.example')
 
   await new TaskAuthorizationManager({ loadScope: async () => SCOPE, now }).revokeOrigin(ORIGIN)
 
@@ -357,7 +357,7 @@ test('disconnecting a site revokes its task authorizations in every account', as
     ])
   expect(await origins(SCOPE)).toEqual([
     [task.taskSequence, null],
-    [otherSiteTask.taskSequence, 'https://noirdevelop.refburrow.top']
+    [otherSiteTask.taskSequence, 'https://other.example']
   ])
   expect(await origins(otherScope)).toEqual([[otherAccountTask.taskSequence, null]])
   await expect(sign(0, '10000')).resolves.toMatchObject({ approval: 'prompt' })
@@ -417,7 +417,7 @@ test('refuses relay proofs without a current authorization or with a bad challen
       challenge: CHALLENGE,
       ...overrides
     })
-  await expect(prove({ origin: 'https://noirdevelop.refburrow.top' })).rejects.toBeInstanceOf(
+  await expect(prove({ origin: 'https://other.example' })).rejects.toBeInstanceOf(
     TaskPeaNotAuthorizedError
   )
   await expect(

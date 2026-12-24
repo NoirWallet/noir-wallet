@@ -22,7 +22,8 @@ import { productionConsoleDrop, stripProductionConsole } from './scripts/lib/bui
 import {
   isLocalInstallBuild,
   resolveBscTaskRpcUrls,
-  resolveHistoryApiOrigin
+  resolveHistoryApiOrigin,
+  resolvePrOrigins
 } from './scripts/lib/extension-build-config'
 
 const require = createRequire(import.meta.url)
@@ -40,6 +41,7 @@ if (
 }
 const networkMode = requestedNetworkMode ?? 'mainnet'
 const buildChannel = process.env.BUILD_CHANNEL || 'development'
+const prOrigins = resolvePrOrigins(process.env)
 const debugLogsEnabled = buildChannel !== 'production'
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
 const localDevelopmentEnv =
@@ -148,6 +150,8 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(version),
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
     __BUILD_CHANNEL__: JSON.stringify(buildChannel),
+    __PR_APP_ORIGIN__: JSON.stringify(prOrigins.app),
+    __PR_WORKBENCH_ORIGIN__: JSON.stringify(prOrigins.workbench),
     __NETWORK_MODE__: JSON.stringify(networkMode),
     __DEBUG_LOGS__: JSON.stringify(debugLogsEnabled),
     __TRANSPORT_PROVIDERS__: providers.length ? JSON.stringify(providers) : 'undefined',
