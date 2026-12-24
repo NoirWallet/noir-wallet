@@ -159,8 +159,7 @@ function parsePreview(value: unknown): ConfidentialFundingPreview {
       (typeof value.amountInRaw !== 'string' || !/^[1-9]\d*$/.test(value.amountInRaw))) ||
     (value.depositAddress !== undefined &&
       (typeof value.depositAddress !== 'string' ||
-        !/^0x[0-9a-fA-F]{40}$/.test(value.depositAddress) ||
-        /^0x0{40}$/i.test(value.depositAddress)))
+        !isConfidentialRouteAddress(value.depositAddress)))
   ) {
     throw new Error('Confidential funding preview is invalid')
   }

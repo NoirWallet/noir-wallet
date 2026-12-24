@@ -563,6 +563,23 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(
       state.client.broadcastSignedTransaction(Buffer.alloc(4 * 1024 * 1024 + 1).toString('base64'))
     ).rejects.toThrow(/signed transaction/)
+
+    const unsigned = Buffer.from(signed.encode()).subarray(0, -65)
+    const mldsaPayload = Buffer.concat([
+      unsigned,
+      Buffer.from([2]),
+      Buffer.alloc(3309, 7)
+    ]).toString('base64')
+    const mldsaState = harness(body => jsonResult(body, transactionHash))
+    await expect(mldsaState.client.broadcastSignedTransaction(mldsaPayload)).resolves.toBe(
+      transactionHash
+    )
+    expect(mldsaState.calls[0].body.method).toBe('broadcast_tx_async')
+    await expect(
+      state.client.broadcastSignedTransaction(
+        Buffer.concat([unsigned, Buffer.from([1]), Buffer.alloc(64, 7)]).toString('base64')
+      )
+    ).rejects.toThrow(/signed transaction/)
   })
 
   test('returns a committed NEAR outcome for dApp sign-and-send requests', async () => {

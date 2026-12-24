@@ -21,6 +21,7 @@ import { parseNearAnyPublicKey } from '../../../src/core/chains/near/keys/public
 import { NEAR_FULL_ACCESS_KEYS_STORAGE_KEY } from '../../../src/core/chains/near/access-keys/store.ts'
 import { IndexedDbStorageV2Repository } from '../../../src/infrastructure/persistence/repositories/indexed-db-storage-v2-repository.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
+import { createConfidentialFundingClient } from '../../../src/popup/services/confidential-funding-client.ts'
 
 const apiConfig = {
   oneClickApiUrl: 'https://example.test/1click',
@@ -2518,4 +2519,38 @@ test('NEAR principal external EVM receive credits the NEAR account and refunds t
   ])
   expect(created.signerId).toBe(nearAccount)
   expect(created.refundAddress).toBe(refundAddress)
+})
+
+test('confidential funding client accepts a NEAR Shield deposit preview address', async () => {
+  const preview = {
+    amountOutRaw: '1000',
+    amountInRaw: '1000',
+    minimumOutputRaw: '1000',
+    expiresAt: Date.now() + 60_000,
+    depositAddress: nearAccount
+  }
+  const client = createConfidentialFundingClient(async () => ({ result: preview }))
+  await expect(
+    client.preview({
+      network: 'mainnet',
+      ...scope,
+      operation: 'deposit',
+      sourceDomain: 'public',
+      destinationDomain: 'shield',
+      source: {
+        chainId: 'near:mainnet',
+        chainName: 'near',
+        assetId: 'near:mainnet/slip44:397',
+        protocolAssetId: 'nep141:wrap.near',
+        amountRaw: '1000'
+      },
+      destination: {
+        chainId: 'near:mainnet',
+        chainName: 'near',
+        assetId: 'near:mainnet/slip44:397',
+        protocolAssetId: 'nep141:wrap.near'
+      },
+      slippageBps: 50
+    })
+  ).resolves.toMatchObject({ depositAddress: nearAccount, amountOutRaw: '1000' })
 })

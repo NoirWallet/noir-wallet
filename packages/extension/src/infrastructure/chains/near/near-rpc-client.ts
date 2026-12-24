@@ -3,7 +3,11 @@ import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getNearNetworkConfigs } from '@/config/networks'
 import { FetchResponseTooLargeError, FetchTimeoutError } from '@/lib/fetch'
 import { formatBaseUnitAmount } from '@/lib/number-format'
-import { parseNearAnyPublicKey } from '@/core/chains/near'
+import {
+  NEAR_ED25519_SIGNATURE_BYTES,
+  NEAR_ML_DSA_65_SIGNATURE_BYTES,
+  parseNearAnyPublicKey
+} from '@/core/chains/near'
 import {
   directJsonRpcTransport,
   type JsonRpcHttpResponse,
@@ -62,7 +66,12 @@ const DEFAULT_MAXIMUM_RESPONSE_BYTES = 1024 * 1024
 const MAXIMUM_TIMEOUT_MS = 60_000
 const MAXIMUM_RESPONSE_BYTES = 4 * 1024 * 1024
 const MAXIMUM_SIGNED_TRANSACTION_BYTES = 4 * 1024 * 1024
-const BORSH_ED25519_SIGNATURE_BYTES = 1 + 64
+const BORSH_SIGNATURE_SCHEME_BYTES = 1
+const BORSH_ED25519_SIGNATURE_BYTES = BORSH_SIGNATURE_SCHEME_BYTES + NEAR_ED25519_SIGNATURE_BYTES
+const BORSH_ML_DSA_65_SIGNATURE_BYTES =
+  BORSH_SIGNATURE_SCHEME_BYTES + NEAR_ML_DSA_65_SIGNATURE_BYTES
+const NEAR_SIGNATURE_SCHEME_ED25519 = 0
+const NEAR_SIGNATURE_SCHEME_ML_DSA_65 = 2
 
 function parseSignedTransactionBase64(value: string): string {
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0
@@ -92,12 +101,21 @@ function parseSignedTransactionBase64(value: string): string {
   return binary
 }
 
+function signedTransactionUnsignedOffset(binary: string): number {
+  const mldsaOffset = binary.length - BORSH_ML_DSA_65_SIGNATURE_BYTES
+  if (mldsaOffset > 0 && binary.charCodeAt(mldsaOffset) === NEAR_SIGNATURE_SCHEME_ML_DSA_65) {
+    return mldsaOffset
+  }
+  const ed25519Offset = binary.length - BORSH_ED25519_SIGNATURE_BYTES
+  if (ed25519Offset > 0 && binary.charCodeAt(ed25519Offset) === NEAR_SIGNATURE_SCHEME_ED25519) {
+    return ed25519Offset
+  }
+  throw new Error('Invalid NEAR signed transaction')
+}
+
 async function signedTransactionHash(transactionBase64: string): Promise<string> {
   const binary = parseSignedTransactionBase64(transactionBase64)
-  const signatureOffset = binary.length - BORSH_ED25519_SIGNATURE_BYTES
-  if (signatureOffset <= 0 || binary.charCodeAt(signatureOffset) !== 0) {
-    throw new Error('Invalid NEAR signed transaction')
-  }
+  const signatureOffset = signedTransactionUnsignedOffset(binary)
   const unsigned = Uint8Array.from(binary.slice(0, signatureOffset), byte => byte.charCodeAt(0))
   return base58.encode(new Uint8Array(await crypto.subtle.digest('SHA-256', unsigned)))
 }
