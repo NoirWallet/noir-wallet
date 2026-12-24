@@ -2,7 +2,7 @@
  * Copy for the campaign entry on the home page (Campaign.tsx): the ticket's title and the sheet
  * it opens. Amounts and dates come from the campaign API, so they always match the campaign page.
  */
-import type { ShieldWinCampaign } from '../shield-and-win/api'
+import type { ShieldWinCampaign } from '../activities/shield-and-win/api'
 
 /** Odds of a single draw, from the campaign team; the API does not report them. */
 export const DRAW_ODDS = '1 in 444'

@@ -1,0 +1,30 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="49" height="40.7714" viewBox="0 0 49 40.7714" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Group 1948763530">
+<path id="Vector 7882" d="M38.9 40.2714L48.5 32.7286V0.5H10.1L0.5 8.04286V40.2714H38.9ZM0.5 8.04286H38.9M48.5 0.5L38.9 8.04286M38.9 8.04286V40.2714" stroke="#596863"/>
+<path id="Vector 7884" d="M0.5 8.04286L10.1 0.5H48.5V1.18571L38.9 8.04286" stroke="#596863"/>
+<path id="Vector 7883" d="M0.5 8.04286H38.9V40.2714H0.5V8.04286Z" fill="url(#paint0_linear_0_14)" stroke="#596863"/>
+<rect id="Rectangle 42849" opacity="0.5" x="5.3" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42851" opacity="0.2" x="10.1" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42853" opacity="0.3" x="14.9" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42855" opacity="0.5" x="19.7" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42857" opacity="0.3" x="24.5" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42859" opacity="0.5" x="29.3" y="27.9286" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42850" opacity="0.5" x="5.3" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42852" opacity="0.2" x="10.1" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42854" opacity="0.3" x="14.9" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42856" opacity="0.5" x="19.7" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42858" opacity="0.3" x="24.5" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42860" opacity="0.5" x="29.3" y="33.4143" width="2.74286" height="2.74286" fill="#D1FFF0"/>
+<rect id="Rectangle 42863" x="14.9" y="15.5857" width="10.9714" height="8.22857" rx="1" stroke="#596863"/>
+<path id="Rectangle 42864" d="M16.9571 15.5857H23.8143V13.1C23.8143 11.4431 22.4711 10.1 20.8143 10.1H19.9571C18.3003 10.1 16.9571 11.4431 16.9571 13.1V15.5857Z" stroke="#596863"/>
+<path id="Rectangle 42865" d="M41.6429 11.4714L45.7571 8.04286V9.41429L41.6429 12.8429V11.4714Z" fill="#D1FFF0" fill-opacity="0.4"/>
+<path id="Rectangle 42866" d="M41.6429 15.5857L45.7571 12.1571V13.5286L41.6429 16.9571V15.5857Z" fill="#D1FFF0" fill-opacity="0.4"/>
+<path id="Rectangle 42867" d="M41.6429 19.7L45.7571 16.2714V17.6429L41.6429 21.0714V19.7Z" fill="#D1FFF0" fill-opacity="0.4"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_14" x1="19.7" y1="8.04286" x2="19.7" y2="40.2714" gradientUnits="userSpaceOnUse">
+<stop stop-color="#141514"/>
+<stop offset="1" stop-color="#0A0A0A"/>
+</linearGradient>
+</defs>
+</svg>

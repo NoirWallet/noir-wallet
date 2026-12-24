@@ -74,6 +74,15 @@ export const CAMPAIGN: SeoPage = {
   listed: true
 }
 
+export const CHRISTMAS: SeoPage = {
+  path: '/campaign/christmas',
+  title: 'Shield & Scratch · Noir Wallet',
+  description:
+    'Shield $44 in one Noir Wallet transaction to earn a scratch code. Each code wins a random BNB prize, up to 2 BNB.',
+  heading: 'Shield & Scratch',
+  listed: true
+}
+
 export const FEEDBACK_REWARDS: SeoPage = {
   path: '/feedback',
   title: 'Community Feedback Rewards · Noir Wallet',
@@ -120,6 +129,7 @@ export const SEO_PAGES: readonly SeoPage[] = [
   ZCASH_WALLET,
   PRIVACY_WALLET,
   CAMPAIGN,
+  CHRISTMAS,
   FEEDBACK_REWARDS,
   CHANGELOG,
   BN254,

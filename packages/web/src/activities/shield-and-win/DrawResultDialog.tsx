@@ -10,7 +10,7 @@ import type { ShieldWinEntry } from './api'
 import { confettiBurst } from './confetti'
 import './draw-result.css'
 
-const COIN = '/shield-and-win/zec-coin.png'
+const COIN = '/activities/shield-and-win/zec-coin.png'
 // The prize box's faces in a 60 × 60 box (as in PrizeBoxes.tsx)
 const FRONT = 'M4 22H44V56H4Z'
 const TOP = 'M4 22 14 14H54L44 22Z'
