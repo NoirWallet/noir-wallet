@@ -11,6 +11,7 @@ export const CODES_POLL_INTERVAL_MS = 60_000
 export const PAYOUT_POLL_INTERVAL_MS = 10_000
 export const UNLOCK_BONUS_POLL_INTERVAL_MS = 2_000
 export const UNLOCK_BONUS_POLL_LIMIT = 10
+export const UNLOCK_AFTER_POST_DELAY_MS = 3_000
 
 export const DEFAULT_CAMPAIGN_NAME = 'Shield & Scratch'
 export const DEFAULT_UNIT_USD = '44'

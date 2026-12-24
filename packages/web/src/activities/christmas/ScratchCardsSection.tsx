@@ -1,7 +1,5 @@
-import { useEffect, useState } from 'react'
 import { openXIntent } from '../shared/x-intent'
 import type { ScratchCampaign } from './api'
-import { isValidPostLink } from './post-link'
 import {
   cardsForDisplay,
   remainingReadyCodes,
@@ -11,7 +9,6 @@ import {
 import { ScratchCard } from './ScratchCard'
 import { postText } from './view'
 
-const POST_LINK_ERROR = 'Enter a valid X post link.'
 const POST_HIGHLIGHT = /(@noir_wallet|zknoir\.com\/campaign\/christmas)/g
 
 function PostPreview({ text }: { readonly text: string }) {
@@ -56,11 +53,8 @@ export function ScratchCardsSection({
   readonly onFullyRevealed: (code: string) => void
   readonly onSubmitAll: () => void
   readonly onRefresh: () => void
-  readonly onUnlock: (postUrl: string) => void
+  readonly onUnlock: () => void
 }) {
-  const [postLink, setPostLink] = useState('')
-  const [postError, setPostError] = useState<string | null>(null)
-  const [postCopied, setPostCopied] = useState(false)
   const text = postText(campaign)
   const showCards = sessionHasCards(session)
   const locked = session.phase === 'locked'
@@ -68,32 +62,12 @@ export function ScratchCardsSection({
   const cards = cardsForDisplay(session)
   const waitingCount = session.phase === 'locked' ? session.total : 0
   const remaining = remainingReadyCodes(session)
-  const linkValid = isValidPostLink(postLink)
-  const showLinkError = postError !== null || (postLink.trim().length > 0 && !linkValid)
   const canScratch = unlocked && actionsOpen && !scratchBusy
 
-  useEffect(() => {
-    if (!postCopied) return
-    const timer = window.setTimeout(() => setPostCopied(false), 2000)
-    return () => window.clearTimeout(timer)
-  }, [postCopied])
-
-  async function copyPost() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setPostCopied(true)
-    } catch {
-      setPostCopied(false)
-    }
-  }
-
-  function submitLink() {
-    if (!linkValid) {
-      setPostError(POST_LINK_ERROR)
-      return
-    }
-    setPostError(null)
-    onUnlock(postLink.trim())
+  function postToUnlock() {
+    if (!actionsOpen || unlockBusy) return
+    openXIntent(text)
+    onUnlock()
   }
 
   return (
@@ -197,59 +171,15 @@ export function ScratchCardsSection({
                 <div className="flex shrink-0 flex-col items-center gap-2">
                   <button
                     type="button"
-                    className="inline-flex h-[52px] w-[144px] cursor-pointer items-center justify-center rounded-[8px] border border-white bg-[#ffffff0f] text-base font-medium text-white"
-                    onClick={() => openXIntent(text)}
+                    className="inline-flex h-[52px] w-[144px] cursor-pointer items-center justify-center rounded-[8px] border border-white bg-[#ffffff0f] text-base font-medium text-white disabled:cursor-default disabled:opacity-50"
+                    disabled={!actionsOpen || unlockBusy}
+                    aria-busy={unlockBusy}
+                    onClick={postToUnlock}
                   >
-                    Post on X
-                  </button>
-                  <button
-                    type="button"
-                    className="cursor-pointer border-0 bg-transparent p-0 text-sm font-medium text-[#d9d9d9]"
-                    onClick={() => void copyPost()}
-                  >
-                    {postCopied ? 'Copied' : 'Copy'}
+                    {unlockBusy ? 'Unlocking…' : 'Post on X'}
                   </button>
                 </div>
               </div>
-              <label
-                className="!mt-6 block text-sm leading-[1.5] text-white"
-                htmlFor="xs-post-link"
-              >
-                Paste your post link
-              </label>
-              <div className="mt-2 flex items-center gap-3 max-[759px]:flex-col max-[759px]:items-stretch">
-                <input
-                  id="xs-post-link"
-                  className="h-[52px] min-w-0 flex-1 rounded-[12px] border border-[#ffffff33] bg-black px-4 text-sm text-white outline-none placeholder:text-[#768087]"
-                  placeholder="https://x.com/your-post/..."
-                  value={postLink}
-                  disabled={!actionsOpen || unlockBusy}
-                  onChange={event => {
-                    setPostLink(event.target.value)
-                    setPostError(null)
-                  }}
-                  aria-invalid={showLinkError}
-                  aria-describedby={showLinkError ? 'xs-post-link-error' : undefined}
-                />
-                <button
-                  type="button"
-                  className="inline-flex h-[52px] w-[252px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-[#00d18a] text-base font-medium text-black disabled:cursor-default disabled:opacity-50 max-[759px]:w-full"
-                  disabled={!linkValid || !actionsOpen || unlockBusy}
-                  aria-busy={unlockBusy}
-                  onClick={submitLink}
-                >
-                  {unlockBusy ? 'Unlocking…' : 'Unlock my codes(+1 Bonus)'}
-                </button>
-              </div>
-              {showLinkError ? (
-                <p className="!mt-2 text-sm text-[#ffc04d]" id="xs-post-link-error" role="alert">
-                  {POST_LINK_ERROR}
-                </p>
-              ) : null}
-              <p className="!mt-4 text-sm font-light leading-[1.5] text-[#d9d9d9] opacity-60">
-                *Noir never links this page to your wallet identity, and deletes the match after the
-                campaign.
-              </p>
             </div>
           ) : null}
         </>

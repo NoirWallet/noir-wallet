@@ -40,6 +40,7 @@ import {
   CAMPAIGN_POLL_INTERVAL_MS,
   CODES_POLL_INTERVAL_MS,
   PAYOUT_POLL_INTERVAL_MS,
+  UNLOCK_AFTER_POST_DELAY_MS,
   UNLOCK_BONUS_POLL_INTERVAL_MS,
   UNLOCK_BONUS_POLL_LIMIT,
   campaignActionsOpen,
@@ -423,7 +424,7 @@ export default function ChristmasCampaignPage() {
     if (freshWins.length > 0) burstWinConfetti()
   }
 
-  async function onUnlock(postUrl: string) {
+  async function onUnlock() {
     const current = addressRef.current
     if (!current || unlockBusy || !actionsOpen) return
     setNotice(null)
@@ -432,7 +433,8 @@ export default function ChristmasCampaignPage() {
     const controller = new AbortController()
     actionAbort.current = controller
     try {
-      await unlockCodes(current, postUrl, controller.signal)
+      await wait(UNLOCK_AFTER_POST_DELAY_MS, controller.signal)
+      await unlockCodes(current, controller.signal)
       let next = await getCodes(current, controller.signal)
       if (!mountedRef.current || addressRef.current !== current) return
       applySnapshot(current, next)
@@ -714,7 +716,7 @@ export default function ChristmasCampaignPage() {
             onFullyRevealed={onCardFullyRevealed}
             onSubmitAll={() => void onSubmitAll()}
             onRefresh={onRefreshCards}
-            onUnlock={postUrl => void onUnlock(postUrl)}
+            onUnlock={() => void onUnlock()}
           />
         </div>
       </main>

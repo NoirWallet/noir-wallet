@@ -130,18 +130,16 @@ export async function getCodes(
 
 export async function unlockCodes(
   walletAddress: string,
-  postUrl: string,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch
 ): Promise<void> {
   assertWalletAddress(walletAddress)
-  if (postUrl.trim().length === 0) throw new Error('Enter a valid X post link.')
   await call(
     endpoint('/unlock'),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ wallet_address: walletAddress, post_url: postUrl.trim() }),
+      body: JSON.stringify({ wallet_address: walletAddress }),
       signal
     },
     fetcher
