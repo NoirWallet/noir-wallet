@@ -1,56 +1,106 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { ScratchCard as ScratchCardModel } from './mock'
+import type { ScratchCode } from './api'
+import { bscScanTxUrl, payoutCopy, scratchCardFace, scratchedAtLabel } from './view'
 
 const CARD_WIDTH = 380
 const CARD_HEIGHT = 181
 const BRUSH_RADIUS = 18
 const REVEAL_RATIO = 0.5
 const SAMPLE_INTERVAL_MS = 80
-const FADE_MS = 350
+const COATING_FADE_MS = 200
+const COATING_SRC = '/activities/christmas/scratch-coating.svg'
+const STAR_SRC = '/activities/christmas/scratch-star.svg'
+const STAR_WIDTH = 17
+const STAR_HEIGHT = 18
+const LEFT_STAR_X = 106
+const RIGHT_STAR_X = 255
+const STAR_Y = 83
+const SCRATCH_Y = 92.5
 
 interface ScratchPoint {
   readonly x: number
   readonly y: number
 }
 
+interface CoatingAssets {
+  readonly coating: HTMLImageElement
+  readonly star: HTMLImageElement
+}
+
+let coatingAssets: Promise<CoatingAssets> | null = null
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function paintCoating(canvas: HTMLCanvasElement) {
-  const context = canvas.getContext('2d')
-  if (!context) return
-  const ratio = Math.min(window.devicePixelRatio || 1, 2)
-  canvas.width = Math.round(CARD_WIDTH * ratio)
-  canvas.height = Math.round(CARD_HEIGHT * ratio)
-  context.setTransform(ratio, 0, 0, ratio, 0, 0)
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error(`Failed to load ${src}`))
+    image.src = src
+  })
+}
+
+function loadCoatingAssets(): Promise<CoatingAssets> {
+  coatingAssets ??= Promise.all([
+    loadImage(COATING_SRC),
+    loadImage(STAR_SRC),
+    document.fonts.load('700 24px "DM Sans"').catch(() => undefined)
+  ]).then(([coating, star]) => ({ coating, star }))
+  return coatingAssets
+}
+
+function fillCoatingGradient(context: CanvasRenderingContext2D) {
   const gradient = context.createLinearGradient(0, 0, 0, CARD_HEIGHT)
   gradient.addColorStop(0, '#f7b900')
   gradient.addColorStop(1, '#a87e00')
   context.fillStyle = gradient
   context.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT)
-  context.strokeStyle = 'rgba(255, 236, 170, 0.28)'
-  context.lineWidth = 1
-  for (let y = 10; y < CARD_HEIGHT; y += 16) {
-    for (let x = 10; x < CARD_WIDTH; x += 16) {
-      const cx = x + ((y / 16) % 2) * 8
-      context.beginPath()
-      context.moveTo(cx, y - 4)
-      context.lineTo(cx, y + 4)
-      context.moveTo(cx - 4, y)
-      context.lineTo(cx + 4, y)
-      context.moveTo(cx - 3, y - 3)
-      context.lineTo(cx + 3, y + 3)
-      context.moveTo(cx + 3, y - 3)
-      context.lineTo(cx - 3, y + 3)
-      context.stroke()
-    }
-  }
-  context.fillStyle = 'rgba(0, 0, 0, 0.4)'
+}
+
+function prepareCoatingCanvas(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
+  const context = canvas.getContext('2d')
+  if (!context) return null
+  const ratio = Math.min(window.devicePixelRatio || 1, 2)
+  canvas.width = Math.round(CARD_WIDTH * ratio)
+  canvas.height = Math.round(CARD_HEIGHT * ratio)
+  context.setTransform(ratio, 0, 0, ratio, 0, 0)
+  fillCoatingGradient(context)
+  return context
+}
+
+async function drawLoadedCoating(
+  context: CanvasRenderingContext2D,
+  stillValid: () => boolean
+): Promise<void> {
+  const { coating, star } = await loadCoatingAssets()
+  if (!stillValid()) return
+  fillCoatingGradient(context)
+  context.drawImage(coating, 0, 0, CARD_WIDTH, CARD_HEIGHT)
+  context.fillStyle = '#000'
   context.font = '700 24px "DM Sans", system-ui, sans-serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillText('✦  SCRATCH  ✦', CARD_WIDTH / 2, CARD_HEIGHT / 2 + 6)
+  context.fillText('SCRATCH', CARD_WIDTH / 2, SCRATCH_Y)
+  context.drawImage(star, LEFT_STAR_X, STAR_Y, STAR_WIDTH, STAR_HEIGHT)
+  context.drawImage(star, RIGHT_STAR_X, STAR_Y, STAR_WIDTH, STAR_HEIGHT)
+}
+
+async function paintCoating(canvas: HTMLCanvasElement, stillValid: () => boolean = () => true) {
+  const context = prepareCoatingCanvas(canvas)
+  if (!context) return
+  try {
+    await drawLoadedCoating(context, stillValid)
+  } catch {
+    coatingAssets = null
+    if (!stillValid()) return
+    try {
+      await drawLoadedCoating(context, stillValid)
+    } catch {
+      coatingAssets = null
+    }
+  }
 }
 
 function clearedRatio(canvas: HTMLCanvasElement): number {
@@ -99,102 +149,229 @@ function pointerSamples(event: ReactPointerEvent<HTMLCanvasElement>): readonly P
   return coalesced && coalesced.length > 0 ? coalesced : [native]
 }
 
-function PrizeFace({ card }: { readonly card: ScratchCardModel }) {
-  if (card.prize.kind === 'win') {
+function ResolvingFace() {
+  return (
+    <div className="relative overflow-hidden px-3 py-2">
+      <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#d9d9d9]">Opening…</p>
+      <span
+        className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-linear-to-r from-transparent via-white/15 to-transparent animate-scratch-shimmer motion-reduce:hidden"
+        aria-hidden="true"
+      />
+    </div>
+  )
+}
+
+function PrizeFace({ code, fadeIn }: { readonly code: ScratchCode; readonly fadeIn: boolean }) {
+  const face = scratchCardFace(code)
+  const fadeClass = fadeIn ? 'animate-scratch-fade motion-reduce:animate-none' : ''
+  if (face.kind === 'hidden') return null
+  if (face.kind === 'expired') {
     return (
       <div>
-        <p className="text-[28px] font-bold leading-[1.2] text-[#ffbf00]">
-          {card.prize.amountLabel}
-        </p>
-        <p className="!mt-2 text-sm font-light leading-[1.5] text-[#00d18a]">
-          ✓ Sent to your Noir Wallet
+        <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#9f9f9f] uppercase">
+          Expired
         </p>
       </div>
     )
   }
+  if (face.kind === 'lose') {
+    return (
+      <div className={fadeClass}>
+        <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#d9d9d9] uppercase">
+          NOT THIS TIME
+        </p>
+        <p className="!mt-2 text-sm font-light leading-[1.5] text-[#9f9f9f]">
+          Better luck next time
+        </p>
+      </div>
+    )
+  }
+  const payoutTone = face.payout === 'FAILED' ? 'text-[#ffc04d]' : 'text-[#00d18a]'
   return (
-    <div>
-      <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#d9d9d9] uppercase">
-        NOT THIS TIME
+    <div className={fadeClass}>
+      <p className="text-[28px] font-bold leading-[1.2] text-[#ffbf00]">{face.amountLabel}</p>
+      <p className={`!mt-2 text-sm font-light leading-[1.5] ${payoutTone}`}>
+        {face.payout === 'SUCCESS' ? '✓ ' : ''}
+        {payoutCopy(face.payout)}
+        {face.payout === 'SUCCESS' && face.txHash ? (
+          <>
+            {' '}
+            <a
+              className="pointer-events-auto text-[#00d18a] underline"
+              href={bscScanTxUrl(face.txHash)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              BscScan
+            </a>
+          </>
+        ) : null}
       </p>
-      <p className="!mt-2 text-sm font-light leading-[1.5] text-[#9f9f9f]">Better luck next time</p>
     </div>
   )
 }
 
 export function ScratchCard({
-  card,
-  revealed,
+  code,
   locked,
-  onReveal
+  scratchable,
+  onReveal,
+  onFullyRevealed
 }: {
-  readonly card: ScratchCardModel
-  readonly revealed: boolean
+  readonly code: ScratchCode
   readonly locked: boolean
-  readonly onReveal: () => void
+  readonly scratchable: boolean
+  readonly onReveal: () => Promise<boolean>
+  readonly onFullyRevealed: () => void
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const drawingRef = useRef(false)
-  const revealedRef = useRef(revealed)
+  const expired = code.status === 'EXPIRED'
+  const openedOnLoad = code.status === 'SCRATCHED' || expired
+  const openedOnLoadRef = useRef(openedOnLoad)
+  const startedRef = useRef(false)
+  const visuallyRevealedRef = useRef(openedOnLoad)
+  const resultReadyRef = useRef(code.status === 'SCRATCHED')
+  const thresholdReachedRef = useRef(openedOnLoad)
   const clearingRef = useRef(false)
+  const finishedRef = useRef(openedOnLoad)
   const lastPointRef = useRef<ScratchPoint | null>(null)
   const lastSampleAtRef = useRef(0)
   const fadeTimerRef = useRef(0)
-  const [reducedMotion, setReducedMotion] = useState(false)
-  const [clearing, setClearing] = useState(false)
-  revealedRef.current = revealed
+  const onRevealRef = useRef(onReveal)
+  const onFullyRevealedRef = useRef(onFullyRevealed)
+  const reducedMotionRef = useRef(typeof window !== 'undefined' && prefersReducedMotion())
+  const [started, setStarted] = useState(false)
+  const [scratching, setScratching] = useState(false)
+  const [coatingFading, setCoatingFading] = useState(false)
+  const [visuallyRevealed, setVisuallyRevealed] = useState(openedOnLoad)
+  onRevealRef.current = onReveal
+  onFullyRevealedRef.current = onFullyRevealed
+  visuallyRevealedRef.current = visuallyRevealed
+  const resultReady = code.status === 'SCRATCHED'
+  if (resultReady) resultReadyRef.current = true
+  const showCoating = !visuallyRevealed && !expired
+  const interactive = !locked && !expired && !visuallyRevealed && (scratchable || started)
+  const showResolving = started && !resultReady && !visuallyRevealed
+  const fadeInResult = started && resultReady && !openedOnLoadRef.current
 
   useEffect(() => {
-    setReducedMotion(prefersReducedMotion())
+    reducedMotionRef.current = prefersReducedMotion()
+    return () => window.clearTimeout(fadeTimerRef.current)
   }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || revealed) return
+    if (!canvas || !showCoating) return
+    if (startedRef.current) return
     clearingRef.current = false
     lastPointRef.current = null
-    setClearing(false)
-    paintCoating(canvas)
-  }, [revealed, card.id])
+    setCoatingFading(false)
+    let cancelled = false
+    void paintCoating(canvas, () => !cancelled && !startedRef.current)
+    return () => {
+      cancelled = true
+    }
+  }, [showCoating, code.code])
 
   useEffect(() => {
-    return () => window.clearTimeout(fadeTimerRef.current)
-  }, [])
+    // Submit-all and later snapshots can mark a card scratched without a local scratch.
+    if (code.status !== 'SCRATCHED' || startedRef.current || visuallyRevealedRef.current) return
+    finishedRef.current = true
+    visuallyRevealedRef.current = true
+    setVisuallyRevealed(true)
+  }, [code.status])
 
-  function reveal() {
-    if (locked || revealedRef.current) return
-    onReveal()
+  function resetAfterFailure() {
+    const canvas = canvasRef.current
+    window.clearTimeout(fadeTimerRef.current)
+    startedRef.current = false
+    thresholdReachedRef.current = false
+    clearingRef.current = false
+    finishedRef.current = false
+    resultReadyRef.current = false
+    drawingRef.current = false
+    lastPointRef.current = null
+    setStarted(false)
+    setScratching(false)
+    setCoatingFading(false)
+    if (canvas) void paintCoating(canvas, () => !startedRef.current)
   }
 
-  function startClearing() {
-    if (locked || revealedRef.current || clearingRef.current) return
+  function completeReveal() {
+    visuallyRevealedRef.current = true
+    setVisuallyRevealed(true)
+    setCoatingFading(false)
+    setScratching(false)
+    onFullyRevealedRef.current()
+  }
+
+  function finishReveal() {
+    if (finishedRef.current || visuallyRevealedRef.current) return
+    if (!resultReadyRef.current) return
+    finishedRef.current = true
     clearingRef.current = true
     drawingRef.current = false
     lastPointRef.current = null
-    if (reducedMotion) {
-      reveal()
+    setScratching(false)
+    if (reducedMotionRef.current) {
+      completeReveal()
       return
     }
-    setClearing(true)
+    setCoatingFading(true)
     window.clearTimeout(fadeTimerRef.current)
     fadeTimerRef.current = window.setTimeout(() => {
-      reveal()
-    }, FADE_MS)
+      completeReveal()
+    }, COATING_FADE_MS)
+  }
+
+  function maybeFinishReveal() {
+    if (!resultReadyRef.current || visuallyRevealedRef.current) return
+    if (reducedMotionRef.current || thresholdReachedRef.current) finishReveal()
+  }
+
+  async function startRevealRequest() {
+    if (locked || visuallyRevealedRef.current) return
+    if (startedRef.current) return
+    if (!scratchable) return
+    startedRef.current = true
+    setStarted(true)
+    const ok = await onRevealRef.current()
+    if (!ok) {
+      resetAfterFailure()
+      return
+    }
+    resultReadyRef.current = true
+    maybeFinishReveal()
+  }
+
+  function markThresholdReached() {
+    if (thresholdReachedRef.current || visuallyRevealedRef.current) return
+    thresholdReachedRef.current = true
+    clearingRef.current = true
+    drawingRef.current = false
+    lastPointRef.current = null
+    maybeFinishReveal()
   }
 
   function maybeReveal(force: boolean) {
     const canvas = canvasRef.current
-    if (!canvas || clearingRef.current) return
+    if (!canvas || clearingRef.current || visuallyRevealedRef.current) return
     const now = performance.now()
     if (!force && now - lastSampleAtRef.current < SAMPLE_INTERVAL_MS) return
     lastSampleAtRef.current = now
-    if (clearedRatio(canvas) >= REVEAL_RATIO) startClearing()
+    if (clearedRatio(canvas) >= REVEAL_RATIO) markThresholdReached()
+  }
+
+  function canScratchNow(): boolean {
+    if (locked || expired || visuallyRevealedRef.current || clearingRef.current) return false
+    return startedRef.current || scratchable
   }
 
   function scratchAt(event: ReactPointerEvent<HTMLCanvasElement>) {
     const canvas = canvasRef.current
     const context = canvas?.getContext('2d')
-    if (!canvas || !context || locked || revealedRef.current || clearingRef.current) return
+    if (!canvas || !context || !canScratchNow()) return
     for (const sample of pointerSamples(event)) {
       const point = canvasPoint(canvas, sample.clientX, sample.clientY)
       const from = lastPointRef.current ?? point
@@ -205,12 +382,12 @@ export function ScratchCard({
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (locked || revealed || clearingRef.current) return
-    if (reducedMotion) {
-      reveal()
-      return
-    }
+    if (locked || expired || visuallyRevealed || clearingRef.current) return
+    if (!scratchable && !startedRef.current) return
+    void startRevealRequest()
+    if (reducedMotionRef.current) return
     drawingRef.current = true
+    setScratching(true)
     lastPointRef.current = null
     event.currentTarget.setPointerCapture(event.pointerId)
     scratchAt(event)
@@ -223,6 +400,7 @@ export function ScratchCard({
 
   function onPointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     drawingRef.current = false
+    setScratching(false)
     lastPointRef.current = null
     maybeReveal(true)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -230,23 +408,30 @@ export function ScratchCard({
     }
   }
 
-  const badge = revealed ? 'bg-[#00d18a33] text-[#00d18a]' : 'bg-[#ffffff66] text-[#00000099]'
-  const dateTone = revealed ? 'bg-[#ffffff14] text-[#d9d9d9]' : 'bg-[#ffffff66] text-[#00000099]'
+  const revealedChrome = visuallyRevealed && !expired
+  const badge = revealedChrome ? 'bg-[#00d18a33] text-[#00d18a]' : 'bg-[#ffffff66] text-[#00000099]'
+  const dateTone = revealedChrome
+    ? 'bg-[#ffffff14] text-[#d9d9d9]'
+    : 'bg-[#ffffff66] text-[#00000099]'
+  const badgeLabel = expired ? 'Expired' : revealedChrome ? 'Revealed' : 'Ready'
+  const dateLabel =
+    revealedChrome && code.status === 'SCRATCHED' ? scratchedAtLabel(code.scratched_at) : null
+  const canvasCursor = scratching ? 'cursor-grabbing' : 'cursor-grab'
 
   return (
     <article
-      className={`relative h-[181px] w-full max-w-[380px] overflow-hidden rounded-[16px] bg-[#24242b] ${
-        locked ? 'pointer-events-none' : ''
-      }`}
+      className={`relative h-[181px] w-full max-w-[380px] overflow-hidden rounded-[16px] ${
+        expired ? 'bg-[#1b1b20] opacity-60' : 'bg-[#24242b]'
+      } ${interactive ? '' : 'pointer-events-none'}`}
     >
       <div className="grid h-full place-items-center px-4 pt-4 text-center">
-        <PrizeFace card={card} />
+        {showResolving ? <ResolvingFace /> : <PrizeFace code={code} fadeIn={fadeInResult} />}
       </div>
-      {revealed ? null : (
+      {showCoating ? (
         <canvas
           ref={canvasRef}
-          className={`absolute inset-0 size-full touch-none transition-opacity duration-[350ms] ease-out ${
-            clearing ? 'opacity-0' : 'opacity-100'
+          className={`absolute inset-0 size-full touch-none transition-opacity duration-200 motion-reduce:transition-none ${canvasCursor} ${
+            coatingFading ? 'opacity-0' : 'opacity-100'
           }`}
           width={CARD_WIDTH}
           height={CARD_HEIGHT}
@@ -256,18 +441,26 @@ export function ScratchCard({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
         />
-      )}
+      ) : null}
+      {showCoating ? (
+        <span
+          className="pointer-events-none absolute inset-0 z-[1] rounded-[16px] border border-[#494949]"
+          aria-hidden="true"
+        />
+      ) : null}
       <div className="pointer-events-none absolute top-[18px] right-[18px] left-[18px] z-[1] flex items-center justify-between gap-2">
         <span
           className={`inline-flex h-5 items-center rounded-[36px] px-2.5 text-[13px] leading-[1.2] ${badge}`}
         >
-          {revealed ? 'Revealed' : 'Ready'}
+          {badgeLabel}
         </span>
-        <span
-          className={`inline-flex h-5 items-center rounded-[36px] px-2.5 text-[13px] leading-[1.2] ${dateTone}`}
-        >
-          {card.earnedAtLabel}
-        </span>
+        {dateLabel ? (
+          <span
+            className={`inline-flex h-5 items-center rounded-[36px] px-2.5 text-[13px] leading-[1.2] ${dateTone}`}
+          >
+            {dateLabel}
+          </span>
+        ) : null}
       </div>
     </article>
   )

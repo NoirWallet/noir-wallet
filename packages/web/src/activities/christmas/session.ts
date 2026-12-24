@@ -1,51 +1,69 @@
-import { mockBonusCard, mockLockedSession, type ScratchCard, type ScratchSession } from './mock'
+import type { CodesSnapshot, ScratchCode } from './api'
+
+export type ScratchSession =
+  | { readonly phase: 'hidden' }
+  | {
+      readonly phase: 'locked'
+      readonly address: string
+      readonly total: number
+      readonly cards: readonly ScratchCode[]
+    }
+  | {
+      readonly phase: 'unlocked'
+      readonly address: string
+      readonly cards: readonly ScratchCode[]
+    }
 
 export function hiddenSession(): ScratchSession {
   return { phase: 'hidden' }
 }
 
-export function sessionForAddress(address: string | null): ScratchSession {
-  if (!address) return hiddenSession()
-  const session = mockLockedSession(address)
-  if (session.phase === 'hidden' || session.cards.length === 0) return hiddenSession()
-  return session
-}
-
-export function unlockSession(session: ScratchSession): ScratchSession {
-  if (session.phase !== 'locked') return session
+export function sessionFromCodes(
+  address: string | null,
+  snapshot: CodesSnapshot | null
+): ScratchSession {
+  if (!address || snapshot === null) return hiddenSession()
+  if (snapshot.total <= 0 && snapshot.list.length === 0) return hiddenSession()
+  if (!snapshot.unlocked) {
+    return {
+      phase: 'locked',
+      address,
+      total: snapshot.total,
+      cards: snapshot.list
+    }
+  }
   return {
     phase: 'unlocked',
-    address: session.address,
-    cards: [...session.cards, mockBonusCard()],
-    revealedIds: []
+    address,
+    cards: snapshot.list
   }
 }
 
-export function revealCards(session: ScratchSession, ids: readonly string[]): ScratchSession {
-  if (session.phase !== 'unlocked' || ids.length === 0) return session
-  const revealed = new Set(session.revealedIds)
-  let changed = false
-  for (const id of ids) {
-    if (!session.cards.some(card => card.id === id) || revealed.has(id)) continue
-    revealed.add(id)
-    changed = true
-  }
-  if (!changed) return session
-  return { ...session, revealedIds: [...revealed] }
-}
-
-export function remainingCardIds(session: ScratchSession): readonly string[] {
-  if (session.phase !== 'unlocked') return []
-  const revealed = new Set(session.revealedIds)
-  return session.cards.filter(card => !revealed.has(card.id)).map(card => card.id)
-}
-
-export function cardsForDisplay(session: ScratchSession): readonly ScratchCard[] {
+export function cardsForDisplay(session: ScratchSession): readonly ScratchCode[] {
   if (session.phase === 'hidden') return []
   if (session.phase === 'locked') return session.cards.slice(0, 3)
   return session.cards
 }
 
 export function sessionHasCards(session: ScratchSession): boolean {
-  return session.phase !== 'hidden' && session.cards.length > 0
+  if (session.phase === 'hidden') return false
+  if (session.phase === 'locked') return session.total > 0
+  return session.cards.length > 0
+}
+
+export function remainingReadyCodes(session: ScratchSession): readonly ScratchCode[] {
+  if (session.phase !== 'unlocked') return []
+  return session.cards.filter(card => card.status === 'READY')
+}
+
+export function mergeScratchedCodes(
+  snapshot: CodesSnapshot,
+  scratched: readonly ScratchCode[]
+): CodesSnapshot {
+  if (scratched.length === 0) return snapshot
+  const byCode = new Map(scratched.map(code => [code.code, code]))
+  return {
+    ...snapshot,
+    list: snapshot.list.map(code => byCode.get(code.code) ?? code)
+  }
 }

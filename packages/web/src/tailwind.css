@@ -9,6 +9,8 @@
   --animate-shield-fade: shield-fade 0.45s ease;
   --animate-shield-run: shield-run 1.4s infinite;
   --animate-shield-sk: shield-sk 1.4s ease-in-out infinite;
+  --animate-scratch-fade: scratch-fade 0.2s ease;
+  --animate-scratch-shimmer: scratch-shimmer 1.2s ease-in-out infinite;
 
   @keyframes shield-fade {
     from {
@@ -29,6 +31,24 @@
   @keyframes shield-sk {
     50% {
       background: rgba(255, 255, 255, 0.2);
+    }
+  }
+
+  @keyframes scratch-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes scratch-shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
     }
   }
 

@@ -1,51 +1,18 @@
 import { useEffect, useRef, type MouseEvent } from 'react'
-
-const SECTIONS = [
-  {
-    title: 'How to Join',
-    items: [
-      'Connect your Noir Wallet on this page.',
-      'See the codes from your past verified shields.',
-      'Share the ready-made post to unlock them (+1 bonus).',
-      'Scratch each code — or submit all at once.',
-      'Every further $44 shielded in one transaction adds a code.'
-    ]
-  },
-  {
-    title: 'Eligibility',
-    items: [
-      "Every full $44 in a single shield earns one code; leftovers don't carry over.",
-      'Each code works once, only for the wallet that earned it.',
-      "Shielding, unshielding, and re-shielding the same funds doesn't earn new codes.",
-      'Dollar value is fixed at the time of each shield.'
-    ]
-  },
-  {
-    title: 'Privacy & Security',
-    items: [
-      'Your post never reveals your wallet address or balance.',
-      'Noir never asks for your seed phrase or private key.',
-      'We never DM you first, and never ask you to "claim" via Telegram or a link.'
-    ]
-  },
-  {
-    title: 'Disclaimer',
-    items: [
-      'Codes expire when the campaign ends, or earlier if the pool runs out.',
-      'Odds and the total prize pool are published above.',
-      'Random prizes tied to deposits may fall under lottery rules in some countries.'
-    ]
-  }
-] as const
+import type { ScratchCampaign } from './api'
+import { rulesSections } from './view'
 
 export function RulesDialog({
   open,
+  campaign,
   onClose
 }: {
   readonly open: boolean
+  readonly campaign: ScratchCampaign | null
   readonly onClose: () => void
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const sections = rulesSections(campaign)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -92,7 +59,7 @@ export function RulesDialog({
           How it works & rules
         </h2>
         <div className="mt-4 mb-3.5 h-px w-full bg-white/10" aria-hidden="true" />
-        {SECTIONS.map(section => (
+        {sections.map(section => (
           <section key={section.title}>
             <h3 className="!mt-[18px] !mb-2 text-base font-bold leading-[1.5] text-[#00d18a]">
               {section.title}
