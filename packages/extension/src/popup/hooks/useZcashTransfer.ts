@@ -77,6 +77,7 @@ import {
   getShieldableTransparentBalance,
   hasEnoughTransparentBalanceToShield
 } from '@/core/zcash/shielding'
+import { parseZcashPaymentLink } from '@/core/zcash/payment-link'
 import {
   assertActiveAccountScope,
   captureActiveAccountScope,
@@ -1289,7 +1290,12 @@ export function useZcashTransfer({
       ? () => void retryZcashBalanceRead(currentNetwork, currentWalletId, currentAccountId)
       : undefined
   const setRecipient = (address: string, name?: string) => {
-    setToAddress(address)
+    const link = name ? null : parseZcashPaymentLink(address)
+    if (link) {
+      if (link.amount !== undefined) changeAmount(link.amount)
+      if (link.memo !== undefined) setMemo(link.memo)
+    }
+    setToAddress(link?.address ?? address)
     setSelectedRecipient(name ? { address, name } : null)
   }
   const setReviewOpen = (open: boolean) => {
