@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
-import { gasStationBalanceScope, gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationBalanceScope, gasStationNetworkScope } from '@/store/gas-station-store'
+import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import type { Binding, GasStationChain } from '../api/endpoints'
 import { gasStationApi } from '../api/popup-client'
@@ -36,20 +37,28 @@ export function GasStationWithdrawDialog({
   onUpdate?: () => void
 }) {
   const { t } = useTranslation()
-  const { activeAccount, contextChanging, walletId, accountId, network } =
+  const { activeAccount, catalog, contextChanging, walletId, accountId, network } =
     useGasStationAccountScope()
+  const canWithdraw =
+    !!activeAccount &&
+    isMainWalletWithdrawalAccount({
+      mainKeyDomainId: catalog?.mainKeyDomainId,
+      keyDomainId: activeAccount.walletId,
+      accountIndex: activeAccount.accountIndex
+    })
   const scope =
     !contextChanging &&
+    canWithdraw &&
     activeAccount?.walletId === walletId &&
     activeAccount.accountId === accountId &&
     walletId &&
     accountId
       ? gasStationBalanceScope(network, walletId, accountId)
       : null
-  const balanceScope = walletId ? gasStationWalletScope(network, walletId) : null
+  const balanceScope = walletId ? gasStationNetworkScope(network) : null
   const { chains } = useChains(gasStationApi)
   const { balance, refresh: refreshBalance } = useBalance(open ? gasStationApi : null, balanceScope)
-  const withdrawal = useWithdraw(scope, open, () => {
+  const withdrawal = useWithdraw(scope, open && canWithdraw, () => {
     void refreshBalance()
     onUpdate?.()
   })

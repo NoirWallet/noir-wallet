@@ -141,8 +141,6 @@ export async function ensureFourMemeGas(input: {
     await fundFourMemeReceivingAddress({
       network: input.network,
       keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
       address: input.address,
       amount: shortfall.toString(),
       direction: input.direction,

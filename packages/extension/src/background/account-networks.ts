@@ -86,6 +86,7 @@ export interface AccountNetworksSummary {
 
 export interface AccountNetworksCatalog {
   readonly generationId: StorageV2GenerationId
+  readonly mainKeyDomainId: KeyDomainId | null
   readonly accounts: readonly AccountNetworksSummary[]
 }
 
@@ -452,6 +453,7 @@ export class AccountNetworksCoordinator {
 
     return Object.freeze({
       generationId: pointer.generationId,
+      mainKeyDomainId: snapshot.manifest.mainKeyDomainId ?? null,
       accounts: Object.freeze(accounts)
     })
   }

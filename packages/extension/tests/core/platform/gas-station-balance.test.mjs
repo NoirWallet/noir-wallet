@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import {
   gasStationBalanceScope,
-  gasStationWalletScope,
+  gasStationNetworkScope,
   selectGasStationBalance,
   useGasStationBalanceStore,
   useGasStationBindingStore
@@ -25,22 +25,17 @@ test('Gas Station verified refund bindings are scoped to network, wallet, accoun
   }
 })
 
-test('Gas Station balance is in-memory and shared by accounts in the same wallet', () => {
-  const first = gasStationWalletScope('mainnet', 'wallet-1')
-  const sameWallet = gasStationWalletScope('mainnet', 'wallet-1')
-  const otherWallet = gasStationWalletScope('mainnet', 'wallet-2')
-  const otherNetwork = gasStationWalletScope('testnet', 'wallet-1')
+test('Gas Station balance is in-memory and shared by wallets on the same network', () => {
+  const first = gasStationNetworkScope('mainnet')
+  const sameNetwork = gasStationNetworkScope('mainnet')
+  const otherNetwork = gasStationNetworkScope('testnet')
   const balance = { balance: '1.000000', frozen: '0', available: '1.000000', debt: '0' }
   try {
     useGasStationBalanceStore.getState().setBalance(first, balance)
     assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), first), balance)
-    assert.deepEqual(
-      selectGasStationBalance(useGasStationBalanceStore.getState(), sameWallet),
-      balance
-    )
-    assert.equal(selectGasStationBalance(useGasStationBalanceStore.getState(), otherWallet), null)
+    assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), sameNetwork), balance)
     assert.equal(selectGasStationBalance(useGasStationBalanceStore.getState(), otherNetwork), null)
-    useGasStationBalanceStore.getState().clear(otherWallet)
+    useGasStationBalanceStore.getState().clear(otherNetwork)
     assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), first), balance)
     useGasStationBalanceStore.getState().clear(first)
     assert.equal(selectGasStationBalance(useGasStationBalanceStore.getState(), first), null)

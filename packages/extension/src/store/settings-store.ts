@@ -23,6 +23,7 @@ import {
   resolvePersistedNetworkChainEndpointSettings,
   resolvePersistedTaskPauseAfterMs
 } from '@/lib/wallet-settings-storage'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   setActiveChainEndpointSettings,
@@ -75,6 +76,28 @@ function parseEnabledScopes(value: unknown, limit = 64): Readonly<Record<string,
       )
       .slice(0, limit)
   )
+}
+
+function parseGasStationPriorityUseScopes(value: unknown): Readonly<Record<string, true>> {
+  const enabled = parseEnabledScopes(value, 512)
+  const networks = new Set<string>()
+  for (const key of Object.keys(enabled)) {
+    try {
+      const scope: unknown = JSON.parse(key)
+      if (
+        Array.isArray(scope) &&
+        (scope[0] === 'mainnet' || scope[0] === 'testnet') &&
+        (scope.length === 1 ||
+          ((scope.length === 2 || scope.length === 3) &&
+            scope.slice(1).every(id => typeof id === 'string' && id.length > 0)))
+      ) {
+        networks.add(scope[0])
+      }
+    } catch {
+      // Ignore malformed persisted scope keys.
+    }
+  }
+  return Object.fromEntries([...networks].map(network => [gasStationNetworkScope(network), true]))
 }
 
 function parseLedgerSigningTransportByWallet(
@@ -387,7 +410,9 @@ export const useSettingsStore = create<SettingsStore>()(
             typeof value.balancesHidden === 'boolean'
               ? value.balancesHidden
               : current.balancesHidden,
-          gasStationPriorityUseScopes: parseEnabledScopes(value.gasStationPriorityUseScopes, 512),
+          gasStationPriorityUseScopes: parseGasStationPriorityUseScopes(
+            value.gasStationPriorityUseScopes
+          ),
           portfolioViewMode:
             value.portfolioViewMode === 'assets' || value.portfolioViewMode === 'chains'
               ? value.portfolioViewMode

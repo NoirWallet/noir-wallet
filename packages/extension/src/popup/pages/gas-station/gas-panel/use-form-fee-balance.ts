@@ -1,5 +1,5 @@
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
-import { gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import { gasStationApi } from '../api/popup-client'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
@@ -37,7 +37,7 @@ export function useGasStationFormFeeBalance(input: {
   })
   const scope =
     input.enabled && input.walletId && input.networkMode === 'mainnet'
-      ? gasStationWalletScope(input.networkMode, input.walletId)
+      ? gasStationNetworkScope(input.networkMode)
       : null
   const { balance } = useBalance(gasStationApi, scope)
   const { quote } = useGasFundingPreview(input.enabled ? operation : null)

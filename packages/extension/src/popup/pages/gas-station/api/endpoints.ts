@@ -81,6 +81,10 @@ export interface CreateGasRequest {
   chain: string
   recipient: string
   amount: string
+  time: number
+  signature: string
+  signer_family?: ChainFamily
+  signer_address?: string
 }
 export interface GasRequest {
   id: string
@@ -397,6 +401,9 @@ export class GasStationApi extends GasStationClient {
     required(body.chain)
     required(body.recipient)
     positive(body.amount)
+    required(body.signature)
+    time(body.time)
+    optionalSigner(body)
     return this.post('/v1/gas-station/gas-requests', body, submission, signal).then(data => ({
       ...data,
       id: String(data.id)

@@ -19,17 +19,15 @@ Object.defineProperty(globalThis, '__RHEA_SWAP_ACCESS_TOKEN__', {
   configurable: true
 })
 
-const { prepareGasStationDepositSend } = await import(
-  '../../../src/popup/pages/gas-station/deposit-modal/send.ts'
-)
-const { resolveGasStationDepositPair, fetchGasStationDepositQuote } = await import(
-  '../../../src/popup/pages/gas-station/deposit-modal/quote.ts'
-)
+const { prepareGasStationDepositSend } =
+  await import('../../../src/popup/pages/gas-station/deposit-modal/send.ts')
 const {
-  fetchGasStationWithdrawQuote,
-  gasStationWithdrawAmountRaw,
-  resolveGasStationWithdrawPair
-} = await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
+  resolveGasStationDepositPair,
+  resolveGasStationDepositCreditAccount,
+  fetchGasStationDepositQuote
+} = await import('../../../src/popup/pages/gas-station/deposit-modal/quote.ts')
+const { fetchGasStationWithdrawQuote, gasStationWithdrawAmountRaw, resolveGasStationWithdrawPair } =
+  await import('../../../src/popup/pages/gas-station/withdraw-modal/quote.ts')
 import { isCurrentGasStationDepositIntent } from '../../../src/popup/pages/gas-station/deposit-modal/intent.ts'
 import {
   isDepositTokenAmountInput,
@@ -214,12 +212,122 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
       }
     ]
   }
+  const creditAccount = { chainFamily: 'evm', address: '0x' + '12'.repeat(20) }
+  const mainCatalog = {
+    mainKeyDomainId: 'main-wallet',
+    accounts: [
+      { walletId: 'funding-wallet', accountIndex: 0, networks: [] },
+      { walletId: 'main-wallet', accountIndex: 1, networks: [] },
+      {
+        walletId: 'main-wallet',
+        accountIndex: 0,
+        networks: [
+          {
+            chain: { family: 'evm', id: 'eip155:42161', network: { kind: 'mainnet' } },
+            addresses: [
+              {
+                value: creditAccount.address,
+                scheme: 'evm',
+                privacy: 'transparent',
+                preferredForReceive: true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+  assert.deepEqual(
+    resolveGasStationDepositCreditAccount(mainCatalog, 'evm', 'eip155:42161'),
+    creditAccount
+  )
+  assert.equal(
+    resolveGasStationDepositCreditAccount(
+      { ...mainCatalog, mainKeyDomainId: null },
+      'evm',
+      'eip155:42161'
+    ),
+    null
+  )
+  assert.equal(resolveGasStationDepositCreditAccount(mainCatalog, 'evm', 'eip155:1'), null)
+  assert.equal(
+    resolveGasStationDepositCreditAccount(
+      { ...mainCatalog, accounts: mainCatalog.accounts.slice(0, 2) },
+      'evm',
+      'eip155:42161'
+    ),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositCreditAccount(
+      {
+        ...mainCatalog,
+        accounts: [...mainCatalog.accounts, mainCatalog.accounts[2]]
+      },
+      'evm',
+      'eip155:42161'
+    ),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositCreditAccount(
+      {
+        ...mainCatalog,
+        accounts: [
+          ...mainCatalog.accounts.slice(0, 2),
+          {
+            ...mainCatalog.accounts[2],
+            networks: [
+              {
+                ...mainCatalog.accounts[2].networks[0],
+                chain: { family: 'evm', id: 'eip155:42161', network: { kind: 'testnet' } }
+              }
+            ]
+          }
+        ]
+      },
+      'evm',
+      'eip155:42161'
+    ),
+    null
+  )
+  assert.equal(
+    resolveGasStationDepositCreditAccount(
+      {
+        ...mainCatalog,
+        accounts: [
+          ...mainCatalog.accounts.slice(0, 2),
+          {
+            ...mainCatalog.accounts[2],
+            networks: [
+              {
+                ...mainCatalog.accounts[2].networks[0],
+                addresses: [
+                  {
+                    value: 'not-an-address',
+                    scheme: 'evm',
+                    privacy: 'transparent',
+                    preferredForReceive: true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      'evm',
+      'eip155:42161'
+    ),
+    null
+  )
   const input = {
     network: 'mainnet',
     assetId: walletId,
     portfolio,
     catalog,
-    target: { recipient, protocolId: `nep141:${contract}` }
+    target: { recipient, protocolId: `nep141:${contract}` },
+    creditAccount,
+    accountCatalog: mainCatalog
   }
   assert.deepEqual(resolveGasStationDepositPair(input), {
     origin: catalog[0],
@@ -298,15 +406,58 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     })
   }
   try {
-    const quote = await fetchGasStationDepositQuote({
+    const validQuoteInput = {
       ...input,
       amount: '500100',
       refundTo: '0x' + '34'.repeat(20),
       viewer: { chainFamily: 'evm', walletAddress: '0x' + '34'.repeat(20), signingMode: 'public' }
-    })
+    }
+    await assert.rejects(
+      fetchGasStationDepositQuote({ ...validQuoteInput, accountCatalog: null }),
+      /unavailable/
+    )
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...validQuoteInput,
+        creditAccount: { ...creditAccount, address: validQuoteInput.refundTo }
+      }),
+      /unavailable/
+    )
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...validQuoteInput,
+        accountCatalog: { ...mainCatalog, mainKeyDomainId: null }
+      }),
+      /unavailable/
+    )
+    await assert.rejects(
+      fetchGasStationDepositQuote({
+        ...validQuoteInput,
+        accountCatalog: {
+          ...mainCatalog,
+          accounts: [
+            ...mainCatalog.accounts.slice(0, 2),
+            {
+              ...mainCatalog.accounts[2],
+              networks: [
+                {
+                  ...mainCatalog.accounts[2].networks[0],
+                  chain: { family: 'evm', id: 'eip155:1', network: { kind: 'mainnet' } }
+                }
+              ]
+            }
+          ]
+        }
+      }),
+      /unavailable/
+    )
+    assert.equal(sentBody, undefined)
+    const quote = await fetchGasStationDepositQuote(validQuoteInput)
     assert.equal(quote.quoteStatus, 'success')
     assert.equal(sentBody.gasDepositsChainFamily, 'evm')
-    assert.equal(sentBody.gasDepositsAddress, '0x' + '34'.repeat(20))
+    assert.equal(sentBody.gasDepositsAddress, creditAccount.address)
+    assert.equal(sentBody.refundTo, '0x' + '34'.repeat(20))
+    assert.equal(sentBody.user, '0x' + '34'.repeat(20))
     assert.equal(sentBody.recipient, recipient)
   } finally {
     globalThis.fetch = originalFetch
@@ -594,15 +745,29 @@ test('Gas Station uses documented paths and repeated address query parameters', 
     idempotency_key: 'key-1',
     chain: 'eth',
     recipient: '0x123',
-    amount: '1000'
+    amount: '1000',
+    time: 1760000000000,
+    signature: 'A'.repeat(86) + '=='
   })
   assert.equal(calls[2].url.pathname, '/v1/gas-station/gas-requests')
   assert.deepEqual(JSON.parse(calls[2].options.body), {
     idempotency_key: 'key-1',
     chain: 'eth',
     recipient: '0x123',
-    amount: '1000'
+    amount: '1000',
+    time: 1760000000000,
+    signature: 'A'.repeat(86) + '=='
   })
+  assert.throws(
+    () =>
+      client.createGasRequest({
+        idempotency_key: 'key-1',
+        chain: 'eth',
+        recipient: '0x123',
+        amount: '1000'
+      }),
+    /Missing Gas Station parameter|Invalid timestamp/
+  )
 })
 
 test('Gas Station accepts numeric withdrawal submission IDs for detail polling', async () => {
@@ -693,10 +858,22 @@ test('Gas Station bind and withdraw accept paired signer fields for imported EVM
     signer_family: 'evm',
     signer_address: address
   })
+  await client.createGasRequest({
+    idempotency_key: 'gas-evm',
+    chain: 'eth',
+    recipient: address,
+    amount: '1000',
+    time: Date.now(),
+    signature: '0x' + 'cd'.repeat(65),
+    signer_family: 'evm',
+    signer_address: address
+  })
   assert.equal(bodies[0].signer_family, 'evm')
   assert.equal(bodies[0].signer_address, address)
   assert.equal(bodies[1].signer_family, 'evm')
   assert.equal(bodies[1].signer_address, address)
+  assert.equal(bodies[2].signer_family, 'evm')
+  assert.equal(bodies[2].signer_address, address)
   assert.throws(
     () =>
       client.bind({
@@ -717,6 +894,19 @@ test('Gas Station bind and withdraw accept paired signer fields for imported EVM
         token: 'USDC',
         recipient: address,
         amount: '10.5',
+        time: Date.now(),
+        signature: '0x' + 'cd'.repeat(65),
+        signer_address: address
+      }),
+    /Invalid Gas Station signer/
+  )
+  assert.throws(
+    () =>
+      client.createGasRequest({
+        idempotency_key: 'gas-evm',
+        chain: 'eth',
+        recipient: address,
+        amount: '1000',
         time: Date.now(),
         signature: '0x' + 'cd'.repeat(65),
         signer_address: address

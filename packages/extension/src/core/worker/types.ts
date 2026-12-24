@@ -642,6 +642,14 @@ export interface RPCSchema {
             recipient: string
             amount: string
           }
+        | {
+            kind: 'gas'
+            time: number
+            idempotency_key: string
+            chain: string
+            recipient: string
+            amount: string
+          }
     }
     response: { address: string; signature: string }
   }

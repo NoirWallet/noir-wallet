@@ -368,6 +368,7 @@ test.describe('Account networks coordinator', () => {
 
     expect(catalog).toEqual({
       generationId,
+      mainKeyDomainId: walletId,
       accounts: [
         {
           walletId,

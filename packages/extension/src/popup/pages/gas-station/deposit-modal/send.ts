@@ -22,7 +22,7 @@ export interface DepositSendContext {
   readonly portfolio: PortfolioReadModel
   readonly catalog: readonly SwapToken[]
   readonly target: GasStationDepositTarget | null
-  /** Address ownership and service binding must already have been checked for this account. */
+  /** Verified wallet-owned refund address for the selected source; no Gas Station address binding is required. */
   readonly boundRefundAddress: string
   /** Recheck the active wallet, account and network immediately before signing. */
   readonly isActive: () => boolean
@@ -151,7 +151,7 @@ function validatePrepared(send: PreparedDepositSend): void {
     throw new Error('Gas Station deposit review no longer matches the quote or account')
 }
 
-/** Caller must supply an owned source and a freshly verified active account and service binding. */
+/** Caller must supply an owned source and a freshly verified active account. */
 export async function prepareGasStationDepositSend(
   input: DepositSendRequest,
   client: Pick<

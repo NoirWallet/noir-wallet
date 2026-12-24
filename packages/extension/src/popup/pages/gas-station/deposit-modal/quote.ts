@@ -1,3 +1,5 @@
+import { parseNearAccountId } from '@/core/chains/near'
+import { parseSolanaPublicKey } from '@/core/chains/solana'
 import Big from '@/lib/big'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
@@ -14,6 +16,7 @@ import type { QuoteParams, QuoteResult, SwapToken } from '@/core/services/intent
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
+import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
 import { resolveProtocolAssetIdForWalletAsset } from '@/popup/services/portfolio-token-swap-icon'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL } from '@/config/intents'
@@ -101,6 +104,45 @@ export function resolveGasStationDepositPair(input: {
   return { origin, destination: destinations[0], recipient: target.recipient }
 }
 
+/** Gas credit belongs to the main wallet's index-zero account, not the funding account. */
+export function resolveGasStationDepositCreditAccount(
+  catalog: AccountNetworksCatalogView | null,
+  chainFamily: 'evm' | 'solana' | 'near',
+  sourceChainId: string
+): { chainFamily: 'evm' | 'solana' | 'near'; address: string } | null {
+  const mainAccounts =
+    catalog?.accounts.filter(
+      account => account.walletId === catalog.mainKeyDomainId && account.accountIndex === 0
+    ) ?? []
+  if (!catalog?.mainKeyDomainId || mainAccounts.length !== 1) return null
+  const networks = mainAccounts[0].networks.filter(
+    network =>
+      network.chain.family === chainFamily &&
+      network.chain.id === sourceChainId &&
+      network.chain.network.kind === 'mainnet'
+  )
+  if (networks.length !== 1) return null
+  const preferred = networks[0].addresses.filter(
+    address => address.preferredForReceive && address.privacy === 'transparent'
+  )
+  if (preferred.length !== 1) return null
+  const { value, scheme } = preferred[0]
+  if (scheme !== chainFamily) return null
+  try {
+    const address =
+      chainFamily === 'evm'
+        ? /^0x[0-9a-fA-F]{40}$/.test(value)
+          ? value.toLowerCase()
+          : null
+        : chainFamily === 'solana'
+          ? parseSolanaPublicKey(value)
+          : parseNearAccountId(value)
+    return address ? { chainFamily, address } : null
+  } catch {
+    return null
+  }
+}
+
 /** Quote only the exact held asset and the advertised NEAR USDC deposit route. */
 export async function fetchGasStationDepositQuote(input: {
   readonly assetId: string
@@ -111,10 +153,27 @@ export async function fetchGasStationDepositQuote(input: {
   readonly amount: string // base units
   readonly refundTo: string
   readonly viewer: QuoteParams['viewer']
+  readonly creditAccount: {
+    readonly chainFamily: 'evm' | 'solana' | 'near'
+    readonly address: string
+  }
+  readonly accountCatalog: AccountNetworksCatalogView | null
   readonly signal?: AbortSignal
 }): Promise<QuoteResult> {
   const pair = resolveGasStationDepositPair(input)
   const asset = input.portfolio.assets.find(view => view.asset.id === input.assetId)
+  const creditAccount =
+    asset &&
+    input.viewer &&
+    (input.viewer.chainFamily === 'evm' ||
+      input.viewer.chainFamily === 'solana' ||
+      input.viewer.chainFamily === 'near')
+      ? resolveGasStationDepositCreditAccount(
+          input.accountCatalog,
+          input.viewer.chainFamily,
+          asset.asset.chainId
+        )
+      : null
   if (
     !pair ||
     !asset ||
@@ -123,6 +182,14 @@ export async function fetchGasStationDepositQuote(input: {
     new Big(input.amount).gt(asset.balance.availableRaw) ||
     !input.refundTo ||
     !input.viewer ||
+    !input.creditAccount?.address ||
+    !creditAccount ||
+    creditAccount.chainFamily !== input.creditAccount.chainFamily ||
+    creditAccount.address !==
+      (input.creditAccount.chainFamily === 'evm'
+        ? input.creditAccount.address.toLowerCase()
+        : input.creditAccount.address) ||
+    input.creditAccount.chainFamily !== input.viewer.chainFamily ||
     input.viewer.walletAddress.toLowerCase() !== input.refundTo.toLowerCase() ||
     !['evm', 'near', 'solana'].includes(input.viewer.chainFamily) ||
     input.signal?.aborted
@@ -136,8 +203,8 @@ export async function fetchGasStationDepositQuote(input: {
       amount: input.amount,
       refundTo: input.refundTo,
       recipient: pair.recipient,
-      gasDepositsChainFamily: input.viewer.chainFamily as 'evm' | 'solana' | 'near',
-      gasDepositsAddress: input.refundTo,
+      gasDepositsChainFamily: creditAccount.chainFamily,
+      gasDepositsAddress: creditAccount.address,
       viewer: input.viewer,
       validateQuoteRequest: true,
       signal: input.signal

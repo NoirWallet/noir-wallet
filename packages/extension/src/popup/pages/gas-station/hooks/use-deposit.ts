@@ -45,10 +45,10 @@ import {
 } from '../deposit-modal/intent'
 import {
   fetchGasStationDepositQuote,
+  resolveGasStationDepositCreditAccount,
   resolveGasStationDepositOrigin,
   resolveGasStationDepositPair
 } from '../deposit-modal/quote'
-import { ensureGasStationAddressBound } from '../ensure-binding'
 
 interface UseDepositOptions {
   open: boolean
@@ -68,10 +68,22 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     accountId: string
     context: string
   } | null>(null)
-  const { network, walletId, accountId, activeAccount, contextChanging } =
-    useGasStationAccountScope()
+  const {
+    network,
+    walletId,
+    accountId,
+    activeAccount,
+    catalog: accountCatalog,
+    contextChanging,
+    loading: accountCatalogLoading,
+    catalogLoading,
+    error: accountCatalogError
+  } = useGasStationAccountScope()
   const validScope =
     !contextChanging &&
+    !accountCatalogLoading &&
+    !catalogLoading &&
+    !accountCatalogError &&
     activeAccount?.walletId === walletId &&
     activeAccount?.accountId === accountId
   const selectedInContext = selectedAsset?.context === `${network}:${walletId}:${accountId}`
@@ -181,6 +193,10 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const family = target?.chain.family
   const refundTo = target && target.kind === family ? target.address : ''
   const normalizedRefund = family === 'evm' || family === 'near' ? refundTo.toLowerCase() : refundTo
+  const creditAccount =
+    family === 'evm' || family === 'solana' || family === 'near'
+      ? resolveGasStationDepositCreditAccount(accountCatalog, family, asset?.chainId ?? '')
+      : null
   const quoteAmount =
     tokenAmount && asset && new Big(tokenAmount).gt(0)
       ? new Big(tokenAmount)
@@ -196,6 +212,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     amount,
     quoteAmount,
     normalizedRefund,
+    creditAccount?.chainFamily,
+    creditAccount?.address,
+    accountCatalog?.generationId,
     pair?.recipient,
     pair?.origin.assetId,
     pair?.destination.assetId,
@@ -217,6 +236,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     routePair &&
     family &&
     normalizedRefund &&
+    creditAccount &&
     quoteAmount &&
     quoteAmount !== '0' &&
     target &&
@@ -327,6 +347,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         target: depositTarget,
         amount: quoteAmount!,
         refundTo: normalizedRefund,
+        creditAccount: creditAccount!,
+        accountCatalog,
         viewer: {
           chainFamily: family as 'evm' | 'solana' | 'near',
           walletAddress: normalizedRefund,
@@ -437,20 +459,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     const depositStillCurrent = () =>
       openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
-      if (family !== 'evm' && family !== 'solana' && family !== 'near') {
-        throw new Error(
-          'Unable to bind this refund address. Verify the active account and try again.'
-        )
-      }
-      await ensureGasStationAddressBound({
-        scope,
-        family,
-        address: normalizedRefund,
-        api: gasStationApi,
-        isCurrent: depositStillCurrent,
-        bindFailureMessage:
-          'Unable to bind this refund address. Verify the active account and try again.'
-      })
       const send = await prepareGasStationDepositSend({
         context: {
           network,

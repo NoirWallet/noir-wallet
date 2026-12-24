@@ -8,6 +8,7 @@ import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multicha
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { resolveGasStationPrimaryAccountFromSnapshot } from './gas-station-signer-model'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import {
@@ -158,6 +159,17 @@ function parseIntent(input: unknown): Intent {
     throw new Error('Invalid withdrawal recipient')
   return { chain: fields.chain, token: fields.token, recipient, amount: fields.amount }
 }
+async function assertMainWalletWithdrawalAccount(
+  scope: Scope,
+  dependencies: Dependencies
+): Promise<NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>> {
+  const snapshot = await readActiveStorageV2Snapshot(dependencies.repository)
+  if (!snapshot) throw new Error('Withdrawal is available only for the main wallet account 0')
+  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot)
+  if (primary.keyDomainId !== scope.keyDomainId || primary.accountId !== scope.accountId)
+    throw new Error('Withdrawal is available only for the main wallet account 0')
+  return snapshot
+}
 async function assertScope(entry: Pending, dependencies: Dependencies): Promise<void> {
   const current = await dependencies.readActiveScope()
   if (
@@ -170,6 +182,7 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
       entry.unlockEpoch
   )
     throw new Error('Active account changed during withdrawal')
+  await assertMainWalletWithdrawalAccount(current, dependencies)
 }
 async function validate(
   entry: Pending,
@@ -265,9 +278,8 @@ export function handleGasStationWithdrawal(
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
         throw new Error('Active account unavailable')
-      const keyDomain = (
-        await readActiveStorageV2Snapshot(dependencies.repository)
-      )?.keyDomains.find(item => item.id === scope.keyDomainId)
+      const snapshot = await assertMainWalletWithdrawalAccount(scope, dependencies)
+      const keyDomain = snapshot.keyDomains.find(item => item.id === scope.keyDomainId)
       if (!supportsGasStationSigning(keyDomain?.source))
         throw new Error('Gas Station signing account required')
       const unlockEpoch = (await credentialSession.getCredentialBinding(scope.keyDomainId))

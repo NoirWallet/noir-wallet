@@ -69,6 +69,7 @@ export interface AccountNetworksView {
 
 export interface AccountNetworksCatalogView {
   readonly generationId: StorageV2GenerationId
+  readonly mainKeyDomainId: KeyDomainId | null
   readonly accounts: readonly AccountNetworksView[]
 }
 
@@ -363,7 +364,13 @@ function parseCatalog(
     if (response.result === null) return null
 
     const catalog = readRecord(response.result, 'Account networks catalog')
-    assertExactKeys(catalog, ['generationId', 'accounts'], 'Account networks catalog')
+    assertExactKeys(
+      catalog,
+      ['generationId', 'mainKeyDomainId', 'accounts'],
+      'Account networks catalog'
+    )
+    const mainKeyDomainId =
+      catalog.mainKeyDomainId === null ? null : parseKeyDomainId(catalog.mainKeyDomainId)
     if (!Array.isArray(catalog.accounts) || catalog.accounts.length > 100) {
       throw new Error('Invalid Account networks catalog size')
     }
@@ -501,6 +508,7 @@ function parseCatalog(
 
     return Object.freeze({
       generationId: parseStorageV2GenerationId(catalog.generationId),
+      mainKeyDomainId,
       accounts: Object.freeze(accounts)
     })
   } catch (error) {

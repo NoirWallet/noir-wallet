@@ -27,6 +27,18 @@ export function supportsGasStationSigning(source: KeyDomainSource | undefined): 
   )
 }
 
+export function resolveGasStationPrimaryAccountFromSnapshot(snapshot: StorageV2Snapshot): {
+  readonly keyDomainId: string
+  readonly accountId: string
+} {
+  const keyDomainId = snapshot.manifest.mainKeyDomainId
+  const account = snapshot.accounts.find(
+    item => item.keyDomainId === keyDomainId && item.accountIndex === 0
+  )
+  if (!keyDomainId || !account) throw new Error('Gas Station primary account unavailable')
+  return { keyDomainId, accountId: account.id }
+}
+
 export function resolveGasStationSignerFromSnapshot(
   snapshot: StorageV2Snapshot,
   keyDomainId: string,

@@ -311,6 +311,16 @@ export const gasStationMessages = {
     '가스를 요청하기 전에 보내는 주소를 연결하세요.',
     '請求 Gas 前請先綁定發送地址。'
   ],
+  gasRequestSignatureInvalid: [
+    'The gas request signature is missing or invalid. Try again.',
+    '가스 요청 서명이 없거나 유효하지 않습니다. 다시 시도하세요.',
+    'Gas 請求簽名缺失或無效。請再試一次。'
+  ],
+  gasRequestSignatureExpired: [
+    'The gas request signature expired. Try again.',
+    '가스 요청 서명이 만료되었습니다. 다시 시도하세요.',
+    'Gas 請求簽名已過期。請再試一次。'
+  ],
   gasAmountOutOfRange: [
     "The required Gas amount is outside this chain's funding limits.",
     '필요한 가스 수량이 이 체인의 자금 한도를 벗어났습니다.',

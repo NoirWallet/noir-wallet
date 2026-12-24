@@ -1,6 +1,6 @@
 import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
-import { gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import { gasStationApi } from './api/popup-client'
 import { useBalance } from './hooks/use-balance'
 import { useGasStationAccountScope } from './hooks/use-gas-station-account-scope'
@@ -15,7 +15,7 @@ export function GasStationEntry({
 }) {
   const { t } = useTranslation()
   const { network, walletId, loading: identityLoading } = useGasStationAccountScope()
-  const scope = walletId ? gasStationWalletScope(network, walletId) : null
+  const scope = walletId ? gasStationNetworkScope(network) : null
   const { balance, loading } = useBalance(gasStationApi, scope)
   const pending = identityLoading || Boolean(scope && loading && !balance)
   const unavailable = !scope || !balance || switching

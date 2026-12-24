@@ -1,11 +1,11 @@
 import { useState } from 'react'
+import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import type { HistoryPage } from './api/endpoints'
 import { GasStationBalance } from './components/balance'
 import { GasStationHeader } from './components/header'
 import { GasStationHistory } from './components/history'
-import { GasStationIndependentAccountHint } from './components/independent-account-hint'
 import { GasStationLowBalanceHint } from './components/low-balance-hint'
-import { useIndependentAccountHint } from './hooks/use-independent-account-hint'
 import { GasStationWithdrawButton } from './components/withdraw-button'
 import { GasStationDepositButton } from './deposit-modal/button'
 import { GasStationDepositDialog } from './deposit-modal/dialog'
@@ -29,14 +29,22 @@ export function GasStationNonEmpty({
 }) {
   const [depositOpen, setDepositOpen] = useState(false)
   const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const { catalog, activeAccount, contextChanging } = useActiveAccountNetworks()
+  const canWithdraw =
+    !contextChanging &&
+    !!catalog &&
+    !!activeAccount &&
+    isMainWalletWithdrawalAccount({
+      mainKeyDomainId: catalog.mainKeyDomainId,
+      keyDomainId: activeAccount.walletId,
+      accountIndex: activeAccount.accountIndex
+    })
   const lowBalance = isLowGasStationBalance(balance)
-  const showIndependentAccountHint = useIndependentAccountHint(true)
   return (
     <>
       <div className="flex h-full min-h-0 w-full flex-col bg-[#12121C] text-white">
         <GasStationHeader />
         <main className="min-h-0 flex-1 overflow-y-auto px-4">
-          {showIndependentAccountHint && <GasStationIndependentAccountHint />}
           <GasStationBalance available={balance} />
           <GasStationHistory
             result={history.result}
@@ -53,7 +61,7 @@ export function GasStationNonEmpty({
             </div>
           )}
           <div className="flex gap-3">
-            <GasStationWithdrawButton onClick={() => setWithdrawOpen(true)} />
+            {canWithdraw && <GasStationWithdrawButton onClick={() => setWithdrawOpen(true)} />}
             <GasStationDepositButton onClick={() => setDepositOpen(true)} />
           </div>
         </div>
@@ -64,7 +72,7 @@ export function GasStationNonEmpty({
         onUpdate={onHistoryUpdate}
       />
       <GasStationWithdrawDialog
-        open={withdrawOpen}
+        open={withdrawOpen && canWithdraw}
         onOpenChange={setWithdrawOpen}
         onUpdate={onHistoryUpdate}
       />

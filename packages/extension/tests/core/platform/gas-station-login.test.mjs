@@ -5,11 +5,13 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { sha256 } from '@noble/hashes/sha256'
 import {
   signNoirIdentityMessage,
+  gasStationGasRequestMessage,
   gasStationWithdrawalMessage,
   noirIdentityMessage
 } from '../../../src/core/worker/noir-identity-signing.ts'
 import {
   gasStationSignerFields,
+  resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
   supportsGasStationSigning
 } from '../../../src/background/gas-station-signer-model.ts'
@@ -79,6 +81,28 @@ test('Noir identity intent restricts signing to fixed protocol messages', () => 
     () => noirIdentityMessage({ ...intent, recipient: '0x' + 'AB'.repeat(20) }),
     /withdrawal intent/
   )
+  const gasIntent = {
+    kind: 'gas',
+    time,
+    idempotency_key: 'test-1',
+    chain: 'eth',
+    amount: '1000000000000000',
+    recipient: '0x' + 'ab'.repeat(20)
+  }
+  assert.equal(
+    noirIdentityMessage(gasIntent),
+    'gas Noir,time:' +
+      time +
+      ',key:test-1,chain:eth,amount:1000000000000000,to:0x' +
+      'ab'.repeat(20)
+  )
+  assert.equal(noirIdentityMessage(gasIntent), gasStationGasRequestMessage(gasIntent))
+  assert.throws(() => noirIdentityMessage({ ...gasIntent, amount: '0' }), /gas intent/)
+  assert.throws(() => noirIdentityMessage({ ...gasIntent, amount: '1.0' }), /gas intent/)
+  assert.throws(
+    () => noirIdentityMessage({ ...gasIntent, recipient: '0x' + 'AB'.repeat(20) }),
+    /gas intent/
+  )
 })
 
 test('Noir login proof uses index zero, raw SHA256, compact low-S signature', () => {
@@ -147,6 +171,33 @@ const importedSnapshot = {
   ],
   addresses: []
 }
+
+test('Gas Station identity resolves only the main wallet index zero account', () => {
+  const snapshot = {
+    ...importedSnapshot,
+    manifest: { mainKeyDomainId: 'wallet-evm' },
+    accounts: [
+      { ...importedSnapshot.accounts[0], accountIndex: 1 },
+      { ...importedSnapshot.accounts[0], id: 'primary', accountIndex: 0 }
+    ]
+  }
+  assert.deepEqual(resolveGasStationPrimaryAccountFromSnapshot(snapshot), {
+    keyDomainId: 'wallet-evm',
+    accountId: 'primary'
+  })
+  assert.throws(
+    () => resolveGasStationPrimaryAccountFromSnapshot({ ...snapshot, manifest: {} }),
+    /primary account unavailable/
+  )
+  assert.throws(
+    () =>
+      resolveGasStationPrimaryAccountFromSnapshot({
+        ...snapshot,
+        accounts: [{ ...importedSnapshot.accounts[0], accountIndex: 1 }]
+      }),
+    /primary account unavailable/
+  )
+})
 
 test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip155 keys', () => {
   assert.equal(supportsGasStationSigning({ kind: 'software' }), true)

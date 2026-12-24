@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { localizeGasStationMessage } from '../localize'
 import { useSettingsStore } from '@/store/settings-store'
-import { currentGasStationChains, gasStationBalanceScope } from '@/store/gas-station-store'
+import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import { gasStationApi } from '../api/popup-client'
 import { useChains } from '../hooks/use-chains'
@@ -45,9 +45,8 @@ export function useGasStationPayment(input: {
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
     useSettingsStore.persist.hasHydrated()
   )
-  const { network, walletId, accountId } = useGasStationAccountScope()
-  const priorityScope =
-    walletId && accountId ? gasStationBalanceScope(network, walletId, accountId) : null
+  const { network, walletId } = useGasStationAccountScope()
+  const priorityScope = walletId ? gasStationNetworkScope(network) : null
   const priorityUse = useSettingsStore(state =>
     Boolean(priorityScope && state.gasStationPriorityUseScopes[priorityScope])
   )

@@ -242,11 +242,11 @@ import { credentialLifecycle, type WalletUpgrade } from './credential-lifecycle'
 import { credentialSession } from './credential-session'
 import { handleNoirAccountTokenMessage, clearNoirAccountToken } from './noir-account-token'
 import {
-  bindActiveGasStationAddress,
   handleGasStationBinding,
   handleGasStationWithdrawal,
   scopedGasStationApiFor
 } from './gas-station'
+import { signGasStationGasRequest } from './gas-station-signer'
 import {
   GAS_STATION_FUNDING_ALARM,
   GasStationFundingCoordinator,
@@ -922,14 +922,7 @@ const gasStationFundingCoordinator = new GasStationFundingCoordinator({
     walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
   isUnavailable: () => networkRestartRequired || walletLockCleanupPending,
   apiFor: scopedGasStationApiFor,
-  bindAddress: (family, address) =>
-    bindActiveGasStationAddress({
-      network: DEFAULT_NETWORK,
-      family,
-      address,
-      readActiveScope: readActiveWalletScope,
-      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
-    }),
+  signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
   continuation: {
     now: Date.now,
     isUnlocked: () =>
@@ -3562,7 +3555,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       readActiveScope: readActiveWalletScope,
       readLocalAddresses: async (accountId, family) => {
         const catalog = await accountNetworksCoordinator.readCatalog()
-        const account = catalog?.accounts.find(item => item.active && item.accountId === accountId)
+        const account = catalog?.accounts.find(
+          item =>
+            item.active &&
+            item.accountId === accountId &&
+            item.accountIndex === 0 &&
+            item.walletId === catalog.mainKeyDomainId
+        )
         const prefix = family === 'evm' ? 'eip155:' : family === 'solana' ? 'solana:' : 'near:'
         return (
           account?.networks

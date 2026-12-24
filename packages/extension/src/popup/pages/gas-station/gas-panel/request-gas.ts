@@ -21,6 +21,10 @@ export interface GasRequestTarget {
   readonly chain: string
   readonly recipient: string
   readonly amount: string
+  readonly time: number
+  readonly signature: string
+  readonly signer_family?: 'evm' | 'solana' | 'near' | 'zec'
+  readonly signer_address?: string
 }
 
 interface GasRequestClient {
@@ -78,7 +82,10 @@ export function gasStationErrorMessage(cause: unknown, t: Translator = english):
   if (cause instanceof NoirApiError) {
     switch (cause.code) {
       case 600002:
-        return t('gasStation.bindBeforeGas')
+      case 600005:
+        return t('gasStation.gasRequestSignatureInvalid')
+      case 600006:
+        return t('gasStation.gasRequestSignatureExpired')
       case 600003:
         return t('gasStation.gasAmountOutOfRange')
       case 600004:

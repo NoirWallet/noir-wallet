@@ -15,6 +15,26 @@ export type NoirIdentityIntent =
       amount: string
       recipient: string
     }
+  | {
+      kind: 'gas'
+      time: number
+      idempotency_key: string
+      chain: string
+      amount: string
+      recipient: string
+    }
+
+function isGasStationChain(chain: string): boolean {
+  return /^(eth|bnb|base|arb|op|pol|sol|near)$/.test(chain)
+}
+
+function isGasStationRecipient(chain: string, recipient: string): boolean {
+  return chain === 'sol'
+    ? /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(recipient)
+    : chain === 'near'
+      ? /^[a-z0-9_.-]{2,64}$/.test(recipient)
+      : /^0x[0-9a-f]{40}$/.test(recipient)
+}
 
 /** Protocol messages are constructed in the credential boundary, never supplied by the caller. */
 export function noirIdentityMessage(intent: NoirIdentityIntent): string {
@@ -25,18 +45,24 @@ export function noirIdentityMessage(intent: NoirIdentityIntent): string {
     if (!/^[0-9a-f]{64}$/.test(intent.itemsHash)) throw new Error('Invalid binding digest')
     return `bind Noir,time:${intent.time},items:${intent.itemsHash}`
   }
+  if (intent.kind === 'gas') {
+    if (
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key) ||
+      !isGasStationChain(intent.chain) ||
+      !/^[1-9]\d{0,77}$/.test(intent.amount) ||
+      !isGasStationRecipient(intent.chain, intent.recipient)
+    )
+      throw new Error('Invalid Noir identity gas intent')
+    return gasStationGasRequestMessage(intent)
+  }
   if (
     intent.kind !== 'withdrawal' ||
     !/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key) ||
-    !/^(eth|bnb|base|arb|op|pol|sol|near)$/.test(intent.chain) ||
+    !isGasStationChain(intent.chain) ||
     (intent.token !== 'USDC' && intent.token !== 'USDT') ||
     !/^(?:0|[1-9]\d{0,72})(?:\.\d{1,6})?$/.test(intent.amount) ||
     !/[1-9]/.test(intent.amount) ||
-    (intent.chain === 'sol'
-      ? !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(intent.recipient)
-      : intent.chain === 'near'
-        ? !/^[a-z0-9_.-]{2,64}$/.test(intent.recipient)
-        : !/^0x[0-9a-f]{40}$/.test(intent.recipient))
+    !isGasStationRecipient(intent.chain, intent.recipient)
   )
     throw new Error('Invalid Noir identity withdrawal intent')
   return gasStationWithdrawalMessage(intent)
@@ -52,6 +78,17 @@ export function gasStationWithdrawalMessage(intent: {
 }): string {
   const { time, idempotency_key, chain, token, amount, recipient } = intent
   return `withdraw Noir,time:${time},key:${idempotency_key},chain:${chain},token:${token},amount:${amount},to:${recipient}`
+}
+
+export function gasStationGasRequestMessage(intent: {
+  time: number
+  idempotency_key: string
+  chain: string
+  amount: string
+  recipient: string
+}): string {
+  const { time, idempotency_key, chain, amount, recipient } = intent
+  return `gas Noir,time:${time},key:${idempotency_key},chain:${chain},amount:${amount},to:${recipient}`
 }
 
 /** Only the credential Worker receives the seed; callers provide a fixed, validated protocol intent. */
