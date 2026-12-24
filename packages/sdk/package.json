@@ -50,7 +50,7 @@
     "build": "tsup src/index.ts src/chains/zcash/index.ts src/chains/evm/index.ts src/chains/bitcoin/index.ts src/chains/solana/index.ts src/chains/near/index.ts src/chains/multichain/index.ts --format cjs,esm --dts --out-dir dist --clean",
     "dev": "tsup src/index.ts src/chains/zcash/index.ts src/chains/evm/index.ts src/chains/bitcoin/index.ts src/chains/solana/index.ts src/chains/near/index.ts src/chains/multichain/index.ts --format cjs,esm --dts --out-dir dist --watch",
     "type-check": "tsc --noEmit",
-    "test": "pnpm run build && node --test tests/*.test.mjs",
+    "test": "pnpm run build && node --import ../../scripts/register-test-loader.mjs --test tests/*.test.mjs",
     "test:network": "pnpm run build && node --test tests/evm-network.test.mjs",
     "pack:dry": "npm pack --dry-run --ignore-scripts",
     "example:dev": "pnpm --filter @noir-wallet/example dev",

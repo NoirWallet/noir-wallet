@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  isSdkGateSuccessful,
-  needsScopeValidation
-} from '../../../../../scripts/ci-validated-scope.mjs'
+import { isSdkGateSuccessful, needsScopeValidation } from '../scripts/ci-validated-scope.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const oldSha = 'a'.repeat(40)

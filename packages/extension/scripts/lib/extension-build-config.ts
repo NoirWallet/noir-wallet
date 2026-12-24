@@ -46,6 +46,25 @@ export function testBuildVersionName(version: string, builtAt: Date, commit?: st
   return `${version}-dev.${date}.${time}${commit ? ` (${commit})` : ''}`
 }
 
+export function resolvePrOrigins(env: Readonly<Record<string, string | undefined>>) {
+  if (
+    env.GITHUB_EVENT_NAME !== 'pull_request' ||
+    (env.BUILD_CHANNEL !== 'development' && env.BUILD_CHANNEL !== 'beta')
+  ) {
+    return { app: null, workbench: null }
+  }
+
+  function origin(value?: string): string | null {
+    if (!value) return null
+    if (!value.startsWith('https://') || new URL(value).origin !== value) {
+      throw new Error('PR preview origins must be exact HTTPS origins')
+    }
+    return value
+  }
+
+  return { app: origin(env.PR_APP_ORIGIN), workbench: origin(env.PR_WORKBENCH_ORIGIN) }
+}
+
 export const DEFAULT_HISTORY_API_ORIGIN = 'https://history-proxy.zknoir.com'
 
 export function resolveHistoryApiOrigin(

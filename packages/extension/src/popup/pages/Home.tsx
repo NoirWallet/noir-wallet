@@ -609,7 +609,6 @@ export function Home({
     {
       bnbUsd: findAssetPrice(assetPrices, BNB_PRICE_ASSET_ID)?.priceUsd ?? null
     },
-    undefined,
     t
   )
   const portfolioDisplay = resolveHomeAssetDomainDisplay({

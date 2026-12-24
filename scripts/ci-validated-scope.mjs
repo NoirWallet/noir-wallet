@@ -16,11 +16,11 @@ const scopes = {
     workflow: 'sdk.yml',
     relevant: path =>
       path.startsWith('packages/sdk/') ||
+      path === 'packages/extension/src/config/networks.ts' ||
       path.startsWith('packages/zcash-verify/') ||
       shared.has(path) ||
       path === 'scripts/sdk-release.mjs' ||
       path === 'scripts/sdk-package-check.mjs' ||
-      path === 'scripts/run-core-tests.mjs' ||
       path === 'scripts/register-test-loader.mjs' ||
       path === 'scripts/typescript-test-loader.mjs' ||
       path === '.github/workflows/sdk.yml' ||

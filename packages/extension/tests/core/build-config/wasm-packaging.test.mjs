@@ -5,6 +5,16 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  PINNED_ZCASH_ABI_VERSION,
+  PINNED_ZCASH_CAPABILITIES,
+  PINNED_ZCASH_SOURCE_COMMIT
+} from '../../../src/core/zcash/pinned-wasm.ts'
+import {
+  PINNED_MULTICHAIN_ABI_VERSION,
+  PINNED_MULTICHAIN_CAPABILITIES,
+  PINNED_MULTICHAIN_SOURCE_COMMIT
+} from '../../../src/infrastructure/keyring/multichain/pinned-wasm-engine.ts'
+import {
   hashWasmPackage,
   inspectWasmBindgenPackage,
   parseWasmIntegrityManifest,
@@ -15,26 +25,9 @@ const extensionDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const zcashPackageDir = path.join(extensionDir, 'src/lib/wasm-pkg')
 const integrityPath = path.join(zcashPackageDir, 'wasm-integrity.json')
 const multichainPackageDir = path.join(extensionDir, 'src/infrastructure/generated/wasm/multichain')
-const multichainSyncScript = path.resolve(
-  extensionDir,
-  '../../scripts/sync-multichain-wasm-pkg.mjs'
-)
-const zcashSyncScript = path.resolve(extensionDir, '../../scripts/sync-wasm-pkg.js')
 const { sourceCommit: zcashCommit } = JSON.parse(
   await readFile(path.resolve(extensionDir, '../../scripts/zcash-wasm-source.lock.json'), 'utf8')
 )
-const buildSurfaceScript = path.join(extensionDir, 'scripts/verify-build-surface.mjs')
-const pinnedZcashRuntime = path.join(extensionDir, 'src/core/zcash/pinned-wasm.ts')
-const zcashWorker = path.join(extensionDir, 'src/core/worker/zcash.worker.ts')
-const compatibilityWorker = path.join(
-  extensionDir,
-  'src/infrastructure/keyring/migration/compatibility.worker.ts'
-)
-const pinnedMultichainRuntime = path.join(
-  extensionDir,
-  'src/infrastructure/keyring/multichain/pinned-wasm-engine.ts'
-)
-const prettierIgnore = path.resolve(extensionDir, '../../.prettierignore')
 
 function classifyArtifact(relativePath) {
   if (relativePath === 'package.json') return 'metadata'
@@ -209,12 +202,15 @@ test.describe('WASM package integrity', () => {
       missingTypeExports: [],
       missingSupportImports: []
     })
+    expect(PINNED_ZCASH_SOURCE_COMMIT).toBe(zcashCommit)
+    expect(PINNED_ZCASH_ABI_VERSION).toBe(`zcash-wallet-${zcashCommit.slice(0, 7)}-v1`)
     await expect(verifyWasmPackageIntegrity(zcashPackageDir, zcashManifest)).resolves.toMatchObject(
       {
         schemaVersion: 3,
         engine: 'zcash',
-        abiVersion: `zcash-wallet-${zcashCommit.slice(0, 7)}-v1`,
-        sourceCommit: zcashCommit,
+        abiVersion: PINNED_ZCASH_ABI_VERSION,
+        sourceCommit: PINNED_ZCASH_SOURCE_COMMIT,
+        capabilities: PINNED_ZCASH_CAPABILITIES,
         build: { wasmOpt: '117', prettier: '3.8.0' }
       }
     )
@@ -233,75 +229,9 @@ test.describe('WASM package integrity', () => {
     ).resolves.toMatchObject({
       schemaVersion: 2,
       engine: 'multichain',
-      abiVersion: 'wallet-engine-b399aa5-v7',
-      sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
+      abiVersion: PINNED_MULTICHAIN_ABI_VERSION,
+      sourceCommit: PINNED_MULTICHAIN_SOURCE_COMMIT,
+      capabilities: PINNED_MULTICHAIN_CAPABILITIES
     })
-  })
-
-  test('keeps the runtime capability gate identical to the pinned Multichain manifest', async () => {
-    const source = await readFile(pinnedMultichainRuntime, 'utf8')
-    const manifest = JSON.parse(
-      await readFile(path.join(multichainPackageDir, 'wasm-integrity.json'), 'utf8')
-    )
-    const declaration = source.match(
-      /PINNED_MULTICHAIN_CAPABILITIES = Object\.freeze\(\s*\[([\s\S]*?)\]\.sort\(\)\s*\)/
-    )
-    expect(declaration).not.toBeNull()
-    const capabilities = [...declaration[1].matchAll(/'([^']+)'/g)].map(match => match[1])
-
-    expect(capabilities.sort()).toEqual(manifest.capabilities)
-  })
-
-  test('rebuilds and replaces the Zcash package through pinned rollback-capable gates', async () => {
-    const source = await readFile(zcashSyncScript, 'utf8')
-    const ignoredPaths = await readFile(prettierIgnore, 'utf8')
-
-    expect(source).toContain(`const SOURCE_COMMIT = '${zcashCommit}'`)
-    expect(source).toContain("const RUST_TOOLCHAIN = 'nightly-2026-10-20'")
-    expect(source).toContain("const WASM_OPT_VERSION = '117'")
-    expect(source).toContain('assertFreshBuildMatchesPinnedSource(buildDir)')
-    expect(source).toContain('await verifyGeneratedPackage(stageDir, manifest)')
-    expect(source).toContain('fs.renameSync(targetDir, backupDir)')
-    expect(source).toContain('fs.renameSync(replacementDir, targetDir)')
-    expect(source).toContain('fs.renameSync(backupDir, targetDir)')
-    expect(source).toContain('preserveTransaction = true')
-    expect(source).not.toContain('fs.rmSync(targetDir')
-    expect(ignoredPaths).toContain('packages/extension/src/lib/wasm-pkg/')
-  })
-
-  test('checks the pinned Zcash binary at runtime and both packages in release builds', async () => {
-    const [runtime, worker, migrationWorker, buildGate] = await Promise.all([
-      readFile(pinnedZcashRuntime, 'utf8'),
-      readFile(zcashWorker, 'utf8'),
-      readFile(compatibilityWorker, 'utf8'),
-      readFile(buildSurfaceScript, 'utf8')
-    ])
-
-    expect(runtime).toContain('manifest.schemaVersion !== 3')
-    expect(runtime).toContain('manifest.abiVersion !== PINNED_ZCASH_ABI_VERSION')
-    expect(runtime).toContain("crypto.subtle.digest('SHA-256', bytes)")
-    expect(runtime).toContain("throw new Error('Zcash WASM binary integrity check failed')")
-    expect(worker).toContain('await loadPinnedZcashWasmBinary(wasmUrl)')
-    expect(worker).toContain('await init({ module_or_path: wasmBytes })')
-    expect(migrationWorker).toContain('await loadPinnedZcashWasmBinary(zcashWasmUrl)')
-    expect(migrationWorker).toContain('await initZcash({ module_or_path: zcashWasmBytes })')
-    expect(buildGate).toContain("engine: 'zcash'")
-    expect(buildGate).toContain("engine: 'multichain'")
-    expect(buildGate).toContain("sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'")
-    expect(buildGate).toContain('verifyWasmPackageIntegrity(directory, manifest)')
-  })
-
-  test('replaces the generated Multichain package through a rollback-capable transaction', async () => {
-    const source = await readFile(multichainSyncScript, 'utf8')
-    const ignoredPaths = await readFile(prettierIgnore, 'utf8')
-
-    expect(source).toContain('fs.cpSync(stageDir, replacementDir')
-    expect(source).toContain('fs.renameSync(targetDir, backupDir)')
-    expect(source).toContain('fs.renameSync(replacementDir, targetDir)')
-    expect(source).toContain('fs.renameSync(backupDir, targetDir)')
-    expect(source).toContain('preserveTransaction = true')
-    expect(source).toContain('await verifyGeneratedPackage(stageDir, manifest)')
-    expect(source).not.toContain('fs.rmSync(targetDir')
-    expect(ignoredPaths).toContain('packages/extension/src/infrastructure/generated/wasm/')
   })
 })

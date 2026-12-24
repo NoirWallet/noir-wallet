@@ -1335,6 +1335,8 @@ export class DAppManager {
         : (state?.revision ?? 0)
       if (!authorization?.automatic) {
         states[origin] = { ...state, revision, mode: 'approved' }
+      } else if (!existing && shouldAutoConnectDApp(origin)) {
+        states[origin] = { revision, mode: 'unreviewed', firstPartySession: 'automatic' }
       } else if (automaticState !== undefined) {
         states[origin] = { ...automaticState, revision }
       }
@@ -2242,7 +2244,23 @@ export class DAppManager {
     if (migrated) {
       await this.getStorage().set({ [STORAGE_KEY]: connections, [AUTHORIZATION_KEY]: states })
     }
-    this.connectedDApps = new Map(connections.map(connection => [connection.origin, connection]))
+    this.connectedDApps = new Map()
+    for (const connection of connections) {
+      const { origin } = connection
+      const state = states[origin]
+      if (state?.firstPartySession !== 'automatic' || shouldAutoConnectDApp(origin)) {
+        this.connectedDApps.set(origin, connection)
+      } else if (state.mode === 'approved') {
+        this.connectedDApps.set(origin, {
+          ...connection,
+          evmAuthorization: undefined,
+          evmNetworkState: undefined,
+          evmNetworkConsentInvalidated: undefined,
+          chainAuthorizations: undefined,
+          caip25Session: undefined
+        })
+      }
+    }
     this.authorizationState = states
     this.initialized = true
   }
