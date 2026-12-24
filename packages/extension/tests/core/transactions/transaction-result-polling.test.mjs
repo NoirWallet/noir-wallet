@@ -4,6 +4,7 @@ import { expect } from '@playwright/test'
 import {
   buildLiveSwapQuoteRequest,
   isSwapSourceAmountInsufficient,
+  nearNativeSwapShortageMessage,
   resolveSwapExecutionSourceMode,
   resolveSwapStatusPollingProvider,
   resolveWalletSwapSourceAvailableRaw
@@ -47,6 +48,40 @@ test('compares Swap input with the active source availability', () => {
       sourceSpendableRaw: '385'
     })
   ).toBe(true)
+})
+
+test('reports native NEAR swap shortage with available and required amounts', () => {
+  const availableRaw = '645500000000000000000000'
+  const amountRaw = '100000000000000000000000'
+  const holdRaw = '560000000000000000000000'
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw
+    })
+  ).toBe('Not enough NEAR. Available 0.6455 NEAR. Required 0.66 NEAR.')
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw: '700000000000000000000000',
+      holdRaw: null
+    })
+  ).toBe('Not enough NEAR. Available 0.6455 NEAR. Required 0.7 NEAR.')
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw: null
+    })
+  ).toBe(null)
+  expect(
+    nearNativeSwapShortageMessage({
+      availableRaw,
+      amountRaw,
+      holdRaw: '100000000000000000000000'
+    })
+  ).toBe(null)
 })
 
 const quoteToken = Object.freeze({

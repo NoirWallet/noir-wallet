@@ -112,6 +112,7 @@ interface SwapReviewViewProps {
   /** Selected amount exceeds spendable balance once the fee delta is applied. */
   insufficient?: boolean
   insufficientSymbol?: string
+  insufficientMessage?: string
   actionStatus?: ReactNode
 }
 
@@ -171,6 +172,7 @@ export function SwapReviewView({
   confirmLabel,
   insufficient,
   insufficientSymbol = tokenIn.symbol,
+  insufficientMessage,
   actionStatus
 }: SwapReviewViewProps) {
   const { t } = useTranslation()
@@ -528,7 +530,7 @@ export function SwapReviewView({
           <TransactionNotice
             className="mt-3"
             tone="warning"
-            message={insufficientBalanceLabel(t, insufficientSymbol)}
+            message={insufficientMessage ?? insufficientBalanceLabel(t, insufficientSymbol)}
           />
         ) : null}
       </div>

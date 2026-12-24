@@ -367,6 +367,7 @@ import {
   isRheaSwapQuoteFresh,
   getRheaSwapQuoteDeadline,
   isSwapSourceAmountInsufficient,
+  nearNativeSwapShortageMessage,
   resolveDisplayedNearSwapSettlement,
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
@@ -3498,6 +3499,17 @@ function SwapWorkflow({
             BigInt(quoteResult.amountIn) > BigInt(walletOwnedSource.asset.balance.availableRaw))
       )
     : inputAmountInsufficient
+  const nearNativeSwapShortageNotice =
+    nearNativeSwapHoldEligible && nearNativeSwapAvailableRaw !== null
+      ? presentNearBalanceShortage(
+          nearNativeSwapShortageMessage({
+            availableRaw: nearNativeSwapAvailableRaw,
+            amountRaw: walletAmountRaw,
+            holdRaw: nearNativeSwapHoldRaw
+          }),
+          t
+        )
+      : null
   const feeSelectionKey = JSON.stringify([
     reviewedZcashDepositAmount ?? swap.amountIn,
     swap.depositAddress,
@@ -5772,7 +5784,7 @@ function SwapWorkflow({
     if (liveQuoteRequest?.key !== approvalRecovery.requestKey || hasInsufficientFunds) {
       const message =
         hasInsufficientFunds && swap.tokenIn
-          ? insufficientBalanceLabel(t, swap.tokenIn.symbol)
+          ? (nearNativeSwapShortageNotice ?? insufficientBalanceLabel(t, swap.tokenIn.symbol))
           : t('swap.inputsChanged')
       setApprovalRecovery({ ...approvalRecovery, error: message })
       return
@@ -5789,6 +5801,7 @@ function SwapWorkflow({
     approvalRecovery,
     liveQuoteRequest,
     hasInsufficientFunds,
+    nearNativeSwapShortageNotice,
     walletSourcesLoading,
     swap.tokenIn,
     isPreparingReview,
@@ -6995,6 +7008,7 @@ function SwapWorkflow({
           preparationError={transferPreparationError}
           insufficient={hasInsufficientFunds}
           insufficientSymbol={reviewBalanceSymbol}
+          insufficientMessage={nearNativeSwapShortageNotice ?? undefined}
         />
       )
     }
@@ -7559,6 +7573,9 @@ function SwapWorkflow({
           }
           insufficient={hasInsufficientFunds || preparedFeeUnaffordable}
           insufficientSymbol={reviewBalanceSymbol}
+          insufficientMessage={
+            hasInsufficientFunds ? (nearNativeSwapShortageNotice ?? undefined) : undefined
+          }
           actionStatus={zcashSyncActionStatus}
         />
       )
@@ -8365,7 +8382,7 @@ function SwapWorkflow({
         }
         actionStatus={zcashSyncActionStatus}
         hasInsufficientFunds={hasInsufficientFunds}
-        insufficientMessage={zcashAmountErrorCopy}
+        insufficientMessage={zcashAmountErrorCopy ?? nearNativeSwapShortageNotice ?? undefined}
         walletManagedRefundAddress={resolvedRefundAddress || undefined}
         feeIsApproximate={feeIsApproximate}
         sourceAddress={sourceAddress}

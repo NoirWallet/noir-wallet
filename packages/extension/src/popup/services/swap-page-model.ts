@@ -33,6 +33,7 @@ import {
   formatBaseUnitDecimalAmount,
   parseDisplayUnitAmount
 } from '@/lib/number-format'
+import { formatNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 
 import {
   resolvePrivateQuoteAddress,
@@ -657,6 +658,26 @@ export function isSwapSourceAmountInsufficient(input: {
       : input.sourceAvailableRaw
   if (comparisonRaw === null) return input.sourceSelected && safeBig(input.amount || '0').gt(0)
   return input.amountRaw !== null && BigInt(input.amountRaw) > BigInt(comparisonRaw)
+}
+
+const NEAR_SWAP_RAW_AMOUNT = /^(?:0|[1-9][0-9]*)$/
+
+export function nearNativeSwapShortageMessage(input: {
+  readonly availableRaw: string
+  readonly amountRaw: string | null
+  readonly holdRaw: string | null
+}): string | null {
+  if (
+    !NEAR_SWAP_RAW_AMOUNT.test(input.availableRaw) ||
+    input.amountRaw === null ||
+    !NEAR_SWAP_RAW_AMOUNT.test(input.amountRaw) ||
+    (input.holdRaw !== null && !NEAR_SWAP_RAW_AMOUNT.test(input.holdRaw))
+  ) {
+    return null
+  }
+  const required = BigInt(input.amountRaw) + (input.holdRaw === null ? 0n : BigInt(input.holdRaw))
+  if (required <= BigInt(input.availableRaw)) return null
+  return formatNearBalanceShortage(input.availableRaw, required.toString())
 }
 
 export function resolveSwapExecutionSourceMode(input: {
