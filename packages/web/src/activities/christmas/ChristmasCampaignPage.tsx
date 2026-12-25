@@ -17,13 +17,16 @@ import {
   ShieldScratchApiError,
   getCampaign,
   getCodes,
+  getWinners,
   scratchAll,
   scratchCode,
   unlockCodes,
   type CodesSnapshot,
-  type ScratchCode
+  type ScratchCode,
+  type ScratchWinner
 } from './api'
 import { clearCachedCampaign, readCachedCampaign, writeCachedCampaign } from './campaign-cache'
+import { clearCachedWinners, readCachedWinners, writeCachedWinners } from './winners-cache'
 import { PrizePanel } from './PrizePanel'
 import { RulesDialog } from './RulesDialog'
 import { ScratchCardsSection } from './ScratchCardsSection'
@@ -43,10 +46,12 @@ import {
   UNLOCK_AFTER_POST_DELAY_MS,
   UNLOCK_BONUS_POLL_INTERVAL_MS,
   UNLOCK_BONUS_POLL_LIMIT,
+  WINNERS_POLL_INTERVAL_MS,
   campaignActionsOpen,
   codeIsWin,
   codeNeedsPayoutPoll,
   heroCopy,
+  winnersSignature,
   type CampaignLoad
 } from './view'
 
@@ -118,6 +123,12 @@ function readInitialLoad(): CampaignLoad {
   return campaign ? { phase: 'ready', campaign } : { phase: 'loading' }
 }
 
+function readInitialWinners(): readonly ScratchWinner[] {
+  const campaign = readCachedCampaign()
+  const cached = readCachedWinners(campaign?.id)
+  return cached?.list ?? []
+}
+
 function snapshotNeedsPayoutPoll(snapshot: CodesSnapshot | null): boolean {
   return snapshot?.list.some(codeNeedsPayoutPoll) ?? false
 }
@@ -143,6 +154,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 export default function ChristmasCampaignPage() {
   const initialProvider = typeof window === 'undefined' ? null : detectNoirWallet()
   const [load, setLoad] = useState<CampaignLoad>(readInitialLoad)
+  const [winners, setWinners] = useState<readonly ScratchWinner[]>(readInitialWinners)
   const [now, setNow] = useState(() => Date.now())
   const [provider, setProvider] = useState<NoirEthereumProvider | null>(initialProvider)
   const [walletReady, setWalletReady] = useState(initialProvider !== null)
@@ -162,6 +174,7 @@ export default function ChristmasCampaignPage() {
   const mountedRef = useRef(true)
   const addressRef = useRef(address)
   const loadRef = useRef(load)
+  const winnersRef = useRef(winners)
   const snapshotRef = useRef(snapshot)
   const scratchBusyRef = useRef(scratchBusy)
   const refreshGate = useRef({ busy: false, cooling: false })
@@ -173,6 +186,7 @@ export default function ChristmasCampaignPage() {
   const scratchAreaRef = useRef<HTMLDivElement>(null)
   addressRef.current = address
   loadRef.current = load
+  winnersRef.current = winners
   snapshotRef.current = snapshot
   scratchBusyRef.current = scratchBusy
 
@@ -214,8 +228,14 @@ export default function ChristmasCampaignPage() {
         if (next) {
           writeCachedCampaign(next)
           setLoad({ phase: 'ready', campaign: next })
+          const cachedWinners = readCachedWinners()
+          if (cachedWinners && cachedWinners.campaignId !== next.id) {
+            clearCachedWinners()
+          }
         } else {
           clearCachedCampaign()
+          clearCachedWinners()
+          setWinners([])
           setLoad({ phase: 'missing' })
         }
       } catch (error) {
@@ -232,6 +252,45 @@ export default function ChristmasCampaignPage() {
       window.clearInterval(timer)
     }
   }, [])
+
+  useEffect(() => {
+    if (load.phase === 'missing') return
+    let stopped = false
+    let controller = new AbortController()
+    const refresh = async () => {
+      controller.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      try {
+        const next = await getWinners(signal)
+        if (stopped) return
+        if (next.list.length === 0) {
+          clearCachedWinners()
+          if (winnersRef.current.length > 0) setWinners([])
+          return
+        }
+        if (loadRef.current.phase === 'ready') {
+          const campaignId = loadRef.current.campaign.id
+          const cached = readCachedWinners(campaignId)
+          if (!cached || winnersSignature(cached.list) !== winnersSignature(next.list)) {
+            writeCachedWinners(campaignId, next.list)
+          }
+        }
+        if (winnersSignature(winnersRef.current) !== winnersSignature(next.list)) {
+          setWinners(next.list)
+        }
+      } catch (error) {
+        if (stopped || isAbortError(error)) return
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), WINNERS_POLL_INTERVAL_MS)
+    return () => {
+      stopped = true
+      controller.abort()
+      window.clearInterval(timer)
+    }
+  }, [load.phase === 'ready' ? load.campaign.id : load.phase])
 
   useEffect(() => {
     if (campaign?.status !== 'ACTIVE' && campaign?.status !== 'UPCOMING') return
@@ -698,7 +757,7 @@ export default function ChristmasCampaignPage() {
               </p>
             ) : null}
           </div>
-          <PrizePanel load={load} now={now} onOpenRules={openRules} />
+          <PrizePanel load={load} now={now} winners={winners} onOpenRules={openRules} />
         </section>
 
         <div ref={scratchAreaRef}>

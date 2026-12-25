@@ -5,6 +5,7 @@ import {
   ShieldScratchApiError,
   getCampaign,
   getCodes,
+  getWinners,
   scratchAll,
   scratchCode,
   unlockCodes
@@ -18,8 +19,14 @@ import { sessionFromCodes } from '../src/activities/christmas/session.ts'
 import {
   drawsSoFar,
   oddsPercent,
-  prizeTiersView
+  prizeTiersView,
+  winnerChipView
 } from '../src/activities/christmas/view.ts'
+import {
+  clearCachedWinners,
+  readCachedWinners,
+  writeCachedWinners
+} from '../src/activities/christmas/winners-cache.ts'
 import { shieldWinApiBase } from '../src/activities/shield-and-win/api.ts'
 import { buildXIntentUrl } from '../src/activities/shared/x-intent.ts'
 
@@ -36,6 +43,7 @@ function campaign(overrides = {}) {
     tolerance_usd: '1',
     denom: 100,
     seed_commitment: 'ef2f4c8d1f63965e73b0d31afaa76c5fa670391674c42c248f037351a27e11a2',
+    total_codes: 18,
     prizes: [
       { tier: 'GRAND', amount: '0.0005', slots: 16, max_winners: 5, revealed_count: 2 },
       { tier: 'SECOND', amount: '0.0004', slots: 16, max_winners: 5, revealed_count: 1 },
@@ -62,6 +70,17 @@ function loseCode(overrides = {}) {
     source: 'BONUS',
     prize_tier: 'NONE',
     scratched_at: 1_798_800_000_000,
+    ...overrides
+  }
+}
+
+function winner(overrides = {}) {
+  return {
+    wallet_address: '0xb815...f0c6',
+    prize_tier: 'FOURTH',
+    reward_amount: '0.0002',
+    scratched_at: 1_798_127_857_961,
+    payout_status: 'SUCCESS',
     ...overrides
   }
 }
@@ -132,6 +151,7 @@ test('campaign and codes parse, and a non-zero body code is a business error', a
   })
   assert.deepEqual(seen, [`${shieldScratchApiBase()}/campaign`])
   assert.equal(live?.unit_usd, '44')
+  assert.equal(live?.total_codes, 18)
   assert.equal(live?.prizes[0].amount, '0.0005')
   assert.equal(typeof live?.prizes[0].amount, 'string')
 
@@ -190,6 +210,13 @@ test('campaign and codes parse, and a non-zero body code is a business error', a
   )
   await assert.rejects(
     () =>
+      getCampaign(undefined, async () =>
+        jsonResponse({ code: 0, data: campaign({ total_codes: undefined }) })
+      ),
+    /invalid response/
+  )
+  await assert.rejects(
+    () =>
       getCodes(WALLET, undefined, async () =>
         jsonResponse({
           code: 0,
@@ -204,7 +231,7 @@ test('odds, draws, and prize badges come from campaign prize fields', () => {
   const live = campaign()
   assert.equal(oddsPercent(16, 100), '16%')
   assert.equal(oddsPercent(1, 400000), '0.00025%')
-  assert.equal(drawsSoFar(live), 7)
+  assert.equal(drawsSoFar(live), 18)
   const tiers = prizeTiersView(live)
   assert.equal(tiers[0].amountLabel, 'Up to 0.0005 BNB')
   assert.equal(tiers[1].amountLabel, '0.0004 BNB')
@@ -222,6 +249,79 @@ test('odds, draws, and prize badges come from campaign prize fields', () => {
       .won,
     true
   )
+})
+
+test('winners parse the latest page and reject an unmasked address', async () => {
+  const seen = []
+  const snapshot = await getWinners(undefined, async (url, options) => {
+    seen.push(url)
+    assert.equal(options.method, 'GET')
+    assert.equal(options.cache, 'no-store')
+    return jsonResponse({
+      code: 0,
+      data: {
+        total: 2,
+        page_size: 20,
+        page_number: 1,
+        list: [winner(), winner({ prize_tier: 'GRAND', reward_amount: '0.0005' })]
+      }
+    })
+  })
+  const parsed = new URL(seen[0])
+  assert.equal(parsed.origin + parsed.pathname, `${shieldScratchApiBase()}/winners`)
+  assert.equal(parsed.searchParams.get('page_size'), '20')
+  assert.equal(parsed.searchParams.get('page_number'), '1')
+  assert.equal(snapshot.total, 2)
+  assert.equal(snapshot.list[0].wallet_address, '0xb815...f0c6')
+  assert.equal(snapshot.list[1].prize_tier, 'GRAND')
+
+  const missing = await getWinners(undefined, async () =>
+    jsonResponse({ code: 4004, message: 'campaign does not exist' }, 200)
+  )
+  assert.deepEqual(missing, { total: 0, list: [] })
+
+  await assert.rejects(
+    () =>
+      getWinners(undefined, async () =>
+        jsonResponse({
+          code: 0,
+          data: { total: 1, list: [winner({ wallet_address: WALLET })] }
+        })
+      ),
+    /invalid response/
+  )
+})
+
+test('winner chips use the grand, second, and remaining prize styles', () => {
+  assert.deepEqual(winnerChipView(winner({ prize_tier: 'GRAND', reward_amount: '0.0005' })), {
+    id: '0xb815...f0c6-GRAND-1798127857961-0.0005',
+    emoji: '🎰',
+    address: '0xb815...f0c6',
+    amountLabel: '0.0005 BNB',
+    tone: 'gold',
+    label: '0xb815...f0c6 won 0.0005 BNB'
+  })
+  assert.equal(winnerChipView(winner({ prize_tier: 'SECOND' })).emoji, '💎')
+  assert.equal(winnerChipView(winner({ prize_tier: 'SECOND' })).tone, 'green')
+  assert.equal(winnerChipView(winner({ prize_tier: 'THIRD' })).emoji, '🍀')
+  assert.equal(winnerChipView(winner({ prize_tier: 'FIFTH' })).tone, 'gray')
+})
+
+test('winners cache restores a campaign list and ignores bad storage', () => {
+  const storage = memoryStorage()
+  assert.equal(readCachedWinners(3, storage), null)
+  writeCachedWinners(3, [winner()], storage)
+  assert.deepEqual(readCachedWinners(3, storage), { campaignId: 3, list: [winner()] })
+  assert.equal(readCachedWinners(4, storage), null)
+  clearCachedWinners(storage)
+  assert.equal(readCachedWinners(3, storage), null)
+
+  const corrupt = memoryStorage({ 'shield-scratch.winners.v1': '{' })
+  assert.equal(readCachedWinners(undefined, corrupt), null)
+  const invalid = memoryStorage({
+    'shield-scratch.winners.v1': JSON.stringify({ campaignId: 3, list: [{ prize_tier: 'GRAND' }] })
+  })
+  assert.equal(readCachedWinners(3, invalid), null)
 })
 
 test('campaign cache restores a validated campaign and ignores bad storage', () => {

@@ -11,6 +11,7 @@
   --animate-shield-sk: shield-sk 1.4s ease-in-out infinite;
   --animate-scratch-fade: scratch-fade 0.2s ease;
   --animate-scratch-shimmer: scratch-shimmer 1.2s ease-in-out infinite;
+  --animate-christmas-marquee: christmas-marquee 20s linear infinite;
 
   @keyframes shield-fade {
     from {
@@ -49,6 +50,15 @@
     }
     to {
       transform: translateX(100%);
+    }
+  }
+
+  @keyframes christmas-marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(-50%);
     }
   }
 

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { ScratchWinner } from './api'
+import { WinnersMarquee } from './WinnersMarquee'
 import {
   CAMPAIGN_LOAD_ERROR,
   CAMPAIGN_MISSING,
@@ -6,6 +8,7 @@ import {
   campaignTimeLabel,
   drawsSoFar,
   prizeTiersView,
+  winnerChipView,
   type CampaignLoad,
   type ChristmasPrizeBadgeTone,
   type ChristmasPrizeIconSize,
@@ -43,15 +46,18 @@ const SKELETON = 'block animate-shield-sk bg-white/12 motion-reduce:animate-none
 export function PrizePanel({
   load,
   now,
+  winners,
   onOpenRules
 }: {
   readonly load: CampaignLoad
   readonly now: number
+  readonly winners: readonly ScratchWinner[]
   readonly onOpenRules: () => void
 }) {
   const [openTierId, setOpenTierId] = useState<string | null>(null)
   const campaign = load.phase === 'ready' ? load.campaign : null
   const tiers = campaign ? prizeTiersView(campaign) : []
+  const chips = winners.map(winnerChipView)
 
   function closeTier(id: string) {
     setOpenTierId(current => (current === id ? null : current))
@@ -59,7 +65,7 @@ export function PrizePanel({
 
   return (
     <aside
-      className="relative isolate min-h-[350px] overflow-visible rounded-[20px] bg-[#16161d] p-[30px] px-[26px] max-[759px]:p-5"
+      className={`relative isolate overflow-visible rounded-[20px] bg-[#16161d] p-[30px] px-[26px] max-[759px]:p-5 ${chips.length > 0 ? 'min-h-[422px]' : 'min-h-[350px]'}`}
       aria-label="Prize pool"
       aria-busy={load.phase === 'loading'}
     >
@@ -121,6 +127,23 @@ export function PrizePanel({
               />
             ))}
       </ul>
+      {chips.length > 0 ? (
+        <section
+          className="animate-shield-fade motion-reduce:animate-none"
+          aria-label="Recent winners"
+        >
+          <div className="mt-6 h-px w-full bg-white/10" />
+          <p className="!mt-5 text-sm font-light leading-[1.5] text-[#d9d9d9]">Won so far</p>
+          <ul className="sr-only">
+            {chips.map(chip => (
+              <li key={chip.id}>{chip.label}</li>
+            ))}
+          </ul>
+          <div aria-hidden="true">
+            <WinnersMarquee winners={chips} />
+          </div>
+        </section>
+      ) : null}
     </aside>
   )
 }

@@ -3,10 +3,12 @@ import type {
   PayoutStatus,
   ScratchCampaign,
   ScratchCode,
-  ScratchPrize
+  ScratchPrize,
+  ScratchWinner
 } from './api'
 
 export const CAMPAIGN_POLL_INTERVAL_MS = 60_000
+export const WINNERS_POLL_INTERVAL_MS = 30_000
 export const CODES_POLL_INTERVAL_MS = 60_000
 export const PAYOUT_POLL_INTERVAL_MS = 10_000
 export const UNLOCK_BONUS_POLL_INTERVAL_MS = 2_000
@@ -85,7 +87,42 @@ export function daysUntil(unixSeconds: number, nowMs: number): number {
 }
 
 export function drawsSoFar(campaign: ScratchCampaign): number {
-  return campaign.prizes.reduce((sum, prize) => sum + prize.revealed_count, 0)
+  return campaign.total_codes
+}
+
+export type ChristmasWinnerTone = 'gold' | 'green' | 'gray'
+
+export interface ChristmasWinnerChipView {
+  readonly id: string
+  readonly emoji: string
+  readonly address: string
+  readonly amountLabel: string
+  readonly tone: ChristmasWinnerTone
+  readonly label: string
+}
+
+export function winnerChipView(winner: ScratchWinner): ChristmasWinnerChipView {
+  const tone: ChristmasWinnerTone =
+    winner.prize_tier === 'GRAND' ? 'gold' : winner.prize_tier === 'SECOND' ? 'green' : 'gray'
+  const emoji = tone === 'gold' ? '🎰' : tone === 'green' ? '💎' : '🍀'
+  const amountLabel = `${winner.reward_amount} BNB`
+  return {
+    id: `${winner.wallet_address}-${winner.prize_tier}-${winner.scratched_at}-${winner.reward_amount}`,
+    emoji,
+    address: winner.wallet_address,
+    amountLabel,
+    tone,
+    label: `${winner.wallet_address} won ${amountLabel}`
+  }
+}
+
+export function winnersSignature(list: readonly ScratchWinner[]): string {
+  return list
+    .map(
+      winner =>
+        `${winner.wallet_address}:${winner.prize_tier}:${winner.reward_amount}:${winner.scratched_at}:${winner.payout_status}`
+    )
+    .join('|')
 }
 
 export function oddsPercent(slots: number, denom: number): string {

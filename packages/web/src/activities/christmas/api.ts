@@ -8,6 +8,8 @@ const CODE_STATUSES = ['LOCKED', 'READY', 'SCRATCHED', 'EXPIRED'] as const
 const CODE_SOURCES = ['SHIELD', 'BONUS'] as const
 const PAYOUT_STATUSES = ['PENDING', 'SENDING', 'SUCCESS', 'FAILED'] as const
 const CODES_PAGE_SIZE = 100
+const WINNERS_PAGE_SIZE = 20
+const MASKED_ADDRESS = /^0x[0-9a-fA-F]+\.\.\.[0-9a-fA-F]+$/
 
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number]
 export type ScratchCodeStatus = (typeof CODE_STATUSES)[number]
@@ -32,6 +34,7 @@ export interface ScratchCampaign {
   readonly tolerance_usd: string
   readonly denom: number
   readonly seed_commitment: string
+  readonly total_codes: number
   readonly prizes: readonly ScratchPrize[]
 }
 
@@ -65,6 +68,19 @@ export interface CodesSnapshot {
   readonly list: readonly ScratchCode[]
 }
 
+export interface ScratchWinner {
+  readonly wallet_address: string
+  readonly prize_tier: string
+  readonly reward_amount: string
+  readonly scratched_at: number
+  readonly payout_status: PayoutStatus
+}
+
+export interface WinnersSnapshot {
+  readonly total: number
+  readonly list: readonly ScratchWinner[]
+}
+
 export interface ScratchResult {
   readonly list: readonly ScratchCode[]
   readonly remaining: number
@@ -90,6 +106,15 @@ export function campaignFromUnknown(value: unknown): ScratchCampaign | null {
   }
 }
 
+export function winnersFromUnknown(value: unknown): readonly ScratchWinner[] | null {
+  try {
+    if (!Array.isArray(value)) return null
+    return value.map(parseWinner)
+  } catch {
+    return null
+  }
+}
+
 export async function getCampaign(
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch
@@ -100,6 +125,29 @@ export async function getCampaign(
     return parseCampaign(data)
   } catch (error) {
     if (error instanceof ShieldScratchApiError && error.code === 4004) return null
+    throw error
+  }
+}
+
+export async function getWinners(
+  signal?: AbortSignal,
+  fetcher: typeof fetch = fetch
+): Promise<WinnersSnapshot> {
+  try {
+    const params = new URLSearchParams({
+      page_size: String(WINNERS_PAGE_SIZE),
+      page_number: '1'
+    })
+    const data = await call(
+      `${endpoint('/winners')}?${params.toString()}`,
+      { method: 'GET', signal },
+      fetcher
+    )
+    return parseWinnersPage(data)
+  } catch (error) {
+    if (error instanceof ShieldScratchApiError && error.code === 4004) {
+      return { total: 0, list: [] }
+    }
     throw error
   }
 }
@@ -286,7 +334,29 @@ function parseCampaign(value: unknown): ScratchCampaign {
     tolerance_usd: decimalField(value.tolerance_usd),
     denom: integerField(value.denom, 1),
     seed_commitment: textField(value.seed_commitment, 256),
+    total_codes: integerField(value.total_codes, 0),
     prizes: value.prizes.map(parsePrize)
+  }
+}
+
+function parseWinnersPage(data: unknown): WinnersSnapshot {
+  if (!isRecord(data) || !Array.isArray(data.list)) invalidResponse()
+  return {
+    total: integerField(data.total, 0),
+    list: data.list.map(parseWinner)
+  }
+}
+
+function parseWinner(value: unknown): ScratchWinner {
+  if (!isRecord(value) || !isPayoutStatus(value.payout_status)) invalidResponse()
+  const wallet_address = textField(value.wallet_address, 32)
+  if (!MASKED_ADDRESS.test(wallet_address)) invalidResponse()
+  return {
+    wallet_address,
+    prize_tier: textField(value.prize_tier, 64),
+    reward_amount: decimalField(value.reward_amount),
+    scratched_at: integerField(value.scratched_at, 0),
+    payout_status: value.payout_status
   }
 }
 
