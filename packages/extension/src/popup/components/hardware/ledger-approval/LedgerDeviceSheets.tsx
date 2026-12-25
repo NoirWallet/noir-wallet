@@ -101,7 +101,7 @@ export function LedgerDeviceSheets({
           <Button onClick={primary.action} isLoading={busy}>
             {primary.label}
           </Button>
-          <Button variant="ghost" onClick={onReject}>
+          <Button variant="outline" onClick={onReject}>
             {t('ledgerApproval.reject')}
           </Button>
         </div>
