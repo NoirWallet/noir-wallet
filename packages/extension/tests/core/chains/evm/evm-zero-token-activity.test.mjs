@@ -295,3 +295,94 @@ test('cached zero RPC token transfers are removed without affecting other activi
     [nonzero.id, approve.id]
   )
 })
+
+function incomingReceipt(digit, amountRaw, overrides = {}) {
+  return tokenTransfer(digit, amountRaw, { from: recipient, to: address, ...overrides })
+}
+
+test('collapses mixed logIndex and fingerprint receipts for the same incoming transfer', async () => {
+  const withLog = map([], [incomingReceipt('d', '22886', { logIndex: 7 })])
+  const withoutLog = map([], [incomingReceipt('d', '22886')])
+  assert.equal(withLog.length, 1)
+  assert.equal(withoutLog.length, 1)
+  assert.match(withLog[0].id, /:token-receive:log:7$/)
+  assert.match(withoutLog[0].id, /:token-receive:0x3{40}:0x2{40}:22886:0$/)
+
+  const cache = memoryCache(cacheRecord([...withLog, ...withoutLog]))
+  const cachedOnly = createCachedOnlyEvmActivityHistorySource({ chainId, cache: cache.repository })
+  const cached = await cachedOnly.readAddressActivity({ scope, address })
+  assert.deepEqual(
+    cached.map(item => item.id),
+    [withLog[0].id]
+  )
+  assert.deepEqual(
+    cache.record().items.map(item => item.id),
+    [withLog[0].id]
+  )
+
+  const refreshCache = memoryCache({
+    ...cacheRecord(withLog),
+    retryAfter: 1_100
+  })
+  const reader = createCachedEvmActivityHistorySource({
+    chainId,
+    cache: refreshCache.repository,
+    now: () => 2_000,
+    source: {
+      readAddressActivity: async () => withoutLog,
+      findConfirmedReplacement: async () => null
+    }
+  })
+  assert.deepEqual(
+    (await reader.readAddressActivity({ scope, address })).map(item => item.id),
+    [withLog[0].id]
+  )
+  assert.deepEqual(
+    refreshCache.record().items.map(item => item.id),
+    [withLog[0].id]
+  )
+})
+
+test('keeps independently identified incoming receipts that share a hash', async () => {
+  const first = incomingReceipt('e', '3', { logIndex: 1 })
+  const second = incomingReceipt('e', '3', { logIndex: 2 })
+  const logged = map([], [first, second])
+  assert.equal(logged.length, 2)
+  assert.deepEqual(logged.map(item => item.id).sort(), [
+    `rpc:evm:${chainId}:${hash('e')}:token-receive:log:1`,
+    `rpc:evm:${chainId}:${hash('e')}:token-receive:log:2`
+  ])
+
+  const fingerprints = map([], [incomingReceipt('f', '3'), incomingReceipt('f', '3')])
+  assert.equal(fingerprints.length, 2)
+  assert.equal(new Set(fingerprints.map(item => item.id)).size, 2)
+
+  const cache = memoryCache(cacheRecord([...logged, ...fingerprints]))
+  const cachedOnly = createCachedOnlyEvmActivityHistorySource({ chainId, cache: cache.repository })
+  const cached = await cachedOnly.readAddressActivity({ scope, address })
+  assert.equal(cached.filter(item => item.id.includes(`${hash('e')}:token-receive:`)).length, 2)
+  assert.equal(cached.filter(item => item.id.includes(`${hash('f')}:token-receive:`)).length, 2)
+})
+
+test('keeps leftover fingerprint receipts when they outnumber log receipts', async () => {
+  const logged = map([], [incomingReceipt('g', '3', { logIndex: 1 })])
+  const fingerprints = map([], [incomingReceipt('g', '3'), incomingReceipt('g', '3')])
+  assert.equal(logged.length, 1)
+  assert.equal(fingerprints.length, 2)
+
+  const cache = memoryCache(cacheRecord([...logged, ...fingerprints]))
+  const cachedOnly = createCachedOnlyEvmActivityHistorySource({ chainId, cache: cache.repository })
+  const cached = await cachedOnly.readAddressActivity({ scope, address })
+  const receipts = cached.filter(item => item.id.includes(`${hash('g')}:token-receive:`))
+  assert.equal(receipts.length, 2)
+  assert.equal(receipts.filter(item => /:token-receive:log:1$/.test(item.id)).length, 1)
+  assert.equal(
+    receipts.filter(
+      item => item.id.includes(':token-receive:') && !/:token-receive:log:\d+$/.test(item.id)
+    ).length,
+    1
+  )
+
+  const reread = await cachedOnly.readAddressActivity({ scope, address })
+  assert.deepEqual(reread.map(item => item.id).sort(), cached.map(item => item.id).sort())
+})

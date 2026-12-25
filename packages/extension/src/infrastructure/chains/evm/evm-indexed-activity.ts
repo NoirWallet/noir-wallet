@@ -390,6 +390,25 @@ function mapTokenActivityItem(
   })
 }
 
+function unscopedEvmActivityId(id: string): string {
+  return id.endsWith(':private') ? id.slice(0, -':private'.length) : id
+}
+
+function evmTokenReceiveScheme(
+  id: string
+):
+  | { readonly scheme: 'log' }
+  | { readonly scheme: 'fingerprint'; readonly fingerprintOccurrence: number }
+  | undefined {
+  const value = unscopedEvmActivityId(id)
+  if (/:token-receive:log:\d+$/.test(value)) return { scheme: 'log' }
+  const fingerprint = /:token-receive:(?!log:).+:(\d+)$/.exec(value)
+  if (!fingerprint) return undefined
+  const fingerprintOccurrence = Number(fingerprint[1])
+  if (!Number.isSafeInteger(fingerprintOccurrence) || fingerprintOccurrence < 0) return undefined
+  return { scheme: 'fingerprint', fingerprintOccurrence }
+}
+
 export function removeSupersededEvmReceipts(items: readonly ActivityItem[]): ActivityItem[] {
   const receiptKey = (item: ActivityItem) => {
     if (item.source !== 'rpc' || item.snapshot?.direction !== 'incoming') return undefined
@@ -419,10 +438,25 @@ export function removeSupersededEvmReceipts(items: readonly ActivityItem[]): Act
       return key ? [key] : []
     })
   )
-  return items.filter(item => {
+  const retained = items.filter(item => {
     if (!item.id.startsWith('rpc:evm:') || !/:(native|token)$/.test(item.id)) return true
     const key = receiptKey(item)
     return !key || !receipts.has(key)
+  })
+  const logReceiptCountByKey = new Map<string, number>()
+  for (const item of retained) {
+    if (evmTokenReceiveScheme(item.id)?.scheme !== 'log') continue
+    const key = receiptKey(item)
+    if (!key) continue
+    logReceiptCountByKey.set(key, (logReceiptCountByKey.get(key) ?? 0) + 1)
+  }
+  return retained.filter(item => {
+    const scheme = evmTokenReceiveScheme(item.id)
+    if (scheme?.scheme !== 'fingerprint') return true
+    const key = receiptKey(item)
+    if (!key) return true
+    const pairedLogCount = logReceiptCountByKey.get(key) ?? 0
+    return pairedLogCount === 0 || scheme.fingerprintOccurrence >= pairedLogCount
   })
 }
 
