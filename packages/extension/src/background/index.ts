@@ -246,6 +246,7 @@ import {
   handleGasStationWithdrawal,
   scopedGasStationApiFor
 } from './gas-station'
+import { handleGasStationMerge, handleGasStationSourceBalance } from './gas-station-merge'
 import { signGasStationGasRequest } from './gas-station-signer'
 import {
   GAS_STATION_FUNDING_ALARM,
@@ -385,6 +386,7 @@ import {
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
 import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import {
@@ -3574,6 +3576,26 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (runtimeMessage.type === 'GAS_STATION_SOURCE_BALANCE') {
+    handleGasStationSourceBalance(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_MERGE') {
+    handleGasStationMerge(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
   if (runtimeMessage.type === 'GAS_STATION_WITHDRAWAL') {
     handleGasStationWithdrawal(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
@@ -3581,12 +3603,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       readActiveScope: readActiveWalletScope,
       readLocalAddresses: async (accountId, family) => {
         const catalog = await accountNetworksCoordinator.readCatalog()
+        const primaryWalletId = catalog
+          ? resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId
+          : null
         const account = catalog?.accounts.find(
-          item =>
-            item.active &&
-            item.accountId === accountId &&
-            item.accountIndex === 0 &&
-            item.walletId === catalog.mainKeyDomainId
+          item => item.active && item.accountId === accountId && item.walletId === primaryWalletId
         )
         const prefix = family === 'evm' ? 'eip155:' : family === 'solana' ? 'solana:' : 'near:'
         return (

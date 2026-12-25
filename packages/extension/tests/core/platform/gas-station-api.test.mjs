@@ -218,11 +218,28 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
   const mainCatalog = {
     mainKeyDomainId: 'main-wallet',
     accounts: [
-      { walletId: 'funding-wallet', accountIndex: 0, networks: [] },
-      { walletId: 'main-wallet', accountIndex: 1, networks: [] },
+      {
+        walletId: 'funding-wallet',
+        accountId: 'funding-0',
+        accountIndex: 0,
+        walletCreatedAt: 2,
+        walletSource: { kind: 'private-key', chainFamily: 'bip122' },
+        networks: []
+      },
       {
         walletId: 'main-wallet',
+        accountId: 'main-1',
+        accountIndex: 1,
+        walletCreatedAt: 3,
+        walletSource: { kind: 'software' },
+        networks: []
+      },
+      {
+        walletId: 'main-wallet',
+        accountId: 'main-0',
         accountIndex: 0,
+        walletCreatedAt: 3,
+        walletSource: { kind: 'software' },
         networks: [
           {
             chain: { family: 'evm', id: 'eip155:42161', network: { kind: 'mainnet' } },
@@ -243,9 +260,33 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     resolveGasStationDepositCreditAccount(mainCatalog, 'evm', 'eip155:42161'),
     creditAccount
   )
+  assert.deepEqual(
+    resolveGasStationDepositCreditAccount(
+      {
+        ...mainCatalog,
+        accounts: [
+          {
+            walletId: 'hardware-wallet',
+            accountId: 'hardware-0',
+            accountIndex: 0,
+            walletCreatedAt: 1,
+            walletSource: { kind: 'hardware' },
+            networks: []
+          },
+          ...mainCatalog.accounts
+        ]
+      },
+      'evm',
+      'eip155:42161'
+    ),
+    creditAccount
+  )
   assert.equal(
     resolveGasStationDepositCreditAccount(
-      { ...mainCatalog, mainKeyDomainId: null },
+      {
+        ...mainCatalog,
+        accounts: mainCatalog.accounts.filter(account => account.walletId !== 'main-wallet')
+      },
       'evm',
       'eip155:42161'
     ),
@@ -428,7 +469,10 @@ test('Gas Station deposit quote requires an exact wallet route and advertised de
     await assert.rejects(
       fetchGasStationDepositQuote({
         ...validQuoteInput,
-        accountCatalog: { ...mainCatalog, mainKeyDomainId: null }
+        accountCatalog: {
+          ...mainCatalog,
+          accounts: mainCatalog.accounts.filter(account => account.walletId !== 'main-wallet')
+        }
       }),
       /unavailable/
     )
@@ -791,6 +835,83 @@ test('Gas Station uses documented paths and repeated address query parameters', 
         amount: '1000'
       }),
     /Missing Gas Station parameter|Invalid timestamp/
+  )
+})
+
+test('Gas Station merge requests validate proofs and history accepts merge records', async () => {
+  const calls = []
+  const client = new GasStationApi({
+    baseUrl: origin,
+    tokenProvider: () => 'abc',
+    fetch: async (input, options) => {
+      calls.push({ url: new URL(input), options })
+      const path = new URL(input).pathname
+      const data =
+        path === '/v1/gas-station/history'
+          ? {
+              list: [
+                {
+                  id: 9,
+                  type: 'merge_in',
+                  ref_id: 3,
+                  direction: 'in',
+                  status: 'DONE',
+                  chain: null,
+                  symbol: null,
+                  asset: null,
+                  amount: '0',
+                  amount_usd: '1.25',
+                  counterparty: null,
+                  tx_hash: null,
+                  error: null,
+                  created_at: 1760000000000,
+                  updated_at: 1760000000000
+                }
+              ],
+              page_size: 20,
+              page_number: 1,
+              has_next_page: false
+            }
+          : path === '/v1/gas-station/merges'
+            ? { id: 3, status: 'PENDING' }
+            : {
+                id: 3,
+                status: 'DONE',
+                error: null,
+                total_usd: '1.25',
+                sources: [
+                  { chain_family: 'evm', address: '0x' + 'ab'.repeat(20), amount_usd: '1.25' }
+                ]
+              }
+      return new Response(JSON.stringify({ code: 0, data }), { status: 200 })
+    }
+  })
+  const created = await client.createMerge({
+    idempotency_key: 'merge-1',
+    time: 1760000000000,
+    target: { family: 'zec', address: '02' + 'ab'.repeat(32), signature: 'A'.repeat(86) + '==' },
+    sources: [{ family: 'evm', address: '0x' + 'ab'.repeat(20), signature: '0x' + '11'.repeat(65) }]
+  })
+  assert.equal(created.id, '3')
+  assert.equal(calls[0].url.pathname, '/v1/gas-station/merges')
+  const detail = await client.merge('3')
+  assert.equal(detail.status, 'DONE')
+  assert.equal(detail.total_usd, '1.25')
+  const history = await client.history()
+  assert.equal(history.list[0].type, 'merge_in')
+  assert.throws(
+    () =>
+      client.createMerge({
+        idempotency_key: 'merge-1',
+        time: 1760000000000,
+        target: {
+          family: 'zec',
+          address: '02' + 'ab'.repeat(32),
+          signature: 'A'.repeat(86) + '=='
+        },
+        sources: []
+      }),
+    /Invalid merge request/
   )
 })
 

@@ -114,6 +114,7 @@ import {
 import { TaskWalletsHomeRow } from '../components/portfolio/TaskWalletsHomeRow'
 import { finishUnlockTiming } from '@/popup/services/unlock-timing'
 import { usesWalletSigning } from '@/popup/services/wallet-signing'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { Header } from './home/header'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
@@ -385,11 +386,14 @@ export function Home({
   )
   const hardwareNetworksPending =
     !storageV2Account && interactionRequired && (accountNetworksLoading || accountContextChanging)
-  const showGasStationEntry =
-    !usesWalletSigning(storageV2Account?.walletSource ?? currentWallet?.keySource) &&
-    (storageV2Account
-      ? !catalogZcashOnlyAccount
-      : !localZcashOnlyAccount && !hardwareNetworksPending)
+  const currentAccountShowsGasStation = storageV2Account
+    ? !catalogZcashOnlyAccount
+    : !localZcashOnlyAccount && !hardwareNetworksPending
+  const showGasStationEntry = accountCatalog
+    ? Boolean(resolveGasStationPrimaryAccountFromCatalog(accountCatalog)) &&
+      currentAccountShowsGasStation
+    : !usesWalletSigning(storageV2Account?.walletSource ?? currentWallet?.keySource) &&
+      currentAccountShowsGasStation
   const modeActionsReady =
     !accountContextChanging && (!supportsDAppExecutionMode || dappExecutionMode.ready)
   const modeSelectionDisabled = accountContextChanging || (!modeActionsReady && !modeSwitchPending)

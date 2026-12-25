@@ -650,6 +650,13 @@ export interface RPCSchema {
             recipient: string
             amount: string
           }
+        | {
+            kind: 'merge'
+            time: number
+            idempotency_key: string
+            from: readonly { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }[]
+            to: { family: 'zec' | 'evm' | 'solana' | 'near'; address: string }
+          }
     }
     response: { address: string; signature: string }
   }

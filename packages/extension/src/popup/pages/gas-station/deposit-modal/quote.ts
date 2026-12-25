@@ -17,6 +17,7 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import type { Network } from '@/types'
 import type { GasStationDepositTarget } from '@/store/gas-station-store'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { resolveProtocolAssetIdForWalletAsset } from '@/popup/services/portfolio-token-swap-icon'
 import { fetchQuote } from '@/services/swap/one-click-swap-quote'
 import { getRheaAccessTokens, RHEA_API_URL } from '@/config/intents'
@@ -104,17 +105,18 @@ export function resolveGasStationDepositPair(input: {
   return { origin, destination: destinations[0], recipient: target.recipient }
 }
 
-/** Gas credit belongs to the main wallet's index-zero account, not the funding account. */
+/** Gas credit belongs to the Gas Station signing wallet's index-zero account. */
 export function resolveGasStationDepositCreditAccount(
   catalog: AccountNetworksCatalogView | null,
   chainFamily: 'evm' | 'solana' | 'near',
   sourceChainId: string
 ): { chainFamily: 'evm' | 'solana' | 'near'; address: string } | null {
+  const primary = resolveGasStationPrimaryAccountFromCatalog(catalog)
   const mainAccounts =
     catalog?.accounts.filter(
-      account => account.walletId === catalog.mainKeyDomainId && account.accountIndex === 0
+      account => account.walletId === primary?.walletId && account.accountIndex === 0
     ) ?? []
-  if (!catalog?.mainKeyDomainId || mainAccounts.length !== 1) return null
+  if (!primary || mainAccounts.length !== 1) return null
   const networks = mainAccounts[0].networks.filter(
     network =>
       network.chain.family === chainFamily &&

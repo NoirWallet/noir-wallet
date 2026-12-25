@@ -754,7 +754,7 @@ test('Gas Station reuses a cached address binding and binds only when the accoun
   }
 })
 
-test('Gas Station deposit binds the refund address only for the main wallet account', async () => {
+test('Gas Station deposit binds refund addresses from the signing wallet only', async () => {
   const scope = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
   const address = '0xAbCd000000000000000000000000000000000001'
   const normalized = address.toLowerCase()
@@ -778,21 +778,7 @@ test('Gas Station deposit binds the refund address only for the main wallet acco
 
     await ensureGasStationDepositRefundBound({
       mainKeyDomainId: 'wallet-1',
-      keyDomainId: 'wallet-1',
-      accountIndex: 1,
-      scope,
-      family: 'evm',
-      address,
-      api,
-      bindAddress
-    })
-    assert.equal(lookups, 0)
-    assert.equal(binds, 0)
-
-    await ensureGasStationDepositRefundBound({
-      mainKeyDomainId: 'wallet-1',
       keyDomainId: 'wallet-other',
-      accountIndex: 0,
       scope,
       family: 'evm',
       address,
@@ -805,7 +791,6 @@ test('Gas Station deposit binds the refund address only for the main wallet acco
     await ensureGasStationDepositRefundBound({
       mainKeyDomainId: 'wallet-1',
       keyDomainId: 'wallet-1',
-      accountIndex: 0,
       scope,
       family: 'evm',
       address,
@@ -819,7 +804,6 @@ test('Gas Station deposit binds the refund address only for the main wallet acco
     await ensureGasStationDepositRefundBound({
       mainKeyDomainId: 'wallet-1',
       keyDomainId: 'wallet-1',
-      accountIndex: 0,
       scope,
       family: 'evm',
       address,

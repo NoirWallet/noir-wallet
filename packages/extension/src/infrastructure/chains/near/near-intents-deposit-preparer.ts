@@ -626,11 +626,7 @@ function classifyConfidentialDepositAsset(
   })
 }
 
-/**
- * Expected network fee for a NEAR cluster deposit card.
- * Matches the prepared display fee without reading an access key or rejecting a low balance.
- */
-export async function estimateNearConfidentialDepositNetworkFee(input: {
+interface NearConfidentialDepositFeeQuoteInput {
   readonly chainId: string
   readonly assetId: string
   readonly signerId: string
@@ -648,7 +644,24 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
     | 'isTransferRecipientRegistered'
   >
   readonly signal?: AbortSignal
-}): Promise<string> {
+}
+
+interface NearConfidentialDepositFeeQuote {
+  readonly expectedFeeYocto: bigint
+  readonly maximumFeeYocto: bigint
+  readonly attachedDepositsYocto: bigint
+}
+
+export interface NearConfidentialDepositDebit {
+  readonly expectedFeeYocto: string
+  readonly maximumFeeYocto: string
+  readonly storageReserveYocto: string
+  readonly attachedDepositsYocto: string
+}
+
+async function quoteNearConfidentialDepositFee(
+  input: NearConfidentialDepositFeeQuoteInput
+): Promise<NearConfidentialDepositFeeQuote> {
   const chainId = parseChainId(input.chainId)
   if (chainId.id !== MAINNET_CHAIN_ID) {
     throw new Error('NEAR confidential deposit network fee requires NEAR mainnet')
@@ -662,59 +675,129 @@ export async function estimateNearConfidentialDepositNetworkFee(input: {
     input.publicKey === undefined ? 0n : nearMlDsaExtraExecutionGas(input.publicKey)
 
   await input.rpc.assertExpectedChain(input.signal)
-  if (asset.kind === 'wrap') {
-    const [gasPriceRaw, costs, wrappedBalance, signerRegistered, recipientRegistered] =
-      await Promise.all([
-        input.rpc.getGasPrice(input.signal),
-        input.rpc.getNativeTransferCostConfig(input.signal),
-        input.rpc.getFungibleTokenBalance(WRAP_NEAR_CONTRACT_ID, signerId, input.signal),
-        input.rpc.isFungibleTokenAccountRegistered(WRAP_NEAR_CONTRACT_ID, signerId, input.signal),
-        input.rpc.isTransferRecipientRegistered(WRAP_NEAR_CONTRACT_ID, depositAddress, input.signal)
-      ])
-    if (
-      wrappedBalance.contractId !== WRAP_NEAR_CONTRACT_ID ||
-      wrappedBalance.accountId !== signerId
-    ) {
-      throw new Error('wNEAR balance does not match the signer')
-    }
-    const reportedWrapped = parseUnsigned(wrappedBalance.amountRaw, MAXIMUM_U128, 'wNEAR balance')
-    const plan = buildNearIntentsDepositActions({
-      signerId,
-      depositAddress,
-      amountYocto: amount,
-      wrappedBalanceYocto: asset.wrapShortfall ? 0n : reportedWrapped,
-      signerRegistered,
-      recipientRegistered,
-      wrapShortfall: asset.wrapShortfall
-    })
-    return expectedDepositFeeYocto({
-      gasPriceYocto: parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price'),
+  const plan =
+    asset.kind === 'wrap'
+      ? await (async () => {
+          const [wrappedBalance, signerRegistered, recipientRegistered] = await Promise.all([
+            input.rpc.getFungibleTokenBalance(WRAP_NEAR_CONTRACT_ID, signerId, input.signal),
+            input.rpc.isFungibleTokenAccountRegistered(
+              WRAP_NEAR_CONTRACT_ID,
+              signerId,
+              input.signal
+            ),
+            input.rpc.isTransferRecipientRegistered(
+              WRAP_NEAR_CONTRACT_ID,
+              depositAddress,
+              input.signal
+            )
+          ])
+          if (
+            wrappedBalance.contractId !== WRAP_NEAR_CONTRACT_ID ||
+            wrappedBalance.accountId !== signerId
+          ) {
+            throw new Error('wNEAR balance does not match the signer')
+          }
+          const reportedWrapped = parseUnsigned(
+            wrappedBalance.amountRaw,
+            MAXIMUM_U128,
+            'wNEAR balance'
+          )
+          return buildNearIntentsDepositActions({
+            signerId,
+            depositAddress,
+            amountYocto: amount,
+            wrappedBalanceYocto: asset.wrapShortfall ? 0n : reportedWrapped,
+            signerRegistered,
+            recipientRegistered,
+            wrapShortfall: asset.wrapShortfall
+          })
+        })()
+      : buildNearConfidentialFungibleDepositActions({
+          contractId: asset.contractId,
+          ...(input.originAssetId === undefined ? {} : { originAssetId: input.originAssetId }),
+          depositAddress,
+          amountRaw: amount,
+          recipientRegistered: await input.rpc.isTransferRecipientRegistered(
+            asset.contractId,
+            depositAddress,
+            input.signal
+          )
+        })
+  const [gasPriceRaw, costs] = await Promise.all([
+    input.rpc.getGasPrice(input.signal),
+    input.rpc.getNativeTransferCostConfig(input.signal)
+  ])
+  const gasPriceYocto = parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price')
+  const gasUnits = checkedU128(
+    plan.actions.reduce(
+      (total, action) => checkedU128(total + BigInt(action.gas), 'NEAR action gas'),
+      0n
+    ) + extraExecutionGas,
+    'NEAR action gas'
+  )
+  const attachedDepositsYocto =
+    'wrapAmountYocto' in plan
+      ? plan.wrapAmountYocto + plan.storageFeeYocto
+      : plan.storageFeeYocto + NEAR_FT_TRANSFER_DEPOSIT_YOCTO
+  return {
+    expectedFeeYocto: expectedDepositFeeYocto({
+      gasPriceYocto,
       costs,
       selfReceiver: signerId === plan.receiverId,
       actions: plan.actions,
       extraExecutionGas
-    }).toString()
+    }),
+    maximumFeeYocto: nearPrepaidMaximumFeeYocto({
+      gasUnits,
+      gasPriceYocto,
+      minimumGasPurchasePriceYocto: parseUnsigned(
+        costs.minGasPurchasePriceRaw,
+        MAXIMUM_U128,
+        'NEAR minimum gas purchase price'
+      )
+    }),
+    attachedDepositsYocto
   }
+}
 
-  const [gasPriceRaw, costs, recipientRegistered] = await Promise.all([
-    input.rpc.getGasPrice(input.signal),
-    input.rpc.getNativeTransferCostConfig(input.signal),
-    input.rpc.isTransferRecipientRegistered(asset.contractId, depositAddress, input.signal)
+/**
+ * Expected network fee for a NEAR cluster deposit card.
+ * Matches the prepared display fee without reading an access key or rejecting a low balance.
+ */
+export async function estimateNearConfidentialDepositNetworkFee(
+  input: NearConfidentialDepositFeeQuoteInput
+): Promise<string> {
+  return (await quoteNearConfidentialDepositFee(input)).expectedFeeYocto.toString()
+}
+
+/**
+ * Prepaid debit for a NEAR deposit card. Reads the Public or Incognito signer
+ * account for the storage reserve, and does not prepare a signature.
+ */
+export async function estimateNearConfidentialDepositDebit(
+  input: NearConfidentialDepositFeeQuoteInput & {
+    readonly rpc: NearConfidentialDepositFeeQuoteInput['rpc'] & Pick<NearReadRpc, 'getAccount'>
+  }
+): Promise<NearConfidentialDepositDebit> {
+  const signerId = parseNearAccountId(input.signerId, 'NEAR signer account ID')
+  const [quote, sender, costs] = await Promise.all([
+    quoteNearConfidentialDepositFee(input),
+    input.rpc.getAccount(signerId, input.signal),
+    input.rpc.getNativeTransferCostConfig(input.signal)
   ])
-  const plan = buildNearConfidentialFungibleDepositActions({
-    contractId: asset.contractId,
-    ...(input.originAssetId === undefined ? {} : { originAssetId: input.originAssetId }),
-    depositAddress,
-    amountRaw: amount,
-    recipientRegistered
+  if (sender === null) {
+    throw new NearTransferError('sender-not-found', 'NEAR sender account was not found')
+  }
+  const storageReserve = nearAccountStorageReserveYocto(
+    BigInt(sender.storageUsage),
+    parseUnsigned(costs.storageAmountPerByteRaw, MAXIMUM_U128, 'NEAR storage amount per byte')
+  )
+  return Object.freeze({
+    expectedFeeYocto: quote.expectedFeeYocto.toString(),
+    maximumFeeYocto: quote.maximumFeeYocto.toString(),
+    storageReserveYocto: storageReserve.toString(),
+    attachedDepositsYocto: quote.attachedDepositsYocto.toString()
   })
-  return expectedDepositFeeYocto({
-    gasPriceYocto: parseUnsigned(gasPriceRaw, MAXIMUM_U128, 'NEAR gas price'),
-    costs,
-    selfReceiver: signerId === plan.receiverId,
-    actions: plan.actions,
-    extraExecutionGas
-  }).toString()
 }
 
 export async function prepareNearConfidentialFungibleDeposit(

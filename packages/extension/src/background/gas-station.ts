@@ -77,6 +77,8 @@ const EVM_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
 const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
 const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
+const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const SOLANA_SIGNER_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 interface Recovery {
   id: string
   scope: Scope
@@ -111,7 +113,7 @@ function isSignedWithdrawal(
   ) {
     return true
   }
-  return (
+  if (
     signed.signer_family === 'near' &&
     typeof signed.signer_address === 'string' &&
     /^[a-z0-9_.-]{2,64}$/.test(signed.signer_address) &&
@@ -120,6 +122,14 @@ function isSignedWithdrawal(
     NEAR_PUBLIC_KEY.test(signed.public_key) &&
     typeof signed.nonce === 'string' &&
     NEAR_NONCE.test(signed.nonce)
+  ) {
+    return true
+  }
+  return (
+    signed.signer_family === 'solana' &&
+    typeof signed.signer_address === 'string' &&
+    SOLANA_SIGNER_ADDRESS.test(signed.signer_address) &&
+    SOLANA_SIGNATURE.test(signed.signature)
   )
 }
 function isRecovery(value: unknown): value is Recovery {
@@ -196,10 +206,10 @@ async function assertMainWalletWithdrawalAccount(
   dependencies: Dependencies
 ): Promise<NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>> {
   const snapshot = await readActiveStorageV2Snapshot(dependencies.repository)
-  if (!snapshot) throw new Error('Withdrawal is available only for the main wallet account 0')
-  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot)
-  if (primary.keyDomainId !== scope.keyDomainId || primary.accountId !== scope.accountId)
-    throw new Error('Withdrawal is available only for the main wallet account 0')
+  if (!snapshot) throw new Error('Withdrawal is available only for the main wallet')
+  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot, scope.network)
+  if (primary.keyDomainId !== scope.keyDomainId)
+    throw new Error('Withdrawal is available only for the main wallet')
   return snapshot
 }
 async function assertScope(entry: Pending, dependencies: Dependencies): Promise<void> {
@@ -477,7 +487,7 @@ async function signBindingBatch(
 ): Promise<{
   base: string
   base_signature: string
-  signer_family: 'zec' | 'evm' | 'near'
+  signer_family: 'zec' | 'evm' | 'near' | 'solana'
   signer_address: string
   base_public_key?: string
   base_nonce?: string
@@ -490,7 +500,7 @@ async function signBindingBatch(
   })
   const fields = gasStationSignerFields(proof)
   return {
-    base: proof.address.toLowerCase(),
+    base: proof.family === 'solana' ? proof.address : proof.address.toLowerCase(),
     base_signature: proof.signature,
     signer_family: fields.signer_family,
     signer_address: fields.signer_address,
@@ -536,7 +546,10 @@ async function signAddress(
     wallet.source.kind === 'private-key' &&
     ((wallet.source.chainFamily === 'eip155' && family !== 'evm') ||
       (wallet.source.chainFamily === 'near' && family !== 'near') ||
-      (wallet.source.chainFamily !== 'eip155' && wallet.source.chainFamily !== 'near'))
+      (wallet.source.chainFamily === 'solana' && family !== 'solana') ||
+      (wallet.source.chainFamily !== 'eip155' &&
+        wallet.source.chainFamily !== 'near' &&
+        wallet.source.chainFamily !== 'solana'))
   )
     throw new Error('Imported account cannot bind this address family')
   if (family === 'evm') {
@@ -590,7 +603,9 @@ async function signAddress(
     throw new Error('Refund address does not belong to active EVM account')
   }
   if (family === 'solana') {
-    const chainId = getSolanaNetworkConfig(scope.network).chainId
+    const chainId = getSolanaNetworkConfig(
+      scope.network === 'mainnet' ? 'mainnet' : 'devnet'
+    ).chainId
     const chain = snapshot?.chainAccounts.find(
       item =>
         item.scope.keyDomainId === scope.keyDomainId &&

@@ -1,9 +1,15 @@
 import type { ChainId } from '@/core/chains/domain'
-import type { KeyDomainSource } from '@/core/keyring/domain'
-import { getEvmNetworkConfigs, getNearNetworkConfig } from '@/config/networks'
+import {
+  getEvmNetworkConfigs,
+  getNearNetworkConfig,
+  getSolanaNetworkConfig
+} from '@/config/networks'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { compareGasStationWalletOrder, supportsGasStationSigning } from '@/lib/gas-station-signing'
 import type { StorageV2Snapshot } from '@/ports/repositories'
 import type { Network } from '@/types'
+
+export { supportsGasStationSigning }
 
 export type GasStationSigner =
   | Readonly<{ kind: 'zec' }>
@@ -19,10 +25,16 @@ export type GasStationSigner =
       chainId: ChainId
       accountIndex: number
     }>
+  | Readonly<{
+      kind: 'solana'
+      address: string
+      chainId: ChainId
+      accountIndex: number
+    }>
 
 export type GasStationIdentityProof = Readonly<
   | {
-      family: 'zec' | 'evm'
+      family: 'zec' | 'evm' | 'solana'
       address: string
       signature: string
     }
@@ -35,24 +47,8 @@ export type GasStationIdentityProof = Readonly<
     }
 >
 
-export function supportsGasStationSigning(source: KeyDomainSource | undefined): boolean {
-  return (
-    source?.kind === 'software' ||
-    (source?.kind === 'private-key' &&
-      (source.chainFamily === 'eip155' || source.chainFamily === 'near'))
-  )
-}
-
-export function resolveGasStationPrimaryAccountFromSnapshot(snapshot: StorageV2Snapshot): {
-  readonly keyDomainId: string
-  readonly accountId: string
-} {
-  const keyDomainId = snapshot.manifest.mainKeyDomainId
-  const account = snapshot.accounts.find(
-    item => item.keyDomainId === keyDomainId && item.accountIndex === 0
-  )
-  if (!keyDomainId || !account) throw new Error('Gas Station primary account unavailable')
-  return { keyDomainId, accountId: account.id }
+function gasStationSolanaChainId(network: Network): string {
+  return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
 }
 
 export function resolveGasStationSignerFromSnapshot(
@@ -88,6 +84,24 @@ export function resolveGasStationSignerFromSnapshot(
     }
   }
 
+  if (wallet.source.kind === 'private-key' && wallet.source.chainFamily === 'solana') {
+    const chainId = gasStationSolanaChainId(network)
+    const chain = snapshot.chainAccounts.find(
+      item =>
+        item.scope.keyDomainId === keyDomainId &&
+        item.scope.accountId === accountId &&
+        item.scope.chainId === chainId &&
+        item.identity.kind === 'account-identifier'
+    )
+    if (!chain) throw new Error('Solana Gas Station address unavailable')
+    return {
+      kind: 'solana',
+      address: chain.identity.value,
+      chainId: chain.scope.chainId,
+      accountIndex: account.accountIndex
+    }
+  }
+
   const eligible = new Set(getEvmNetworkConfigs(network).map(item => item.chainId))
   const chain = snapshot.chainAccounts.find(
     item =>
@@ -106,13 +120,42 @@ export function resolveGasStationSignerFromSnapshot(
   }
 }
 
+export function resolveGasStationPrimaryAccountFromSnapshot(
+  snapshot: StorageV2Snapshot,
+  network: Network
+): {
+  readonly keyDomainId: string
+  readonly accountId: string
+} {
+  const wallets = [...snapshot.keyDomains].sort((left, right) =>
+    compareGasStationWalletOrder(
+      { createdAt: left.createdAt, walletId: left.id },
+      { createdAt: right.createdAt, walletId: right.id }
+    )
+  )
+  for (const wallet of wallets) {
+    if (!supportsGasStationSigning(wallet.source)) continue
+    const account = snapshot.accounts.find(
+      item => item.keyDomainId === wallet.id && item.accountIndex === 0
+    )
+    if (!account) continue
+    try {
+      resolveGasStationSignerFromSnapshot(snapshot, wallet.id, account.id, network)
+      return { keyDomainId: wallet.id, accountId: account.id }
+    } catch {
+      continue
+    }
+  }
+  throw new Error('Gas Station primary account unavailable')
+}
+
 export function gasStationSignerFields(proof: GasStationIdentityProof): {
-  readonly signer_family: 'zec' | 'evm' | 'near'
+  readonly signer_family: 'zec' | 'evm' | 'near' | 'solana'
   readonly signer_address: string
   readonly public_key?: string
   readonly nonce?: string
 } {
-  const signer_address = proof.address.toLowerCase()
+  const signer_address = proof.family === 'solana' ? proof.address : proof.address.toLowerCase()
   if (proof.family === 'near') {
     return {
       signer_family: 'near',

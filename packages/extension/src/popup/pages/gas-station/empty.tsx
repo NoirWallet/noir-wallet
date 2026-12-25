@@ -5,6 +5,7 @@ import { GasStationDepositButton } from './deposit-modal/button'
 import { GasStationHeader } from './components/header'
 import { GasStationCheckIcon } from './icons/check'
 import { GasStationIcon } from './icons/pump'
+import { GasStationMergeBalance } from './components/merge-balance'
 
 const benefits: readonly MessageKey[] = [
   'gasStation.benefitNoExtraFees',
@@ -29,6 +30,7 @@ export function GasStationEmpty({ onUpdate }: { onUpdate?: () => void }) {
             <h2 className="mt-5 max-w-[194px] text-center text-lg font-medium leading-[23px]">
               {t('gasStation.emptyTitle')}
             </h2>
+            <GasStationMergeBalance onMerged={onUpdate} />
           </div>
           <ul className="mt-[35px] space-y-[30px] pl-8">
             {benefits.map(benefit => (
