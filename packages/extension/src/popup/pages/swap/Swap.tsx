@@ -1782,7 +1782,8 @@ function SwapWorkflow({
           tokens,
           portfolio,
           receiveTargets,
-          privateFundingDestinationChain
+          privateFundingDestinationChain,
+          requestedSourceAssetId
         )
       : tokens
     logDebugTiming(
@@ -1794,6 +1795,7 @@ function SwapWorkflow({
   }, [
     isPrivateFunding,
     privateFundingDestinationChain,
+    requestedSourceAssetId,
     swap.sourceTokens,
     portfolio,
     receiveTargets,
