@@ -16,7 +16,11 @@ import { executeFourMemeBuild, parseFourMemeBuild, type FourMemeBuild } from './
 import { fourMemeBuildDigest } from './digest'
 import { deriveFourMemeReceivingAddress } from './keyring'
 import { FOUR_MEME_BSC_ZEC_DECIMALS, FOUR_MEME_CHAIN_ID } from './origin'
-import { estimateFourMemeReceivingNativeCost } from './gas-estimate'
+import {
+  estimateFourMemeReceivingNativeCost,
+  FOUR_MEME_ADD_BNB_HINT,
+  isFourMemeInsufficientNativeFunds
+} from './gas-estimate'
 import {
   hasFourMemeDestinationReceive,
   isFourMemeShieldSettled,
@@ -772,7 +776,12 @@ export async function executeFourMemeShield(input: {
     })
   } catch (error) {
     if (error instanceof ShieldProviderError) throw error
-    const message = error instanceof Error ? error.message : ''
+    const mapped =
+      isFourMemeInsufficientNativeFunds(error) ||
+      (error instanceof Error && error.message === FOUR_MEME_ADD_BNB_HINT)
+        ? new ShieldProviderError(4900, FOUR_MEME_ADD_BNB_HINT)
+        : error
+    const message = mapped instanceof Error ? mapped.message : ''
     const status = /Gas Station balance is unavailable/i.test(message) ? 'awaiting-gas' : 'failed'
     await persistStatus(input.scope, input.direction, {
       status,
@@ -783,7 +792,7 @@ export async function executeFourMemeShield(input: {
       stage: 'execute',
       message: message || 'Privacy Mode execution failed.'
     })
-    throw error
+    throw mapped
   }
 }
 

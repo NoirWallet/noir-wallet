@@ -42,7 +42,8 @@ export async function fundFourMemeReceivingAddress(input: {
     input.direction,
     input.referenceId,
     input.stage,
-    input.requestId
+    input.requestId,
+    input.amount
   )
   const recipient = input.address.toLowerCase()
   const signed = await signGasStationGasRequest({

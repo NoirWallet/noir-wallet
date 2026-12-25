@@ -21,6 +21,7 @@ import {
 import { fourMemeGasIdempotencyKey } from '../../../src/background/four-meme/gas-key.ts'
 import {
   estimateFourMemeReceivingGasFee,
+  fourMemeFundedNativeCost,
   fourMemeGasShortfall,
   fourMemeTransactionValue,
   isFourMemeInsufficientNativeFunds
@@ -87,15 +88,24 @@ test('Gas Station idempotency keys stay within 64 characters', async () => {
   const next = await fourMemeGasIdempotencyKey('shield', 'x'.repeat(128), 'execute', 'req-2')
   const unshield = await fourMemeGasIdempotencyKey('unshield', 'x'.repeat(128), 'execute', 'req-1')
   const mca = await fourMemeGasIdempotencyKey('shield', 'x'.repeat(128), 'mca')
+  const topUp = await fourMemeGasIdempotencyKey(
+    'shield',
+    'x'.repeat(128),
+    'execute',
+    'req-1',
+    '21986236619347'
+  )
   assert.equal(shield.startsWith('fm:'), true)
   assert.equal(unshield.startsWith('fu:'), true)
   assert.equal(shield.length <= 64, true)
   assert.equal(unshield.length <= 64, true)
   assert.equal(mca.length <= 64, true)
+  assert.equal(topUp.length <= 64, true)
   assert.equal(shield, retry)
   assert.equal(shield === next, false)
   assert.equal(shield === unshield, false)
   assert.equal(shield === mca, false)
+  assert.equal(shield === topUp, false)
 })
 
 test('Shield execution requires a request id', () => {
@@ -201,6 +211,7 @@ test('Gas Station native cost includes the Omni Bridge relayer fee', () => {
     ]),
     21986236619347n
   )
+  assert.equal(fourMemeFundedNativeCost(1000n, 21986236619347n), 1200n + 21986236619347n)
   const error = new Error('EVM RPC request failed')
   error.rpcMessage =
     'insufficient funds for gas * price + value: address 0x8e4 have 0 want 21986236619347'
