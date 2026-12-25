@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readStored, removeStored, writeStored } from '../src/lib/storage.ts'
-import { revealDemoEntry } from '../src/shield-and-win/reveal-demo.ts'
-import { MAX_REVEALS, needsReveal, readReveals, saveReveal } from '../src/shield-and-win/reveals.ts'
+import { revealDemoEntry } from '../src/activities/shield-and-win/reveal-demo.ts'
+import {
+  MAX_REVEALS,
+  needsReveal,
+  readReveals,
+  saveReveal
+} from '../src/activities/shield-and-win/reveals.ts'
 
 function memoryStorage(initial = {}) {
   const items = new Map(Object.entries(initial))

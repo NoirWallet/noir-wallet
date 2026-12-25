@@ -1,8 +1,8 @@
 /**
  * The home page (the November 27 design mock): hero dot grid with the "Backed by" band, Key
  * Features, the flow diagram with the privacy providers, the three account types, hardware
- * wallets, security, and the closing statue. The Shield & Win campaign entry (Campaign.tsx)
- * loads separately on top.
+ * wallets, security, and the closing statue. The Shield & Scratch campaign entry
+ * (ChristmasCampaignEntry.tsx) loads separately on top.
  */
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { docsLinkProps, walletLinkProps } from './walletStore'
@@ -21,9 +21,8 @@ import { Statue } from './Statue'
 import { Workflow } from './Workflow'
 
 const ExtensionDemo = lazy(loadDemo)
-// The Shield & Win entry loads on its own, after the page; it shows nothing once the campaign is
-// over.
-const Campaign = lazy(() => import('./Campaign'))
+// The Shield & Scratch entry loads on its own, after the page.
+const ChristmasCampaignEntry = lazy(() => import('./ChristmasCampaignEntry'))
 
 /**
  * The site header. Other pages (FeedbackRewards.tsx) pass base="/", so the brand and the section
@@ -154,7 +153,7 @@ export function Site() {
       <SiteFooter inert={demo} />
       {typeof window !== 'undefined' && (
         <Suspense fallback={null}>
-          <Campaign inert={demo} />
+          <ChristmasCampaignEntry inert={demo} />
         </Suspense>
       )}
       {demo && (

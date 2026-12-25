@@ -9,19 +9,15 @@ import {
   selectCampaign,
   type ShieldWinCampaign,
   type ShieldWinEntry
-} from '../shield-and-win/api'
-import { assetInfo, getAssetLabels, type ShieldWinAsset } from '../shield-and-win/asset-label'
-import {
-  clearCachedCampaign,
-  readCachedCampaign,
-  writeCachedCampaign
-} from '../shield-and-win/campaign-cache'
-import { claimMessage, isTransparentZcashAddress, utf8ToHex } from '../shield-and-win/claim'
-import { DrawResultDialog } from '../shield-and-win/DrawResultDialog'
-import { PrizeBar, PrizeBoxes, PrizesLeft } from '../shield-and-win/PrizeBoxes'
-import { prizeBoard } from '../shield-and-win/prizes'
-import { revealDemoEntry } from '../shield-and-win/reveal-demo'
-import { needsReveal, readReveals, saveReveal } from '../shield-and-win/reveals'
+} from './api'
+import { assetInfo, getAssetLabels, type ShieldWinAsset } from './asset-label'
+import { clearCachedCampaign, readCachedCampaign, writeCachedCampaign } from './campaign-cache'
+import { claimMessage, isTransparentZcashAddress, utf8ToHex } from './claim'
+import { DrawResultDialog } from './DrawResultDialog'
+import { PrizeBar, PrizeBoxes, PrizesLeft } from './PrizeBoxes'
+import { prizeBoard } from './prizes'
+import { revealDemoEntry } from './reveal-demo'
+import { needsReveal, readReveals, saveReveal } from './reveals'
 import {
   CAMPAIGN_POLL_INTERVAL_MS,
   ENTRIES_LIST_POLL_INTERVAL_MS,
@@ -41,27 +37,29 @@ import {
   sortedEntries,
   unclaimedWins,
   type EntryViewState
-} from '../shield-and-win/view'
+} from './view'
 import {
-  connectTransparentAddress,
   detectNoirWallet,
-  detectZcashProvider,
-  disconnectZcash,
-  isUnsupportedZcashAccount,
   readAccounts,
-  readConnectedTransparentAddress,
   requestAccount,
   revokeAccount,
-  signClaim,
   subscribeAccounts,
   walletErrorMessage,
   type NoirEthereumProvider
-} from '../shield-and-win/wallet'
-import { poolOf, shortDate } from '../home/campaignCopy'
-import { walletLinkProps } from '../home/walletStore'
-import { Tooltip } from '../components/Tooltip'
-import { CAMPAIGN } from '../seo'
-import '../tailwind.css'
+} from '../shared/wallet'
+import {
+  connectTransparentAddress,
+  detectZcashProvider,
+  disconnectZcash,
+  isUnsupportedZcashAccount,
+  readConnectedTransparentAddress,
+  signClaim
+} from './wallet'
+import { poolOf, shortDate } from '../../home/campaignCopy'
+import { walletLinkProps } from '../../home/walletStore'
+import { Tooltip } from '../../components/Tooltip'
+import { CAMPAIGN } from '../../seo'
+import '../../tailwind.css'
 
 const FONT_HREF =
   'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,900&family=Doto:wght@400;700&display=swap'
@@ -73,7 +71,7 @@ const INSTALL_HINT = 'Installed it just now? Refresh this page.'
 const CAMPAIGN_ERROR = 'The campaign could not be loaded.'
 const CONNECT_HINT = 'Connect to see your entry and result on this page.'
 const TOOLBAR_HINT = 'Open Noir Wallet from the Chrome toolbar.'
-const PUBLIC_TOOLTIP_SRC = '/shield-and-win/select-public-tooltip.png'
+const PUBLIC_TOOLTIP_SRC = '/activities/shared/select-public-tooltip.png'
 const ENTRY_REFRESH_COOLDOWN_MS = 60_000
 const NO_ZCASH_ADDRESS = 'This account has no Zcash address. Enter a transparent address.'
 const INVALID_TRANSPARENT_ADDRESS = 'Enter a valid transparent Zcash address.'
@@ -1764,7 +1762,7 @@ export default function ShieldAndWinPage() {
         >
           <img
             className="size-7 shrink-0 rounded-full object-cover"
-            src="/shield-and-win/logo.jpg"
+            src="/activities/shared/logo.jpg"
             alt=""
           />
           <span className="truncate">Noir Wallet</span>
@@ -2154,7 +2152,7 @@ export default function ShieldAndWinPage() {
                 <div className="mt-[clamp(20px,3vh,30px)] flex items-center gap-[clamp(14px,1.6vw,22px)] border-b border-[#262630] pb-[clamp(20px,3vh,28px)]">
                   <img
                     className="aspect-square h-auto w-[clamp(64px,6.5vw,96px)]"
-                    src="/shield-and-win/zec-coin.png"
+                    src="/activities/shield-and-win/zec-coin.png"
                     alt=""
                   />
                   <div>
@@ -2397,7 +2395,7 @@ export default function ShieldAndWinPage() {
             <div className="min-h-0 flex-1 overflow-auto">
               <div className="px-5 pt-2 pb-5">
                 <div className="flex flex-col items-center gap-1.5 px-0 pt-2 pb-3.5 text-center">
-                  <img className="size-11" src="/shield-and-win/zec-coin.png" alt="" />
+                  <img className="size-11" src="/activities/shield-and-win/zec-coin.png" alt="" />
                   <span className="font-['Doto',ui-monospace,monospace] text-[34px] leading-none font-normal text-[#ffcc00]">
                     {rewardText(claimTarget)}
                   </span>
@@ -2416,7 +2414,7 @@ export default function ShieldAndWinPage() {
                   >
                     <img
                       className="size-[30px] shrink-0 rounded-lg"
-                      src="/shield-and-win/zec-coin.png"
+                      src="/activities/shield-and-win/zec-coin.png"
                       alt=""
                     />
                     <span className="min-w-0 flex-1">
@@ -2445,7 +2443,7 @@ export default function ShieldAndWinPage() {
                   >
                     <img
                       className="size-[30px] shrink-0 rounded-lg"
-                      src="/shield-and-win/zec-coin.png"
+                      src="/activities/shield-and-win/zec-coin.png"
                       alt=""
                     />
                     <span className="min-w-0 flex-1">

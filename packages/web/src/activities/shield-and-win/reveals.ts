@@ -4,7 +4,7 @@
  * Revealed entry ids are kept in this browser only. Entry ids are unique across wallets, so one
  * list serves every account. Wins whose claim has started never need a reveal.
  */
-import { browserStorage, readStored, writeStored, type KeyValueStorage } from '../lib/storage'
+import { browserStorage, readStored, writeStored, type KeyValueStorage } from '../../lib/storage'
 import type { ShieldWinEntry } from './api'
 
 const STORAGE_KEY = 'shield-win.reveals.v1'

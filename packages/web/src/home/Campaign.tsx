@@ -9,7 +9,11 @@
  */
 import './campaign.css'
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
-import { getCampaigns, selectCampaign, type ShieldWinCampaign } from '../shield-and-win/api'
+import {
+  getCampaigns,
+  selectCampaign,
+  type ShieldWinCampaign
+} from '../activities/shield-and-win/api'
 import { entryCopy } from './campaignCopy'
 import { Icon } from './Icon'
 import { walletLinkProps } from './walletStore'
@@ -17,7 +21,7 @@ import { walletLinkProps } from './walletStore'
 const CAMPAIGN_PAGE = '/campaign'
 const SITE_LINK = 'https://www.zknoir.com'
 // The mock's 3D coin, also used on the campaign page
-const COIN = '/shield-and-win/zec-coin.png'
+const COIN = '/activities/shield-and-win/zec-coin.png'
 const PHONE = '(max-width: 759px)'
 
 type Phase = { readonly kind: 'upcoming' | 'live'; readonly target: number }
