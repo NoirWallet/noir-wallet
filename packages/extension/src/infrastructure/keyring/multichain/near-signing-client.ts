@@ -742,7 +742,8 @@ export class NearMultichainSigningClient {
     interaction?: string | SigningInteraction,
     execution?: SigningExecution,
     resume?: SigningCommandResume<NearSigningPreparePayload>,
-    purpose?: DeviceSigningBinding['purpose']
+    purpose?: DeviceSigningBinding['purpose'],
+    clusterTransfer?: DeviceSigningBinding['clusterTransfer']
   ): Promise<SigningResult> {
     return this.commands.confirm(
       keyDomainId,
@@ -763,7 +764,8 @@ export class NearMultichainSigningClient {
           parseSignedNearResult
         )
       },
-      confidentialNearPurpose(purpose)
+      confidentialNearPurpose(purpose),
+      clusterTransfer
     )
   }
 

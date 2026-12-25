@@ -1,5 +1,6 @@
 import type { ChainId } from '@/core/chains/domain'
 import type { CanonicalContent } from '@/core/keyring/domain/signing-summary'
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
 import type { PreparedSigningCommand, SigningCommandId } from '@/core/keyring/ports/signing'
 
 export interface DeviceSigningBinding extends Pick<
@@ -13,6 +14,7 @@ export interface DeviceSigningBinding extends Pick<
   }
   readonly origin?: string
   readonly purpose?: 'confidential-session' | 'confidential-order-status'
+  readonly clusterTransfer?: LedgerClusterTransfer
   readonly validate: () => Promise<void>
   readonly signal?: AbortSignal
   readonly hostTabId?: number

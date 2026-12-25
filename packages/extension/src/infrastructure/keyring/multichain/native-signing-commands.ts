@@ -159,7 +159,8 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
     execution: SigningExecution | undefined,
     resume: SigningCommandResume<Payload> | undefined,
     internal: () => Promise<SigningResult>,
-    purpose?: DeviceSigningBinding['purpose']
+    purpose?: DeviceSigningBinding['purpose'],
+    clusterTransfer?: DeviceSigningBinding['clusterTransfer']
   ): Promise<SigningResult> {
     const {
       origin,
@@ -237,7 +238,8 @@ export class NativeSigningCommands<Payload extends NativePayload, Request, Respo
           origin,
           hostTabId,
           hostDocumentId,
-          purpose: prepared.operation === 'message' ? purpose : undefined
+          purpose: prepared.operation === 'message' ? purpose : undefined,
+          clusterTransfer: prepared.operation === 'message' ? clusterTransfer : undefined
         },
         account
       )

@@ -776,6 +776,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       }).networkName
       const title = ledgerSigningStepTitle(view.summary, {
         purpose: view.purpose,
+        clusterTransfer: view.clusterTransfer,
         evmPresentation: ledgerSigningEvmPresentation(
           view.summary.chainId,
           networkMode,

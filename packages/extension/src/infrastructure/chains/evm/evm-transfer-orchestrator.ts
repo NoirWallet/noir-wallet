@@ -1767,10 +1767,22 @@ export class EvmTransferOrchestrator {
     const scope = normalizeScope(input.scope)
     const transactionId = parseTransactionId(input.transactionId)
     const pending = await this.readPending(scope, transactionId)
-    if (!pending || !scopesMatch(pending.scope, scope) || pending.phase !== 'signed') {
-      throw new Error('Signed EVM transfer was not found')
+    if (pending && scopesMatch(pending.scope, scope) && pending.phase === 'signed') {
+      return this.broadcast(pending, input)
     }
-    return this.broadcast(pending, input)
+    if (!pending) {
+      const graph = await this.repository.get(scope, transactionId)
+      const origin = graph?.segments.find(segment => segment.role === 'origin')
+      if (
+        graph &&
+        origin &&
+        origin.status !== 'failed' &&
+        hasReachedTransactionStatus(origin.status, 'broadcast')
+      ) {
+        return Object.freeze({ status: 'broadcast', graph })
+      }
+    }
+    throw new Error('Signed EVM transfer was not found')
   }
 
   private async broadcast(

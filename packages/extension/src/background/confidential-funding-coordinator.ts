@@ -5908,15 +5908,26 @@ export class ConfidentialFundingCoordinator {
     })
     if (new Set(nonces).size !== nonces.length)
       throw new Error('Cluster withdraw intents must use distinct nonces')
+    const sourceAsset = this.options.assets.get(plan.source.assetId)
+    if (!sourceAsset) throw new Error('Cluster source asset metadata is unavailable')
     const signedPayloads =
       [] as ConfidentialWithdrawRequest['withdraws'][number]['signed_payload'][]
-    for (const binding of bindings) {
+    for (const [sequence, binding] of bindings.entries()) {
+      const amountRaw = plan.splitSourceAmounts[sequence]
+      if (!amountRaw) throw new Error('Cluster source amount is unavailable')
       signedPayloads.push(
         await this.options.signer.signMessage({
           identity,
           chainId: signingChainId,
           payload: binding.payload,
-          expiresAt: Math.min(binding.deadline, approvalExpiresAt ?? Infinity)
+          expiresAt: Math.min(binding.deadline, approvalExpiresAt ?? Infinity),
+          clusterTransfer: {
+            sequence: sequence + 1,
+            total: bindings.length,
+            amountRaw,
+            decimals: sourceAsset.metadata.decimals,
+            symbol: sourceAsset.metadata.symbol
+          }
         })
       )
     }

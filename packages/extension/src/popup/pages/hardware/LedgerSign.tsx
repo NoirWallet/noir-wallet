@@ -16,6 +16,7 @@ import {
   type LedgerSigningView
 } from '../../services/ledger-signing-client'
 import { resolveLedgerSigningNetworkPresentation } from '../../services/ledger-signing-network'
+import { ledgerSigningStepTitle } from '../../services/ledger-signing-step-title'
 import { presentDAppSite } from '../../services/dapp-site'
 import { buildSigningSummaryReviewModel } from '../../services/signing-review'
 import {
@@ -81,6 +82,11 @@ export function LedgerSign() {
       : view?.purpose === 'confidential-order-status'
         ? t('hardware.authorizeTracking')
         : undefined
+  const clusterTitle =
+    view?.clusterTransfer === undefined
+      ? undefined
+      : ledgerSigningStepTitle(view.summary, { clusterTransfer: view.clusterTransfer, t })
+  const walletTitle = purposeTitle ?? clusterTitle
   useEffect(() => {
     let disposed = false
     const query = new URLSearchParams(location.hash.split('?')[1] ?? '')
@@ -299,7 +305,7 @@ export function LedgerSign() {
         typedDataJson={
           view.request.kind === 'typed-data' ? JSON.stringify(view.request.typedData) : undefined
         }
-        walletTitle={purposeTitle}
+        walletTitle={walletTitle}
         confirmLabel={presentation.label ? t('hardware.connectLedger') : undefined}
         confirmLoading={presentation.loading}
         onReject={() => void close()}
@@ -318,7 +324,7 @@ export function LedgerSign() {
   }
   return (
     <div className="page-container page-container--tab">
-      <PageHeader title={purposeTitle ?? t('hardware.signWith', { device: 'Ledger' })} />
+      <PageHeader title={walletTitle ?? t('hardware.signWith', { device: 'Ledger' })} />
       {step === 'loading' ? (
         <div
           role="status"

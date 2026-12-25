@@ -13,7 +13,8 @@ import {
   readBoundedString,
   readRecord,
   readSafeInteger,
-  readString
+  readString,
+  readUnsignedDecimal
 } from '@/core/keyring/domain/signing-summary-validation'
 
 export type LedgerEvmSigningRequest =
@@ -97,6 +98,42 @@ export type LedgerDeviceSigningResponse =
 
 export type LedgerConfidentialSigningPurpose = 'confidential-session' | 'confidential-order-status'
 
+export interface LedgerClusterTransfer {
+  readonly sequence: number
+  readonly total: number
+  readonly amountRaw: string
+  readonly decimals: number
+  readonly symbol: string
+}
+
+const CLUSTER_TRANSFER_SYMBOL = /^[^\u0000-\u001F\u007F-\u009F]{1,32}$/
+
+export function parseLedgerClusterTransfer(value: unknown): LedgerClusterTransfer {
+  const item = readRecord(value, 'Ledger Cluster transfer')
+  assertExactKeys(
+    item,
+    ['sequence', 'total', 'amountRaw', 'decimals', 'symbol'],
+    [],
+    'Ledger Cluster transfer'
+  )
+  const sequence = readSafeInteger(item.sequence, 'Ledger Cluster transfer sequence')
+  const total = readSafeInteger(item.total, 'Ledger Cluster transfer total')
+  const amountRaw = readUnsignedDecimal(item.amountRaw, 'Ledger Cluster transfer amount')
+  const decimals = readSafeInteger(item.decimals, 'Ledger Cluster transfer decimals', 255)
+  const symbol = item.symbol
+  if (
+    total < 2 ||
+    total > 5 ||
+    sequence < 1 ||
+    sequence > total ||
+    amountRaw === '0' ||
+    typeof symbol !== 'string' ||
+    !CLUSTER_TRANSFER_SYMBOL.test(symbol)
+  )
+    throw new Error('Invalid Ledger Cluster transfer')
+  return Object.freeze({ sequence, total, amountRaw, decimals, symbol })
+}
+
 export interface LedgerPendingSigning {
   readonly requestId: string
   readonly request: LedgerDeviceSigningRequest
@@ -112,6 +149,7 @@ export interface LedgerPendingSigning {
   readonly summary: SigningSummary
   readonly requestDigest: string
   readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
+  readonly clusterTransfer?: LedgerClusterTransfer
   readonly tabId?: number
   readonly hostDocumentId?: string
 }
@@ -277,7 +315,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
       'summary',
       'requestDigest'
     ],
-    ['origin', 'purpose', 'tabId', 'hostDocumentId', 'displayTokenMetadata'],
+    ['origin', 'purpose', 'tabId', 'hostDocumentId', 'displayTokenMetadata', 'clusterTransfer'],
     'Ledger pending signing'
   )
   const requestId = bounded(item.requestId, 'Ledger request ID', 128)
@@ -299,6 +337,15 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
     (confidentialPurpose === undefined || !confidentialMessage || item.origin !== undefined)
   )
     throw new Error('Invalid Ledger Confidential signing purpose')
+  const clusterTransfer =
+    item.clusterTransfer === undefined
+      ? undefined
+      : parseLedgerClusterTransfer(item.clusterTransfer)
+  if (
+    clusterTransfer !== undefined &&
+    (!confidentialMessage || item.origin !== undefined || purpose !== undefined)
+  )
+    throw new Error('Invalid Ledger Cluster transfer')
   const fingerprint = readRecord(item.payloadFingerprint, 'Ledger payload fingerprint')
   assertExactKeys(fingerprint, ['algorithm', 'digestHex'], [], 'Ledger payload fingerprint')
   if (
@@ -375,6 +422,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
     summary: parsedSummary,
     requestDigest,
     ...(displayTokenMetadata === undefined ? {} : { displayTokenMetadata }),
+    ...(clusterTransfer === undefined ? {} : { clusterTransfer }),
     ...(tabId === undefined ? {} : { tabId }),
     ...(hostDocumentId === undefined ? {} : { hostDocumentId })
   })

@@ -561,6 +561,10 @@ test('hands a Bitcoin PSBT off externally and broadcasts only after strict signe
   expect(testHarness.signingCalls).toEqual([])
   expect(testHarness.reservationCalls.map(call => call[0])).toEqual(['commit'])
   expect(testHarness.inputReservationCalls.map(call => call[0])).toEqual(['commit'])
+  await expect(testHarness.pendingStore.get(transactionId)).resolves.toBeNull()
+  await expect(
+    testHarness.orchestrator.resumeBroadcast({ scope, transactionId })
+  ).resolves.toMatchObject({ status: 'broadcast', graph: { root: { id: transactionId } } })
 })
 
 test('fails a Bitcoin transfer on tampered, unsigned or mismatched external input', async () => {

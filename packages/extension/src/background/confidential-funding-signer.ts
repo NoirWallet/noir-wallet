@@ -25,6 +25,7 @@ import type {
   EvmMessageExecution,
   EvmMessageRequest
 } from '@/infrastructure/keyring/evm-message-signing'
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
 import {
   resolveIdentity,
   type EvmIdentityReaders
@@ -244,6 +245,7 @@ export class ConfidentialFundingSigner {
     readonly payload: string
     readonly expiresAt?: number
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<ConfidentialSignedPayload> {
     if (parseChainId(input.chainId).namespace === 'near') return this.signNearMessage(input)
     const signature = await this.signPersonalMessage(input)
@@ -260,6 +262,7 @@ export class ConfidentialFundingSigner {
     readonly payload: string
     readonly expiresAt?: number
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<Uint8Array> {
     const { identity, chainId, hardwareReview } = input
     const validate = async () => {
@@ -273,7 +276,8 @@ export class ConfidentialFundingSigner {
       address: identity.address,
       message: new TextEncoder().encode(input.payload),
       expiresAt: input.expiresAt,
-      purpose: hardwareReview?.purpose
+      purpose: hardwareReview?.purpose,
+      clusterTransfer: input.clusterTransfer
     }
     const review = await this.evm.messages.prepare(request)
     try {
@@ -344,6 +348,7 @@ export class ConfidentialFundingSigner {
     readonly chainId: ChainId
     readonly payload: string
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<ConfidentialSignedPayload> {
     const near = this.nearChain
     if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
@@ -400,7 +405,8 @@ export class ConfidentialFundingSigner {
           input.hardwareReview ? { validate: input.hardwareReview.validate } : undefined,
           undefined,
           undefined,
-          input.hardwareReview?.purpose
+          input.hardwareReview?.purpose,
+          input.clusterTransfer
         )
         consumed = true
         if (
