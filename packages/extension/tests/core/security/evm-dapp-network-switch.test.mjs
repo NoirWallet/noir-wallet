@@ -22,6 +22,7 @@ function harness(overrides = {}) {
   const added = []
   return {
     options: {
+      switchOnAdd: false,
       readSettings: async () => settings,
       commitActiveChain: async (chainId, origin, approvedByUser) => {
         commits.push({ chainId, origin, approvedByUser })
@@ -192,7 +193,7 @@ test.describe('EVM dApp network switch coordinator', () => {
     expect(state.commits).toEqual([])
   })
 
-  test('adding a network requires approval and never selects or authorizes it', async () => {
+  test('a disconnected site can request a network without gaining network permission', async () => {
     let authorizationReads = 0
     const state = harness({
       isChainAuthorized: async () => {
@@ -218,6 +219,7 @@ test.describe('EVM dApp network switch coordinator', () => {
 
     expect(state.approvals).toHaveLength(1)
     expect(state.approvals[0].data.action).toBe('add')
+    expect(state.approvals[0].data.switchOnAdd).toBe(false)
     expect(authorizationReads).toBe(0)
     expect(state.added).toHaveLength(1)
     expect(state.commits).toEqual([])

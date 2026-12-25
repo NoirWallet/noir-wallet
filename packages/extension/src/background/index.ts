@@ -1502,24 +1502,32 @@ async function handleEvmDAppNetworkRequest(
     useWalletStore.getState().currentNetwork
   ] as const
   const sourceChainId = runtime.getCaip2ChainId()
-  const sourceRuntimeKey = multichainRuntimeKey
-  const sourceRuntimeGeneration = currentDAppEvmRuntimeGeneration
+  let expectedRuntimeKey = multichainRuntimeKey
+  let expectedRuntimeGeneration = currentDAppEvmRuntimeGeneration
   const authorizationRevision = await dappManager.getAuthorizationRevision(origin)
   const grant = await dappManager.getChainAuthorization(origin, sourceChainId)
   const authorization = JSON.stringify(grant)
-  if (action === 'switch' && !evmDAppNetworkActorAuthorized(actor, grant?.accounts)) {
+  const connected = evmDAppNetworkActorAuthorized(actor, grant?.accounts)
+  if (action === 'switch' && !connected) {
     throw new Eip1193ProviderError(
       4100,
       'Connect the current EVM account before switching networks.'
     )
   }
   const unlockEpoch = await readEvmDAppNetworkUnlockEpoch(actor?.walletId ?? null)
+  const switchOnAdd =
+    action === 'add' &&
+    connected &&
+    !!unlockEpoch &&
+    actor.chainIds.includes(sourceChainId) &&
+    !(await dappManager.getCaip25Session(origin))
   const validateRequest = async (): Promise<void> => {
     await tabInfo.sourceDocument?.check()
     const currentActor = await readEvmDAppNetworkActor()
     if (
-      sourceRuntimeKey !== multichainRuntimeKey ||
-      sourceRuntimeGeneration !== currentDAppEvmRuntimeGeneration ||
+      expectedRuntimeKey !== multichainRuntimeKey ||
+      expectedRuntimeGeneration !== currentDAppEvmRuntimeGeneration ||
+      (switchOnAdd && !currentActor?.chainIds.includes(sourceChainId)) ||
       sourceChainId !== (await evmDAppOrigins.get(origin)).getCaip2ChainId() ||
       JSON.stringify(networkState) !==
         JSON.stringify(await dappManager.getEvmNetworkState(origin)) ||
@@ -1545,8 +1553,17 @@ async function handleEvmDAppNetworkRequest(
     requested,
     origin,
     action,
-    JSON.stringify([accountIdentity, sourceChainId, sourceRuntimeKey, authorization, unlockEpoch]),
+    JSON.stringify([
+      accountIdentity,
+      sourceChainId,
+      expectedRuntimeGeneration,
+      authorizationRevision,
+      authorization,
+      unlockEpoch,
+      switchOnAdd
+    ]),
     {
+      switchOnAdd,
       readSettings: () => chainEndpointSettingsCoordinator.read(),
       isChainAuthorized: async chainId => {
         const state = await dappManager.getEvmNetworkState(origin)
@@ -1554,7 +1571,7 @@ async function handleEvmDAppNetworkRequest(
       },
       validateRequest,
       commitCustomNetwork: async network => {
-        await updateChainEndpointSettings(async () => {
+        const saved = await updateChainEndpointSettings(async () => {
           await validateRequest()
           return chainEndpointSettingsCoordinator.saveCustomEvmNetwork(
             network,
@@ -1562,6 +1579,8 @@ async function handleEvmDAppNetworkRequest(
             validateRequest
           )
         })
+        expectedRuntimeKey = getChainEndpointRuntimeKey(saved)
+        expectedRuntimeGeneration = currentDAppEvmRuntimeGeneration
       },
       commitActiveChain: (chainId, site, approvedByUser) =>
         commitEvmDAppActiveChain(
