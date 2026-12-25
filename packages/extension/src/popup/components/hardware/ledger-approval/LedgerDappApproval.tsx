@@ -52,6 +52,7 @@ export function LedgerDappApproval({
   const [state, setState] = useState<LedgerApprovalState>(initialLedgerApprovalState)
   const [sheetBusy, setSheetBusy] = useState(false)
   const [inlineError, setInlineError] = useState<string | null>(null)
+  const [openAppRejected, setOpenAppRejected] = useState(false)
   const stateRef = useRef(state)
   const deviceRef =
     useRef<Awaited<ReturnType<LedgerApprovalDevice['probeLedgerApprovalDevice']>>['device']>(
@@ -85,6 +86,9 @@ export function LedgerDappApproval({
     const next = reduceLedgerApproval(stateRef.current, event)
     stateRef.current = next
     setState(next)
+    if (!(next.phase === 'blocked' && next.block.kind === 'wrong-app')) {
+      setOpenAppRejected(false)
+    }
     considerAutoOpenApp(next)
     return next
   }
@@ -154,6 +158,7 @@ export function LedgerDappApproval({
     })()
     const poll = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return
+      if (openAppFlight.current) return
       const phase = stateRef.current.phase
       if (phase === 'signing' || phase === 'rechecking') return
       void readDevice(false, { skipWhenBusy: true }).then(result => {
@@ -220,6 +225,7 @@ export function LedgerDappApproval({
       })
       if (signal.aborted) return null
       if (result.device) deviceRef.current = result.device
+      if (result.read.status !== 'wrong-app') setOpenAppRejected(false)
       return result
     } catch {
       return signal.aborted ? null : { read: { status: 'disconnected' } }
@@ -340,20 +346,24 @@ export function LedgerDappApproval({
       promise: Promise.resolve()
     }
     openAppFlight.current = flight
+    setOpenAppRejected(false)
     flight.promise = (async () => {
       setSheetBusy(true)
       try {
         const api = await deviceApi()
-        const read = await api.openLedgerApprovalApp({
+        const attempt = await api.openLedgerApprovalApp({
           transport: APPROVAL_TRANSPORT,
           device: deviceRef.current,
           expectedApp,
           signal
         })
         if (signal.aborted || lifetime.current.signal !== signal) return
-        dispatch({ type: 'read', cause: 'retry', read })
+        setOpenAppRejected(attempt.refused)
+        if (attempt.read.status !== 'wrong-app') setOpenAppRejected(false)
+        dispatch({ type: 'read', cause: 'retry', read: attempt.read })
       } catch {
         if (signal.aborted || lifetime.current.signal !== signal) return
+        setOpenAppRejected(false)
         dispatch({ type: 'read', cause: 'retry', read: { status: 'disconnected' } })
       } finally {
         if (openAppFlight.current === flight) openAppFlight.current = null
@@ -496,6 +506,7 @@ export function LedgerDappApproval({
         onHandoff={() => void handoffToSignTab()}
         onReject={() => void reject()}
         error={inlineError}
+        openAppRejected={openAppRejected}
       />
     </>
   )

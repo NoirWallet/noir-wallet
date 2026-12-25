@@ -76,6 +76,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
   const [approval, setApproval] = useState<LedgerApprovalState>(initialLedgerApprovalState)
   const [sheetBusy, setSheetBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [openAppRejected, setOpenAppRejected] = useState(false)
   const [host, setHost] = useState<LedgerHostBinding | null>(null)
   const [expectedApp, setExpectedApp] = useState<string | null>(null)
   const [handoffActive, setHandoffActive] = useState(false)
@@ -104,6 +105,9 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     const next = reduceLedgerApproval(approvalRef.current, event)
     approvalRef.current = next
     setApproval(next)
+    if (!(next.phase === 'blocked' && next.block.kind === 'wrong-app')) {
+      setOpenAppRejected(false)
+    }
     while (approvalWaiters.current.length > 0) approvalWaiters.current.pop()?.()
     considerAutoOpenApp(next)
     return next
@@ -129,20 +133,24 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       promise: Promise.resolve()
     }
     openAppFlight.current = flight
+    setOpenAppRejected(false)
     flight.promise = (async () => {
       setSheetBusy(true)
       try {
         const api = await deviceApi()
-        const read = await api.openLedgerApprovalApp({
+        const attempt = await api.openLedgerApprovalApp({
           transport: USB,
           device: deviceRef.current,
           expectedApp: expected,
           signal
         })
         if (signal.aborted || lifetime.current.signal !== signal) return
-        dispatch({ type: 'read', cause: 'retry', read })
+        setOpenAppRejected(attempt.refused)
+        if (attempt.read.status !== 'wrong-app') setOpenAppRejected(false)
+        dispatch({ type: 'read', cause: 'retry', read: attempt.read })
       } catch {
         if (signal.aborted || lifetime.current.signal !== signal) return
+        setOpenAppRejected(false)
         dispatch({ type: 'read', cause: 'retry', read: { status: 'disconnected' } })
       } finally {
         if (openAppFlight.current === flight) openAppFlight.current = null
@@ -165,6 +173,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     setExpectedApp(null)
     autoOpenEpisode.current = initialLedgerAppAutoOpenEpisode()
     setError(null)
+    setOpenAppRejected(false)
     while (approvalWaiters.current.length > 0) approvalWaiters.current.pop()?.()
   }
 
@@ -247,6 +256,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       })
       if (signal.aborted || expectedAppRef.current !== expected) return null
       if (result.device) deviceRef.current = result.device
+      if (result.read.status !== 'wrong-app') setOpenAppRejected(false)
       return result
     } catch {
       if (signal.aborted || expectedAppRef.current !== expected) return null
@@ -866,6 +876,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
       if (approvalRef.current.phase === 'signing' || approvalRef.current.phase === 'rechecking') {
         return
       }
+      if (cause === 'poll' && openAppFlight.current) return
       if (cause === 'post-plug') {
         autoOpenEpisode.current = reduceLedgerAppAutoOpen(autoOpenEpisode.current, {
           type: 'usb-replug'
@@ -1081,6 +1092,7 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         onHandoff={() => void handoff()}
         onReject={() => void cancelActive()}
         error={error}
+        openAppRejected={openAppRejected}
       />
     </>
   )
