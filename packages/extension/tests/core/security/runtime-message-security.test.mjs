@@ -696,6 +696,10 @@ test.describe('Runtime message security', () => {
       isTrustedRuntimeMessageSender('PREPARE_BITCOIN_TRANSFER', popupSender, extensionId)
     ).toBe(true)
     expect(isTrustedRuntimeMessageSender('QUOTE_RHEA_SWAP', popupSender, extensionId)).toBe(true)
+    for (const type of ['RESOLVE_RHEA_OMNI_ACCOUNT', 'CONFIRM_RHEA_OMNI_TRADE']) {
+      expect(isTrustedRuntimeMessageSender(type, popupSender, extensionId)).toBe(true)
+      expect(isTrustedRuntimeMessageSender(type, contentScriptSender, extensionId)).toBe(false)
+    }
     expect(
       isTrustedRuntimeMessageSender('PREPARE_RHEA_SWAP_EXECUTION', popupSender, extensionId)
     ).toBe(true)
@@ -2404,6 +2408,13 @@ test.describe('Runtime message security', () => {
         quoteHandle: 'rhea-quote:session_1'
       })
     ).toMatchObject({ type: 'PREPARE_RHEA_SWAP' })
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({
+        type: 'RESOLVE_RHEA_OMNI_ACCOUNT',
+        quoteHandle: 'rhea-quote:session_1',
+        action: { kind: 'create', token: 'USDC', maxAmount: '100', depositAddress: 'unreviewed' }
+      })
+    ).toThrow(/schema/i)
     expect(
       parseTrustedExtensionRuntimeMessage({
         type: 'GET_RHEA_SWAP_EVM_PLAN',

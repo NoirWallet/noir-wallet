@@ -13,10 +13,16 @@ import {
   recoverSignedRheaSwapsAndPoll
 } from '../../../src/background/rhea-swap-transaction-monitor.ts'
 import { ChromeRheaSwapQuoteStore } from '../../../src/background/rhea-swap.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-swap-pending-store.ts'
+import {
+  ChromeSessionRheaSwapPendingStore,
+  omniReceiptStore
+} from '../../../src/background/rhea-swap-pending-store.ts'
+import { resolveOmniAccount } from '../../../src/services/swap/omni-trade/account.ts'
+import { RHEA_MCA_MANAGER } from '../../../src/config/intents.ts'
 import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { normalizeOrderStatus } from '../../../src/core/services/rhea-swap/rhea-swap-protocol.ts'
+import { parseOmniAccountResult } from '../../../src/core/services/rhea-swap/rhea-swap-runtime.ts'
 import { parseConfidentialOneClickStatus } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { resolveRheaSwapCanonicalAssetId } from '../../../src/core/services/rhea-swap/rhea-swap-asset-identity.ts'
 import {
@@ -61,6 +67,107 @@ function storage(area = 'local') {
     }
   }
   return values
+}
+
+for (const operation of ['create', 'upgrade']) {
+  it(`does not repeat an MCA ${operation} after submission loses its response`, async test => {
+    const values = storage()
+    for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
+      const original = Object.getOwnPropertyDescriptor(globalThis, key)
+      globalThis[key] = 'offline'
+      test.after(() => {
+        if (original) Object.defineProperty(globalThis, key, original)
+        else delete globalThis[key]
+      })
+    }
+    const account = `wallet.${RHEA_MCA_MANAGER}`
+    const depositAddress = 'So11111111111111111111111111111111111111112'
+    let bound = operation === 'upgrade'
+    let current = false
+    let signatures = 0
+    let submissions = 0
+    let marker
+    async function loseResponse() {
+      submissions++
+      marker = [...values.values()][0]
+      throw new Error('Timeout after broadcast')
+    }
+    const context = {
+      quoteHandle: 'rhea-quote:setup',
+      unlockEpoch: 'active',
+      walletId: 'wallet:omni',
+      accountId: 'account:omni',
+      fromChain: 'solana',
+      sender: '11111111111111111111111111111111',
+      rpcUrl: 'https://near.test',
+      assertActive: async () => {},
+      balance: async () => '5000000',
+      async fund({ beforeBroadcast }) {
+        await beforeBroadcast()
+        return loseResponse()
+      },
+      async signMessage() {
+        signatures++
+        return 'mock-business-signature'
+      }
+    }
+    test.mock.method(globalThis, 'fetch', async (url, init) => {
+      const path = new URL(url).pathname
+      if (path === '/multichain_lending_requests') return loseResponse()
+      if (path === '/get_multichain_lending_config')
+        return Response.json([{ key: 'GAS_FEE', value: '{"near":"100"}' }])
+      if (path === '/api/1click/status') return Response.json({ status: 'SUCCESS' })
+      const body = JSON.parse(init.body)
+      if (path === '/api/1click/quote')
+        return Response.json({
+          quoteRequest: body,
+          quote: {
+            amountIn: '1500000',
+            amountOut: body.amount,
+            depositAddress,
+            deadline: body.deadline
+          }
+        })
+      if (body.params.request_type === 'view_account') {
+        return Response.json({ result: { code_hash: (current ? 'A' : 'B').repeat(44) } })
+      }
+      const result = {
+        get_mca_by_wallet: bound ? account : null,
+        get_create_mca_fee: '1000000',
+        get_near_value: '3000000',
+        get_nonce: 1,
+        get_latest_mca_wasm_code_hash: 'A'.repeat(44)
+      }[body.params.method_name]
+      return Response.json({
+        result: { result: [...new TextEncoder().encode(JSON.stringify(result))] }
+      })
+    })
+    const run = action => resolveOmniAccount(context, action, omniReceiptStore)
+    const review = await run({ kind: 'check' })
+    assert.equal(review.kind, operation)
+    assert.equal(signatures, 0)
+    const action =
+      operation === 'create'
+        ? { kind: operation, token: 'USDC', maxAmount: review.fees[0].amount }
+        : { kind: operation, maxAmount: review.amount }
+    const [first, retry] = await Promise.all([run(action), run(action)])
+    assert.deepEqual(parseOmniAccountResult(first), {
+      kind: operation === 'create' ? 'creating' : 'upgrading'
+    })
+    assert.deepEqual(
+      marker,
+      operation === 'create'
+        ? { kind: 'creating', depositAddress }
+        : { kind: 'upgrading', mcaAccountId: account }
+    )
+    assert.deepEqual(retry, first)
+    assert.deepEqual(await run({ kind: 'check' }), first)
+    assert.equal(submissions, 1)
+    assert.equal(signatures, 1)
+    bound = current = true
+    assert.deepEqual(await run({ kind: 'check' }), { kind: 'ready', mcaAccountId: account })
+    assert.equal(values.size, 0)
+  })
 }
 
 it('recovers existing pending swap records by chain and deletes only the completed record', async () => {

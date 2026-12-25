@@ -147,6 +147,10 @@ export class RheaSwapCatalogClient {
     return this.requirePublicConfidentialTransfer().getStatus(order, scope, signal)
   }
 
+  finalizeOmniTrade(body: Parameters<RheaSwapApi['finalizeOmniTrade']>[0], signal?: AbortSignal) {
+    return this.api.finalizeOmniTrade(body, signal)
+  }
+
   private usesNearIntentsQuote(request: {
     readonly confidentiality?: 'basic'
     readonly swapType?: 'EXACT_INPUT' | 'EXACT_OUTPUT'

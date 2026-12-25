@@ -7,6 +7,9 @@ import {
   ZcashSyncRequiredError
 } from '@/core/zcash/transfer-result'
 import { ShieldSwapForm } from '@/popup/components/swap/ShieldSwapForm'
+import { OmniTradeAccountDialog } from '@/popup/components/swap/OmniTradeAccountDialog'
+import { useOmniTrade, type FinalizedOmniTrade } from '@/popup/hooks/useOmniTrade'
+import { requiresOmniAccount } from '@/core/services/rhea-swap/rhea-swap-protocol'
 import {
   ShieldTokenPicker,
   shieldTokenSelectionItem
@@ -3761,13 +3764,20 @@ function SwapWorkflow({
       ),
     [swapAccount, sourceChainId, executionSourceMode, currentNetwork]
   )
+  const omniSwap = ordinarySwapRequested && quotePurpose === 'wallet-swap'
+  const omniSelected = Boolean(
+    omniSwap &&
+    quoteResult &&
+    liveQuoteRequest &&
+    requiresOmniAccount(quoteResult.router, liveQuoteRequest.request)
+  )
+  const inputFormFee =
+    (ordinarySwapRequested || crossChainSendRequested) &&
+    !confidentialShieldSwapActive &&
+    !omniSelected
   const formNetworkFee = useSwapFormNetworkFee({
     purpose:
-      (ordinarySwapRequested || crossChainSendRequested) &&
-      !confidentialShieldSwapActive &&
-      viewStep === 'input' &&
-      !recoveringApproval &&
-      !isPreparingReview
+      inputFormFee && viewStep === 'input' && !recoveringApproval && !isPreparingReview
         ? quotePurpose
         : null,
     quote: quoteResult,
@@ -4007,7 +4017,8 @@ function SwapWorkflow({
     async (
       feeTierOverride?: NetworkFeeTier,
       forceQuote = false,
-      evmFeeEdit?: { approval: boolean; selection: EvmFeeSelection }
+      evmFeeEdit?: { approval: boolean; selection: EvmFeeSelection },
+      finalized?: FinalizedOmniTrade
     ) => {
       if (shieldNativeZecSwap && swap.isZecSource) {
         if (hasInsufficientFunds || preparingReview.current) return
@@ -4104,9 +4115,14 @@ function SwapWorkflow({
       }
       if (nearHoldingSettlement?.kind === 'unavailable') return
       if (hasInsufficientFunds || preparingReview.current) return
-      let resultToReview = quoteResult
+      let resultToReview = finalized?.quote ?? quoteResult
+      if (finalized && !isRheaSwapQuoteFresh(finalized.quote)) {
+        swap.setQuoteError(t('swap.quoteExpired'))
+        setQuoteRetryable(true)
+        return
+      }
       const previousQuote = viewStep === 'review' || recoveringApproval ? quoteResult : null
-      let newlyQuoted = false
+      let newlyQuoted = Boolean(finalized)
       const requestKey = liveQuoteRequest?.key
       const { tokenIn, tokenOut } = swap
       if (rheaReviewScope && liveQuoteRequest && resultToReview && liveQuoteKey === requestKey) {
@@ -4184,7 +4200,10 @@ function SwapWorkflow({
       try {
         await measure('discard-previous-preparation', discardPreparedQuoteTransfer)
         if (requestSequence !== quoteRequestSequence.current) return
-        if (forceQuote || !resultToReview || !isRheaSwapQuoteFresh(resultToReview)) {
+        if (
+          !finalized &&
+          (forceQuote || !resultToReview || !isRheaSwapQuoteFresh(resultToReview))
+        ) {
           resultToReview = await measureRead('refresh-review-quote', () =>
             rheaSwapClient.quote(liveQuoteRequest.request, quotePurpose, zcashQuoteFundingSource)
           )
@@ -4194,7 +4213,23 @@ function SwapWorkflow({
             return
           }
         }
+        if (!resultToReview) return
         const result = resultToReview
+        const needsOmni = omniSwap && requiresOmniAccount(result.router, liveQuoteRequest.request)
+        const confirmed =
+          finalized?.review ??
+          (needsOmni && viewStep === 'review' && rheaReview?.quoteHandle === result.quoteHandle
+            ? rheaReview
+            : null)
+        if (needsOmni && !confirmed && !recoveringApproval) {
+          reviewAfterQuoteRefresh.current = null
+          setQuoteResult(result)
+          setLiveQuoteKey(requestKey)
+          setRheaReview(null)
+          swap.setAmountOut(formatBaseUnitDecimalAmount(result.estimatedOut, tokenOut.decimals))
+          setViewStep('input')
+          return
+        }
         beginQuoteReview(
           rheaReviewScope,
           {
@@ -4219,9 +4254,10 @@ function SwapWorkflow({
           return
         }
         const review =
-          formNetworkFee.review?.quoteHandle === result.quoteHandle
+          confirmed ??
+          (formNetworkFee.review?.quoteHandle === result.quoteHandle
             ? formNetworkFee.review
-            : await measure('rhea-prepare', () => rheaSwapClient.prepare(result.quoteHandle))
+            : await measure('rhea-prepare', () => rheaSwapClient.prepare(result.quoteHandle)))
         if (requestSequence !== quoteRequestSequence.current) {
           if (newlyQuoted) await rheaSwapClient.discard(result.quoteHandle).catch(() => {})
           return
@@ -4438,7 +4474,7 @@ function SwapWorkflow({
             return
           }
           const requoteMessage = getSwapPrepareRequoteMessage(failedStage, error)
-          if (requoteMessage && requestKey) {
+          if (requoteMessage && requestKey && !omniSelected && !finalized) {
             const retry = prepareRequoteKey.current !== requestKey
             prepareRequoteKey.current = requestKey
             reviewAfterQuoteRefresh.current = retry
@@ -4547,11 +4583,30 @@ function SwapWorkflow({
       resolvedRefundAddress,
       gas.payer,
       formNetworkFee.review,
+      omniSwap,
+      omniSelected,
+      rheaReview,
       lockedWithdrawFeeSelection,
       lockedWithdrawGasPayer
     ]
   )
 
+  const omni = useOmniTrade(
+    omniSelected &&
+      viewStep === 'input' &&
+      liveQuoteKey === liveQuoteRequest?.key &&
+      !swap.isQuoting
+      ? JSON.stringify([
+          rheaReviewScope,
+          liveQuoteKey,
+          draft.revision,
+          quoteResult?.quoteHandle,
+          quoteRefreshTick
+        ])
+      : null,
+    liveQuoteRequest?.request,
+    trade => void reviewLiveQuote(undefined, false, undefined, trade)
+  )
   const previousGasPayer = useRef(gas.payer)
   useEffect(() => {
     if (previousGasPayer.current === gas.payer) return
@@ -4563,6 +4618,7 @@ function SwapWorkflow({
   useEffect(() => {
     if (
       !autoReviewRequested ||
+      omniSelected ||
       viewStep !== 'input' ||
       !lockedAssetFlowReady ||
       !publicPrivacySendRouteReady ||
@@ -4609,6 +4665,7 @@ function SwapWorkflow({
     void reviewLiveQuote()
   }, [
     autoReviewRequested,
+    omniSelected,
     hasInsufficientFunds,
     isPrivateFunding,
     isPrivateFundingSubmitting,
@@ -4892,6 +4949,7 @@ function SwapWorkflow({
       !gas.frozen,
     refresh:
       rheaQuoteAccepted &&
+      !omniSelected &&
       !transferPreparationError &&
       !privateBalanceTransferRequested &&
       !publicPrivacySendRequested
@@ -7849,8 +7907,6 @@ function SwapWorkflow({
       )
     }
 
-    const inputFormFee =
-      (ordinarySwapRequested || crossChainSendRequested) && !confidentialShieldSwapActive
     const ordinaryFormFeePending =
       inputFormFee &&
       Boolean(quoteResult) &&
@@ -8343,7 +8399,6 @@ function SwapWorkflow({
       )
     }
     const providerQuote = liveQuoteRequest?.key === liveQuoteKey ? quoteResult : null
-    const ordinarySwapFeeForm = inputFormFee
     const formEvmFee = previewFormEvmFee
     const formBitcoinFee = formNetworkFee.bitcoin
     const formFeeSelection = formEvmFee?.feeSelection ??
@@ -8363,7 +8418,7 @@ function SwapWorkflow({
           ...(formEvmFee.feeEstimate.l1FeeWei ? { l1FeeWei: formEvmFee.feeEstimate.l1FeeWei } : {})
         }
       : null
-    const ordinarySwapNetworkFeeControl = !ordinarySwapFeeForm ? undefined : swap.isZecSource ? (
+    const ordinarySwapNetworkFeeControl = !inputFormFee ? undefined : swap.isZecSource ? (
       feeEstimate.fastAvailable ? (
         <div className="mt-3 flex items-center justify-between gap-3 text-xs">
           <span className="text-muted">Network fee</span>
@@ -8667,9 +8722,7 @@ function SwapWorkflow({
                         ? t('swap.increaseAmount', { symbol: swap.tokenOut?.symbol ?? 'Gas' })
                         : (reverseError ??
                           currentSwapFeeError?.message ??
-                          (ordinarySwapFeeForm
-                            ? (swapGasBalanceNotice ?? formNetworkFee.error)
-                            : null) ??
+                          (inputFormFee ? (swapGasBalanceNotice ?? formNetworkFee.error) : null) ??
                           inputQuoteError))
         }
         onEnableReceiveNetwork={
@@ -8775,7 +8828,8 @@ function SwapWorkflow({
         }
         retryQuoteLabel={canRetryWithLowFee && !reverseError ? t('swap.lowFee') : undefined}
         onGetQuote={() => {
-          void reviewLiveQuote()
+          if (omniSelected && quoteResult) omni.start(quoteResult.quoteHandle)
+          else void reviewLiveQuote()
         }}
         sourceAccountAction={sourceAccountAction}
         destinationBadge={
@@ -9183,6 +9237,15 @@ function SwapWorkflow({
           renderContent()
         )}
       </div>
+      {omni.dialog && swap.tokenIn && swap.tokenOut && liveQuoteRequest && (
+        <OmniTradeAccountDialog
+          {...omni.dialog}
+          tokenIn={swap.tokenIn}
+          tokenOut={swap.tokenOut}
+          amountIn={liveQuoteRequest.amount}
+          balancesHidden={balancesHidden}
+        />
+      )}
       {!swap.isZecSource && !isPrivateFunding && !privateTransferRequested && (
         <ExecutionAccountSelectorDialog
           open={sourceSelectorOpen}

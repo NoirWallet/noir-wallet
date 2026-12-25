@@ -408,7 +408,7 @@ export const BUILTIN_EVM_NETWORKS = Object.freeze({
   ] as const)
 } as const satisfies Record<Network, readonly EvmNetworkConfig[]>)
 
-export function getRetiredEvmNetworkIdentities(network: Network) {
+export function getRetiredEvmNetworkIdentities<Mode extends Network>(network: Mode) {
   return RETIRED_EVM_NETWORK_IDENTITIES[network]
 }
 
@@ -423,6 +423,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:10',
       displayName: 'Optimism',
       networkName: 'op-mainnet',
+      explorerUrl: 'https://optimistic.etherscan.io',
       iconChain: 'optimism',
       slip44Reference: '60'
     },
@@ -430,6 +431,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:43114',
       displayName: 'Avalanche',
       networkName: 'avalanche-c-chain',
+      explorerUrl: 'https://snowtrace.io',
       iconChain: 'avax',
       slip44Reference: '9000'
     },
@@ -437,6 +439,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:143',
       displayName: 'Monad',
       networkName: 'monad-mainnet',
+      explorerUrl: 'https://monadscan.com',
       iconChain: 'monad',
       slip44Reference: '268435779'
     },
@@ -444,6 +447,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:100',
       displayName: 'Gnosis',
       networkName: 'gnosis-mainnet',
+      explorerUrl: 'https://gnosisscan.io',
       iconChain: 'gnosis',
       slip44Reference: '700'
     },
@@ -451,6 +455,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:9745',
       displayName: 'Plasma',
       networkName: 'plasma-mainnet',
+      explorerUrl: 'https://plasmascan.to',
       iconChain: 'plasma',
       slip44Reference: '60'
     },
@@ -458,6 +463,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:196',
       displayName: 'X Layer',
       networkName: 'xlayer-mainnet',
+      explorerUrl: 'https://www.okx.com/web3/explorer/xlayer',
       iconChain: 'xlayer',
       slip44Reference: '60'
     },
@@ -465,6 +471,7 @@ const RETIRED_EVM_NETWORK_IDENTITIES = {
       chainId: 'eip155:80094',
       displayName: 'Berachain',
       networkName: 'berachain-mainnet',
+      explorerUrl: 'https://berascan.com',
       iconChain: 'bera',
       slip44Reference: '8008'
     }

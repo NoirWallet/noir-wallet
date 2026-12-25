@@ -1,4 +1,7 @@
 import {
+  parseOmniAccountResult,
+  type OmniAccountAction,
+  type OmniAccountResult,
   parseRheaSwapCatalogResult,
   parseRheaSwapEvmSignatureReview,
   parseRheaSwapEvmSignaturePlan,
@@ -515,6 +518,16 @@ export function createRheaSwapClient(send: RuntimeMessenger) {
       request({ type: 'SELECT_RHEA_SWAP_ROUTE', quoteHandle, routeIndex }, parseRheaSwapQuoteView),
     prepare: async (quoteHandle: string): Promise<RheaSwapReviewView> =>
       request({ type: 'PREPARE_RHEA_SWAP', quoteHandle }, parseRheaSwapReviewView),
+    omniAccount: (quoteHandle: string, action: OmniAccountAction): Promise<OmniAccountResult> =>
+      request({ type: 'RESOLVE_RHEA_OMNI_ACCOUNT', quoteHandle, action }, parseOmniAccountResult),
+    confirmOmniTrade: (
+      quoteHandle: string,
+      payloadFingerprint: string
+    ): Promise<RheaSwapReviewView> =>
+      request(
+        { type: 'CONFIRM_RHEA_OMNI_TRADE', quoteHandle, payloadFingerprint },
+        parseRheaSwapReviewView
+      ),
     getEvmTransactionPlan: async (
       quoteHandle: string,
       estimate?: { binding: RheaSwapTransactionBinding; executionMode: 'main' | 'private' }

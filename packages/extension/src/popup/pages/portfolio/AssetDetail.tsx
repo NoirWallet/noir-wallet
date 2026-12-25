@@ -18,7 +18,7 @@ import {
 
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { cn } from '@/lib/utils'
-import { formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress, formatSymbol } from '@/lib/format'
 import {
   getAssetDetailBalanceFiat,
   getAssetDetailCategories,
@@ -65,10 +65,6 @@ import {
 
 import { formatDisplayTokenAmount } from '@/popup/services/portfolio-format'
 import { useAssetMarketHistory } from '@/popup/hooks/useAssetPrices'
-import {
-  formatChainAddressExplorerUrl,
-  formatChainAssetExplorerUrl
-} from '@/popup/services/chain-explorer'
 import { useNavigate } from '@/popup/provider/Router'
 import { resolveHomeActionAvailability } from '@/popup/services/home-action-availability'
 import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
@@ -442,7 +438,7 @@ export function AssetDetail() {
   }
   const quote = asset ? findAssetPrice(displayPrices, asset.asset.id) : undefined
   const explorerUrl =
-    asset && chain ? formatChainAssetExplorerUrl(chain.chain.id, asset.asset, currentNetwork) : ''
+    asset && chain ? formatExplorerUrl(chain.chain.id, asset.asset, 'asset', currentNetwork) : ''
   const zcashKeySource = zcash.keySource
   const zcashFundingSource = getFundingSourceUnavailableReason(zcashKeySource, 'transparent')
     ? 'shielded'
@@ -978,7 +974,7 @@ export function AssetDetail() {
         ? privateNetwork?.privateExecutionAddress
         : undefined
   const historyUrl = historyAddress
-    ? formatChainAddressExplorerUrl(chain.chain.id, historyAddress, currentNetwork)
+    ? formatExplorerUrl(chain.chain.id, historyAddress, 'account', currentNetwork)
     : null
   const historyFooter = historyUrl ? (
     <div className="flex justify-center border-t border-border/60 px-5 py-4 text-xs">

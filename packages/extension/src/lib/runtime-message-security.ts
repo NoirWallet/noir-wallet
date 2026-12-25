@@ -25,6 +25,7 @@ import { isTransportRouteGroup } from '@/core/transport/protocol'
 import { transportProvider } from '@/config/private-transport'
 import { isTransportTunnelStatusTime } from '@/core/transport/tunnel-status'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
+import { parseOmniAccountAction } from '@/core/services/rhea-swap/rhea-swap-runtime'
 import { isDiagnosticContextId } from './logger'
 import type { ZcashTransactionContext } from '@/core/worker/types'
 import { isBonsaiNativeZecIntentsSwap } from '@/core/services/native-zec-intents-swap'
@@ -883,6 +884,22 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
     required: { quoteHandle: isRheaSwapQuoteHandle, routeIndex: isRheaSwapRouteIndex }
   },
   PREPARE_RHEA_SWAP: { required: { quoteHandle: isRheaSwapQuoteHandle } },
+  RESOLVE_RHEA_OMNI_ACCOUNT: {
+    required: {
+      quoteHandle: isRheaSwapQuoteHandle,
+      action: value => {
+        try {
+          parseOmniAccountAction(value)
+          return true
+        } catch {
+          return false
+        }
+      }
+    }
+  },
+  CONFIRM_RHEA_OMNI_TRADE: {
+    required: { quoteHandle: isRheaSwapQuoteHandle, payloadFingerprint: isEvmPayloadFingerprint }
+  },
   GET_RHEA_SWAP_EVM_PLAN: {
     required: { quoteHandle: isRheaSwapQuoteHandle },
     optional: {
@@ -1583,6 +1600,8 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     QUOTE_RHEA_SWAP: ['extension-page'],
     SELECT_RHEA_SWAP_ROUTE: ['extension-page'],
     PREPARE_RHEA_SWAP: ['extension-page'],
+    RESOLVE_RHEA_OMNI_ACCOUNT: ['extension-page'],
+    CONFIRM_RHEA_OMNI_TRADE: ['extension-page'],
     GET_RHEA_SWAP_EVM_PLAN: ['extension-page'],
     GET_RHEA_ORDER_AUTHORIZATION: ['extension-page'],
     AUTHORIZE_RHEA_ORDER_STATUS: ['extension-page'],
