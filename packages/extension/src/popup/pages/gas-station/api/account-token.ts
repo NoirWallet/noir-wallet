@@ -2,7 +2,7 @@ import { request } from '@/lib/fetch'
 import { NOIR_API_URL } from '@/services/noir-api-client'
 
 type LoginProof = {
-  family?: 'zec' | 'evm' | 'near'
+  family?: 'zec' | 'evm' | 'near' | 'solana'
   address: string
   time: number
   signature: string
@@ -18,6 +18,8 @@ const NEAR_LOGIN_ADDRESS = /^[a-z0-9_.-]{2,64}$/
 const NEAR_LOGIN_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
 const NEAR_LOGIN_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
 const NEAR_LOGIN_NONCE = /^[A-Za-z0-9+/]{43}=$/
+const SOLANA_LOGIN_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
+const SOLANA_LOGIN_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 
 /** The proof is created by the trusted keyring/Worker; this module never receives a private key. */
 export class AccountTokenClient {
@@ -51,14 +53,19 @@ export class AccountTokenClient {
             NEAR_LOGIN_PUBLIC_KEY.test(proof.public_key) &&
             typeof proof.nonce === 'string' &&
             NEAR_LOGIN_NONCE.test(proof.nonce)
-          : family === 'zec' &&
-            ZEC_LOGIN_ADDRESS.test(proof.address) &&
-            ZEC_LOGIN_SIGNATURE.test(proof.signature))
+          : family === 'solana'
+            ? SOLANA_LOGIN_ADDRESS.test(proof.address) &&
+              SOLANA_LOGIN_SIGNATURE.test(proof.signature)
+            : family === 'zec' &&
+              ZEC_LOGIN_ADDRESS.test(proof.address) &&
+              ZEC_LOGIN_SIGNATURE.test(proof.signature))
     if (!validProof) {
       throw new TypeError('Invalid account login proof')
     }
     const url = new URL('/v1/account/token', this.origin)
-    if (family === 'evm' || family === 'near') url.searchParams.set('family', family)
+    if (family === 'evm' || family === 'near' || family === 'solana') {
+      url.searchParams.set('family', family)
+    }
     url.searchParams.set(
       'address',
       family === 'evm' || family === 'near' ? proof.address.toLowerCase() : proof.address

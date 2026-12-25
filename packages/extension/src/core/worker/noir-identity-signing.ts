@@ -3,6 +3,13 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToBase64, bytesToHex } from '@/lib/bytes'
 
+export type GasStationMergeFamily = 'zec' | 'evm' | 'solana' | 'near'
+
+export type GasStationMergeParty = {
+  family: GasStationMergeFamily
+  address: string
+}
+
 export type NoirIdentityIntent =
   | { kind: 'login'; time: number }
   | { kind: 'binding'; time: number; itemsHash: string }
@@ -23,6 +30,13 @@ export type NoirIdentityIntent =
       amount: string
       recipient: string
     }
+  | {
+      kind: 'merge'
+      time: number
+      idempotency_key: string
+      from: readonly GasStationMergeParty[]
+      to: GasStationMergeParty
+    }
 
 function isGasStationChain(chain: string): boolean {
   return /^(eth|bnb|base|arb|op|pol|sol|near)$/.test(chain)
@@ -34,6 +48,40 @@ function isGasStationRecipient(chain: string, recipient: string): boolean {
     : chain === 'near'
       ? /^[a-z0-9_.-]{2,64}$/.test(recipient)
       : /^0x[0-9a-f]{40}$/.test(recipient)
+}
+
+export function normalizeGasStationMergeAddress(
+  family: GasStationMergeFamily,
+  address: string
+): string {
+  return family === 'solana' ? address : address.toLowerCase()
+}
+
+function isGasStationMergeAddress(family: GasStationMergeFamily, address: string): boolean {
+  if (family === 'zec') return /^[0-9a-f]{66}$/.test(address)
+  if (family === 'evm') return /^0x[0-9a-f]{40}$/.test(address)
+  if (family === 'solana') return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)
+  return /^[a-z0-9_.-]{2,64}$/.test(address)
+}
+
+function mergePartyKey(party: GasStationMergeParty): string {
+  return `${party.family}:${normalizeGasStationMergeAddress(party.family, party.address)}`
+}
+
+function isGasStationMergeParty(value: unknown): value is GasStationMergeParty {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const party = value as Partial<GasStationMergeParty>
+  return (
+    (party.family === 'zec' ||
+      party.family === 'evm' ||
+      party.family === 'solana' ||
+      party.family === 'near') &&
+    typeof party.address === 'string' &&
+    isGasStationMergeAddress(
+      party.family,
+      normalizeGasStationMergeAddress(party.family, party.address)
+    )
+  )
 }
 
 /** Protocol messages are constructed in the credential boundary, never supplied by the caller. */
@@ -54,6 +102,11 @@ export function noirIdentityMessage(intent: NoirIdentityIntent): string {
     )
       throw new Error('Invalid Noir identity gas intent')
     return gasStationGasRequestMessage(intent)
+  }
+  if (intent.kind === 'merge') {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(intent.idempotency_key))
+      throw new Error('Invalid Noir identity merge intent')
+    return gasStationMergeMessage(intent)
   }
   if (
     intent.kind !== 'withdrawal' ||
@@ -89,6 +142,27 @@ export function gasStationGasRequestMessage(intent: {
 }): string {
   const { time, idempotency_key, chain, amount, recipient } = intent
   return `gas Noir,time:${time},key:${idempotency_key},chain:${chain},amount:${amount},to:${recipient}`
+}
+
+export function gasStationMergeMessage(intent: {
+  time: number
+  idempotency_key: string
+  from: readonly GasStationMergeParty[]
+  to: GasStationMergeParty
+}): string {
+  if (
+    !Array.isArray(intent.from) ||
+    intent.from.length < 1 ||
+    intent.from.length > 10 ||
+    !intent.from.every(isGasStationMergeParty) ||
+    !isGasStationMergeParty(intent.to)
+  )
+    throw new Error('Invalid Noir identity merge intent')
+  const from = [...intent.from].map(mergePartyKey).sort()
+  if (new Set(from).size !== from.length) throw new Error('Invalid Noir identity merge intent')
+  const to = mergePartyKey(intent.to)
+  if (from.includes(to)) throw new Error('Invalid Noir identity merge intent')
+  return `merge Noir,time:${intent.time},key:${intent.idempotency_key},from:${from.join(';')},to:${to}`
 }
 
 /** Only the credential Worker receives the seed; callers provide a fixed, validated protocol intent. */

@@ -4,6 +4,7 @@ import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
 import { gasStationBalanceScope, gasStationNetworkScope } from '@/store/gas-station-store'
 import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import type { Binding, GasStationChain } from '../api/endpoints'
@@ -41,9 +42,8 @@ export function GasStationWithdrawDialog({
   const canWithdraw =
     !!activeAccount &&
     isMainWalletWithdrawalAccount({
-      mainKeyDomainId: catalog?.mainKeyDomainId,
-      keyDomainId: activeAccount.walletId,
-      accountIndex: activeAccount.accountIndex
+      mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId,
+      keyDomainId: activeAccount.walletId
     })
   const scope =
     !contextChanging &&

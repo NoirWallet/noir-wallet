@@ -1093,9 +1093,13 @@ export function refreshConfidentialSnapshot(
         message:
           code === 'authorization_required'
             ? 'Connect your Shield account to load balances.'
-            : code === 'account_unavailable'
-              ? 'Unable to access your Shield account.'
-              : 'Unable to load Shield balances.'
+            : code === 'access_key_unavailable'
+              ? error instanceof ConfidentialBalanceError && error.message
+                ? error.message
+                : 'The active Account has no usable full-access NEAR key'
+              : code === 'account_unavailable'
+                ? 'Unable to access your Shield account.'
+                : 'Unable to load Shield balances.'
       }
       return false
     })

@@ -526,7 +526,11 @@ export interface ConfidentialFundingCoordinatorOptions {
         readonly amountRaw: string
         readonly sourceDomain: 'public' | 'private'
         readonly originAssetId?: string
-      }): Promise<string>
+      }): Promise<{
+        readonly maximumFeeYocto: string
+        readonly storageReserveYocto: string
+        readonly attachedDepositsYocto: string
+      }>
     }
     broadcastSignedTransaction(rawTransaction: string): Promise<string>
     getTransactionStatus(transactionHash: string, signerId: string): Promise<NearTransactionStatus>
@@ -2680,7 +2684,7 @@ export class ConfidentialFundingCoordinator {
     chainId: ChainId
   ): Promise<NonNullable<ConfidentialFundingReview['sourceNetworkFee']> | null> {
     const adapter = this.options.nearDeposit?.adapter
-    if (!adapter) return null
+    if (!adapter || typeof adapter.estimateNetworkFee !== 'function') return null
     if (input.sourceDomain !== 'public' && input.sourceDomain !== 'private') return null
     const feeAsset = this.options.assets
       .list(parseChainId(input.source.chainId).id)
@@ -2688,36 +2692,30 @@ export class ConfidentialFundingCoordinator {
     if (!feeAsset) return null
     try {
       const quote = await this.clusterDepositQuote(input, identity, 'prefetch')
-      const prepared = await adapter.prepareDeposit({
+      const debit = await adapter.estimateNetworkFee({
         identity,
-        chainId: parseChainId(input.source.chainId).id,
+        chainId: input.source.chainId,
         assetId: input.source.assetId,
         recipient: quote.quote.depositAddress,
         amountRaw: input.source.amountRaw,
         originAssetId: input.source.protocolAssetId,
-        sourceDomain: input.sourceDomain,
-        stationPaysGas: input.stationPaysGas === true
+        sourceDomain: input.sourceDomain
       })
-      const transfer = prepared.preparedTransfer
-      if (!('maximumFeeYocto' in transfer) || !('storageReserveYocto' in transfer)) return null
-      const attachedDepositsRaw =
-        'wrapAmountYocto' in transfer && 'storageFeeYocto' in transfer
-          ? (BigInt(transfer.wrapAmountYocto) + BigInt(transfer.storageFeeYocto)).toString()
-          : 'storageFeeYocto' in transfer
-            ? (BigInt(transfer.storageFeeYocto) + 1n).toString()
-            : '0'
       this.assertSameAccount(identity, await this.options.signer.resolveIdentity(chainId))
-      if (quoteDeadline(quote) <= this.now()) {
-        await adapter.cancelDeposit({ identity, commandId: prepared.commandId }).catch(() => {})
+      if (
+        !/^(?:0|[1-9][0-9]*)$/.test(debit.maximumFeeYocto) ||
+        !/^(?:0|[1-9][0-9]*)$/.test(debit.storageReserveYocto) ||
+        !/^(?:0|[1-9][0-9]*)$/.test(debit.attachedDepositsYocto) ||
+        quoteDeadline(quote) <= this.now()
+      ) {
         return null
       }
-      await adapter.cancelDeposit({ identity, commandId: prepared.commandId }).catch(() => {})
       return Object.freeze({
-        raw: transfer.maximumFeeYocto,
+        raw: debit.maximumFeeYocto,
         symbol: feeAsset.metadata.symbol,
         decimals: feeAsset.metadata.decimals,
-        storageReserveRaw: transfer.storageReserveYocto,
-        attachedDepositsRaw
+        storageReserveRaw: debit.storageReserveYocto,
+        attachedDepositsRaw: debit.attachedDepositsYocto
       })
     } catch {
       return null
@@ -2864,6 +2862,9 @@ export class ConfidentialFundingCoordinator {
     }
     const { sourceIdentity, destinationIdentity } = await this.resolveDirectFundingIdentities(input)
     this.assertSameAccount(sourceIdentity, destinationIdentity)
+    if (sourceIdentity.kind === 'near') {
+      await this.options.signer.assertNamedAccountSigningKey()
+    }
     if (input.operation !== undefined) {
       if (
         input.network !== this.options.network ||
@@ -3720,6 +3721,9 @@ export class ConfidentialFundingCoordinator {
     }
     diagnostic.stage = 'account-validation'
     const identity = await this.requirePlanIdentity(plan)
+    if (identity.kind === 'near') {
+      await this.options.signer.assertNamedAccountSigningKey()
+    }
     const depositIdentity = plan.requiresDeposit
       ? await this.resolveDepositExecutionIdentity(plan)
       : identity

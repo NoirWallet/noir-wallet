@@ -1096,6 +1096,7 @@ test.describe('confidential funding safety rules', () => {
         }
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return 'near'
         },
@@ -1375,6 +1376,7 @@ test.describe('confidential funding safety rules', () => {
           refundAddresses: kind === 'owned-zcash' ? [zcashRefund] : []
         }),
         signer: {
+          async assertNamedAccountSigningKey() {},
           async nearShieldLoginKind() {
             return 'near'
           },

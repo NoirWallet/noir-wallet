@@ -41,6 +41,7 @@ import {
   NO_SWAP_ROUTE_NOTICE,
   isSwapRouteUnavailable
 } from './swap-quote-error-message'
+import { isNearAccessKeyUnavailableMessage } from './near-access-key-unavailable'
 
 export function isInternalSwapProvider(router: string): boolean {
   return /\brhea(?:\b|_|swap|finance)/i.test(router)
@@ -147,6 +148,9 @@ export function isSwapAwaitingBroadcastMessage(message: string): boolean {
 export function getSwapSubmissionErrorMessage(error: unknown): string {
   if (error instanceof Error && /signed and waiting to broadcast/.test(error.message)) {
     return SWAP_AWAITING_BROADCAST_MESSAGE
+  }
+  if (error instanceof Error && isNearAccessKeyUnavailableMessage(error.message)) {
+    return getSwapQuoteFailureMessage(error)
   }
   return isRetryableSwapRead(error)
     ? 'Check Activity for the latest transaction status.'

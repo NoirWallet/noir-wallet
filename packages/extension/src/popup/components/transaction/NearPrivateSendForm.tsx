@@ -45,10 +45,8 @@ import {
   describeNearSendPrepareError,
   getNearSendApprovalError
 } from '@/popup/services/near-send-validation'
-import {
-  nearAccessKeysPath,
-  readNearAccessKeyScope
-} from '@/popup/pages/near/access-keys/access-key-screen'
+import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
+import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { buildPublicPrivateSendPath } from '@/popup/services/public-private-send-preview'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
 import { rheaQuoteTerms } from '@/popup/services/quote-review'
@@ -190,18 +188,18 @@ export function NearPrivateSendForm({
     const described = describeNearSendPrepareError(caught, name)
     if (described.kind === 'literal') return textFailure(described.message)
     const message = t(`send.${described.messageKey}`)
-    const keyScope = readNearAccessKeyScope(
+    if (!described.manageKeys) return { kind: 'notice', message }
+    const keyNotice = nearAccessKeyUnavailableNotice(
+      message,
+      t,
+      navigate,
       accountState.scope?.walletId ?? null,
       accountState.scope?.accountId ?? null
     )
-    if (!described.manageKeys || keyScope === null) return { kind: 'notice', message }
     return {
       kind: 'notice',
-      message,
-      action: {
-        label: t('send.manageKeys'),
-        onClick: () => navigate(nearAccessKeysPath(keyScope))
-      }
+      message: typeof keyNotice?.message === 'string' ? keyNotice.message : message,
+      action: keyNotice?.action
     }
   }
   const publicPreview = useNearPublicPrivateSendPreview({
@@ -463,6 +461,9 @@ export function NearPrivateSendForm({
 
   const quoteNotice =
     source === 'main' && !publicPreview.loading ? getSwapQuoteNotice(publicPreview.error) : null
+  const publicKeyNotice = useNearAccessKeyUnavailableNotice(
+    source === 'main' && !publicPreview.loading ? publicPreview.error : null
+  )
   const reviewAmounts = review
     ? formatSendReviewAmounts(
         review.amountRaw,
@@ -565,8 +566,9 @@ export function NearPrivateSendForm({
             privacy={{ checked: true, onChange: onTogglePrivacy ?? (() => undefined) }}
           />
         ),
-        globalNotice:
-          source === 'main' && !publicPreview.loading && publicPreview.error
+        globalNotice: publicKeyNotice
+          ? publicKeyNotice
+          : source === 'main' && !publicPreview.loading && publicPreview.error
             ? {
                 message: quoteNotice ?? publicPreview.error,
                 tone: quoteNotice ? 'muted' : 'warning',

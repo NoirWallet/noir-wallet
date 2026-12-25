@@ -3,7 +3,7 @@ import {
   supportsNativeMessage,
   supportsNearDelegateAction
 } from '@/core/wallet/execution-capability'
-import { nearAccountStorageReserveYocto, parseNearAnyPublicKey } from '@/core/chains/near'
+import { nearAccountStorageReserveYocto } from '@/core/chains/near'
 import {
   NativeTransferProviderError,
   parseNativeTransferNoParams,
@@ -519,21 +519,13 @@ export class BackgroundNearDAppHandler {
         'NEAR message signing is not available for this account.'
       )
     }
-    if (
-      active.executionIdentity.mode === 'main' &&
-      parseNearAnyPublicKey(active.context.publicKey).scheme === 'ml-dsa-65'
-    ) {
-      await this.options.rpc.assertExpectedChain()
-      const accessKey = await this.options.rpc.getAccessKey(
-        active.address,
-        active.context.publicKey
-      )
-      if (!accessKey) {
-        throw new NativeTransferProviderError(4100, 'The active NEAR access key is not registered.')
-      }
-      if (accessKey.permission.kind !== 'full-access') {
-        throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
-      }
+    await this.options.rpc.assertExpectedChain()
+    const accessKey = await this.options.rpc.getAccessKey(active.address, active.context.publicKey)
+    if (!accessKey) {
+      throw new NativeTransferProviderError(4100, 'The active NEAR access key is not registered.')
+    }
+    if (accessKey.permission.kind !== 'full-access') {
+      throw new NativeTransferProviderError(4200, 'NEAR dApp messages require a full-access key.')
     }
     const prepared = await this.options.signer.prepare(active.reference.walletId, {
       kind: nearDAppMessageSigningKind(active.executionIdentity.mode),

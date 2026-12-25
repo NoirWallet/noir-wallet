@@ -61,6 +61,11 @@ import {
   getSwapQuoteFailureMessage,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
+import {
+  NearAccessKeyUnavailableNotice,
+  useNearAccessKeyUnavailableNotice
+} from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   clusterNetworkFeeDetails,
@@ -671,6 +676,11 @@ export function ConfidentialSendForm({
       needsBalanceRefresh)
   const previewNotice = getSwapQuoteNotice(previewError, t)
   const errorNotice = getSwapQuoteNotice(error, t)
+  const actionKeyNotice = useNearAccessKeyUnavailableNotice(error)
+  const previewKeyNotice = useNearAccessKeyUnavailableNotice(previewError)
+  const balanceKeyNotice = useNearAccessKeyUnavailableNotice(
+    balanceErrorCode === 'access_key_unavailable' ? balanceErrorMessage : null
+  )
   const previewInputRaw =
     previewRequest?.swapType === 'EXACT_OUTPUT' && preview?.amountInRaw
       ? preview.amountInRaw
@@ -1739,7 +1749,9 @@ export function ConfidentialSendForm({
             ) : undefined
           }
           error={
-            error || (needsNewQuote && !refreshingReview) ? (
+            isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} className="mt-3" />
+            ) : error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
                 message={errorNotice ?? error ?? t('swap.quoteExpired')}
@@ -1809,7 +1821,9 @@ export function ConfidentialSendForm({
     />
   )
   let globalNotice: TransactionNoticeContent | null = null
-  if (balanceErrorCode && !connectShieldRequired) {
+  if (balanceKeyNotice) {
+    globalNotice = balanceKeyNotice
+  } else if (balanceErrorCode && !connectShieldRequired) {
     globalNotice = {
       message: balanceErrorMessage ?? t('send.shieldLoadFailed'),
       tone: 'warning',
@@ -1823,6 +1837,8 @@ export function ConfidentialSendForm({
         message: insufficientBalanceLabel(t, feeCoverageSymbol || undefined),
         tone: 'warning'
       }
+    } else if (actionKeyNotice) {
+      globalNotice = actionKeyNotice
     } else if (error) {
       globalNotice = {
         message: errorNotice ?? error,
@@ -1832,6 +1848,8 @@ export function ConfidentialSendForm({
       }
     } else if (gasBalanceNotice) {
       globalNotice = { message: gasBalanceNotice, tone: 'warning' }
+    } else if (previewKeyNotice) {
+      globalNotice = previewKeyNotice
     } else if (!previewLoading && previewError) {
       globalNotice = {
         message: needsBalanceRefresh ? t('send.updateShield') : (previewNotice ?? previewError),

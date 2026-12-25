@@ -5,6 +5,7 @@ import { getZcashChainId } from '@/core/chains/registry'
 import type { QuoteResult } from '@/core/services/intents-api'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { gasStationApi } from '../api/popup-client'
 import { ensureGasStationDepositRefundBound } from '../ensure-binding'
 import { useChains } from './use-chains'
@@ -455,7 +456,6 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       (family !== 'evm' && family !== 'solana' && family !== 'near') ||
       !normalizedRefund ||
       !selectedWalletId ||
-      activeAccount?.accountIndex === undefined ||
       network !== 'mainnet'
     )
       return
@@ -469,9 +469,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
       await ensureGasStationDepositRefundBound({
-        mainKeyDomainId: accountCatalog?.mainKeyDomainId,
+        mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(accountCatalog)?.walletId,
         keyDomainId: selectedWalletId,
-        accountIndex: activeAccount.accountIndex,
         scope,
         family,
         address: normalizedRefund,

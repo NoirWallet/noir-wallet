@@ -44,10 +44,7 @@ import {
   describeNearSendPrepareError,
   getNearSendApprovalError
 } from '@/popup/services/near-send-validation'
-import {
-  nearAccessKeysPath,
-  readNearAccessKeyScope
-} from '@/popup/pages/near/access-keys/access-key-screen'
+import { nearAccessKeyUnavailableNotice } from '@/popup/services/near-access-key-unavailable'
 import { useNavigate } from '@/popup/provider/Router'
 import {
   guardNearPublicPrepare,
@@ -189,7 +186,6 @@ function NearSendBranch({
   const chainId = selection.chain.chain.id
   const assetId = selection.asset.asset.id
   const { scope, catalog, loading } = accountContext
-  const keyScope = readNearAccessKeyScope(scope?.walletId ?? null, scope?.accountId ?? null)
   const accounts = catalog?.accounts ?? []
   const account = scope ? selectNearSendCatalogAccount({ accounts, ...scope, chainId }) : null
   const accountStatus = account ? 'ready' : loading ? 'loading' : 'error'
@@ -271,14 +267,16 @@ function NearSendBranch({
           const notice = describeNearSendPrepareError(prepareFailure, networkName)
           if (notice.kind === 'literal') return { message: notice.message }
           const message = t(`send.${notice.messageKey}`)
-          if (!notice.manageKeys || keyScope === null) return { message }
-          return {
-            message,
-            action: {
-              label: t('send.manageKeys'),
-              onClick: () => navigate(nearAccessKeysPath(keyScope))
-            }
-          }
+          if (!notice.manageKeys) return { message }
+          return (
+            nearAccessKeyUnavailableNotice(
+              message,
+              t,
+              navigate,
+              scope?.walletId ?? null,
+              scope?.accountId ?? null
+            ) ?? { message }
+          )
         },
         approvalError: getNearSendApprovalError,
         recipientSelection: {

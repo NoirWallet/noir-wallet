@@ -6,6 +6,7 @@ import {
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { english, type Translator } from '@/i18n/translator'
 import { classifyError, isWalletLockedError, type ErrorBalanceSymbols } from '@/lib/errors'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 
 export { readNearBalanceShortage }
 
@@ -117,6 +118,9 @@ export function isSwapRouteUnavailable(error: unknown): boolean {
 
 export function getSwapQuoteFailureMessage(error: unknown, symbols?: ErrorBalanceSymbols): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  if (isNearAccessKeyUnavailableMessage(message)) {
+    return english('send.nearAddFullAccessKey')
+  }
   if (message === 'RHEA Swap quote session was not found') {
     return 'Swap quote expired. Refresh it and try again.'
   }

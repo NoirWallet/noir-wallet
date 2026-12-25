@@ -457,6 +457,7 @@ test('a failed NEAR Shield quote does not prepare a transfer', async () => {
       async putBalances() {}
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return 'evm'
       },
@@ -599,6 +600,7 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return state.walletSource.kind === 'private-key' &&
           state.walletSource.chainFamily === 'near'
@@ -636,22 +638,17 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       },
       adapter: {
         kind: 'near',
-        async prepareDeposit(input) {
-          state.prepared += 1
-          state.feeCalls.push(input)
-          return {
-            commandId: 'near-cluster-fee',
-            preparedTransfer: {
-              maximumFeeYocto: '2100000000000000000000',
-              storageReserveYocto: '1000000000000000000000',
-              wrapAmountYocto: '0',
-              storageFeeYocto: '0'
-            }
-          }
+        async prepareDeposit() {
+          throw new Error('cluster fee preview must not prepare a deposit')
         },
         async estimateNetworkFee(input) {
           state.feeCalls.push(input)
-          return '2100000000000000000000'
+          return {
+            expectedFeeYocto: '541000000000000000000',
+            maximumFeeYocto: '2100000000000000000000',
+            storageReserveYocto: '1000000000000000000000',
+            attachedDepositsYocto: '0'
+          }
         },
         async confirmDeposit() {
           throw new Error('cluster preview must not confirm a deposit')
@@ -760,7 +757,7 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       storageReserveRaw: '1000000000000000000000',
       attachedDepositsRaw: '0'
     })
-    expect(state.prepared).toBe(1)
+    expect(state.prepared).toBe(0)
     expect(state.plans).toBe(0)
     expect(state.feeCalls).toEqual([
       expect.objectContaining({
@@ -830,6 +827,7 @@ test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is M
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return state.walletSource.kind === 'private-key' &&
           state.walletSource.chainFamily === 'near'
@@ -870,7 +868,12 @@ test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is M
           throw new Error('cluster fee preview must not prepare a deposit')
         },
         async estimateNetworkFee() {
-          return '2100000000000000000000'
+          return {
+            expectedFeeYocto: '541000000000000000000',
+            maximumFeeYocto: '2100000000000000000000',
+            storageReserveYocto: '1000000000000000000000',
+            attachedDepositsYocto: '0'
+          }
         },
         async confirmDeposit() {
           throw new Error('cluster fee preview must not confirm a deposit')
@@ -1020,6 +1023,7 @@ test('NEAR Incognito cluster preview accepts wNEAR and a wNEAR shield deposit', 
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return 'evm'
       },
@@ -1223,6 +1227,7 @@ test('a direct NEAR Shield deposit uses the EVM confidential principal', async t
         }
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return walletSource.kind === 'private-key' && walletSource.chainFamily === 'near'
             ? 'near'
@@ -1529,6 +1534,7 @@ test('a direct NEAR Unshield spends the EVM confidential principal', async () =>
         }
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return walletSource.kind === 'private-key' && walletSource.chainFamily === 'near'
             ? 'near'
@@ -1753,6 +1759,7 @@ test('Shield login keeps a NEAR principal off the legacy EVM session', async () 
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind(chainId) {
         expect(String(chainId)).toBe('near:mainnet')
         return loginKind
@@ -2088,6 +2095,7 @@ test('a rejected hardware NEAR status proof leaves the broadcast deposit confirm
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return 'near'
       },
@@ -2282,6 +2290,7 @@ function createPrincipalCoordinator(loginKind) {
       }
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       nearShieldLoginKind: async () => loginKind,
       resolveIdentity: async chainId => {
         const id = String(chainId)

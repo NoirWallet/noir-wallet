@@ -16,9 +16,14 @@ export type {
   GasRequest,
   GasStationBalance,
   GasStationChain,
+  CreateMergeRequest,
   HistoryItem,
   HistoryPage,
   HistoryQuery,
+  HistoryType,
+  MergePartyProof,
+  MergeRecord,
+  MergeSourceResult,
   Submission,
   Withdrawal
 } from './endpoints'

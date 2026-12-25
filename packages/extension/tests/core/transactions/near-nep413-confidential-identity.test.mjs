@@ -109,7 +109,7 @@ function createNearSigner({
       return registered
     },
     async getAccessKey() {
-      return { nonce: '4', blockHash: 'block-hash' }
+      return { nonce: '4', blockHash: 'block-hash', permission: { kind: 'full-access' } }
     },
     async broadcastSignedTransactionAndWait() {
       broadcasts += 1

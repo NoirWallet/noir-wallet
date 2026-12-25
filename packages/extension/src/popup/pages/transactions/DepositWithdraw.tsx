@@ -65,6 +65,8 @@ import {
 } from '@/popup/services/balance-transfer-estimate'
 import { PageHeader } from '@/popup/components/common/PageHeader'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import {
@@ -2375,7 +2377,7 @@ function DepositWithdrawForm({
   }, [stationCoversGas])
   const clusterNetworkFee = useBalanceTransferEstimate({
     enabled:
-      clusterQuoted &&
+      quoteClusterMethod &&
       Boolean(estimateAmountRaw) &&
       !preparingShield &&
       (selected?.chain.chain.family === 'evm' || selected?.chain.chain.family === 'near'),
@@ -2456,7 +2458,7 @@ function DepositWithdrawForm({
       ? clusterNetworkFeeDetails(displayedDepositNetworkFee)
       : (directEstimate.value?.sourceEvmFee ?? null)
   const formNetworkFeePending = clusterSelected
-    ? clusterEstimate.loading || !clusterNetworkFee
+    ? !clusterNetworkFee
     : depositSelected
       ? !formNetworkFee && (depositEstimate.loading || depositNetworkFeeEstimate.loading)
       : directEstimate.loading
@@ -3875,7 +3877,9 @@ function DepositWithdrawForm({
               : [])
           ]}
           error={
-            shieldError ? (
+            isNearAccessKeyUnavailableMessage(shieldError) ? (
+              <NearAccessKeyUnavailableNotice message={shieldError} className="mt-3" />
+            ) : shieldError ? (
               <TransactionNotice
                 className="mt-3"
                 message={presentNearBalanceShortage(shieldNotice ?? shieldError, t)}
@@ -4503,6 +4507,8 @@ function DepositWithdrawForm({
                 message={t('swap.assetsFailed')}
                 onRetry={() => void refreshPortfolio(true, { forceDiscovery: true })}
               />
+            ) : shieldBalanceErrorCode === 'access_key_unavailable' ? (
+              <NearAccessKeyUnavailableNotice message={shieldBalanceError} />
             ) : (shieldPair || (hardwareShield && canLoadShield && shieldNeedsAuthorization)) &&
               from === 'shield' &&
               shieldConnection === 'required' &&
@@ -4521,11 +4527,15 @@ function DepositWithdrawForm({
                   shieldNeedsAuthorization ? t('dapp.connect') : t('swap.refreshBalances')
                 }
               />
+            ) : isNearAccessKeyUnavailableMessage(transferError) ? (
+              <NearAccessKeyUnavailableNotice message={transferError} />
             ) : transferError ? (
               <TransactionNotice
                 message={transferNotice ?? transferError}
                 tone={transferNotice ? 'muted' : 'warning'}
               />
+            ) : isNearAccessKeyUnavailableMessage(shieldError) && !activeShieldReview ? (
+              <NearAccessKeyUnavailableNotice message={shieldError} />
             ) : shieldError && !activeShieldReview ? (
               <TransactionNotice
                 message={presentNearBalanceShortage(shieldNotice ?? shieldError, t)}

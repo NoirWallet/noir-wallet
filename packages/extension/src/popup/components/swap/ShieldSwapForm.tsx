@@ -77,6 +77,8 @@ import {
   getSwapQuoteNotice,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import {
   createGasStationPreview,
   GasStationFeeUsd,
@@ -254,6 +256,7 @@ export function ShieldSwapForm({
     loading: loadingBalances,
     connecting,
     error: balanceError,
+    errorCode: balanceErrorCode,
     needsHardwareAuthorization,
     refreshBalances: loadBalances
   } = useShieldBalances({
@@ -1619,7 +1622,9 @@ export function ShieldSwapForm({
             </div>
           }
           error={
-            error || (needsNewQuote && !refreshingReview) ? (
+            isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} className="mt-3" />
+            ) : error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
                 message={errorMessage || t('swap.quoteExpired')}
@@ -1787,7 +1792,11 @@ export function ShieldSwapForm({
             />
           </div>
         ) : null}
-        {actionError || balanceNotice ? (
+        {balanceErrorCode === 'access_key_unavailable' ? (
+          <NearAccessKeyUnavailableNotice message={balanceError} className="mt-3" />
+        ) : isNearAccessKeyUnavailableMessage(actionError) ? (
+          <NearAccessKeyUnavailableNotice message={actionError} className="mt-3" />
+        ) : actionError || balanceNotice ? (
           <TransactionNotice
             className="mt-3"
             tone={
@@ -1817,6 +1826,8 @@ export function ShieldSwapForm({
           />
         ) : gasBalanceNotice ? (
           <TransactionNotice className="mt-3" tone="warning" message={gasBalanceNotice} />
+        ) : isNearAccessKeyUnavailableMessage(previewError) ? (
+          <NearAccessKeyUnavailableNotice message={previewError} className="mt-3" />
         ) : !previewLoading && (noRoute || previewError) ? (
           <TransactionNotice
             className="mt-3"

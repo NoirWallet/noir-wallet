@@ -493,14 +493,11 @@ async function estimateNearDirectTransfer(
           input.signal.throwIfAborted()
         }
       }
-      try {
-        networkFeeRaw = await rheaSwapClient.readNearDirectNetworkFee(
-          quote.quoteHandle,
-          input.sender
-        )
-      } catch {
-        input.signal.throwIfAborted()
-      }
+    } catch {
+      input.signal.throwIfAborted()
+    }
+    try {
+      networkFeeRaw = await rheaSwapClient.readNearDirectNetworkFee(quote.quoteHandle, input.sender)
     } catch {
       input.signal.throwIfAborted()
     }

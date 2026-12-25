@@ -7,6 +7,10 @@ import {
   useGasStationBalanceStore,
   useGasStationBindingStore
 } from '../../../src/store/gas-station-store.ts'
+import {
+  hasMergeableGasStationBalance,
+  isGasStationMergeSourceWallet
+} from '../../../src/lib/gas-station-merge-eligibility.ts'
 
 test('Gas Station verified refund bindings are scoped to network, wallet, account and family', () => {
   const first = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
@@ -33,7 +37,10 @@ test('Gas Station balance is in-memory and shared by wallets on the same network
   try {
     useGasStationBalanceStore.getState().setBalance(first, balance)
     assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), first), balance)
-    assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), sameNetwork), balance)
+    assert.deepEqual(
+      selectGasStationBalance(useGasStationBalanceStore.getState(), sameNetwork),
+      balance
+    )
     assert.equal(selectGasStationBalance(useGasStationBalanceStore.getState(), otherNetwork), null)
     useGasStationBalanceStore.getState().clear(otherNetwork)
     assert.deepEqual(selectGasStationBalance(useGasStationBalanceStore.getState(), first), balance)
@@ -42,4 +49,76 @@ test('Gas Station balance is in-memory and shared by wallets on the same network
   } finally {
     useGasStationBalanceStore.getState().clear(first)
   }
+})
+
+test('Gas Station merge is limited to signing wallets outside the main walletId', () => {
+  const importedEvm = { kind: 'private-key', chainFamily: 'eip155' }
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-main',
+      walletSource: { kind: 'software' }
+    }),
+    false
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-2',
+      walletSource: { kind: 'software' }
+    }),
+    true
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-imported',
+      walletSource: importedEvm
+    }),
+    true
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: null,
+      walletId: 'wallet-imported',
+      walletSource: importedEvm
+    }),
+    false
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-sol',
+      walletSource: { kind: 'private-key', chainFamily: 'solana' }
+    }),
+    true
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-sol',
+      walletId: 'wallet-sol',
+      walletSource: { kind: 'private-key', chainFamily: 'solana' }
+    }),
+    false
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-btc',
+      walletSource: { kind: 'private-key', chainFamily: 'bip122' }
+    }),
+    false
+  )
+  assert.equal(
+    isGasStationMergeSourceWallet({
+      mainWalletId: 'wallet-main',
+      walletId: 'wallet-hardware',
+      walletSource: { kind: 'hardware' }
+    }),
+    false
+  )
+  assert.equal(hasMergeableGasStationBalance('0'), false)
+  assert.equal(hasMergeableGasStationBalance('0.000000'), false)
+  assert.equal(hasMergeableGasStationBalance('1.5'), true)
+  assert.equal(hasMergeableGasStationBalance('-0.2'), true)
 })
