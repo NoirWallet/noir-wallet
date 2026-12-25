@@ -61,6 +61,7 @@ export interface NearAccessKeyCardModel {
   readonly recovery: NearAccessKeyRecovery | null
   readonly showRevoke: boolean
   readonly revokeDisabled: boolean
+  readonly revokeHint: 'revokeImportedKey' | null
   readonly showSetPrimary: boolean
   readonly setPrimaryDisabled: boolean
   readonly recoveryKey: 'revokeRecoverPhrase' | 'revokeRecoverSavedWords'
@@ -297,8 +298,12 @@ function cardModel(
     revealPhrase:
       revealPrivateKey && phraseAvailable(view, keySource, view.hasRecoveryPhrase === true),
     recovery: recoveryFor(view, list.views, keySource),
-    showRevoke: !readOnly && view.permission === 'full-access' && view.revoke.allowed,
-    revokeDisabled: false,
+    showRevoke:
+      !readOnly &&
+      view.permission === 'full-access' &&
+      (view.revoke.allowed || importedKeyRevokeVisible(view)),
+    revokeDisabled: importedKeyRevokeVisible(view),
+    revokeHint: importedKeyRevokeVisible(view) ? 'revokeImportedKey' : null,
     showSetPrimary: !view.primary && setPrimary !== undefined,
     setPrimaryDisabled: false,
     recoveryKey:
@@ -309,6 +314,10 @@ function cardModel(
       sameNearAccessKey(key, view.publicKey)
     )
   }
+}
+
+function importedKeyRevokeVisible(view: ParsedNearAccessKeyView): boolean {
+  return !view.primary && !view.revoke.allowed && view.revoke.reason === 'imported-key'
 }
 
 function recoveryFor(

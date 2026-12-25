@@ -742,7 +742,7 @@ test('one on-chain wallet phrase key cannot import after revoke', () => {
   assert.equal(removeKeyButton(open).includes('disabled=""'), false)
 })
 
-test('a private-key wallet highlights its primary key and still gates the derived key', () => {
+test('a private-key wallet highlights its primary key and disables revoke on the imported key', () => {
   const derived = 'ed25519:pkderived1'
   const attached = 'ed25519:pkattached'
   const screenFor = (primaryKey: string) =>
@@ -753,9 +753,18 @@ test('a private-key wallet highlights its primary key and still gates the derive
             publicKey: attached,
             signer: { kind: 'attached', origin: 'generated' },
             addedAt: 1,
-            primary: primaryKey === attached
+            primary: primaryKey === attached,
+            revoke:
+              primaryKey === attached ? { allowed: false, reason: 'primary' } : { allowed: true },
+            actions: primaryKey === attached ? ['export'] : ['set-primary', 'export', 'revoke']
           }),
-          view({ publicKey: derived, addedAt: 50, primary: primaryKey === derived })
+          view({
+            publicKey: derived,
+            addedAt: 50,
+            primary: primaryKey === derived,
+            revoke: { allowed: false, reason: 'imported-key' },
+            actions: primaryKey === derived ? ['export'] : ['set-primary', 'export']
+          })
         ]
       }),
       displayName: 'Alice',
@@ -769,6 +778,12 @@ test('a private-key wallet highlights its primary key and still gates the derive
   const derivedHtml = accessKeyScreenMarkup(derivedPrimary)
   assertHighlightedKey(derivedHtml, derived)
   assert.ok(derivedHtml.indexOf(derived) < derivedHtml.indexOf(attached))
+  const derivedCard = derivedPrimary.fullAccess.find(item => item.publicKey === derived)
+  if (!derivedCard) throw new Error('Expected the derived private key')
+  assert.equal(derivedCard.badge, 'primary')
+  assert.equal(derivedCard.showRevoke, false)
+  assert.equal(derivedCard.revokeDisabled, false)
+  assert.equal(derivedCard.revokeHint, null)
   const attachedPrimary = screenFor(attached)
   assert.deepEqual(
     attachedPrimary.fullAccess.map(card => card.publicKey),
@@ -779,11 +794,13 @@ test('a private-key wallet highlights its primary key and still gates the derive
   assert.ok(attachedHtml.indexOf(attached) < attachedHtml.indexOf(derived))
   const card = attachedPrimary.fullAccess.find(item => item.publicKey === derived)
   if (!card) throw new Error('Expected the derived private key')
-  assert.equal(card.recovery?.pinned, true)
   assert.equal(card.badge, null)
-  const dialog = revokeConfirmMarkup(card, false)
-  assert.equal(dialog.includes(PRIVATE_KEY_ACK), true)
-  assert.equal(removeKeyButton(dialog).includes('disabled=""'), true)
+  assert.equal(card.showRevoke, true)
+  assert.equal(card.revokeDisabled, true)
+  assert.equal(card.revokeHint, 'revokeImportedKey')
+  const attachedPrimaryHtml = accessKeyScreenMarkup(attachedPrimary)
+  assert.match(attachedPrimaryHtml, /aria-label="Revoke"/)
+  assert.match(attachedPrimaryHtml, /disabled=""/)
 })
 
 test('an imported raw private key is not pinned and still gates removal', () => {

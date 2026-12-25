@@ -1,3 +1,4 @@
+import type { NearAddKeyWalletKind } from './add-options'
 import type { NearChainPublicKey } from './chain-public-key'
 import { readNearChainPublicKey } from './chain-public-key'
 import type {
@@ -38,9 +39,15 @@ export function mergeNearAccessKeyViews(input: {
   readonly chainKeys: readonly NearChainAccessKey[]
   readonly primaryPublicKey: string | null
   readonly management: NearAccessKeyManagement
+  readonly walletKind: NearAddKeyWalletKind
+  readonly vaultPublicKey: string | null
 }): readonly NearAccessKeyView[] {
   const scope = parseNearAccessKeyScope(input.scope)
   const management = readManagement(input.management)
+  const walletKind = readWalletKind(input.walletKind)
+  if (input.vaultPublicKey !== null && typeof input.vaultPublicKey !== 'string') {
+    throw new Error('NEAR access key vault public key is invalid')
+  }
   if (input.primaryPublicKey !== null && typeof input.primaryPublicKey !== 'string') {
     throw new Error('NEAR access key primary is invalid')
   }
@@ -65,6 +72,8 @@ export function mergeNearAccessKeyViews(input: {
     listed.map(key => {
       const revoke = nearAccessKeyRevokeDecision({
         management,
+        walletKind,
+        vaultPublicKey: input.vaultPublicKey,
         target: key,
         onChainFullAccessKeys
       })
@@ -237,6 +246,21 @@ function readManagement(value: NearAccessKeyManagement): NearAccessKeyManagement
     default: {
       const unexpected: never = value
       throw new Error(`NEAR access key management is invalid: ${String(unexpected)}`)
+    }
+  }
+}
+
+function readWalletKind(value: NearAddKeyWalletKind): NearAddKeyWalletKind {
+  switch (value) {
+    case 'mnemonic-24':
+    case 'mnemonic-12':
+    case 'private-key':
+    case 'hardware':
+    case 'pea':
+      return value
+    default: {
+      const unexpected: never = value
+      throw new Error(`NEAR access key wallet kind is invalid: ${String(unexpected)}`)
     }
   }
 }

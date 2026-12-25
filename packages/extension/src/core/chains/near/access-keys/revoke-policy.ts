@@ -1,3 +1,5 @@
+import type { NearAddKeyWalletKind } from './add-options'
+import { sameNearChainPublicKey } from './chain-public-key'
 import type {
   NearAccessKeyPresence,
   NearAccessKeySigner,
@@ -16,6 +18,7 @@ export type NearAccessKeyRevokeReason =
   | 'unsupported-key'
   | 'hardware'
   | 'pea'
+  | 'imported-key'
 
 export type NearAccessKeyRevokeDecision =
   | { readonly allowed: true }
@@ -54,6 +57,8 @@ export function nearAccessKeySignerCanSign(signer: NearAccessKeySigner | null): 
 
 export function nearAccessKeyRevokeDecision(input: {
   readonly management: NearAccessKeyManagement
+  readonly walletKind: NearAddKeyWalletKind
+  readonly vaultPublicKey: string | null
   readonly target: NearAccessKeyRevokeTarget
   readonly onChainFullAccessKeys: readonly NearOnChainFullAccessKey[]
 }): NearAccessKeyRevokeDecision {
@@ -62,12 +67,25 @@ export function nearAccessKeyRevokeDecision(input: {
   if (input.target.permission === 'function-call') return refused('function-call')
   if (input.target.presence === 'not-added') return refused('not-on-chain')
   if (input.target.scheme === 'secp256k1') return refused('unsupported-key')
+  if (isImportedParentKey(input.walletKind, input.target, input.vaultPublicKey)) {
+    return refused('imported-key')
+  }
   if (input.target.primary) return refused('primary')
   const remaining = input.onChainFullAccessKeys.filter(
     key => key.publicKey !== input.target.publicKey && nearAccessKeySignerCanSign(key.signer)
   )
   if (remaining.length === 0) return refused('no-remaining-signable-key')
   return Object.freeze({ allowed: true })
+}
+
+function isImportedParentKey(
+  walletKind: NearAddKeyWalletKind,
+  target: NearAccessKeyRevokeTarget,
+  vaultPublicKey: string | null
+): boolean {
+  if (walletKind !== 'private-key') return false
+  if (target.signer?.kind === 'account') return true
+  return vaultPublicKey !== null && sameNearChainPublicKey(target.publicKey, vaultPublicKey)
 }
 
 function refused(reason: NearAccessKeyRevokeReason): NearAccessKeyRevokeDecision {

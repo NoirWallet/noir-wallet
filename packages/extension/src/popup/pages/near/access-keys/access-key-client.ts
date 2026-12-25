@@ -34,6 +34,7 @@ export type NearAccessKeyRevokeReasonName =
   | 'unsupported-key'
   | 'hardware'
   | 'pea'
+  | 'imported-key'
 
 export interface ParsedNearAccessKeySigner {
   readonly kind: 'derived' | 'attached'
@@ -178,6 +179,7 @@ const COPY_BY_CODE: Readonly<Record<string, NearAccessKeyCopyKey>> = {
   'no-remaining-signable-key': 'revokeReasonLastKey',
   'hash-only': 'revokeReasonHashOnly',
   'unsupported-key': 'revokeReasonUnsupported',
+  'imported-key': 'revokeImportedKey',
   'primary-unavailable': 'primaryUnavailable',
   'access-key-not-found': 'noFullAccessSigningKey',
   'draft-not-found': 'confirmationExpired',
@@ -853,7 +855,8 @@ function parseRevoke(value: unknown): ParsedNearAccessKeyView['revoke'] | null {
     reason === 'function-call' ||
     reason === 'unsupported-key' ||
     reason === 'hardware' ||
-    reason === 'pea'
+    reason === 'pea' ||
+    reason === 'imported-key'
   ) {
     return { allowed: false, reason }
   }

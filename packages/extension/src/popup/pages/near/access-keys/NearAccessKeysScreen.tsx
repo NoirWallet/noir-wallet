@@ -132,6 +132,7 @@ function AccessKeyRow({
   readonly onRevoke?: () => void
   readonly onSetPrimary?: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <NearAccessKeyCard
       label={label}
@@ -142,6 +143,7 @@ function AccessKeyRow({
       revealPhrase={card.revealPhrase}
       showRevoke={card.showRevoke}
       revokeDisabled={card.revokeDisabled}
+      revokeHint={card.revokeHint ? t(`nearAccessKey.${card.revokeHint}`) : null}
       showSetPrimary={card.showSetPrimary}
       setPrimaryDisabled={card.setPrimaryDisabled}
       pinned={pinned}

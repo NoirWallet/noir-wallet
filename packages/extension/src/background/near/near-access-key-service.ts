@@ -389,7 +389,9 @@ export function createNearAccessKeyService(deps: NearAccessKeyServiceDeps) {
         records: scope.records,
         chainKeys: keys,
         primaryPublicKey: scope.primaryPublicKey,
-        management: account.management
+        management: account.management,
+        walletKind: account.walletKind,
+        vaultPublicKey: account.signer?.publicKey ?? null
       })
     }
   }

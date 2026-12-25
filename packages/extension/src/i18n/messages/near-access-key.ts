@@ -295,6 +295,11 @@ export const nearAccessKeyMessages = {
     '이 지갑에서는 이 키를 해지할 수 없습니다',
     '此錢包無法撤銷這把金鑰'
   ],
+  revokeImportedKey: [
+    'The private key used to import this wallet cannot be deleted',
+    '지갑을 가져올 때 사용한 개인 키는 삭제할 수 없습니다',
+    '無法刪除匯入錢包時使用的私鑰'
+  ],
   reopenToContinue: [
     'Reopen this page to continue.',
     '계속하려면 이 페이지를 다시 여세요.',

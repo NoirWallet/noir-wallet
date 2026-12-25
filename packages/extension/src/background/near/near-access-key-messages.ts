@@ -123,6 +123,7 @@ export function handleNearAccessKeyMessage(
     .then(service => dispatch(service, message))
     .then(result => ({ result }))
     .catch(error => {
+      console.warn('handleNearAccessKeyMessage error: %o', error)
       const stage = nearAccessKeyMessageStage(message.type)
       if (error instanceof NearAccessKeyRequestError) {
         logNearAccessKeyFailure(stage, error.code)
