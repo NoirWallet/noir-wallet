@@ -1,4 +1,3 @@
-import { isDevelopmentBuild } from '@/config/build-channel'
 import type { HardwareChainCapability } from './hardware-credential'
 import type { StoredHardwareCredential } from '@/core/wallet/hardware-wallet-data'
 import type { DeriveBitcoinAddressInput, DerivedBitcoinAddress } from '@/core/chains/bitcoin'
@@ -9,7 +8,7 @@ type HardwareOperations = Readonly<{
   message?: boolean
   typedData?: 'released' | 'development'
   contract?: 'released' | 'development'
-  privateAccount?: boolean | 'development'
+  privateAccount?: boolean
   transparent?: boolean
   legacyProfile?: string
   requiresRedactedPczt?: boolean
@@ -23,10 +22,7 @@ type HardwareOperations = Readonly<{
 export type HardwareProfile = Readonly<Partial<Record<HardwareChainCapability, HardwareOperations>>>
 
 export function hardwarePrivateEnabled(operations: HardwareOperations): boolean {
-  return (
-    operations.privateAccount === true ||
-    (operations.privateAccount === 'development' && isDevelopmentBuild())
-  )
+  return operations.privateAccount === true
 }
 
 export const hardwareProfiles = {
@@ -44,7 +40,7 @@ export const hardwareProfiles = {
       message: true,
       accessKey: true,
       delegateAction: true,
-      privateAccount: 'development'
+      privateAccount: true
     },
     solana: { transaction: true },
     bitcoin: { transaction: true, message: true, accountDiscovery: true, transfer: 'inline' },

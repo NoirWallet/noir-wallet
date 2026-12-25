@@ -177,7 +177,7 @@ describe('NEAR send and receive page decisions', () => {
         },
         'mainnet'
       )
-      assert.equal(incognitoPresentation(device, 'complete').showAddresses, false)
+      assert.equal(incognitoPresentation(device, 'complete').showAddresses, true)
     }
   })
 
