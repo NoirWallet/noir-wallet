@@ -1,4 +1,6 @@
 import { isNoirPublicConfidentialTransferReferral } from '@/config/intents'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import { parseSolanaPublicKey } from '@/core/chains/solana/identifiers'
 import {
   parseOneClickDepositMemo,
   parseOneClickViewer,
@@ -16,7 +18,52 @@ export interface AssetRef {
   isNative?: boolean
 }
 
-export interface QuoteRequest {
+interface OmniQuoteOptions {
+  enableOmniTrade?: true
+  mca?: {
+    mcaAccountId: string
+    signer: McaSigner
+  }
+}
+
+export function isOmniTrade(router: unknown): boolean {
+  return typeof router === 'string' && router.trim().toLowerCase() === 'omnitrade'
+}
+
+type OmniRoute = Pick<SwapQuoteRequestRaw, 'fromChain' | 'toChain' | 'sender' | 'recipient'>
+
+export interface McaSigner {
+  chain: 'evm' | 'solana'
+  identityKey: string
+}
+
+export function resolveMcaSigner({
+  fromChain,
+  sender
+}: Pick<OmniRoute, 'fromChain' | 'sender'>): McaSigner {
+  return fromChain === 'solana'
+    ? { chain: 'solana', identityKey: parseSolanaPublicKey(sender) }
+    : { chain: 'evm', identityKey: sender.toLowerCase() }
+}
+
+export function resolveMcaWallet({ fromChain, toChain, sender, recipient }: OmniRoute) {
+  if (
+    fromChain === 'zcash' &&
+    toChain === '56' &&
+    recipient &&
+    /^0x[\da-f]{40}$/i.test(recipient) &&
+    !/^0x0{40}$/i.test(recipient)
+  ) {
+    return { fromChain: toChain, sender: recipient }
+  }
+  return fromChain === 'solana' || /^[1-9]\d*$/.test(fromChain) ? { fromChain, sender } : null
+}
+
+export function requiresOmniAccount(router: string, request: OmniRoute): boolean {
+  return isOmniTrade(router) && resolveMcaWallet(request) !== null
+}
+
+export interface QuoteRequest extends OmniQuoteOptions {
   fromChain: ChainRef
   toChain: ChainRef
   tokenIn: AssetRef
@@ -33,7 +80,7 @@ export interface QuoteRequest {
   extensions?: Readonly<{ referral?: string }>
 }
 
-interface SwapQuoteRequestRaw {
+interface SwapQuoteRequestRaw extends OmniQuoteOptions {
   fromChain: string
   toChain: string
   tokenIn: string
@@ -52,6 +99,8 @@ interface SwapQuoteRequestRaw {
 }
 
 export interface SwapBuildRequestRaw extends SwapQuoteRequestRaw {
+  quoteMinAmountOut?: string
+  fee?: unknown
   router: string
   market?: string
   expectedOut: string
@@ -284,6 +333,7 @@ interface DepositInfo extends OneClickOrder {
 type TransferExecution = { chain: ChainRef; depositAddress: string; amount: string }
 
 export type SwapExecution =
+  | { kind: 'omni-trade-signature'; chain: ChainRef }
   | { kind: 'evm-transaction'; chain: ChainRef; tx: EvmTx; approval?: EvmApproval }
   | { kind: 'evm-signature'; chain: ChainRef; request: SigningRequest; approval?: EvmApproval }
   | {
@@ -368,6 +418,8 @@ export function assertSingleStepSwap(value: Record<string, unknown>): void {
 
 export function serializeQuoteRequest(request: QuoteRequest): SwapQuoteRequestRaw {
   return {
+    ...(request.enableOmniTrade ? { enableOmniTrade: true as const } : {}),
+    ...(request.mca ? { mca: request.mca } : {}),
     fromChain: request.fromChain,
     toChain: request.toChain,
     tokenIn: request.tokenIn.address,
@@ -382,6 +434,38 @@ export function serializeQuoteRequest(request: QuoteRequest): SwapQuoteRequestRa
     sameChainTimeoutMs: request.sameChainTimeoutMs ?? 500,
     crossChainTimeoutMs: request.crossChainTimeoutMs ?? 3_000,
     enableDestinationSwap: false
+  }
+}
+
+export function parseStoredOmniOptions(value: Record<string, unknown>): OmniQuoteOptions {
+  if (value.enableOmniTrade === undefined && value.mca === undefined) return {}
+  const { fromChain, toChain, sender, recipient, mca } = value
+  if (
+    value.enableOmniTrade !== true ||
+    typeof fromChain !== 'string' ||
+    typeof sender !== 'string' ||
+    typeof toChain !== 'string' ||
+    (recipient !== undefined && typeof recipient !== 'string') ||
+    value.confidentiality !== undefined ||
+    value.swapType === 'EXACT_OUTPUT'
+  ) {
+    throw new Error('Invalid stored Omni Trade route')
+  }
+  const wallet = resolveMcaWallet({ fromChain, toChain, sender, recipient })
+  if (mca === undefined && (fromChain === 'near' || wallet)) return { enableOmniTrade: true }
+  if (!wallet) throw new Error('Invalid stored Omni Trade route')
+  const signer = resolveMcaSigner(wallet)
+  if (
+    !isRecord(mca) ||
+    !isRecord(mca.signer) ||
+    mca.signer.chain !== signer.chain ||
+    mca.signer.identityKey !== signer.identityKey
+  ) {
+    throw new Error('Invalid stored Omni Trade account')
+  }
+  return {
+    enableOmniTrade: true,
+    mca: { mcaAccountId: parseNearAccountId(mca.mcaAccountId, 'Omni Trade account'), signer }
   }
 }
 
@@ -415,6 +499,9 @@ export function parseStoredSwapBuildRequest(value: Record<string, unknown>): Swa
   if (value.enableDestinationSwap !== undefined && value.enableDestinationSwap !== false) {
     throw new Error('Stored RHEA Swap build request is invalid')
   }
+  parseStoredOmniOptions(value)
+  if (isOmniTrade(value.router) && value.quoteMinAmountOut !== value.minAmountOut)
+    throw new Error('Invalid stored Omni Trade minimum')
   return value as unknown as SwapBuildRequestRaw
 }
 
@@ -455,7 +542,15 @@ export function normalizeQuote(
 ): Quote {
   const data = record(value, 'quote response')
   assertSingleStepSwap(data)
-  const bestQuote = record(data.bestQuote, 'best quote')
+  const candidates = Array.isArray(data.allQuotes) ? data.allQuotes.filter(isRecord) : []
+  const allQuotes = request.enableOmniTrade
+    ? candidates
+    : candidates.filter(candidate => !isOmniTrade(candidate.router))
+  const best = record(data.bestQuote, 'best quote')
+  const bestQuote =
+    !request.enableOmniTrade && isOmniTrade(best.router)
+      ? record(allQuotes.shift(), 'supported route')
+      : best
   const route = normalizeRoute(bestQuote)
   const quoteId = optionalText(bestQuote.quoteId, 256)
   const { quoteWaitingTimeMs, sameChainTimeoutMs, crossChainTimeoutMs, ...serialized } =
@@ -473,7 +568,6 @@ export function normalizeQuote(
     }
   }
   const buildRequest = request.swapType ? { ...serialized, swapType: request.swapType } : serialized
-  const allQuotes = Array.isArray(data.allQuotes) ? data.allQuotes.filter(isRecord) : []
   const alternatives = allQuotes.flatMap(candidate => {
     try {
       return [normalizeRoute(candidate)]
@@ -514,7 +608,17 @@ export function normalizeQuote(
 
 export function createSwapBuildRequest(quote: Quote): SwapBuildRequestRaw {
   const { request, ...route } = quote.buildContext
-  return { ...request, ...route, enableDestinationSwap: false }
+  const { mca, enableOmniTrade, ...base } = request
+  if (!isOmniTrade(route.router)) return { ...base, ...route, enableDestinationSwap: false }
+  if (!enableOmniTrade || (request.fromChain !== 'near' && !mca))
+    throw new Error('Omni Trade requires account review')
+  return {
+    ...request,
+    ...route,
+    enableDestinationSwap: false,
+    quoteMinAmountOut: quote.minAmountOut,
+    ...(quote.route.raw.fee === undefined ? {} : { fee: quote.route.raw.fee })
+  }
 }
 
 function readChain(value: unknown): ChainRef {
@@ -757,11 +861,30 @@ export function normalizeBuild(
   request: SwapBuildRequestRaw,
   viewerChoice?: ConfidentialOneClickViewerChoice | null
 ): SwapBuild {
-  const raw = record(value, 'build response')
+  const response = record(value, 'build response')
+  const omni = isOmniTrade(response.router)
+  if (omni !== isOmniTrade(request.router) || (omni && !request.enableOmniTrade))
+    throw new Error('Unexpected Omni Trade route')
+  const raw = omni
+    ? {
+        ...response,
+        fromChain: response.fromChain ?? request.fromChain,
+        toChain: response.toChain ?? request.toChain,
+        chainType: response.chainType ?? 'cross-chain'
+      }
+    : response
   assertSingleStepSwap(raw)
+  const pending = omni && isRecord(raw.mcaSigning)
+  if (
+    (raw.mcaSigning != null && !pending) ||
+    (pending && (!request.mca || request.fromChain === 'near')) ||
+    (omni && raw.requiresDestinationSwap)
+  )
+    throw new Error('Invalid Omni Trade signing request')
   if (
     raw.executionType != null &&
     raw.executionType !== 'transaction' &&
+    !(pending && raw.executionType === 'mca-message-bridge') &&
     raw.executionType !== 'signature'
   ) {
     throw new Error('Unsupported RHEA Swap execution type')
@@ -770,7 +893,7 @@ export function normalizeBuild(
   const toChain = readChain(raw.toChain)
   const chainType = text(raw.chainType, 'build chain type', 32).toLowerCase()
   const evm = EVM_CHAIN.test(fromChain)
-  if (evm && raw.needsApprove === true && raw.approve == null) {
+  if (!pending && evm && raw.needsApprove === true && raw.approve == null) {
     throw new Error('RHEA Swap build is missing required approval')
   }
   if (
@@ -783,14 +906,16 @@ export function normalizeBuild(
     throw new Error('RHEA Swap build chain does not match its route')
   }
   const tokenIn = readToken(raw.tokenIn, fromChain)
-  const execution = evm
-    ? readEvmExecution(raw, fromChain)
-    : readNonEvmExecution(
-        fromChain === 'sui' && isRecord(raw.tx) && !raw.tx.coinType
-          ? { ...raw.tx, coinType: tokenIn.address }
-          : raw.tx,
-        fromChain
-      )
+  const execution: SwapExecution = pending
+    ? { kind: 'omni-trade-signature', chain: fromChain }
+    : evm
+      ? readEvmExecution(raw, fromChain)
+      : readNonEvmExecution(
+          fromChain === 'sui' && isRecord(raw.tx) && !raw.tx.coinType
+            ? { ...raw.tx, coinType: tokenIn.address }
+            : raw.tx,
+          fromChain
+        )
   const router = text(raw.router, 'build router', 128)
   const depositData = isRecord(raw.deposit) ? raw.deposit : undefined
   const depositAddress = optionalText(depositData?.depositAddress)

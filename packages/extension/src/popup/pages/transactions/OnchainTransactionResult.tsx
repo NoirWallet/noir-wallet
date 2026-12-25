@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { PortfolioAssetView, PortfolioChainView } from '@/core/portfolio'
 import type { TransactionId } from '@/core/transactions/domain'
 import { mapTransactionGraphToActivityItem } from '@/core/activity'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
+import { formatExplorerUrl } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { ActivityTransactionBody } from '@/popup/components/transaction/ActivityTransactionBody'
 import { buildActivityTransactionView } from '@/popup/services/activity-transaction-model'
@@ -189,7 +189,7 @@ export function OnchainTransactionResult({
   )
   const explorerUrl =
     transactionHash && chainId
-      ? formatChainTransactionExplorerUrl(chainId, transactionHash, network)
+      ? formatExplorerUrl(chainId, transactionHash, 'transaction', network)
       : ''
   const compactDetails = reconfirming || replacementTransactionHash !== undefined
   const resultAction = getOnchainResultAction(status, explorerUrl)

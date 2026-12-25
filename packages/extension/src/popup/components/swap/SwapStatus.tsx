@@ -5,7 +5,7 @@ import type { SwapStatus } from '@/core/services/intents-api'
 import { TransactionResult } from '../transaction/TransactionResult'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { TransactionNotice } from '../transaction/TransactionNotice'
-import { formatChainName } from '@/lib/format'
+import { formatChainName, formatExplorerUrl } from '@/lib/format'
 import { ZCASH_CONFIRMATIONS } from '@/config/wallet'
 import { getIntentsStatusCopy } from '@/lib/transaction-status-copy'
 import type { TransactionLifecycleStatus } from '@/core/transactions/domain'
@@ -34,7 +34,6 @@ import {
   type SwapApprovalProgress,
   type TransactionProgressStep
 } from '@/popup/services/transaction-progress'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { TransactionProgressSteps } from '../transaction/TransactionProgressSteps'
 import { TransactionReferenceValue } from '../transaction/TransactionReferenceValue'
 import {
@@ -191,9 +190,10 @@ export function SwapStatusDisplay({
   const approvalReference = approvalProgress?.transactionHash && (
     <TransactionReferenceValue
       hash={approvalProgress.transactionHash}
-      url={formatChainTransactionExplorerUrl(
+      url={formatExplorerUrl(
         approvalProgress.chainId,
         approvalProgress.transactionHash,
+        'transaction',
         network
       )}
       compact

@@ -62,6 +62,13 @@ export class RheaSwapApi {
     return this.request('/crosschain/swap/swap', 'build', 'POST', { body, signal })
   }
 
+  finalizeOmniTrade(
+    body: { signature: string; mcaSigning: { messageToSign: string } },
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    return this.request('/crosschain/swap/omnitrade/finalize', 'build', 'POST', { body, signal })
+  }
+
   submitOrder(body: unknown, signal?: AbortSignal): Promise<unknown> {
     return this.request('/api/swap/order-submit', 'submit', 'POST', { body, signal })
   }

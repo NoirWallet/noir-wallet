@@ -551,13 +551,17 @@ function listedViews(input: {
   readonly chainKeys?: readonly { publicKey: string; permission: 'full-access' | 'function-call' }[]
   readonly primaryPublicKey?: string | null
   readonly management?: 'software' | 'hardware' | 'pea'
+  readonly walletKind?: 'mnemonic-24' | 'mnemonic-12' | 'private-key' | 'hardware' | 'pea'
+  readonly vaultPublicKey?: string | null
 }): readonly NearAccessKeyView[] {
   return mergeNearAccessKeyViews({
     scope: SCOPE,
     records: input.records ?? [],
     chainKeys: input.chainKeys ?? [],
     primaryPublicKey: input.primaryPublicKey ?? null,
-    management: input.management ?? 'software'
+    management: input.management ?? 'software',
+    walletKind: input.walletKind ?? 'mnemonic-24',
+    vaultPublicKey: input.vaultPublicKey ?? null
   })
 }
 
@@ -630,6 +634,68 @@ describe('NEAR access key views', () => {
     assert.deepEqual(primary.revoke, { allowed: false, reason: 'primary' })
     assert.deepEqual(other.actions, ['set-primary', 'export', 'revoke'])
     assert.deepEqual(other.revoke, { allowed: true })
+  })
+
+  it('refuses to revoke the imported parent key of a private-key wallet', () => {
+    const views = listedViews({
+      records: [
+        ed25519Record(),
+        ed25519Record({
+          publicKey: ED25519_B,
+          signer: { kind: 'attached-key', attachmentId: 'att-1', origin: 'generated' }
+        })
+      ],
+      chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+      primaryPublicKey: ED25519_B,
+      walletKind: 'private-key',
+      vaultPublicKey: ED25519_A
+    })
+    const imported = findView(views, ED25519_A)
+    const attached = findView(views, ED25519_B)
+    assert.equal(imported.primary, false)
+    assert.deepEqual(imported.revoke, { allowed: false, reason: 'imported-key' })
+    assert.deepEqual(imported.actions, ['set-primary', 'export'])
+    assert.deepEqual(attached.revoke, { allowed: false, reason: 'primary' })
+  })
+
+  it('still lets a private-key wallet revoke a later attached key', () => {
+    const views = listedViews({
+      records: [
+        ed25519Record(),
+        ed25519Record({
+          publicKey: ED25519_B,
+          signer: { kind: 'attached-key', attachmentId: 'att-1', origin: 'generated' }
+        })
+      ],
+      chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+      primaryPublicKey: ED25519_A,
+      walletKind: 'private-key',
+      vaultPublicKey: ED25519_A
+    })
+    const attached = findView(views, ED25519_B)
+    assert.deepEqual(attached.actions, ['set-primary', 'export', 'revoke'])
+    assert.deepEqual(attached.revoke, { allowed: true })
+  })
+
+  it('refuses to revoke a private-key vault key that has no local record', () => {
+    const imported = findView(
+      listedViews({
+        records: [
+          ed25519Record({
+            publicKey: ED25519_B,
+            signer: { kind: 'attached-key', attachmentId: 'att-1', origin: 'generated' }
+          })
+        ],
+        chainKeys: [chainKey(ED25519_A), chainKey(ED25519_B)],
+        primaryPublicKey: ED25519_B,
+        walletKind: 'private-key',
+        vaultPublicKey: ED25519_A
+      }),
+      ED25519_A
+    )
+    assert.equal(imported.presence, 'not-on-device')
+    assert.deepEqual(imported.revoke, { allowed: false, reason: 'imported-key' })
+    assert.equal(imported.actions.includes('revoke'), false)
   })
 
   it('refuses to revoke the last full-access key this wallet can sign', () => {

@@ -574,7 +574,7 @@ export function SwapReviewView({
   )
 }
 
-function QuoteAssetRow({
+export function QuoteAssetRow({
   direction,
   token,
   amount,
@@ -585,7 +585,7 @@ function QuoteAssetRow({
   direction: 'pay' | 'receive'
   token: SwapToken
   amount: string
-  fiatValue: string
+  fiatValue?: string
   loading?: boolean
   catalogSymbols?: boolean
 }) {
@@ -626,7 +626,9 @@ function QuoteAssetRow({
               />
             </div>
             <p className="mt-0.5 text-sm text-muted">
-              {formatFiatAmount(fiatValue, { showSign: true })}
+              {fiatValue === undefined
+                ? formatChainName(token.blockchain)
+                : formatFiatAmount(fiatValue, { showSign: true })}
             </p>
           </>
         )}

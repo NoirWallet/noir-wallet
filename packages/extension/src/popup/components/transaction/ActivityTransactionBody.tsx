@@ -3,13 +3,9 @@ import { useState, type ReactNode } from 'react'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
-import { formatSortAddress } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
-import {
-  formatChainAddressExplorerUrl,
-  formatChainTransactionExplorerUrl
-} from '@/popup/services/chain-explorer'
 import { isActivityTransactionHash } from '@/popup/services/activity-transaction-references'
 import type {
   ActivityTransactionFallback,
@@ -424,7 +420,7 @@ export function ActivityTransactionParties({
             address={sender}
             url={
               view?.senderChainId
-                ? formatChainAddressExplorerUrl(view.senderChainId, sender, view.network)
+                ? formatExplorerUrl(view.senderChainId, sender, 'account', view.network)
                 : ''
             }
             copyKey="sender"
@@ -520,9 +516,10 @@ function ActivityTransactionReferences({
               hash={reference.hash}
               url={
                 reference.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       reference.chainId,
                       reference.hash,
+                      'transaction',
                       view.network
                     )
                   : ''
@@ -537,9 +534,10 @@ function ActivityTransactionReferences({
               hash={reference.hash}
               url={
                 reference.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       reference.chainId,
                       reference.hash,
+                      'transaction',
                       view.network
                     )
                   : ''
@@ -640,9 +638,10 @@ export function ActivityTransactionProgress({
               address={depositAddress}
               url={
                 segment.target.kind === 'onchain'
-                  ? formatChainAddressExplorerUrl(
+                  ? formatExplorerUrl(
                       segment.target.chainId,
                       depositAddress,
+                      'account',
                       view.network
                     )
                   : ''
@@ -658,7 +657,7 @@ export function ActivityTransactionProgress({
             hash={reference.hash}
             url={
               reference.chainId
-                ? formatChainTransactionExplorerUrl(reference.chainId, reference.hash, view.network)
+                ? formatExplorerUrl(reference.chainId, reference.hash, 'transaction', view.network)
                 : ''
             }
             compact
@@ -674,9 +673,10 @@ export function ActivityTransactionProgress({
               hash={replacement.hash}
               url={
                 replacement.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       replacement.chainId,
                       replacement.hash,
+                      'transaction',
                       view.network
                     )
                   : ''

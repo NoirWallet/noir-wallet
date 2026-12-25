@@ -698,6 +698,52 @@ describe('NEAR access-key background orchestration', () => {
     )
   })
 
+  it('refuses to revoke the imported parent key of a private-key wallet', async () => {
+    const harness = open()
+    harness.state.account = account({
+      walletKind: 'private-key',
+      signer: {
+        scheme: 'ed25519',
+        publicKey: ED25519_KEY,
+        signer: { kind: 'account' }
+      }
+    })
+    harness.chain.keys = [
+      { publicKey: ED25519_KEY, permission: 'full-access' },
+      { publicKey: OTHER_ED25519_KEY, permission: 'full-access' }
+    ]
+    await harness.keys.save({ ...ed25519Record(), addedAt: CLOCK })
+    await harness.keys.save({
+      ...ed25519Record({
+        publicKey: OTHER_ED25519_KEY,
+        signer: { kind: 'attached-key', attachmentId: 'att-1', origin: 'generated' }
+      }),
+      addedAt: CLOCK
+    })
+    await harness.keys.setPrimary('wallet-1', 'account-1', CHAIN, OTHER_ED25519_KEY)
+    const listed = await harness.service.list({ walletId: 'wallet-1', accountId: 'account-1' })
+    const imported = listed.views.find(view => view.publicKey === ED25519_KEY)
+    const attached = listed.views.find(view => view.publicKey === OTHER_ED25519_KEY)
+    assert.ok(imported)
+    assert.ok(attached)
+    assert.equal(imported.primary, false)
+    assert.deepEqual(imported.revoke, { allowed: false, reason: 'imported-key' })
+    assert.equal(imported.actions.includes('revoke'), false)
+    assert.equal(attached.primary, true)
+    assert.equal(
+      await code(
+        harness.service.revoke({
+          walletId: 'wallet-1',
+          accountId: 'account-1',
+          publicKey: ED25519_KEY,
+          password: PASSWORD
+        })
+      ),
+      'imported-key'
+    )
+    assert.deepEqual(harness.chain.deleted, [])
+  })
+
   it('drops the words when the attached-key slot cannot be saved', async () => {
     const harness = open()
     harness.slots.failPuts = 1

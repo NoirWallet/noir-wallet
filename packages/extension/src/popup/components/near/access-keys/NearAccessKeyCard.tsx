@@ -3,6 +3,7 @@ import nearAccessKeyEditIcon from '@/images/near-access-key-edit.svg'
 import nearAccessKeyRevokeIcon from '@/images/near-access-key-revoke.svg'
 import { useTranslation } from '@/i18n'
 import { Skeleton } from '@/popup/components/ui/skeleton'
+import { Tooltip } from '@/popup/components/ui/tooltip'
 import { displayNearAccessKey } from './display-near-access-key'
 import type { NearAccessKeyBadge } from './types'
 
@@ -17,6 +18,7 @@ export function NearAccessKeyCard({
   revealPhrase = false,
   showRevoke = false,
   revokeDisabled = false,
+  revokeHint = null,
   showSetPrimary = false,
   setPrimaryDisabled = false,
   pinned = false,
@@ -33,6 +35,7 @@ export function NearAccessKeyCard({
   readonly revealPhrase?: boolean
   readonly showRevoke?: boolean
   readonly revokeDisabled?: boolean
+  readonly revokeHint?: string | null
   readonly showSetPrimary?: boolean
   readonly setPrimaryDisabled?: boolean
   readonly pinned?: boolean
@@ -104,15 +107,7 @@ export function NearAccessKeyCard({
                 </span>
               ) : null}
               {showRevoke ? (
-                <button
-                  type="button"
-                  className="wallet-interactive inline-flex h-6 w-[25px] shrink-0 items-center justify-center rounded-full border border-[#f0616d] focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-                  aria-label={t('nearAccessKey.revoke')}
-                  disabled={revokeDisabled}
-                  onClick={onRevoke}
-                >
-                  <img src={nearAccessKeyRevokeIcon} alt="" width={11.2002} height={12} />
-                </button>
+                <RevokeButton disabled={revokeDisabled} hint={revokeHint} onRevoke={onRevoke} />
               ) : null}
             </div>
           ) : null}
@@ -149,6 +144,40 @@ export function NearAccessKeyCard({
         ) : null}
       </div>
     </div>
+  )
+}
+
+function RevokeButton({
+  disabled,
+  hint,
+  onRevoke
+}: {
+  readonly disabled: boolean
+  readonly hint: string | null
+  readonly onRevoke?: () => void
+}) {
+  const { t } = useTranslation()
+  const button = (
+    <button
+      type="button"
+      className="wallet-interactive inline-flex h-6 w-[25px] shrink-0 items-center justify-center rounded-full border border-[#f0616d] focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50"
+      aria-label={t('nearAccessKey.revoke')}
+      disabled={disabled}
+      onClick={onRevoke}
+    >
+      <img src={nearAccessKeyRevokeIcon} alt="" width={11.2002} height={12} />
+    </button>
+  )
+  if (!disabled || !hint) return button
+  return (
+    <Tooltip content={hint} side="top" sideOffset={6}>
+      <span
+        className="inline-flex cursor-not-allowed rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+        tabIndex={0}
+      >
+        {button}
+      </span>
+    </Tooltip>
   )
 }
 
