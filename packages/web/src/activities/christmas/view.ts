@@ -290,10 +290,6 @@ export function rulesContent(campaign: ScratchCampaign | null): RulesContent {
             text: `Every full $${unit} shielded in a single transaction earns one scratch card. Remaining amounts do not carry over to future transactions.`
           },
           {
-            lead: 'Past shields count.',
-            text: 'Previously verified eligible EVM shields also qualify.'
-          },
-          {
             lead: 'One-time bonus.',
             text: 'Each X account can earn only one bonus scratch card during the campaign.'
           },
