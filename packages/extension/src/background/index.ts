@@ -1874,7 +1874,9 @@ async function reloadMultichainRuntime(
         endpointSettings: settings,
         store: confidentialFundingStore,
         zcashReceivers: backgroundZcashWalletRuntime,
-        balanceStore
+        balanceStore,
+        readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
+        readCatalog: () => accountNetworksCoordinator.readCatalog({ deriveMissingAddresses: false })
       })
     : null
   attachShieldFundingRuntime(confidentialFundingCoordinator, {
