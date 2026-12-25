@@ -241,7 +241,7 @@ test('odds, draws, and prize badges come from campaign prize fields', () => {
   assert.equal(tiers[0].oddsPercent, '16%')
   assert.equal(tiers[0].badgeTone, 'gold')
   assert.equal(tiers[1].badgeTone, 'green')
-  assert.equal(tiers[2].badgeTone, 'green')
+  assert.equal(tiers[2].badgeTone, 'gray')
   assert.equal(tiers[3].badgeTone, 'gray')
   assert.equal(
     prizeTiersView(campaign({ prizes: [{ ...live.prizes[0], max_winners: 5, revealed_count: 4 }] }))[0]
@@ -307,8 +307,8 @@ test('winner chips share the prize badge tones', () => {
   })
   assert.equal(winnerChipView(winner({ prize_tier: 'SECOND' })).emoji, '💎')
   assert.equal(winnerChipView(winner({ prize_tier: 'SECOND' })).tone, 'green')
-  assert.equal(winnerChipView(winner({ prize_tier: 'THIRD' })).emoji, '💎')
-  assert.equal(winnerChipView(winner({ prize_tier: 'THIRD' })).tone, 'green')
+  assert.equal(winnerChipView(winner({ prize_tier: 'THIRD' })).emoji, '🍀')
+  assert.equal(winnerChipView(winner({ prize_tier: 'THIRD' })).tone, 'gray')
   assert.equal(winnerChipView(winner({ prize_tier: 'FIFTH' })).tone, 'gray')
 })
 

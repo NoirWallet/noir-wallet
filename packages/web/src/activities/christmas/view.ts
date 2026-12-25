@@ -35,8 +35,7 @@ export type ChristmasPrizeIconSize = 'lg' | 'md' | 'sm'
 
 const PRIZE_STYLE: Record<string, { readonly tone: ChristmasPrizeTone; readonly emoji: string }> = {
   GRAND: { tone: 'gold', emoji: '🎰' },
-  SECOND: { tone: 'green', emoji: '💎' },
-  THIRD: { tone: 'green', emoji: '💎' }
+  SECOND: { tone: 'green', emoji: '💎' }
 }
 
 const DEFAULT_PRIZE_STYLE = { tone: 'gray', emoji: '🍀' } as const
