@@ -153,6 +153,16 @@ describe('NEAR send and receive page decisions', () => {
       }
       const view = { accountIndex: 0, walletSource: { kind: 'software' }, networks: [network] }
       assert.equal(receivingAddresses(network).addresses[0].value, value)
+      assert.deepEqual(
+        receivingAddresses({
+          ...network,
+          addresses: [
+            { value: main, scheme: 'near', preferredForReceive: value === main },
+            { value: implicitMain, scheme: 'near', preferredForReceive: value === implicitMain }
+          ]
+        }).addresses.map(address => address.value),
+        [value]
+      )
       const incognito = getIncognito(view, 'mainnet')
       assert.equal(incognitoPresentation(incognito, 'available').showAddresses, false)
       assert.equal(incognitoPresentation(incognito, 'complete').showAddresses, true)
@@ -177,7 +187,7 @@ describe('NEAR send and receive page decisions', () => {
         },
         'mainnet'
       )
-      assert.equal(incognitoPresentation(device, 'complete').showAddresses, false)
+      assert.equal(incognitoPresentation(device, 'complete').showAddresses, true)
     }
   })
 

@@ -1023,9 +1023,21 @@ test('binds hardware Private allowance, contract review and dApp execution to th
       }
     })
     globalThis.__BUILD_CHANNEL__ = 'production'
-    await expect(
-      controller.prepareContractCall(approval, undefined, undefined, undefined, 'private')
-    ).rejects.toThrow(/unavailable/)
+    if (vendor === 'ledger') {
+      const productionPrivate = await controller.prepareContractCall(
+        approval,
+        undefined,
+        undefined,
+        undefined,
+        'private'
+      )
+      expect(productionPrivate.graph.root.intent.sender.address).toBe(from)
+      await controller.reject(productionPrivate.graph.root.id)
+    } else {
+      await expect(
+        controller.prepareContractCall(approval, undefined, undefined, undefined, 'private')
+      ).rejects.toThrow(/unavailable/)
+    }
     globalThis.__BUILD_CHANNEL__ = 'development'
     await expect(
       controller.getTokenAllowance(customToken, recipient, from, 'private')

@@ -21,8 +21,16 @@ import { buildAccountKey } from '@/store/account-data-store'
 import { useActivityEvmAssets } from '@/popup/hooks/useActivityEvmAssets'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
 import { homeActivityPath } from '@/lib/wallet-entry'
-import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
+import {
+  currentWalletRoute,
+  needsShieldHardwareTab,
+  openShieldHardwareTab
+} from '@/popup/services/shield-hardware-tab'
+import {
+  usesWalletSigning,
+  runWalletConfirm,
+  authorizeWalletOrderStatus
+} from '@/popup/services/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingPlanId
@@ -570,7 +578,13 @@ export function MultichainActivityDetail({
     if (!pendingOrder || pendingOrder !== orderToAuthorize || authorizingOrder) return
     setAuthorizingOrder(true)
     try {
-      if ((await rheaSwapClient.authorizeOrderStatus(pendingOrder)) !== false) {
+      const authorized = await authorizeWalletOrderStatus(
+        usesWalletSigning(activeSwapAccount?.walletSource),
+        currentWalletRoute(),
+        () => rheaSwapClient.authorizeOrderStatus(pendingOrder)
+      )
+      if (authorized === 'handed-off') return
+      if (authorized !== false) {
         throw new Error('1Click authorization unavailable')
       }
       setOrderToAuthorize(null)

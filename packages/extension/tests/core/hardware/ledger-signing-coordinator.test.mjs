@@ -873,6 +873,51 @@ it('does not redirect a pending approval to an overlapping or closed host', asyn
   assert.deepEqual(currentSigningHost(), {})
 })
 
+it('keeps signing on a registered wallet host when the request omits host fields', async () => {
+  registerSigningHost(walletHostSender)
+  const started = tabs.length
+  const summary = await personalSummary()
+  const promise = runWithSigningHost(walletHostSender, () =>
+    requestLedgerSignature(
+      { ...request },
+      {
+        scope,
+        summary,
+        expiresAt: Date.now() + 5_000,
+        payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+        validate: async () => {}
+      }
+    )
+  )
+  void promise.catch(() => {})
+  let record
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    record = [...records.values()].find(item => item.hostDocumentId === 'wallet-doc')
+    if (record) break
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  assert.ok(record)
+  assert.equal(tabs.length, started)
+  assert.deepEqual(
+    notifications.filter(entry => entry?.type === 'LEDGER_INLINE_SIGNING'),
+    [
+      {
+        type: 'LEDGER_INLINE_SIGNING',
+        requestId: record.requestId,
+        hostDocumentId: 'wallet-doc'
+      }
+    ]
+  )
+  await submitLedgerSigningResponse(
+    record.requestId,
+    { signatureHex: 'hosted' },
+    undefined,
+    walletHostSender
+  )
+  assert.deepEqual(await promise, { signatureHex: 'hosted' })
+  unregisterSigningHost(walletHostSender)
+})
+
 it('binds a wallet host document and does not open a signing tab', async () => {
   registerSigningHost(walletHostSender)
   const started = tabs.length

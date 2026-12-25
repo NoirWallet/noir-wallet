@@ -18,7 +18,8 @@ export function LedgerDeviceSheets({
   onOpenApp,
   onHandoff,
   onReject,
-  error
+  error,
+  openAppRejected
 }: {
   readonly state: LedgerApprovalState
   readonly expectedApp: string
@@ -30,6 +31,7 @@ export function LedgerDeviceSheets({
   readonly onHandoff: () => void
   readonly onReject: () => void
   readonly error: string | null
+  readonly openAppRejected: boolean
 }) {
   const { t } = useTranslation()
   const sheet = state.sheet
@@ -93,15 +95,25 @@ export function LedgerDeviceSheets({
         <DialogTitle>{title}</DialogTitle>
         {description}
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p className="text-sm text-danger" role="alert">
             {error}
+          </p>
+        ) : null}
+        {openAppRejected &&
+        !busy &&
+        state.phase === 'blocked' &&
+        state.block.kind === 'wrong-app' ? (
+          <p className="text-sm text-danger" role="alert">
+            {t('ledgerApproval.openAppRejected', {
+              app: state.block.expectedApp || expectedApp
+            })}
           </p>
         ) : null}
         <div className="flex flex-col gap-2">
           <Button onClick={primary.action} isLoading={busy}>
             {primary.label}
           </Button>
-          <Button variant="ghost" onClick={onReject}>
+          <Button variant="outline" onClick={onReject}>
             {t('ledgerApproval.reject')}
           </Button>
         </div>

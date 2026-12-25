@@ -129,7 +129,7 @@ export function ChainSelector({
                 disabled={busy || option.disabled}
                 onClick={() => void select(option.id)}
                 className={cn(
-                  'wallet-interactive flex min-h-[72px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
+                  'wallet-interactive flex min-h-[62px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
                   selectedId === option.id && 'bg-wallet-selected'
                 )}
               >

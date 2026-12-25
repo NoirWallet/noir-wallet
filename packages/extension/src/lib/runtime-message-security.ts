@@ -784,6 +784,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   SUBMIT_LEDGER_INCOGNITO_RESPONSE: { required: { requestId: isShortString, response: isRecord } },
   CANCEL_LEDGER_INCOGNITO_REQUEST: { required: { requestId: isShortString } },
   OPEN_LEDGER_SIGNING_TAB: { required: { requestId: isShortString } },
+  OPEN_LEDGER_INCOGNITO_TAB: { required: { requestId: isShortString } },
   REGISTER_LEDGER_WALLET_HOST: {},
   UNREGISTER_LEDGER_WALLET_HOST: {},
   GET_HARDWARE_TRANSFER_VENDOR: {
@@ -1561,6 +1562,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     SUBMIT_LEDGER_INCOGNITO_RESPONSE: ['extension-page'],
     CANCEL_LEDGER_INCOGNITO_REQUEST: ['extension-page'],
     OPEN_LEDGER_SIGNING_TAB: ['extension-page'],
+    OPEN_LEDGER_INCOGNITO_TAB: ['extension-page'],
     REGISTER_LEDGER_WALLET_HOST: ['extension-page'],
     UNREGISTER_LEDGER_WALLET_HOST: ['extension-page'],
     GET_HARDWARE_TRANSFER_VENDOR: ['extension-page'],

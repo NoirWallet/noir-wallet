@@ -103,7 +103,12 @@ export function receivingAddresses(
   legacyExpanded = true,
   preferredScheme?: AccountNetworkAddressView['scheme']
 ) {
-  const addresses = [...(network?.addresses ?? [])]
+  const storedAddresses = [...(network?.addresses ?? [])]
+  const selectedNearAddress =
+    network?.chain.family === 'near'
+      ? (storedAddresses.find(address => address.preferredForReceive) ?? storedAddresses[0])
+      : undefined
+  const addresses = selectedNearAddress ? [selectedNearAddress] : storedAddresses
   const quantumSafe = network?.chain.family === 'zcash' && bonsai
   if (network?.chain.family === 'zcash')
     addresses.sort(

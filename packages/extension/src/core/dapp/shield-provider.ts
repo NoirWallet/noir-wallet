@@ -126,5 +126,17 @@ export function toShieldProviderErrorShape(
   ) {
     return Object.freeze({ code: 4900, message })
   }
+  const rpcMessage =
+    'rpcMessage' in error && typeof error.rpcMessage === 'string' ? error.rpcMessage : ''
+  if (
+    /insufficient funds/i.test(`${error.message} ${rpcMessage}`) ||
+    /add a little BNB to the receiving address/i.test(error.message)
+  ) {
+    return Object.freeze({
+      code: 4900,
+      message:
+        'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+    })
+  }
   return Object.freeze({ code: -32603, message })
 }

@@ -9,6 +9,7 @@ import {
   ledgerApprovalAppName,
   ledgerApprovalChooserRequested,
   ledgerApprovalHandoff,
+  ledgerApprovalOpenAppAttempt,
   ledgerApprovalReadFromError,
   ledgerApprovalSignOutcome,
   ledgerApprovalView,
@@ -384,6 +385,7 @@ it('keeps the English Ledger approval catalog and translates the other locales',
     statusWaiting: 'Waiting for signature',
     statusPending: 'Pending',
     openAppAction: 'Open the {app} app',
+    openAppRejected: 'The request to open the {app} app was rejected on your Ledger.',
     signingCouldNotStart: 'Ledger signing could not start',
     signingCancelled: 'Ledger signing was cancelled. Review this action again.',
     unlockTitle: 'Unlock your Ledger',
@@ -649,4 +651,64 @@ it('maps a refused Ledger app open to the wrong-app sheet and keeps a transport 
     ledgerApprovalReadFromError(new Error('The device disconnected'), 'Ethereum'),
     { status: 'disconnected' }
   )
+})
+
+it('maps a DMK DeviceLockedError to the unlock sheet for reads and signing', () => {
+  const locked = {
+    _tag: 'DeviceLockedError',
+    originalError: new Error('Device locked.')
+  }
+  const wrapped = new Error('Device locked. (DeviceLockedError)')
+  Object.defineProperty(wrapped, 'cause', { value: locked })
+
+  assert.deepEqual(ledgerApprovalReadFromError(wrapped, 'Ethereum'), { status: 'locked' })
+  assert.deepEqual(ledgerApprovalReadFromError(new Error('Device locked.'), 'Solana'), {
+    status: 'locked'
+  })
+  assert.deepEqual(
+    ledgerApprovalReadFromError(
+      { _tag: 'DeviceLockedError', errorCode: '5515', message: 'Device is locked.' },
+      'NEAR'
+    ),
+    { status: 'locked' }
+  )
+  assert.equal(
+    ledgerApprovalSignOutcome(wrapped, { reviewedPayload: false, expectedApp: 'Ethereum' }).kind,
+    'locked'
+  )
+})
+
+it('switches the open-app sheet to unlock when a later read reports a locked device', () => {
+  const wrongApp = reduceLedgerApproval(initialLedgerApprovalState(), {
+    type: 'read',
+    cause: 'mount',
+    read: { status: 'wrong-app', expectedApp: 'Ethereum' }
+  })
+  const locked = reduceLedgerApproval(wrongApp, {
+    type: 'read',
+    cause: 'retry',
+    read: { status: 'locked' }
+  })
+  assert.equal(locked.phase, 'locked')
+  assert.equal(view(locked).sheet, 'locked')
+})
+
+it('marks an open-app refusal without treating a later wrong-app probe as a refusal', () => {
+  const refused = new Error('Action refused on device. (ActionRefusedError/5501)')
+  Object.defineProperty(refused, 'cause', {
+    value: { _tag: 'ActionRefusedError', errorCode: '5501' }
+  })
+  assert.deepEqual(ledgerApprovalOpenAppAttempt(refused, 'Ethereum'), {
+    read: { status: 'wrong-app', expectedApp: 'Ethereum' },
+    refused: true
+  })
+
+  const locked = new Error('Device locked. (DeviceLockedError)')
+  Object.defineProperty(locked, 'cause', {
+    value: { _tag: 'DeviceLockedError', originalError: new Error('Device locked.') }
+  })
+  assert.deepEqual(ledgerApprovalOpenAppAttempt(locked, 'Ethereum'), {
+    read: { status: 'locked' },
+    refused: false
+  })
 })

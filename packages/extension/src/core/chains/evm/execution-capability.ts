@@ -28,8 +28,7 @@ function hardwarePreviewEnabled(network: Network) {
 
 export function canSetupEvmPrivateAccount(source: AccountExecutionSource, network: Network) {
   return (
-    hasEvmSoftwareKey(source) ||
-    (hardwarePreviewEnabled(network) && supportsHardwarePrivateAccount(source))
+    hasEvmSoftwareKey(source) || (network === 'mainnet' && supportsHardwarePrivateAccount(source))
   )
 }
 

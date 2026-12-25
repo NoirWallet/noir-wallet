@@ -4,6 +4,7 @@ import {
   cancelLedgerIncognitoRequest,
   cancelLedgerIncognitoRequestsForHost,
   getLedgerIncognitoRequest,
+  openLedgerIncognitoTab,
   registerIncognitoDeviceTabLifecycle,
   submitLedgerIncognitoResponse
 } from './hardware/incognito-device'
@@ -246,6 +247,7 @@ import {
   handleGasStationWithdrawal,
   scopedGasStationApiFor
 } from './gas-station'
+import { handleGasStationMerge, handleGasStationSourceBalance } from './gas-station-merge'
 import { signGasStationGasRequest } from './gas-station-signer'
 import {
   GAS_STATION_FUNDING_ALARM,
@@ -385,6 +387,7 @@ import {
 import { mapEvmWalletRuntimeError } from './evm-wallet-runtime-error'
 import { getErrorCause } from '@/lib/errors'
 import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { readNearBalanceShortage } from '@/infrastructure/chains/near/near-rpc-client'
 import { withFetchBatchTimeout } from '@/lib/fetch'
 import {
@@ -1874,7 +1877,9 @@ async function reloadMultichainRuntime(
         endpointSettings: settings,
         store: confidentialFundingStore,
         zcashReceivers: backgroundZcashWalletRuntime,
-        balanceStore
+        balanceStore,
+        readActiveAccount: () => accountNetworksCoordinator.readActiveAccount(),
+        readCatalog: () => accountNetworksCoordinator.readCatalog({ deriveMissingAddresses: false })
       })
     : null
   attachShieldFundingRuntime(confidentialFundingCoordinator, {
@@ -3520,6 +3525,13 @@ function acceptsLedgerSigningSender(sender: chrome.runtime.MessageSender): boole
   )
 }
 
+function acceptsLedgerIncognitoSender(sender: chrome.runtime.MessageSender): boolean {
+  return (
+    senderIsRegisteredSigningHost(sender) ||
+    isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-incognito')
+  )
+}
+
 function acceptsHardwarePcztSender(sender: chrome.runtime.MessageSender): boolean {
   return (
     isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/sign') ||
@@ -3574,6 +3586,26 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (runtimeMessage.type === 'GAS_STATION_SOURCE_BALANCE') {
+    handleGasStationSourceBalance(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GAS_STATION_MERGE') {
+    handleGasStationMerge(runtimeMessage, sender, sendResponse, {
+      network: DEFAULT_NETWORK,
+      repository: walletStorageRepository,
+      readActiveScope: readActiveWalletScope,
+      isUnavailable: () => networkRestartRequired || walletLockCleanupPending
+    })
+    return true
+  }
+
   if (runtimeMessage.type === 'GAS_STATION_WITHDRAWAL') {
     handleGasStationWithdrawal(runtimeMessage, sender, sendResponse, {
       network: DEFAULT_NETWORK,
@@ -3581,12 +3613,11 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       readActiveScope: readActiveWalletScope,
       readLocalAddresses: async (accountId, family) => {
         const catalog = await accountNetworksCoordinator.readCatalog()
+        const primaryWalletId = catalog
+          ? resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId
+          : null
         const account = catalog?.accounts.find(
-          item =>
-            item.active &&
-            item.accountId === accountId &&
-            item.accountIndex === 0 &&
-            item.walletId === catalog.mainKeyDomainId
+          item => item.active && item.accountId === accountId && item.walletId === primaryWalletId
         )
         const prefix = family === 'evm' ? 'eip155:' : family === 'solana' ? 'solana:' : 'near:'
         return (
@@ -4039,6 +4070,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
       'CANCEL_LEDGER_INCOGNITO_REQUEST',
       'OPEN_LEDGER_SIGNING_TAB',
+      'OPEN_LEDGER_INCOGNITO_TAB',
       'REGISTER_LEDGER_WALLET_HOST',
       'UNREGISTER_LEDGER_WALLET_HOST',
       'GET_LEDGER_PROVISIONING_CREDENTIAL',
@@ -4099,6 +4131,20 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
     return true
   }
+  if (message.type === 'OPEN_LEDGER_INCOGNITO_TAB') {
+    if (!senderIsRegisteredSigningHost(sender)) {
+      sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
+      return true
+    }
+    void openLedgerIncognitoTab(message.requestId, sender)
+      .then(() => sendResponse({ result: true }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
+        })
+      )
+    return true
+  }
   if (
     message.type === 'GET_LEDGER_SIGNING_REQUEST' ||
     message.type === 'SUBMIT_LEDGER_SIGNING_RESPONSE' ||
@@ -4128,7 +4174,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'SUBMIT_LEDGER_INCOGNITO_RESPONSE' ||
     message.type === 'CANCEL_LEDGER_INCOGNITO_REQUEST'
   ) {
-    if (!senderIsRegisteredSigningHost(sender)) {
+    if (!acceptsLedgerIncognitoSender(sender)) {
       sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
       return true
     }
@@ -5345,8 +5391,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'AUTHORIZE_RHEA_ORDER_STATUS'
   ) {
     const interactive = message.type === 'AUTHORIZE_RHEA_ORDER_STATUS'
-    void accountContextTransition
-      .runActiveOperation(async () => {
+    const authorize = () =>
+      accountContextTransition.runActiveOperation(async () => {
         if (!rheaSwapTransactionMonitor) throw new Error('Swap monitor unavailable')
         return rheaOrderStatusAuthorization(
           message.transactionId as string,
@@ -5354,6 +5400,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           resolvePrivateWithdrawViewer
         )
       })
+    void (interactive ? runWithSigningHost(sender, authorize) : authorize())
       .then(result => {
         sendResponse({ result })
         if (interactive) void rheaSwapTransactionMonitor?.recheckNow().catch(() => {})

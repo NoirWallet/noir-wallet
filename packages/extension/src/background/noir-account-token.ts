@@ -4,12 +4,18 @@ import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import { AccountTokenClient } from '@/popup/pages/gas-station/api/account-token'
 import { credentialSession } from './credential-session'
-import { signGasStationIdentity, resolvePrimaryGasStationSigner } from './gas-station-signer'
+import {
+  signGasStationIdentity,
+  signGasStationWalletIdentity,
+  resolvePrimaryGasStationSigner
+} from './gas-station-signer'
 
 const STORAGE_KEY = 'noir_account_token_session'
+const SOURCE_STORAGE_KEY = 'noir_account_source_token_session'
 const TOKEN_LIFETIME_MS = 24 * 60 * 60_000
 const REFRESH_MARGIN_MS = 60 * 60_000
 const client = new AccountTokenClient()
+const sourcePending = new Map<string, Promise<string>>()
 interface TokenRecord {
   walletId: string
   accountId: string
@@ -99,10 +105,113 @@ export async function getNoirAccountToken(_walletId: string, network: Network): 
   }
 }
 
+function sourceScope(
+  walletId: string,
+  accountId: string,
+  network: Network,
+  unlockEpoch: string
+): string {
+  return JSON.stringify([walletId, accountId, network, unlockEpoch])
+}
+
+function validSourceStore(value: unknown): value is Record<string, TokenRecord> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.values(value).every(validRecord)
+}
+
+/** Non-primary wallet Gas Station tokens stay isolated from the main account session. */
+export async function getNoirSourceAccountToken(
+  walletId: string,
+  accountId: string,
+  network: Network
+): Promise<string> {
+  const binding = await credentialSession.getCredentialBinding(walletId)
+  const generation = invalidation
+  const scope = sourceScope(walletId, accountId, network, binding.globalUnlockEpoch)
+  const stored = (await chrome.storage.session.get(SOURCE_STORAGE_KEY))[SOURCE_STORAGE_KEY]
+  const record = validSourceStore(stored) ? stored[scope] : undefined
+  if (
+    generation === invalidation &&
+    record &&
+    record.walletId === walletId &&
+    record.accountId === accountId &&
+    record.network === network &&
+    record.unlockEpoch === binding.globalUnlockEpoch &&
+    record.expiresAt > Date.now() + REFRESH_MARGIN_MS
+  ) {
+    return record.value
+  }
+  if (generation !== invalidation) throw new Error('Wallet session changed during account sign-in')
+  const existing = sourcePending.get(scope)
+  if (existing) return existing
+  const task = (async () => {
+    const time = Date.now()
+    const proof = await signGasStationWalletIdentity({
+      walletId,
+      accountId,
+      network,
+      globalUnlockEpoch: binding.globalUnlockEpoch,
+      intent: { kind: 'login', time }
+    })
+    const token = await client.login({ ...proof, time })
+    const current = await credentialSession.getCredentialBinding(walletId)
+    if (current.globalUnlockEpoch !== binding.globalUnlockEpoch || generation !== invalidation) {
+      throw new Error('Wallet session changed during account sign-in')
+    }
+    const latestStore = (await chrome.storage.session.get(SOURCE_STORAGE_KEY))[SOURCE_STORAGE_KEY]
+    const next = validSourceStore(latestStore) ? { ...latestStore } : {}
+    next[scope] = {
+      walletId,
+      accountId,
+      network,
+      unlockEpoch: binding.globalUnlockEpoch,
+      value: token,
+      expiresAt: Date.now() + TOKEN_LIFETIME_MS
+    }
+    await chrome.storage.session.set({ [SOURCE_STORAGE_KEY]: next })
+    if (generation !== invalidation) {
+      await chrome.storage.session.remove(SOURCE_STORAGE_KEY)
+      throw new Error('Wallet session changed during account sign-in')
+    }
+    return token
+  })()
+  sourcePending.set(scope, task)
+  try {
+    return await task
+  } finally {
+    if (sourcePending.get(scope) === task) sourcePending.delete(scope)
+  }
+}
+
+export async function clearNoirSourceAccountToken(
+  walletId: string,
+  accountId: string,
+  network: Network
+): Promise<void> {
+  const stored = (await chrome.storage.session.get(SOURCE_STORAGE_KEY))[SOURCE_STORAGE_KEY]
+  if (!validSourceStore(stored)) {
+    await chrome.storage.session.remove(SOURCE_STORAGE_KEY)
+    return
+  }
+  const next = Object.fromEntries(
+    Object.entries(stored).filter(
+      ([, record]) =>
+        !(
+          record.walletId === walletId &&
+          record.accountId === accountId &&
+          record.network === network
+        )
+    )
+  )
+  if (Object.keys(next).length === 0) await chrome.storage.session.remove(SOURCE_STORAGE_KEY)
+  else await chrome.storage.session.set({ [SOURCE_STORAGE_KEY]: next })
+}
+
 export async function clearNoirAccountToken(): Promise<void> {
   invalidation++
   pending = null
-  await chrome.storage.session.remove(STORAGE_KEY)
+  sourcePending.clear()
+  await chrome.storage.session.remove([STORAGE_KEY, SOURCE_STORAGE_KEY])
 }
 
 interface AccountTokenRequestDependencies {

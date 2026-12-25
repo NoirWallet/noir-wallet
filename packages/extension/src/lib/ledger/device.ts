@@ -574,7 +574,8 @@ export async function openLedgerApp(
   sessionId: string,
   appName: string,
   signal?: AbortSignal,
-  onInteraction?: (interaction: string) => void
+  onInteraction?: (interaction: string) => void,
+  unlockTimeout?: number
 ): Promise<string> {
   return openAndVerifyLedgerApp(
     appName,
@@ -582,7 +583,10 @@ export async function openLedgerApp(
       runLedgerAction(
         dmk.executeDeviceAction({
           sessionId,
-          deviceAction: new OpenAppDeviceAction({ input: { appName: name } })
+          deviceAction: new OpenAppDeviceAction({
+            input:
+              unlockTimeout === undefined ? { appName: name } : { appName: name, unlockTimeout }
+          })
         }),
         onInteraction,
         `open_app:${name}`,

@@ -1,3 +1,4 @@
+import { secp256k1 } from '@noble/curves/secp256k1'
 import type { ChainId } from '@/core/chains/domain'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { parseKeyDomainId } from '@/core/keyring/domain'
@@ -7,6 +8,7 @@ import type { RPCSchema } from '@/core/worker/types'
 import { GAS_STATION_ONE_CLICK } from '@/config/gas-station'
 import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
 import { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToBase64 } from '@/lib/bytes'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
@@ -32,8 +34,10 @@ export {
 const repository = new IndexedDbStorageV2Repository()
 const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
 const nearSigner = new NearMultichainSigningClient({ credentials: credentialSession })
+const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
 const NEAR_FULL_ACCESS_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
 const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
+const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
 let identityOperation: Promise<void> = Promise.resolve()
 
 function serializeIdentity<T>(work: () => Promise<T>): Promise<T> {
@@ -57,7 +61,7 @@ export async function resolvePrimaryGasStationSigner(
   if (!snapshot?.manifest.activeAccount) {
     throw new Error('Active account changed during Gas Station signing')
   }
-  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot)
+  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot, network)
   return {
     ...primary,
     signer: resolveGasStationSignerFromSnapshot(
@@ -82,6 +86,27 @@ export async function resolveActiveGasStationSigner(
   return resolveGasStationSignerFromSnapshot(snapshot, keyDomainId, active.accountId, network)
 }
 
+export async function resolveGasStationWalletSigner(
+  keyDomainId: string,
+  accountId: string,
+  network: Network,
+  storage: Pick<StorageV2ReadRepository, 'getActivePointer' | 'getSnapshot'> = repository
+): Promise<{
+  readonly keyDomainId: string
+  readonly accountId: string
+  readonly signer: GasStationSigner
+}> {
+  const snapshot = await readActiveStorageV2Snapshot(storage)
+  if (!snapshot?.manifest.activeAccount) {
+    throw new Error('Active account changed during Gas Station signing')
+  }
+  return {
+    keyDomainId,
+    accountId,
+    signer: resolveGasStationSignerFromSnapshot(snapshot, keyDomainId, accountId, network)
+  }
+}
+
 export async function deriveEvmGasStationPrivateAddress(
   keyDomainId: string,
   addressIndex: number
@@ -96,6 +121,47 @@ export async function deriveNearGasStationPrivateAddress(
 ): Promise<string> {
   const pea = await nearSigner.deriveNearPea(parseKeyDomainId(keyDomainId), accountIndex)
   return pea.address.toLowerCase()
+}
+
+export async function signSolanaGasStationMessage(input: {
+  readonly keyDomainId: string
+  readonly chainId: ChainId
+  readonly accountIndex: number
+  readonly address: string
+  readonly message: string
+}): Promise<string> {
+  const key = parseKeyDomainId(input.keyDomainId)
+  const prepared = await solanaSigner.prepare(key, {
+    kind: 'solana-message',
+    chainId: input.chainId,
+    accountIndex: input.accountIndex,
+    message: new TextEncoder().encode(input.message)
+  })
+  let consumed = false
+  try {
+    if (
+      prepared.execution.kind !== 'internal' ||
+      prepared.summary.schema !== 'solana.message.v1' ||
+      prepared.summary.fields.signer !== input.address ||
+      prepared.summary.review.level === 'blocked' ||
+      prepared.expiresAt <= Date.now()
+    ) {
+      throw new Error('Solana Gas Station signature unavailable')
+    }
+    const signed = await solanaSigner.confirm(key, prepared.commandId)
+    consumed = true
+    if (
+      signed.kind !== 'signature' ||
+      signed.signature.encoding !== 'utf8' ||
+      signed.address !== input.address ||
+      !SOLANA_SIGNATURE.test(signed.signature.value)
+    ) {
+      throw new Error('Wrong Solana Gas Station signer')
+    }
+    return signed.signature.value
+  } finally {
+    if (!consumed) await solanaSigner.cancel(key, prepared.commandId).catch(() => {})
+  }
 }
 
 function createNearGasStationNonce(): { readonly bytes: Uint8Array; readonly nonce: string } {
@@ -251,6 +317,103 @@ async function restoreActiveSoftwareZcashBinding(
   }
 }
 
+async function assertWalletSignerUnchanged(
+  wallet: {
+    readonly keyDomainId: string
+    readonly accountId: string
+  },
+  network: Network,
+  unlockEpoch: string
+): Promise<void> {
+  const latest = await resolveGasStationWalletSigner(wallet.keyDomainId, wallet.accountId, network)
+  if (
+    latest.keyDomainId !== wallet.keyDomainId ||
+    latest.accountId !== wallet.accountId ||
+    (await credentialSession.getCredentialBinding(wallet.keyDomainId)).globalUnlockEpoch !==
+      unlockEpoch
+  ) {
+    throw new Error('Wallet session changed during Gas Station signing')
+  }
+}
+
+async function signResolvedGasStationIdentity(
+  wallet: {
+    readonly keyDomainId: string
+    readonly accountId: string
+    readonly signer: GasStationSigner
+  },
+  input: {
+    readonly network: Network
+    readonly globalUnlockEpoch: string
+    readonly intent: NoirIdentityIntent
+  }
+): Promise<GasStationIdentityProof> {
+  const binding = await credentialSession.getCredentialBinding(wallet.keyDomainId)
+  if (binding.globalUnlockEpoch !== input.globalUnlockEpoch) {
+    throw new Error('Wallet session changed during Gas Station signing')
+  }
+  if (wallet.signer.kind === 'zec') {
+    try {
+      await ensureZcashCredentialBound(wallet.keyDomainId, binding)
+      const proof = await forwardKeyringRpcToOffscreen<RPCSchema['noir-identity.sign']['response']>(
+        'noir-identity.sign',
+        {
+          walletId: wallet.keyDomainId,
+          network: input.network,
+          globalUnlockEpoch: binding.globalUnlockEpoch,
+          intent: input.intent
+        }
+      )
+      await assertWalletSignerUnchanged(wallet, input.network, binding.globalUnlockEpoch)
+      return { family: 'zec', address: proof.address, signature: proof.signature }
+    } finally {
+      await restoreActiveSoftwareZcashBinding(wallet.keyDomainId, binding.globalUnlockEpoch).catch(
+        () => {}
+      )
+    }
+  }
+
+  if (wallet.signer.kind === 'near') {
+    const signed = await signNearGasStationMessage({
+      keyDomainId: wallet.keyDomainId,
+      chainId: wallet.signer.chainId,
+      accountIndex: wallet.signer.accountIndex,
+      address: wallet.signer.address,
+      message: noirIdentityMessage(input.intent)
+    })
+    await assertWalletSignerUnchanged(wallet, input.network, binding.globalUnlockEpoch)
+    return {
+      family: 'near',
+      address: wallet.signer.address,
+      signature: signed.signature,
+      public_key: signed.public_key,
+      nonce: signed.nonce
+    }
+  }
+
+  if (wallet.signer.kind === 'solana') {
+    const signature = await signSolanaGasStationMessage({
+      keyDomainId: wallet.keyDomainId,
+      chainId: wallet.signer.chainId,
+      accountIndex: wallet.signer.accountIndex,
+      address: wallet.signer.address,
+      message: noirIdentityMessage(input.intent)
+    })
+    await assertWalletSignerUnchanged(wallet, input.network, binding.globalUnlockEpoch)
+    return { family: 'solana', address: wallet.signer.address, signature }
+  }
+
+  const signature = await signEvmGasStationMessage({
+    keyDomainId: wallet.keyDomainId,
+    chainId: wallet.signer.chainId,
+    addressIndex: wallet.signer.addressIndex,
+    address: wallet.signer.address,
+    message: noirIdentityMessage(input.intent)
+  })
+  await assertWalletSignerUnchanged(wallet, input.network, binding.globalUnlockEpoch)
+  return { family: 'evm', address: wallet.signer.address, signature }
+}
+
 export async function signGasStationIdentity(input: {
   readonly walletId: string
   readonly network: Network
@@ -259,83 +422,58 @@ export async function signGasStationIdentity(input: {
 }): Promise<GasStationIdentityProof> {
   return serializeIdentity(async () => {
     const primary = await resolvePrimaryGasStationSigner(input.network)
-    const binding = await credentialSession.getCredentialBinding(primary.keyDomainId)
-    if (binding.globalUnlockEpoch !== input.globalUnlockEpoch) {
-      throw new Error('Wallet session changed during Gas Station signing')
-    }
-    if (primary.signer.kind === 'zec') {
-      try {
-        await ensureZcashCredentialBound(primary.keyDomainId, binding)
-        const proof = await forwardKeyringRpcToOffscreen<
-          RPCSchema['noir-identity.sign']['response']
-        >('noir-identity.sign', {
-          walletId: primary.keyDomainId,
-          network: input.network,
-          globalUnlockEpoch: binding.globalUnlockEpoch,
-          intent: input.intent
-        })
-        const latest = await resolvePrimaryGasStationSigner(input.network)
-        if (
-          latest.keyDomainId !== primary.keyDomainId ||
-          latest.accountId !== primary.accountId ||
-          (await credentialSession.getCredentialBinding(primary.keyDomainId)).globalUnlockEpoch !==
-            binding.globalUnlockEpoch
-        ) {
-          throw new Error('Wallet session changed during Gas Station signing')
-        }
-        return { family: 'zec', address: proof.address, signature: proof.signature }
-      } finally {
-        await restoreActiveSoftwareZcashBinding(
-          primary.keyDomainId,
-          binding.globalUnlockEpoch
-        ).catch(() => {})
-      }
-    }
-
-    if (primary.signer.kind === 'near') {
-      const signed = await signNearGasStationMessage({
-        keyDomainId: primary.keyDomainId,
-        chainId: primary.signer.chainId,
-        accountIndex: primary.signer.accountIndex,
-        address: primary.signer.address,
-        message: noirIdentityMessage(input.intent)
-      })
-      const latest = await resolvePrimaryGasStationSigner(input.network)
-      if (
-        latest.keyDomainId !== primary.keyDomainId ||
-        latest.accountId !== primary.accountId ||
-        (await credentialSession.getCredentialBinding(primary.keyDomainId)).globalUnlockEpoch !==
-          binding.globalUnlockEpoch
-      ) {
-        throw new Error('Wallet session changed during Gas Station signing')
-      }
-      return {
-        family: 'near',
-        address: primary.signer.address,
-        signature: signed.signature,
-        public_key: signed.public_key,
-        nonce: signed.nonce
-      }
-    }
-
-    const signature = await signEvmGasStationMessage({
-      keyDomainId: primary.keyDomainId,
-      chainId: primary.signer.chainId,
-      addressIndex: primary.signer.addressIndex,
-      address: primary.signer.address,
-      message: noirIdentityMessage(input.intent)
-    })
-    const latest = await resolvePrimaryGasStationSigner(input.network)
-    if (
-      latest.keyDomainId !== primary.keyDomainId ||
-      latest.accountId !== primary.accountId ||
-      (await credentialSession.getCredentialBinding(primary.keyDomainId)).globalUnlockEpoch !==
-        binding.globalUnlockEpoch
-    ) {
-      throw new Error('Wallet session changed during Gas Station signing')
-    }
-    return { family: 'evm', address: primary.signer.address, signature }
+    return signResolvedGasStationIdentity(primary, input)
   })
+}
+
+/** Sign as a specific wallet. Merge sources keep their own identity; the target stays the main wallet. */
+export async function signGasStationWalletIdentity(input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly network: Network
+  readonly globalUnlockEpoch: string
+  readonly intent: NoirIdentityIntent
+}): Promise<GasStationIdentityProof> {
+  return serializeIdentity(async () => {
+    const wallet = await resolveGasStationWalletSigner(
+      input.walletId,
+      input.accountId,
+      input.network
+    )
+    return signResolvedGasStationIdentity(wallet, input)
+  })
+}
+
+export async function resolveGasStationWalletAddress(input: {
+  readonly walletId: string
+  readonly accountId: string
+  readonly network: Network
+}): Promise<{ readonly family: 'zec' | 'evm' | 'near' | 'solana'; readonly address: string }> {
+  const wallet = await resolveGasStationWalletSigner(input.walletId, input.accountId, input.network)
+  if (wallet.signer.kind === 'zec') {
+    const binding = await credentialSession.getCredentialBinding(wallet.keyDomainId)
+    await ensureZcashCredentialBound(wallet.keyDomainId, binding)
+    try {
+      // Worker getPublicKey returns the current receive key unless addressIndex is 0.
+      // Gas Station ZEC identity and noir-identity.sign always use the index-0 key.
+      const identity = await credentialSession.getZcashPublicKey(
+        wallet.keyDomainId,
+        input.network,
+        0,
+        0
+      )
+      const address = secp256k1.ProjectivePoint.fromHex(identity.pubkey).toHex(true).toLowerCase()
+      if (!/^[0-9a-f]{66}$/.test(address)) {
+        throw new Error('ZEC Gas Station address unavailable')
+      }
+      return { family: 'zec', address }
+    } finally {
+      await restoreActiveSoftwareZcashBinding(wallet.keyDomainId, binding.globalUnlockEpoch).catch(
+        () => {}
+      )
+    }
+  }
+  return { family: wallet.signer.kind, address: wallet.signer.address }
 }
 
 /** Sign an unbound Gas Station funding request with the account's primary wallet. */
@@ -348,7 +486,7 @@ export async function signGasStationGasRequest(input: {
 }): Promise<{
   readonly time: number
   readonly signature: string
-  readonly signer_family?: 'zec' | 'evm' | 'near'
+  readonly signer_family?: 'zec' | 'evm' | 'near' | 'solana'
   readonly signer_address?: string
   readonly public_key?: string
   readonly nonce?: string

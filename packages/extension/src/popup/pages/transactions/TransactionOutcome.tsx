@@ -39,7 +39,11 @@ import { pendingHardwareRheaOrderId, rheaSwapClient } from '@/popup/services/rhe
 import { homeActivityPath } from '@/lib/wallet-entry'
 import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
+import {
+  usesWalletSigning,
+  runWalletConfirm,
+  authorizeWalletOrderStatus
+} from '@/popup/services/wallet-signing'
 import {
   confidentialFundingClient,
   getConfidentialFundingResult
@@ -669,7 +673,14 @@ export function TransactionOutcome() {
     if (!pendingOrder || pendingOrder !== orderToAuthorize || authorizingOrder) return
     setAuthorizingOrder(true)
     try {
-      if ((await rheaSwapClient.authorizeOrderStatus(pendingOrder)) !== false) {
+      if (data?.type !== 'swap') return
+      const authorized = await authorizeWalletOrderStatus(
+        usesWalletSigning(activeAccount?.walletSource),
+        homeActivityPath(data.activityDomain, pendingOrder),
+        () => rheaSwapClient.authorizeOrderStatus(pendingOrder)
+      )
+      if (authorized === 'handed-off') return
+      if (authorized !== false) {
         throw new Error('1Click authorization unavailable')
       }
       setOrderToAuthorize(null)

@@ -43,6 +43,11 @@ export const ledgerApprovalMessages = {
   statusWaiting: ['Waiting for signature', '서명 대기 중', '等待簽署'],
   statusPending: ['Pending', '대기 중', '等待處理'],
   openAppAction: ['Open the {app} app', '{app} 앱 열기', '開啟 {app} 應用程式'],
+  openAppRejected: [
+    'The request to open the {app} app was rejected on your Ledger.',
+    'Ledger에서 {app} 앱 열기 요청이 거부되었습니다.',
+    '您的 Ledger 已拒絕開啟 {app} 應用程式的請求。'
+  ],
   signingCouldNotStart: [
     'Ledger signing could not start',
     'Ledger 서명을 시작하지 못했습니다',

@@ -11,6 +11,11 @@ export type LedgerApprovalRead =
   | { readonly status: 'multiple-devices' }
   | { readonly status: 'ready' }
 
+export type LedgerOpenAppAttempt = {
+  readonly read: LedgerApprovalRead
+  readonly refused: boolean
+}
+
 export type LedgerApprovalSheet = 'connect' | 'locked' | 'blind-signing' | 'blocked' | null
 
 export type LedgerSignOutcome =
@@ -452,32 +457,53 @@ function nearMessageStatus(text: string, word: '6985' | '6901'): boolean {
   return new RegExp(`0x${word}\\b`, 'i').test(text)
 }
 
+function ledgerApprovalDeviceLocked(text: string, codes: ReadonlySet<string>): boolean {
+  return (
+    codes.has('5515') ||
+    codes.has('6982') ||
+    /SecurityStatusNotSatisfiedError|LockedDeviceError|DeviceLockedError/i.test(text) ||
+    /Device locked/i.test(text)
+  )
+}
+
+function ledgerApprovalOpenAppRefused(text: string, codes: ReadonlySet<string>): boolean {
+  return (
+    codes.has('5501') ||
+    /\bActionRefusedError\b/.test(text) ||
+    /Action refused on device/i.test(text)
+  )
+}
+
 export function ledgerApprovalReadFromError(
   error: unknown,
   expectedApp: string
 ): LedgerApprovalRead {
   if (isHardwareDeviceSelectionCancelled(error)) return { status: 'needs-permission' }
   const { text, codes } = collectLedgerApprovalErrorFields(error)
-  if (
-    codes.has('5515') ||
-    codes.has('6982') ||
-    /SecurityStatusNotSatisfiedError|LockedDeviceError/i.test(text)
-  ) {
+  if (ledgerApprovalDeviceLocked(text, codes)) {
     return { status: 'locked' }
   }
   if (codes.has('6901') || /\bDeviceBusyError\b/.test(text)) return { status: 'busy' }
   if (codes.has('6807') || /OpenAppCommandError|Unknown application name/i.test(text)) {
     return { status: 'app-missing', expectedApp }
   }
-  if (
-    codes.has('5501') ||
-    /\bActionRefusedError\b/.test(text) ||
-    /Action refused on device/i.test(text)
-  ) {
+  if (ledgerApprovalOpenAppRefused(text, codes)) {
     return { status: 'wrong-app', expectedApp }
   }
   if (isLedgerTransportUnavailable(error)) return { status: 'disconnected' }
   return { status: 'disconnected' }
+}
+
+export function ledgerApprovalOpenAppAttempt(
+  error: unknown,
+  expectedApp: string
+): LedgerOpenAppAttempt {
+  const read = ledgerApprovalReadFromError(error, expectedApp)
+  const { text, codes } = collectLedgerApprovalErrorFields(error)
+  return {
+    read,
+    refused: read.status === 'wrong-app' && ledgerApprovalOpenAppRefused(text, codes)
+  }
 }
 
 export function ledgerApprovalSignOutcome(
@@ -505,10 +531,7 @@ export function ledgerApprovalSignOutcome(
     statusWord,
     reviewedPayload: input.reviewedPayload,
     transportLost: isLedgerTransportUnavailable(error),
-    locked:
-      codes.has('5515') ||
-      codes.has('6982') ||
-      /SecurityStatusNotSatisfiedError|LockedDeviceError/i.test(text),
+    locked: ledgerApprovalDeviceLocked(text, codes),
     busy:
       codes.has('6901') ||
       nearMessageStatus(text, '6901') ||
