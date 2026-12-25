@@ -5370,8 +5370,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'AUTHORIZE_RHEA_ORDER_STATUS'
   ) {
     const interactive = message.type === 'AUTHORIZE_RHEA_ORDER_STATUS'
-    void accountContextTransition
-      .runActiveOperation(async () => {
+    const authorize = () =>
+      accountContextTransition.runActiveOperation(async () => {
         if (!rheaSwapTransactionMonitor) throw new Error('Swap monitor unavailable')
         return rheaOrderStatusAuthorization(
           message.transactionId as string,
@@ -5379,6 +5379,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           resolvePrivateWithdrawViewer
         )
       })
+    void (interactive ? runWithSigningHost(sender, authorize) : authorize())
       .then(result => {
         sendResponse({ result })
         if (interactive) void rheaSwapTransactionMonitor?.recheckNow().catch(() => {})
