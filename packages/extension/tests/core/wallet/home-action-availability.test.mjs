@@ -105,6 +105,7 @@ test('requires a supported signer for Public NEAR independently of Private suppo
     canSwapPrivate: false
   })
   for (const vendor of ['ledger', 'keystone']) {
+    const ledgerPrivate = vendor === 'ledger'
     expect(
       availability(
         account({
@@ -113,10 +114,10 @@ test('requires a supported signer for Public NEAR independently of Private suppo
         })
       )
     ).toEqual({
-      canDepositWithdraw: false,
-      canDepositWithdrawNear: false,
+      canDepositWithdraw: ledgerPrivate,
+      canDepositWithdrawNear: ledgerPrivate,
       canSwapPublic: vendor === 'ledger',
-      canSwapPrivate: false
+      canSwapPrivate: ledgerPrivate
     })
   }
 })

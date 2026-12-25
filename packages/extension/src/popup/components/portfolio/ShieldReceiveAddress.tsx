@@ -14,6 +14,7 @@ import {
 import {
   getSwapQuoteFailureMessage,
   getSwapQuoteNotice,
+  isSwapRouteUnavailable,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
 import type { Network } from '@/types'
@@ -406,10 +407,15 @@ export function ShieldReceiveAddress({
     } catch (cause) {
       if (mounted.current && scopeRef.current === requestScope) {
         const depositMessage = externalShieldDepositFailureMessage(cause)
+        const quoteFailure =
+          (cause as { depositStage?: unknown } | null)?.depositStage === 'quote' ||
+          isSwapRouteUnavailable(cause)
         setError(
           depositMessage === 'Enter a NEAR account'
             ? depositMessage
-            : getSwapQuoteFailureMessage(cause) || depositMessage
+            : quoteFailure
+              ? getSwapQuoteFailureMessage(cause) || depositMessage
+              : depositMessage
         )
       }
     } finally {

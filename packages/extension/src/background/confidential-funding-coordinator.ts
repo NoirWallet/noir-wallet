@@ -184,7 +184,7 @@ import {
 } from './confidential-funding-store'
 import {
   NativeZecIntentsSwapCoordinator,
-  type NativeZecActiveAccountSnapshot
+  type NativeZecActiveAccountReader
 } from './native-zec-intents-swap'
 import { ShieldDappCoordinator, shieldDappSiteFingerprint } from './shield-dapp-coordinator'
 import type { ShieldDappOperationReport } from '@/core/services/confidential-funding/shield-dapp-projection'
@@ -478,7 +478,7 @@ export interface ConfidentialFundingCoordinatorOptions {
   readonly assetMappings: readonly ConfidentialPortfolioAssetMapping[]
   readonly protocolTokens?: readonly SwapToken[]
   readonly getProtocolTokens?: () => readonly SwapToken[]
-  readonly getNativeZecActiveAccount?: () => NativeZecActiveAccountSnapshot
+  readonly getNativeZecActiveAccount?: NativeZecActiveAccountReader
   readonly quoteZcashShieldDeposit?: (
     deposit: ExternalShieldDeposit
   ) => Promise<ReviewedShieldZcashDeposit>
@@ -1635,7 +1635,7 @@ export class ConfidentialFundingCoordinator {
       } catch {
         throw new Error('External Shield deposit requires a transparent Zcash refund address')
       }
-      const active = this.options.getNativeZecActiveAccount?.()
+      const active = await this.options.getNativeZecActiveAccount?.()
       if (
         !active ||
         active.network !== input.network ||
@@ -2353,7 +2353,7 @@ export class ConfidentialFundingCoordinator {
     clusterFeeOnly: true
   ): Promise<FundingNetworkFee | null>
   async preview(value: PrepareConfidentialFundingInput, clusterFeeOnly = false) {
-    const input = this.parseInput(value)
+    const input = await this.parseInput(value)
     const allowedPreviewOperations: readonly string[] = clusterFeeOnly
       ? ['cluster', 'deposit', 'withdraw', 'swap']
       : ['cluster', 'deposit', 'withdraw', 'swap']
@@ -2851,7 +2851,7 @@ export class ConfidentialFundingCoordinator {
     recoverSoftwareAuthorization: boolean,
     dappSiteFingerprint?: string
   ): Promise<ConfidentialFundingReview> {
-    const input = this.parseInput(value)
+    const input = await this.parseInput(value)
     if (
       input.externalRecipient !== undefined &&
       parseChainId(input.destination.chainId).namespace === 'solana' &&
@@ -5327,15 +5327,17 @@ export class ConfidentialFundingCoordinator {
     }
   }
 
-  private parseInput(value: PrepareConfidentialFundingInput): PrepareConfidentialFundingInput & {
-    readonly source: PrepareConfidentialFundingInput['source'] & {
-      readonly chainId: ChainId
+  private async parseInput(value: PrepareConfidentialFundingInput): Promise<
+    PrepareConfidentialFundingInput & {
+      readonly source: PrepareConfidentialFundingInput['source'] & {
+        readonly chainId: ChainId
+      }
+      readonly destination: PrepareConfidentialFundingInput['destination'] & {
+        readonly chainId: ChainId
+      }
     }
-    readonly destination: PrepareConfidentialFundingInput['destination'] & {
-      readonly chainId: ChainId
-    }
-  } {
-    this.assertOwnZcashFundingRecipient(value)
+  > {
+    await this.assertOwnZcashFundingRecipient(value)
     const sourceChain = parseChainId(value.source.chainId)
     const destinationChain = parseChainId(value.destination.chainId)
     const zcashChainId = getZcashChainId(this.options.network)
@@ -6380,7 +6382,7 @@ export class ConfidentialFundingCoordinator {
           current.purpose === 'native-zec-swap' &&
           hasTransparentIncludingUnifiedEncoding(current.destination.address, current.network)
         )
-          this.assertOwnZcashFundingRecipient(current)
+          await this.assertOwnZcashFundingRecipient(current)
         try {
           const submitted = await this.options.api.submitIntent(
             requestRow.signed_payload,
@@ -8176,7 +8178,7 @@ export class ConfidentialFundingCoordinator {
       }
       identity = nearIdentity
     }
-    this.assertOwnZcashFundingRecipient(plan)
+    await this.assertOwnZcashFundingRecipient(plan)
     const nearRouteChanged = nearCluster
       ? await this.nearClusterRouteChanged(plan, routeIdentity)
       : false
@@ -8268,7 +8270,7 @@ export class ConfidentialFundingCoordinator {
     return identity
   }
 
-  private assertOwnZcashFundingRecipient(value: {
+  private async assertOwnZcashFundingRecipient(value: {
     readonly purpose?: ConfidentialFundingPurpose
     readonly operation?: string
     readonly sourceDomain?: string
@@ -8283,12 +8285,12 @@ export class ConfidentialFundingCoordinator {
       readonly protocolAssetId: string
     }
     readonly externalRecipient?: string
-  }): void {
+  }): Promise<void> {
     if (value.purpose === undefined) return
     const sameAssetSwap = value.purpose === 'same-asset-zec-swap'
     const isMove = value.purpose === 'move' || sameAssetSwap
     const isNativeZecSwap = value.purpose === 'native-zec-swap'
-    const active = this.options.getNativeZecActiveAccount?.()
+    const active = await this.options.getNativeZecActiveAccount?.()
     const network = this.options.network
     const chainId = getZcashChainId(network)
     const assetId = `${chainId}/slip44:133`

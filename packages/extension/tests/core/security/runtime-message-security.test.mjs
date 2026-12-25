@@ -2569,4 +2569,42 @@ test.describe('Runtime message security', () => {
       false
     )
   })
+
+  test('admits a wallet-host request to open the Ledger Incognito tab', () => {
+    const message = { type: 'OPEN_LEDGER_INCOGNITO_TAB', requestId: 'request-1' }
+    const hostSender = {
+      id: extensionId,
+      origin: `chrome-extension://${extensionId}`,
+      url: `chrome-extension://${extensionId}/index.html?surface=hardware-wallet`,
+      frameId: 0,
+      tab: {
+        id: 4,
+        windowId: 8,
+        url: `chrome-extension://${extensionId}/index.html?surface=hardware-wallet`
+      }
+    }
+    const incognitoSender = {
+      ...hostSender,
+      url: `chrome-extension://${extensionId}/index.html`,
+      tab: {
+        ...hostSender.tab,
+        url: `chrome-extension://${extensionId}/index.html#/hardware/ledger-incognito?requestId=request-1`
+      }
+    }
+    expect(parseTrustedExtensionRuntimeMessage(message)).toEqual(message)
+    expect(() =>
+      parseTrustedExtensionRuntimeMessage({ type: 'OPEN_LEDGER_INCOGNITO_TAB' })
+    ).toThrow(/schema/i)
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, tabId: 4 })).toThrow(/schema/i)
+    expect(() => parseTrustedExtensionRuntimeMessage({ ...message, requestId: '' })).toThrow(
+      /schema/i
+    )
+    expect(isTrustedRuntimeMessageSender(message.type, hostSender, extensionId)).toBe(true)
+    expect(isOwnExtensionRouteSender(incognitoSender, extensionId, '/hardware/ledger-incognito')).toBe(
+      true
+    )
+    expect(isOwnExtensionRouteSender(hostSender, extensionId, '/hardware/ledger-incognito')).toBe(
+      false
+    )
+  })
 })

@@ -9,10 +9,12 @@ import {
 } from '@/lib/ledger/device'
 import type { LedgerDeviceSigningResponse } from '@/core/keyring/protocol/ledger-signing'
 import {
+  ledgerApprovalOpenAppAttempt,
   ledgerApprovalReadFromError,
   ledgerApprovalSignOutcome,
   ledgerInteractionReviewsPayload,
   type LedgerApprovalRead,
+  type LedgerOpenAppAttempt,
   type LedgerSignOutcome
 } from './ledger-approval-status'
 import { selectSilentLedgerDevice } from './ledger-sign-link'
@@ -74,25 +76,28 @@ export async function openLedgerApprovalApp(input: {
   readonly device?: DiscoveredDevice
   readonly expectedApp: string
   readonly signal?: AbortSignal
-}): Promise<LedgerApprovalRead> {
+}): Promise<LedgerOpenAppAttempt> {
   let device = input.device
   if (!device) {
     const listed = await listPermittedLedgerDevices(input.transport, input.signal)
     device = selectSilentLedgerDevice(listed) ?? undefined
     if (!device) {
-      return listed.length > 1 ? { status: 'multiple-devices' } : { status: 'needs-permission' }
+      return {
+        read: listed.length > 1 ? { status: 'multiple-devices' } : { status: 'needs-permission' },
+        refused: false
+      }
     }
   }
   try {
     return await withLedgerSession(
       { transport: input.transport, device, signal: input.signal },
       async ({ dmk, sessionId }) => {
-        await openLedgerApp(dmk, sessionId, input.expectedApp, input.signal)
-        return { status: 'ready' }
+        await openLedgerApp(dmk, sessionId, input.expectedApp, input.signal, undefined, 0)
+        return { read: { status: 'ready' }, refused: false }
       }
     )
   } catch (error) {
-    return ledgerApprovalReadFromError(error, input.expectedApp)
+    return ledgerApprovalOpenAppAttempt(error, input.expectedApp)
   }
 }
 

@@ -55,6 +55,12 @@ import { IncognitoSetupButton } from '@/popup/components/account/IncognitoSetupB
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 
+function missingFamilyRowLabel(family: string) {
+  if (family === 'evm') return 'Ethereum & EVM'
+  if (family === 'zcash') return 'Zcash'
+  return family.toUpperCase()
+}
+
 interface AddressQrTarget {
   readonly network: AccountNetworkView
   readonly address: AccountNetworkAddressView
@@ -495,10 +501,9 @@ function AccountAddressesList({
     canManageNetworks && account
       ? availableFamilies.filter(
           family =>
-            (family === 'zcash' || family === incognito.addFamily) &&
             !isAccountNetworkEnabled(account, network, family) &&
             (!networkQuery.trim() ||
-              (family === 'evm' ? 'Ethereum & EVM' : family)
+              missingFamilyRowLabel(family)
                 .toLowerCase()
                 .includes(networkQuery.trim().toLowerCase()))
         )
@@ -643,7 +648,7 @@ function AccountAddressesList({
           <ChainIcon chain={family} width={32} height={32} className="shrink-0 rounded-lg" />
         )}
         <span className="min-w-0 flex-1 truncate text-base font-medium">
-          {family === 'evm' ? 'Ethereum & EVM' : name}
+          {missingFamilyRowLabel(family)}
         </span>
         <Button
           type="button"
@@ -722,7 +727,9 @@ function AccountAddressesList({
             )}
             {missingFamilies.includes('zcash') && renderMissingFamily('zcash')}
             {otherNetworks.filter(network => network.chain.family === 'zcash').map(renderNetwork)}
-            {missingFamilies.filter(family => family !== 'zcash').map(renderMissingFamily)}
+            {missingFamilies
+              .filter(family => family !== 'zcash' && family !== 'near')
+              .map(renderMissingFamily)}
             {showOtherChains && (
               <div className="mt-3 flex min-h-10 min-w-0 items-center justify-between gap-2 border-t border-border/40 pt-2">
                 <h2 className="min-w-0 text-sm text-wallet-secondary">
@@ -896,6 +903,7 @@ function AccountAddressesList({
               </div>
             )}
             {otherChainNetworks.map(renderNetwork)}
+            {missingFamilies.includes('near') && renderMissingFamily('near')}
           </div>
         )}
       </div>

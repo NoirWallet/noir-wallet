@@ -16,7 +16,7 @@ describe('NEAR private execution capability', () => {
       [{ kind: 'private-key', chainFamily: 'bip122', accountIndex: 0 }, false],
       [{ kind: 'private-key', chainFamily: 'solana', accountIndex: 0 }, false],
       [{ kind: 'hardware' }, false],
-      [{ kind: 'hardware', vendor: 'ledger', capabilities: ['near'] }, false],
+      [{ kind: 'hardware', vendor: 'ledger', capabilities: ['near'] }, true],
       [{ kind: 'hardware', vendor: 'keystone', capabilities: ['near'] }, false],
       [null, false],
       [undefined, false]
