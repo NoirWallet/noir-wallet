@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
+import { Button } from '../ui/button'
 import { SearchInput } from '../ui/input'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { ChainIcon } from './ChainIcon'
 import { PageHeader } from './PageHeader'
+import { useNavigate } from '../../provider/Router'
 import { useTranslation } from '@/i18n'
 
 export interface ChainSelectorOption {
@@ -49,6 +51,7 @@ export function ChainSelector({
   enabledFirst = false
 }: ChainSelectorProps) {
   const { t } = useTranslation()
+  const { navigate } = useNavigate()
   const title = customTitle ?? t('common.selectNetwork')
   const [search, setSearch] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -112,7 +115,7 @@ export function ChainSelector({
             className="h-[45px] rounded-xl border-white/5 bg-card"
           />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {label && <p className="px-4 pt-2 pb-1 text-xs text-muted">{label}</p>}
           <div role="radiogroup" aria-label={title}>
             {filtered.map(option => (
@@ -184,6 +187,22 @@ export function ChainSelector({
               )}
             </div>
           )}
+        </div>
+        <div className="shrink-0 px-4 pt-2 pb-5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="wallet"
+            className="w-full font-normal"
+            disabled={pendingId !== null}
+            onClick={() => {
+              onOpenChange(false)
+              navigate('/networks')
+            }}
+          >
+            <Icon icon="lucide:settings" width={16} height={16} aria-hidden="true" />
+            {t('common.manageNetworks')}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
