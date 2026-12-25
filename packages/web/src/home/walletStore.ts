@@ -15,17 +15,37 @@ export function isHandheld(device: { userAgent: string; maxTouchPoints?: number 
 }
 const HANDHELD = typeof navigator !== 'undefined' && isHandheld(navigator)
 
-/** Fired on the window by an install link on a phone or tablet; ComputerNote.tsx answers it */
-export const COMPUTER_NEEDED = 'noir:computer-needed'
+/** The browser's client hints, which only Chromium browsers have (missing from TypeScript's types) */
+type ClientHints = { userAgentData?: { brands: readonly { brand: string }[] } }
+
+/**
+ * Whether this is Google Chrome, which the wallet is made for. Edge, Brave and Opera give their own
+ * names here, and Chromium builds such as Ungoogled Chromium give none; Firefox and Safari have no
+ * client hints at all.
+ */
+function isChrome({ userAgentData }: ClientHints): boolean {
+  return userAgentData?.brands.some(({ brand }) => brand === 'Google Chrome') ?? false
+}
+
+function installNeeds(): 'computer' | 'chrome' | null {
+  if (typeof navigator === 'undefined') return null
+  if (HANDHELD) return 'computer'
+  return isChrome(navigator as ClientHints) ? null : 'chrome'
+}
+/** What this visitor still needs before the wallet can be installed; null when nothing is missing */
+export const INSTALL_NEEDS = installNeeds()
+
+/** Fired on the window by an install link while INSTALL_NEEDS is set; ComputerNote.tsx answers it */
+export const SHOW_INSTALL_NOTE = 'noir:install-note'
 
 export const walletLinkProps = {
   href: WALLET_STORE_URL,
   target: '_blank',
   rel: 'noopener noreferrer',
   onClick: (event: { preventDefault: () => void }) => {
-    if (!HANDHELD) return
+    if (!INSTALL_NEEDS) return
     event.preventDefault()
-    window.dispatchEvent(new Event(COMPUTER_NEEDED))
+    window.dispatchEvent(new Event(SHOW_INSTALL_NOTE))
   }
 } as const
 

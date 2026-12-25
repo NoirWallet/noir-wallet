@@ -1,6 +1,6 @@
-/* The note an install link opens on a phone or tablet (ComputerNote.tsx): a native dialog over a
-   dimmed, blurred page, in the look of the Public Review on /feedback. It sits outside the pages, so
-   it sets its own type. */
+/* The note an install link opens on a phone or tablet, or in another browser than Chrome
+   (ComputerNote.tsx): a native dialog over a dimmed, blurred page, in the look of the Public Review
+   on /feedback. It sits outside the pages, so it sets its own type. */
 .cn {
   width: min(400px, calc(100% - 32px));
   max-width: none;
@@ -66,6 +66,14 @@
   margin-top: 16px;
   font-size: 14px;
   color: var(--mute-2);
+}
+.cn-fine a {
+  color: var(--mute-2);
+  text-underline-offset: 3px;
+}
+.cn-fine a:hover,
+.cn-fine a:focus-visible {
+  color: #fff;
 }
 /* Close: no outline, just a soft round backdrop on hover and keyboard focus */
 .cn-close {

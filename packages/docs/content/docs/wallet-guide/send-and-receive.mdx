@@ -6,12 +6,15 @@ icon: Send
 
 ## Receive ZEC
 
-From **Public**, select **Receive** to copy a transparent Zcash address. For a shielded address, select [Zcash Shield](/wallet-guide/shielded-funds#zcash-shield) from **Shield**.
+From **Public**, select **Receive** to see your Zcash addresses, each with its label. To receive into **Shield**, use [Zcash Shield](/wallet-guide/shielded-funds#zcash-shield).
 
-| Address     | On-chain privacy                                  | Use when                                     |
-| ----------- | ------------------------------------------------- | -------------------------------------------- |
-| Shielded    | Amount and address details are protected by Zcash | The sender supports shielded Zcash addresses |
-| Transparent | Transaction details are public                    | Compatibility requires a transparent address |
+| Label            | Starts with | On-chain privacy                                  | Use when                                           |
+| ---------------- | ----------- | ------------------------------------------------- | -------------------------------------------------- |
+| **Shield**       | `u1`        | Amount and address details are protected by Zcash | The sender supports shielded Zcash addresses       |
+| **Quantum-Safe** | `tu1`       | Transaction details are public                    | You receive in public and the sender accepts it    |
+| **Legacy**       | `t1`        | Transaction details are public                    | An exchange or wallet doesn't accept `tu1` or `u1` |
+
+Quantum-Safe funds are spent with post-quantum signatures. That protects them against future quantum computers, not from being seen. To show the Legacy address, select the arrow beside the Quantum-Safe one. Accounts on a hardware wallet have no Quantum-Safe address.
 
 Copy the full address or let the sender scan the QR code. Verify the beginning and end of the address after pasting.
 
