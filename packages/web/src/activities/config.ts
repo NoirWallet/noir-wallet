@@ -5,7 +5,7 @@ export const ACTIVITIES_API_ORIGINS = {
 
 export type ActivitiesApiEnv = keyof typeof ACTIVITIES_API_ORIGINS
 
-export const CHRISTMAS_API_ENV: ActivitiesApiEnv = 'test'
+export const CHRISTMAS_API_ENV: ActivitiesApiEnv = 'production'
 export const SHIELD_WIN_API_ENV: ActivitiesApiEnv = 'production'
 
 export function shieldScratchApiBase(): string {
