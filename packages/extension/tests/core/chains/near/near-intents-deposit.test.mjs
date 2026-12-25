@@ -31,6 +31,7 @@ import {
   ChromeSessionNearPendingTransferStore,
   NearTransferOrchestrator,
   computeNearTransactionFingerprint,
+  estimateNearConfidentialDepositDebit,
   estimateNearConfidentialDepositNetworkFee,
   formatNearBalanceShortage,
   parsePreparedNearConfidentialFungibleDeposit,
@@ -931,6 +932,24 @@ test('previews the NEAR cluster network fee without an access key', async () => 
   expect(state.calls.some(call => call.startsWith('key:') || call.startsWith('account:'))).toBe(
     false
   )
+
+  state.calls = []
+  const debit = await estimateNearConfidentialDepositDebit({
+    chainId,
+    assetId: NEAR_MAINNET_NATIVE_ASSET_ID,
+    signerId,
+    depositAddress,
+    amountRaw,
+    rpc: rpc(state)
+  })
+  expect(debit).toEqual({
+    expectedFeeYocto: prepared.expectedFeeYocto,
+    maximumFeeYocto: prepared.maximumFeeYocto,
+    storageReserveYocto: prepared.storageReserveYocto,
+    attachedDepositsYocto: amountRaw
+  })
+  expect(state.calls.some(call => call.startsWith('key:'))).toBe(false)
+  expect(state.calls).toContain(`account:${signerId}`)
 
   const wrappedState = {
     calls: [],

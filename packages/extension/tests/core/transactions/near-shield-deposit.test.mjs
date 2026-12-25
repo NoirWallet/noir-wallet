@@ -636,22 +636,17 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       },
       adapter: {
         kind: 'near',
-        async prepareDeposit(input) {
-          state.prepared += 1
-          state.feeCalls.push(input)
-          return {
-            commandId: 'near-cluster-fee',
-            preparedTransfer: {
-              maximumFeeYocto: '2100000000000000000000',
-              storageReserveYocto: '1000000000000000000000',
-              wrapAmountYocto: '0',
-              storageFeeYocto: '0'
-            }
-          }
+        async prepareDeposit() {
+          throw new Error('cluster fee preview must not prepare a deposit')
         },
         async estimateNetworkFee(input) {
           state.feeCalls.push(input)
-          return '2100000000000000000000'
+          return {
+            expectedFeeYocto: '541000000000000000000',
+            maximumFeeYocto: '2100000000000000000000',
+            storageReserveYocto: '1000000000000000000000',
+            attachedDepositsYocto: '0'
+          }
         },
         async confirmDeposit() {
           throw new Error('cluster preview must not confirm a deposit')
@@ -760,7 +755,7 @@ test('NEAR Incognito cluster preview uses the Shield confidential principal', as
       storageReserveRaw: '1000000000000000000000',
       attachedDepositsRaw: '0'
     })
-    expect(state.prepared).toBe(1)
+    expect(state.prepared).toBe(0)
     expect(state.plans).toBe(0)
     expect(state.feeCalls).toEqual([
       expect.objectContaining({
@@ -870,7 +865,12 @@ test('NEAR Incognito cluster quote uses the EVM principal when the NEAR key is M
           throw new Error('cluster fee preview must not prepare a deposit')
         },
         async estimateNetworkFee() {
-          return '2100000000000000000000'
+          return {
+            expectedFeeYocto: '541000000000000000000',
+            maximumFeeYocto: '2100000000000000000000',
+            storageReserveYocto: '1000000000000000000000',
+            attachedDepositsYocto: '0'
+          }
         },
         async confirmDeposit() {
           throw new Error('cluster fee preview must not confirm a deposit')

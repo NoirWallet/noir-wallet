@@ -2375,7 +2375,7 @@ function DepositWithdrawForm({
   }, [stationCoversGas])
   const clusterNetworkFee = useBalanceTransferEstimate({
     enabled:
-      clusterQuoted &&
+      quoteClusterMethod &&
       Boolean(estimateAmountRaw) &&
       !preparingShield &&
       (selected?.chain.chain.family === 'evm' || selected?.chain.chain.family === 'near'),
@@ -2456,7 +2456,7 @@ function DepositWithdrawForm({
       ? clusterNetworkFeeDetails(displayedDepositNetworkFee)
       : (directEstimate.value?.sourceEvmFee ?? null)
   const formNetworkFeePending = clusterSelected
-    ? clusterEstimate.loading || !clusterNetworkFee
+    ? !clusterNetworkFee
     : depositSelected
       ? !formNetworkFee && (depositEstimate.loading || depositNetworkFeeEstimate.loading)
       : directEstimate.loading
