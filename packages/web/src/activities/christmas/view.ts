@@ -256,7 +256,7 @@ export function rulesContent(campaign: ScratchCampaign | null): RulesContent {
           { lead: 'Connect.', text: 'Connect your Noir Wallet on this page.' },
           {
             lead: 'Check your cards.',
-            text: 'See how many scratch cards you’ve earned from past eligible EVM shields.'
+            text: 'See how many scratch cards you’ve earned from eligible EVM shields made during the campaign.'
           },
           {
             lead: 'Share to unlock.',
@@ -291,15 +291,11 @@ export function rulesContent(campaign: ScratchCampaign | null): RulesContent {
           },
           {
             lead: 'One-time bonus.',
-            text: 'Each X account can earn only one bonus scratch card during the campaign.'
+            text: 'Each wallet can earn only one bonus scratch card during the campaign.'
           },
           {
             lead: 'Single use.',
             text: 'Each scratch card can be used only once and only by the wallet that earned it.'
-          },
-          {
-            lead: 'No recycling.',
-            text: 'Unshielding and re-shielding the same funds does not earn additional scratch cards.'
           },
           {
             lead: 'USD valuation.',
@@ -342,12 +338,9 @@ export function rulesContent(campaign: ScratchCampaign | null): RulesContent {
         title: 'Disclaimer',
         items: [
           {
-            text: [
-              { text: 'The campaign ends on ' },
-              { text: endLabel, bold: true },
-              { text: ', or earlier if the prize pool is exhausted.' }
-            ]
+            text: [{ text: 'The campaign ends on ' }, { text: endLabel, bold: true }, { text: '.' }]
           },
+          { text: 'Each prize tier has a limited number of winners.' },
           { text: 'All unused scratch cards expire when the campaign ends.' },
           {
             text: 'Prize amounts, winning odds, and the total prize pool are displayed on the campaign page.'

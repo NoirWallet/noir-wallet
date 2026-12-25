@@ -58,7 +58,7 @@ import {
 const CARD_REFRESH_COOLDOWN_MS = 60_000
 const PUBLIC_TOOLTIP_SRC = '/activities/shared/select-public-tooltip.png'
 const CONNECT_HINT =
-  'Connect your wallet to see the scratch cards you’ve earned from past EVM shields.'
+  'Connect your wallet to see the scratch cards you’ve earned from eligible EVM shields made during the campaign.'
 const PHONE_HINT = 'Noir Wallet runs in desktop Chrome.'
 const INSTALL_HINT = 'Installed it just now? Refresh this page.'
 
