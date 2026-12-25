@@ -854,6 +854,25 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
         settleRemoteHandoffRef.current()
         return
       }
+      if (type === 'LEDGER_INCOGNITO_COMPLETED') {
+        const requestId = Reflect.get(message, 'requestId')
+        const handoff = handoffRef.current
+        if (!handoff || typeof requestId !== 'string') return
+        const work = readLedgerWalletWork(handoff.workId)
+        if (!work || work.kind !== 'incognito' || work.requestId !== requestId) return
+        settleRemoteHandoffRef.current()
+        return
+      }
+      if (type === 'LEDGER_INCOGNITO_CANCELLED') {
+        const requestId = Reflect.get(message, 'requestId')
+        const handoff = handoffRef.current
+        if (!handoff || typeof requestId !== 'string') return
+        const work = readLedgerWalletWork(handoff.workId)
+        if (!work || work.kind !== 'incognito' || work.requestId !== requestId) return
+        failRemoteHandoffRef.current('Ledger Incognito confirmation was cancelled')
+        cancelLedgerWalletSession()
+        return
+      }
       if (type === 'LEDGER_SIGNING_CANCELLED') {
         cancelLedgerWalletSession()
         handoffRef.current = null
@@ -953,16 +972,22 @@ export function LedgerSigningHostRuntime({ walletId }: { readonly walletId: stri
     )
     const work = active ? readLedgerWalletWork(active.id) : listLedgerWalletWork()[0]
     if (!work || handoffRef.current) return
-    if (work.kind === 'incognito') {
-      setError('Connect your Ledger over USB to confirm this address.')
-      return
-    }
     handoffRef.current = { workId: work.id }
     setHandoffActive(true)
     lifetime.current.abort()
     lifetime.current = new AbortController()
     resetApproval()
     try {
+      if (work.kind === 'incognito') {
+        const response: unknown = await chrome.runtime.sendMessage({
+          type: 'OPEN_LEDGER_INCOGNITO_TAB',
+          requestId: work.requestId
+        })
+        const reported =
+          response && typeof response === 'object' ? Reflect.get(response, 'error') : undefined
+        if (typeof reported === 'string' && reported.trim()) throw new Error(reported)
+        return
+      }
       if (work.kind === 'coordinator') {
         const response: unknown = await chrome.runtime.sendMessage({
           type: 'OPEN_LEDGER_SIGNING_TAB',

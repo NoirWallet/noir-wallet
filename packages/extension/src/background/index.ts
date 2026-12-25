@@ -4,6 +4,7 @@ import {
   cancelLedgerIncognitoRequest,
   cancelLedgerIncognitoRequestsForHost,
   getLedgerIncognitoRequest,
+  openLedgerIncognitoTab,
   registerIncognitoDeviceTabLifecycle,
   submitLedgerIncognitoResponse
 } from './hardware/incognito-device'
@@ -3522,6 +3523,13 @@ function acceptsLedgerSigningSender(sender: chrome.runtime.MessageSender): boole
   )
 }
 
+function acceptsLedgerIncognitoSender(sender: chrome.runtime.MessageSender): boolean {
+  return (
+    senderIsRegisteredSigningHost(sender) ||
+    isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/ledger-incognito')
+  )
+}
+
 function acceptsHardwarePcztSender(sender: chrome.runtime.MessageSender): boolean {
   return (
     isOwnExtensionRouteSender(sender, chrome.runtime.id, '/hardware/sign') ||
@@ -4041,6 +4049,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       'SUBMIT_LEDGER_INCOGNITO_RESPONSE',
       'CANCEL_LEDGER_INCOGNITO_REQUEST',
       'OPEN_LEDGER_SIGNING_TAB',
+      'OPEN_LEDGER_INCOGNITO_TAB',
       'REGISTER_LEDGER_WALLET_HOST',
       'UNREGISTER_LEDGER_WALLET_HOST',
       'GET_LEDGER_PROVISIONING_CREDENTIAL',
@@ -4101,6 +4110,20 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
       )
     return true
   }
+  if (message.type === 'OPEN_LEDGER_INCOGNITO_TAB') {
+    if (!senderIsRegisteredSigningHost(sender)) {
+      sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
+      return true
+    }
+    void openLedgerIncognitoTab(message.requestId, sender)
+      .then(() => sendResponse({ result: true }))
+      .catch(error =>
+        sendResponse({
+          error: error instanceof Error ? error.message : 'Ledger Incognito confirmation failed'
+        })
+      )
+    return true
+  }
   if (
     message.type === 'GET_LEDGER_SIGNING_REQUEST' ||
     message.type === 'SUBMIT_LEDGER_SIGNING_RESPONSE' ||
@@ -4130,7 +4153,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'SUBMIT_LEDGER_INCOGNITO_RESPONSE' ||
     message.type === 'CANCEL_LEDGER_INCOGNITO_REQUEST'
   ) {
-    if (!senderIsRegisteredSigningHost(sender)) {
+    if (!acceptsLedgerIncognitoSender(sender)) {
       sendResponse({ error: 'Unauthorized Ledger Incognito sender' })
       return true
     }
