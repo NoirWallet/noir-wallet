@@ -44,6 +44,7 @@ export const commonMessages = {
   switchingNetwork: ['Switching network', '네트워크 전환 중', '正在切換網路'],
   loadingNetworks: ['Loading networks', '네트워크 불러오는 중', '正在載入網路'],
   noNetworksFound: ['No networks found', '검색 결과가 없습니다', '找不到符合的網路'],
+  manageNetworks: ['Manage networks', '네트워크 관리', '管理網路'],
   comingSoon: ['Coming soon', '출시 예정', '即將推出'],
   selectToken: ['Select Token', '토큰 선택', '選擇代幣'],
   chooseAsset: ['Choose an asset', '자산을 선택하세요', '請選擇資產'],

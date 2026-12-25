@@ -1,3 +1,4 @@
+import { base58 } from '@scure/base'
 import type { AssetRef, ChainRef } from './rhea-swap-protocol'
 import { parseSigningSummary } from '@/core/keyring/domain'
 import { parseTransactionGraph } from '@/core/transactions/domain'
@@ -17,6 +18,10 @@ import {
   type RheaSwapNearTransactionBatchReview,
   type RheaSwapSignedOrderResult,
   type RheaSwapQuoteView,
+  type OmniAccountAction,
+  type OmniAccountResult,
+  type OmniPaymentTransaction,
+  type OmniSetupFee,
   type RheaSwapReviewView,
   type RheaSwapSubmissionView,
   type RheaSwapToken
@@ -542,6 +547,113 @@ export function parseRheaSwapQuoteView(value: unknown): RheaSwapQuoteView {
     receivedAt: value.receivedAt,
     expiresAt: value.expiresAt
   })
+}
+
+function readFeeToken(value: unknown): OmniSetupFee['token'] {
+  if (value !== 'USDC' && value !== 'USDT') throw new Error('Invalid setup fee token')
+  return value
+}
+
+export function parseOmniAccountAction(value: unknown): OmniAccountAction {
+  if (!isRecord(value)) throw new Error('Invalid Omni Trade action')
+  const { kind } = value
+  if (kind === 'check') {
+    assertKeys(value, ['kind'], [], 'Omni Trade check')
+    return { kind }
+  }
+  if (kind === 'create' || kind === 'upgrade') {
+    assertKeys(
+      value,
+      kind === 'create' ? ['kind', 'token', 'maxAmount'] : ['kind', 'maxAmount'],
+      [],
+      'Omni Trade confirmation'
+    )
+    const maxAmount = readRawAmount(value.maxAmount, 'Maximum fee')
+    return kind === 'create'
+      ? { kind, token: readFeeToken(value.token), maxAmount }
+      : { kind, maxAmount }
+  }
+  throw new Error('Invalid Omni Trade action')
+}
+
+export function parseOmniPaymentTransaction(value: unknown): OmniPaymentTransaction {
+  if (!isRecord(value)) throw new Error('Invalid MCA payment')
+  assertKeys(value, ['chainId', 'hash'], [], 'MCA payment')
+  const chainId = parseChainId(readString(value.chainId, 'MCA payment chain', 64)).id
+  const hash = readString(value.hash, 'MCA payment hash', 88)
+  const valid = chainId.startsWith('solana:')
+    ? base58.decode(hash).length === 64
+    : chainId.startsWith('eip155:') && /^0x[\da-fA-F]{64}$/.test(hash)
+  if (!valid) throw new Error('Invalid MCA payment hash')
+  return { chainId, hash }
+}
+
+export function parseOmniAccountResult(value: unknown): OmniAccountResult {
+  if (!isRecord(value)) throw new Error('Invalid Omni Trade response')
+  const { kind } = value
+  if (kind === 'ready') {
+    assertKeys(
+      value,
+      ['kind', 'quote', 'payloadFingerprint', 'mcaAccountId', 'sender'],
+      [],
+      'Omni Trade review'
+    )
+    const payloadFingerprint = readString(value.payloadFingerprint, 'Omni Trade fingerprint', 64)
+    if (!/^[a-f0-9]{64}$/.test(payloadFingerprint))
+      throw new Error('Invalid Omni Trade fingerprint')
+    return {
+      kind,
+      quote: parseRheaSwapQuoteView(value.quote),
+      payloadFingerprint,
+      sender: readString(value.sender, 'Omni Trade sender', 64),
+      mcaAccountId: readString(value.mcaAccountId, 'Omni Trade account', 64)
+    }
+  }
+  if (kind === 'creating') {
+    assertKeys(value, ['kind'], ['transaction'], 'Omni Trade receipt')
+    return value.transaction === undefined
+      ? { kind }
+      : { kind, transaction: parseOmniPaymentTransaction(value.transaction) }
+  }
+  if (kind === 'upgrading') {
+    assertKeys(value, ['kind'], [], 'Omni Trade upgrade')
+    return { kind }
+  }
+  if (kind === 'upgrade') {
+    assertKeys(value, ['kind', 'amount'], [], 'Omni Trade upgrade')
+    return { kind, amount: readRawAmount(value.amount, 'Upgrade fee') }
+  }
+  if (
+    kind === 'create' &&
+    Array.isArray(value.fees) &&
+    value.fees.length > 0 &&
+    value.fees.length <= 2
+  ) {
+    assertKeys(value, ['kind', 'fees'], [], 'Omni Trade setup')
+    const fees = value.fees.map((fee): OmniSetupFee => {
+      if (
+        !isRecord(fee) ||
+        typeof fee.decimals !== 'number' ||
+        !Number.isInteger(fee.decimals) ||
+        fee.decimals < 0 ||
+        fee.decimals > 18
+      )
+        throw new Error('Invalid setup fee')
+      assertKeys(fee, ['token', 'amount', 'decimals'], ['balance'], 'Omni Trade setup fee')
+      return {
+        token: readFeeToken(fee.token),
+        amount: readRawAmount(fee.amount, 'Setup fee'),
+        decimals: fee.decimals,
+        ...(fee.balance === undefined
+          ? {}
+          : { balance: readRawAmount(fee.balance, 'Fee token balance') })
+      }
+    })
+    if (new Set(fees.map(fee => fee.token)).size !== fees.length)
+      throw new Error('Duplicate setup fee token')
+    return { kind, fees }
+  }
+  throw new Error('Invalid Omni Trade response')
 }
 
 function parseExecution(value: unknown): RheaSwapExecutionView {

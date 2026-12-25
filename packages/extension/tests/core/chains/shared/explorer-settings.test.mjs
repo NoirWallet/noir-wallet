@@ -21,11 +21,7 @@ import {
   getExplorerPresets,
   getExplorerSelection
 } from '../../../../src/popup/services/explorer-settings-model.ts'
-import {
-  formatChainAddressExplorerUrl,
-  formatChainAssetExplorerUrl,
-  formatChainTransactionExplorerUrl
-} from '../../../../src/popup/services/chain-explorer.ts'
+import { formatExplorerUrl } from '../../../../src/lib/format.ts'
 
 const option = network => ({
   chainId: network.chainId,
@@ -89,25 +85,27 @@ test('every bundled alternative survives persistence and opens transaction, addr
         )
         setActiveChainEndpointSettings(saved)
         assert.equal(
-          formatChainTransactionExplorerUrl(chain.chainId, 'hash /1', mode),
+          formatExplorerUrl(chain.chainId, 'hash /1', 'transaction', mode),
           `${preset.baseUrl}/tx/hash%20%2F1`
         )
         assert.equal(
-          formatChainAddressExplorerUrl(chain.chainId, '0x123', mode),
+          formatExplorerUrl(chain.chainId, '0x123', 'account', mode),
           `${preset.baseUrl}/address/0x123`
         )
         assert.equal(
-          formatChainAssetExplorerUrl(
+          formatExplorerUrl(
             chain.chainId,
             { kind: 'token', namespace: 'erc20', reference: '0x456' },
+            'asset',
             mode
           ),
           `${preset.baseUrl}/token/0x456`
         )
         assert.equal(
-          formatChainAssetExplorerUrl(
+          formatExplorerUrl(
             chain.chainId,
             { kind: 'native', namespace: 'slip44', reference: '60' },
+            'asset',
             mode
           ),
           preset.baseUrl
@@ -149,12 +147,12 @@ test('legacy Zcash defaults keep the named presets and transaction paths', () =>
   )
   const txid = 'ab'.repeat(32)
   assert.equal(
-    formatChainTransactionExplorerUrl(zcash.chainId, txid, 'mainnet'),
+    formatExplorerUrl(zcash.chainId, txid, 'transaction', 'mainnet'),
     `https://private.zecblock.com/#tx=${txid}`
   )
   setActiveChainEndpointSettings(select('blockchair'))
   assert.equal(
-    formatChainTransactionExplorerUrl(zcash.chainId, 'hash', 'mainnet'),
+    formatExplorerUrl(zcash.chainId, 'hash', 'transaction', 'mainnet'),
     'https://blockchair.com/zcash/transaction/hash'
   )
   assert.deepEqual(select('zcashexplorer'), DEFAULT_CHAIN_ENDPOINT_SETTINGS)
@@ -162,7 +160,7 @@ test('legacy Zcash defaults keep the named presets and transaction paths', () =>
 
 test('Zcash testnet never sends Bonsai references to the standard explorer', () => {
   const chainId = getZcashChainId('testnet')
-  const transactionUrl = () => formatChainTransactionExplorerUrl(chainId, 'hash', 'testnet')
+  const transactionUrl = () => formatExplorerUrl(chainId, 'hash', 'transaction', 'testnet')
   const useRpc = url =>
     withChainRpcEndpoint(DEFAULT_CHAIN_ENDPOINT_SETTINGS, chainId, {
       protocol: 'zcash-lightwalletd',
@@ -171,7 +169,7 @@ test('Zcash testnet never sends Bonsai references to the standard explorer', () 
     })
   assert.equal(transactionUrl(), 'https://bonsai-testnet.zecblock.com/tx/hash')
   assert.equal(
-    formatChainAddressExplorerUrl(chainId, 'address', 'testnet'),
+    formatExplorerUrl(chainId, 'address', 'account', 'testnet'),
     'https://bonsai-testnet.zecblock.com/address/address'
   )
   const bonsai = useRpc('https://nu8.valargroup.dev:443/')
@@ -203,7 +201,7 @@ test('custom explorers retain custom paths, normalize URLs and reject unsafe inp
   assert.equal(selection.custom.label, 'My explorer')
   setActiveChainEndpointSettings(saved)
   assert.equal(
-    formatChainTransactionExplorerUrl(ethereum.chainId, 'hash', 'mainnet'),
+    formatExplorerUrl(ethereum.chainId, 'hash', 'transaction', 'mainnet'),
     'https://custom.example/transactions/hash'
   )
   for (const invalid of [
@@ -239,9 +237,9 @@ test('Bitcoin explorer alternatives use the selected network for transaction and
     )
     const base =
       mode === 'mainnet' ? 'https://blockstream.info' : 'https://blockstream.info/testnet'
-    assert.equal(formatChainTransactionExplorerUrl(chain.chainId, 'hash', mode), `${base}/tx/hash`)
+    assert.equal(formatExplorerUrl(chain.chainId, 'hash', 'transaction', mode), `${base}/tx/hash`)
     assert.equal(
-      formatChainAddressExplorerUrl(chain.chainId, 'address', mode),
+      formatExplorerUrl(chain.chainId, 'address', 'account', mode),
       `${base}/address/address`
     )
     assert.deepEqual(
@@ -264,17 +262,18 @@ test('Solana Explorer preserves the cluster on transaction, account and native a
     )
     const query = mode === 'mainnet' ? '' : '?cluster=devnet'
     assert.equal(
-      formatChainTransactionExplorerUrl(chain.chainId, 'hash /', mode),
+      formatExplorerUrl(chain.chainId, 'hash /', 'transaction', mode),
       `https://explorer.solana.com/tx/hash%20%2F${query}`
     )
     assert.equal(
-      formatChainAddressExplorerUrl(chain.chainId, 'account', mode),
+      formatExplorerUrl(chain.chainId, 'account', 'account', mode),
       `https://explorer.solana.com/address/account${query}`
     )
     assert.equal(
-      formatChainAssetExplorerUrl(
+      formatExplorerUrl(
         chain.chainId,
         { kind: 'native', namespace: 'slip44', reference: '501' },
+        'asset',
         mode
       ),
       `https://explorer.solana.com${query}`
@@ -283,11 +282,11 @@ test('Solana Explorer preserves the cluster on transaction, account and native a
       buildExplorerSelectionSettings(DEFAULT_CHAIN_ENDPOINT_SETTINGS, chain, presets[0])
     )
     assert.equal(
-      formatChainTransactionExplorerUrl(chain.chainId, 'hash', mode),
+      formatExplorerUrl(chain.chainId, 'hash', 'transaction', mode),
       `https://solscan.io/tx/hash${query}`
     )
     assert.equal(
-      formatChainAddressExplorerUrl(chain.chainId, 'account', mode),
+      formatExplorerUrl(chain.chainId, 'account', 'account', mode),
       `https://solscan.io/account/account${query}`
     )
   }
@@ -307,15 +306,15 @@ test('NEAR Pikespeak uses its own transaction/account paths and remains outside 
   )
   setActiveChainEndpointSettings(parseChainEndpointSettings(JSON.parse(JSON.stringify(selected))))
   assert.equal(
-    formatChainTransactionExplorerUrl(chain.chainId, 'hash /', 'mainnet'),
+    formatExplorerUrl(chain.chainId, 'hash /', 'transaction', 'mainnet'),
     'https://pikespeak.ai/transaction-viewer/hash%20%2F'
   )
   assert.equal(
-    formatChainAddressExplorerUrl(chain.chainId, 'alice.near', 'mainnet'),
+    formatExplorerUrl(chain.chainId, 'alice.near', 'account', 'mainnet'),
     'https://pikespeak.ai/account/alice.near'
   )
   assert.equal(
-    formatChainTransactionExplorerUrl('near:testnet', 'hash', 'testnet'),
+    formatExplorerUrl('near:testnet', 'hash', 'transaction', 'testnet'),
     'https://testnet.nearblocks.io/txns/hash'
   )
   assert.equal(

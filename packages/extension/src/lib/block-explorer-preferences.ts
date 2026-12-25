@@ -1,19 +1,86 @@
 import {
   BLOCK_EXPLORER_GROUPS,
+  CHAIN_BLOCK_EXPLORER_ALTERNATIVES,
   DEFAULT_BLOCK_EXPLORER_PREFERENCES,
   ZCASH_TESTNET_EXPLORERS,
   type BlockExplorerPreferences
 } from '@/config/block-explorers'
-import { isBonsaiTestnetRpc, ZECBLOCK_PRIVATE_URL } from '@/config/networks'
+import {
+  getBitcoinNetworkConfig,
+  getNearNetworkConfig,
+  getRetiredEvmNetworkIdentities,
+  getSolanaNetworkConfig,
+  isBonsaiTestnetRpc,
+  ZECBLOCK_PRIVATE_URL
+} from '@/config/networks'
 import {
   findChainEndpointOverride,
   getActiveChainEndpointSettings,
   type CustomChainExplorer
 } from '@/core/chains/chain-endpoint-settings'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
 import { getZcashChainId } from '@/core/chains/registry'
 import { getZcashRegistryChain } from '@/infrastructure/chains/rpc-registry-client'
 import { getNetworkConfig } from './runtime-network'
 import type { Network } from '@/types'
+
+type ExplorerTarget = Pick<CustomChainExplorer, 'baseUrl' | 'transactionPath'> & {
+  readonly addressPath?: string
+  readonly tokenPath?: string
+}
+
+export function isSameExplorer(first: ExplorerTarget, second: ExplorerTarget): boolean {
+  return (
+    first.baseUrl.replace(/\/+$/, '') === second.baseUrl.replace(/\/+$/, '') &&
+    first.transactionPath === second.transactionPath
+  )
+}
+
+export function resolveChainExplorerTarget(
+  chainId: string,
+  network: Network
+): ExplorerTarget | null {
+  if (chainId === getZcashChainId(network))
+    return { ...resolveZcashExplorer(network), tokenPath: network === 'mainnet' ? 'ua' : 'token' }
+  const settings = getActiveChainEndpointSettings()
+  const custom = settings.overrides.find(override => override.chainId === chainId)?.explorer
+  const solana = getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet')
+  if (custom) {
+    const preset = CHAIN_BLOCK_EXPLORER_ALTERNATIVES[chainId]?.find(explorer =>
+      isSameExplorer(explorer, custom)
+    )
+    return {
+      baseUrl:
+        preset && chainId === solana.chainId && network === 'testnet'
+          ? `${custom.baseUrl}?cluster=devnet`
+          : custom.baseUrl,
+      transactionPath: custom.transactionPath,
+      addressPath: preset?.addressPath,
+      tokenPath: preset && chainId.startsWith('eip155:') ? 'token' : undefined
+    }
+  }
+  const bitcoin = getBitcoinNetworkConfig(network)
+  if (chainId === bitcoin.chainId) return { baseUrl: bitcoin.explorerUrl, transactionPath: 'tx' }
+  if (chainId === solana.chainId)
+    return {
+      baseUrl: solana.explorerUrl,
+      transactionPath: 'tx',
+      addressPath: 'account',
+      tokenPath: 'token'
+    }
+  const near = getNearNetworkConfig(network)
+  if (chainId === near.chainId)
+    return { baseUrl: near.explorerUrl, transactionPath: 'txns', tokenPath: 'token' }
+  if (!chainId.startsWith('eip155:')) return null
+  const evm = resolveEvmNetworkCatalog(network, settings).find(config => config.chainId === chainId)
+  const baseUrl =
+    evm?.explorerUrl ??
+    (network === 'mainnet'
+      ? getRetiredEvmNetworkIdentities(network).find(config => config.chainId === chainId)
+          ?.explorerUrl
+      : undefined)
+  return baseUrl ? { baseUrl, transactionPath: 'tx', tokenPath: 'token' } : null
+}
 
 export function formatBlockExplorerLink(baseUrl: string, path: string, identifier: string): string {
   const url = new URL(baseUrl)

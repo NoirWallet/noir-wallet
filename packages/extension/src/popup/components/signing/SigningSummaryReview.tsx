@@ -160,17 +160,19 @@ function isAdvancedTransactionRow(
   return section.advanced === true || row.role === 'advanced'
 }
 
-function ReviewRows({
+export function ReviewRows({
   rows,
-  accountMode
+  accountMode,
+  compact = false
 }: {
   readonly rows: readonly SigningSummaryReviewRow[]
   readonly accountMode?: DAppExecutionMode
+  readonly compact?: boolean
 }) {
   return rows.map((row, index) => (
     <div
       key={`${row.label}-${index}`}
-      className="grid grid-cols-[104px_minmax(0,1fr)] gap-3 py-2.5"
+      className={cn('grid grid-cols-[104px_minmax(0,1fr)] gap-3', compact ? 'py-1.5' : 'py-2.5')}
     >
       <span className="min-w-0 break-words text-xs leading-5 text-muted">
         <ReviewLabel row={row} />

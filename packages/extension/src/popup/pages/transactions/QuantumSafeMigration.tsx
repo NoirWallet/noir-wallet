@@ -2,11 +2,10 @@ import { Icon } from '@iconify/react'
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { ZEC_DECIMALS } from '@/config/wallet'
-import { getZcashChainId } from '@/core/chains/registry'
 import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-balance'
 import { useTranslation } from '@/i18n'
 import { classifyError } from '@/lib/errors'
-import { formatSortAddress } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { formatBaseUnitDecimalAmount, formatFiatAmount } from '@/lib/number-format'
 import { cn } from '@/lib/utils'
 import {
@@ -27,7 +26,6 @@ import { useZcashUsdPrice } from '@/popup/hooks/useAssetPrices'
 import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
 import { useTransaction, type TransactionResult } from '@/popup/hooks/useTransaction'
 import { useNavigate } from '@/popup/provider/Router'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import {
   migrationAddresses,
   type migrationEntryState,
@@ -565,7 +563,7 @@ function MigrationTransactionHash({
       <TransactionReferenceValue
         compact={compact}
         hash={hash}
-        url={formatChainTransactionExplorerUrl(getZcashChainId(network), hash, network)}
+        url={formatExplorerUrl('zcash', hash, 'transaction', network)}
       />
       <button
         type="button"

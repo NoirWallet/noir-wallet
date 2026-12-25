@@ -14,7 +14,7 @@ import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AccountNetworkView } from '@/popup/services/account-networks-client'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
 import { bitcoinWalletClient } from '@/popup/services/bitcoin-wallet-client'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
+import { formatExplorerUrl } from '@/lib/format'
 import { useSettingsStore } from '@/store/settings-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { buildAccountKey } from '@/store/account-data-store'
@@ -656,7 +656,7 @@ export function MultichainActivityDetail({
   )
   const explorerReference = sharedView.isCrossChain ? undefined : sharedView.references[0]
   const explorerUrl = explorerReference?.chainId
-    ? formatChainTransactionExplorerUrl(explorerReference.chainId, explorerReference.hash, network)
+    ? formatExplorerUrl(explorerReference.chainId, explorerReference.hash, 'transaction', network)
     : ''
 
   return (
