@@ -286,6 +286,7 @@ import {
 } from './zcash-receive-confirmations'
 import {
   createBackgroundRheaSwapService,
+  createOmniWalletContext,
   readBackgroundRheaSwapCatalog,
   getCachedBackgroundRheaSwapTokens,
   readRheaZcashTransferDeadline,
@@ -297,6 +298,9 @@ import {
   RheaSwapHttpError
 } from '@/core/services/rhea-swap/rhea-swap-error'
 import { assertRheaSwapSubmissionDeadline } from '@/core/services/rhea-swap/rhea-swap-quote-validity'
+import { parseOmniAccountAction } from '@/core/services/rhea-swap/rhea-swap-runtime'
+import { resolveMcaWallet } from '@/core/services/rhea-swap/rhea-swap-protocol'
+import { omniReceiptStore } from './rhea-swap-pending-store'
 import { resolveRheaSwapCanonicalAssetId } from '@/core/services/rhea-swap/rhea-swap-asset-identity'
 import { isNearIncognitoQuoteSender } from '@/core/chains/near/near-incognito-move'
 import {
@@ -5273,6 +5277,50 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (message.type === 'RESOLVE_RHEA_OMNI_ACCOUNT' || message.type === 'CONFIRM_RHEA_OMNI_TRADE') {
+    const handle = message.quoteHandle as string
+    void accountContextTransition
+      .runActiveOperation(async () => {
+        if (!rheaSwapService || networkRestartRequired || walletLockCleanupPending)
+          throw new Error('Omni Trade unavailable')
+        const epoch = await credentialSession.getUnlockEpoch()
+        if (!epoch) throw new Error('Wallet is locked')
+        const { request, scope } = await rheaSwapService.readQuoteSecurityContext(handle)
+        const signer = resolveMcaWallet(request)
+        if (scope?.purpose !== 'wallet-swap' || !request.enableOmniTrade || !signer)
+          throw new Error('Invalid Omni Trade quote')
+        const wallet = await createOmniWalletContext({
+          quoteHandle: handle,
+          unlockEpoch: epoch,
+          walletId: scope.walletId,
+          accountId: scope.accountId,
+          ...signer,
+          assertActive: async () => {
+            if (
+              networkRestartRequired ||
+              walletLockCleanupPending ||
+              (await credentialSession.getUnlockEpoch()) !== epoch
+            )
+              throw new Error('Wallet session changed')
+            await requireCurrentPrivateSwapQuote(handle, 'main')
+          }
+        })
+        return message.type === 'RESOLVE_RHEA_OMNI_ACCOUNT'
+          ? rheaSwapService.resolveOmniTrade(
+              handle,
+              parseOmniAccountAction(message.action),
+              wallet,
+              omniReceiptStore
+            )
+          : rheaSwapService.confirmOmniTrade(handle, message.payloadFingerprint as string, wallet)
+      })
+      .then(
+        result => sendResponse({ result }),
+        error => sendResponse({ error: getSafeRheaSwapRuntimeErrorMessage(error) })
+      )
+    return true
+  }
+
   if (
     message.type === 'GET_RHEA_ORDER_AUTHORIZATION' ||
     message.type === 'AUTHORIZE_RHEA_ORDER_STATUS'
@@ -5406,7 +5454,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 scope,
                 backgroundZcashWalletRuntime
               )
-              return rheaSwapService.quote(request, undefined, scope)
+              return rheaSwapService.quote(
+                request,
+                undefined,
+                scope,
+                account?.walletSource.kind !== 'hardware' &&
+                  (request.fromChain !== 'zcash' || evmFeatureRuntimePolicy.newOperationsEnabled)
+              )
             })
           : message.type === 'PREPARE_RHEA_SWAP'
             ? runScopedSwap(message.quoteHandle as string, () =>

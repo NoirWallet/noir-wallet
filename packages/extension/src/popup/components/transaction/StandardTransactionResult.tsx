@@ -1,10 +1,9 @@
 import { useTranslation } from '@/i18n'
 import { Button } from '../ui/button'
 import { TransactionResult, TransactionResultDetailRow } from './TransactionResult'
-import { formatSortAddress } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { getZcashChainId } from '@/core/chains/registry'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { useAddressBookStore } from '@/store/address-book-store'
 import type { TransactionStep } from '@/popup/hooks/useTransaction'
@@ -192,7 +191,7 @@ export function StandardTransactionResult({
               <TransactionResultDetailRow label={t('send.txHash')}>
                 <TransactionReferenceValue
                   hash={txHash}
-                  url={formatChainTransactionExplorerUrl(zcashChainId, txHash, DEFAULT_NETWORK)}
+                  url={formatExplorerUrl(zcashChainId, txHash)}
                 />
               </TransactionResultDetailRow>
             )}

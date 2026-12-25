@@ -6,6 +6,7 @@ import {
   normalizeBuild,
   normalizeQuote,
   parseStoredSwapBuildRequest,
+  parseStoredOmniOptions,
   readRheaSwapReportRecordId,
   type QuoteRequest,
   type SwapBuildDataRaw,
@@ -37,7 +38,60 @@ import {
   pendingSwapQuoteHandles,
   readRheaSwapStoredString as readStoredString
 } from './rhea-swap-pending-store'
-import { IndexedDbTransactionRepository } from '@/infrastructure/persistence/repositories'
+import { keySourceSupportsChainFamily } from '@/core/accounts/application'
+import {
+  findChainEndpointOverride,
+  getActiveChainEndpointSettings,
+  getChainEndpointRuntimeKey
+} from '@/core/chains/chain-endpoint-settings'
+import { resolveEvmNetworkCatalog } from '@/core/chains/evm-runtime-config'
+import {
+  resolveEvmFeatureRuntimePolicy,
+  resolveSolanaFeatureRuntimePolicy
+} from '@/core/chains/feature-runtime-policy'
+import {
+  createAssetRegistry,
+  createInitialProductChainRegistry,
+  getBundledInitialProductAssetDefinitions
+} from '@/core/chains/registry'
+import {
+  resolveNearRuntimeNetworkConfig,
+  resolveSolanaRuntimeNetworkConfig
+} from '@/core/chains/solana-near-runtime-config'
+import { parseEvmAddress } from '@/core/dapp/eip1193'
+import {
+  ChromeSessionEvmPendingTransferStore,
+  createConfiguredEvmRpcClient,
+  EvmTransferOrchestrator,
+  loadActiveEvmPortfolioContext,
+  parseEvmAccountBinding,
+  parseEvmTransferIntent,
+  type PreparedEvmTransferApproval
+} from '@/infrastructure/chains/evm'
+import { resolveNearRpcEndpointOptions } from '@/infrastructure/chains/managed-rpc-endpoints'
+import type { SessionStorageArea } from '@/infrastructure/chains/pending-transaction-store'
+import {
+  ChromeSessionSolanaPendingTransferStore,
+  createConfiguredSolanaRpcClient,
+  parseSolanaPublicKey,
+  SolanaTransferOrchestrator,
+  type PreparedSolanaTransferApproval
+} from '@/infrastructure/chains/solana'
+import { parseBase58Bytes } from '@/infrastructure/chains/solana/solana-rpc-codecs'
+import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
+import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
+import {
+  IndexedDbStorageV2Repository,
+  IndexedDbTransactionRepository
+} from '@/infrastructure/persistence/repositories'
+import { assertMainnetProtocolFeature, DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type { OmniWalletContext } from '@/services/swap/omni-trade/account'
+import { fundingAssets, units } from '@/services/swap/omni-trade/funding'
+import { credentialSession } from './credential-session'
+import { EVM_TRANSACTION_MONITOR_ALARM } from './evm-transaction-monitor'
+import { SOLANA_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
+import { loadActiveSolanaTransferContext } from './solana-transfer'
+import { requireSelectedTransferNetwork } from './transfer-account-network-selection'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '@/config/extension'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
@@ -64,6 +118,336 @@ import {
   PublicConfidentialTransfer,
   type ResolvePrivateWithdrawViewer
 } from './public-confidential-transfer'
+
+type WalletInput = Pick<
+  OmniWalletContext,
+  'walletId' | 'accountId' | 'fromChain' | 'sender' | 'assertActive' | 'unlockEpoch' | 'quoteHandle'
+>
+
+function depositReviewStorage(): SessionStorageArea {
+  const local: Record<string, unknown> = {}
+  return {
+    async get(key) {
+      if (key === null) return { ...(await chrome.storage.session.get(null)), ...local }
+      return Object.prototype.hasOwnProperty.call(local, key)
+        ? { [key]: local[key] }
+        : chrome.storage.session.get(key)
+    },
+    async set(items) {
+      Object.assign(local, items)
+    },
+    async remove(keys) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) delete local[key]
+    }
+  }
+}
+
+export async function createOmniWalletContext(input: WalletInput): Promise<OmniWalletContext> {
+  const storage = new IndexedDbStorageV2Repository()
+  const evmSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
+  const solanaSigner = new SolanaMultichainSigningClient({ credentials: credentialSession })
+  const { walletId, accountId, fromChain, sender, assertActive: assertCurrent } = input
+  assertMainnetProtocolFeature('Swap')
+  const settings = getActiveChainEndpointSettings()
+  const runtimeKey = getChainEndpointRuntimeKey(settings)
+  const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+  const rpcUrl = findChainEndpointOverride(settings, near.chainId)?.rpc
+    ? near.rpcUrl
+    : resolveNearRpcEndpointOptions(near.network)[0].url
+  const solana = fromChain === 'solana'
+  const family = solana ? 'solana' : 'evm'
+  const policy = solana ? resolveSolanaFeatureRuntimePolicy : resolveEvmFeatureRuntimePolicy
+  const solanaNetwork = resolveSolanaRuntimeNetworkConfig(DEFAULT_NETWORK, settings)
+  const evmNetwork = resolveEvmNetworkCatalog(DEFAULT_NETWORK, settings).find(
+    network => network.chainId === `eip155:${fromChain}` && network.source !== 'custom'
+  )
+  if (!policy(__ENABLED_CHAIN_FEATURE_FLAGS__).newOperationsEnabled || (!solana && !evmNetwork)) {
+    throw new Error('Omni Trade source network is unavailable')
+  }
+  const chainId = evmNetwork?.chainId ?? solanaNetwork.chainId
+  const chains = createInitialProductChainRegistry(DEFAULT_NETWORK)
+  const { signing, transaction } = chains.resolve(chainId).capabilities
+  if (
+    signing.status !== 'available' ||
+    (!solana && !signing.messageFormats.includes('eip191')) ||
+    transaction.status !== 'available' ||
+    !transaction.actions.includes('token-transfer')
+  ) {
+    throw new Error('Omni Trade source network is unsupported')
+  }
+  const address = solana ? parseSolanaPublicKey : parseEvmAddress
+  const owner = address(sender)
+  async function readSource() {
+    await assertCurrent()
+    const context = solana
+      ? await requireSelectedTransferNetwork(
+          await loadActiveSolanaTransferContext(storage, chainId),
+          'solana'
+        )
+      : await requireSelectedTransferNetwork(
+          await loadActiveEvmPortfolioContext(storage, chainId),
+          'evm'
+        )
+    assertMainnetProtocolFeature('Swap')
+    if (
+      !context ||
+      context.keyDomainSource.kind === 'hardware' ||
+      !keySourceSupportsChainFamily(context.keyDomainSource, family) ||
+      context.chainAccount.scope.keyDomainId !== walletId ||
+      context.chainAccount.scope.accountId !== accountId ||
+      context.chainAccount.identity.kind !== 'account-identifier' ||
+      address(context.chainAccount.identity.value) !== owner ||
+      getChainEndpointRuntimeKey(getActiveChainEndpointSettings()) !== runtimeKey
+    ) {
+      throw new Error('Omni Trade source account is unavailable')
+    }
+    const { chainAccount } = context
+    const index =
+      'accountIndex' in context
+        ? context.accountIndex
+        : parseEvmAccountBinding(chainAccount, chainAccount.scope.chainId).addressIndex
+    return { chainAccount, index }
+  }
+  const { chainAccount, index } = await readSource()
+  const { keyDomainId, chainId: sourceChainId } = chainAccount.scope
+  async function assertActive() {
+    const current = await readSource()
+    if (current.chainAccount.id !== chainAccount.id || current.index !== index) {
+      throw new Error('Omni Trade source account changed')
+    }
+  }
+
+  async function signMessage(message: string) {
+    await assertActive()
+    const bytes = new TextEncoder().encode(message)
+    const signer = solana ? solanaSigner : evmSigner
+    const prepared = solana
+      ? await solanaSigner.prepare(keyDomainId, {
+          kind: 'solana-message',
+          chainId: sourceChainId,
+          accountIndex: index,
+          message: bytes
+        })
+      : await evmSigner.prepare(keyDomainId, {
+          kind: 'evm-personal-message',
+          chainId: sourceChainId,
+          addressIndex: index,
+          message: bytes
+        })
+    let consumed = false
+    try {
+      const { summary } = prepared
+      await assertActive()
+      if (
+        prepared.execution.kind !== 'internal' ||
+        prepared.expiresAt <= Date.now() ||
+        summary.review.level === 'blocked' ||
+        summary.chainId !== sourceChainId ||
+        summary.schema !== (solana ? 'solana.message.v1' : 'evm.personal-message.v1') ||
+        address(summary.fields.signer) !== owner
+      ) {
+        throw new Error('Invalid Omni Trade signing request')
+      }
+      const result = await signer.confirm(keyDomainId, prepared.commandId)
+      consumed = true
+      if (
+        result.kind !== 'signature' ||
+        address(result.address) !== owner ||
+        result.signature.encoding !== (solana ? 'utf8' : 'hex') ||
+        typeof result.signature.value !== 'string'
+      ) {
+        throw new Error('Invalid Omni Trade signer')
+      }
+      await assertActive()
+      return solana
+        ? parseBase58Bytes(result.signature.value, 64, 'Solana signature')
+        : result.signature.value
+    } finally {
+      if (!consumed) await signer.cancel(keyDomainId, prepared.commandId).catch(() => {})
+    }
+  }
+
+  const solanaRpc = solana ? createConfiguredSolanaRpcClient(solanaNetwork) : undefined
+  const evmRpc = evmNetwork && createConfiguredEvmRpcClient(DEFAULT_NETWORK, evmNetwork)
+  function fundingToken(tokenAddress: string) {
+    const reference = address(tokenAddress)
+    const token = fundingAssets.get(fromChain)?.find(asset => asset.tokenAddress === reference)
+    if (!token) throw new Error('Unsupported Omni Trade funding token')
+    return token
+  }
+
+  async function balance(tokenAddress: string) {
+    const token = fundingToken(tokenAddress)
+    await assertActive()
+    if (solanaRpc) {
+      await solanaRpc.assertExpectedChain()
+      const { accounts } = await solanaRpc.getTokenAccountsByMints(owner, [token.tokenAddress])
+      return accounts
+        .reduce(
+          (total, account) =>
+            account.mint === token.tokenAddress && account.decimals === token.decimals
+              ? total + BigInt(account.amountRaw)
+              : total,
+          0n
+        )
+        .toString()
+    }
+    if (!evmRpc) throw new Error('EVM RPC is unavailable')
+    await evmRpc.assertExpectedChain()
+    return BigInt(await evmRpc.getErc20Balance(token.tokenAddress, owner)).toString()
+  }
+
+  const fund: OmniWalletContext['fund'] = async ({
+    tokenAddress,
+    amount,
+    depositAddress,
+    deadline,
+    beforeBroadcast
+  }) => {
+    const { token, decimals, tokenAddress: reference } = fundingToken(tokenAddress)
+    const recipient = address(depositAddress)
+    if (
+      recipient === owner ||
+      recipient === reference ||
+      /^(0x0{40}|1{32})$/.test(recipient) ||
+      units(amount) === '0' ||
+      (solana && BigInt(amount) > 0xffffffffffffffffn)
+    ) {
+      throw new Error('Invalid Omni Trade deposit')
+    }
+    async function assertDeposit() {
+      await assertActive()
+      if (!Number.isSafeInteger(deadline) || deadline <= Date.now()) {
+        throw new Error('Omni Trade deposit expired')
+      }
+    }
+    await assertDeposit()
+    const namespace = solana ? 'token' : 'erc20'
+    const assetId = `${chainId}/${namespace}:${reference}`
+    const bundled = getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK)
+    const registry = createAssetRegistry(chains, bundled)
+    const existing = registry.inspect(assetId)
+    if (existing && existing.metadata.decimals !== decimals)
+      throw new Error('Omni Trade token decimals mismatch')
+    const assets = existing
+      ? registry
+      : createAssetRegistry(chains, [
+          ...bundled,
+          {
+            chainId,
+            namespace,
+            reference,
+            kind: 'token',
+            metadata: { name: token, symbol: token, decimals },
+            source: 'protocol',
+            verification: 'trusted'
+          }
+        ])
+    const repository = new IndexedDbTransactionRepository()
+    const review = depositReviewStorage()
+    const onMonitoringRequired = () =>
+      chrome.alarms.create(
+        solana ? SOLANA_TRANSACTION_MONITOR_ALARM : EVM_TRANSACTION_MONITOR_ALARM,
+        { delayInMinutes: 0.1 }
+      )
+    const options = { assets, repository, onMonitoringRequired }
+    let transfer: SolanaTransferOrchestrator | EvmTransferOrchestrator
+    let prepared: PreparedEvmTransferApproval | PreparedSolanaTransferApproval
+    if (solanaRpc) {
+      transfer = new SolanaTransferOrchestrator({
+        ...options,
+        pendingStore: new ChromeSessionSolanaPendingTransferStore(review),
+        signer: {
+          prepare: solanaSigner.prepare.bind(solanaSigner),
+          cancel: solanaSigner.cancel.bind(solanaSigner),
+          async confirm(key, command, signal) {
+            await assertDeposit()
+            const signed = await solanaSigner.confirm(key, command, signal)
+            await assertDeposit()
+            return signed
+          }
+        },
+        rpc: solanaRpc,
+        canBroadcastSigned: async () => {
+          await assertDeposit()
+          await beforeBroadcast()
+          return true
+        }
+      })
+      prepared = await transfer.prepare({
+        chainAccount,
+        accountIndex: index,
+        recipient,
+        assetId,
+        amountRaw: amount
+      })
+    } else if (evmRpc) {
+      transfer = new EvmTransferOrchestrator({
+        ...options,
+        networkMode: DEFAULT_NETWORK,
+        pendingStore: new ChromeSessionEvmPendingTransferStore(review),
+        signer: {
+          prepare: evmSigner.prepare.bind(evmSigner),
+          cancel: evmSigner.cancel.bind(evmSigner),
+          async confirm(key, command, signal) {
+            await assertDeposit()
+            const signed = await evmSigner.confirm(key, command, signal)
+            await assertDeposit()
+            return signed
+          }
+        },
+        rpc: {
+          ...evmRpc,
+          async broadcastRawTransaction(raw, signal) {
+            await assertDeposit()
+            await beforeBroadcast()
+            return evmRpc.broadcastRawTransaction(raw, signal)
+          }
+        }
+      })
+      prepared = await transfer.prepare({
+        chainAccount,
+        intent: parseEvmTransferIntent({ assetId, recipient, amountRaw: amount })
+      })
+    } else throw new Error('Omni Trade funding is unavailable')
+
+    const approval = {
+      scope: { keyDomainId, accountId: chainAccount.scope.accountId },
+      transactionId: prepared.graph.root.id,
+      payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
+    }
+    try {
+      await assertDeposit()
+      if (
+        prepared.signing.execution.kind !== 'internal' ||
+        prepared.signing.summary.review.level === 'blocked'
+      ) {
+        throw new Error('Omni Trade funding cannot be signed')
+      }
+      const result = await transfer.approve(approval)
+      const hash = result.graph.segments[0]?.evidence?.transactionHash
+      if (result.status !== 'broadcast' || !hash)
+        throw new Error('Omni Trade deposit broadcast not confirmed')
+      return { chainId: sourceChainId, hash }
+    } catch (error) {
+      await transfer.reject(approval).catch(() => {})
+      throw error
+    }
+  }
+  return Object.freeze({
+    quoteHandle: input.quoteHandle,
+    unlockEpoch: input.unlockEpoch,
+    walletId,
+    accountId,
+    fromChain,
+    sender,
+    rpcUrl,
+    assertActive,
+    signMessage,
+    balance,
+    fund
+  })
+}
 
 export async function readRheaZcashTransferDeadline(
   binding: QuoteBinding | undefined,
@@ -181,6 +565,7 @@ function parseStoredRequest(value: unknown): QuoteRequest {
   }
   const normalized = Object.freeze({
     ...toRheaSwapProtocolRequest(parsed),
+    ...parseStoredOmniOptions(value),
     extensions: Object.freeze({ referral: extensions.referral }),
     quoteWaitingTimeMs: readStoredQuoteTiming(value.quoteWaitingTimeMs),
     sameChainTimeoutMs: readStoredQuoteTiming(value.sameChainTimeoutMs),
@@ -247,6 +632,8 @@ function parseStoredRecord(value: unknown): RheaSwapQuoteSessionRecord {
   }
   const request = parseStoredRequest(value.request)
   const privateSwapScope = parseStoredQuoteScope(value.privateSwapScope, request.fromChain)
+  if (request.enableOmniTrade && privateSwapScope?.purpose !== 'wallet-swap')
+    throw new Error('Invalid stored Omni Trade purpose')
   const referral = request.extensions?.referral
   const expectedReferral = rheaSwapQuoteReferral(privateSwapScope?.purpose, request)
   if (referral !== expectedReferral && referral !== NOIR_SWAP_REFERRAL) {

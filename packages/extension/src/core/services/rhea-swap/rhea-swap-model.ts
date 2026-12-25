@@ -822,6 +822,40 @@ export interface RheaSwapQuoteView {
   readonly expiresAt: number | null
 }
 
+export type OmniAccountAction =
+  | { kind: 'check' }
+  | { kind: 'create'; token: 'USDC' | 'USDT'; maxAmount: string }
+  | { kind: 'upgrade'; maxAmount: string }
+
+export interface OmniSetupFee {
+  readonly token: 'USDC' | 'USDT'
+  readonly amount: string
+  readonly decimals: number
+  readonly balance?: string
+}
+
+export interface OmniPaymentTransaction {
+  readonly chainId: string
+  readonly hash: string
+}
+
+export type OmniAccountState =
+  | { kind: 'ready'; mcaAccountId: string }
+  | { kind: 'create'; fees: readonly OmniSetupFee[] }
+  | { kind: 'upgrade'; amount: string }
+  | { kind: 'creating'; transaction?: OmniPaymentTransaction }
+  | { kind: 'upgrading' }
+
+export type OmniAccountResult =
+  | Exclude<OmniAccountState, { kind: 'ready' }>
+  | {
+      kind: 'ready'
+      quote: RheaSwapQuoteView
+      payloadFingerprint: string
+      mcaAccountId: string
+      sender: string
+    }
+
 export interface RheaSwapRouteView {
   readonly index: number
   readonly router: string

@@ -5,6 +5,8 @@ import {
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import { parseRheaSwapTransactionBinding } from '@/core/transactions/domain'
+import { parseOmniPaymentTransaction } from '@/core/services/rhea-swap/rhea-swap-runtime'
+import type { OmniReceiptStore } from '@/services/swap/omni-trade/account'
 
 export interface RheaSwapPendingStore<Pending> {
   readonly get: (quoteHandle: string) => Promise<Pending | null>
@@ -135,6 +137,46 @@ export async function pendingSwapQuoteHandles() {
       reviewed.add(value.quoteHandle)
   }
   return reviewed
+}
+
+function receiptKey(scope: string) {
+  return `rhea_omni_mca:${encodeURIComponent(scope)}`
+}
+
+function parseReceipt(value: unknown) {
+  if (!value || typeof value !== 'object') throw new Error('Invalid MCA receipt')
+  const record = value as Record<string, unknown>
+  if (record.kind === 'creating')
+    return {
+      kind: 'creating' as const,
+      depositAddress: readRheaSwapStoredString(record.depositAddress, 'MCA deposit address'),
+      ...(record.transaction === undefined
+        ? {}
+        : { transaction: parseOmniPaymentTransaction(record.transaction) })
+    }
+  if (record.kind === 'upgrading')
+    return {
+      kind: 'upgrading' as const,
+      mcaAccountId: readRheaSwapStoredString(record.mcaAccountId, 'MCA account'),
+      ...(record.batchId === undefined
+        ? {}
+        : { batchId: readRheaSwapStoredString(record.batchId, 'MCA batch') })
+    }
+  throw new Error('Invalid MCA receipt')
+}
+
+export const omniReceiptStore: OmniReceiptStore = {
+  async get(scope) {
+    const key = receiptKey(scope)
+    const value = (await chrome.storage.local.get(key))[key]
+    return value === undefined ? null : parseReceipt(value)
+  },
+  async put(scope, receipt) {
+    await chrome.storage.local.set({ [receiptKey(scope)]: parseReceipt(receipt) })
+  },
+  async delete(scope) {
+    await chrome.storage.local.remove(receiptKey(scope))
+  }
 }
 
 export class ChromeSessionRheaSwapPendingStore<

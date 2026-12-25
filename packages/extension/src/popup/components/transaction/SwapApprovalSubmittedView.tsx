@@ -1,12 +1,11 @@
 import { useTranslation } from '@/i18n'
-import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatChainName, formatExplorerUrl, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
 import { Button } from '@/popup/components/ui/button'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type { RheaSwapToken } from '@/core/services/rhea-swap'
-import { formatChainTransactionExplorerUrl } from '@/popup/services/chain-explorer'
 import type { Network } from '@/types'
 import { TransactionResult } from './TransactionResult'
 
@@ -96,7 +95,7 @@ export function SwapApprovalSubmittedView({
           <div className="flex justify-between gap-3 py-3 text-xs">
             <span className="text-muted">{t('transaction.transactionId')}</span>
             <a
-              href={formatChainTransactionExplorerUrl(chainId, originHash, network)}
+              href={formatExplorerUrl(chainId, originHash, 'transaction', network)}
               target="_blank"
               rel="noopener noreferrer"
               className="font-mono text-primary"

@@ -6,6 +6,10 @@ export const RHEA_CATALOG_BASE_URL = 'https://assets.zknoir.com/data'
 const configuredRheaApiUrl =
   typeof __RHEA_API_URL__ === 'string' ? __RHEA_API_URL__.trim().replace(/\/+$/, '') : ''
 export const RHEA_API_URL = configuredRheaApiUrl || 'https://api.rhea.finance'
+export const RHEA_MCA_MANAGER =
+  RHEA_API_URL === 'https://privateindexer.refburrow.top'
+    ? 'ma.private-mainnet.ref-dev-team.near'
+    : 'multica.near'
 
 export interface ConfidentialFundingNetworkConfig {
   readonly oneClickApiUrl: string
