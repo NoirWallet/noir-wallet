@@ -159,12 +159,13 @@ export function advanceMonitorState(
       state.consecutiveSuccesses = 0
       state.consecutiveFailures += 1
       state.consecutiveOutages =
-        issue.severity === 'unavailable'
+        issue.severity === 'unavailable' && result.error !== 'HTTP 429'
           ? (state.consecutiveOutages ?? state.consecutiveFailures - 1) + 1
           : 0
 
       if (result.outcome === 'failure') {
-        state.outageSince ??= now
+        if (state.consecutiveOutages === 1 || state.outageSince === undefined)
+          state.outageSince = now
         state.degradedSince = undefined
         state.incidentOpen = true
       } else {
