@@ -233,7 +233,7 @@ test('odds, draws, and prize badges come from campaign prize fields', () => {
   assert.equal(oddsPercent(1, 400000), '0.00025%')
   assert.equal(drawsSoFar(live), 18)
   const tiers = prizeTiersView(live)
-  assert.equal(tiers[0].amountLabel, 'Up to 0.0005 BNB')
+  assert.equal(tiers[0].amountLabel, '0.0005 BNB')
   assert.equal(tiers[1].amountLabel, '0.0004 BNB')
   assert.equal(tiers[0].remainingLabel, 'x3')
   assert.equal(tiers[0].won, false)

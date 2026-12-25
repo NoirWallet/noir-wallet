@@ -97,11 +97,11 @@ export function PrizePanel({
           className="inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent font-[inherit] text-sm font-medium text-[#00d18a] max-[759px]:flex-wrap"
           onClick={onOpenRules}
         >
-          How it works & rules
+          How It Works
           <img src="/activities/christmas/rules-arrow.svg" width={14} height={14} alt="" />
         </button>
       </div>
-      <p className="!mt-9 text-sm font-light leading-[1.5] text-[#d9d9d9]">Draws so far</p>
+      <p className="!mt-9 text-sm font-light leading-[1.5] text-[#d9d9d9]">Total Scratches</p>
       {load.phase === 'loading' ? (
         <span className={`${SKELETON} !mt-2 h-[56px] w-[160px] rounded-lg`} />
       ) : (
@@ -109,7 +109,8 @@ export function PrizePanel({
           {campaign ? DRAWS_FORMAT.format(drawsSoFar(campaign)) : '—'}
         </p>
       )}
-      <ul className="!mt-7 flex !list-none justify-between items-end gap-2 !p-0 max-[1100px]:flex-wrap">
+      <p className="!mt-7 text-sm font-light leading-[1.5] text-[#d9d9d9]">Prize Breakdown</p>
+      <ul className="!mt-3 flex !list-none justify-between items-end gap-2 !p-0 max-[1100px]:flex-wrap">
         {load.phase === 'loading'
           ? [0, 1, 2, 3, 4].map(index => (
               <li key={index} className="flex min-w-0 flex-1 flex-col items-center">
@@ -165,8 +166,8 @@ function PrizeTier({
       tabIndex={0}
       aria-label={
         tier.won
-          ? `${tier.amountLabel}, won, odds per draw ${tier.oddsPercent}`
-          : `${tier.amountLabel}, ${tier.remainingLabel} left, odds per draw ${tier.oddsPercent}`
+          ? `${tier.amountLabel}, won, odds per scratch ${tier.oddsPercent}`
+          : `${tier.amountLabel}, ${tier.remainingLabel} left, odds per scratch ${tier.oddsPercent}`
       }
       onMouseEnter={onOpen}
       onMouseLeave={onClose}
@@ -205,11 +206,11 @@ function PrizeTier({
       </p>
       {oddsOpen ? (
         <div
-          className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-[2] flex h-[39px] w-[181px] -translate-x-1/2 items-center rounded-[10px] border border-white/10 bg-[#12121c] px-3 group-first:left-0 group-first:translate-x-0 group-last:right-0 group-last:left-auto group-last:translate-x-0"
+          className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-[2] flex h-[39px] w-max -translate-x-1/2 items-center rounded-[10px] border border-white/10 bg-[#12121c] px-3 group-first:left-0 group-first:translate-x-0 group-last:right-0 group-last:left-auto group-last:translate-x-0"
           role="tooltip"
         >
           <p className="font-[Inter,system-ui,sans-serif] text-sm whitespace-nowrap text-[#9f9f9f]">
-            Odds per draw: <span className="text-white">{tier.oddsPercent}</span>
+            Odds per scratch: <span className="text-white">{tier.oddsPercent}</span>
           </p>
         </div>
       ) : null}

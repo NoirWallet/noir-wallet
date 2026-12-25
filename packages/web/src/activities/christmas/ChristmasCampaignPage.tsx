@@ -57,7 +57,8 @@ import {
 
 const CARD_REFRESH_COOLDOWN_MS = 60_000
 const PUBLIC_TOOLTIP_SRC = '/activities/shared/select-public-tooltip.png'
-const CONNECT_HINT = 'Connect to see the codes from your past verified shields.'
+const CONNECT_HINT =
+  'Connect your wallet to see the scratch cards you’ve earned from past EVM shields.'
 const PHONE_HINT = 'Noir Wallet runs in desktop Chrome.'
 const INSTALL_HINT = 'Installed it just now? Refresh this page.'
 
@@ -684,24 +685,24 @@ export default function ChristmasCampaignPage() {
             >
               Shield ${hero.unitUsd}.
               <br />
-              Scratch for <span className="text-[#ffbf00]">{hero.grandBnb} BNB</span>.
+              Win up to <span className="text-[#ffbf00]">{hero.grandBnb} BNB</span>.
             </h1>
-            <p className="!mt-6 max-w-[604px] text-base font-light leading-[1.5] text-[#d9d9d9]">
+            <p className="!mt-6 max-w-[640px] text-base font-light leading-[1.5] text-[#d9d9d9]">
               {load.phase === 'error'
                 ? CAMPAIGN_LOAD_ERROR
                 : load.phase === 'missing'
                   ? CAMPAIGN_MISSING
-                  : `Every $${hero.unitUsd} shielded in one transaction earns one scratch code. Each code wins a random prize, up to ${hero.grandBnb} BNB.`}
+                  : `Shield your EVM assets through Noir Wallet. Every $${hero.unitUsd} shielded in a single transaction earns you one scratch card for a chance to win up to ${hero.grandBnb} BNB. Your funds remain in your own wallet.`}
             </p>
             <ul className="!mt-[35px] flex !list-none flex-wrap gap-1.5 !p-0">
               <li className="inline-flex h-6 items-center rounded-[36px] bg-[#00d18a33] px-2.5 text-sm font-light leading-[1.5] text-[#00d18a]">
-                ${hero.unitUsd} = 1 code
+                EVM Assets Only
               </li>
               <li className="inline-flex h-6 items-center rounded-[36px] bg-[#00d18a33] px-2.5 text-sm font-light leading-[1.5] text-[#00d18a]">
-                Win up to {hero.grandBnb} BNB
+                ${hero.unitUsd} = 1 Scratch Card
               </li>
               <li className="inline-flex h-6 items-center rounded-[36px] bg-[#00d18a33] px-2.5 text-sm font-light leading-[1.5] text-[#00d18a]">
-                No seed phrase ever asked
+                No Seed Phrase Required
               </li>
             </ul>
             <div className="mt-[34px] flex flex-wrap gap-4 max-[759px]:flex-col">

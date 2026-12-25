@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ScratchCode } from './api'
-import { bscScanTxUrl, payoutCopy, scratchCardFace, scratchedAtLabel } from './view'
+import {
+  bscScanTxUrl,
+  codeIsWin,
+  scratchCardBadgeLabel,
+  scratchCardFace,
+  scratchCardHint,
+  scratchedAtLabel
+} from './view'
 
 const CARD_WIDTH = 380
 const CARD_HEIGHT = 181
@@ -164,26 +171,21 @@ function ResolvingFace() {
 function PrizeFace({ code, fadeIn }: { readonly code: ScratchCode; readonly fadeIn: boolean }) {
   const face = scratchCardFace(code)
   const fadeClass = fadeIn ? 'animate-scratch-fade motion-reduce:animate-none' : ''
-  if (face.kind === 'hidden') return null
+  if (face.kind === 'ready') {
+    return (
+      <p className="text-sm font-light leading-[1.5] text-[#d9d9d9]">{scratchCardHint(face)}</p>
+    )
+  }
   if (face.kind === 'expired') {
     return (
-      <div>
-        <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#9f9f9f] uppercase">
-          Expired
-        </p>
-      </div>
+      <p className="text-sm font-light leading-[1.5] text-[#9f9f9f]">{scratchCardHint(face)}</p>
     )
   }
   if (face.kind === 'lose') {
     return (
-      <div className={fadeClass}>
-        <p className="text-base font-semibold leading-[1.2] tracking-wide text-[#d9d9d9] uppercase">
-          NOT THIS TIME
-        </p>
-        <p className="!mt-2 text-sm font-light leading-[1.5] text-[#9f9f9f]">
-          Better luck next time
-        </p>
-      </div>
+      <p className={`text-sm font-light leading-[1.5] text-[#9f9f9f] ${fadeClass}`}>
+        {scratchCardHint(face)}
+      </p>
     )
   }
   const payoutTone = face.payout === 'FAILED' ? 'text-[#ffc04d]' : 'text-[#00d18a]'
@@ -192,17 +194,17 @@ function PrizeFace({ code, fadeIn }: { readonly code: ScratchCode; readonly fade
       <p className="text-[28px] font-bold leading-[1.2] text-[#ffbf00]">{face.amountLabel}</p>
       <p className={`!mt-2 text-sm font-light leading-[1.5] ${payoutTone}`}>
         {face.payout === 'SUCCESS' ? '✓ ' : ''}
-        {payoutCopy(face.payout)}
+        {scratchCardHint(face)}
         {face.payout === 'SUCCESS' && face.txHash ? (
           <>
-            {' '}
+            {' · '}
             <a
-              className="pointer-events-auto text-[#00d18a] underline"
+              className="pointer-events-auto whitespace-nowrap text-[#00d18a] underline"
               href={bscScanTxUrl(face.txHash)}
               target="_blank"
               rel="noopener noreferrer"
             >
-              BscScan
+              View on BscScan ↗
             </a>
           </>
         ) : null}
@@ -409,11 +411,16 @@ export function ScratchCard({
   }
 
   const revealedChrome = visuallyRevealed && !expired
-  const badge = revealedChrome ? 'bg-[#00d18a33] text-[#00d18a]' : 'bg-[#ffffff66] text-[#00000099]'
+  const won = revealedChrome && codeIsWin(code)
+  const badge = won
+    ? 'bg-[#00d18a33] text-[#00d18a]'
+    : revealedChrome
+      ? 'bg-[#ffffff14] text-[#d9d9d9]'
+      : 'bg-[#ffffff66] text-[#00000099]'
   const dateTone = revealedChrome
     ? 'bg-[#ffffff14] text-[#d9d9d9]'
     : 'bg-[#ffffff66] text-[#00000099]'
-  const badgeLabel = expired ? 'Expired' : revealedChrome ? 'Revealed' : 'Ready'
+  const badgeLabel = scratchCardBadgeLabel(code, visuallyRevealed)
   const dateLabel =
     revealedChrome && code.status === 'SCRATCHED' ? scratchedAtLabel(code.scratched_at) : null
   const canvasCursor = scratching ? 'cursor-grabbing' : 'cursor-grab'

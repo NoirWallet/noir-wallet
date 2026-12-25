@@ -78,7 +78,7 @@ export const CHRISTMAS: SeoPage = {
   path: '/campaign/christmas',
   title: 'Shield & Scratch · Noir Wallet',
   description:
-    'Shield $44 in one Noir Wallet transaction to earn a scratch code. Each code wins a random BNB prize, up to 2 BNB.',
+    'Shield your EVM assets through Noir Wallet. Every $44 shielded in a single transaction earns one scratch card for a chance to win up to 2 BNB.',
   heading: 'Shield & Scratch',
   listed: true
 }

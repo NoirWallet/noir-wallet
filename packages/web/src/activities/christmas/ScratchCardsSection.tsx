@@ -79,10 +79,10 @@ export function ScratchCardsSection({
       <div className="px-[30px] flex items-start justify-between gap-4 max-[759px]:flex-col">
         <div>
           <h2 className="text-[30px] font-semibold leading-[1.2]" id="xs-cards-title">
-            Your Scratch cards
+            Your Scratch Cards
           </h2>
           <p className="!mt-2 text-sm font-light leading-[1.5] text-[#d9d9d9] opacity-60">
-            Scratch each card, or submit all at once.
+            Scratch your cards one by one or all at once.
           </p>
         </div>
         {connected ? (
@@ -94,7 +94,7 @@ export function ScratchCardsSection({
                 disabled={!canScratch || remaining.length === 0}
                 onClick={onSubmitAll}
               >
-                🎉Submit all codes
+                🎉 Scratch All
               </button>
             ) : null}
             <button
@@ -147,7 +147,7 @@ export function ScratchCardsSection({
               <div className="absolute inset-0 grid place-items-center rounded-[12px] bg-[#000000cc] px-4 text-center backdrop-blur-[5.5px]">
                 <div>
                   <p className="text-[30px] font-semibold leading-[1.2]">
-                    🎁 You have {waitingCount} codes waiting
+                    🎁 You have {waitingCount} scratch cards waiting
                   </p>
                   <p className="!mt-2 text-sm font-light leading-[1.5] text-white opacity-60">
                     Locked until you share
@@ -160,10 +160,10 @@ export function ScratchCardsSection({
           {locked ? (
             <div className="mt-5 px-[30px]">
               <h3 className="text-[21px] font-semibold leading-[1.5] text-[#ffc300]">
-                Post to unlock your codes
+                Post to unlock your scratch cards
               </h3>
               <p className="!mt-2 text-base font-light leading-[1.5] text-[#d9d9d9]">
-                Share once to unlock all your codes + 1 bonus code.
+                Share once to unlock all your scratch cards + 1 bonus card.
               </p>
               <div className="mt-4 flex items-center justify-between gap-4 rounded-[12px] border border-[#ffffff33] bg-black px-6 py-5 max-[759px]:flex-col max-[759px]:items-start">
                 <p className="max-w-[578px] text-base font-light leading-[1.5] whitespace-pre-wrap text-[#d9d9d9]">

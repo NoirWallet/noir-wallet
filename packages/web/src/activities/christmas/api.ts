@@ -201,7 +201,7 @@ export async function scratchCode(
   fetcher: typeof fetch = fetch
 ): Promise<ScratchResult> {
   assertWalletAddress(walletAddress)
-  if (code.length === 0) throw new Error('The scratch code is not valid.')
+  if (code.length === 0) throw new Error('The scratch card is not valid.')
   const data = await call(
     endpoint('/scratch'),
     {
@@ -445,17 +445,17 @@ function messageForError(code: number, detail: string | null): string {
     case 'campaign is not active':
       return 'This campaign is not active.'
     case 'wallet has no eligible codes':
-      return 'This wallet has no eligible codes.'
+      return 'This wallet has no eligible scratch cards.'
     case 'post not found or not public':
       return 'The post was not found or is not public.'
     case 'wallet is not unlocked':
-      return 'Unlock your codes before scratching.'
+      return 'Unlock your scratch cards before scratching.'
     case 'provide either code or all':
       return 'The request is not valid.'
     case 'post or X account has already been used':
       return 'This post or X account has already been used.'
     case 'code does not exist':
-      return 'This code does not exist.'
+      return 'This scratch card does not exist.'
     case 'campaign does not exist':
       return 'No campaign is available right now.'
     case 'post verification is temporarily unavailable':
