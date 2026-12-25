@@ -413,6 +413,130 @@ test('an ML-DSA private key skips NEAR discovery and derives PEA at account inde
   )
 })
 
+test('a selected ML-DSA account is refused when candidate discovery finds no Full Access match', async () => {
+  const credentialRepository = new InMemoryCredentialRepository()
+  const storageRepository = new MemoryStorage()
+  let clock = 1_700_000_000_000
+  const coordinator = new PrivateKeyProvisioningCoordinator({
+    credentialRepository,
+    storageRepository,
+    now: () => ++clock,
+    discoverNearAccountCandidates: async () => ({
+      candidates: [],
+      truncated: false,
+      namedLookup: 'ready'
+    }),
+    createCommandClient: () => ({
+      async execute(request) {
+        if (request.operation === 'credential.import-private-key') return VAULT
+        if (request.operation === 'credential.unlock' || request.operation === 'credential.lock') {
+          return null
+        }
+        if (request.payload.family === 'near-ml-dsa-65') {
+          return {
+            chainId: CHAIN_ID,
+            publicKey: ML_PUBLIC.publicKey,
+            publicKeyHash: ML_PUBLIC.publicKeyHash
+          }
+        }
+        if (request.payload.family === 'near-pea') {
+          return {
+            address: IMPLICIT,
+            publicKey: PUBLIC_KEY,
+            curve: 'ed25519',
+            derivationScheme: 'pea_v2',
+            parent: { accountIndex: request.payload.accountIndex },
+            family: 'near',
+            addressScheme: 'near'
+          }
+        }
+        throw new Error(`Unexpected command ${request.operation} ${String(request.payload.family)}`)
+      },
+      async destroy() {}
+    })
+  })
+  await assert.rejects(
+    () =>
+      coordinator.provision({
+        privateKey: ML_PRIVATE_KEY,
+        chainFamily: 'near',
+        displayName: ALICE,
+        nearAccountId: ALICE,
+        password: PASSWORD,
+        network: 'mainnet'
+      }),
+    /Couldn't find any account linked to that private key/
+  )
+  assert.equal(storageRepository.pointer, null)
+})
+
+test('a selected ML-DSA Full Access named account still imports when candidate discovery is injected', async () => {
+  const credentialRepository = new InMemoryCredentialRepository()
+  const storageRepository = new MemoryStorage()
+  let clock = 1_700_000_000_000
+  const coordinator = new PrivateKeyProvisioningCoordinator({
+    credentialRepository,
+    storageRepository,
+    now: () => ++clock,
+    discoverNearAccountCandidates: async () => ({
+      candidates: [
+        {
+          accountId: ALICE,
+          kind: 'named',
+          balanceYocto: '1',
+          keySchemes: ['ml-dsa-65'],
+          fullAccess: true,
+          alreadyImported: false
+        }
+      ],
+      truncated: false,
+      namedLookup: 'ready'
+    }),
+    createCommandClient: () => ({
+      async execute(request) {
+        if (request.operation === 'credential.import-private-key') return VAULT
+        if (request.operation === 'credential.unlock' || request.operation === 'credential.lock') {
+          return null
+        }
+        if (request.payload.family === 'near-ml-dsa-65') {
+          return {
+            chainId: CHAIN_ID,
+            publicKey: ML_PUBLIC.publicKey,
+            publicKeyHash: ML_PUBLIC.publicKeyHash
+          }
+        }
+        if (request.payload.family === 'near-pea') {
+          return {
+            address: IMPLICIT,
+            publicKey: PUBLIC_KEY,
+            curve: 'ed25519',
+            derivationScheme: 'pea_v2',
+            parent: { accountIndex: request.payload.accountIndex },
+            family: 'near',
+            addressScheme: 'near'
+          }
+        }
+        throw new Error(`Unexpected command ${request.operation} ${String(request.payload.family)}`)
+      },
+      async destroy() {}
+    })
+  })
+  const imported = await coordinator.provision({
+    privateKey: ML_PRIVATE_KEY,
+    chainFamily: 'near',
+    displayName: ALICE,
+    nearAccountId: ALICE,
+    password: PASSWORD,
+    network: 'mainnet'
+  })
+  assert.equal(imported.status, 'committed')
+  const snapshot = await storageRepository.getSnapshot(storageRepository.pointer.generationId)
+  assert.deepEqual(snapshot.chainAccounts[0].identity, {
+    kind: 'account-identifier',
+    value: ALICE
+  })
+})
+
 test('a mnemonic wallet that already selected the named account blocks only that account', async () => {
   const harness = ed25519Harness({
     listNearIdentityPins: async () => [

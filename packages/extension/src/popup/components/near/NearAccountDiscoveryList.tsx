@@ -90,6 +90,9 @@ function DiscoveryEmpty({
   const { t } = useTranslation()
   return (
     <div className="space-y-3">
+      {view.titleKey && (
+        <p className="text-base font-medium text-foreground">{t(`onboarding.${view.titleKey}`)}</p>
+      )}
       <p className="text-sm leading-relaxed text-muted">{t(`onboarding.${view.messageKey}`)}</p>
       {view.showTruncation && (
         <p className="text-xs text-muted">{t('onboarding.nearDiscoveryTruncated')}</p>

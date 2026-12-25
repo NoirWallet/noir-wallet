@@ -424,11 +424,15 @@ export function ImportPrivateKey() {
             selectedAccountIds={selectedAccountIds}
             onSelectedAccountIdsChange={setSelectedAccountIds}
             truncated={preview.nearDiscovery.truncated}
-            emptyState={{
-              flow: 'private-key',
-              keyScheme: preview.nearDiscovery.nearKeyType,
-              networkMode
-            }}
+            emptyState={
+              preview.nearDiscovery.namedLookup === 'ready'
+                ? {
+                    flow: 'private-key',
+                    keyScheme: preview.nearDiscovery.nearKeyType,
+                    networkMode
+                  }
+                : undefined
+            }
             onRetryBalance={() => {
               void loadPreview()
                 .then(nextPreview => {
@@ -440,11 +444,7 @@ export function ImportPrivateKey() {
                 })
             }}
             onCreateNamedAccount={() => undefined}
-            onUseImplicitAccount={() => {
-              const implicitAccountId = preview.nearDiscovery?.implicitAccountId
-              if (!implicitAccountId) return
-              void importNearAccounts([implicitAccountId])
-            }}
+            onUseImplicitAccount={() => undefined}
           />
         )}
         {preview?.nearDiscovery?.namedLookup === 'unavailable' && (

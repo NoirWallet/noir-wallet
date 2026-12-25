@@ -993,6 +993,9 @@ export class PrivateKeyProvisioningCoordinator {
         existingSet.record.transactionId
       )
     }
+    if (selection !== undefined) {
+      await this.assertSelectedNearAccountImportable(input.network, derived, selection)
+    }
     const transactionFingerprint = await sha256(
       JSON.stringify([
         'private-key-provision-v2',
@@ -1178,6 +1181,29 @@ export class PrivateKeyProvisioningCoordinator {
       () => undefined
     )
     return result
+  }
+
+  private async assertSelectedNearAccountImportable(
+    network: Network,
+    derived: readonly DerivedPublicAccount[],
+    nearAccountId: string
+  ): Promise<void> {
+    if (this.options.discoverNearAccountCandidates === undefined) return
+    const near = derived.find(item => item.addressScheme === 'near')
+    if (!near) throw new Error('Imported NEAR private-key account is invalid')
+    const parsed = parseNearAnyPublicKey(near.publicKey)
+    const discovered = await this.options.discoverNearAccountCandidates({
+      network,
+      publicKeys: [parsed.publicKey],
+      importedAccountIds: new Set<string>()
+    })
+    if (discovered.namedLookup === 'unavailable') {
+      throw new Error('Named accounts could not be loaded.')
+    }
+    const selected = discovered.candidates.find(candidate => candidate.accountId === nearAccountId)
+    if (selected === undefined || selected.fullAccess !== true) {
+      throw new Error("Couldn't find any account linked to that private key.")
+    }
   }
 
   private async nearDiscoveryPreview(

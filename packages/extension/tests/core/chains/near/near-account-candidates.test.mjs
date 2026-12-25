@@ -378,36 +378,79 @@ describe('NEAR account candidate discovery', () => {
     )
   })
 
-  for (const flow of ['private-key', 'ledger']) {
-    test(`${flow} lists a missing implicit account when no named account exists`, async () => {
-      const key = ed25519(flow === 'ledger' ? 0x16 : 0x15)
-      const near = fakeNear({
-        accountsByKey: new Map([[key.publicKey, []]])
-      })
-      const result = await discover({
-        flow,
-        publicKeys: [key.publicKey],
-        fetchImpl: near.fetchImpl,
-        rpc: near.rpc
-      })
-      assert.deepEqual(result, {
-        candidates: [
-          {
-            accountId: key.implicitAccountId,
-            kind: 'implicit',
-            balanceYocto: null,
-            keySchemes: ['ed25519'],
-            fullAccess: false,
-            alreadyImported: false
-          }
-        ],
-        truncated: false,
-        namedLookup: 'ready'
-      })
+  test('private-key with no named account and missing implicit returns empty candidates', async () => {
+    const key = ed25519(0x15)
+    const near = fakeNear({
+      accountsByKey: new Map([[key.publicKey, []]])
     })
-  }
+    const result = await discover({
+      flow: 'private-key',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(result, { candidates: [], truncated: false, namedLookup: 'ready' })
+  })
 
-  test('a function-call named account does not count, so private-key lists the implicit account', async () => {
+  test('ledger still lists a missing implicit account when no named account exists', async () => {
+    const key = ed25519(0x16)
+    const near = fakeNear({
+      accountsByKey: new Map([[key.publicKey, []]])
+    })
+    const result = await discover({
+      flow: 'ledger',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(result, {
+      candidates: [
+        {
+          accountId: key.implicitAccountId,
+          kind: 'implicit',
+          balanceYocto: null,
+          keySchemes: ['ed25519'],
+          fullAccess: false,
+          alreadyImported: false
+        }
+      ],
+      truncated: false,
+      namedLookup: 'ready'
+    })
+  })
+
+  test('private-key lists an existing implicit account with Full Access', async () => {
+    const key = ed25519(0x18)
+    const near = fakeNear({
+      accountsByKey: new Map([[key.publicKey, []]]),
+      chain: chainAccounts([
+        {
+          accountId: key.implicitAccountId,
+          amountRaw: '7',
+          keys: [[key.publicKey, FULL_ACCESS]]
+        }
+      ])
+    })
+    const result = await discover({
+      flow: 'private-key',
+      publicKeys: [key.publicKey],
+      fetchImpl: near.fetchImpl,
+      rpc: near.rpc
+    })
+    assert.deepEqual(result.candidates, [
+      {
+        accountId: key.implicitAccountId,
+        kind: 'implicit',
+        balanceYocto: '7',
+        keySchemes: ['ed25519'],
+        fullAccess: true,
+        alreadyImported: false
+      }
+    ])
+    assert.equal(result.namedLookup, 'ready')
+  })
+
+  test('a function-call named account and missing implicit leave private-key candidates empty', async () => {
     const key = ed25519(0x17)
     const near = fakeNear({
       accountsByKey: new Map([[key.publicKey, ['limited.near']]]),
@@ -421,10 +464,7 @@ describe('NEAR account candidate discovery', () => {
       fetchImpl: near.fetchImpl,
       rpc: near.rpc
     })
-    assert.deepEqual(
-      result.candidates.map(candidate => candidate.accountId),
-      [key.implicitAccountId]
-    )
+    assert.deepEqual(result, { candidates: [], truncated: false, namedLookup: 'ready' })
   })
 
   test('a named account whose access key snapshot names a different key is not listed', async () => {
@@ -449,10 +489,7 @@ describe('NEAR account candidate discovery', () => {
         })
       }
     })
-    assert.deepEqual(
-      result.candidates.map(candidate => candidate.accountId),
-      [key.implicitAccountId]
-    )
+    assert.deepEqual(result, { candidates: [], truncated: false, namedLookup: 'ready' })
   })
 
   test('an ML-DSA key with no named account returns an empty list', async () => {
@@ -828,13 +865,11 @@ describe('NEAR account candidate discovery', () => {
     const failed = await discover(input)
     assert.equal(calls, 2)
     assert.equal(failed.namedLookup, 'unavailable')
-    assert.equal(failed.candidates[0].accountId, key.implicitAccountId)
-    assert.equal(failed.candidates[0].balanceYocto, null)
+    assert.deepEqual(failed.candidates, [])
     const result = await discover(input)
     assert.equal(calls, 3)
     assert.equal(result.namedLookup, 'ready')
-    assert.equal(result.candidates[0].accountId, key.implicitAccountId)
-    assert.equal(result.candidates[0].kind, 'implicit')
+    assert.deepEqual(result.candidates, [])
   })
 
   test('a FastNEAR timeout resolves with no named account and an unavailable lookup', async () => {
