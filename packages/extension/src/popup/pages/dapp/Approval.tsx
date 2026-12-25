@@ -2056,7 +2056,13 @@ export function Approval() {
   ) {
     confirmLabel = t('dapp.connect')
   } else if (isEvmNetwork) {
-    confirmLabel = t(data.action === 'add' ? 'networks.addNetwork' : 'dapp.confirmSwitchNetwork')
+    confirmLabel = t(
+      data.action !== 'add'
+        ? 'dapp.confirmSwitchNetwork'
+        : data.switchOnAdd === true
+          ? 'dapp.addAndSwitch'
+          : 'networks.addNetwork'
+    )
   } else if (isEvmMessage || isSolanaMessage || isNearMessage || action === 'signMessage') {
     confirmLabel = t('dapp.signMessage')
   } else if (isEvmTransaction || isSend || isShield) {

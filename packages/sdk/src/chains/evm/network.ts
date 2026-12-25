@@ -41,8 +41,8 @@ export async function switchEvmChain(provider: EvmProvider, chainId: string): Pr
 }
 
 /**
- * Requests approval to save an EVM network. Saving does not switch the active chain; call
- * switchEvmChain separately when the site needs that network. Existing chains are unchanged.
+ * Requests an EVM network. Add & Switch selects it for the connected site; a save-only
+ * approval grants no access. Existing network settings are unchanged.
  */
 export async function addEvmNetwork(
   provider: EvmProvider,
