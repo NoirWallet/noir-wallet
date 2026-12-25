@@ -28,8 +28,25 @@ export type CampaignLoad =
   | { readonly phase: 'missing' }
   | { readonly phase: 'error' }
 
-export type ChristmasPrizeBadgeTone = 'gold' | 'green' | 'gray'
+export type ChristmasPrizeTone = 'gold' | 'green' | 'gray'
+export type ChristmasPrizeBadgeTone = ChristmasPrizeTone
+export type ChristmasWinnerTone = ChristmasPrizeTone
 export type ChristmasPrizeIconSize = 'lg' | 'md' | 'sm'
+
+const PRIZE_STYLE: Record<string, { readonly tone: ChristmasPrizeTone; readonly emoji: string }> = {
+  GRAND: { tone: 'gold', emoji: '🎰' },
+  SECOND: { tone: 'green', emoji: '💎' },
+  THIRD: { tone: 'green', emoji: '💎' }
+}
+
+const DEFAULT_PRIZE_STYLE = { tone: 'gray', emoji: '🍀' } as const
+
+export function prizeStyle(tier: string): {
+  readonly tone: ChristmasPrizeTone
+  readonly emoji: string
+} {
+  return PRIZE_STYLE[tier] ?? DEFAULT_PRIZE_STYLE
+}
 
 export interface ChristmasPrizeTierView {
   readonly id: string
@@ -90,8 +107,6 @@ export function drawsSoFar(campaign: ScratchCampaign): number {
   return campaign.total_codes
 }
 
-export type ChristmasWinnerTone = 'gold' | 'green' | 'gray'
-
 export interface ChristmasWinnerChipView {
   readonly id: string
   readonly emoji: string
@@ -102,9 +117,7 @@ export interface ChristmasWinnerChipView {
 }
 
 export function winnerChipView(winner: ScratchWinner): ChristmasWinnerChipView {
-  const tone: ChristmasWinnerTone =
-    winner.prize_tier === 'GRAND' ? 'gold' : winner.prize_tier === 'SECOND' ? 'green' : 'gray'
-  const emoji = tone === 'gold' ? '🎰' : tone === 'green' ? '💎' : '🍀'
+  const { tone, emoji } = prizeStyle(winner.prize_tier)
   const amountLabel = `${winner.reward_amount} BNB`
   return {
     id: `${winner.wallet_address}-${winner.prize_tier}-${winner.scratched_at}-${winner.reward_amount}`,
@@ -291,7 +304,7 @@ function prizeTierView(
     amountLabel: highest ? `Up to ${prize.amount} BNB` : `${prize.amount} BNB`,
     remainingLabel: `x${remaining}`,
     won: remaining < 1,
-    badgeTone: index === 0 ? 'gold' : index >= 3 ? 'gray' : 'green',
+    badgeTone: prizeStyle(prize.tier).tone,
     iconSize: index === 0 ? 'lg' : index === 1 ? 'md' : 'sm',
     oddsPercent: oddsPercent(prize.slots, denom)
   }

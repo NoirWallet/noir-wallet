@@ -87,9 +87,7 @@ function WinnerChip({ chip }: { readonly chip: ChristmasWinnerChipView }) {
     <span
       className={`inline-flex h-7 shrink-0 items-center rounded-[20px] border px-2.5 text-[13px] leading-[1.2] whitespace-nowrap text-[#ffffff99] ${CHIP_TONE[chip.tone]}`}
     >
-      <span>
-        {chip.emoji} {chip.address} Won{' '}
-      </span>
+      {chip.emoji} {chip.address} Won{'\u00a0'}
       <span className={`font-semibold ${AMOUNT_TONE[chip.tone]}`}>{chip.amountLabel}</span>
     </span>
   )
