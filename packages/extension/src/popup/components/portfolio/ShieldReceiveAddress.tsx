@@ -29,6 +29,8 @@ import {
   useCopyToClipboard
 } from '@/popup/components/common/CopyToast'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { QuoteFeeAmount } from '@/popup/components/transaction/QuoteFeeAmount'
 import { Input } from '@/popup/components/ui/input'
 import { Skeleton } from '@/popup/components/ui/skeleton'
@@ -880,7 +882,9 @@ export function ShieldReceiveAddress({
           <ShieldReceiveAddressSkeleton />
         ) : needsManualRefund && !error && !manualRefundError ? null : (
           <div className="mt-5">
-            {error ? (
+            {isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} />
+            ) : error ? (
               <TransactionNotice
                 message={getSwapQuoteNotice(error, t) ?? error}
                 tone={error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'warning'}
@@ -909,13 +913,15 @@ export function ShieldReceiveAddress({
       >
         {busy ? t('portfolio.generating') : t('portfolio.generateQr')}
       </button>
-      {error && (
+      {isNearAccessKeyUnavailableMessage(error) ? (
+        <NearAccessKeyUnavailableNotice message={error} className="mt-2" />
+      ) : error ? (
         <TransactionNotice
           message={getSwapQuoteNotice(error, t) ?? error}
           className="mt-2"
           tone={error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error'}
         />
-      )}
+      ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           position="bottom"

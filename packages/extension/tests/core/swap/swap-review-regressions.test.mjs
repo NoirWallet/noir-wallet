@@ -59,6 +59,7 @@ import {
 import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
   getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
   isSwapQuotePriceMoved,
   presentNearBalanceShortage,
   readNearBalanceShortage
@@ -388,7 +389,8 @@ function combinedSwapFixture(t, executionMode) {
     readGraph: async (_scope, id) => {
       if (id === approvalId && hideApprovalGraph) return null
       const graph = graphs.get(id)
-      if (graph && graph.root.status !== 'prepared' && graph.root.status !== 'approved') return graph
+      if (graph && graph.root.status !== 'prepared' && graph.root.status !== 'approved')
+        return graph
       return placeholders.get(id) ?? null
     },
     validateQuote: async (_binding, mode) => assert.equal(mode, executionMode ?? 'main'),
@@ -1325,6 +1327,28 @@ it('keeps a NEAR balance shortage instead of a missing route', () => {
   assert.equal(
     getSwapQuoteFailureMessage(new Error('unknown upstream error')),
     'No route found. Try a different amount or token.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(
+      new Error('The derived NEAR access key is not registered on the sender account')
+    ),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('The active Account has no usable full-access NEAR key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('NEAR token transfers require a full-access key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('NEAR fungible deposits require a full-access key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteNotice('Add a full-access key on this device before sending from this account.'),
+    null
   )
   const classified = classifyError(new Error(message))
   assert.equal(classified.userMessage, message)

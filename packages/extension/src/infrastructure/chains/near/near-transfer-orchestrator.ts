@@ -38,6 +38,7 @@ import {
 } from './near-pending-transfer-store'
 import type { NearBroadcastRpc, NearReadRpc } from './near-rpc-types'
 import { prepareNearIntentsDeposit } from './near-intents-deposit-preparer'
+import { assertNearNamedAccountSigningKey } from './near-named-account-signing-key'
 import {
   assertNearTransferSigningMatchesPrepared,
   prepareNearNativeTransfer,
@@ -371,6 +372,12 @@ export class NearTransferOrchestrator {
     if (input.chainAccount.identity.kind !== 'account-identifier') {
       throw new Error('NEAR transfer requires an account-identifier binding')
     }
+    await assertNearNamedAccountSigningKey({
+      rpc: this.rpc,
+      accountId: input.chainAccount.identity.value,
+      publicKey: input.publicKey,
+      signal: input.signal
+    })
     const resolved = await this.resolveIntentsSigning(input)
     const prepared = await this.prepareTransfer(resolved.input)
     const signing = await this.signer.prepare(

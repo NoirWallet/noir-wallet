@@ -194,6 +194,8 @@ import {
 } from '@/popup/services/account-networks-client'
 import { NEAR_INCOGNITO_UNFUNDED_ERROR } from '@/core/services/rhea-swap/rhea-swap-near-private-route'
 import { TransactionNotice } from '../../components/transaction/TransactionNotice'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { ZcashSyncProgress } from '../../components/zcash/ZcashSyncProgress'
 import {
   useZcashBalance,
@@ -7636,7 +7638,12 @@ function SwapWorkflow({
             rows={reviewRows}
             quoteChanges={quoteChanges}
             error={
-              transferPreparationError ? (
+              isNearAccessKeyUnavailableMessage(transferPreparationError) ? (
+                <NearAccessKeyUnavailableNotice
+                  message={transferPreparationError}
+                  className="mt-3"
+                />
+              ) : transferPreparationError ? (
                 <TransactionNotice
                   message={presentNearBalanceShortage(transferPreparationError, t)}
                   tone={readNearBalanceShortage(transferPreparationError) ? 'warning' : 'error'}
@@ -9200,7 +9207,12 @@ function SwapWorkflow({
               { label: t('send.networkFee'), content: <Skeleton className="h-8 w-28" /> }
             ]}
             error={
-              transferPreparationStatusError ? (
+              isNearAccessKeyUnavailableMessage(transferPreparationStatusError) ? (
+                <NearAccessKeyUnavailableNotice
+                  message={transferPreparationStatusError}
+                  className="mt-3"
+                />
+              ) : transferPreparationStatusError ? (
                 <TransactionNotice
                   message={transferPreparationStatusError}
                   className="mt-3"

@@ -21,6 +21,7 @@ import { rheaQuoteTerms } from '@/popup/services/quote-review'
 import { useTranslation } from '@/i18n'
 import { quoteAcceptanceLabelFor } from '@/popup/components/swap/swap-copy'
 import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 import { openHardwareSignAndWait, openHardwareSignTab } from '@/lib/hardware-tab'
 import { isSidePanelSurface } from '@/lib/extension-display-mode'
 import {
@@ -1352,6 +1353,9 @@ export function useZcashTransfer({
   }
   const privatePreviewNotice = getSwapQuoteNotice(privatePreviewError, t)
   const moveQuoteNotice = getSwapQuoteNotice(moveQuoteError, t)
+  const keyNotice = useNearAccessKeyUnavailableNotice(
+    sendPrivately ? privatePreviewError : isConfidentialMove ? moveQuoteError : null
+  )
   const displayedBalance = isTransparentToShieldMove ? shieldableBalance : sourceBalance.available
   const reviewNotice =
     waitingNotice ??
@@ -1362,13 +1366,15 @@ export function useZcashTransfer({
         : nativeMoveMax && feeCalculating
           ? null
           : isConfidentialMove && !moveReviewReady && !moveReviewStatus.acceptLabel
-            ? !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
-              ? {
-                  message: moveQuoteNotice ?? moveQuoteError ?? t('swap.quoteExpired'),
-                  tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
-                  onRetry: moveQuoteError === NO_SWAP_ROUTE_NOTICE ? undefined : retryMoveQuote
-                }
-              : null
+            ? keyNotice
+              ? keyNotice
+              : !moveQuoteLoading && (moveQuoteNotice || moveQuoteError || moveQuote)
+                ? {
+                    message: moveQuoteNotice ?? moveQuoteError ?? t('swap.quoteExpired'),
+                    tone: !moveQuoteError || moveQuoteNotice ? ('muted' as const) : undefined,
+                    onRetry: moveQuoteError === NO_SWAP_ROUTE_NOTICE ? undefined : retryMoveQuote
+                  }
+                : null
             : hasAmountError
               ? { message: amountErrorCopy }
               : feeError
@@ -1583,14 +1589,16 @@ export function useZcashTransfer({
           ? { message: feeErrorMessage, onRetry: feeErrorRetry }
           : null),
       error:
-        sendPrivately && privatePreviewError
-          ? {
-              message: privatePreviewNotice ?? privatePreviewError,
-              tone: privatePreviewNotice ? ('muted' as const) : undefined,
-              onRetry:
-                privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
-            }
-          : null
+        sendPrivately && keyNotice
+          ? keyNotice
+          : sendPrivately && privatePreviewError
+            ? {
+                message: privatePreviewNotice ?? privatePreviewError,
+                tone: privatePreviewNotice ? ('muted' as const) : undefined,
+                onRetry:
+                  privatePreviewError === NO_SWAP_ROUTE_NOTICE ? undefined : retryPrivatePreview
+              }
+            : null
     },
     action: {
       label: actionLabel,

@@ -1639,6 +1639,24 @@ describe('NEAR access-key background orchestration', () => {
     assert.equal((await readAccountScope(harness.keys)).primaryPublicKey, ED25519_KEY)
   })
 
+  it('drops an imported account key that a successful chain read no longer lists', async () => {
+    const harness = open()
+    await harness.keys.save(ed25519Record())
+    await harness.keys.setPrimary('wallet-1', 'account-1', CHAIN, ED25519_KEY)
+    harness.chain.keys = [{ publicKey: ML_DSA_KEY, permission: 'full-access' }]
+    const listed = await harness.service.list({ walletId: 'wallet-1', accountId: 'account-1' })
+    assert.equal(
+      listed.views.some(view => view.publicKey === ED25519_KEY),
+      false
+    )
+    const scope = await readAccountScope(harness.keys)
+    assert.equal(
+      scope.records.some(item => item.publicKey === ED25519_KEY),
+      false
+    )
+    assert.equal(scope.primaryPublicKey, null)
+  })
+
   it('chooses the remaining on-chain key after reconcile drops the primary', async () => {
     const harness = open()
     await harness.keys.save({ ...ed25519Record(), addedAt: CLOCK })

@@ -724,6 +724,66 @@ test(
   }
 )
 
+test('classifies a missing Shield login key separately from an unavailable account', async () => {
+  const { refreshConfidentialBalanceSource: handler } =
+    await import('../../../src/store/balance/confidential-source.ts')
+  const { NearTransferError } =
+    await import('../../../src/infrastructure/chains/near/near-transfer-preparer.ts')
+  const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
+  const context = refreshBalances => ({
+    coordinator: { refreshBalances },
+    isCurrentBalanceScope: async () => true
+  })
+
+  await expect(
+    handler(
+      context(async () => {
+        throw new NearTransferError(
+          'access-key-not-found',
+          'The derived NEAR access key is not registered on the sender account'
+        )
+      }),
+      { scope, authorize: true }
+    )
+  ).rejects.toMatchObject({
+    balanceErrorCode: 'access_key_unavailable',
+    message: 'The derived NEAR access key is not registered on the sender account'
+  })
+
+  await expect(
+    handler(
+      context(async () => {
+        throw new NearTransferError(
+          'access-key-not-full-access',
+          'NEAR transactions require a full-access key'
+        )
+      }),
+      { scope, authorize: true }
+    )
+  ).rejects.toMatchObject({
+    balanceErrorCode: 'access_key_unavailable',
+    message: 'NEAR transactions require a full-access key'
+  })
+
+  await expect(
+    handler(
+      context(async () => {
+        throw new Error('The derived NEAR access key is not registered on the sender account')
+      }),
+      { scope, authorize: true }
+    )
+  ).rejects.toMatchObject({ balanceErrorCode: 'access_key_unavailable' })
+
+  await expect(
+    handler(
+      context(async () => {
+        throw new Error('Active Wallet Account changed')
+      }),
+      { scope, authorize: true }
+    )
+  ).rejects.toMatchObject({ balanceErrorCode: 'account_unavailable' })
+})
+
 test(
   'native ZEC Confidential quote authorization does not block account switching',
   { timeout: 5000 },

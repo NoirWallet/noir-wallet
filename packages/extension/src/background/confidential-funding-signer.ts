@@ -18,6 +18,7 @@ import type {
   NearCommitBroadcastRpc,
   NearReadRpc
 } from '@/infrastructure/chains/near/near-rpc-types'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type {
@@ -225,6 +226,18 @@ export class ConfidentialFundingSigner {
     })
   }
 
+  async assertNamedAccountSigningKey(): Promise<void> {
+    const near = this.nearChain
+    if (!near) return
+    const context = await near.loadContext(near.chainId)
+    if (!context || context.chainAccount.identity.kind !== 'account-identifier') return
+    await assertNearNamedAccountSigningKey({
+      rpc: near.rpc,
+      accountId: context.chainAccount.identity.value,
+      publicKey: context.publicKey
+    })
+  }
+
   async signMessage(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly chainId: ChainId
@@ -340,6 +353,7 @@ export class ConfidentialFundingSigner {
       if (loginKind === 'near-key-unsupported') {
         throw new Error('Add an Ed25519 key to use this feature.')
       }
+      await this.assertNamedAccountSigningKey()
       if (
         current.kind !== 'near' ||
         current.context.chainAccount.scope.keyDomainId !==

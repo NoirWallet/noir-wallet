@@ -66,6 +66,7 @@ import {
   NearRpcError,
   type NearReadRpc
 } from '@/infrastructure/chains/near'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import type { NearCommitBroadcastRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
 import {
@@ -646,6 +647,13 @@ export function createBatchExecution(options: BatchOptions) {
       ) {
         throw new Error('The active Account changed before NEAR signing')
       }
+      if (context.chainAccount.identity.kind === 'account-identifier') {
+        await assertNearNamedAccountSigningKey({
+          rpc,
+          accountId: context.chainAccount.identity.value,
+          publicKey: context.publicKey
+        })
+      }
     },
     async cancelCommands(pending: Pending) {
       await cancelPreparedCommands(
@@ -1071,6 +1079,16 @@ export function createBatchExecution(options: BatchOptions) {
     readonly networkFeeYocto: string
   }> {
     const { context, sender } = identity
+    if (
+      identity.kind === 'pea-near-transaction' &&
+      context.chainAccount.identity.kind === 'account-identifier'
+    ) {
+      await assertNearNamedAccountSigningKey({
+        rpc: options.rpc,
+        accountId: context.chainAccount.identity.value,
+        publicKey: context.publicKey
+      })
+    }
     const [accessKey, gasPriceRaw, costs] = await Promise.all([
       options.rpc.getAccessKey(sender, identity.publicKey),
       options.rpc.getGasPrice(),

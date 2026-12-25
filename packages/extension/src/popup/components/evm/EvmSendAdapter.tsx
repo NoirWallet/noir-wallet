@@ -41,6 +41,7 @@ import { formatEvmWeiAsGwei } from '@/infrastructure/chains/evm'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { useEvmSendTransfer, type EvmSendTransferState } from '@/popup/hooks/useEvmSendTransfer'
 import { useTranslation, type Translator } from '@/i18n'
+import { useNearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
 
 export type EvmSendAdapterProps = Parameters<typeof useEvmSendTransfer>[0] & {
   readonly shieldModeRequest?: number
@@ -59,7 +60,14 @@ export function EvmSendAdapter(props: EvmSendAdapterProps) {
 
   const { t } = useTranslation()
   const fields = getEvmSendFields(state, t)
-  const globalNotice = fields.recipient.invalid ? null : getEvmSendGlobalNotice(state, t)
+  const keyNotice = useNearAccessKeyUnavailableNotice(
+    state.sendPrivately && !state.privatePreviewLoading ? state.privatePreviewError : null
+  )
+  const globalNotice = fields.recipient.invalid
+    ? null
+    : keyNotice && !(state.error && state.error !== state.tokenFeeBalanceError)
+      ? keyNotice
+      : getEvmSendGlobalNotice(state, t)
   const gasStation = useGasStationCatalog({
     chainId: state.chain.chain.id,
     family: state.chain.chain.family,

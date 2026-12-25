@@ -2864,6 +2864,9 @@ export class ConfidentialFundingCoordinator {
     }
     const { sourceIdentity, destinationIdentity } = await this.resolveDirectFundingIdentities(input)
     this.assertSameAccount(sourceIdentity, destinationIdentity)
+    if (sourceIdentity.kind === 'near') {
+      await this.options.signer.assertNamedAccountSigningKey()
+    }
     if (input.operation !== undefined) {
       if (
         input.network !== this.options.network ||
@@ -3720,6 +3723,9 @@ export class ConfidentialFundingCoordinator {
     }
     diagnostic.stage = 'account-validation'
     const identity = await this.requirePlanIdentity(plan)
+    if (identity.kind === 'near') {
+      await this.options.signer.assertNamedAccountSigningKey()
+    }
     const depositIdentity = plan.requiresDeposit
       ? await this.resolveDepositExecutionIdentity(plan)
       : identity

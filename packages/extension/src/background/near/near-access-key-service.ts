@@ -1873,14 +1873,19 @@ function listsAddSource(options: readonly { readonly source: string }[], source:
 // addedAt means this key was confirmed on chain. A successful chain read that no
 // longer lists it removes the record. A record still bound to another account,
 // including the mnemonic's implicit address, is not an unfinished add on this
-// account. Attached, hardware, and mnemonic-vault records are removed even
-// without addedAt. Account and wallet-seed records without addedAt stay only
+// account. Attached, hardware, mnemonic-vault, and imported account records are
+// removed even without addedAt. Wallet-seed records without addedAt stay only
 // while they already name this account.
 function droppedWhenAbsent(record: NearAccessKeyRecord, nearAccountId: string): boolean {
   if (record.addedAt !== undefined) return true
   if (record.nearAccountId !== nearAccountId) return true
   const kind = record.signer.kind
-  return kind === 'attached-key' || kind === 'hardware' || kind === 'mnemonic-vault'
+  return (
+    kind === 'attached-key' ||
+    kind === 'hardware' ||
+    kind === 'mnemonic-vault' ||
+    kind === 'account'
+  )
 }
 
 function sameNearKey(left: string, right: string): boolean {

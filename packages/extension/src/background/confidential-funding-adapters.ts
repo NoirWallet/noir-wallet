@@ -28,6 +28,7 @@ import {
   type PrepareNearConfidentialFungibleDepositInput,
   type PrepareNearIntentsDepositInput
 } from '@/infrastructure/chains/near'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { assertNearConfidentialDepositAddress } from './confidential-near-quote'
 import {
   requireConfidentialPea,
@@ -281,6 +282,14 @@ export class NearConfidentialDepositAdapter implements ConfidentialDepositAdapte
     }
     const depositAddress = assertNearConfidentialDepositAddress(input.recipient)
     const signer = await this.resolveShieldSigner(input.identity, input.sourceDomain)
+    if (input.sourceDomain === 'private') {
+      const account = await this.accounts.resolve(input.identity)
+      await assertNearNamedAccountSigningKey({
+        rpc: this.rpc,
+        accountId: account.mainAccountId,
+        publicKey: account.publicKey
+      })
+    }
     const asset = nearShieldDepositAsset(input.assetId, input.originAssetId)
     const prepared = await this.prepareShieldDeposit(input, {
       accountIndex: signer.accountIndex,

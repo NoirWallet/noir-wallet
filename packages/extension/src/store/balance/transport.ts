@@ -32,6 +32,7 @@ import {
 export type ConfidentialBalanceErrorCode =
   | 'authorization_required'
   | 'account_unavailable'
+  | 'access_key_unavailable'
   | 'balance_unavailable'
 
 export class ConfidentialBalanceError extends Error {
@@ -207,6 +208,7 @@ export function createBalanceTransport(sendMessage: RuntimeMessenger) {
         if (
           code === 'authorization_required' ||
           code === 'account_unavailable' ||
+          code === 'access_key_unavailable' ||
           code === 'balance_unavailable'
         ) {
           assertExactKeys(envelope, ['error', 'balanceErrorCode'], 'Confidential balance error')
