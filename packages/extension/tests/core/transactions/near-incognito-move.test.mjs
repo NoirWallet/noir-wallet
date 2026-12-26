@@ -477,46 +477,13 @@ test('Ledger NEAR Incognito withdraw accepts a catalog hardware source', () => {
       capabilities: ['evm', 'near']
     }
   }
-  const previousChannel = globalThis.__BUILD_CHANNEL__
-  try {
-    globalThis.__BUILD_CHANNEL__ = 'development'
-    const allowed = resolveNearIncognitoMove({
-      ...clusterInput({
-        from: 'private',
-        to: 'public',
-        walletSource: catalogSource
-      }),
+  const withdraw = walletSource =>
+    resolveNearIncognitoMove({
+      ...clusterInput({ from: 'private', to: 'public', walletSource }),
       method: 'directly'
     })
-    expect(allowed.ok).toBe(true)
-    if (allowed.ok) expect(allowed.signingKind).toBe('pea-near-transaction')
-
-    const stripped = resolveNearIncognitoMove({
-      ...clusterInput({
-        from: 'private',
-        to: 'public',
-        walletSource: { kind: 'hardware' }
-      }),
-      method: 'directly'
-    })
-    expect(stripped.ok).toBe(false)
-    if (!stripped.ok) expect(stripped.error).toBe(NEAR_MOVE_CANNOT_SIGN)
-
-    globalThis.__BUILD_CHANNEL__ = 'production'
-    const production = resolveNearIncognitoMove({
-      ...clusterInput({
-        from: 'private',
-        to: 'public',
-        walletSource: catalogSource
-      }),
-      method: 'directly'
-    })
-    expect(production.ok).toBe(true)
-    if (production.ok) expect(production.signingKind).toBe('pea-near-transaction')
-  } finally {
-    if (previousChannel === undefined) delete globalThis.__BUILD_CHANNEL__
-    else globalThis.__BUILD_CHANNEL__ = previousChannel
-  }
+  expect(withdraw(catalogSource)).toMatchObject({ ok: true, signingKind: 'pea-near-transaction' })
+  expect(withdraw({ kind: 'hardware' })).toMatchObject({ ok: false, error: NEAR_MOVE_CANNOT_SIGN })
 })
 
 test('direct quotes keep native NEAR and wNEAR distinct from other NEP-141 assets', () => {

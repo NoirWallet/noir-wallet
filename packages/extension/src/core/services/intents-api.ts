@@ -1,10 +1,9 @@
 import Big from 'big.js'
+import { RHEA_ONE_CLICK_QUOTE_URL } from '@/config/intents'
 import type { QuoteBinding } from '@/types/wallet'
 import { request } from '@/lib/fetch'
 import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { OneClickViewer } from './near-intents/one-click-order'
-
-const INTENTS_API_BASE = 'https://api.rhea.finance/api/1click'
 
 export interface SwapToken {
   assetId: string
@@ -235,7 +234,7 @@ export async function postExactNearIntentsQuote(
   signal?: AbortSignal
 ): Promise<unknown> {
   assertMainnetProtocolFeature('Swap')
-  return request(`${INTENTS_API_BASE}/quote`, {
+  return request(RHEA_ONE_CLICK_QUOTE_URL, {
     method: 'POST',
     json: body,
     timeoutMs: 20000,

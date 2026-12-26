@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { nearAccountCreateUrl } from '../../../../src/config/near-account-creation.ts'
 import {
   encodeNearBase58,
   nearImplicitAccountIdFromPublicKey
@@ -13,7 +12,6 @@ import {
   type NearAccessKeyStoragePort
 } from '../../../../src/core/chains/near/access-keys/index.ts'
 import {
-  NEAR_ACCOUNT_CREATE_TIMEOUT_MS,
   NearAccountCreateInvalidResponseError,
   NearAccountCreateResponseError,
   NearAccountCreationRequestError,
@@ -49,11 +47,9 @@ const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
 const ML_DSA_PUBLIC_KEY = `ml-dsa-65:${encodeNearBase58(new Uint8Array(NEAR_ML_DSA_65_PUBLIC_KEY_BYTES).fill(7))}`
 const PEA = 'ab'.repeat(32)
 const EVM_ADDRESS = `0x${'ab'.repeat(20)}`
-const TEST_URL = 'https://near-account-creation.test/v1/near/accounts/create'
 const TRANSACTION_HASH = '6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const SIGNER_ID = 'jakitest.near'
 const SCOPE = { walletId: 'wallet-1', accountId: 'account-1' }
-const LIVE_HOSTS = ['apinoir.refburrow.top', 'api.zknoir.com']
 
 const OTHER_PUBLIC_KEY = `ed25519:${encodeNearBase58(new Uint8Array(32).fill(9))}`
 const successBody = {
@@ -64,11 +60,6 @@ const successBody = {
     tx_hash: TRANSACTION_HASH,
     signer_id: SIGNER_ID
   }
-}
-
-function assertNotLive(url: string): void {
-  const host = new URL(url).host
-  if (LIVE_HOSTS.includes(host)) throw new Error(`live account creation host ${host}`)
 }
 
 function ed25519Material(
@@ -152,31 +143,16 @@ function successResponse(body: unknown, status = 200): Response {
 }
 
 describe('NEAR account creation client', () => {
-  it('selects the create URL from the build channel', () => {
-    assert.equal(
-      nearAccountCreateUrl('development'),
-      'https://apinoir.refburrow.top/v1/near/accounts/create'
-    )
-    assert.equal(nearAccountCreateUrl('beta'), nearAccountCreateUrl('development'))
-    assert.equal(
-      nearAccountCreateUrl('production'),
-      'https://api.zknoir.com/v1/near/accounts/create'
-    )
-    assert.throws(() => nearAccountCreateUrl('preview'), /channel is invalid/)
-  })
-
-  it('posts a named account and an implicit account without calling the live hosts', async () => {
+  it('posts named and implicit accounts to the selected Noir service', async () => {
     const calls: { url: string; timeoutMs?: number; body: unknown }[] = []
     const named = await submitNearAccountCreation(
       {
         kind: 'named',
         accountId: 'alice.near',
         publicKeys: [PUBLIC_KEY],
-        privateExecutionAddress: PEA,
-        url: TEST_URL
+        privateExecutionAddress: PEA
       },
       async (url, init) => {
-        assertNotLive(String(url))
         calls.push({
           url: String(url),
           timeoutMs: init?.timeoutMs,
@@ -194,26 +170,22 @@ describe('NEAR account creation client', () => {
       accountId: IMPLICIT,
       publicKeys: [PUBLIC_KEY],
       privateExecutionAddress: PEA,
-      url: TEST_URL,
       fetchImpl: async (url, init) => {
-        assertNotLive(String(url))
         calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) })
         return successResponse(implicitBody)
       }
     })
     assert.equal(named.accountId, 'alice.near')
     assert.equal(implicit.accountId, IMPLICIT)
-    assert.equal(calls[0].timeoutMs, NEAR_ACCOUNT_CREATE_TIMEOUT_MS)
     assert.equal(calls[0].timeoutMs, 60_000)
     assert.deepEqual(calls[0].body, {
       new_account_id: 'alice.near',
       new_public_keys: [PUBLIC_KEY]
     })
     assert.deepEqual(calls[1].body, { new_account_id: IMPLICIT, new_public_keys: [PUBLIC_KEY] })
-    assert.equal(
-      calls.every(call => call.url === TEST_URL),
-      true
-    )
+    for (const call of calls) {
+      assert.equal(call.url, `${__SERVICE_CONFIG__.noirApiUrl}/v1/near/accounts/create`)
+    }
   })
 
   it('rejects PEA, 0x, ML-DSA implicit, and a mismatched implicit id before fetch', async () => {
@@ -282,9 +254,7 @@ describe('NEAR account creation client', () => {
         () =>
           submitNearAccountCreation({
             ...testCase.input,
-            url: TEST_URL,
-            fetchImpl: async url => {
-              assertNotLive(String(url))
+            fetchImpl: async () => {
               fetched = true
               return successResponse(successBody)
             }
@@ -303,9 +273,7 @@ describe('NEAR account creation client', () => {
       accountId: 'alice.near',
       publicKeys: [ML_DSA_PUBLIC_KEY, PUBLIC_KEY],
       privateExecutionAddress: null,
-      url: TEST_URL,
-      fetchImpl: async (url, init) => {
-        assertNotLive(String(url))
+      fetchImpl: async (_url, init) => {
         body = JSON.parse(String(init?.body))
         return successResponse({
           code: 0,
@@ -362,11 +330,7 @@ describe('NEAR account creation client', () => {
             accountId: 'alice.near',
             publicKeys: testCase.submitted,
             privateExecutionAddress: null,
-            url: TEST_URL,
-            fetchImpl: async url => {
-              assertNotLive(String(url))
-              return successResponse({ code: 0, data: testCase.data })
-            }
+            fetchImpl: async () => successResponse({ code: 0, data: testCase.data })
           }),
         (error: unknown) => error instanceof NearAccountCreateInvalidResponseError
       )
@@ -382,11 +346,7 @@ describe('NEAR account creation client', () => {
           accountId: 'alice.near',
           publicKeys: [PUBLIC_KEY],
           privateExecutionAddress: null,
-          url: TEST_URL,
-          fetchImpl: async url => {
-            assertNotLive(String(url))
-            return successResponse({ code: -400, message: serverMessage }, 400)
-          }
+          fetchImpl: async () => successResponse({ code: -400, message: serverMessage }, 400)
         }),
       (error: unknown) => {
         assert.ok(error instanceof NearAccountCreateResponseError)
@@ -1220,7 +1180,7 @@ function createHarness(input: {
   const records = memoryRecordStorage()
   const access = memoryAccessStorage()
   const lock = queueLock()
-  const fetchCalls: { url: string; body: unknown }[] = []
+  const fetchCalls: { body: unknown }[] = []
   const sleeps: number[] = []
   const diagnostics: NearAccountCreationDiagnosticStage[] = []
   let now = 1_700_000_000_000
@@ -1252,10 +1212,8 @@ function createHarness(input: {
     submit: request =>
       submitNearAccountCreation({
         ...request,
-        url: TEST_URL,
-        fetchImpl: async (url, init) => {
-          assertNotLive(String(url))
-          fetchCalls.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) })
+        fetchImpl: async (_url, init) => {
+          fetchCalls.push({ body: JSON.parse(String(init?.body ?? '{}')) })
           return successResponse({
             code: 0,
             data: {
@@ -1488,9 +1446,7 @@ function openHarness(input: {
       if (input.rejectSubmit) return Promise.reject(new NearAccountCreateResponseError(400))
       return submitNearAccountCreation({
         ...request,
-        url: TEST_URL,
-        fetchImpl: async (url, init) => {
-          assertNotLive(String(url))
+        fetchImpl: async (_url, init) => {
           fetchCalls.push({
             body: JSON.parse(String(init?.body ?? '{}')) as {
               new_account_id?: string

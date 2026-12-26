@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
+import { generateMnemonic } from '@scure/bip39'
+import { wordlist } from '@scure/bip39/wordlists/english'
+import { nearImplicitAccountIdFromPublicKey } from '../../../src/core/chains/near/identifiers.ts'
+import { isNewWalletFamilyEnabled } from '../../../src/core/chains/feature-runtime-policy.ts'
+import { parseSelectedNetworkFamilies } from '../../../src/core/wallet/account-network-selection.ts'
 import ts from 'typescript'
 import { retainedWalletSwitchRoute } from '../../../src/core/wallet/retained-wallet-switch-route'
 
@@ -124,14 +129,69 @@ test('failed first-wallet persistence does not install the session password', as
   }
 })
 
+const IMPORT_MNEMONIC = [...Array(11).fill('abandon'), 'about'].join(' ')
+
+test('NEAR preview returns only addresses and a matching wallet without account discovery', async t => {
+  const { previewSoftwareWalletAddresses, softwareWalletAddressPreviewMessage } =
+    await import('../../../src/background/software-wallet-provisioning.ts')
+  const previous = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+  globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near']
+  t.after(() => {
+    if (previous === undefined) delete globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
+    else globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__ = previous
+  })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('Unexpected discovery'))
+  const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
+  const address = nearImplicitAccountIdFromPublicKey(publicKey)
+  const addresses = [{ family: 'near', chainId: 'near:mainnet', address }]
+  const existing = { walletId: 'wallet-1', walletName: 'Savings' }
+  for (const [mnemonic, match] of [
+    [IMPORT_MNEMONIC, existing],
+    [IMPORT_MNEMONIC, null],
+    [generateMnemonic(wordlist, 256), null]
+  ]) {
+    const result = await previewSoftwareWalletAddresses(
+      { mnemonic, selectedNetworkFamilies: ['near'] },
+      {
+        matchExistingMnemonic: async () => match,
+        importedNearAccountId: async () => 'quan001.near',
+        deriveNearPreviewKeys: async () => ({ ed25519PublicKey: publicKey })
+      }
+    )
+    const matchingWallet = match ? { ...match, nearAccountId: 'quan001.near' } : null
+    assert.deepEqual(result, { status: 'ready', addresses, matchingWallet })
+    assert.deepEqual(softwareWalletAddressPreviewMessage(result), { addresses, matchingWallet })
+  }
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
+const provisioningSource = ts.transpileModule(
+  readFileSync(
+    new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+    'utf8'
+  ),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
+).outputText
+
+function provisionWithDependencies(dependencies) {
+  const modules = {
+    '@/core/wallet/account-network-selection': { parseSelectedNetworkFamilies },
+    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled },
+    '@/config/enabled-chain-feature-flags': {
+      readEnabledChainFeatureFlags: () => ['chain.zcash', 'chain.evm', 'chain.bitcoin']
+    },
+    ...dependencies
+  }
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', provisioningSource)(
+    specifier => modules[specifier] ?? {},
+    module,
+    module.exports
+  )
+  return module.exports
+}
+
 test('additional software wallet provision succeeds after selecting a native account', async () => {
-  const source = ts.transpileModule(
-    readFileSync(
-      new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
-      'utf8'
-    ),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-  ).outputText
   const state = {
     wallets: [{ id: 'retained-wallet' }],
     currentWalletId: null,
@@ -192,13 +252,6 @@ test('additional software wallet provision succeeds after selecting a native acc
       }
     },
     '@/core/wallet/account-name': { normalizeAccountName: name => name },
-    '@/core/wallet/account-network-selection': {
-      parseSelectedNetworkFamilies: value => {
-        if (!Array.isArray(value) || value.length === 0) throw new Error('Invalid networks')
-        return value
-      }
-    },
-    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true },
     '@/core/chains/near/mnemonic-create': {
       takeNearMnemonicCreateKind: async () => null
     },
@@ -213,26 +266,19 @@ test('additional software wallet provision succeeds after selecting a native acc
       prepareImportedMnemonicNearAccount: async () => 'congratulations'
     }
   }
-  const module = { exports: {} }
-  new Function('__ENABLED_CHAIN_FEATURE_FLAGS__', 'require', 'module', 'exports', source)(
-    [],
-    specifier => dependencies[specifier] ?? {},
-    module,
-    module.exports
-  )
-
-  const result = await module.exports.addSoftwareWallet({
+  const { addSoftwareWallet } = provisionWithDependencies(dependencies)
+  const result = await addSoftwareWallet({
     mode: 'import',
-    mnemonic: [...Array(11).fill('abandon'), 'about'].join(' '),
+    mnemonic: IMPORT_MNEMONIC,
     accountName: 'Imported'
   })
 
   assert.equal(result.walletId, 'imported-wallet')
   assert.equal(credentialLocked, false)
 
-  const created = await module.exports.addSoftwareWallet({
+  const created = await addSoftwareWallet({
     mode: 'create',
-    mnemonic: [...Array(11).fill('abandon'), 'about'].join(' '),
+    mnemonic: IMPORT_MNEMONIC,
     accountName: 'Created',
     selectedNetworkFamilies: ['evm', 'bitcoin']
   })
@@ -276,17 +322,9 @@ test('software account creation cannot commit after a lock and same-password unl
   }
 })
 
-const IMPORT_MNEMONIC = [...Array(11).fill('abandon'), 'about'].join(' ')
 const COMMITTED_EPOCH = 'global-unlock:committed'
 
 function loadSoftwareWalletProvisioning(options = {}) {
-  const source = ts.transpileModule(
-    readFileSync(
-      new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
-      'utf8'
-    ),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-  ).outputText
   const walletId = options.walletId ?? 'imported-wallet'
   const state = {
     wallets: options.primary ? [] : [{ id: 'retained-wallet' }],
@@ -363,10 +401,6 @@ function loadSoftwareWalletProvisioning(options = {}) {
       }
     },
     '@/core/wallet/account-name': { normalizeAccountName: name => name },
-    '@/core/wallet/account-network-selection': {
-      parseSelectedNetworkFamilies: value => value
-    },
-    '@/core/chains/feature-runtime-policy': { isNewWalletFamilyEnabled: () => true },
     '@/core/chains/near/mnemonic-create': {
       takeNearMnemonicCreateKind: async () => null,
       nearMnemonicWordCount: mnemonic => mnemonic.trim().split(/\s+/).length
@@ -394,14 +428,7 @@ function loadSoftwareWalletProvisioning(options = {}) {
     },
     '@/lib/logger': { logger: { warn() {} } }
   }
-  const module = { exports: {} }
-  new Function('__ENABLED_CHAIN_FEATURE_FLAGS__', 'require', 'module', 'exports', source)(
-    [],
-    specifier => dependencies[specifier] ?? {},
-    module,
-    module.exports
-  )
-  return { module: module.exports, observed, state, walletId }
+  return { module: provisionWithDependencies(dependencies), observed, state, walletId }
 }
 
 test('imported wallet stays unlocked when network metadata sync fails after the session is committed', async () => {

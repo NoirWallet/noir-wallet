@@ -90,7 +90,7 @@ function assertNetwork(
   }
 }
 
-export function registerNearConnectWallet(options: RegisterNearConnectWalletOptions): void {
+function createNearConnectWallet(options: RegisterNearConnectWalletOptions) {
   const signIn = async (input: NearConnectSignInInput = {}) => {
     assertNetwork(input.network, options.network)
     if (input.addFunctionCallKey !== undefined) {
@@ -99,7 +99,7 @@ export function registerNearConnectWallet(options: RegisterNearConnectWalletOpti
     return Object.freeze([Object.freeze(await options.connect())])
   }
 
-  const wallet = Object.freeze({
+  return Object.freeze({
     manifest: Object.freeze({
       id: 'noir-wallet',
       platform: Object.freeze(['chrome']),
@@ -184,9 +184,24 @@ export function registerNearConnectWallet(options: RegisterNearConnectWalletOpti
       return options.signMessage(input)
     }
   })
+}
 
+export function registerNearConnectWallet(
+  runtimeNetwork: Promise<RegisterNearConnectWalletOptions['network'] | null>,
+  options: Omit<RegisterNearConnectWalletOptions, 'network'>
+): void {
+  let wallet: ReturnType<typeof createNearConnectWallet> | undefined
+  let selectorReady = false
   const announce = () => {
-    window.dispatchEvent(new CustomEvent('near-wallet-injected', { detail: wallet }))
+    if (wallet) window.dispatchEvent(new CustomEvent('near-wallet-injected', { detail: wallet }))
   }
-  window.addEventListener('near-selector-ready', announce)
+  window.addEventListener('near-selector-ready', () => {
+    selectorReady = true
+    announce()
+  })
+  void runtimeNetwork.then(network => {
+    if (network === null) return
+    wallet = createNearConnectWallet({ ...options, network })
+    if (selectorReady) announce()
+  })
 }

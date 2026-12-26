@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { generateMnemonic } from '@scure/bip39'
-import { wordlist } from '@scure/bip39/wordlists/english'
 import { describe, it } from 'node:test'
-import ts from 'typescript'
-
-import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/software-wallet-provisioning.ts'
-import {
-  nearImplicitAccountIdFromPublicKey,
-  parseNearPublicKey
-} from '../../../../src/core/chains/near/identifiers.ts'
+import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPin,
@@ -42,7 +33,6 @@ import {
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const IMPLICIT = nearImplicitAccountIdFromPublicKey(PUBLIC_KEY)
 const ML_DSA_KEY = 'ml-dsa-65:test'
-const PHRASE_12 = `${'abandon '.repeat(11)}about`
 
 const base: NearMnemonicImportInput = {
   source: 'mnemonic',
@@ -671,106 +661,6 @@ describe('NEAR mnemonic import', () => {
       accountIndex: 1
     })
   })
-
-  it('returns derived addresses and a matching wallet without discovering accounts', async () => {
-    const runtime = globalThis as {
-      __ENABLED_CHAIN_FEATURE_FLAGS__?: unknown
-      fetch?: typeof fetch
-    }
-    const { previewSoftwareWalletAddresses } = loadPreviewModule()
-    const flags = runtime.__ENABLED_CHAIN_FEATURE_FLAGS__
-    const originalFetch = runtime.fetch
-    runtime.__ENABLED_CHAIN_FEATURE_FLAGS__ = ['chain.near']
-    let fetchCalls = 0
-    runtime.fetch = () => {
-      fetchCalls += 1
-      return Promise.reject(new Error('fetch'))
-    }
-    try {
-      const matched = await previewSoftwareWalletAddresses(
-        { mnemonic: PHRASE_12, selectedNetworkFamilies: ['near'] },
-        {
-          matchExistingMnemonic: async () => ({
-            walletId: 'wallet-1',
-            walletName: 'Savings'
-          }),
-          importedNearAccountId: async () => 'quan001.near',
-          deriveNearPreviewKeys: async () => ({ ed25519PublicKey: PUBLIC_KEY })
-        }
-      )
-      assert.deepEqual(matched, {
-        status: 'ready',
-        addresses: [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }],
-        matchingWallet: {
-          walletId: 'wallet-1',
-          walletName: 'Savings',
-          nearAccountId: 'quan001.near'
-        }
-      })
-      assert.equal(fetchCalls, 0)
-
-      const phrase24 = generateMnemonic(wordlist, 256)
-      const ready = await previewSoftwareWalletAddresses(
-        { mnemonic: phrase24, selectedNetworkFamilies: ['near'] },
-        {
-          matchExistingMnemonic: async () => null,
-          deriveNearPreviewKeys: async () => ({ ed25519PublicKey: PUBLIC_KEY })
-        }
-      )
-      assert.deepEqual(ready, {
-        status: 'ready',
-        addresses: [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }],
-        matchingWallet: null
-      })
-      assert.equal('publicKey' in (ready.addresses.find(row => row.family === 'near') ?? {}), false)
-      assert.equal(fetchCalls, 0)
-
-      const short = await previewSoftwareWalletAddresses(
-        { mnemonic: PHRASE_12, selectedNetworkFamilies: ['near'] },
-        {
-          matchExistingMnemonic: async () => null,
-          deriveNearPreviewKeys: async () => ({ ed25519PublicKey: PUBLIC_KEY })
-        }
-      )
-      assert.deepEqual(short, {
-        status: 'ready',
-        addresses: [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }],
-        matchingWallet: null
-      })
-      assert.equal(fetchCalls, 0)
-    } finally {
-      if (flags === undefined) delete runtime.__ENABLED_CHAIN_FEATURE_FLAGS__
-      else runtime.__ENABLED_CHAIN_FEATURE_FLAGS__ = flags
-      if (originalFetch === undefined) delete runtime.fetch
-      else runtime.fetch = originalFetch
-    }
-  })
-
-  it('sends a ready preview as addresses and the matching wallet', () => {
-    const { softwareWalletAddressPreviewMessage } = loadPreviewModule()
-    const addresses = [{ family: 'near', chainId: 'near:mainnet', address: IMPLICIT }]
-    const matchingWallet = {
-      walletId: 'wallet-1',
-      walletName: 'Savings',
-      nearAccountId: 'quan001.near'
-    }
-    assert.deepEqual(
-      softwareWalletAddressPreviewMessage({
-        status: 'ready',
-        addresses,
-        matchingWallet
-      }),
-      { addresses, matchingWallet }
-    )
-    assert.deepEqual(
-      softwareWalletAddressPreviewMessage({
-        status: 'ready',
-        addresses,
-        matchingWallet: null
-      }),
-      { addresses, matchingWallet: null }
-    )
-  })
 })
 
 async function applySelectedPlan(
@@ -890,89 +780,4 @@ async function run(input: NearMnemonicImportInput) {
     startedBeforeReturn,
     memory
   }
-}
-
-function loadPreviewModule(): {
-  softwareWalletAddressPreviewMessage: (result: {
-    readonly status: 'ready'
-    readonly addresses: readonly { readonly family: string }[]
-    readonly matchingWallet: {
-      readonly walletId: string
-      readonly walletName: string
-      readonly nearAccountId: string | null
-    } | null
-  }) => {
-    readonly addresses: readonly { readonly family: string }[]
-    readonly matchingWallet: {
-      readonly walletId: string
-      readonly walletName: string
-      readonly nearAccountId: string | null
-    } | null
-  }
-  previewSoftwareWalletAddresses: (
-    input: {
-      readonly mnemonic: string
-      readonly selectedNetworkFamilies: readonly ('near' | 'zcash')[]
-    },
-    dependencies?: SoftwareWalletPreviewDependencies
-  ) => Promise<{
-    readonly status: 'ready'
-    readonly addresses: readonly {
-      readonly family: string
-      readonly chainId: string
-      readonly address: string
-    }[]
-    readonly matchingWallet: {
-      readonly walletId: string
-      readonly walletName: string
-      readonly nearAccountId: string | null
-    } | null
-  }>
-} {
-  const source = ts.transpileModule(
-    readFileSync(
-      new URL('../../../../src/background/software-wallet-provisioning.ts', import.meta.url),
-      'utf8'
-    ),
-    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
-  ).outputText
-  const dependencies: Record<string, Record<string, unknown>> = {
-    '@scure/bip39': { validateMnemonic: () => true },
-    '@scure/bip39/wordlists/english': { wordlist: [] },
-    '@/core/wallet/account-network-selection': {
-      parseSelectedNetworkFamilies(value: unknown) {
-        if (!Array.isArray(value) || value.length === 0) throw new Error('Invalid networks')
-        return value
-      }
-    },
-    '@/core/chains/feature-runtime-policy': {
-      isNewWalletFamilyEnabled(family: string, flags: readonly string[]) {
-        return flags.includes(family === 'near' ? 'chain.near' : `chain.${family}`)
-      }
-    },
-    '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
-    '@/config/networks': {
-      getNearNetworkConfig: () => ({ chainId: 'near:mainnet', rpcUrl: 'https://rpc.test' })
-    },
-    '@/core/chains/near': { nearImplicitAccountIdFromPublicKey, parseNearPublicKey },
-    '@/core/chains/near/mnemonic-import': {
-      shouldSyncImportedSoftwareWallet,
-      takeNearMnemonicImportChoice: async () => null
-    }
-  }
-  const module: { exports: Record<string, unknown> } = { exports: {} }
-  const evaluate = new Function(
-    '__ENABLED_CHAIN_FEATURE_FLAGS__',
-    'require',
-    'module',
-    'exports',
-    source
-  ) as (
-    flags: undefined,
-    require: (specifier: string) => unknown,
-    module: { exports: Record<string, unknown> },
-    exports: Record<string, unknown>
-  ) => void
-  evaluate(undefined, specifier => dependencies[specifier] ?? {}, module, module.exports)
-  return module.exports as ReturnType<typeof loadPreviewModule>
 }

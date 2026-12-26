@@ -5,7 +5,6 @@ import {
   parseNearBase58
 } from '@/core/chains/near/identifiers'
 import { parseNearAnyPublicKey, type NearPublicKey } from '@/core/chains/near/keys/public-key'
-import { nearAccountCreateUrl } from '@/config/near-account-creation'
 import {
   FetchHttpError,
   FetchResponseTooLargeError,
@@ -14,7 +13,7 @@ import {
   type RequestOptions
 } from '@/lib/fetch'
 
-export const NEAR_ACCOUNT_CREATE_TIMEOUT_MS = 60_000
+const NEAR_ACCOUNT_CREATE_TIMEOUT_MS = 60_000
 const CREATE_MAX_BYTES = 4_096
 
 export type NearAccountCreationKind = 'named' | 'implicit'
@@ -84,8 +83,6 @@ export interface SubmitNearAccountCreationInput {
   readonly accountId: string
   readonly publicKeys: readonly string[]
   readonly privateExecutionAddress: string | null
-  readonly url?: string
-  readonly channel?: string
   readonly fetchImpl?: typeof fetch
 }
 
@@ -182,7 +179,7 @@ export async function submitNearAccountCreation(
   send: JsonRequest = request
 ): Promise<NearAccountCreateReceipt> {
   const target = assertNearAccountCreationTarget(input)
-  const url = input.url ?? nearAccountCreateUrl(input.channel)
+  const url = `${__SERVICE_CONFIG__.noirApiUrl}/v1/near/accounts/create`
   let body: unknown
   try {
     body = await send(url, {

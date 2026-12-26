@@ -1913,7 +1913,14 @@ export function isTrustedRuntimeMessageSender(
   extensionId: string
 ): boolean {
   const context = getOwnExtensionSenderContext(sender, extensionId)
-  return context !== null && (TRUSTED_RUNTIME_CONTEXTS[messageType]?.includes(context) ?? false)
+  if (context !== null) return TRUSTED_RUNTIME_CONTEXTS[messageType]?.includes(context) ?? false
+  return (
+    messageType === 'GET_NETWORK_MODE' &&
+    sender.documentLifecycle === 'active' &&
+    (sender.frameId === 0
+      ? getContentScriptSenderOrigin(sender, extensionId) !== null
+      : getEmbeddedDappSender(sender, extensionId) !== null)
+  )
 }
 
 export function getEmbeddedDappSender(sender: RuntimeMessageSenderLike, extensionId: string) {

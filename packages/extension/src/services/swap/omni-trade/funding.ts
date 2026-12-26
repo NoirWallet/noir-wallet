@@ -3,7 +3,12 @@ import {
   EVM_USDC_PROTOCOL_ASSET_BY_CHAIN_ID
 } from '@/config/asset-market-assets'
 import { getEvmNetworkConfigs, type EvmNetworkConfig } from '@/config/networks'
-import { getRheaAccessTokens, RHEA_API_URL, RHEA_MCA_MANAGER } from '@/config/intents'
+import {
+  getRheaAccessTokens,
+  RHEA_MCA_MANAGER,
+  RHEA_ONE_CLICK_QUOTE_URL,
+  rheaOneClickStatusUrl
+} from '@/config/intents'
 import { parseSolanaPublicKey, SOLANA_USDC_MINT } from '@/core/chains/solana/identifiers'
 import { request } from '@/lib/fetch'
 import type { OmniWalletContext } from './account'
@@ -126,7 +131,7 @@ export async function fundingQuote(
     deadline: new Date(Date.now() + 3600000).toISOString()
   }
   const response = await request<QuoteResponse & { data?: QuoteResponse }>(
-    `${RHEA_API_URL}/api/1click/quote`,
+    RHEA_ONE_CLICK_QUOTE_URL,
     {
       headers: headers(),
       json: body,
@@ -178,7 +183,7 @@ export async function fundingQuote(
 
 export async function paymentFailed(depositAddress: string) {
   const response = await request<{ status?: string; status_response?: { status?: string } }>(
-    `${RHEA_API_URL}/api/1click/status?depositAddress=${encodeURIComponent(depositAddress)}`,
+    rheaOneClickStatusUrl(depositAddress),
     { headers: headers(), errorDetails: false, timeoutMs: 5000 }
   )
   const status = response.status ?? response.status_response?.status

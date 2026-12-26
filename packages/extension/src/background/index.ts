@@ -886,103 +886,111 @@ observeLegacyTransactionCommits((accountKey, previous, current) => {
 const assetPriceStore = runtimeNetworkReady.then(network =>
   createBackgroundAssetPriceStore(network, () => balanceStore.readCachedActive())
 )
-const rheaSwapService =
-  DEFAULT_NETWORK === 'mainnet'
-    ? createBackgroundRheaSwapService(resolvePrivateWithdrawViewer)
-    : null
-const combinedSwapRepository = new IndexedDbTransactionRepository()
-const combinedEvmSwap = new CombinedEvmSwap({
-  router: () => evmTransferRouter,
-  quote: rheaSwapService,
-  readAccount: async () => {
-    const active = await readActiveWalletScope()
-    return {
-      network: DEFAULT_NETWORK,
-      walletId: active?.keyDomainId ?? null,
-      accountId: active?.accountId ?? null,
-      unlockEpoch:
-        !active || networkRestartRequired || walletLockCleanupPending
-          ? null
-          : await credentialSession.getUnlockEpoch()
+let rheaSwapService: ReturnType<typeof createBackgroundRheaSwapService> = null
+let combinedEvmSwap: CombinedEvmSwap
+let gasStationFundingCoordinator: GasStationFundingCoordinator
+let rheaSwapTransactionMonitor: RheaSwapTransactionMonitor | null = null
+
+function initializeNetworkBoundServices(network: Network): void {
+  const rhea =
+    network === 'mainnet' ? createBackgroundRheaSwapService(resolvePrivateWithdrawViewer) : null
+  const combinedSwapRepository = new IndexedDbTransactionRepository()
+  const combined = new CombinedEvmSwap({
+    router: () => evmTransferRouter,
+    quote: rhea,
+    readAccount: async () => {
+      const active = await readActiveWalletScope()
+      return {
+        network,
+        walletId: active?.keyDomainId ?? null,
+        accountId: active?.accountId ?? null,
+        unlockEpoch:
+          !active || networkRestartRequired || walletLockCleanupPending
+            ? null
+            : await credentialSession.getUnlockEpoch()
+      }
+    },
+    readGraph: (scope, id) => combinedSwapRepository.get(scope, parseTransactionId(id)),
+    validateQuote: async (binding, executionMode) => {
+      await requireCurrentPrivateSwapQuote(binding.quoteHandle, executionMode, binding)
+    },
+    checkApproval: async (scope, chainId) => {
+      await evmTransactionMonitor?.pollApprovalScope(chainId, scope)
+    },
+    schedule: async () => {
+      if (!(await chrome.alarms.get(COMBINED_EVM_SWAP_ALARM))) {
+        await chrome.alarms.create(COMBINED_EVM_SWAP_ALARM, { delayInMinutes: 0.5 })
+      }
     }
-  },
-  readGraph: (scope, id) => combinedSwapRepository.get(scope, parseTransactionId(id)),
-  validateQuote: async (binding, executionMode) => {
-    await requireCurrentPrivateSwapQuote(binding.quoteHandle, executionMode, binding)
-  },
-  checkApproval: async (scope, chainId) => {
-    await evmTransactionMonitor?.pollApprovalScope(chainId, scope)
-  },
-  schedule: async () => {
-    if (!(await chrome.alarms.get(COMBINED_EVM_SWAP_ALARM))) {
-      await chrome.alarms.create(COMBINED_EVM_SWAP_ALARM, { delayInMinutes: 0.5 })
-    }
-  }
-})
-const gasStationFundingRepository = new IndexedDbTransactionRepository()
-const gasStationFundingCoordinator = new GasStationFundingCoordinator({
-  network: DEFAULT_NETWORK,
-  repository: gasStationFundingRepository,
-  readActiveScope: readActiveWalletScope,
-  readUnlockEpoch: async keyDomainId =>
-    (await credentialSession.getCredentialBinding(keyDomainId)).globalUnlockEpoch,
-  isUnlocked: () =>
-    walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
-  isUnavailable: () => networkRestartRequired || walletLockCleanupPending,
-  apiFor: scopedGasStationApiFor,
-  signGasRequest: request => signGasStationGasRequest({ network: DEFAULT_NETWORK, ...request }),
-  continuation: {
-    now: Date.now,
+  })
+  const gasStationFundingRepository = new IndexedDbTransactionRepository()
+  const gasStation = new GasStationFundingCoordinator({
+    network,
+    repository: gasStationFundingRepository,
+    readActiveScope: readActiveWalletScope,
+    readUnlockEpoch: async keyDomainId =>
+      (await credentialSession.getCredentialBinding(keyDomainId)).globalUnlockEpoch,
     isUnlocked: () =>
       walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
-    readActiveScope: readActiveWalletScope,
-    router: () => evmTransferRouter,
-    near: () => nearTransferController,
-    rhea: rheaSwapService,
-    rheaActions: () => swapActions,
-    combined: combinedEvmSwap,
-    confidential: () => confidentialFundingCoordinator,
-    openHardwareSignTab: async transactionId => {
-      const request = await evmTransferRouter?.getExternalSigningRequest(transactionId)
-      await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
-    }
-  },
-  scheduleAlarm: async () => {
-    if (!(await chrome.alarms.get(GAS_STATION_FUNDING_ALARM))) {
-      await chrome.alarms.create(GAS_STATION_FUNDING_ALARM, { delayInMinutes: 0.5 })
-    }
-  }
-})
-const rheaSwapTransactionMonitor = rheaSwapService
-  ? new RheaSwapTransactionMonitor(rheaSwapService, {
-      loadZcashAccountScopes: getZcashAccountScopes,
-      recoverWithdrawActivity: recoverRheaWithdrawActivity,
-      recheckEvmTransactions: async () => {
-        await evmTransactionMonitor?.init()
-      },
-      revealDestinationAsset: revealSettledSwapDestinationAsset,
-      prepareZcashDestinationCatchUp: scope =>
-        prepareRheaSwapZcashDestinationCatchUp(scope, {
-          getNetwork: () => backgroundZcashWalletRuntime.getNetwork(),
-          accountExists: (walletId, accountId) =>
-            Boolean(useWalletStore.getState().getAccount(walletId, accountId)),
-          getActiveScope: () => {
-            const state = useWalletStore.getState()
-            return {
-              network: state.currentNetwork,
-              walletId: state.currentWalletId,
-              accountId: state.currentAccountId
-            }
-          },
-          markNeedsCatchUp: markWalletNeedsCatchUp,
-          catchUp: catchUpAfterOnChainTx,
-          onCatchUpError: console.error
-        }),
-      refreshPortfolio: async ({ scope, chainIds }) => {
-        await balanceStore.invalidate({ network: DEFAULT_NETWORK, ...scope }, chainIds)
+    isUnavailable: () => networkRestartRequired || walletLockCleanupPending,
+    apiFor: scopedGasStationApiFor,
+    signGasRequest: request => signGasStationGasRequest({ network, ...request }),
+    continuation: {
+      now: Date.now,
+      isUnlocked: () =>
+        walletLockCleanupPending ? Promise.resolve(false) : credentialSession.hasUnlockSession(),
+      readActiveScope: readActiveWalletScope,
+      router: () => evmTransferRouter,
+      near: () => nearTransferController,
+      rhea,
+      rheaActions: () => swapActions,
+      combined,
+      confidential: () => confidentialFundingCoordinator,
+      openHardwareSignTab: async transactionId => {
+        const request = await evmTransferRouter?.getExternalSigningRequest(transactionId)
+        await launchMultichainHardwareSignTab(transactionId, 'evm', request?.vendor)
       }
-    })
-  : null
+    },
+    scheduleAlarm: async () => {
+      if (!(await chrome.alarms.get(GAS_STATION_FUNDING_ALARM))) {
+        await chrome.alarms.create(GAS_STATION_FUNDING_ALARM, { delayInMinutes: 0.5 })
+      }
+    }
+  })
+  rheaSwapTransactionMonitor = rhea
+    ? new RheaSwapTransactionMonitor(rhea, {
+        loadZcashAccountScopes: getZcashAccountScopes,
+        recoverWithdrawActivity: recoverRheaWithdrawActivity,
+        recheckEvmTransactions: async () => {
+          await evmTransactionMonitor?.init()
+        },
+        revealDestinationAsset: revealSettledSwapDestinationAsset,
+        prepareZcashDestinationCatchUp: scope =>
+          prepareRheaSwapZcashDestinationCatchUp(scope, {
+            getNetwork: () => backgroundZcashWalletRuntime.getNetwork(),
+            accountExists: (walletId, accountId) =>
+              Boolean(useWalletStore.getState().getAccount(walletId, accountId)),
+            getActiveScope: () => {
+              const state = useWalletStore.getState()
+              return {
+                network: state.currentNetwork,
+                walletId: state.currentWalletId,
+                accountId: state.currentAccountId
+              }
+            },
+            markNeedsCatchUp: markWalletNeedsCatchUp,
+            catchUp: catchUpAfterOnChainTx,
+            onCatchUpError: console.error
+          }),
+        refreshPortfolio: async ({ scope, chainIds }) => {
+          await balanceStore.invalidate({ network, ...scope }, chainIds)
+        }
+      })
+    : null
+  rheaSwapService = rhea
+  combinedEvmSwap = combined
+  gasStationFundingCoordinator = gasStation
+}
 let swapActions: ReturnType<typeof createRheaSwapActions> | null = null
 let userEvmAssetCoordinator: UserEvmAssetCoordinator | null = null
 let detectedEvmAssetCoordinator: DetectedEvmAssetCoordinator | null = null
@@ -1726,6 +1734,7 @@ async function reloadMultichainRuntime(
   const customEvmNetworks = catalog.filter(network => network.source === 'custom')
   const priceStore = await assetPriceStore
   const userAssets = await createBackgroundUserEvmAssetRuntime(
+    DEFAULT_NETWORK,
     catalog,
     customEvmNetworks,
     priceStore,
@@ -2878,7 +2887,10 @@ const [walletUpgrade] = Object.values(
   import.meta.glob<WalletUpgrade>('./v1-to-v2-migration.ts', { eager: true, import: 'default' })
 )
 credentialLifecycle.upgrade = walletUpgrade
-const walletMetadataReady = runtimeNetworkReady.then(walletUpgrade?.prepare)
+const walletMetadataReady = runtimeNetworkReady.then(network => {
+  initializeNetworkBoundServices(network)
+  return walletUpgrade?.prepare()
+})
 const multichainStartupReady = walletMetadataReady.then(async () => {
   void backgroundSwapTokenCatalog.prepareCacheStorage().catch(console.error)
   await waitForHydration()
@@ -3316,10 +3328,11 @@ chrome.alarms.onAlarm.addListener(alarm => {
         })
       }
       if (alarm.name === RHEA_SWAP_TRANSACTION_MONITOR_ALARM) {
-        void recoverSignedRheaSwapsAndPoll(
-          rheaSignedRecoveryJobs(),
-          rheaSwapTransactionMonitor
-        ).catch(console.error)
+        void multichainStartupReady
+          .then(() =>
+            recoverSignedRheaSwapsAndPoll(rheaSignedRecoveryJobs(), rheaSwapTransactionMonitor)
+          )
+          .catch(console.error)
       }
       if (alarm.name === CONFIDENTIAL_FUNDING_MONITOR_ALARM) {
         confidentialFundingCoordinator?.resumeAll().catch(error => {
@@ -3551,6 +3564,25 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
 
   if (networkRestartRequired && runtimeMessage.type !== 'GET_NETWORK_MODE') {
     sendResponse({ error: 'Noir Wallet is restarting to apply the network change' })
+    return true
+  }
+
+  if (runtimeMessage.type === 'GET_NETWORK_MODE') {
+    if (!isTrustedRuntimeMessageSender(runtimeMessage.type, sender, chrome.runtime.id)) {
+      sendResponse({ error: 'Unauthorized runtime message sender' })
+      return true
+    }
+    try {
+      parseTrustedExtensionRuntimeMessage(runtimeMessage)
+    } catch {
+      sendResponse({ error: 'Invalid runtime message' })
+      return true
+    }
+    void runtimeNetworkReady.then(
+      networkMode =>
+        sendResponse({ result: { networkMode, restartRequired: networkRestartRequired } }),
+      () => sendResponse({ error: 'Wallet network initialization failed' })
+    )
     return true
   }
 
@@ -4557,7 +4589,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     handleDiagnosticLogMessage(
       message,
       sendResponse,
-      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document'
+      () => getOwnExtensionSenderContext(sender, chrome.runtime.id) === 'offscreen-document',
+      () => runtimeNetworkReady
     )
   )
     return true
@@ -4676,13 +4709,6 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     silentInitializeWasm()
       .then(() => sendResponse({ ready: true }))
       .catch(() => sendResponse({ ready: false }))
-    return true
-  }
-
-  if (message.type === 'GET_NETWORK_MODE') {
-    sendResponse({
-      result: { networkMode: DEFAULT_NETWORK, restartRequired: networkRestartRequired }
-    })
     return true
   }
 
@@ -5346,11 +5372,12 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     const handle = message.quoteHandle as string
     void accountContextTransition
       .runActiveOperation(async () => {
-        if (!rheaSwapService || networkRestartRequired || walletLockCleanupPending)
+        const service = rheaSwapService
+        if (!service || networkRestartRequired || walletLockCleanupPending)
           throw new Error('Omni Trade unavailable')
         const epoch = await credentialSession.getUnlockEpoch()
         if (!epoch) throw new Error('Wallet is locked')
-        const { request, scope } = await rheaSwapService.readQuoteSecurityContext(handle)
+        const { request, scope } = await service.readQuoteSecurityContext(handle)
         const signer = resolveMcaWallet(request)
         if (scope?.purpose !== 'wallet-swap' || !request.enableOmniTrade || !signer)
           throw new Error('Invalid Omni Trade quote')
@@ -5371,13 +5398,13 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
           }
         })
         return message.type === 'RESOLVE_RHEA_OMNI_ACCOUNT'
-          ? rheaSwapService.resolveOmniTrade(
+          ? service.resolveOmniTrade(
               handle,
               parseOmniAccountAction(message.action),
               wallet,
               omniReceiptStore
             )
-          : rheaSwapService.confirmOmniTrade(handle, message.payloadFingerprint as string, wallet)
+          : service.confirmOmniTrade(handle, message.payloadFingerprint as string, wallet)
       })
       .then(
         result => sendResponse({ result }),
@@ -5428,7 +5455,8 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     message.type === 'REPORT_RHEA_SWAP_SUBMISSION' ||
     message.type === 'DISCARD_RHEA_SWAP'
   ) {
-    if (!rheaSwapService || !swapActions) {
+    const service = rheaSwapService
+    if (!service || !swapActions) {
       const error = 'RHEA Swap is unavailable in this build or network'
       console.error(error)
       sendResponse({ error })
@@ -5520,7 +5548,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                 scope,
                 backgroundZcashWalletRuntime
               )
-              return rheaSwapService.quote(
+              return service.quote(
                 request,
                 undefined,
                 scope,
@@ -5530,7 +5558,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
             })
           : message.type === 'PREPARE_RHEA_SWAP'
             ? runScopedSwap(message.quoteHandle as string, () =>
-                rheaSwapService.prepare(message.quoteHandle as string)
+                service.prepare(message.quoteHandle as string)
               )
             : message.type === 'GET_RHEA_SWAP_EVM_PLAN'
               ? (async () => {
@@ -5542,7 +5570,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                     quoteHandle,
                     () =>
                       binding
-                        ? rheaSwapService.estimateEvmTransactionPlan(
+                        ? service.estimateEvmTransactionPlan(
                             quoteHandle,
                             binding.executionId,
                             async ({ transaction, approval }, sender) => {
@@ -5596,7 +5624,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                               )
                             }
                           )
-                        : rheaSwapService.readEvmTransactionPlan(quoteHandle),
+                        : service.readEvmTransactionPlan(quoteHandle),
                     message.executionMode as 'main' | 'private' | undefined,
                     binding
                   )
@@ -5652,15 +5680,15 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                       )
                     })()
                   : message.type === 'RECORD_RHEA_SWAP_SUBMISSION'
-                    ? rheaSwapService.recordTransactionSubmission(
+                    ? service.recordTransactionSubmission(
                         message.quoteHandle as string,
                         message.sourceHash as string
                       )
                     : message.type === 'REPORT_RHEA_SWAP_SUBMISSION'
-                      ? rheaSwapService.reportSubmission(message.quoteHandle as string)
+                      ? service.reportSubmission(message.quoteHandle as string)
                       : message.type === 'SELECT_RHEA_SWAP_ROUTE'
                         ? runScopedSwap(message.quoteHandle as string, () =>
-                            rheaSwapService.selectRoute(
+                            service.selectRoute(
                               message.quoteHandle as string,
                               message.routeIndex as number
                             )
@@ -5668,7 +5696,7 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
                         : (async () => {
                             const handle = message.quoteHandle as string
                             if (await swapActions?.hasSignedPending(handle)) return
-                            await rheaSwapService.discard(handle)
+                            await service.discard(handle)
                           })()
     void operation
       .then(result => {
@@ -7801,7 +7829,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (
     isRuntimeRecord(message) &&
-    (message.type === 'GET_WALLET_SESSION_STATE' || message.type === 'GET_SYNC_STATE')
+    (message.type === 'GET_WALLET_SESSION_STATE' ||
+      message.type === 'GET_SYNC_STATE' ||
+      message.type === 'GET_NETWORK_MODE')
   ) {
     return handleRuntimeMessage(message, sender, sendResponse)
   }

@@ -43,9 +43,8 @@ export const NETWORKS: Record<Network, NetworkConfig> = {
   }
 }
 
-export const BUILD_DEFAULT_NETWORK: Network = (
-  typeof __NETWORK_MODE__ === 'string' && __NETWORK_MODE__ === 'testnet' ? 'testnet' : 'mainnet'
-) as Network
+export const BUILD_DEFAULT_NETWORK: Network =
+  typeof __BUILD_DEFAULT_NETWORK__ !== 'undefined' ? __BUILD_DEFAULT_NETWORK__ : 'mainnet'
 
 export interface BitcoinNetworkConfig {
   readonly networkMode: Network

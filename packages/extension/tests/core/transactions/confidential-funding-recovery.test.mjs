@@ -638,7 +638,13 @@ async function harness(
       store,
       signer,
       repository,
-      assets: { list: () => [] },
+      assets: {
+        get: id =>
+          id === assetId
+            ? { metadata: near ? { symbol: 'NEAR', decimals: 24 } : { symbol: 'ETH', decimals: 18 } }
+            : undefined,
+        list: () => []
+      },
       evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
       assetMappings: [],
       ...hooks,

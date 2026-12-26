@@ -84,21 +84,46 @@ function detectedRecord(chains, chainId, address, symbol) {
   })
 }
 
-async function restartAssetRuntime(settings) {
+async function restartAssetRuntime(settings, network = 'mainnet') {
   const previousOrigin = globalThis.__EVM_HISTORY_API_ORIGIN__
   globalThis.__EVM_HISTORY_API_ORIGIN__ = ''
   try {
-    const networks = resolveEvmNetworkCatalog('mainnet', settings)
+    const networks = resolveEvmNetworkCatalog(network, settings)
     return await createBackgroundUserEvmAssetRuntime(
+      network,
       networks,
       networks.filter(network => network.source === 'custom'),
-      { clearUserAssetPool: async () => {}, getTokenIcon: async () => undefined }
+      { clearUserAssetPool: async () => {}, getTokenIcon: async () => undefined },
+      async () => {}
     )
   } finally {
     if (previousOrigin === undefined) delete globalThis.__EVM_HISTORY_API_ORIGIN__
     else globalThis.__EVM_HISTORY_API_ORIGIN__ = previousOrigin
   }
 }
+
+test('loads EVM discovery retries from the resolved wallet network', async t => {
+  const memory = memoryChrome()
+  const receipt = {
+    assetId: `eip155:11155111/erc20:0x${'1'.repeat(40)}`,
+    recipient: `0x${'2'.repeat(40)}`,
+    previouslySeen: true
+  }
+  memory.chrome.storage.session = {
+    get: async key =>
+      key === 'evm_receipt_retries_testnet_v1'
+        ? { [key]: [[`${receipt.assetId}/${receipt.recipient}`, Date.now() - 1000, 1]] }
+        : {}
+  }
+  const previousChrome = globalThis.chrome
+  globalThis.chrome = memory.chrome
+  t.after(() => {
+    if (previousChrome === undefined) delete globalThis.chrome
+    else globalThis.chrome = previousChrome
+  })
+  const runtime = await restartAssetRuntime(DEFAULT_CHAIN_ENDPOINT_SETTINGS, 'testnet')
+  assert.equal(await runtime.detectedCoordinator.hasActivityWork([receipt]), true)
+})
 
 test('deleted custom-chain user Tokens stay dormant while other chains remain writable', async () => {
   const previousChrome = globalThis.chrome

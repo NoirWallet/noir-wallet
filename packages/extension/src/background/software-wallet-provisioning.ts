@@ -16,7 +16,7 @@ import {
   type AccountNetworkFamily
 } from '@/core/wallet/account-network-selection'
 import { isNewWalletFamilyEnabled } from '@/core/chains/feature-runtime-policy'
-import type { ChainFeatureFlagValue } from '@/config/multichain-feature-flags'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
 import { MnemonicGenerator } from '@/core/wallet/mnemonic'
 import { mapWasmAccountAddresses } from '@/core/zcash/account-addresses'
 import {
@@ -310,28 +310,11 @@ function nearImplicitPreview(
 }
 
 function previewAvailableFamilies(network: typeof DEFAULT_NETWORK): Set<AccountNetworkFamily> {
-  if (typeof __ENABLED_CHAIN_FEATURE_FLAGS__ === 'undefined') {
-    const flags = enabledChainFeatureFlags()
-    return new Set(
-      (['zcash', 'evm', 'bitcoin', 'solana', 'near'] as const).filter(family =>
-        isNewWalletFamilyEnabled(family, flags)
-      )
-    )
-  }
+  if (typeof __ENABLED_CHAIN_FEATURE_FLAGS__ === 'undefined') return new Set()
   return new Set(
     createBuildAddressGatedChainRegistry(createInitialProductChainRegistry(network))
       .list()
       .map(chain => chain.family)
-  )
-}
-
-function enabledChainFeatureFlags(): readonly ChainFeatureFlagValue[] {
-  if (typeof __ENABLED_CHAIN_FEATURE_FLAGS__ !== 'undefined') return __ENABLED_CHAIN_FEATURE_FLAGS__
-  const runtimeFlags = (globalThis as { __ENABLED_CHAIN_FEATURE_FLAGS__?: unknown })
-    .__ENABLED_CHAIN_FEATURE_FLAGS__
-  if (!Array.isArray(runtimeFlags)) return []
-  return runtimeFlags.filter(
-    (flag): flag is ChainFeatureFlagValue => typeof flag === 'string' && flag.startsWith('chain.')
   )
 }
 
@@ -340,7 +323,8 @@ function importNetworkFamilies(
 ): readonly AccountNetworkFamily[] | undefined {
   if (value === undefined) return undefined
   const families = parseSelectedNetworkFamilies(value)
-  if (!families.every(family => isNewWalletFamilyEnabled(family, enabledChainFeatureFlags()))) {
+  const flags = readEnabledChainFeatureFlags()
+  if (!families.every(family => isNewWalletFamilyEnabled(family, flags))) {
     throw new Error('Selected network is unavailable')
   }
   return families

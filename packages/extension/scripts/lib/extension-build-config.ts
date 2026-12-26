@@ -1,3 +1,44 @@
+import type { ServiceEnvironment } from '../../src/config/service-environments'
+
+export type BuildChannel = 'development' | 'beta' | 'production'
+
+export function resolveBuildNetwork(configured: string | undefined) {
+  const network = configured ?? 'mainnet'
+  if (network === 'mainnet' || network === 'testnet') return network
+  throw new Error(`Unsupported NETWORK_MODE: ${network}`)
+}
+
+export function resolveE2eProfile(network: 'mainnet' | 'testnet', configured?: string): string {
+  const profile = configured ?? `${network}-default`
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile)) {
+    throw new Error(`Invalid E2E_BUILD_PROFILE: ${profile}`)
+  }
+  if (!profile.startsWith(`${network}-`)) {
+    throw new Error(`E2E_BUILD_PROFILE ${profile} does not match NETWORK_MODE ${network}`)
+  }
+  return profile
+}
+
+export function resolveBuildChannel(configured: string | undefined): BuildChannel {
+  const channel = configured ?? 'development'
+  if (channel === 'development' || channel === 'beta' || channel === 'production') return channel
+  throw new Error('BUILD_CHANNEL must be development, beta, or production')
+}
+
+export function resolveServiceEnvironment(
+  configured: string | undefined,
+  channel: BuildChannel
+): ServiceEnvironment {
+  const environment = configured ?? 'production'
+  if (environment !== 'production' && environment !== 'staging') {
+    throw new Error('SERVICE_ENV must be production or staging')
+  }
+  if (environment === 'staging' && channel === 'production') {
+    throw new Error('BUILD_CHANNEL=production requires SERVICE_ENV=production')
+  }
+  return environment
+}
+
 export const DEVELOPMENT_EXTENSION_PUBLIC_KEY =
   'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyni58fylwqC4hhsbQ/dB2ZLhFc4823YaBd/uy2wQsqSwLa8ED5ST8o+wHEu+L4fzgyNSDB1+wYfuhvWgqFpyVBvZQuxUSqHS9I89/ElPu4MY7rZMTGfRriVkglpgK9cYo8uto81+t/0RWzpUQb9dw/44PtA0xwAkOZIy0fF+CpU0gGxuL5sp7KTWEuTR5gri6ZMXy+q9HY5Yma81G50xeRPcF8KryZdrlbdkkWJLY25KgniC1wE+ULWNHzRMgBJsMKymbctbWBxXp1K25N0cQRYFzaRCPJw5LBycNtbrlNykDzHs4yZoqA5J4hSiN13rJw8+AxktRqQ8GZKjg9lCXwIDAQAB'
 
@@ -28,11 +69,11 @@ export function isLocalInstallBuild(env: Readonly<Record<string, string | undefi
 
 /**
  * Every build that is not a Beta or production release, apart from isolated browser-verification
- * builds, carries the test-build marks: a DEV band on its icon and "[Dev]" in its name. A test
+ * builds, carries the test-build marks: a DEV band on its icon and a dated version label. A test
  * build shared with testers then cannot be mistaken for the store version installed next to it.
  */
 export function isMarkedTestBuild(env: Readonly<Record<string, string | undefined>>): boolean {
-  return (env.BUILD_CHANNEL || 'development') === 'development' && env.PLAYWRIGHT_E2E !== '1'
+  return resolveBuildChannel(env.BUILD_CHANNEL) === 'development' && env.PLAYWRIGHT_E2E !== '1'
 }
 
 /**
@@ -69,7 +110,7 @@ export const DEFAULT_HISTORY_API_ORIGIN = 'https://history-proxy.zknoir.com'
 
 export function resolveHistoryApiOrigin(
   configuredOrigin: string | undefined,
-  buildChannel: string
+  buildChannel: BuildChannel
 ): string {
   const configured = configuredOrigin?.trim() || DEFAULT_HISTORY_API_ORIGIN
   let url: URL
