@@ -105,6 +105,25 @@ export function ChainSelector({
           showBack
           backDisabled={pendingId !== null}
           onBack={() => onOpenChange(false)}
+          rightContent={
+            onManageNetworks && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12"
+                aria-label={t('common.manageNetworks')}
+                title={t('common.manageNetworks')}
+                disabled={pendingId !== null}
+                onClick={() => {
+                  onOpenChange(false)
+                  onManageNetworks()
+                }}
+              >
+                <Icon icon="lucide:settings-2" width={16} height={16} aria-hidden="true" />
+              </Button>
+            )
+          }
         />
         <div className="shrink-0 px-4 pt-1 pb-2">
           <SearchInput
@@ -188,24 +207,6 @@ export function ChainSelector({
             </div>
           )}
         </div>
-        {onManageNetworks && (
-          <div className="shrink-0 px-4 pt-2 pb-5">
-            <Button
-              type="button"
-              variant="secondary"
-              size="wallet"
-              className="w-full font-normal"
-              disabled={pendingId !== null}
-              onClick={() => {
-                onOpenChange(false)
-                onManageNetworks()
-              }}
-            >
-              <Icon icon="lucide:settings" width={16} height={16} aria-hidden="true" />
-              {t('common.manageNetworks')}
-            </Button>
-          </div>
-        )}
       </DialogContent>
     </Dialog>
   )
