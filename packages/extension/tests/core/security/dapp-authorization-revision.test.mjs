@@ -875,6 +875,81 @@ test('Zcash account changes follow the active account only within each approved 
   }
 })
 
+test('connected sites keep their shielded address when the wallet moves to a new one', async () => {
+  const chainId = 'bip122:00040fe8ec8471911baa1db1266ea15d'
+  const app = 'https://app.zknoir.com'
+  const sessionSite = 'https://session.example'
+  const newSite = 'https://new.example'
+  const second = { walletId: account.walletId, accountId: 'account-2' }
+  const { manager, storage } = managerFixture()
+  const { handler, state } = balanceHandlerFixture(manager)
+  const approveSession = () =>
+    manager.setCaip25Session(
+      sessionSite,
+      {},
+      [{ chainId, accounts: [account], binding: account }],
+      { scopes: [{ chainId, methods: ['zcash_getAccounts'], notifications: [] }] },
+      { accounts: [account], binding: account }
+    )
+  await manager.setAuthorizedAccounts(origin, {}, [account, second], account)
+  await manager.setAuthorizedAccounts(app, {}, [account], account)
+  await approveSession()
+  await handler.initialize()
+  const notified = []
+  handler.broadcastEvent = async (site, _event, payload) => {
+    notified.push([site, payload.shielded])
+  }
+  const changeAddress = async shielded => {
+    await handler.keepSiteShieldedAddresses(account)
+    state.getCurrentWallet().accounts[0].addresses = { transparent: 't-first', shielded }
+    await handler.notifyAccountAddressesChanged({
+      ...account,
+      accounts: { transparent: 't-first', shielded }
+    })
+  }
+  const shieldedFor = async site => {
+    const { shielded } = await handler.handleRequest({ method: 'zcash_getAddresses', origin: site })
+    const snapshot = await handler.getSilentAccounts(site)
+    assert.equal(snapshot.shielded, shielded)
+    assert.equal(snapshot.accounts[0].addresses.shielded, shielded)
+    assert.equal((await handler.getSessionAccounts(site))[0], shielded)
+    return shielded
+  }
+
+  await changeAddress('zs-new')
+  await manager.setAuthorizedAccounts(newSite, {}, [account], account)
+  await changeAddress('zs-newer')
+  assert.deepEqual(notified, [
+    [app, 'zs-new'],
+    [app, 'zs-newer']
+  ])
+  assert.equal(await shieldedFor(app), 'zs-newer')
+  assert.equal(await shieldedFor(origin), 'zs-first')
+  assert.equal(await shieldedFor(sessionSite), 'zs-first')
+  assert.equal(await shieldedFor(newSite), 'zs-new')
+
+  notified.length = 0
+  await handler.notifyAccountsChanged({ transparent: 't-first', shielded: 'zs-newer' })
+  assert.deepEqual(Object.fromEntries(notified), {
+    [origin]: 'zs-first',
+    [app]: 'zs-newer',
+    [sessionSite]: 'zs-first',
+    [newSite]: 'zs-new'
+  })
+  assert.deepEqual(await new DAppManager(storage).getShieldedAddresses(origin), [
+    { ...account, shielded: 'zs-first' }
+  ])
+
+  await manager.setAuthorizedAccounts(origin, {}, [account, second], account)
+  await approveSession()
+  assert.equal(await shieldedFor(origin), 'zs-newer')
+  assert.equal(await shieldedFor(sessionSite), 'zs-newer')
+
+  await changeAddress('zs-last')
+  await manager.removeAccountReferences(account.walletId, account.accountId)
+  assert.deepEqual(await manager.getShieldedAddresses(origin), [])
+})
+
 test('ordinary Zcash reconnect replaces only the previous Zcash session selection', async () => {
   const { manager } = managerFixture()
   const { handler, state } = balanceHandlerFixture(manager)

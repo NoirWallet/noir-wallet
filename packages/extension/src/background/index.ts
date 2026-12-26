@@ -6139,6 +6139,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     withZcashAccountOperation(message.walletId, async () => {
       await assertActiveBackgroundAccountScope(message.walletId, message.accountId)
       await prepareWalletCoreForTx(message.walletId, message.accountId)
+      await dappHandler.keepSiteShieldedAddresses({
+        walletId: message.walletId,
+        accountId: message.accountId
+      })
       const addresses = await backgroundZcashWalletRuntime.rotateShieldedReceiveAddress(
         message.walletId,
         message.accountId
@@ -6170,6 +6174,10 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
         if (!(await credentialSession.hasUnlockSession())) {
           throw new Error('Wallet is locked. Please unlock and try again.')
         }
+        await dappHandler.keepSiteShieldedAddresses({
+          walletId: message.walletId,
+          accountId: message.accountId
+        })
         const addresses = await backgroundZcashWalletRuntime.setShieldedReceiveAddress(
           message.walletId,
           message.accountId,
