@@ -6,9 +6,6 @@ import { PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web
 import { encodeFunctionData, erc20Abi, parseAbi } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-globalThis.__RHEA_API_URL__ = 'https://privateindexer.refburrow.top'
-const { RHEA_MCA_MANAGER } = await import('../../../src/config/intents.ts')
-delete globalThis.__RHEA_API_URL__
 const { RheaSwapService } = await import('../../../src/background/rhea-swap-service.ts')
 const { ChromeRheaSwapQuoteStore } = await import('../../../src/background/rhea-swap.ts')
 const { RheaSwapCatalogClient } =
@@ -21,7 +18,7 @@ const { RHEA_SWAP_MAX_QUOTE_AGE_MS } =
   await import('../../../src/core/services/rhea-swap/rhea-swap-quote-validity.ts')
 
 const account = privateKeyToAccount(`0x${'11'.repeat(32)}`)
-const mcaAccountId = `test.${RHEA_MCA_MANAGER}`
+const mcaAccountId = 'test.multica.near'
 const token = `0x${'22'.repeat(20)}`
 const bridge = `0x${'33'.repeat(20)}`
 const intent = { recipient: 'alice.near', tokenOut: 'wrap.near', minAmountOut: '90' }
@@ -153,7 +150,7 @@ function zcash(edit = () => {}) {
     tx_requests: [
       transfer('zec.omft.near', '85000000000000', {
         amount: '98',
-        receiver_id: 'wzec.wtoken.stg.ref-dev-team.near',
+        receiver_id: 'wzec.tokenwrap.near',
         msg: JSON.stringify({
           type: 'wrap',
           min_amount_out: '95',
@@ -213,6 +210,10 @@ test('Zcash Omni Trade binds the BSC signer and rejects altered finalized deposi
       call.args = call.args.replace(mcaAccountId, 'other.near')
     },
     business => business.tx_requests.push(business.tx_requests[1]),
+    business => {
+      const call = business.tx_requests[0].FunctionCall.function_calls[0]
+      call.args = call.args.replace('wzec.tokenwrap.near', 'wzec.wtoken.stg.ref-dev-team.near')
+    },
     business => {
       const call = business.tx_requests[1].FunctionCall.function_calls[0]
       call.args = call.args.replace(account.address, bridge)

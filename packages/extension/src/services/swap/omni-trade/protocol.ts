@@ -1,6 +1,7 @@
 import { ed25519 } from '@noble/curves/ed25519'
 import { base58 } from '@scure/base'
 import { toHex } from 'viem'
+import { RHEA_MCA_MANAGER, RHEA_ZEC_WRAPPER } from '@/config/intents'
 import { evmPersonalSignatureRecovers } from '@/infrastructure/chains/evm/evm-message-signature'
 import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import {
@@ -170,7 +171,7 @@ function validateZecIntent(
   const destination = json(bridge.msg)
   const recipient = destination.recipient
   check(
-    account.endsWith('.ma.private-mainnet.ref-dev-team.near') &&
+    account.endsWith(`.${RHEA_MCA_MANAGER}`) &&
       typeof recipient === 'string' &&
       (forward
         ? recipient.startsWith('bnb:') && address(recipient.slice(4), identityKey)
@@ -178,7 +179,7 @@ function validateZecIntent(
       same(
         { ...conversion, msg: json(conversion.msg) },
         {
-          receiver_id: 'wzec.wtoken.stg.ref-dev-team.near',
+          receiver_id: RHEA_ZEC_WRAPPER,
           amount: forward ? raw.nearAmount : raw.nearMappedAmount,
           msg: forward
             ? { type: 'wrap', min_amount_out: converted, wrapped_token_id: mappedZec }
