@@ -106,6 +106,7 @@ export function useScope({
     currentWallet?.keySource
   )
   const showGasStationEntry = resolveShowGasStationEntry({
+    accountCatalog,
     storageV2Account,
     currentWallet,
     currentAccount,

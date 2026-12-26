@@ -31,6 +31,37 @@ export const gasStationMessages = {
   benefitAllTransactions: ['Use for all transactions', '모든 거래에 사용', '可用於所有交易'],
   depositNow: ['Deposit Now', '지금 입금', '立即存入'],
   gasBalance: ['Gas Balance', '가스 잔액', 'Gas 餘額'],
+  mergeBalance: ['{amount} available to merge', '{amount} 병합 가능', '{amount} 可合併'],
+  mergeToMainAccount: [
+    'Merge this balance into the main account',
+    '이 잔액을 메인 계정으로 병합',
+    '將此餘額合併到主帳戶'
+  ],
+  confirmMerge: ['Merge Balance', '잔액 병합', '合併餘額'],
+  confirmMergeDetail: [
+    'Move this wallet’s Gas Station balance into the main account.',
+    '이 지갑의 Gas Station 잔액을 메인 계정으로 옮깁니다.',
+    '將此錢包的 Gas Station 餘額轉入主帳戶。'
+  ],
+  mergingBalance: ['Merging…', '병합 중…', '合併中…'],
+  mergeFailed: [
+    'Unable to merge this balance. Try again.',
+    '이 잔액을 병합할 수 없습니다. 다시 시도하세요.',
+    '無法合併此餘額。請再試一次。'
+  ],
+  mergeFrozen: [
+    'Wait for pending Gas Station activity to finish, then merge again.',
+    '진행 중인 Gas Station 작업이 끝난 뒤 다시 병합하세요.',
+    '請等待進行中的 Gas Station 操作完成後再合併。'
+  ],
+  mergeDebt: [
+    'The merged balance cannot cover the debt. Deposit first.',
+    '병합 잔액으로 부채를 상환할 수 없습니다. 먼저 입금하세요.',
+    '合併後的餘額不足以抵扣欠款。請先存入。'
+  ],
+  closeMerge: ['Close balance merge', '잔액 병합 닫기', '關閉餘額合併'],
+  historyMergeIn: ['Balance Merge', '잔액 병합', '餘額合併'],
+  historyMergeOut: ['Balance Merge', '잔액 병합', '餘額合併'],
   priorityUse: ['Priority use', '우선 사용', '優先使用'],
   aboutPriorityUse: ['About priority use', '우선 사용 안내', '關於優先使用'],
   priorityUseHelp: [

@@ -99,7 +99,7 @@ test('continues device setup only for missing families after a partial confirmat
   expect(coordinator.bindingTargets(projected).size).toBe(2)
 })
 
-test('offers only missing supported hardware bindings and gates Private signing by channel', () => {
+test('offers only missing supported hardware bindings on every build channel', () => {
   const previous = globalThis.__BUILD_CHANNEL__
   try {
     for (const vendor of ['ledger', 'keystone']) {
@@ -149,11 +149,13 @@ test('offers only missing supported hardware bindings and gates Private signing 
       for (const channel of ['beta', 'production']) {
         globalThis.__BUILD_CHANNEL__ = channel
         const retained = getIncognito(projected, 'mainnet')
-        expect(retained.canSetup).toBe(false)
-        expect(retained.networks).toEqual([evm])
+        expect(retained.canSetup).toBe(true)
+        expect(canSetupEvmPrivateAccount(device, 'mainnet')).toBe(true)
+        expect(canSetupEvmPrivateAccount(device, 'testnet')).toBe(false)
+        expect(retained.networks).toEqual([evm, ...boundNear])
         expect(retained.requiresBinding).toBe(true)
         expect(retained.transferNetworks).toEqual([evm])
-        expect(retained.transactionNetworks).toEqual([])
+        expect(retained.transactionNetworks).toEqual([evm, ...boundNear])
         expect(
           getNetworkExecutionCapabilities(projected, evm.chain.id, 'main', 'mainnet')
         ).toMatchObject({
@@ -161,6 +163,26 @@ test('offers only missing supported hardware bindings and gates Private signing 
           personalSign: true,
           typedData: vendor === 'ledger',
           approval: vendor === 'ledger'
+        })
+        expect(
+          getNetworkExecutionCapabilities(projected, evm.chain.id, 'private', 'mainnet')
+        ).toEqual({
+          transaction: true,
+          personalSign: true,
+          typedData: vendor === 'ledger',
+          dapp: vendor === 'ledger',
+          approval: vendor === 'ledger',
+          combinedApproval: false
+        })
+        expect(
+          getEvmExecutionCapabilities(device, { mode: 'private', network: 'mainnet', bound: true })
+        ).toEqual({
+          transaction: true,
+          personalSign: true,
+          typedData: vendor === 'ledger',
+          dapp: vendor === 'ledger',
+          approval: vendor === 'ledger',
+          combinedApproval: false
         })
       }
     }

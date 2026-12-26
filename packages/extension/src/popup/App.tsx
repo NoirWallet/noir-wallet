@@ -128,6 +128,9 @@ const LedgerConnect = lazy(() =>
 const LedgerSign = lazy(() =>
   import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
 )
+const LedgerIncognito = lazy(() =>
+  import('./pages/hardware/LedgerIncognito').then(module => ({ default: module.LedgerIncognito }))
+)
 const NearLedgerAccessKey = lazy(() =>
   import('./pages/hardware/NearLedgerAccessKey').then(module => ({
     default: module.NearLedgerAccessKey
@@ -290,6 +293,16 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
             fallback={<RouteLoadingSkeleton title={t('hardware.ledgerSigning')} variant="form" />}
           >
             <LedgerSign />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hardware/ledger-incognito"
+        element={
+          <Suspense
+            fallback={<RouteLoadingSkeleton title={t('account.enableIncognito')} variant="form" />}
+          >
+            <LedgerIncognito />
           </Suspense>
         }
       />

@@ -271,11 +271,13 @@ export function useLockedQuoteFlow(config: LockedQuoteFlowConfig, active = true)
           tokens,
           portfolio,
           receiveTargets,
-          config.destinationChain
+          config.destinationChain,
+          config.sourceAssetId
         )
       : tokens
   }, [
     config.destinationChain,
+    config.sourceAssetId,
     config.filterConfidentialFunding,
     currentAccount,
     portfolio,

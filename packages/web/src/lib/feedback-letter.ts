@@ -3,7 +3,7 @@
  * field, then sent to the feedback Worker (packages/web-vote, feedback-api.ts). The Worker answers
  * with the round the letter counts toward, never with how many letters there are.
  */
-import { checkShieldedAddress } from './zcash-address'
+import { checkShieldedAddress, type AddressProblem } from './zcash-address'
 
 /** Hosts that answer /api themselves: the live site, and the dev server (Vite's proxy) */
 const OWN_API_HOSTS = new Set(['www.zknoir.com', 'zknoir.com', 'localhost', '127.0.0.1', ''])
@@ -56,15 +56,17 @@ export interface LetterDraft {
 
 export type LetterField = 'letter' | 'link' | 'address' | 'contact'
 
-const ADDRESS_PROBLEMS = {
+const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
   empty: 'Add the shielded ZEC address a prize should go to.',
-  transparent: 'That’s a transparent address. Use a shielded one: it starts with u1 or zs1.',
-  quantumSafe:
-    'That’s a public Quantum-Safe address. Use a shielded one: it starts with u1 or zs1.',
-  testnet: 'That’s a testnet address. Use a mainnet shielded address: it starts with u1 or zs1.',
-  invalid:
-    'That doesn’t look like a shielded ZEC address. Check it for typos: it starts with u1 or zs1.'
-} as const
+  transparent: 'That’s a transparent address. Use a shielded one: it starts with u1.',
+  quantumSafe: 'That’s a public Quantum-Safe address. Use a shielded one: it starts with u1.',
+  sapling:
+    'Since Zcash’s NU8 upgrade, a prize may not reach a zs1 address. Use one that starts with u1.',
+  newUnified: 'We can’t pay zu1 addresses yet. Use one that starts with u1.',
+  evm: 'That’s an EVM address, and prizes are paid in ZEC. Use a shielded address: it starts with u1.',
+  testnet: 'That’s a testnet address. Use a mainnet shielded address: it starts with u1.',
+  invalid: 'That doesn’t look like a shielded ZEC address. Check it for typos: it starts with u1.'
+}
 
 const LINK_PROBLEM = 'Use a full web link, such as a Google Doc or a GitHub pull request.'
 const CONTACT_PROBLEM =

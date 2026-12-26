@@ -4,7 +4,7 @@ import {
   removeStored,
   writeStored,
   type KeyValueStorage
-} from '../lib/storage'
+} from '../../lib/storage'
 import { campaignFromUnknown, type ShieldWinCampaign } from './api'
 
 const STORAGE_KEY = 'shield-win.campaign.v1'

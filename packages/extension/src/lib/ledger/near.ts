@@ -9,7 +9,6 @@ import {
   ledgerNearIncognitoPath,
   validateLedgerNearDerivationPath
 } from '@/core/wallet/ledger-derivation-path'
-import { isDevelopmentBuild } from '@/config/build-channel'
 import { parseChainId } from '@/core/chains/registry'
 import type { NearDeviceProof, NearIncognitoCheckRequest } from '@/lib/hardware-incognito-device'
 import { nearPublicKeyFromImplicitAccountId, parseNearPublicKey } from '@/core/chains/near'
@@ -249,7 +248,6 @@ export async function checkLedgerNearIncognito(
   options: LedgerNearDeviceOptions,
   progress: (stage: 'address' | 'transaction' | 'message') => void
 ): Promise<NearDeviceProof> {
-  if (!isDevelopmentBuild()) throw new Error('NEAR device check unavailable')
   const path = ledgerNearIncognitoPath(request.publicPath)
   return withLedgerSession(options, async ({ dmk, sessionId }) => {
     await assertNearApp(dmk, sessionId, options.signal, options.onInteraction)

@@ -96,11 +96,10 @@ export async function ensureGasStationAddressBound(input: {
   return address
 }
 
-/** Main-account deposits must bind the refund address; other accounts skip the check. */
+/** Bind refund addresses from the Gas Station signing wallet, including later derived accounts. */
 export async function ensureGasStationDepositRefundBound(input: {
   readonly mainKeyDomainId: string | null | undefined
   readonly keyDomainId: string
-  readonly accountIndex: number
   readonly scope: string
   readonly family: GasStationBindFamily
   readonly address: string
@@ -117,8 +116,7 @@ export async function ensureGasStationDepositRefundBound(input: {
   if (
     !isMainWalletWithdrawalAccount({
       mainKeyDomainId: input.mainKeyDomainId,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex
+      keyDomainId: input.keyDomainId
     })
   ) {
     return

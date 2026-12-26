@@ -211,6 +211,7 @@ test('discovery empty actions follow the flow, network, and key', () => {
       truncated: false
     }),
     {
+      titleKey: null,
       messageKey: 'nearDiscoveryEmptyEd25519',
       showCreateNamed: true,
       showUseImplicit: true,
@@ -225,6 +226,7 @@ test('discovery empty actions follow the flow, network, and key', () => {
       truncated: true
     }),
     {
+      titleKey: null,
       messageKey: 'nearDiscoveryEmptyEd25519',
       showCreateNamed: false,
       showUseImplicit: true,
@@ -240,27 +242,39 @@ test('discovery empty actions follow the flow, network, and key', () => {
   assert.equal(mnemonicMlDsa.showCreateNamed, true)
   assert.equal(mnemonicMlDsa.showUseImplicit, true)
   assert.equal(mnemonicMlDsa.messageKey, 'nearDiscoveryEmptyEd25519')
-  for (const flow of ['private-key', 'ledger']) {
-    const ed25519 = nearDiscoveryEmptyView({
-      flow,
-      keyScheme: 'ed25519',
+  assert.equal(mnemonicMlDsa.titleKey, null)
+  for (const keyScheme of ['ed25519', 'ml-dsa-65']) {
+    const empty = nearDiscoveryEmptyView({
+      flow: 'private-key',
+      keyScheme,
       networkMode: 'mainnet',
       truncated: false
     })
-    assert.equal(ed25519.showCreateNamed, false, flow)
-    assert.equal(ed25519.showUseImplicit, true, flow)
-    assert.equal(ed25519.messageKey, 'nearDiscoveryEmptyEd25519', flow)
-
-    const mlDsa = nearDiscoveryEmptyView({
-      flow,
-      keyScheme: 'ml-dsa-65',
-      networkMode: 'mainnet',
-      truncated: false
-    })
-    assert.equal(mlDsa.showCreateNamed, false, flow)
-    assert.equal(mlDsa.showUseImplicit, false, flow)
-    assert.equal(mlDsa.messageKey, 'nearDiscoveryEmptyMlDsa', flow)
+    assert.equal(empty.titleKey, 'nearDiscoveryEmptyPrivateKeyTitle', keyScheme)
+    assert.equal(empty.messageKey, 'nearDiscoveryEmptyPrivateKey', keyScheme)
+    assert.equal(empty.showCreateNamed, false, keyScheme)
+    assert.equal(empty.showUseImplicit, false, keyScheme)
   }
+  const ledgerEd25519 = nearDiscoveryEmptyView({
+    flow: 'ledger',
+    keyScheme: 'ed25519',
+    networkMode: 'mainnet',
+    truncated: false
+  })
+  assert.equal(ledgerEd25519.titleKey, null)
+  assert.equal(ledgerEd25519.showCreateNamed, false)
+  assert.equal(ledgerEd25519.showUseImplicit, true)
+  assert.equal(ledgerEd25519.messageKey, 'nearDiscoveryEmptyEd25519')
+  const ledgerMlDsa = nearDiscoveryEmptyView({
+    flow: 'ledger',
+    keyScheme: 'ml-dsa-65',
+    networkMode: 'mainnet',
+    truncated: false
+  })
+  assert.equal(ledgerMlDsa.titleKey, null)
+  assert.equal(ledgerMlDsa.showCreateNamed, false)
+  assert.equal(ledgerMlDsa.showUseImplicit, false)
+  assert.equal(ledgerMlDsa.messageKey, 'nearDiscoveryEmptyMlDsa')
 })
 
 test('discovery rows show the account, key labels, and balance without using full access', () => {
@@ -331,15 +345,39 @@ test('discovery subtitles keep short ids and truncate long ids', () => {
 test('named discovery rows are selected before an implicit account', () => {
   assert.deepEqual(
     defaultNearDiscoverySelection([
-      { accountId: 'alice.near', kind: 'named', alreadyImported: false },
-      { accountId: 'b'.repeat(64), kind: 'implicit', alreadyImported: false }
+      {
+        accountId: 'alice.near',
+        kind: 'named',
+        alreadyImported: false,
+        fullAccess: true,
+        balanceYocto: ONE_NEAR
+      },
+      {
+        accountId: 'b'.repeat(64),
+        kind: 'implicit',
+        alreadyImported: false,
+        fullAccess: true,
+        balanceYocto: ONE_NEAR
+      }
     ]),
     ['alice.near']
   )
   assert.deepEqual(
     defaultNearDiscoverySelection([
-      { accountId: 'alice.near', kind: 'named', alreadyImported: true },
-      { accountId: 'b'.repeat(64), kind: 'implicit', alreadyImported: false }
+      {
+        accountId: 'alice.near',
+        kind: 'named',
+        alreadyImported: true,
+        fullAccess: true,
+        balanceYocto: ONE_NEAR
+      },
+      {
+        accountId: 'b'.repeat(64),
+        kind: 'implicit',
+        alreadyImported: false,
+        fullAccess: true,
+        balanceYocto: ONE_NEAR
+      }
     ]),
     ['b'.repeat(64)]
   )
@@ -362,7 +400,7 @@ test('a removed private key stays listed and cannot be selected', () => {
   assert.equal(live.hintKey, null)
 
   const missing = nearDiscoveryRowView(account({ fullAccess: false, balanceYocto: null }))
-  assert.equal(missing.disabled, false)
+  assert.equal(missing.disabled, true)
   assert.equal(missing.hintKey, null)
   assert.deepEqual(missing.balance, { status: 'amount', text: '—' })
 
@@ -385,12 +423,22 @@ test('a removed private key stays listed and cannot be selected', () => {
     kind: 'implicit',
     alreadyImported: false,
     fullAccess: true,
+    balanceYocto: ONE_NEAR
+  }
+  const missingAccount = {
+    accountId: 'c'.repeat(64),
+    kind: 'implicit',
+    alreadyImported: false,
+    fullAccess: false,
     balanceYocto: null
   }
   assert.deepEqual(defaultNearDiscoverySelection([removedAccount, openAccount]), ['b'.repeat(64)])
+  assert.deepEqual(defaultNearDiscoverySelection([missingAccount]), [])
   assert.deepEqual(nextNearDiscoverySelection('single', [], removedAccount), [])
+  assert.deepEqual(nextNearDiscoverySelection('single', [], missingAccount), [])
   assert.deepEqual(nextNearDiscoverySelection('single', [], openAccount), ['b'.repeat(64)])
   assert.deepEqual(nextNearDiscoverySelection('multi', ['bob.near'], removedAccount), ['bob.near'])
+  assert.deepEqual(nextNearDiscoverySelection('multi', ['bob.near'], missingAccount), ['bob.near'])
 })
 
 test('nextNearDiscoverySelection does not select an already-imported account', () => {
@@ -504,21 +552,28 @@ test('the open-account link shortens an implicit address and keeps a named accou
 })
 
 test('imported discovery rows cannot be selected', () => {
-  const imported = { accountId: 'alice.near', alreadyImported: true }
-  const open = { accountId: 'bob.near', alreadyImported: false }
+  const imported = {
+    accountId: 'alice.near',
+    alreadyImported: true,
+    fullAccess: true,
+    balanceYocto: ONE_NEAR
+  }
+  const open = {
+    accountId: 'bob.near',
+    alreadyImported: false,
+    fullAccess: true,
+    balanceYocto: ONE_NEAR
+  }
   assert.deepEqual(nextNearDiscoverySelection('single', [], imported), [])
   assert.deepEqual(nextNearDiscoverySelection('multi', ['bob.near'], imported), ['bob.near'])
   assert.deepEqual(nextNearDiscoverySelection('single', [], open), ['bob.near'])
   assert.deepEqual(nextNearDiscoverySelection('single', ['bob.near'], open), ['bob.near'])
   assert.deepEqual(nextNearDiscoverySelection('multi', [], open), ['bob.near'])
   assert.deepEqual(nextNearDiscoverySelection('multi', ['bob.near'], open), [])
-  assert.deepEqual(
-    nextNearDiscoverySelection('multi', ['alice.near'], {
-      accountId: 'bob.near',
-      alreadyImported: false
-    }),
-    ['alice.near', 'bob.near']
-  )
+  assert.deepEqual(nextNearDiscoverySelection('multi', ['alice.near'], open), [
+    'alice.near',
+    'bob.near'
+  ])
 })
 
 test('an imported mnemonic chooses a name, an existing account, or its implicit address on one page', () => {
@@ -1062,6 +1117,8 @@ test('onboarding catalogs contain the NEAR account copy in en, ko, and zh-TW', (
     nearOpenImportedAccount: 'Open {account}',
     nearDiscoveryEmptyMlDsa: 'No NEAR account uses this key.',
     nearDiscoveryEmptyEd25519: 'No named NEAR account was found.',
+    nearDiscoveryEmptyPrivateKeyTitle: 'No Account Found',
+    nearDiscoveryEmptyPrivateKey: "Couldn't find any account linked to that private key.",
     nearCreateNamedAccount: 'Create Named account',
     nearUseImplicitAccount: 'Use implicit account',
     nearNameInvalid:

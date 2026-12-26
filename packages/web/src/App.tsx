@@ -16,7 +16,8 @@ import { BN254, pageUrl, QUANTUM, seoPageFor } from './seo'
 
 const FrostVotePage = lazy(() => import('./pages/FrostVotePage'))
 const V2BetaPage = lazy(() => import('./pages/V2BetaPage'))
-const ShieldAndWinPage = lazy(() => import('./pages/ShieldAndWinPage'))
+const ShieldAndWinPage = lazy(() => import('./activities/shield-and-win/ShieldAndWinPage'))
+const ChristmasCampaignPage = lazy(() => import('./activities/christmas/ChristmasCampaignPage'))
 const FeedbackRewards = lazy(() => import('./home/FeedbackRewards'))
 const Changelog = lazy(() => import('./home/Changelog'))
 
@@ -122,6 +123,12 @@ export default function App() {
     page = (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
         <ShieldAndWinPage />
+      </Suspense>
+    )
+  } else if (path === '/campaign/christmas') {
+    page = (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000' }} />}>
+        <ChristmasCampaignPage />
       </Suspense>
     )
   } else if (path === '/feedback') {

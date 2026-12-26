@@ -59,11 +59,14 @@ type LedgerNearIncognitoView = Readonly<{
 
 type LedgerIncognitoView = LedgerEvmIncognitoView | LedgerNearIncognitoView
 
+const LEDGER_INCOGNITO_ROUTE = '/hardware/ledger-incognito'
+
 type PendingLedgerIncognitoBase = {
   readonly requestId: string
   readonly view: LedgerIncognitoView
   readonly hostTabId?: number
   readonly hostDocumentId?: string
+  tabId?: number
   submitting: boolean
   readonly validate: () => Promise<void>
   readonly reject: (error: Error) => void
@@ -103,6 +106,11 @@ export function registerIncognitoDeviceTabLifecycle(): void {
     for (const item of requests.values()) {
       if (item.tabId === tabId) item.cancel(interrupted)
     }
+    for (const item of [...ledgerIncognitoRequests.values()]) {
+      if (item.tabId === tabId) {
+        cancelLedgerIncognitoRequestById(item.requestId, 'Ledger Incognito tab was closed')
+      }
+    }
     cancelLedgerIncognitoRequestsForHost({ hostTabId: tabId }, interrupted)
   })
   chrome.runtime.onConnect.addListener(port => {
@@ -135,12 +143,20 @@ export function cancelIncognitoDeviceRequests(reason: string): void {
   }
 }
 
+function notifyLedgerIncognitoHost(
+  type: 'LEDGER_INCOGNITO_COMPLETED' | 'LEDGER_INCOGNITO_CANCELLED',
+  requestId: string
+): void {
+  void chrome.runtime.sendMessage({ type, requestId }).catch(() => {})
+}
+
 function cancelLedgerIncognitoRequestById(requestId: string, reason: string): void {
   const item = ledgerIncognitoRequests.get(requestId)
   if (!item) return
   ledgerIncognitoRequests.delete(requestId)
   clearTimeout(item.timer)
   item.reject(new Error(reason))
+  notifyLedgerIncognitoHost('LEDGER_INCOGNITO_CANCELLED', requestId)
 }
 
 export function cancelLedgerIncognitoRequestsForHost(
@@ -148,6 +164,7 @@ export function cancelLedgerIncognitoRequestsForHost(
   reason: string
 ): void {
   for (const item of [...ledgerIncognitoRequests.values()]) {
+    if (item.tabId !== undefined) continue
     if (binding.hostTabId !== undefined && item.hostTabId === binding.hostTabId) {
       cancelLedgerIncognitoRequestById(item.requestId, reason)
     }
@@ -166,6 +183,24 @@ function ledgerIncognitoHostMatches(
     return sender.tab?.id === item.hostTabId
   }
   return item.hostDocumentId !== undefined && walletHostDocumentMatches(sender, item.hostDocumentId)
+}
+
+function ledgerIncognitoCallerMatches(
+  item: PendingLedgerIncognito,
+  sender: chrome.runtime.MessageSender
+): boolean {
+  if (item.tabId !== undefined) {
+    return isOwnExtensionRouteSender(sender, chrome.runtime.id, LEDGER_INCOGNITO_ROUTE, {
+      tabId: item.tabId
+    })
+  }
+  return ledgerIncognitoHostMatches(item, sender)
+}
+
+function ledgerIncognitoTabUrl(requestId: string): string {
+  return chrome.runtime.getURL(
+    `index.html#${LEDGER_INCOGNITO_ROUTE}?requestId=${encodeURIComponent(requestId)}`
+  )
 }
 
 function liveLedgerIncognito(item: PendingLedgerIncognito): boolean {
@@ -296,7 +331,7 @@ export async function getLedgerIncognitoRequest(
   if (typeof requestId !== 'string') throw new Error('Invalid Ledger Incognito request')
   const item = ledgerIncognitoRequests.get(requestId)
   if (!item) throw new Error(interrupted)
-  if (!ledgerIncognitoHostMatches(item, sender)) {
+  if (!ledgerIncognitoCallerMatches(item, sender)) {
     throw new Error('Ledger Incognito host does not match request')
   }
   if (item.submitting) throw new Error('Ledger Incognito confirmation is already being submitted')
@@ -335,6 +370,7 @@ export async function submitLedgerIncognitoResponse(
       ledgerIncognitoRequests.delete(item.requestId)
       clearTimeout(item.timer)
       item.resolve(committed)
+      notifyLedgerIncognitoHost('LEDGER_INCOGNITO_COMPLETED', item.requestId)
       return
     }
     const primary = readLedgerAccount('primary' in response ? response.primary : undefined)
@@ -350,6 +386,7 @@ export async function submitLedgerIncognitoResponse(
     ledgerIncognitoRequests.delete(item.requestId)
     clearTimeout(item.timer)
     item.resolve({ ...incognito, derivationPath: item.view.incognitoPath })
+    notifyLedgerIncognitoHost('LEDGER_INCOGNITO_COMPLETED', item.requestId)
   } catch (error) {
     const reason =
       error instanceof Error && /expired|interrupted|locked/i.test(error.message)
@@ -367,6 +404,31 @@ export async function cancelLedgerIncognitoRequest(
   await getLedgerIncognitoRequest(requestId, sender)
   if (typeof requestId !== 'string') throw new Error('Invalid Ledger Incognito request')
   cancelLedgerIncognitoRequestById(requestId, 'Ledger Incognito confirmation was cancelled')
+}
+
+export async function openLedgerIncognitoTab(
+  requestId: unknown,
+  sender: chrome.runtime.MessageSender
+): Promise<void> {
+  if (typeof requestId !== 'string') throw new Error('Invalid Ledger Incognito request')
+  const item = ledgerIncognitoRequests.get(requestId)
+  if (!item) throw new Error(interrupted)
+  if (!ledgerIncognitoHostMatches(item, sender) || item.tabId !== undefined) {
+    throw new Error('Ledger Incognito host does not match request')
+  }
+  if (item.submitting) throw new Error('Ledger Incognito confirmation is already being submitted')
+  if (!liveLedgerIncognito(item)) throw new Error(expired)
+  const tab = await chrome.tabs.create({ url: ledgerIncognitoTabUrl(requestId) })
+  if (tab.id === undefined) throw new Error('Unable to open Ledger Incognito tab')
+  if (
+    ledgerIncognitoRequests.get(requestId) !== item ||
+    item.tabId !== undefined ||
+    item.submitting
+  ) {
+    await chrome.tabs.remove(tab.id)
+    throw new Error(interrupted)
+  }
+  item.tabId = tab.id
 }
 
 function requestDevice<Result>(

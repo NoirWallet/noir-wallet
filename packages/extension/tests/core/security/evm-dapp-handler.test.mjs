@@ -1876,6 +1876,7 @@ test.describe('Background EVM dApp handler', () => {
       for (const [vendor, mode, build, enabled] of [
         ['keystone', 'main', 'production', false],
         ['ledger', 'main', 'production', true],
+        ['ledger', 'private', 'production', true],
         ['keystone', 'main', 'development', true],
         ['keystone', 'private', 'development', true],
         ['ledger', 'private', 'development', true]

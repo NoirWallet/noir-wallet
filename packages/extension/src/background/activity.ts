@@ -49,7 +49,10 @@ import {
 } from '@/infrastructure/chains/evm/evm-account-identity'
 import { listEvmHistoryCacheByScope } from '@/infrastructure/chains/evm/evm-activity-history-cache'
 import { BASE_ACROSS_CHAIN_ID } from '@/infrastructure/chains/evm/evm-base-across-receipts'
-import { hasObservedEvmReceipt } from '@/infrastructure/chains/evm/evm-indexed-activity'
+import {
+  hasObservedEvmReceipt,
+  removeSupersededEvmReceipts
+} from '@/infrastructure/chains/evm/evm-indexed-activity'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import {
   IndexedDbStorageV2Repository,
@@ -636,7 +639,7 @@ export function createBackgroundActivityCoordinator(
         retryAfterByChainId[record.chainId] ?? Number.MAX_SAFE_INTEGER,
         record.retryAfter
       )
-      for (const item of record.items) {
+      for (const item of removeSupersededEvmReceipts(record.items)) {
         items.push(scopeEvmActivityMode(item, mode))
       }
     }

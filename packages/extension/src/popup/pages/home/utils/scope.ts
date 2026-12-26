@@ -6,6 +6,7 @@ import {
   type ActiveAccountIdentity
 } from '../../../lib/effective-active-account'
 import type { AccountNetworksView } from '../../../services/account-networks-client'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { usesWalletSigning } from '../../../services/wallet-signing'
 import {
   isAccountNetworkEnabled,
@@ -79,6 +80,7 @@ export function resolveHomeSupportsZcash(
 }
 
 export function resolveShowGasStationEntry(input: {
+  readonly accountCatalog: { readonly accounts: readonly AccountNetworksView[] } | null
   readonly storageV2Account: AccountNetworksView | null
   readonly currentWallet: WalletItem | null
   readonly currentAccount: AccountData | null
@@ -103,12 +105,14 @@ export function resolveShowGasStationEntry(input: {
     !input.storageV2Account &&
     interactionRequired &&
     (input.accountNetworksLoading || input.accountContextChanging)
-  return (
-    !usesWalletSigning(input.storageV2Account?.walletSource ?? input.currentWallet?.keySource) &&
-    (input.storageV2Account
-      ? !catalogZcashOnlyAccount
-      : !localZcashOnlyAccount && !hardwareNetworksPending)
-  )
+  const currentAccountShowsGasStation = input.storageV2Account
+    ? !catalogZcashOnlyAccount
+    : !localZcashOnlyAccount && !hardwareNetworksPending
+  return input.accountCatalog
+    ? Boolean(resolveGasStationPrimaryAccountFromCatalog(input.accountCatalog)) &&
+        currentAccountShowsGasStation
+    : !usesWalletSigning(input.storageV2Account?.walletSource ?? input.currentWallet?.keySource) &&
+        currentAccountShowsGasStation
 }
 
 export function resolveShowV1NetworkGuide(

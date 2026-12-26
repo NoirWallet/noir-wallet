@@ -2,17 +2,24 @@ import {
   CONFIDENTIAL_SESSION_REQUIRED_ERROR,
   type ExternalShieldDepositScope
 } from '@/core/services/confidential-funding'
+import { NearTransferError } from '@/infrastructure/chains/near/near-transfer-preparer'
+import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
+import type { ConfidentialBalanceErrorCode } from '@/store/balance/transport'
 
-type BalanceErrorCode = 'authorization_required' | 'account_unavailable' | 'balance_unavailable'
-
-function classifyBalanceReadError(error: unknown): BalanceErrorCode {
+function classifyBalanceReadError(error: unknown): ConfidentialBalanceErrorCode {
+  if (
+    error instanceof NearTransferError &&
+    (error.code === 'access-key-not-found' || error.code === 'access-key-not-full-access')
+  )
+    return 'access_key_unavailable'
   if (error instanceof ConfidentialFundingApiError && error.status === 401)
     return 'authorization_required'
   if (error instanceof ConfidentialFundingApiError && error.status === 403)
     return 'account_unavailable'
   const message = error instanceof Error ? error.message : ''
+  if (isNearAccessKeyUnavailableMessage(message)) return 'access_key_unavailable'
   if (
     message === 'Confidential authorization is required' ||
     message === CONFIDENTIAL_SESSION_REQUIRED_ERROR

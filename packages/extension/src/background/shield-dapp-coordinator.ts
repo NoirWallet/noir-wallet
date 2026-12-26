@@ -129,7 +129,7 @@ export function selectOwnedTransparentZcashRefundAddress(input: {
   readonly network: Network
   readonly scope: ShieldAccountScope
   readonly account:
-    | ReturnType<NonNullable<ShieldDappCoordinatorOptions['getNativeZecActiveAccount']>>
+    | Awaited<ReturnType<NonNullable<ShieldDappCoordinatorOptions['getNativeZecActiveAccount']>>>
     | undefined
 }): string {
   const refundTo = input.account?.refundAddresses.find(address => {
@@ -357,7 +357,7 @@ export class ShieldDappCoordinator {
         ? selectOwnedTransparentZcashRefundAddress({
             network: this.options.network,
             scope: input.scope,
-            account: this.options.getNativeZecActiveAccount?.()
+            account: await this.options.getNativeZecActiveAccount?.()
           })
         : undefined
     const evmReceiveRefundTo =
@@ -524,7 +524,7 @@ export class ShieldDappCoordinator {
     const refundTo = selectOwnedTransparentZcashRefundAddress({
       network: this.options.network,
       scope: input.scope,
-      account: this.options.getNativeZecActiveAccount?.()
+      account: await this.options.getNativeZecActiveAccount?.()
     })
     const chainName = this.shieldProductChains().resolve(source.chainId).displayName
     // Each Receive click is its own deposit. A stable fingerprint would return an

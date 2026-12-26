@@ -109,7 +109,7 @@ function createNearSigner({
       return registered
     },
     async getAccessKey() {
-      return { nonce: '4', blockHash: 'block-hash' }
+      return { nonce: '4', blockHash: 'block-hash', permission: { kind: 'full-access' } }
     },
     async broadcastSignedTransactionAndWait() {
       broadcasts += 1
@@ -380,8 +380,8 @@ test('resolves a public NEAR identity for an EVM-principal Ledger that can sign 
   expect(identity.kind).toBe('near')
   expect(identity.address).toBe(IMPLICIT)
   expect(identity.addressIndex).toBe(0)
-  expect(identity.peaAddress).toBeUndefined()
-  expect(ledger.counts().derives).toBe(0)
+  expect(identity.peaAddress).toBe(PEA)
+  expect(ledger.counts().derives).toBe(1)
 
   const signed = await ledger.signer.signMessage({
     identity,
@@ -389,7 +389,7 @@ test('resolves a public NEAR identity for an EVM-principal Ledger that can sign 
     payload: authEnvelope(IMPLICIT)
   })
   expect(signed.standard).toBe('nep413')
-  expect(ledger.counts().derives).toBe(0)
+  expect(ledger.counts().derives).toBe(2)
 
   const nearPrincipal = createNearSigner({
     address: IMPLICIT,
@@ -400,9 +400,10 @@ test('resolves a public NEAR identity for an EVM-principal Ledger that can sign 
   await expect(nearPrincipal.signer.resolveIdentity('near:mainnet')).resolves.toMatchObject({
     kind: 'near',
     address: IMPLICIT,
-    addressIndex: 0
+    addressIndex: 0,
+    peaAddress: PEA
   })
-  expect(nearPrincipal.counts().derives).toBe(0)
+  expect(nearPrincipal.counts().derives).toBe(1)
 })
 
 test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', async () => {
@@ -415,8 +416,8 @@ test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', 
   expect(identity.kind).toBe('near')
   expect(identity.address).toBe(IMPLICIT)
   expect(identity.addressIndex).toBe(0)
-  expect(identity.peaAddress).toBeUndefined()
-  expect(ledger.counts().derives).toBe(0)
+  expect(identity.peaAddress).toBe(PEA)
+  expect(ledger.counts().derives).toBe(1)
 
   const envelope = JSON.parse(authEnvelope(IMPLICIT))
   const signed = await ledger.signer.signMessage({
@@ -443,17 +444,17 @@ test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', 
   })
   expect(ledger.prepares[0].request.nonce).toHaveLength(32)
   expect(ledger.prepares.some(payload => payload.kind === 'near-transaction')).toBe(false)
-  expect(ledger.counts()).toMatchObject({ views: 0, broadcasts: 0, derives: 0 })
+  expect(ledger.counts()).toMatchObject({ views: 0, broadcasts: 0, derives: 2 })
 
   await expect(
     ledger.signer.signMessage({
-      identity: { ...identity, peaAddress: PEA },
+      identity: { ...identity, peaAddress: undefined },
       chainId: 'near:mainnet',
       payload: authEnvelope(IMPLICIT)
     })
   ).rejects.toThrow('Active Wallet Account changed before confidential signing')
   expect(ledger.prepares).toHaveLength(1)
-  expect(ledger.counts().derives).toBe(0)
+  expect(ledger.counts().derives).toBe(3)
 
   const named = createNearSigner({
     address: NAMED,
@@ -462,7 +463,7 @@ test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', 
   })
   const namedIdentity = await named.signer.resolveIdentity('near:mainnet')
   expect(namedIdentity.address).toBe(NAMED)
-  expect(namedIdentity.peaAddress).toBeUndefined()
+  expect(namedIdentity.peaAddress).toBe(PEA)
   await named.signer.signMessage({
     identity: namedIdentity,
     chainId: 'near:mainnet',
@@ -474,7 +475,7 @@ test('resolves a NEAR Ledger account as the Shield identity and signs NEP-413', 
   ])
   expect(named.prepares[0].request.accountId).toBe(NAMED)
   expect(named.prepares[1].transaction.actions[0].methodName).toBe('add_public_key')
-  expect(named.counts()).toMatchObject({ views: 2, broadcasts: 1, derives: 0 })
+  expect(named.counts()).toMatchObject({ views: 2, broadcasts: 1, derives: 2 })
 })
 
 test('reports the NEAR Shield login kind without deriving a PEA', async () => {

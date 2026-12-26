@@ -19,7 +19,11 @@ import {
   confidentialFundingClient,
   getConfidentialFundingResult
 } from '@/popup/services/confidential-funding-client'
-import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
+import {
+  usesWalletSigning,
+  runWalletConfirm,
+  authorizeWalletOrderStatus
+} from '@/popup/services/wallet-signing'
 import { toast } from '@/store/toast-store'
 import { useTransactionResultStore } from '@/store/transaction-result-store'
 import { useWalletStore } from '@/store/wallet-store'
@@ -99,7 +103,14 @@ export function useActions(
     if (!pendingOrder || pendingOrder !== orderToAuthorize || authorizingOrder) return
     setAuthorizingOrder(true)
     try {
-      if ((await rheaSwapClient.authorizeOrderStatus(pendingOrder)) !== false) {
+      if (data?.type !== 'swap') return
+      const authorized = await authorizeWalletOrderStatus(
+        usesWalletSigning(activeAccount?.walletSource),
+        homeActivityPath(data.activityDomain, pendingOrder),
+        () => rheaSwapClient.authorizeOrderStatus(pendingOrder)
+      )
+      if (authorized === 'handed-off') return
+      if (authorized !== false) {
         throw new Error('1Click authorization unavailable')
       }
       setOrderToAuthorize(null)

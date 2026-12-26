@@ -468,7 +468,7 @@ test('private NEAR moves bind the signer index and enforce the imported key rest
   if (!imported.ok) expect(imported.method).toBe('directly')
 })
 
-test('Ledger NEAR Incognito withdraw accepts a catalog hardware source only on development', () => {
+test('Ledger NEAR Incognito withdraw accepts a catalog hardware source', () => {
   const catalogSource = {
     kind: 'hardware',
     hardware: {
@@ -511,8 +511,8 @@ test('Ledger NEAR Incognito withdraw accepts a catalog hardware source only on d
       }),
       method: 'directly'
     })
-    expect(production.ok).toBe(false)
-    if (!production.ok) expect(production.error).toBe(NEAR_MOVE_CANNOT_SIGN)
+    expect(production.ok).toBe(true)
+    if (production.ok) expect(production.signingKind).toBe('pea-near-transaction')
   } finally {
     if (previousChannel === undefined) delete globalThis.__BUILD_CHANNEL__
     else globalThis.__BUILD_CHANNEL__ = previousChannel

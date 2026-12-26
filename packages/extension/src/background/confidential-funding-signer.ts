@@ -18,12 +18,14 @@ import type {
   NearCommitBroadcastRpc,
   NearReadRpc
 } from '@/infrastructure/chains/near/near-rpc-types'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
 import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import type {
   EvmMessageExecution,
   EvmMessageRequest
 } from '@/infrastructure/keyring/evm-message-signing'
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
 import {
   resolveIdentity,
   type EvmIdentityReaders
@@ -225,12 +227,25 @@ export class ConfidentialFundingSigner {
     })
   }
 
+  async assertNamedAccountSigningKey(): Promise<void> {
+    const near = this.nearChain
+    if (!near) return
+    const context = await near.loadContext(near.chainId)
+    if (!context || context.chainAccount.identity.kind !== 'account-identifier') return
+    await assertNearNamedAccountSigningKey({
+      rpc: near.rpc,
+      accountId: context.chainAccount.identity.value,
+      publicKey: context.publicKey
+    })
+  }
+
   async signMessage(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly chainId: ChainId
     readonly payload: string
     readonly expiresAt?: number
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<ConfidentialSignedPayload> {
     if (parseChainId(input.chainId).namespace === 'near') return this.signNearMessage(input)
     const signature = await this.signPersonalMessage(input)
@@ -247,6 +262,7 @@ export class ConfidentialFundingSigner {
     readonly payload: string
     readonly expiresAt?: number
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<Uint8Array> {
     const { identity, chainId, hardwareReview } = input
     const validate = async () => {
@@ -260,7 +276,8 @@ export class ConfidentialFundingSigner {
       address: identity.address,
       message: new TextEncoder().encode(input.payload),
       expiresAt: input.expiresAt,
-      purpose: hardwareReview?.purpose
+      purpose: hardwareReview?.purpose,
+      clusterTransfer: input.clusterTransfer
     }
     const review = await this.evm.messages.prepare(request)
     try {
@@ -331,6 +348,7 @@ export class ConfidentialFundingSigner {
     readonly chainId: ChainId
     readonly payload: string
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<ConfidentialSignedPayload> {
     const near = this.nearChain
     if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
@@ -340,6 +358,7 @@ export class ConfidentialFundingSigner {
       if (loginKind === 'near-key-unsupported') {
         throw new Error('Add an Ed25519 key to use this feature.')
       }
+      await this.assertNamedAccountSigningKey()
       if (
         current.kind !== 'near' ||
         current.context.chainAccount.scope.keyDomainId !==
@@ -386,7 +405,8 @@ export class ConfidentialFundingSigner {
           input.hardwareReview ? { validate: input.hardwareReview.validate } : undefined,
           undefined,
           undefined,
-          input.hardwareReview?.purpose
+          input.hardwareReview?.purpose,
+          input.clusterTransfer
         )
         consumed = true
         if (

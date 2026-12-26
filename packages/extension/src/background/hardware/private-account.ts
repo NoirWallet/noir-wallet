@@ -9,7 +9,6 @@ import {
   recoverActiveIncognitoCommit
 } from '@/infrastructure/keyring/active-hardware-credential-inventory'
 import { commitHardwareAccountBinding } from '@/infrastructure/keyring/hardware-credential-provisioning'
-import { isDevelopmentBuild } from '@/config/build-channel'
 import { getNearNetworkConfig } from '@/config/networks'
 import { parseChainId } from '@/core/chains/registry'
 import {
@@ -66,7 +65,6 @@ async function prepareNearIncognito(
   const { chainId } = getNearNetworkConfig(DEFAULT_NETWORK)
   const account = catalog?.accounts.find(item => item.active)
   if (
-    !isDevelopmentBuild() ||
     scope.network !== DEFAULT_NETWORK ||
     !available() ||
     !account ||

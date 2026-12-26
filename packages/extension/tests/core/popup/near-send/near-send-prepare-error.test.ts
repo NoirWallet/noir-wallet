@@ -3,6 +3,10 @@ import { test } from 'node:test'
 import { english } from '@/i18n/translator'
 import { NearWalletClientError } from '@/popup/services/near-wallet-client'
 import { describeNearSendPrepareError } from '@/popup/services/near-send-validation'
+import {
+  isNearAccessKeyUnavailableMessage,
+  nearAccessKeyUnavailableNotice
+} from '@/popup/services/near-access-key-unavailable'
 
 test('a missing full-access key offers key management', () => {
   assert.deepEqual(
@@ -66,6 +70,41 @@ test('a network failure stays a literal sentence', () => {
     message: 'NEAR is unavailable. Check your connection and try again.'
   })
   assert.equal(notice.kind === 'literal' && notice.message.includes('Manage keys'), false)
+})
+
+test('a missing key notice stays an error and offers Manage keys', () => {
+  const paths: string[] = []
+  const notice = nearAccessKeyUnavailableNotice(
+    'Add a full-access key on this device before sending from this account.',
+    english,
+    path => {
+      paths.push(path)
+    },
+    'wallet-1',
+    'account-1'
+  )
+  assert.equal(notice?.tone, 'error')
+  assert.equal(
+    notice?.message,
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(notice?.action?.label, 'Manage keys')
+  notice?.action?.onClick()
+  assert.deepEqual(paths, ['/near-access-keys?walletId=wallet-1&accountId=account-1'])
+  assert.equal(
+    nearAccessKeyUnavailableNotice(
+      'Add a full-access key on this device before sending from this account.',
+      english,
+      () => undefined,
+      null,
+      null
+    )?.action,
+    undefined
+  )
+  assert.equal(
+    isNearAccessKeyUnavailableMessage('NEAR token transfers require a full-access key'),
+    true
+  )
 })
 
 test('send copy names the key, the account, and the key list', () => {

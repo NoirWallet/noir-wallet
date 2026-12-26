@@ -470,6 +470,24 @@ test.describe('quote deposit transfer client', () => {
       eth
     ])
     expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets)).toEqual([eth])
+    expect(
+      filterConfidentialFundingSourceTokens(
+        [eth, near],
+        model,
+        receiveTargets,
+        '56',
+        NEAR_ASSET_ID
+      )
+    ).toEqual([near])
+    expect(
+      filterConfidentialFundingSourceTokens(
+        [eth, near],
+        model,
+        receiveTargets,
+        'near',
+        EVM_ASSET_ID
+      )
+    ).toEqual([eth])
   })
 
   function nearWrapCatalogRow(isNative) {

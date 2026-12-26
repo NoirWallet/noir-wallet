@@ -711,6 +711,12 @@ export function LedgerConnect() {
     setError('')
     previewAbort.current?.abort()
     setStep('waiting')
+    let exportedResult:
+      | {
+          credential: LedgerHardwareCredential
+          anchorProof?: LedgerPublicAccount
+        }
+      | undefined
     try {
       const result = await exportLedgerWalletAccounts({
         transport: current.transport,
@@ -734,7 +740,8 @@ export function LedgerConnect() {
       })
       controller.signal.throwIfAborted()
       setExported(result)
-      setStep('configure')
+      exportedResult = result
+      if (!scoped) setStep('configure')
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
@@ -748,6 +755,7 @@ export function LedgerConnect() {
         if (!controller.signal.aborted) setReadingAccounts(false)
       }
     }
+    if (scoped && exportedResult) await create(exportedResult)
   }
 
   const openFollower = async (
@@ -983,22 +991,25 @@ export function LedgerConnect() {
     })
     if (result) setSyncStart(result)
   }
-  const create = async () => {
-    if (!exported || accountIndex === null || provisioning.current) return
+  const create = async (result: {
+    credential: LedgerHardwareCredential
+    anchorProof?: LedgerPublicAccount
+  }) => {
+    if (accountIndex === null || provisioning.current) return
     provisioning.current = true
     setCreating(true)
     setError('')
     try {
       const provisioned = await ledgerHardwareProvisioningClient.provision({
         credential: ledgerProvisioningCredential(
-          exported.credential,
+          result.credential,
           birthdayHeight,
           accountIndex,
           network
         ),
         displayName: walletName.trim(),
         ...(targetWalletId
-          ? { existingKeyDomainId: targetWalletId, anchorProof: exported.anchorProof }
+          ? { existingKeyDomainId: targetWalletId, anchorProof: result.anchorProof }
           : {}),
         ...(firstWallet ? { password } : {})
       })
@@ -1006,7 +1017,7 @@ export function LedgerConnect() {
         setError(
           ledgerDuplicateImportMessage(
             t,
-            credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+            credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
           )
         )
         return
@@ -1027,7 +1038,7 @@ export function LedgerConnect() {
         existingWallet
           ? ledgerDuplicateImportMessage(
               t,
-              credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+              credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
             )
           : (ledgerUserErrorMessage(cause) ?? diagnostic)
       )
@@ -1377,15 +1388,33 @@ export function LedgerConnect() {
             role="status"
             aria-live="polite"
           >
-            <Icon
-              icon={deviceStatus.awaitingDevice ? 'lucide:usb' : 'lucide:loader-2'}
-              width={32}
-              className={deviceStatus.awaitingDevice ? 'text-primary' : 'animate-spin text-primary'}
-            />
-            <p>{deviceStatus.message}</p>
+            {creating ? (
+              <>
+                <Icon icon="lucide:loader-2" width={32} className="animate-spin text-primary" />
+                <p>{t('account.adding')}</p>
+              </>
+            ) : error && exported ? (
+              <InlineError message={error} onRetry={() => void create(exported)} />
+            ) : (
+              <>
+                <Icon
+                  icon={deviceStatus.awaitingDevice ? 'lucide:usb' : 'lucide:loader-2'}
+                  width={32}
+                  className={
+                    deviceStatus.awaitingDevice ? 'text-primary' : 'animate-spin text-primary'
+                  }
+                />
+                <p>{deviceStatus.message}</p>
+              </>
+            )}
           </div>
           <div className="page-footer space-y-2">
-            <Button className="w-full" variant="outline" onClick={cancelConnection}>
+            <Button
+              className="w-full"
+              variant="outline"
+              disabled={creating}
+              onClick={cancelConnection}
+            >
               {t('common.cancel')}
             </Button>
           </div>
@@ -1398,18 +1427,16 @@ export function LedgerConnect() {
               <Icon icon="lucide:check-circle-2" width={22} className="text-primary" />
               <span>{exported.credential.deviceName}</span>
             </div>
-            {!scoped && (
-              <div>
-                <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
-                  {t('account.walletName')}
-                </label>
-                <Input
-                  id="ledger-wallet-name"
-                  value={walletName}
-                  onChange={event => setNewWalletName(event.target.value)}
-                />
-              </div>
-            )}
+            <div>
+              <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
+                {t('account.walletName')}
+              </label>
+              <Input
+                id="ledger-wallet-name"
+                value={walletName}
+                onChange={event => setNewWalletName(event.target.value)}
+              />
+            </div>
             {selectedFamilies.includes('zcash') && (
               <Button variant="outline" onClick={() => void chooseBirthday()}>
                 {birthdayHeight === undefined
@@ -1456,9 +1483,9 @@ export function LedgerConnect() {
                 !walletName.trim() ||
                 (firstWallet && (!isNewPasswordValid(password) || password !== confirmPassword))
               }
-              onClick={() => void create()}
+              onClick={() => void create(exported)}
             >
-              {scoped ? t('account.addNetworksTitle') : t('account.addWalletButton')}
+              {t('account.addWalletButton')}
             </Button>
           </div>
         </>

@@ -14,9 +14,10 @@ export function approvalConfirmLabel(
     readonly flags: ApprovalActionFlags
     readonly connectLabel: string
     readonly dataAction: unknown
+    readonly switchOnAdd: unknown
   }
 ): string {
-  const { action, flags, connectLabel, dataAction } = input
+  const { action, flags, connectLabel, dataAction, switchOnAdd } = input
   if (flags.isMultichainConnect) return t('dapp.connect')
   if (MULTI_ACCOUNT_CONNECT_ACTIONS.has(action)) return connectLabel
   if (
@@ -29,7 +30,13 @@ export function approvalConfirmLabel(
     return t('dapp.connect')
   }
   if (flags.isEvmNetwork) {
-    return t(dataAction === 'add' ? 'networks.addNetwork' : 'dapp.confirmSwitchNetwork')
+    return t(
+      dataAction !== 'add'
+        ? 'dapp.confirmSwitchNetwork'
+        : switchOnAdd === true
+          ? 'dapp.addAndSwitch'
+          : 'networks.addNetwork'
+    )
   }
   if (
     flags.isEvmMessage ||

@@ -143,6 +143,15 @@ function preparedChainId(pending: PendingEvmTransfer): ChainId | null {
   return pending.prepared.chainId
 }
 
+function isResumeRecoveryMiss(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return (
+    error.message === 'Signed EVM transfer was not found' ||
+    error.message === 'The active Account has no EVM ChainAccount' ||
+    error.message === 'The active Account has not enabled this network'
+  )
+}
+
 function resolveSignedGraphChainId(graph: TransactionGraph): ChainId {
   const originSegments = graph.segments.flatMap(segment =>
     segment.role === 'origin' && segment.target.kind === 'onchain' ? [segment.target] : []
@@ -488,8 +497,29 @@ export class BackgroundEvmTransferRouter {
   }
 
   async resumeBroadcast(transactionIdValue: string): Promise<EvmTransferSubmission> {
-    const routed = await this.requirePendingController(transactionIdValue)
-    return routed.controller.resumeBroadcast(routed.transactionId)
+    const routed = await this.resolvePendingController(transactionIdValue)
+    if (routed) {
+      return routed.controller.resumeBroadcast(routed.transactionId)
+    }
+    // Pending deletion removes the stored scope, so recover through each chain controller.
+    const transactionId = parseTransactionId(transactionIdValue)
+    let unexpected: unknown
+    for (const [chainId, controller] of this.controllers) {
+      try {
+        const submission = await controller.resumeBroadcast(transactionId)
+        if (
+          submission.status === 'broadcast' &&
+          resolveSignedGraphChainId(submission.graph) === chainId
+        ) {
+          return submission
+        }
+      } catch (error) {
+        // Another chain may lack this account or reject a graph it does not own.
+        if (!isResumeRecoveryMiss(error)) unexpected = error
+      }
+    }
+    if (unexpected instanceof Error) throw unexpected
+    throw new Error('Pending EVM transfer was not found')
   }
 
   cancelAwaitingApprovalsForScope(

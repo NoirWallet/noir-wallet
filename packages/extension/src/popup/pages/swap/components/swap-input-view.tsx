@@ -1,6 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
@@ -941,6 +943,8 @@ export function SwapInputView({
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />
+        ) : !isQuoting && isNearAccessKeyUnavailableMessage(quoteError) ? (
+          <NearAccessKeyUnavailableNotice message={quoteError} className="mt-2" />
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
             message={

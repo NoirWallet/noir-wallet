@@ -161,14 +161,22 @@ export async function bindTransfer(
   )
     throw new Error('Transfer does not match the reviewed sender')
   const { verified, execution } = await authorizeQuote(binding, scope, options, mode, account)
-  if (
-    execution.kind === 'evm-transaction' &&
-    (!('calldata' in intent) ||
-      intent.valueRaw !== execution.tx.value ||
-      intent.calldata.toLowerCase() !== execution.tx.data.toLowerCase() ||
-      !sameAddress(scope.chainId, intent.contractAddress, execution.tx.to))
-  )
-    throw new Error('Contract call does not match the reviewed quote')
+  if (execution.kind === 'evm-transaction') {
+    if ('calldata' in intent) {
+      if (
+        intent.valueRaw !== execution.tx.value ||
+        intent.calldata.toLowerCase() !== execution.tx.data.toLowerCase() ||
+        !sameAddress(scope.chainId, intent.contractAddress, execution.tx.to)
+      )
+        throw new Error('Contract call does not match the reviewed quote')
+    } else if (
+      !('recipient' in intent) ||
+      execution.tx.data.toLowerCase() !== '0x' ||
+      intent.amountRaw !== execution.tx.value ||
+      !sameAddress(scope.chainId, intent.recipient, execution.tx.to)
+    )
+      throw new Error('Transfer does not match the reviewed quote')
+  }
   return { rheaSwapBinding: verified }
 }
 

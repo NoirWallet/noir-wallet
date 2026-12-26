@@ -62,8 +62,13 @@ export type EvmMessageRequest = Readonly<
     signal?: AbortSignal
     displayTokenMetadata?: readonly DisplayedErc20Metadata[]
   } & (
-    | { typedDataJson: string; purpose?: never; expiresAt?: never }
-    | { message: Uint8Array; purpose?: HardwareEvmMessageBinding['purpose']; expiresAt?: number }
+    | { typedDataJson: string; purpose?: never; expiresAt?: never; clusterTransfer?: never }
+    | {
+        message: Uint8Array
+        purpose?: HardwareEvmMessageBinding['purpose']
+        expiresAt?: number
+        clusterTransfer?: HardwareEvmMessageBinding['clusterTransfer']
+      }
   )
 >
 
@@ -114,6 +119,8 @@ function parseMessage(request: EvmMessageRequest) {
         request.origin !== undefined ||
         (request.purpose !== 'confidential-session' &&
           request.purpose !== 'confidential-order-status'))) ||
+    (request.clusterTransfer !== undefined &&
+      (!('message' in request) || request.origin !== undefined || request.purpose !== undefined)) ||
     (request.expiresAt !== undefined &&
       (!('message' in request) || !Number.isSafeInteger(request.expiresAt))) ||
     'message' in request === 'typedDataJson' in request
@@ -562,6 +569,7 @@ export class EvmMessageExecution {
           hostTabId: request.hostTabId,
           hostDocumentId: request.hostDocumentId,
           purpose: request.purpose,
+          clusterTransfer: request.clusterTransfer,
           displayTokenMetadata: request.displayTokenMetadata,
           validate: async () => {
             await check()

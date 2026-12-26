@@ -7,7 +7,6 @@ import { SearchInput } from '../ui/input'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { ChainIcon } from './ChainIcon'
 import { PageHeader } from './PageHeader'
-import { useNavigate } from '../../provider/Router'
 import { useTranslation } from '@/i18n'
 
 export interface ChainSelectorOption {
@@ -26,6 +25,7 @@ interface ChainSelectorProps {
   readonly options: readonly ChainSelectorOption[]
   readonly selectedId?: string | null
   readonly onSelect: (id: string) => void | Promise<void>
+  readonly onManageNetworks?: () => void
   readonly title?: string
   readonly label?: string
   readonly loading?: boolean
@@ -42,6 +42,7 @@ export function ChainSelector({
   options,
   selectedId,
   onSelect,
+  onManageNetworks,
   title: customTitle,
   label,
   loading = false,
@@ -51,7 +52,6 @@ export function ChainSelector({
   enabledFirst = false
 }: ChainSelectorProps) {
   const { t } = useTranslation()
-  const { navigate } = useNavigate()
   const title = customTitle ?? t('common.selectNetwork')
   const [search, setSearch] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -105,6 +105,25 @@ export function ChainSelector({
           showBack
           backDisabled={pendingId !== null}
           onBack={() => onOpenChange(false)}
+          rightContent={
+            onManageNetworks && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12"
+                aria-label={t('common.manageNetworks')}
+                title={t('common.manageNetworks')}
+                disabled={pendingId !== null}
+                onClick={() => {
+                  onOpenChange(false)
+                  onManageNetworks()
+                }}
+              >
+                <Icon icon="lucide:settings-2" width={16} height={16} aria-hidden="true" />
+              </Button>
+            )
+          }
         />
         <div className="shrink-0 px-4 pt-1 pb-2">
           <SearchInput
@@ -129,7 +148,7 @@ export function ChainSelector({
                 disabled={busy || option.disabled}
                 onClick={() => void select(option.id)}
                 className={cn(
-                  'wallet-interactive flex min-h-[72px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
+                  'wallet-interactive flex min-h-[62px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
                   selectedId === option.id && 'bg-wallet-selected'
                 )}
               >
@@ -187,22 +206,6 @@ export function ChainSelector({
               )}
             </div>
           )}
-        </div>
-        <div className="shrink-0 px-4 pt-2 pb-5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="wallet"
-            className="w-full font-normal"
-            disabled={pendingId !== null}
-            onClick={() => {
-              onOpenChange(false)
-              navigate('/networks')
-            }}
-          >
-            <Icon icon="lucide:settings" width={16} height={16} aria-hidden="true" />
-            {t('common.manageNetworks')}
-          </Button>
         </div>
       </DialogContent>
     </Dialog>

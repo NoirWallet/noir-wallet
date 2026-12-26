@@ -806,10 +806,17 @@ export function filterConfidentialFundingSourceTokens(
   tokens: readonly RheaSwapToken[],
   portfolio: PortfolioReadModel | null,
   receiveTargets: AdditionalReceiveTargetsView | null,
-  destinationChain: string | null = null
+  destinationChain: string | null = null,
+  sourceAssetId: string | null = null
 ): readonly RheaSwapToken[] {
   if (!portfolio || !receiveTargets) return []
-  const family = destinationChain === 'near' ? 'near' : 'evm'
+  const family = sourceAssetId?.startsWith('near:')
+    ? 'near'
+    : sourceAssetId?.startsWith('eip155:')
+      ? 'evm'
+      : destinationChain === 'near'
+        ? 'near'
+        : 'evm'
   return tokens.filter(token => {
     if (isZecToken(token)) return false
     return resolveWalletOwnedQuoteAsset(token, portfolio, receiveTargets)?.family === family

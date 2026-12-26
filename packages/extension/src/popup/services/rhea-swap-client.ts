@@ -41,15 +41,18 @@ import {
   NO_SWAP_ROUTE_NOTICE,
   isSwapRouteUnavailable
 } from './swap-quote-error-message'
+import { isNearAccessKeyUnavailableMessage } from './near-access-key-unavailable'
 
 export function isInternalSwapProvider(router: string): boolean {
   return /\brhea(?:\b|_|swap|finance)/i.test(router)
 }
 
+const RHEA_PROVIDER_ICON =
+  'https://ref-new-1.s3.amazonaws.com/token/bb4bb7cf14c755976c71067df68bd8b3.png'
+
 const SWAP_PROVIDER_ICON_OVERRIDES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  'near-smartx': Object.freeze([
-    'https://ref-new-1.s3.amazonaws.com/token/bb4bb7cf14c755976c71067df68bd8b3.png'
-  ])
+  'near-smart': Object.freeze([RHEA_PROVIDER_ICON]),
+  'near-smartx': Object.freeze([RHEA_PROVIDER_ICON])
 })
 
 export function getRheaSwapProviderPresentation(router: string, routerName?: string) {
@@ -145,6 +148,9 @@ export function isSwapAwaitingBroadcastMessage(message: string): boolean {
 export function getSwapSubmissionErrorMessage(error: unknown): string {
   if (error instanceof Error && /signed and waiting to broadcast/.test(error.message)) {
     return SWAP_AWAITING_BROADCAST_MESSAGE
+  }
+  if (error instanceof Error && isNearAccessKeyUnavailableMessage(error.message)) {
+    return getSwapQuoteFailureMessage(error)
   }
   return isRetryableSwapRead(error)
     ? 'Check Activity for the latest transaction status.'

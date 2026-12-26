@@ -15,7 +15,8 @@ import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 import { useSwapTokenPickers } from '@/popup/pages/swap/hooks/use-swap-token-pickers'
 import { getSwapPageActions } from '@/popup/pages/swap/swap-page-actions'
 import { shieldTokenSelectionItem } from '@/popup/components/tokens/ShieldTokenPicker'
-import { sortShieldSwapPickerRows } from '@/popup/services/shield-swap-form'
+import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
+import { shieldTokenPickerBalance } from '@/popup/services/shield-transfer'
 import type { TokenSelectorExtraItem } from '@/popup/pages/swap/components/swap-catalog-token-picker'
 import { isZecToken } from '@/core/services/intents-api'
 import {
@@ -79,8 +80,12 @@ export function SwapTokenPickerHost() {
   const tokens = picker === 'in' ? sourceTokens : destinationTokens
   const extraItems: readonly TokenSelectorExtraItem[] =
     picker === 'in'
-      ? sortShieldSwapPickerRows(
-          zecSourceRows.filter(row => domain !== 'private' || row.zcashFundingSource === 'shielded')
+      ? sortTokenPickerRows(
+          zecSourceRows.filter(
+            row => domain !== 'private' || row.zcashFundingSource === 'shielded'
+          ),
+          shieldTokenPickerBalance,
+          'all'
         ).map(row => ({
           ...shieldTokenSelectionItem(row, balancesHidden),
           blockchain: 'zec',
@@ -208,17 +213,19 @@ export function SwapTokenPickerHost() {
                     tokens: rows.length
                       ? catalogTokens.filter(token => !isZecToken(token))
                       : catalogTokens,
-                    extraItems: sortShieldSwapPickerRows(rows).map(row => ({
-                      ...shieldTokenSelectionItem(row, balancesHidden),
-                      blockchain: 'zec',
-                      searchTerms: row.searchTerms,
-                      selected:
-                        Boolean(tokenOut && isZecToken(tokenOut)) &&
-                        zecDestinationType === row.zcashFundingSource,
-                      onSelect: () => {
-                        getSwapPageActions().selectZecDestination(row.zcashFundingSource)
-                      }
-                    }))
+                    extraItems: sortTokenPickerRows(rows, shieldTokenPickerBalance, 'all').map(
+                      row => ({
+                        ...shieldTokenSelectionItem(row, balancesHidden),
+                        blockchain: 'zec',
+                        searchTerms: row.searchTerms,
+                        selected:
+                          Boolean(tokenOut && isZecToken(tokenOut)) &&
+                          zecDestinationType === row.zcashFundingSource,
+                        onSelect: () => {
+                          getSwapPageActions().selectZecDestination(row.zcashFundingSource)
+                        }
+                      })
+                    )
                   }
                 }
               : undefined

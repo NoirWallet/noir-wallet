@@ -51,8 +51,7 @@ import {
   matchesShieldSwapReview,
   resolveShieldFormCatalogToken,
   resolveShieldFormDisplayToken,
-  shieldFormDisplaySymbol,
-  sortShieldSwapPickerRows
+  shieldFormDisplaySymbol
 } from '../../../src/popup/services/shield-swap-form.ts'
 import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
 import {
@@ -64,6 +63,7 @@ import {
 import { createTranslator } from '../../../src/i18n/translator.ts'
 import {
   getSwapQuoteFailureMessage,
+  getSwapQuoteNotice,
   isSwapQuotePriceMoved,
   presentNearBalanceShortage,
   readNearBalanceShortage
@@ -1383,6 +1383,28 @@ it('keeps a NEAR balance shortage instead of a missing route', () => {
   assert.equal(
     getSwapQuoteFailureMessage(new Error('unknown upstream error')),
     'No route found. Try a different amount or token.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(
+      new Error('The derived NEAR access key is not registered on the sender account')
+    ),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('The active Account has no usable full-access NEAR key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('NEAR token transfers require a full-access key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteFailureMessage(new Error('NEAR fungible deposits require a full-access key')),
+    'Add a full-access key on this device before sending from this account.'
+  )
+  assert.equal(
+    getSwapQuoteNotice('Add a full-access key on this device before sending from this account.'),
+    null
   )
   const classified = classifyError(new Error(message))
   assert.equal(classified.userMessage, message)

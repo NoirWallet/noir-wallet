@@ -3,9 +3,7 @@ import { expect } from '@playwright/test'
 
 import {
   buildSendAssetSelectionModel,
-  hasSendPickerBalance,
-  resolveSendAssetSelection,
-  sortSendAssetsByBalanceValue
+  resolveSendAssetSelection
 } from '../../../src/popup/services/send-asset-order.ts'
 import {
   estimateShieldSendRouteFee,
@@ -13,12 +11,13 @@ import {
 } from '../../../src/popup/services/shield-transfer.ts'
 import { selectZecShieldSendProvider } from '../../../src/popup/services/shield-action-selection.ts'
 import {
+  hasTokenPickerBalance,
   isExtraTokenPickerAsset,
   sortTokenPickerRows
 } from '../../../src/popup/services/token-selector-visibility.ts'
 
 function candidate(key, amount, priceUsd) {
-  return Object.freeze({ key, amount, priceUsd })
+  return Object.freeze({ key, symbol: key, decimals: 0, amount, priceUsd })
 }
 
 test('sorts send assets by spendable USD value across chains', () => {
@@ -31,7 +30,7 @@ test('sorts send assets by spendable USD value across chains', () => {
     candidate('zec', '0', '42.75')
   ]
 
-  expect(sortSendAssetsByBalanceValue(assets).map(asset => asset.key)).toEqual([
+  expect(sortTokenPickerRows(assets, asset => asset, 'all').map(asset => asset.key)).toEqual([
     'btc',
     'eth-arbitrum',
     'bnb',
@@ -85,7 +84,7 @@ test('keeps positive unpriced and zero-value assets in stable provider order', (
     candidate('priced', '2', '3')
   ]
 
-  expect(sortSendAssetsByBalanceValue(assets).map(asset => asset.key)).toEqual([
+  expect(sortTokenPickerRows(assets, asset => asset, 'all').map(asset => asset.key)).toEqual([
     'priced',
     'unpriced-small',
     'unpriced-large',
@@ -126,7 +125,7 @@ test('keeps unfunded deposits discoverable without offering them for withdrawal'
 
 test('does not mutate the source list and rejects malformed values as zero-value rows', () => {
   const assets = [candidate('invalid', 'not-a-number', '2'), candidate('valid', '1', '2')]
-  const sorted = sortSendAssetsByBalanceValue(assets)
+  const sorted = sortTokenPickerRows(assets, asset => asset, 'all')
 
   expect(sorted.map(asset => asset.key)).toEqual(['valid', 'invalid'])
   expect(assets.map(asset => asset.key)).toEqual(['invalid', 'valid'])
@@ -331,7 +330,11 @@ test('shows only the Public NEAR balance and hides a PEA-only holding', () => {
 })
 
 test('keeps positive Confidential raw balances eligible independently of fiat price', () => {
-  expect([undefined, '0', '1', '1200000'].filter(hasSendPickerBalance)).toEqual(['1', '1200000'])
+  expect(
+    [undefined, '0', '1', '1200000'].filter(availableRaw =>
+      hasTokenPickerBalance({ availableRaw, symbol: 'USDC', decimals: 6 })
+    )
+  ).toEqual(['1', '1200000'])
 })
 
 test('keeps a verified selection until the portfolio has a newer Public balance', () => {

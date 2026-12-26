@@ -2,6 +2,8 @@ import { useTranslation } from '@/i18n'
 import { Icon } from '@iconify/react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '@/popup/components/ui/button'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import type { SwapToken } from '@/core/services/intents-api'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
 import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
@@ -178,6 +180,7 @@ export function SwapReviewView({
   const { t } = useTranslation()
   const [showMore, setShowMore] = useState(false)
   const nearBalanceShortage = preparationError ? readNearBalanceShortage(preparationError) : null
+  const keyUnavailable = isNearAccessKeyUnavailableMessage(preparationError)
   const awaitingBroadcast = Boolean(
     preparationError && isSwapAwaitingBroadcastMessage(preparationError)
   )
@@ -207,7 +210,7 @@ export function SwapReviewView({
       confirmDisabled,
     refresh: awaitingBroadcast
       ? undefined
-      : preparationError && onRetryPreparation && !nearBalanceShortage
+      : preparationError && onRetryPreparation && !nearBalanceShortage && !keyUnavailable
         ? { onClick: onRetryPreparation, retry: true }
         : quoteExpired
           ? { onClick: onRefreshQuote }
@@ -522,7 +525,9 @@ export function SwapReviewView({
           )}
         </div>
 
-        {preparationError ? (
+        {keyUnavailable ? (
+          <NearAccessKeyUnavailableNotice message={preparationError} className="mt-3" />
+        ) : preparationError ? (
           <TransactionNotice
             message={presentNearBalanceShortage(preparationError, t)}
             tone={nearBalanceShortage ? 'warning' : 'error'}

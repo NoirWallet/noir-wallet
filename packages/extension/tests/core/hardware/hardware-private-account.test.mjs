@@ -3,9 +3,11 @@ import { afterEach, it } from 'node:test'
 import { publicKeyToAddress } from 'viem/accounts'
 import {
   cancelIncognitoDeviceRequests,
+  cancelLedgerIncognitoRequestsForHost,
   confirmLedgerIncognito,
   confirmLedgerNearPrivate,
   getLedgerIncognitoRequest,
+  openLedgerIncognitoTab,
   registerIncognitoDeviceTabLifecycle,
   requestKeystoneIncognitoExport,
   submitLedgerIncognitoResponse
@@ -32,6 +34,7 @@ const onUpdated = event()
 let nextId = 1
 let opened
 let createdTabs = 0
+const createdTabRecords = []
 const tabMessages = []
 const runtimeMessages = []
 globalThis.chrome = {
@@ -46,9 +49,11 @@ globalThis.chrome = {
   tabs: {
     onRemoved,
     onUpdated,
-    create: async () => {
+    create: async input => {
       createdTabs += 1
-      return { id: nextId++ }
+      const tab = { id: nextId++, url: input?.url }
+      createdTabRecords.push(tab)
+      return tab
     },
     update: async (id, { url }) => opened.resolve({ id, url }),
     remove: async id => onRemoved.fire(id),
@@ -107,7 +112,18 @@ afterEach(() => {
   unregisterSigningHost(otherDocumentSender)
   tabMessages.length = 0
   runtimeMessages.length = 0
+  createdTabRecords.length = 0
 })
+
+function ledgerIncognitoTabSender(tab, requestId) {
+  const url = `chrome-extension://wallet/index.html#/hardware/ledger-incognito?requestId=${requestId}`
+  return {
+    id: 'wallet',
+    frameId: 0,
+    url: 'chrome-extension://wallet/index.html',
+    tab: { id: tab.id, url: tab.url ?? url }
+  }
+}
 
 function connect(tab, overrides = {}) {
   const requestId = new URLSearchParams(tab.url.split('?')[1]).get('requestId')
@@ -468,6 +484,67 @@ it('rejects an expired Ledger NEAR Incognito response even when the expiry timer
     /expired/
   )
   await assert.rejects(result, /expired/)
+})
+
+it('moves a Ledger Incognito request onto an independent tab the host can no longer submit', async () => {
+  const { result, requestId, beforeTabs } = await beginLedgerConfirm()
+  await openLedgerIncognitoTab(requestId, hostSender)
+  assert.equal(createdTabs, beforeTabs + 1)
+  const tab = createdTabRecords.at(-1)
+  assert.equal(
+    tab.url,
+    `chrome-extension://wallet/index.html#/hardware/ledger-incognito?requestId=${encodeURIComponent(requestId)}`
+  )
+  await assert.rejects(getLedgerIncognitoRequest(requestId, hostSender), /does not match|host|tab/)
+  const tabSender = ledgerIncognitoTabSender(tab, requestId)
+  const view = await getLedgerIncognitoRequest(requestId, tabSender)
+  assert.equal(view.publicAddress, primary.address)
+  await submitLedgerIncognitoResponse(requestId, { kind: 'ledger', primary, incognito }, tabSender)
+  assert.deepEqual(await result, { ...incognito, derivationPath: view.incognitoPath })
+  assert.equal(
+    runtimeMessages.some(
+      message => message?.type === 'LEDGER_INCOGNITO_COMPLETED' && message.requestId === requestId
+    ),
+    true
+  )
+})
+
+it('moves a Ledger NEAR Incognito request onto an independent tab', async () => {
+  const { result, requestId, beforeTabs } = await beginNearConfirm()
+  await openLedgerIncognitoTab(requestId, hostSender)
+  assert.equal(createdTabs, beforeTabs + 1)
+  const tab = createdTabRecords.at(-1)
+  const tabSender = ledgerIncognitoTabSender(tab, requestId)
+  await assert.rejects(
+    submitLedgerIncognitoResponse(requestId, { kind: 'ledger', verified: nearProof }, hostSender),
+    /does not match|host|tab/
+  )
+  await submitLedgerIncognitoResponse(
+    requestId,
+    { kind: 'ledger', verified: nearProof },
+    tabSender
+  )
+  assert.equal(await result, true)
+})
+
+it('cancels a handed-off Ledger Incognito request when the independent tab closes', async () => {
+  const { result, requestId } = await beginLedgerConfirm()
+  await openLedgerIncognitoTab(requestId, hostSender)
+  const tab = createdTabRecords.at(-1)
+  onRemoved.fire(tab.id)
+  await assert.rejects(result, /closed|interrupted/)
+})
+
+it('keeps a handed-off Ledger Incognito request alive after the original host unregisters', async () => {
+  const { result, requestId } = await beginLedgerConfirm()
+  await openLedgerIncognitoTab(requestId, hostSender)
+  const tab = createdTabRecords.at(-1)
+  cancelLedgerIncognitoRequestsForHost({ hostTabId: 7 }, 'Incognito setup was interrupted.')
+  unregisterSigningHost(hostSender)
+  const tabSender = ledgerIncognitoTabSender(tab, requestId)
+  const view = await getLedgerIncognitoRequest(requestId, tabSender)
+  await submitLedgerIncognitoResponse(requestId, { kind: 'ledger', primary, incognito }, tabSender)
+  assert.deepEqual(await result, { ...incognito, derivationPath: view.incognitoPath })
 })
 
 it('still opens the Keystone Incognito setup tab', async () => {

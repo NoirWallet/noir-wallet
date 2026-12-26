@@ -12,7 +12,7 @@ Noir Wallet is a self-custodial Chrome wallet for Zcash and supported EVM networ
 
 - **Public:** your everyday wallet
 - **Shield:** a private balance for funds you want to keep private
-- **Incognito:** one DeFi address across all EVM chains, never linked to you
+- **Incognito:** one DeFi address across all EVM chains, kept apart from your Public account when you fund it with **Deposit**
 
 See the [Wallet Guide](/wallet-guide#wallet-modes) for how each mode works.
 
@@ -24,7 +24,7 @@ Yes. You hold your own keys. Your Public and Incognito accounts come from the sa
 
 The link between you and your activity. To a stranger, your Public account looks like any other wallet, and for Shield they see only the deposit amount.
 
-Incognito transactions are still visible on-chain, but the Incognito account isn't linked to your Public account, which is the one people usually recognize or that you may have connected to X for campaigns. To keep the two separate, use Noir's privacy features at every step.
+Incognito transactions are still visible on-chain, but the Incognito account isn't linked to your Public account, which is the one people usually recognize or that you may have connected to X for campaigns. To keep the two separate, use Noir's privacy features at every step. Your Incognito account is one address on every chain, so anyone can see that its activity belongs together.
 
 ### Is every transaction private?
 
@@ -53,6 +53,14 @@ Noir is a self-custodial wallet that works with established privacy partners, Zc
 ### What is the difference between transparent and shielded addresses?
 
 Transparent transactions expose public on-chain details. Zcash shielded transactions protect address and amount information. Use shielded addresses and shielded funding when the other service supports them.
+
+In Noir, shielded addresses start with u1. Quantum-Safe (tu1) and Legacy (t1) addresses are both transparent.
+
+### What is a Quantum-Safe (tu1) address?
+
+It's a public Zcash address whose funds are spent with post-quantum signatures, so they're better protected against future quantum computers. It doesn't add privacy: the address, its amounts and its activity are public, just like a t1 address.
+
+If an exchange or another wallet doesn't accept it, give it your **Legacy** (t1) address instead. See [Send and receive](/wallet-guide/send-and-receive#receive-zec) for where to find it.
 
 ### Does shielding erase transparent history?
 
@@ -120,7 +128,7 @@ If you sent less than the quoted amount, the swap is usually refunded, and some 
 
 ### Can I send funds to an exchange?
 
-Yes. Some exchanges may treat deposits that come through bridges or privacy routes as high-risk, and they can ask for source-of-funds documents or restrict your account. For ZEC, most exchanges only accept transparent ZEC, so unshield first if needed, then send from your transparent (t1) address.
+Yes. Some exchanges may treat deposits that come through bridges or privacy routes as high-risk, and they can ask for source-of-funds documents or restrict your account. For ZEC, most exchanges only accept transparent ZEC, so if your ZEC is shielded, unshield it to your **Legacy** (t1) address first, then send from there.
 
 ### What fees will I pay?
 
@@ -168,4 +176,6 @@ Yes, with limits that depend on the device and chain. For Zcash, Ledger supports
 
 ### Where can I get help?
 
-Ask in the official [Noir Telegram group](https://t.me/noirprivacy), and include your tx hash and a screenshot. In the wallet, **Settings > Help** links to it too. For guides, see the [Wallet guide](/wallet-guide). You can also find Noir on [GitHub](https://zknoir.com/github) and [X](https://x.com/noir_wallet). Never send your recovery phrase or password in a support request.
+Ask in the official [Noir Telegram group](https://t.me/noirprivacy). In the wallet, **Settings > Help** links to it too. The group is public, so leave out your addresses, tx hashes and balances, and cover them in screenshots. If your question is about a specific transaction, email [support@zknoir.com](mailto:support@zknoir.com) with the tx hash instead.
+
+For guides, see the [Wallet guide](/wallet-guide). You can also find Noir on [GitHub](https://zknoir.com/github) and [X](https://x.com/noir_wallet). Never send your recovery phrase or password in a support request.

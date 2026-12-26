@@ -13,7 +13,11 @@ export function GasStation() {
   const { t } = useTranslation()
   const { network, walletId, loading: identityLoading } = useGasStationAccountScope()
   const scope = walletId ? gasStationNetworkScope(network) : null
-  const { balance, loading: balanceLoading } = useBalance(gasStationApi, scope)
+  const {
+    balance,
+    loading: balanceLoading,
+    refresh: refreshBalance
+  } = useBalance(gasStationApi, scope)
   const history = useHistory(scope)
   if (identityLoading) {
     return (
@@ -44,7 +48,14 @@ export function GasStation() {
     )
   }
   if (history.result.list.length === 0) {
-    return <GasStationEmpty onUpdate={() => void history.poll()} />
+    return (
+      <GasStationEmpty
+        onUpdate={() => {
+          void history.poll()
+          void refreshBalance()
+        }}
+      />
+    )
   }
   if (!balance && balanceLoading) {
     return (
@@ -67,7 +78,10 @@ export function GasStation() {
     <GasStationNonEmpty
       balance={balance.available}
       history={history}
-      onHistoryUpdate={() => void history.poll()}
+      onHistoryUpdate={() => {
+        void history.poll()
+        void refreshBalance()
+      }}
     />
   )
 }

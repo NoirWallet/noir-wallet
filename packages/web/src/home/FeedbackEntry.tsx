@@ -81,7 +81,7 @@ export function FeedbackEntry() {
       <a className="fe-link" href={FEEDBACK_REWARDS.path}>
         <span className="fe-mail">
           <Envelope />
-          <img src="/shield-and-win/zec-coin.png" width={34} height={34} alt="" />
+          <img src="/activities/shield-and-win/zec-coin.png" width={34} height={34} alt="" />
         </span>
         <span className="fe-tag">Write, win ZEC</span>
       </a>

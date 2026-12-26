@@ -20,6 +20,7 @@ import {
   parseConfidentialOneClickStatus
 } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { readNativeZecActiveAccountSnapshot } from '../../../src/background/native-zec-active-account.ts'
 import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
 import {
   createBackgroundConfidentialFundingApi,
@@ -1095,6 +1096,7 @@ test.describe('confidential funding safety rules', () => {
         }
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return 'near'
         },
@@ -1374,6 +1376,7 @@ test.describe('confidential funding safety rules', () => {
           refundAddresses: kind === 'owned-zcash' ? [zcashRefund] : []
         }),
         signer: {
+          async assertNamedAccountSigningKey() {},
           async nearShieldLoginKind() {
             return 'near'
           },
@@ -1458,6 +1461,131 @@ test.describe('confidential funding safety rules', () => {
       signerId: nearAccount,
       viewer: { chainFamily: 'near', walletAddress: nearAccount }
     })
+  })
+
+  test('empty wallet-store pointers resolve the native catalog account for Shield receive', async () => {
+    const zcashRefund = 't1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F'
+    const zcashChainId = getZcashChainId('mainnet')
+    const emptyWallet = {
+      currentWalletId: null,
+      currentAccountId: null,
+      currentNetwork: 'mainnet',
+      getAccount: () => undefined,
+      getWallet: () => undefined
+    }
+    const nativeSnapshot = await readNativeZecActiveAccountSnapshot({
+      rehydrate: async () => {},
+      readWallet: () => emptyWallet,
+      readActiveAccount: async () => ({
+        reference: { walletId: 'wallet:one', accountId: 'account:one' },
+        chainIds: ['near:mainnet']
+      }),
+      readCatalog: async () => ({
+        generationId: 'generation:one',
+        mainKeyDomainId: null,
+        accounts: [
+          {
+            walletId: 'wallet:one',
+            walletDisplayName: 'NEAR',
+            walletCreatedAt: 1,
+            walletSource: { kind: 'private-key', chainFamily: 'near' },
+            accountId: 'account:one',
+            accountDisplayName: 'Account 1',
+            accountIndex: 0,
+            active: true,
+            networks: [
+              {
+                chainId: 'near:mainnet',
+                addresses: [
+                  {
+                    value: 'ab'.repeat(32),
+                    scheme: 'near-implicit',
+                    privacy: 'transparent',
+                    preferredForReceive: true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }),
+      zcashReceivers: { ownsBonsaiReceiver: () => false }
+    })
+    expect(nativeSnapshot.walletId).toBe('wallet:one')
+    expect(nativeSnapshot.accountId).toBe('account:one')
+    expect(nativeSnapshot.refundAddresses).toEqual([])
+
+    const catalogZcashSnapshot = await readNativeZecActiveAccountSnapshot({
+      rehydrate: async () => {},
+      readWallet: () => emptyWallet,
+      readActiveAccount: async () => ({
+        reference: { walletId: 'wallet:zcash', accountId: 'account:zcash' },
+        chainIds: [zcashChainId]
+      }),
+      readCatalog: async () => ({
+        generationId: 'generation:zcash',
+        mainKeyDomainId: null,
+        accounts: [
+          {
+            walletId: 'wallet:zcash',
+            walletDisplayName: 'Zcash',
+            walletCreatedAt: 1,
+            walletSource: { kind: 'software' },
+            accountId: 'account:zcash',
+            accountDisplayName: 'Account 1',
+            accountIndex: 0,
+            active: true,
+            networks: [
+              {
+                chainId: zcashChainId,
+                addresses: [
+                  {
+                    value: zcashRefund,
+                    scheme: 'zcash-transparent-p2pkh',
+                    privacy: 'transparent',
+                    preferredForReceive: true
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }),
+      zcashReceivers: { ownsBonsaiReceiver: () => false }
+    })
+    expect(catalogZcashSnapshot.walletId).toBe('wallet:zcash')
+    expect(catalogZcashSnapshot.refundAddresses).toEqual([zcashRefund])
+
+    const retainedSnapshot = await readNativeZecActiveAccountSnapshot({
+      rehydrate: async () => {},
+      readWallet: () => ({
+        currentWalletId: 'wallet:retained',
+        currentAccountId: 'account:retained',
+        currentNetwork: 'mainnet',
+        getAccount: () => ({
+          id: 'account:retained',
+          name: 'Account 1',
+          addresses: {
+            transparent: zcashRefund,
+            shielded: `u1${'q'.repeat(55)}`
+          },
+          derivationIndex: 0,
+          birthdayHeight: 1,
+          isPinned: false,
+          isHidden: false
+        }),
+        getWallet: () => undefined
+      }),
+      readActiveAccount: async () => ({
+        reference: { walletId: 'wallet:native', accountId: 'account:native' },
+        chainIds: ['near:mainnet']
+      }),
+      readCatalog: async () => null,
+      zcashReceivers: { ownsBonsaiReceiver: () => false }
+    })
+    expect(retainedSnapshot.walletId).toBe('wallet:retained')
+    expect(retainedSnapshot.accountId).toBe('account:retained')
+    expect(retainedSnapshot.refundAddresses).toContain(zcashRefund)
   })
 
   test('NEAR Shield receive rejects a missing named refund account before quoting', async () => {

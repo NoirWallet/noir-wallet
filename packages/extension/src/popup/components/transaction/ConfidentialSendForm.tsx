@@ -39,7 +39,7 @@ import { ChainSelector, type ChainSelectorOption } from '@/popup/components/comm
 import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
+import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import {
   TransactionReviewExchangeSummary,
@@ -61,6 +61,11 @@ import {
   getSwapQuoteFailureMessage,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
+import {
+  NearAccessKeyUnavailableNotice,
+  useNearAccessKeyUnavailableNotice
+} from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
   clusterNetworkFeeDetails,
@@ -416,35 +421,25 @@ export function ConfidentialSendForm({
   }, [fundedSources, options])
   const sourcePickerItems = useMemo(() => {
     if (!sourceSelectorActive) return []
-    return sortSendAssetsByBalanceValue(
-      sources.map(item => ({
-        key: item.asset.asset.id,
-        amount: formatBaseUnitDecimalAmount(
-          shieldFundingAvailableRaw(item, displayBalances),
-          item.asset.metadata.decimals
-        ),
-        priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd ?? null,
-        item
-      }))
-    ).map(row => ({
-      key: row.item.asset.asset.id,
-      assetId: row.item.asset.asset.id,
+    return sources.map(item => ({
+      key: item.asset.asset.id,
+      assetId: item.asset.asset.id,
       contractAddress:
-        row.item.asset.asset.namespace === 'erc20' ? row.item.asset.asset.reference : undefined,
-      symbol: row.item.asset.metadata.symbol,
-      iconUrl: row.item.asset.metadata.iconUrl,
-      chainName: row.item.chain.chain.displayName,
+        item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : undefined,
+      symbol: item.asset.metadata.symbol,
+      iconUrl: item.asset.metadata.iconUrl,
+      chainName: item.chain.chain.displayName,
       subtitle: SHIELD_PROVIDERS['near-confidential'].name,
-      chainId: row.item.chain.chain.id,
+      chainId: item.chain.chain.id,
       badgeBlockchain: resolveChainIconAlias(
-        row.item.chain.chain.family,
-        row.item.chain.chain.displayName,
-        row.item.chain.chain.id
+        item.chain.chain.family,
+        item.chain.chain.displayName,
+        item.chain.chain.id
       ),
-      nativeIconChain: row.item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
-      availableRaw: shieldFundingAvailableRaw(row.item, displayBalances),
-      decimals: row.item.asset.metadata.decimals,
-      priceUsd: row.priceUsd
+      nativeIconChain: item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
+      availableRaw: shieldFundingAvailableRaw(item, displayBalances),
+      decimals: item.asset.metadata.decimals,
+      priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd
     }))
   }, [sourceSelectorActive, displayBalances, pickerPrices, sources])
   const routedPublicAsset = model?.assets.find(item => item.asset.id === sourceId)
@@ -523,7 +518,7 @@ export function ConfidentialSendForm({
       chains.set(item.chain.id, item.chain)
     }
     for (const chain of routes.networks) chains.set(chain.id, chain)
-    return sortSendNetworks(
+    return sortTokenSelectorNetworks(
       [...chains.values()].map(chain => {
         const supported = Boolean(source && routes.getDestination(source, chain.id))
         const routeFamily =
@@ -671,6 +666,11 @@ export function ConfidentialSendForm({
       needsBalanceRefresh)
   const previewNotice = getSwapQuoteNotice(previewError, t)
   const errorNotice = getSwapQuoteNotice(error, t)
+  const actionKeyNotice = useNearAccessKeyUnavailableNotice(error)
+  const previewKeyNotice = useNearAccessKeyUnavailableNotice(previewError)
+  const balanceKeyNotice = useNearAccessKeyUnavailableNotice(
+    balanceErrorCode === 'access_key_unavailable' ? balanceErrorMessage : null
+  )
   const previewInputRaw =
     previewRequest?.swapType === 'EXACT_OUTPUT' && preview?.amountInRaw
       ? preview.amountInRaw
@@ -1739,7 +1739,9 @@ export function ConfidentialSendForm({
             ) : undefined
           }
           error={
-            error || (needsNewQuote && !refreshingReview) ? (
+            isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} className="mt-3" />
+            ) : error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
                 message={errorNotice ?? error ?? t('swap.quoteExpired')}
@@ -1809,7 +1811,9 @@ export function ConfidentialSendForm({
     />
   )
   let globalNotice: TransactionNoticeContent | null = null
-  if (balanceErrorCode && !connectShieldRequired) {
+  if (balanceKeyNotice) {
+    globalNotice = balanceKeyNotice
+  } else if (balanceErrorCode && !connectShieldRequired) {
     globalNotice = {
       message: balanceErrorMessage ?? t('send.shieldLoadFailed'),
       tone: 'warning',
@@ -1823,6 +1827,8 @@ export function ConfidentialSendForm({
         message: insufficientBalanceLabel(t, feeCoverageSymbol || undefined),
         tone: 'warning'
       }
+    } else if (actionKeyNotice) {
+      globalNotice = actionKeyNotice
     } else if (error) {
       globalNotice = {
         message: errorNotice ?? error,
@@ -1832,6 +1838,8 @@ export function ConfidentialSendForm({
       }
     } else if (gasBalanceNotice) {
       globalNotice = { message: gasBalanceNotice, tone: 'warning' }
+    } else if (previewKeyNotice) {
+      globalNotice = previewKeyNotice
     } else if (!previewLoading && previewError) {
       globalNotice = {
         message: needsBalanceRefresh ? t('send.updateShield') : (previewNotice ?? previewError),

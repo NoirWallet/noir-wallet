@@ -1023,6 +1023,17 @@ test.describe('Signing summary review model', () => {
     expect(ledgerSigningStepTitle(nearSwap('ft_transfer_call', 'pool.near'))).toBe(
       'Swap token deposit'
     )
+    expect(
+      ledgerSigningStepTitle(baseSummaries[11], {
+        clusterTransfer: {
+          sequence: 1,
+          total: 3,
+          amountRaw: '1230000000000000000000000',
+          decimals: 24,
+          symbol: 'NEAR'
+        }
+      })
+    ).toBe('Transfer 1/3 · 1.23 NEAR')
   })
 
   test('keeps durable Send and Swap titles when the review title is generic', () => {

@@ -430,6 +430,109 @@ it('accepts optional display token metadata and rejects an invalid entry', async
   assert.equal(stored.record.requestDigest, active.record.requestDigest)
 })
 
+it('accepts optional Cluster transfer labels and rejects illegal sequence, total, origin, or request type', async () => {
+  const clusterTransfer = {
+    sequence: 1,
+    total: 3,
+    amountRaw: '1230000000000000000000000',
+    decimals: 24,
+    symbol: 'NEAR'
+  }
+  const active = await begin()
+  assert.equal(parseLedgerPendingSigning(active.record).clusterTransfer, undefined)
+  assert.deepEqual(
+    parseLedgerPendingSigning({ ...active.record, clusterTransfer }).clusterTransfer,
+    clusterTransfer
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...active.record,
+        clusterTransfer: { ...clusterTransfer, sequence: 0 }
+      }),
+    /Cluster transfer|sequence/
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...active.record,
+        clusterTransfer: { ...clusterTransfer, sequence: 4 }
+      }),
+    /Cluster transfer|sequence/
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...active.record,
+        clusterTransfer: { ...clusterTransfer, total: 1 }
+      }),
+    /Cluster transfer|total/
+  )
+  const originated = await begin({
+    origin: JSON.stringify(['https://host.example', 'https://dapp.example'])
+  })
+  assert.throws(
+    () => parseLedgerPendingSigning({ ...originated.record, clusterTransfer }),
+    /Cluster transfer/
+  )
+  const stored = await begin({ clusterTransfer })
+  assert.deepEqual(stored.record.clusterTransfer, clusterTransfer)
+  assert.equal(stored.record.requestDigest, active.record.requestDigest)
+  const privateKey = new Uint8Array(32).fill(7)
+  const publicKey = ed25519.getPublicKey(privateKey)
+  const nearKey = `ed25519:${utils.serialize.base_encode(publicKey)}`
+  const address = Buffer.from(publicKey).toString('hex')
+  const chainId = 'near:mainnet'
+  const built = await buildNearMessagePayload(
+    {
+      kind: 'near-nep413-message',
+      chainId,
+      accountIndex: 0,
+      request: {
+        chainId,
+        accountIndex: 0,
+        accountId: address,
+        message: 'Cluster withdraw intent',
+        recipient: 'intents.near',
+        nonce: Buffer.alloc(32, 4).toString('base64'),
+        callbackUrl: null,
+        state: null
+      }
+    },
+    nearKey,
+    address
+  )
+  const pending = {
+    requestId: crypto.randomUUID(),
+    request: {
+      kind: 'near-nep413-message',
+      chainId,
+      path: "m/44'/397'/0'/0'/1'",
+      payloadBase64: built.payloadBase64,
+      expectedPublicKey: nearKey
+    },
+    scope: { ...scope, chainId },
+    payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+    expiresAt: Date.now() + 5_000,
+    summary: built.summary,
+    requestDigest: 'b'.repeat(64)
+  }
+  assert.deepEqual(
+    parseLedgerPendingSigning({ ...pending, clusterTransfer }).clusterTransfer,
+    clusterTransfer
+  )
+  assert.throws(
+    () =>
+      parseLedgerPendingSigning({
+        ...pending,
+        request: { ...pending.request, kind: 'near-transaction' },
+        clusterTransfer
+      }),
+    /Cluster transfer/
+  )
+  await cancelAllLedgerSigning('Test cleanup')
+})
+
 it('preserves empty and whitespace-bearing BIP-322 messages in pending signing views', async () => {
   const chainId = getBitcoinChainId('mainnet')
   const address = 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh'
@@ -871,6 +974,51 @@ it('does not redirect a pending approval to an overlapping or closed host', asyn
     assert.throws(currentSigningHost, /no longer registered/)
   })
   assert.deepEqual(currentSigningHost(), {})
+})
+
+it('keeps signing on a registered wallet host when the request omits host fields', async () => {
+  registerSigningHost(walletHostSender)
+  const started = tabs.length
+  const summary = await personalSummary()
+  const promise = runWithSigningHost(walletHostSender, () =>
+    requestLedgerSignature(
+      { ...request },
+      {
+        scope,
+        summary,
+        expiresAt: Date.now() + 5_000,
+        payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+        validate: async () => {}
+      }
+    )
+  )
+  void promise.catch(() => {})
+  let record
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    record = [...records.values()].find(item => item.hostDocumentId === 'wallet-doc')
+    if (record) break
+    await new Promise(resolve => setTimeout(resolve, 2))
+  }
+  assert.ok(record)
+  assert.equal(tabs.length, started)
+  assert.deepEqual(
+    notifications.filter(entry => entry?.type === 'LEDGER_INLINE_SIGNING'),
+    [
+      {
+        type: 'LEDGER_INLINE_SIGNING',
+        requestId: record.requestId,
+        hostDocumentId: 'wallet-doc'
+      }
+    ]
+  )
+  await submitLedgerSigningResponse(
+    record.requestId,
+    { signatureHex: 'hosted' },
+    undefined,
+    walletHostSender
+  )
+  assert.deepEqual(await promise, { signatureHex: 'hosted' })
+  unregisterSigningHost(walletHostSender)
 })
 
 it('binds a wallet host document and does not open a signing tab', async () => {

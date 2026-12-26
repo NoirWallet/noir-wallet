@@ -475,8 +475,10 @@ Adding an unknown chain opens a wallet approval with its chain ID, name, native 
 RPC URL, and optional explorer URL. The wallet verifies that the RPC reports the requested chain ID
 before saving it. The first supported HTTP endpoint in `rpcUrls` is selected; secure WebSocket
 alternatives are skipped. HTTPS is required except for local development endpoints. Adding an already configured
-chain leaves its settings unchanged. Adding a network does not make it active; request a separate
-switch when needed. A switch to an unconfigured chain rejects with code `4902`, and a rejected
+chain leaves its settings unchanged and follows the site's normal switch permissions.
+For a connected EVM account, **Add & Switch** authorizes the requesting site and switches it
+before the request resolves. **Add Network** alone saves the network without granting access.
+A switch to an unconfigured chain rejects with code `4902`, and a rejected
 approval returns `4001`. Built-in chains in the other global network mode cannot be added.
 EVM network selection is independent for each connected site. Switching to a network already
 approved for that site does not prompt again; a new network permission requires confirmation.
@@ -485,6 +487,8 @@ Switching cancels that site's pending chain-specific requests and emits `chainCh
 For `eth_requestAccounts`, closing the wallet's unlock window cancels the request with `4001`.
 An `eth_sendTransaction` request with insufficient funds returns `-32000` before opening
 transaction approval; the error identifies insufficient funds for the transaction and network fee.
+Leave `nonce` out: the wallet sets the nonce and the fees itself, and rejects a request that
+includes a `nonce` with `4200`.
 
 For a connected Private EVM account, ordinary transfers default to a direct on-chain transfer.
 The user can select **Send privately** in wallet approval for a supported transfer. This route

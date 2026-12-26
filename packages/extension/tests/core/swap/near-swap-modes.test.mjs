@@ -554,6 +554,7 @@ function createCoordinator(options) {
       async assertExpectedChain() {},
       async getAccessKey(accountId) {
         calls.push(`access:${accountId}`)
+        if (options.missingMainKey && accountId === MAIN) return null
         return options.accessKey === null
           ? null
           : {
@@ -681,6 +682,17 @@ test('signs an Incognito NEAR swap with the PEA and refuses a public fallback', 
   ).rejects.toThrow(NEAR_INCOGNITO_UNFUNDED_ERROR)
   expect(mismatched.prepared).toHaveLength(0)
   expect(mismatched.calls).not.toContain('near-transaction')
+
+  const missingMainKey = createCoordinator({
+    plan: swapPlan(PEA),
+    missingMainKey: true,
+    deriveNearPea: async () => ({ address: PEA })
+  })
+  await expect(
+    missingMainKey.coordinator.prepare(swapBinding(PEA).quoteHandle, swapBinding(PEA), 'private')
+  ).rejects.toMatchObject({ code: 'access-key-not-found' })
+  expect(missingMainKey.prepared).toHaveLength(0)
+  expect(missingMainKey.calls).toContain(`access:${MAIN}`)
 
   const unregistered = createCoordinator({
     plan: swapPlan(PEA, true),

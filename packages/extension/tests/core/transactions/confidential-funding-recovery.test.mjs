@@ -549,6 +549,7 @@ async function harness(
     }
   }
   const signer = {
+    async assertNamedAccountSigningKey() {},
     async nearShieldLoginKind() {
       return near ? 'near' : 'evm'
     },
@@ -1064,6 +1065,7 @@ async function nearEvmClusterConfirmHarness(direction) {
       async putBalances() {}
     },
     signer: {
+      async assertNamedAccountSigningKey() {},
       async nearShieldLoginKind() {
         return 'evm'
       },
@@ -3634,6 +3636,7 @@ test.describe('confidential funding persisted recovery', () => {
         putBalances: async () => {}
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return 'near'
         },
@@ -4143,6 +4146,7 @@ test.describe('confidential funding persisted recovery', () => {
         putBalances: async () => {}
       },
       signer: {
+        async assertNamedAccountSigningKey() {},
         async nearShieldLoginKind() {
           return 'evm'
         },
@@ -4406,6 +4410,7 @@ test.describe('confidential funding persisted recovery', () => {
           putBalances: async () => {}
         },
         signer: {
+          async assertNamedAccountSigningKey() {},
           async nearShieldLoginKind() {
             return 'near'
           },

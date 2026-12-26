@@ -180,6 +180,7 @@ export async function requestLedgerSignature(
         chainId: parseChainId(binding.scope.chainId).id
       }),
       ...(displayTokenMetadata ? { displayTokenMetadata } : {}),
+      ...(binding.clusterTransfer ? { clusterTransfer: binding.clusterTransfer } : {}),
       requestDigest: await digest(request)
     })
     binding.signal?.throwIfAborted()

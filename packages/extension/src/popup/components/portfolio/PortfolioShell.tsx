@@ -370,6 +370,7 @@ export function PortfolioShell({
       <NetworkFilterToolbar>
         <NetworkFilter
           ariaLabelPrefix={t('portfolio.filterNetworks')}
+          showManageNetworks
           options={networkOptions}
           selectedIds={selectedChainIds}
           onSelectionChange={onSelectedChainIdsChange}

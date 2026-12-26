@@ -41,7 +41,6 @@ export function useIncognito(
     account,
     network,
     availableFamilies,
-    addFamily: incognito.addFamily,
     query: networkQuery
   })
   const groups = useMemo(

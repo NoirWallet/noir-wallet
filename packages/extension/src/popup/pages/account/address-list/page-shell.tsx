@@ -146,7 +146,7 @@ export function PageShell({
             )}
             {groups.zcash.map(renderNetwork)}
             {missingFamilies
-              .filter(family => family !== 'zcash')
+              .filter(family => family !== 'zcash' && family !== 'near')
               .map(family => (
                 <MissingFamilyRow
                   key={family}
@@ -193,6 +193,9 @@ export function PageShell({
               />
             )}
             {groups.otherChains.map(renderNetwork)}
+            {missingFamilies.includes('near') && (
+              <MissingFamilyRow family="near" onAdd={() => addMissingFamily('near')} />
+            )}
           </div>
         )}
       </div>

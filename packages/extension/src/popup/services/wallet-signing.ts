@@ -70,6 +70,18 @@ export async function approveWalletTransfer<T>(
   return runWalletConfirm(hosted, approve)
 }
 
+export async function authorizeWalletOrderStatus(
+  hosted: boolean,
+  handoffPath: string,
+  authorize: () => Promise<boolean>
+): Promise<'handed-off' | boolean> {
+  if (needsHardwareWalletTab(hosted)) {
+    await openHardwareWalletTab(handoffPath)
+    return 'handed-off'
+  }
+  return runWalletConfirm(hosted, authorize)
+}
+
 export async function completeHardwareExternalSignature(input: {
   readonly family: 'evm' | 'bitcoin'
   readonly transactionId: string

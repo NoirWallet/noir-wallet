@@ -1,0 +1,83 @@
+/* Shield & Scratch entry on the home page (ChristmasCampaignEntry.tsx): the campaign banner in
+   the bottom-right corner, clear of the support chat, with the mock's close mark above it. */
+.cx-entry,
+.cx-entry * {
+  box-sizing: border-box;
+}
+.cx-entry {
+  position: fixed;
+  z-index: 59;
+  right: 13px;
+  bottom: 80px;
+  width: 343px;
+  max-width: calc(100vw - 26px);
+  padding-top: 22px;
+}
+.cx-entry-link {
+  display: block;
+  cursor: pointer;
+  border-radius: 24px;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.cx-entry-link img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cx-entry-link:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 4px;
+}
+.cx-entry-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.cx-entry-close::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.cx-entry-close img {
+  display: block;
+}
+.cx-entry-close:hover img,
+.cx-entry-close:focus-visible img {
+  opacity: 0.8;
+}
+.cx-entry-close:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+@media (max-width: 759px) {
+  .cx-entry {
+    right: 12px;
+    /* Leave the feedback envelope in the other corner uncovered */
+    width: min(240px, calc(100vw - 148px));
+    max-width: calc(100vw - 148px);
+    padding-top: 20px;
+  }
+  /* Above the partners' band pinned to the bottom of the home page, as the support chat is */
+  :root:has(.band) .cx-entry {
+    bottom: 156px;
+  }
+}
+/* The wallet demo covers the page (site.css, extension/demo.css) */
+:root:has(:is(.xo, .xo-loading)) .cx-entry {
+  display: none;
+}
+@media print {
+  .cx-entry {
+    display: none;
+  }
+}

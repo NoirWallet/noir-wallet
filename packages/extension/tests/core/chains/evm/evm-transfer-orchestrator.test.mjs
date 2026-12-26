@@ -802,6 +802,48 @@ test('binds a Ledger EIP-1559 signature to the prepared transaction and sender',
   ).resolves.toMatchObject({ status: 'broadcast' })
 })
 
+test('returns the already broadcast transfer when resume runs after hardware submit', async () => {
+  let broadcasts = 0
+  const testHarness = harness({
+    rpc: rpc({
+      broadcastRawTransaction: async () => {
+        broadcasts += 1
+        return transactionHash
+      }
+    })
+  })
+  const prepared = await testHarness.orchestrator.prepare({
+    chainAccount: account,
+    intent: { assetId: 'eip155:1/slip44:60', recipient, amountRaw: '123' },
+    signingMode: 'external',
+    externalSigner: { vendor: 'ledger', derivationPath: "m/44'/60'/0'/0/0", address: from }
+  })
+  await testHarness.orchestrator.approve({
+    scope,
+    transactionId: prepared.graph.root.id,
+    payloadFingerprint: prepared.signing.payloadFingerprint.digestHex
+  })
+  await expect(
+    testHarness.orchestrator.submitExternalSignature({
+      scope,
+      transactionId: prepared.graph.root.id,
+      payloadFingerprint: prepared.signing.payloadFingerprint.digestHex,
+      signatureCborBase64: transactionSignatureHex()
+    })
+  ).resolves.toMatchObject({ status: 'broadcast' })
+  await expect(testHarness.pendingStore.get(prepared.graph.root.id)).resolves.toBeNull()
+  await expect(
+    testHarness.orchestrator.resumeBroadcast({
+      scope,
+      transactionId: prepared.graph.root.id
+    })
+  ).resolves.toMatchObject({
+    status: 'broadcast',
+    graph: { root: { id: prepared.graph.root.id, status: 'broadcast' } }
+  })
+  expect(broadcasts).toBe(1)
+})
+
 test('keeps the hardware Private sender through signing, broadcast retries and replacement', async () => {
   for (const vendor of ['ledger', 'keystone', testDevice.vendor]) {
     let broadcasts = 0
@@ -1023,9 +1065,21 @@ test('binds hardware Private allowance, contract review and dApp execution to th
       }
     })
     globalThis.__BUILD_CHANNEL__ = 'production'
-    await expect(
-      controller.prepareContractCall(approval, undefined, undefined, undefined, 'private')
-    ).rejects.toThrow(/unavailable/)
+    if (vendor === 'ledger') {
+      const productionPrivate = await controller.prepareContractCall(
+        approval,
+        undefined,
+        undefined,
+        undefined,
+        'private'
+      )
+      expect(productionPrivate.graph.root.intent.sender.address).toBe(from)
+      await controller.reject(productionPrivate.graph.root.id)
+    } else {
+      await expect(
+        controller.prepareContractCall(approval, undefined, undefined, undefined, 'private')
+      ).rejects.toThrow(/unavailable/)
+    }
     globalThis.__BUILD_CHANNEL__ = 'development'
     await expect(
       controller.getTokenAllowance(customToken, recipient, from, 'private')

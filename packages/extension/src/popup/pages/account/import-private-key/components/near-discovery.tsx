@@ -31,11 +31,15 @@ export function NearDiscovery({
         selectedAccountIds={selectedAccountIds}
         onSelectedAccountIdsChange={onSelectedAccountIdsChange}
         truncated={discovery.truncated}
-        emptyState={{
-          flow: 'private-key',
-          keyScheme: discovery.nearKeyType,
-          networkMode
-        }}
+        emptyState={
+          discovery.namedLookup === 'ready'
+            ? {
+                flow: 'private-key',
+                keyScheme: discovery.nearKeyType,
+                networkMode
+              }
+            : undefined
+        }
         onRetryBalance={onRetry}
         onCreateNamedAccount={() => undefined}
         onUseImplicitAccount={onUseImplicitAccount}

@@ -365,7 +365,8 @@ export function PageShell({
     action,
     flags,
     connectLabel,
-    dataAction: data.action
+    dataAction: data.action,
+    switchOnAdd: data.switchOnAdd
   })
 
   return (

@@ -3,6 +3,7 @@ import { useTranslation } from '@/i18n'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
 import { Button } from '@/popup/components/ui/button'
 import type { AccountNetworkFamily } from '@/core/wallet/account-network-selection'
+import { missingFamilyRowLabel } from '../utils/networks'
 import evmGroupIcon from '@/images/figma-evm-group.svg'
 
 export function MissingFamilyRow({
@@ -13,7 +14,7 @@ export function MissingFamilyRow({
   readonly onAdd: () => void
 }) {
   const { t } = useTranslation()
-  const name = family === 'zcash' ? 'Zcash' : family.toUpperCase()
+  const name = missingFamilyRowLabel(family)
   return (
     <div className="flex min-h-[64px] min-w-0 items-center gap-3 border-b border-border/40 py-2">
       {family === 'evm' ? (
@@ -21,9 +22,7 @@ export function MissingFamilyRow({
       ) : (
         <ChainIcon chain={family} width={32} height={32} className="shrink-0 rounded-lg" />
       )}
-      <span className="min-w-0 flex-1 truncate text-base font-medium">
-        {family === 'evm' ? 'Ethereum & EVM' : name}
-      </span>
+      <span className="min-w-0 flex-1 truncate text-base font-medium">{name}</span>
       <Button
         type="button"
         variant="secondary"

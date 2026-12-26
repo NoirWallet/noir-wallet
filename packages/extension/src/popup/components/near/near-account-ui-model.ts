@@ -67,7 +67,11 @@ export type NearNamedAccountLabelKey =
   | 'nearCreateAccount'
   | 'nearCreatingAccount'
   | 'nearConfirmingAccount'
-export type NearDiscoveryEmptyMessageKey = 'nearDiscoveryEmptyMlDsa' | 'nearDiscoveryEmptyEd25519'
+export type NearDiscoveryEmptyTitleKey = 'nearDiscoveryEmptyPrivateKeyTitle'
+export type NearDiscoveryEmptyMessageKey =
+  | 'nearDiscoveryEmptyMlDsa'
+  | 'nearDiscoveryEmptyEd25519'
+  | 'nearDiscoveryEmptyPrivateKey'
 
 export interface NearNamedAccountSubmitState {
   readonly disabled: boolean
@@ -81,6 +85,7 @@ export interface NearNamedAccountErrorView {
 }
 
 export interface NearDiscoveryEmptyView {
+  readonly titleKey: NearDiscoveryEmptyTitleKey | null
   readonly messageKey: NearDiscoveryEmptyMessageKey
   readonly showCreateNamed: boolean
   readonly showUseImplicit: boolean
@@ -104,14 +109,14 @@ export interface NearDiscoveryRowView {
   readonly balance: NearDiscoveryBalanceView
 }
 
-/** A private-key account that exists without full access cannot be imported. A missing account stays selectable. */
+/** A private-key account cannot be imported when it is missing, unverified, or exists without full access. */
 export function privateKeyNearAccountBlocked(input: {
   readonly fullAccess: boolean
   readonly balanceYocto: string | null
   readonly alreadyImported: boolean
 }): boolean {
   return (
-    input.alreadyImported === false && input.balanceYocto !== null && input.fullAccess === false
+    input.alreadyImported === false && (input.balanceYocto === null || input.fullAccess === false)
   )
 }
 
@@ -167,9 +172,18 @@ export function nearNamedAccountErrorView(
 }
 
 export function nearDiscoveryEmptyView(input: NearDiscoveryEmptyState): NearDiscoveryEmptyView {
-  const mlDsaOnly =
-    input.keyScheme === 'ml-dsa-65' && (input.flow === 'private-key' || input.flow === 'ledger')
+  if (input.flow === 'private-key') {
+    return {
+      titleKey: 'nearDiscoveryEmptyPrivateKeyTitle',
+      messageKey: 'nearDiscoveryEmptyPrivateKey',
+      showCreateNamed: false,
+      showUseImplicit: false,
+      showTruncation: input.truncated
+    }
+  }
+  const mlDsaOnly = input.keyScheme === 'ml-dsa-65' && input.flow === 'ledger'
   return {
+    titleKey: null,
     messageKey: mlDsaOnly ? 'nearDiscoveryEmptyMlDsa' : 'nearDiscoveryEmptyEd25519',
     showCreateNamed: input.flow === 'mnemonic' && input.networkMode === 'mainnet',
     showUseImplicit: input.flow === 'mnemonic' || !mlDsaOnly,
@@ -226,17 +240,21 @@ export function nearDiscoveryAccountSubtitle(accountId: string): string {
 
 export function nearDiscoveryRowView(account: NearDiscoveryAccount): NearDiscoveryRowView {
   const named = account.kind === 'named'
-  const keyRemoved = privateKeyNearAccountBlocked({
+  const blocked = privateKeyNearAccountBlocked({
     fullAccess: account.fullAccess,
     balanceYocto: account.balanceYocto,
     alreadyImported: account.alreadyImported
   })
+  const keyRemoved =
+    account.alreadyImported === false &&
+    account.balanceYocto !== null &&
+    account.fullAccess === false
   return {
     title: account.accountId,
     primaryText: named ? account.accountId : null,
     primaryLabelKey: named ? null : 'nearImplicitAccount',
     secondaryText: named ? null : formatSortAddress(account.accountId),
-    disabled: account.alreadyImported || keyRemoved,
+    disabled: account.alreadyImported || blocked,
     hintKey: keyRemoved ? 'nearPrivateKeyRemoved' : null,
     keyLabelKeys: SCHEME_ORDER.filter(scheme => account.keySchemes.includes(scheme)).map(
       scheme => KEY_LABEL_KEY[scheme]

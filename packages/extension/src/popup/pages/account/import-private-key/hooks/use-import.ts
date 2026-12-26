@@ -239,11 +239,7 @@ export function useImport() {
     setShowFamilyPicker(true)
   }
 
-  const useImplicitAccount = () => {
-    const implicitAccountId = preview?.nearDiscovery?.implicitAccountId
-    if (!implicitAccountId) return
-    void importNearAccounts([implicitAccountId])
-  }
+  const useImplicitAccount = () => undefined
 
   return {
     privateKey,

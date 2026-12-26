@@ -723,6 +723,7 @@ export function MultichainActivityPanel({
     <NetworkFilterToolbar>
       <NetworkFilter
         ariaLabelPrefix={t('activity.filterNetwork')}
+        showManageNetworks
         options={selectableAccountNetworks.map(entry => entry.chain)}
         selectedIds={selectedChainIds}
         onSelectionChange={chainIds =>

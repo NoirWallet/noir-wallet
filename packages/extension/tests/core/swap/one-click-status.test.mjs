@@ -319,7 +319,7 @@ test('only an explicit 1Click review can authorize the bound sender or Shield re
     else globalThis.__BUILD_CHANNEL__ = channel
   })
   globalThis.__BUILD_CHANNEL__ = 'production'
-  assert.equal(await authorize(false), false)
+  assert.equal(await authorize(false), true)
   globalThis.__BUILD_CHANNEL__ = 'development'
   assert.equal(await authorize(false), true)
   cached = 'cached-token'

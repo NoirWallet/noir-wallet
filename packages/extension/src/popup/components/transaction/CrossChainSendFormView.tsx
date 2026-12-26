@@ -17,6 +17,7 @@ import { RouteProviderLabel } from './RouteProviderLabel'
 import { SendRouteInfoCard, SendFormActions } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
 import type { TransactionNoticeContent } from './TransactionNotice'
+import { useNearAccessKeyUnavailableNotice } from './NearAccessKeyUnavailableNotice'
 import {
   ConfidentialFeeCoverage,
   type ConfidentialFeeCoverageMode
@@ -122,6 +123,7 @@ export function CrossChainSendFormView({
   const [networkPickerOpen, setNetworkPickerOpen] = useState(false)
   const sourceSymbol = formatSymbol(tokenIn?.symbol) || sourceSymbolFallback || t('portfolio.token')
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const keyNotice = useNearAccessKeyUnavailableNotice(quoteError)
   const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
   const destinationId = selectedDestinationChainId ?? tokenOut?.rheaChainId ?? null
   const destination = destinationOptions.find(option => option.id === destinationId)
@@ -182,24 +184,26 @@ export function CrossChainSendFormView({
         globalNotice={
           catalogError
             ? { message: t('swap.assetsFailed'), onRetry: onRetryCatalog }
-            : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
-              ? {
-                  message: nearBalanceShortage
-                    ? presentNearBalanceShortage(quoteError, t)
-                    : (quoteNotice ?? quoteError),
-                  tone: nearBalanceShortage
-                    ? 'warning'
-                    : quoteNotice
-                      ? 'muted'
-                      : onRetryQuote
-                        ? 'warning'
-                        : 'error',
-                  onRetry:
-                    nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE
-                      ? undefined
-                      : onRetryQuote
-                }
-              : null
+            : !recipientError && !hasInsufficientFunds && !isQuoting && keyNotice
+              ? keyNotice
+              : !recipientError && !hasInsufficientFunds && !isQuoting && quoteError
+                ? {
+                    message: nearBalanceShortage
+                      ? presentNearBalanceShortage(quoteError, t)
+                      : (quoteNotice ?? quoteError),
+                    tone: nearBalanceShortage
+                      ? 'warning'
+                      : quoteNotice
+                        ? 'muted'
+                        : onRetryQuote
+                          ? 'warning'
+                          : 'error',
+                    onRetry:
+                      nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE
+                        ? undefined
+                        : onRetryQuote
+                  }
+                : null
         }
         footer={
           <SendFormActions

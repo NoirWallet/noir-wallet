@@ -65,6 +65,10 @@ export interface NativeZecActiveAccountSnapshot {
   readonly ownsBonsaiReceiver?: (address: string) => boolean
 }
 
+export type NativeZecActiveAccountReader = () =>
+  | NativeZecActiveAccountSnapshot
+  | Promise<NativeZecActiveAccountSnapshot>
+
 interface NativeZecAccountScope {
   readonly network: Network
   readonly walletId: string
@@ -387,7 +391,7 @@ export class NativeZecIntentsSwapCoordinator {
       evmNetworks: readonly EvmNetworkConfig[]
       assetMappings: readonly Readonly<{ assetId: string; protocolAssetId: string }>[]
       isUnlocked?: () => Promise<boolean>
-      getActiveAccount?: () => NativeZecActiveAccountSnapshot
+      getActiveAccount?: NativeZecActiveAccountReader
       resolveOneClickViewer?: typeof resolveZcashOneClickViewer
       resolveConfidentialIdentity?: (
         scope: Readonly<{ walletId: string; accountId: string }>
@@ -478,13 +482,13 @@ export class NativeZecIntentsSwapCoordinator {
     })
   }
 
-  private assertActiveAccount(
+  private async assertActiveAccount(
     walletId: string,
     accountId: string,
     refundAddress: string | undefined,
     sourceAddress?: string
-  ): void {
-    const state = this.options.getActiveAccount?.()
+  ): Promise<void> {
+    const state = await this.options.getActiveAccount?.()
     if (
       !state ||
       state.network !== this.options.network ||
@@ -558,7 +562,7 @@ export class NativeZecIntentsSwapCoordinator {
           input.refundAddress,
           sourceAddress
         )
-      assertActiveAccount()
+      await assertActiveAccount()
       const storedQuoteCount = await this.pruneExpiredQuotes()
       const sourceAssetId = `${getZcashChainId(input.network)}/slip44:133`
       if (!this.options.assets.get(sourceAssetId))
@@ -615,7 +619,7 @@ export class NativeZecIntentsSwapCoordinator {
           throw new Error('Native ZEC Intents request ID was reused with different details')
         }
         if (previous.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
-        assertActiveAccount()
+        await assertActiveAccount()
         return previous
       }
       if (storedQuoteCount >= MAX_STORED_QUOTES) {
@@ -708,7 +712,7 @@ export class NativeZecIntentsSwapCoordinator {
       if (bonsai && (viewer?.chainFamily !== 'zcash' || viewer.signingMode !== 'derived')) {
         throw new Error('Native ZEC Intents Bonsai refund owner is unavailable')
       }
-      assertActiveAccount()
+      await assertActiveAccount()
       const confidentialQuote = confidential
         ? await this.options.quoteConfidential?.({
             referral: input.userAction === 'swap' ? NOIR_SWAP_REFERRAL : NOIR_RECEIVE_REFERRAL,
@@ -792,14 +796,14 @@ export class NativeZecIntentsSwapCoordinator {
           recipient
         })
       }
-      assertActiveAccount()
+      await assertActiveAccount()
       const confirmedRecipient = confidential
         ? await this.options.resolveConfidentialIdentity?.({
             walletId: input.walletId,
             accountId: input.accountId
           })
         : undefined
-      assertActiveAccount()
+      await assertActiveAccount()
       if (confidential && confirmedRecipient !== recipient) {
         throw new Error('Native ZEC Confidential account changed after quoting')
       }
@@ -865,7 +869,7 @@ export class NativeZecIntentsSwapCoordinator {
         input.network,
         async () => {
           const ids = await this.readIndex()
-          assertActiveAccount()
+          await assertActiveAccount()
           if (ids.length >= MAX_STORED_QUOTES) {
             throw new Error('Too many recent Intents Swap quotes')
           }
@@ -875,7 +879,7 @@ export class NativeZecIntentsSwapCoordinator {
           })
         }
       )
-      assertActiveAccount()
+      await assertActiveAccount()
       return record
     })
   }
@@ -884,7 +888,7 @@ export class NativeZecIntentsSwapCoordinator {
     await this.assertUnlocked()
     const record = await this.read(quoteId)
     if (!record) throw new Error('Native ZEC Intents quote is unavailable')
-    this.assertActiveAccount(
+    await this.assertActiveAccount(
       record.walletId,
       record.accountId,
       record.fundingSource === 'bonsai' ? undefined : record.refundAddress
@@ -894,7 +898,7 @@ export class NativeZecIntentsSwapCoordinator {
 
   async cancel(quoteId: string): Promise<boolean> {
     await this.assertUnlocked()
-    const active = this.options.getActiveAccount?.()
+    const active = await this.options.getActiveAccount?.()
     if (!active?.walletId || !active.accountId || active.network !== this.options.network) {
       throw new Error('Native ZEC Intents Swap account changed')
     }
@@ -905,7 +909,7 @@ export class NativeZecIntentsSwapCoordinator {
       async () => {
         const record = await this.read(quoteId)
         if (!record || record.claimedTransactionId) return false
-        this.assertActiveAccount(
+        await this.assertActiveAccount(
           record.walletId,
           record.accountId,
           record.fundingSource === 'bonsai' ? undefined : record.refundAddress
@@ -965,7 +969,7 @@ export class NativeZecIntentsSwapCoordinator {
             record.refundAddress,
             record.sourceAddress
           )
-        assertActiveAccount()
+        await assertActiveAccount()
         if (
           record.schemaVersion === 2 &&
           (await this.options.resolveConfidentialIdentity?.({
@@ -977,7 +981,7 @@ export class NativeZecIntentsSwapCoordinator {
         }
         if (record.sourceAddress !== undefined) {
           await this.assertUnlocked()
-          assertActiveAccount()
+          await assertActiveAccount()
           if (record.expiresAt <= Date.now()) throw new Error('Native ZEC Intents quote expired')
         }
         if (record.claimedTransactionId === input.transactionId) return record.expiresAt

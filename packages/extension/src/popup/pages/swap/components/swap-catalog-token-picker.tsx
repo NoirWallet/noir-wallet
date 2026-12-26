@@ -20,9 +20,10 @@ import {
   type TokenSelectorNetwork,
   type TokenSelectionItem
 } from '@/popup/components/tokens/TokenPicker'
-import { sortTokensByBalanceValue } from '@/popup/services/token-balance-order'
+import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
 import { swapTokenBalanceKey } from '@/popup/services/swap-page-model'
 import {
+  createSwapPickerAdapter,
   deduplicateNativeEvmSwapDisplayRows,
   getNativeEvmSwapDisplayId,
   rankTokenSearchFields,
@@ -158,38 +159,31 @@ export function SwapCatalogTokenPicker({
       !searching && previousRows.current?.filter === filterKey
         ? new Map(previousRows.current.keys.map((key, index) => [key, index]))
         : undefined
-    const ranked = [
-      ...sortTokensByBalanceValue(
-        selectSwapCatalogCandidates({
-          tokens,
-          defaultTokens,
-          blockchain: effectiveBlockchain,
-          searching
-        }).filter(token => {
-          if (!availableTokenKeys.has(tokenKey(token))) return false
-          if (excludeToken?.(token) || (!excludeToken && token.assetId === excludeAssetId))
-            return false
-          if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain)
-            return false
-          if (!searching) return true
-          const rank = rankTokenSearchFields(tokenSearchFields?.(token) ?? token, deferredSearch)
-          searchRanks.set(token, rank)
-          return rank < 99
-        }),
-        {
-          balances,
-          tokenKey,
-          priceForToken: token =>
-            pricesByTokenKey?.get(tokenKey(token)) ??
-            (Number.isFinite(token.price) && token.price > 0 ? String(token.price) : undefined),
-          previousOrder: previous,
-          defaultOrder:
-            !searching && defaultTokens
-              ? new Map(defaultTokens.map((token, index) => [tokenKey(token), index]))
-              : undefined
-        }
-      )
-    ]
+    const candidates = selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: effectiveBlockchain,
+      searching
+    }).filter(token => {
+      if (!availableTokenKeys.has(tokenKey(token))) return false
+      if (excludeToken?.(token) || (!excludeToken && token.assetId === excludeAssetId)) return false
+      if (effectiveBlockchain !== 'all' && token.blockchain !== effectiveBlockchain) return false
+      if (!searching) return true
+      const rank = rankTokenSearchFields(tokenSearchFields?.(token) ?? token, deferredSearch)
+      searchRanks.set(token, rank)
+      return rank < 99
+    })
+    const { balance, compareTies } = createSwapPickerAdapter({
+      balances,
+      tokenKey,
+      priceForToken: (token, key) => pricesByTokenKey?.get(key) ?? token.price,
+      previousOrder: previous,
+      defaultOrder:
+        !searching && defaultTokens
+          ? new Map(defaultTokens.map((token, index) => [tokenKey(token), index]))
+          : undefined
+    })
+    const ranked = sortTokenPickerRows(candidates, balance, 'all', compareTies)
     if (searching) ranked.sort((left, right) => searchRanks.get(left)! - searchRanks.get(right)!)
     logDebugTiming(
       selectionTraceId,

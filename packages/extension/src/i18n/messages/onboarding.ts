@@ -317,6 +317,12 @@ export const onboardingMessages = {
     '이름 있는 NEAR 계정을 찾지 못했습니다.',
     '找不到命名的 NEAR 帳戶。'
   ],
+  nearDiscoveryEmptyPrivateKeyTitle: ['No Account Found', '계정을 찾을 수 없음', '找不到帳戶'],
+  nearDiscoveryEmptyPrivateKey: [
+    "Couldn't find any account linked to that private key.",
+    '해당 개인 키에 연결된 계정을 찾지 못했습니다.',
+    '找不到與該私鑰連結的帳戶。'
+  ],
   nearCreateNamedAccount: ['Create Named account', '이름 있는 계정 만들기', '建立命名帳戶'],
   nearUseImplicitAccount: ['Use implicit account', '암시적 계정 사용', '使用隱式帳戶'],
   nearNameInvalid: [

@@ -276,6 +276,133 @@ test('a selected ed25519 NEAR account stays preferred and keeps its implicit add
   })
 })
 
+function candidate(accountId, kind, overrides = {}) {
+  return {
+    accountId,
+    kind,
+    balanceYocto: '1',
+    keySchemes: ['ed25519'],
+    fullAccess: true,
+    alreadyImported: false,
+    ...overrides
+  }
+}
+
+test('selected missing or unbound NEAR account fails when candidate discovery is injected', async () => {
+  const missing = fixture(
+    async () => {
+      throw new Error('selected import must not use named discovery')
+    },
+    {
+      discoverNearAccountCandidates: async () => ({
+        candidates: [],
+        truncated: false,
+        namedLookup: 'ready'
+      })
+    }
+  )
+  await assert.rejects(
+    () =>
+      missing.coordinator.provision({
+        ...missing.input,
+        displayName: IMPLICIT,
+        nearAccountId: IMPLICIT
+      }),
+    /Couldn't find any account linked to that private key/
+  )
+  assert.equal(missing.storageRepository.pointer, null)
+
+  const unbound = fixture(
+    async () => {
+      throw new Error('selected import must not use named discovery')
+    },
+    {
+      discoverNearAccountCandidates: async () => ({
+        candidates: [candidate(NAMED, 'named', { fullAccess: false, balanceYocto: '4' })],
+        truncated: false,
+        namedLookup: 'ready'
+      })
+    }
+  )
+  await assert.rejects(
+    () =>
+      unbound.coordinator.provision({
+        ...unbound.input,
+        displayName: NAMED,
+        nearAccountId: NAMED
+      }),
+    /Couldn't find any account linked to that private key/
+  )
+  assert.equal(unbound.storageRepository.pointer, null)
+})
+
+test('selected NEAR import refuses an unavailable named lookup without persisting a wallet', async () => {
+  const state = fixture(
+    async () => {
+      throw new Error('selected import must not use named discovery')
+    },
+    {
+      discoverNearAccountCandidates: async () => ({
+        candidates: [candidate(NAMED, 'named')],
+        truncated: false,
+        namedLookup: 'unavailable'
+      })
+    }
+  )
+  await assert.rejects(
+    () =>
+      state.coordinator.provision({
+        ...state.input,
+        displayName: NAMED,
+        nearAccountId: NAMED
+      }),
+    /Named accounts could not be loaded/
+  )
+  assert.equal(state.storageRepository.pointer, null)
+})
+
+test('selected existing Full Access named or implicit NEAR account still imports', async () => {
+  const named = fixture(
+    async () => {
+      throw new Error('selected import must not use named discovery')
+    },
+    {
+      discoverNearAccountCandidates: async () => ({
+        candidates: [candidate(NAMED, 'named'), candidate(IMPLICIT, 'implicit')],
+        truncated: false,
+        namedLookup: 'ready'
+      })
+    }
+  )
+  const importedNamed = await named.coordinator.provision({
+    ...named.input,
+    displayName: NAMED,
+    nearAccountId: NAMED
+  })
+  assert.equal(importedNamed.status, 'committed')
+  assert.equal(nearBinding(await named.snapshot()).signerId, NAMED)
+
+  const implicit = fixture(
+    async () => {
+      throw new Error('selected import must not use named discovery')
+    },
+    {
+      discoverNearAccountCandidates: async () => ({
+        candidates: [candidate(IMPLICIT, 'implicit', { balanceYocto: '0' })],
+        truncated: false,
+        namedLookup: 'ready'
+      })
+    }
+  )
+  const importedImplicit = await implicit.coordinator.provision({
+    ...implicit.input,
+    displayName: IMPLICIT,
+    nearAccountId: IMPLICIT
+  })
+  assert.equal(importedImplicit.status, 'committed')
+  assert.equal(nearBinding(await implicit.snapshot()).signerId, IMPLICIT)
+})
+
 test('a named-only private key uses the access-key primary and software still requires the implicit address', async () => {
   const mlDsaPublicKey = `ml-dsa-65:${'1'.repeat(1952)}`
   const mlDsa = parseNearAnyPublicKey(mlDsaPublicKey)

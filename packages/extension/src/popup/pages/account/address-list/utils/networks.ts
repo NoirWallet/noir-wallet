@@ -27,21 +27,25 @@ export function canManageSoftwareNetworks(
   )
 }
 
+export function missingFamilyRowLabel(family: AccountNetworkFamily): string {
+  if (family === 'evm') return 'Ethereum & EVM'
+  if (family === 'zcash') return 'Zcash'
+  return family.toUpperCase()
+}
+
 export function missingManageableFamilies(input: {
   readonly canManage: boolean
   readonly account: AccountData | undefined
   readonly network: Network
   readonly availableFamilies: readonly AccountNetworkFamily[]
-  readonly addFamily: AccountNetworkFamily | undefined
   readonly query: string
 }): readonly AccountNetworkFamily[] {
   if (!input.canManage || !input.account) return []
   const query = input.query.trim().toLowerCase()
   return input.availableFamilies.filter(
     family =>
-      (family === 'zcash' || family === input.addFamily) &&
       !isAccountNetworkEnabled(input.account!, input.network, family) &&
-      (!query || (family === 'evm' ? 'Ethereum & EVM' : family).toLowerCase().includes(query))
+      (!query || missingFamilyRowLabel(family).toLowerCase().includes(query))
   )
 }
 

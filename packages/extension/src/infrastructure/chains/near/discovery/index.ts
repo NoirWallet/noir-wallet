@@ -316,7 +316,9 @@ async function confirmAccessKey(
 // queried key is full access. Private-key and Ledger keep their own ed25519
 // implicit row, plus an implicit account an ML-DSA key fully controls.
 // A failed read of the ed25519 row stays listed with an unknown balance, even
-// when a named account was confirmed. A confirmed miss still hides it.
+// when a named account was confirmed. Private-key omits a confirmed-missing
+// implicit account. Ledger still lists that missing row when no named account
+// exists.
 function selectCandidates(input: {
   readonly flow: NearDiscoveryFlow
   readonly views: readonly AccountView[]
@@ -368,7 +370,7 @@ function selectCandidates(input: {
         )
       ]
     }
-    if (!view.exists && named.length > 0) return []
+    if (!view.exists && (input.flow === 'private-key' || named.length > 0)) return []
     return [toCandidate(view, 'implicit', input.importedAccountIds, implicit)]
   })
   implicitCandidates.sort((left, right) => left.accountId.localeCompare(right.accountId))
