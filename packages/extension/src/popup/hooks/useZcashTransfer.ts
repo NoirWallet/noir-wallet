@@ -72,7 +72,11 @@ import type { FundingSource } from '@/types/wallet'
 import { safeBig } from '@/lib/big'
 import { ZEC_DECIMALS } from '@/config/wallet'
 import { useZnsResolve } from '@/popup/hooks/useZnsResolve'
-import { sanitizeMemoForRecipient, supportsZcashMemo } from '@/lib/zcash-memo'
+import {
+  detectZcashAddressType,
+  sanitizeMemoForRecipient,
+  supportsZcashMemo
+} from '@/lib/zcash-memo'
 import {
   getShieldableTransparentBalance,
   hasEnoughTransparentBalanceToShield
@@ -1557,6 +1561,10 @@ export function useZcashTransfer({
       onOpenChange: setReviewOpen,
       selfTransfer: isSelfMove,
       confidential: isConfidentialMove,
+      publicRecipient:
+        !isSelfMove &&
+        fundingSource === 'shielded' &&
+        detectZcashAddressType(reviewDisplay.to.address) !== 'shielded',
       ...reviewDisplay,
       amountPrefix: isSelfMove ? '' : '-',
       fiatValue: formatFiatAmount(
