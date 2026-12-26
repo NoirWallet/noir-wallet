@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { DetectedEvmAssetRecord, UserEvmAssetRecord } from '@/core/chains/user-assets'
 import type { SwapToken } from '@/core/services/intents-api'
-import { userEvmAssetsClient } from '@/popup/services/user-evm-assets-client'
+import { userEvmAssetsClient } from '@/services/tokens/user-evm-assets-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
 
 const EMPTY_ACTIVITY_EVM_ASSETS = Object.freeze({

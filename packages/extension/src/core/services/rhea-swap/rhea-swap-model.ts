@@ -979,6 +979,12 @@ export function toRheaSwapToken(item: SwapTokenListItem): RheaSwapToken {
     price: numericPrice,
     priceUpdatedAt,
     symbol: readString(item.symbol, 'RHEA Swap token symbol', 64),
+    ...(item.name &&
+    item.name.trim() === item.name &&
+    item.name.length <= 256 &&
+    !CONTROL_CHARACTERS.test(item.name)
+      ? { name: item.name }
+      : {}),
     rheaChainId: item.chain,
     tokenListChainId: item.tokenListChainId,
     rheaAddress: quoteAddress,

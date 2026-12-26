@@ -1,7 +1,7 @@
 import { hasTokenPickerBalance, sortTokenPickerRows } from './token-selector-visibility'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { resolveEvmSendAvailableRaw } from '@/popup/services/evm-send-routing'
-import { filterTokenPickerRows } from '@/popup/services/swap-token-selection'
+import { filterTokenPickerRows } from '@/core/tokens/search'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AssetPriceReadModel } from '@/core/prices'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
