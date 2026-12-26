@@ -1,0 +1,30 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="36" height="30" viewBox="0 0 36 30" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Group 1948763523">
+<path id="Vector 7882" d="M28.5 29.5L35.5 24V0.5H7.5L0.5 6V29.5H28.5ZM0.5 6H28.5M35.5 0.5L28.5 6M28.5 6V29.5" stroke="#596863"/>
+<path id="Vector 7884" d="M0.5 6L7.5 0.5H35.5V1L28.5 6" stroke="#596863"/>
+<path id="Vector 7883" d="M0.5 6H28.5V29.5H0.5V6Z" fill="url(#paint0_linear_0_35)" stroke="#596863"/>
+<rect id="Rectangle 42849" opacity="0.5" x="4" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42851" opacity="0.2" x="7.5" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42853" opacity="0.3" x="11" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42855" opacity="0.5" x="14.5" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42857" opacity="0.3" x="18" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42859" opacity="0.5" x="21.5" y="20.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42850" opacity="0.5" x="4" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42852" opacity="0.2" x="7.5" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42854" opacity="0.3" x="11" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42856" opacity="0.5" x="14.5" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42858" opacity="0.3" x="18" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42860" opacity="0.5" x="21.5" y="24.5" width="2" height="2" fill="#D1FFF0"/>
+<rect id="Rectangle 42863" x="11" y="11.5" width="8" height="6" rx="1" stroke="#596863"/>
+<path id="Rectangle 42864" d="M12.5 11.5H17.5V10C17.5 8.61929 16.3807 7.5 15 7.5C13.6193 7.5 12.5 8.61929 12.5 10V11.5Z" stroke="#596863"/>
+<path id="Rectangle 42865" d="M30.5 8.5L33.5 6V7L30.5 9.5V8.5Z" fill="#D1FFF0" fill-opacity="0.4"/>
+<path id="Rectangle 42866" d="M30.5 11.5L33.5 9V10L30.5 12.5V11.5Z" fill="#D1FFF0" fill-opacity="0.4"/>
+<path id="Rectangle 42867" d="M30.5 14.5L33.5 12V13L30.5 15.5V14.5Z" fill="#D1FFF0" fill-opacity="0.4"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_35" x1="14.5" y1="6" x2="14.5" y2="29.5" gradientUnits="userSpaceOnUse">
+<stop stop-color="#141514"/>
+<stop offset="1" stop-color="#0A0A0A"/>
+</linearGradient>
+</defs>
+</svg>

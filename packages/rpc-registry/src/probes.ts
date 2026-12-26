@@ -18,8 +18,10 @@ import {
   validateTreeState
 } from './grpc-web'
 import {
+  PRIVATE_MAINNET,
   SUBTREE_POOLS,
   isBonsaiCheck,
+  probeErrorReason,
   type CheckName,
   type ProbeCheck,
   type ProbeAttempt,
@@ -67,11 +69,30 @@ type RpcRequest = (
   onFirstMessage?: (elapsedMs: number) => void
 ) => Promise<RpcResponse>
 
-export function getRpcTargets(): RpcTarget[] {
-  return getMonitorTargets().map(target => ({
+export function getRpcTargets(privateOrigin?: string): RpcTarget[] {
+  const targets = getMonitorTargets().map(target => ({
     ...target,
     url: validateRpcUrl(target.url, `${target.chainId}:${target.id}`)
   }))
+  if (!privateOrigin) return targets
+  try {
+    const { label, url } = JSON.parse(privateOrigin)
+    if (typeof label !== 'string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(label)) {
+      throw new Error('Invalid private origin label')
+    }
+    targets.push({
+      chainId: PRIVATE_MAINNET,
+      chain: 'zcash',
+      network: 'mainnet',
+      probe: 'zcash-lightwalletd-grpc-web',
+      id: 'origin',
+      label,
+      url: validateRpcUrl(url, 'PRIVATE_RPC_ORIGIN')
+    })
+  } catch {
+    console.error(JSON.stringify({ event: 'invalid_private_rpc_origin' }))
+  }
+  return targets
 }
 
 export async function probeAllTargets(
@@ -427,7 +448,10 @@ async function runCheck(
       outcome: 'failure',
       attempts: 1,
       elapsedMs: Date.now() - startedAt,
-      error: safeErrorMessage(error)
+      error:
+        target.chainId === PRIVATE_MAINNET
+          ? (probeErrorReason(safeErrorMessage(error)) ?? 'Private RPC probe failed')
+          : safeErrorMessage(error)
     }
   }
 }

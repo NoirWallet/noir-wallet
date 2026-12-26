@@ -9,9 +9,17 @@ import {
   getEntries,
   selectCampaign,
   shieldWinApiBase
-} from '../src/shield-and-win/api.ts'
-import { assetInfo, assetLabel, getAssetLabels } from '../src/shield-and-win/asset-label.ts'
-import { claimMessage, isTransparentZcashAddress, utf8ToHex } from '../src/shield-and-win/claim.ts'
+} from '../src/activities/shield-and-win/api.ts'
+import {
+  assetInfo,
+  assetLabel,
+  getAssetLabels
+} from '../src/activities/shield-and-win/asset-label.ts'
+import {
+  claimMessage,
+  isTransparentZcashAddress,
+  utf8ToHex
+} from '../src/activities/shield-and-win/claim.ts'
 import {
   ENTRIES_LIST_POLL_INTERVAL_MS,
   ENTRY_POLL_INTERVAL_MS,
@@ -29,26 +37,28 @@ import {
   rewardTransactionUrl,
   sortedEntries,
   unclaimedWins
-} from '../src/shield-and-win/view.ts'
+} from '../src/activities/shield-and-win/view.ts'
+import {
+  detectNoirWallet,
+  readAccounts,
+  requestAccount,
+  revokeAccount,
+  subscribeAccounts,
+  walletErrorMessage
+} from '../src/activities/shared/wallet.ts'
 import {
   connectTransparentAddress,
-  detectNoirWallet,
   detectZcashProvider,
   disconnectZcash,
   isUnsupportedZcashAccount,
-  readAccounts,
   readConnectedTransparentAddress,
-  requestAccount,
-  revokeAccount,
-  signClaim,
-  subscribeAccounts,
-  walletErrorMessage
-} from '../src/shield-and-win/wallet.ts'
+  signClaim
+} from '../src/activities/shield-and-win/wallet.ts'
 import {
   clearCachedCampaign,
   readCachedCampaign,
   writeCachedCampaign
-} from '../src/shield-and-win/campaign-cache.ts'
+} from '../src/activities/shield-and-win/campaign-cache.ts'
 
 const BANNED = ['$10', '1 ZEC', 'shielded']
 const ODDS_LITERAL = '1 / 444'
@@ -116,8 +126,14 @@ test('selectCampaign prefers the first active campaign, then the newest item', (
 })
 
 test('the board is built from campaign fields and hardcodes only the draw odds', () => {
-  for (const name of ['api.ts', 'view.ts', 'claim.ts', 'wallet.ts']) {
-    const source = readFileSync(new URL(`../src/shield-and-win/${name}`, import.meta.url), 'utf8')
+  for (const [name, path] of [
+    ['api.ts', '../src/activities/shield-and-win/api.ts'],
+    ['view.ts', '../src/activities/shield-and-win/view.ts'],
+    ['claim.ts', '../src/activities/shield-and-win/claim.ts'],
+    ['wallet.ts', '../src/activities/shield-and-win/wallet.ts'],
+    ['shared-wallet.ts', '../src/activities/shared/wallet.ts']
+  ]) {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8')
     for (const phrase of BANNED)
       assert.equal(source.includes(phrase), false, `${name} includes ${phrase}`)
     if (name !== 'view.ts') {
@@ -963,7 +979,10 @@ test('revokeAccount drops only the eth_accounts permission', async () => {
 })
 
 test('the campaign page reserves a skeleton and keeps rules on the interface', () => {
-  const page = readFileSync(new URL('../src/pages/ShieldAndWinPage.tsx', import.meta.url), 'utf8')
+  const page = readFileSync(
+    new URL('../src/activities/shield-and-win/ShieldAndWinPage.tsx', import.meta.url),
+    'utf8'
+  )
   assert.match(page, /h-\[clamp\(44px,5vw,72px\)\]/)
   assert.match(page, /h-\[calc\(clamp\(15px,1\.2vw,18px\)\*1\.55\)\]/)
   assert.match(page, /Connect to see your entry and result on this page\./)

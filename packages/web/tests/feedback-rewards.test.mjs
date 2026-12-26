@@ -43,8 +43,9 @@ import {
 
 const rounds = roundsFrom(FIRST_ROUND_START)
 
-// A Sapling address made for the tests, with a valid checksum (nobody holds its keys)
-const SAPLING = 'zs1qynykuy4ht0sg22wwwvtmcs893ghdx7qu59z74renmp7srfj2a72r3htzq645laye8hpxpsx8ad'
+// A unified address made for the tests, with a valid checksum (nobody holds its keys)
+const UNIFIED =
+  'u1quk9za5mcrjs5t650x0v86qdxfthegwxavgr2knl5ny7uyectkp20n83zcakppd2el6pj0nr3zka9acug9nghvx4lg05g6vwkvc2q7gz'
 
 test('the site and the feedback Worker keep the same schedule and limits', () => {
   const worker = JSON.parse(readFileSync(new URL('../../web-vote/wrangler.json', import.meta.url)))
@@ -176,7 +177,7 @@ const DRAFT = {
   prompts: ['slow'],
   letter: 'It was slow when I opened the wallet after a week away.',
   link: '',
-  address: SAPLING,
+  address: UNIFIED,
   contact: '',
   subject: ''
 }
@@ -197,7 +198,10 @@ test('a letter is checked before it goes, with a message for each field', () => 
   assert.match(letterProblems({ ...DRAFT, address: '' }).address, /Add the shielded ZEC address/)
   assert.match(letterProblems({ ...DRAFT, address: 'tu1exampleaddress' }).address, /Quantum-Safe/)
   assert.match(letterProblems({ ...DRAFT, address: 'tutest1exampleaddress' }).address, /testnet/)
-  assert.match(letterProblems({ ...DRAFT, address: `${SAPLING.slice(0, -1)}q` }).address, /typos/)
+  assert.match(letterProblems({ ...DRAFT, address: 'zs1exampleaddress' }).address, /NU8/)
+  assert.match(letterProblems({ ...DRAFT, address: 'zu1exampleaddress' }).address, /zu1/)
+  assert.match(letterProblems({ ...DRAFT, address: '0xexampleaddress' }).address, /EVM/)
+  assert.match(letterProblems({ ...DRAFT, address: UNIFIED.slice(0, -1) }).address, /typos/)
   assert.deepEqual(letterProblems({ ...DRAFT, link: 'docs.google.com/document/d/1' }), {})
 })
 
@@ -259,7 +263,7 @@ test('links get https:// when typed without it, and stray control characters are
       prompts: ['slow'],
       letter: 'It was slow\nwhen I synced.',
       link: 'https://github.com/x/y',
-      address: SAPLING,
+      address: UNIFIED,
       contact: 'a b',
       subject: '',
       turnstileToken: 'token'

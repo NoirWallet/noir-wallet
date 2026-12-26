@@ -527,7 +527,7 @@ function LetterForm({
           type="text"
           inputMode="url"
           autoComplete="url"
-          placeholder="a Google Doc or GitHub PR link (optional)"
+          placeholder="a Google Doc or PR link (optional)"
           value={draft.link}
           aria-invalid={problems.link ? true : undefined}
           aria-describedby={describedBy('link')}
@@ -545,7 +545,7 @@ function LetterForm({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          placeholder="my shielded address, u1… or zs1…"
+          placeholder="my shielded address, u1…"
           value={draft.address}
           aria-invalid={problems.address ? true : undefined}
           aria-describedby={describedBy('address') ?? `${id}-address-hint`}
@@ -561,7 +561,7 @@ function LetterForm({
               That’s a shielded address.
             </>
           ) : (
-            'In Noir, find it under Receive, ZEC, Zcash Shield.'
+            'Any wallet’s u1… address works. In Noir, find it under Receive, ZEC, Zcash Shield.'
           )}
         </p>
       )}
@@ -614,6 +614,7 @@ function LetterForm({
                 : 'Letters open once the round dates are set. '}
             </strong>
           )}
+          We may quote your letter in the public review, but never show your address or contact.
           Never include your recovery phrase or private keys. Urgent bug?{' '}
           <a href={TELEGRAM_URL} target="_blank" rel="noopener noreferrer">
             Tell us on Telegram
