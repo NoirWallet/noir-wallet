@@ -100,6 +100,21 @@ export const portfolioMessages = {
     '받는 주소를 사용할 수 없습니다',
     '無法使用收款地址'
   ],
+  receiveAddressFailed: [
+    'Unable to get a receiving address.',
+    '받는 주소를 가져올 수 없습니다.',
+    '無法取得收款地址。'
+  ],
+  receiveRouteUnavailable: [
+    'This token can’t be received on this network right now. Select another token or network.',
+    '현재 이 네트워크에서 이 토큰을 받을 수 없습니다. 다른 토큰이나 네트워크를 선택하세요.',
+    '目前無法透過此網路接收該代幣。請選擇其他代幣或網路。'
+  ],
+  receiveVerificationFailed: [
+    'Could not verify the receiving details.',
+    '수신 정보를 확인할 수 없습니다.',
+    '無法驗證收款資訊。'
+  ],
   addressAndQr: [
     'Address and QR code for the selected asset',
     '선택한 자산의 주소와 QR 코드',
