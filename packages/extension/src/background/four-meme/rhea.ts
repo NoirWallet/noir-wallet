@@ -21,11 +21,10 @@ export class FourMemeRheaError extends Error {
   }
 }
 
-/** POST a RHEA cross-chain swap request with the swap access token. */
-export async function postFourMemeRheaJson(
+async function readFourMemeRheaResponse(
   url: string,
-  body: unknown,
-  unavailableMessage: string
+  unavailableMessage: string,
+  init: { readonly method: 'GET' | 'POST'; readonly body?: unknown }
 ): Promise<unknown> {
   const token = getRheaAccessTokens().swap.trim()
   if (!token) throw new Error(unavailableMessage)
@@ -35,11 +34,11 @@ export async function postFourMemeRheaJson(
     body: parsedBody,
     parseError
   } = await request(url, {
-    method: 'POST',
+    method: init.method,
     headers: {
       Authorization: `Bearer ${token}`
     },
-    json: body,
+    ...(init.body !== undefined ? { json: init.body } : {}),
     responseType: 'jsonResponse'
   })
   const parsed: unknown = parseError ? null : parsedBody
@@ -55,4 +54,21 @@ export async function postFourMemeRheaJson(
     throw new FourMemeRheaError(status, code, apiMessage, unavailableMessage)
   }
   return envelope && 'data' in envelope ? envelope.data : parsed
+}
+
+/** POST a RHEA cross-chain swap request with the swap access token. */
+export async function postFourMemeRheaJson(
+  url: string,
+  body: unknown,
+  unavailableMessage: string
+): Promise<unknown> {
+  return readFourMemeRheaResponse(url, unavailableMessage, { method: 'POST', body })
+}
+
+/** GET a RHEA swap request with the swap access token. */
+export async function getFourMemeRheaJson(
+  url: string,
+  unavailableMessage: string
+): Promise<unknown> {
+  return readFourMemeRheaResponse(url, unavailableMessage, { method: 'GET' })
 }

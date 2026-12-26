@@ -195,6 +195,11 @@ const SWAP_PATH_RULES: readonly PathRule[] = [
   },
   {
     method: 'POST',
+    path: /\/api\/swap\/report$/,
+    kind: 'swapPreparation'
+  },
+  {
+    method: 'POST',
     path: /\/api\/swap\/order-submit$|\/submit-intent$/,
     kind: 'swapOrder'
   },
