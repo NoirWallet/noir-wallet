@@ -712,6 +712,7 @@ export function createSolanaRpcClient(
         slot: result.slot as number,
         blockTime: result.blockTime as number | null,
         failed: result.meta.err !== null,
+        feePayer: accountKeys[0],
         feeRaw: parseSafeUnsignedInteger(result.meta.fee, 'Solana transaction fee').toString(),
         nativeDeltaRaw: nativeDelta.toString(),
         tokenDeltas: Object.freeze(tokenDeltas)

@@ -125,6 +125,37 @@ test.describe('Solana activity history source', () => {
     expect(queriedAddresses).toEqual([owner, tokenAccount])
   })
 
+  test('leaves the network fee out of SOL amounts only when the account paid it', async () => {
+    const read = async (feePayer, nativeDeltaRaw) => {
+      const source = createSolanaActivityHistorySource({
+        chainId: SOLANA_NETWORKS.mainnet.chainId,
+        rpc: {
+          getTokenAccountsByOwner: async () => ({ contextSlot: 1, accounts: [] }),
+          getSignaturesForAddress: async () => [
+            { signature, slot: 42, blockTime: 1_700_000_000, status: 'finalized' }
+          ],
+          getTransactionSummary: async () => ({
+            signature,
+            slot: 42,
+            blockTime: 1_700_000_000,
+            failed: false,
+            feePayer,
+            feeRaw: '5000',
+            nativeDeltaRaw,
+            tokenDeltas: []
+          })
+        }
+      })
+      const [item] = await source.readAddressActivity({ scope, address: owner })
+      return [item.kind, item.snapshot.direction, item.snapshot.primaryAmount?.amountRaw]
+    }
+
+    expect(await read(owner, '-5000')).toEqual(['contract-call', 'contract', undefined])
+    expect(await read(owner, '-1000005000')).toEqual(['transfer', 'outgoing', '1000000000'])
+    expect(await read(tokenAccount, '-1000000000')).toEqual(['transfer', 'outgoing', '1000000000'])
+    expect(await read(owner, '-2000')).toEqual(['transfer', 'incoming', '3000'])
+  })
+
   test('uses the persisted signature cursor and skips known finalized transaction details', async () => {
     const signatureRequests = []
     let summaryCalls = 0

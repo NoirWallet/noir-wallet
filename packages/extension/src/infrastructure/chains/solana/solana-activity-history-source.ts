@@ -38,7 +38,10 @@ function absolute(value: bigint): bigint {
   return value < 0n ? -value : value
 }
 
-function primaryDelta(summary: SolanaTransactionSummary): {
+function primaryDelta(
+  summary: SolanaTransactionSummary,
+  address: string
+): {
   readonly assetId: string
   readonly amountRaw: string
   readonly signedAmount: bigint
@@ -53,15 +56,12 @@ function primaryDelta(summary: SolanaTransactionSummary): {
     }
   }
   if (summary.tokenDeltas.length > 1) return null
-  const nativeDelta = BigInt(summary.nativeDeltaRaw)
-  if (nativeDelta === 0n || summary.failed) return null
-  const fee = BigInt(summary.feeRaw)
-  const amount =
-    nativeDelta < 0n && absolute(nativeDelta) > fee
-      ? absolute(nativeDelta) - fee
-      : absolute(nativeDelta)
-  if (amount === 0n) return null
-  return { assetId: 'native', amountRaw: amount.toString(), signedAmount: nativeDelta }
+  if (summary.failed) return null
+  // Only the fee payer's balance change includes the network fee.
+  const paidFee = summary.feePayer === address ? BigInt(summary.feeRaw) : 0n
+  const signedAmount = BigInt(summary.nativeDeltaRaw) + paidFee
+  if (signedAmount === 0n) return null
+  return { assetId: 'native', amountRaw: absolute(signedAmount).toString(), signedAmount }
 }
 
 function mapActivityItem(
@@ -72,7 +72,7 @@ function mapActivityItem(
   summary: SolanaTransactionSummary,
   now: () => number
 ): ActivityItem {
-  const delta = primaryDelta(summary)
+  const delta = primaryDelta(summary, address)
   const status = summary.failed
     ? ('failed' as const)
     : signature.status === 'finalized'

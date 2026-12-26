@@ -194,6 +194,7 @@ test.describe('Solana JSON-RPC client', () => {
       slot: 42,
       blockTime: 1_700_000_000,
       failed: false,
+      feePayer: address,
       feeRaw: '5000',
       nativeDeltaRaw: '-105000',
       tokenDeltas: [{ mint: secondAddress, amountRaw: '2500000', decimals: 6 }]
