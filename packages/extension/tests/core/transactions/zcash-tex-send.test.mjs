@@ -180,3 +180,18 @@ test('malformed Sapling addresses are rejected before transaction construction',
     assert.throws(() => zcashTransferOutputAddress(address, 'mainnet', 'shielded'))
   }
 })
+
+test('a mistyped t1 or u1 address fails its checksum before it is offered for payment', () => {
+  const unifiedMainnet =
+    'u12vgw888ehtj3y42epkehdxwf5m39g2laejtnld0gc2czn8d8q6jsfrdqv38er7lg7h0aq0wdj6rv0rhewwa2gy9565ww79ctdgqh4nrz3vnvzqjuyt74p7whacmxf8fgcze0ug4fc4mh44mnkx46utjvwy4588wc87jzgpfmwsdng77w'
+  for (const address of [transparentMainnet, unifiedMainnet]) {
+    assert.equal(resolveZcashSendRecipientInput(address, 'mainnet').recipient?.address, address)
+    assert.equal(resolveProviderPayment(address, 'mainnet').nu8, false)
+    const typo = address.slice(0, -1) + (address.endsWith('z') ? 'y' : 'z')
+    assert.deepEqual(resolveZcashSendRecipientInput(typo, 'mainnet'), {
+      recipient: null,
+      formatError: 'Enter a valid Zcash address.'
+    })
+    assert.throws(() => resolveProviderPayment(typo, 'mainnet'))
+  }
+})
