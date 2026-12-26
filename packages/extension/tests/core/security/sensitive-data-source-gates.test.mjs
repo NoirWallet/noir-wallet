@@ -10,7 +10,7 @@ const sourceRoot = join(extensionRoot, 'src')
 const workerTypesPath = join(sourceRoot, 'core/worker/types.ts')
 const workerClientPath = join(sourceRoot, 'core/worker/client.ts')
 const zcashWorkerPath = join(sourceRoot, 'core/worker/zcash.worker.ts')
-const approvalPagePath = join(sourceRoot, 'popup/pages/dapp/Approval.tsx')
+const approvalPageDir = join(sourceRoot, 'popup/pages/dapp/approval')
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
 const GENERATED_SOURCE_SEGMENTS = ['/lib/wasm-pkg/', '/public/wasm/']
 const SENSITIVE_IDENTIFIER =
@@ -98,9 +98,12 @@ test.describe('Sensitive data source gates', () => {
   })
 
   test('does not disclose dApp origins to a third-party favicon service', () => {
-    const approvalPage = readFileSync(approvalPagePath, 'utf8')
-
-    expect(approvalPage).not.toContain('google.com/s2/favicons')
-    expect(approvalPage).not.toMatch(/<img[^>]+src=\{`[^`]*\$\{origin\}/s)
+    for (const file of collectSourceFiles(approvalPageDir)) {
+      const approvalPage = readFileSync(file, 'utf8')
+      expect(approvalPage, relative(extensionRoot, file)).not.toContain('google.com/s2/favicons')
+      expect(approvalPage, relative(extensionRoot, file)).not.toMatch(
+        /<img[^>]+src=\{`[^`]*\$\{origin\}/s
+      )
+    }
   })
 })

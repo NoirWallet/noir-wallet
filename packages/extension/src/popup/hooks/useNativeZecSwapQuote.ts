@@ -51,6 +51,20 @@ export function useNativeZecSwapQuote({
   const requestRef = useRef(request)
   const submittingQuoteId = useRef<string | null>(null)
   requestRef.current = request
+  const setters = useRef({
+    setAmountOut,
+    setDepositAddress,
+    setQuoteError,
+    setIsQuoting,
+    setQuoteRetryable
+  })
+  setters.current = {
+    setAmountOut,
+    setDepositAddress,
+    setQuoteError,
+    setIsQuoting,
+    setQuoteRetryable
+  }
   useEffect(() => {
     if (!active) {
       setNativeIntentsQuote(null)
@@ -59,15 +73,15 @@ export function useNativeZecSwapQuote({
     const sequence = ++quoteRequestSequence.current
     const request = requestRef.current
     setNativeIntentsQuote(null)
-    setAmountOut('')
-    setDepositAddress('')
-    setQuoteError(null)
-    setQuoteRetryable(false)
+    setters.current.setAmountOut('')
+    setters.current.setDepositAddress('')
+    setters.current.setQuoteError(null)
+    setters.current.setQuoteRetryable(false)
     if (!request) {
-      setIsQuoting(false)
+      setters.current.setIsQuoting(false)
       return
     }
-    setIsQuoting(true)
+    setters.current.setIsQuoting(true)
     let disposed = false
     let preparedQuoteId: string | null = null
     const isCurrent = () => !disposed && sequence === quoteRequestSequence.current
@@ -83,22 +97,22 @@ export function useNativeZecSwapQuote({
           const output = resolveNativeZecSwapQuoteOutput(review, request.input, outputDecimals)
           if (!output) {
             void cancelNativeZecIntentsSwap(review.quoteId).catch(() => {})
-            setQuoteError('Swap quote changed. Try again.')
-            setQuoteRetryable(true)
+            setters.current.setQuoteError('Swap quote changed. Try again.')
+            setters.current.setQuoteRetryable(true)
             return
           }
           setNativeIntentsQuote({ key: request.key, review })
-          setAmountOut(output.amountOut)
-          setDepositAddress(output.depositAddress)
+          setters.current.setAmountOut(output.amountOut)
+          setters.current.setDepositAddress(output.depositAddress)
         })
         .catch(error => {
           if (!isCurrent()) return
           const failure = getRheaSwapQuoteFailure(error)
-          setQuoteError(failure.message)
-          setQuoteRetryable(failure.retryable)
+          setters.current.setQuoteError(failure.message)
+          setters.current.setQuoteRetryable(failure.retryable)
         })
         .finally(() => {
-          if (isCurrent()) setIsQuoting(false)
+          if (isCurrent()) setters.current.setIsQuoting(false)
         })
     }, QUOTE_DEBOUNCE_MS)
     return () => {
@@ -112,11 +126,6 @@ export function useNativeZecSwapQuote({
     requestKey,
     outputDecimals,
     quoteRequestSequence,
-    setQuoteRetryable,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setIsQuoting,
     effectiveWalletId,
     effectiveAccountId
   ])

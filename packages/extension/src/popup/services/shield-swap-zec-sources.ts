@@ -27,6 +27,7 @@ import type { AccountNetworksView } from './account-networks-client'
 import { accountShieldLoginKind, canAuthorizeNearConfidentialShield } from './shield-login'
 import type { ShieldFundingAsset } from './shield-transfer'
 import { getZcashTokenPickerChain, shieldFundingAvailableRaw } from './shield-transfer'
+import { isSameSwapAsset } from './swap-token-selection'
 
 export type ShieldSwapZecSourceKind = 'intents' | `native-${FundingSource}`
 export type NativeZecSwapRow = ReturnType<typeof buildZcashSwapRows>['sources'][number]
@@ -80,6 +81,19 @@ export function parseShieldSwapZecSourceParam(
 
 export function shieldSwapZecSourceParam(kind: ShieldSwapZecSourceKind): string {
   return kind === 'native-shielded' ? 'native' : kind
+}
+
+export function resolveDefaultShieldZecSource(input: {
+  readonly nativeZecShieldAvailable: boolean
+  readonly nativeZecConfidentialAvailable: boolean
+  readonly confidentialShieldAvailable: boolean
+  readonly savedTokenInId?: string | null
+}): ShieldSwapZecSourceKind {
+  return input.nativeZecShieldAvailable &&
+    input.nativeZecConfidentialAvailable &&
+    (!input.confidentialShieldAvailable || isSameSwapAsset(ZEC_ZCASH_ASSET, input.savedTokenInId))
+    ? 'native-shielded'
+    : 'intents'
 }
 
 export function resolveShieldNativeZecSwapAvailable(input: {

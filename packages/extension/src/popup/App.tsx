@@ -28,7 +28,7 @@ import { resolveLegacyShieldFundsPath } from './services/home-navigation'
 import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 
 // Pages
-import { Home } from './pages/Home'
+import { Home } from './pages/home/page'
 
 // Onboarding Pages
 import { Welcome } from './pages/onboarding/Welcome'
@@ -46,31 +46,32 @@ import { ImportPassword } from './pages/onboarding/ImportPassword'
 import { Unlock } from './pages/onboarding/Unlock'
 
 // Account Pages
-import { AccountList } from './pages/account/AccountList'
-import { AccountDetail } from './pages/account/AccountDetail'
-import { ManageAccountNetworks } from './pages/account/ManageAccountNetworks'
-import { AddressesList } from './pages/account/AddressesList'
-import { ZcashSettings } from './pages/account/ZcashSettings'
-import { ImportPrivateKey } from './pages/account/ImportPrivateKey'
-import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
-import { ExportViewingKey } from './pages/account/ExportViewingKey'
+import { AccountList } from './pages/account/list/page'
+import { AccountDetail } from './pages/account/detail/page'
+import { ManageAccountNetworks } from './pages/account/networks/page'
+import { AddressesList } from './pages/account/address-list/page'
+import { ZcashSettings } from './pages/account/zcash-setting/page'
+import { ImportPrivateKey } from './pages/account/import-private-key/page'
+import { ExportPrivateKey } from './pages/account/export-private-key/page'
+import { ExportViewingKey } from './pages/account/export-viewing-key/page'
 import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
 import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
 import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
 import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
 
 // Transaction Pages
-import { Send } from './pages/transactions/Send'
-import { DepositWithdraw } from './pages/transactions/DepositWithdraw'
-import { ShieldFundsPage, UnshieldFundsPage } from './pages/transactions/ShieldFunds'
-import { QuantumSafeMigrationPage } from './pages/transactions/QuantumSafeMigration'
-import { TransactionOutcome } from './pages/transactions/TransactionOutcome'
-import { AssetDetail } from './pages/portfolio/AssetDetail'
-import { ShieldProviderDetail } from './pages/portfolio/ShieldProviderDetail'
-import { Receive } from './pages/portfolio/Receive'
+import { Send } from './pages/send/send-page'
+import { TransferPage } from './pages/transactions/deposit-withdraw/page'
+import { ShieldFundsPage } from './pages/shield/shield/page'
+import { UnshieldFundsPage } from './pages/shield/unshield/page'
+import { QuantumSafeMigrationPage } from './pages/transactions/quantum-safe/page'
+import { TransactionOutcome } from './pages/transactions/result/page'
+import { AssetDetail } from './pages/asset-detail/page'
+import { ShieldProviderDetail } from './pages/shield/provider/page'
+import { Receive } from './pages/receive/page'
 
 // Swap Page
-import { Swap } from './pages/swap/Swap'
+import { SwapRoute } from './pages/swap/page'
 import { GasStation } from './pages/gas-station/page'
 
 // Hardware Wallet Pages (full-tab flows)
@@ -81,7 +82,7 @@ import { KeystoneSign } from './pages/hardware/KeystoneSign'
 import { KeystoneTransferSign } from './pages/hardware/KeystoneTransferSign'
 
 // DApp Pages
-import { Approval } from './pages/dapp/Approval'
+import { Approval } from './pages/dapp/approval/page'
 import { EvmWalletChoice } from './pages/dapp/EvmWalletChoice'
 import { DAppConnections } from './pages/dapp/DAppConnections'
 
@@ -220,7 +221,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
 
       <Route path="/unlock" element={<Unlock />} />
       <Route path="/send" element={<Send multiChainEnabled={multichainSendEnabled} />} />
-      <Route path="/transfer" element={<DepositWithdraw />} />
+      <Route path="/transfer" element={<TransferPage />} />
       <Route path="/shield" element={<ShieldFundsPage />} />
       <Route path="/unshield" element={<UnshieldFundsPage />} />
       <Route path="/transaction-result" element={<TransactionOutcome />} />
@@ -308,7 +309,6 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/shield-provider" element={<ShieldProviderDetail />} />
       <Route path="/shield-funds" element={<LegacyShieldFundsRedirect />} />
       <Route path="/receive" element={<Receive />} />
-      <Route path="/shield-swap" element={<Swap />} />
       <Route path="/gas-station" element={<GasStation />} />
       <Route path="/settings" element={<Settings />} />
       <Route path="/default-evm-wallet" element={<DefaultEvmWallet />} />
@@ -343,7 +343,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
       <Route path="/update" element={<Update />} />
 
       <Route path="/view-seed-phrase" element={<ViewSeedPhrase />} />
-      <Route path="/swap" element={<Swap />} />
+      <Route path="/swap" element={<SwapRoute />} />
       <Route path="/approval" element={<Approval />} />
       <Route path="/evm-wallet-choice" element={<EvmWalletChoice />} />
     </Routes>

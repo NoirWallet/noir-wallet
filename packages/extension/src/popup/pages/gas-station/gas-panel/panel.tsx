@@ -18,6 +18,7 @@ export interface GasStationFeeView {
   readonly onEditCustom: () => void
   readonly canEditCustom: boolean
   readonly tierAmounts: Partial<Record<'low' | 'standard' | 'fast', string>>
+  readonly tierRateAmounts?: Partial<Record<'low' | 'standard' | 'fast', string>>
   readonly gasLimit: string | null
   readonly selectedFeePerGasWei: string | null
   readonly nativeDecimals: number
@@ -48,6 +49,7 @@ export function GasStationPanel({
     onEditCustom,
     canEditCustom,
     tierAmounts,
+    tierRateAmounts,
     gasLimit,
     selectedFeePerGasWei,
     nativeDecimals,
@@ -57,6 +59,7 @@ export function GasStationPanel({
   const nearChain = operation.chainId.startsWith('near:')
   const visibleTiers = nearChain ? (['standard'] as const) : tiers
   const stableTiers = feePending ? {} : tierAmounts
+  const stableRateTiers = feePending ? {} : (tierRateAmounts ?? tierAmounts)
   const stableGasLimit = feePending ? null : gasLimit
   const stableFeePerGas = feePending ? null : selectedFeePerGasWei
   const { balance } = useBalance(gasStationApi, balanceScope)
@@ -81,7 +84,7 @@ export function GasStationPanel({
   })
   const tierRates = Object.fromEntries(
     tiers.flatMap(tier => {
-      const amount = stableTiers[tier]
+      const amount = stableRateTiers[tier]
       if (tier === selectedSpeed && selectedFeePerGasWei)
         return [[tier, { feeWei: selectedFeePerGasWei, gasLimit: '1' }]]
       return amount && stableGasLimit ? [[tier, { feeWei: amount, gasLimit: stableGasLimit }]] : []

@@ -156,7 +156,8 @@ export default tseslint.config(
       ...hardwareFlow
     ),
     ignores: [
-      `${extension}/popup/pages/account/{AccountList,AccountDetail}.tsx`,
+      `${extension}/popup/pages/account/list/**/*.{ts,tsx}`,
+      `${extension}/popup/pages/account/detail/**/*.{ts,tsx}`,
       `${extension}/popup/components/near/near-account-ui-model.ts`,
       `${extension}/infrastructure/chains/near/discovery/index.ts`
     ]

@@ -74,8 +74,32 @@ export function useRheaSwapQuote({
   // Receiving a quote updates display state; only a new intent or refresh starts a request.
   const snapshot = useRef({ request, currentQuote, currentKey, immediate })
   snapshot.current = { request, currentQuote, currentKey, immediate }
+  // Callers may pass inline setters; quote requests must follow intent, not callback identity.
+  const setters = useRef({
+    setQuote,
+    setReview,
+    setQuoteKey,
+    setAmountOut,
+    setDepositAddress,
+    setQuoteError,
+    setQuoteRetryable,
+    setIsQuoting,
+    setTransferPreparationError
+  })
+  setters.current = {
+    setQuote,
+    setReview,
+    setQuoteKey,
+    setAmountOut,
+    setDepositAddress,
+    setQuoteError,
+    setQuoteRetryable,
+    setIsQuoting,
+    setTransferPreparationError
+  }
 
   useEffect(() => {
+    const { setQuote, setReview, setQuoteError, setQuoteRetryable, setIsQuoting } = setters.current
     const refreshingReview = viewStep === 'review' && reviewRefreshTarget.current !== null
     if (recoveringApproval || (viewStep !== 'input' && !refreshingReview)) {
       setIsQuoting(false)
@@ -90,9 +114,9 @@ export function useRheaSwapQuote({
     lastRefreshTick.current = refreshTick
 
     const clearOutput = () => {
-      setQuoteKey(null)
-      setAmountOut('')
-      setDepositAddress('')
+      setters.current.setQuoteKey(null)
+      setters.current.setAmountOut('')
+      setters.current.setDepositAddress('')
     }
 
     if (requestChanged) {
@@ -135,24 +159,26 @@ export function useRheaSwapQuote({
           void rheaSwapClient.discard(quote.quoteHandle).catch(() => {})
           return
         }
-        setQuote(quote)
-        setQuoteKey(request.key)
-        setAmountOut(formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals))
-        setDepositAddress('')
+        setters.current.setQuote(quote)
+        setters.current.setQuoteKey(request.key)
+        setters.current.setAmountOut(
+          formatBaseUnitDecimalAmount(quote.estimatedOut, outputDecimals)
+        )
+        setters.current.setDepositAddress('')
       } catch (error) {
         if (!isCurrent()) return
         const failure = getRheaSwapQuoteFailure(error)
         reviewRefreshTarget.current = null
         if (refreshingReview) {
-          setTransferPreparationError(failure.message)
+          setters.current.setTransferPreparationError(failure.message)
         } else {
-          setQuote(null)
+          setters.current.setQuote(null)
         }
         clearOutput()
-        setQuoteError(failure.message)
-        setQuoteRetryable(failure.retryable)
+        setters.current.setQuoteError(failure.message)
+        setters.current.setQuoteRetryable(failure.retryable)
       } finally {
-        if (isCurrent()) setIsQuoting(false)
+        if (isCurrent()) setters.current.setIsQuoting(false)
       }
     }
     const timer = window.setTimeout(() => void requestQuote(), immediate ? 0 : QUOTE_DEBOUNCE_MS)
@@ -171,16 +197,7 @@ export function useRheaSwapQuote({
     sequence,
     lastRequestedKey,
     reviewRefreshTarget,
-    autoReviewStartedScope,
-    setQuote,
-    setReview,
-    setQuoteKey,
-    setAmountOut,
-    setDepositAddress,
-    setQuoteError,
-    setQuoteRetryable,
-    setIsQuoting,
-    setTransferPreparationError
+    autoReviewStartedScope
   ])
 }
 

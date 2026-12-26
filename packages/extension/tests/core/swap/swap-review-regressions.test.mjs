@@ -34,8 +34,13 @@ import {
   stageQuoteReview
 } from '../../../src/popup/services/quote-review.ts'
 import {
+  canConfirmLockedQuoteReview,
+  lockedQuoteAmountInsufficient
+} from '../../../src/popup/pages/transactions/locked-page/quote-confirm.ts'
+import {
   buildShieldSwapZecSourceOption,
-  buildZcashSwapRows
+  buildZcashSwapRows,
+  resolveDefaultShieldZecSource
 } from '../../../src/popup/services/shield-swap-zec-sources.ts'
 import { getFundingSourceOptions } from '../../../src/core/wallet/funding-source.ts'
 import { resolveNativeZecSwapQuoteOutput } from '../../../src/popup/services/native-zec-intents-swap-client.ts'
@@ -388,7 +393,8 @@ function combinedSwapFixture(t, executionMode) {
     readGraph: async (_scope, id) => {
       if (id === approvalId && hideApprovalGraph) return null
       const graph = graphs.get(id)
-      if (graph && graph.root.status !== 'prepared' && graph.root.status !== 'approved') return graph
+      if (graph && graph.root.status !== 'prepared' && graph.root.status !== 'approved')
+        return graph
       return placeholders.get(id) ?? null
     },
     validateQuote: async (_binding, mode) => assert.equal(mode, executionMode ?? 'main'),
@@ -1029,6 +1035,58 @@ it('retains the reviewed sender, recipient, amount and privacy mode when a quote
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.0000001' }), null)
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.5000001' }), null)
   assert.equal(buildLiveSwapQuoteRequest({ ...input, amountIn: '0.000001' }).request.amountIn, '1')
+})
+
+it('refuses locked-quote confirmation unless the reviewed quote still matches and is accepted', () => {
+  const accepted = {
+    viewStep: 'review',
+    preparing: false,
+    sending: false,
+    quoteHandle: 'quote-a',
+    reviewQuoteHandle: 'quote-a',
+    quoteKey: 'request-a',
+    requestKey: 'request-a',
+    quoteFresh: true,
+    quoteAccepted: true
+  }
+  assert.equal(canConfirmLockedQuoteReview(accepted), true)
+  assert.equal(canConfirmLockedQuoteReview({ ...accepted, quoteAccepted: false }), false)
+  assert.equal(canConfirmLockedQuoteReview({ ...accepted, quoteFresh: false }), false)
+  assert.equal(canConfirmLockedQuoteReview({ ...accepted, reviewQuoteHandle: 'quote-b' }), false)
+  assert.equal(canConfirmLockedQuoteReview({ ...accepted, quoteKey: 'request-b' }), false)
+  assert.equal(canConfirmLockedQuoteReview({ ...accepted, viewStep: 'input' }), false)
+})
+
+it('judges exact-output insufficiency from the quoted debit rather than the receive amount', () => {
+  assert.equal(
+    lockedQuoteAmountInsufficient({
+      swapType: 'EXACT_OUTPUT',
+      amountIn: '10',
+      spendable: '5',
+      quoteReady: false
+    }),
+    false
+  )
+  assert.equal(
+    lockedQuoteAmountInsufficient({
+      swapType: 'EXACT_OUTPUT',
+      amountIn: '4',
+      spendable: '5',
+      quoteReady: true,
+      quoteAmountInRaw: '5100000',
+      availableRaw: '5000000'
+    }),
+    true
+  )
+  assert.equal(
+    lockedQuoteAmountInsufficient({
+      swapType: 'EXACT_INPUT',
+      amountIn: '6',
+      spendable: '5',
+      quoteReady: true
+    }),
+    true
+  )
 })
 
 it('reuses accepted terms on refresh but binds confirmation to the latest execution and scope', () => {
@@ -1723,6 +1781,35 @@ it('reverses an explicit Zcash Shield entry without carrying its provider into C
   assert.equal(reversed.amount, '')
   params.set('shieldZecSource', 'intents')
   assert.equal(resolveSwapEntry('/swap', params), null)
+})
+
+it('defaults Shield Swap to native shielded ZEC when Confidential is unavailable or ZEC is saved', () => {
+  assert.equal(
+    resolveDefaultShieldZecSource({
+      nativeZecShieldAvailable: true,
+      nativeZecConfidentialAvailable: true,
+      confidentialShieldAvailable: false
+    }),
+    'native-shielded'
+  )
+  assert.equal(
+    resolveDefaultShieldZecSource({
+      nativeZecShieldAvailable: true,
+      nativeZecConfidentialAvailable: true,
+      confidentialShieldAvailable: true,
+      savedTokenInId: 'nep141:zec.omft.near'
+    }),
+    'native-shielded'
+  )
+  assert.equal(
+    resolveDefaultShieldZecSource({
+      nativeZecShieldAvailable: true,
+      nativeZecConfidentialAvailable: true,
+      confidentialShieldAvailable: true,
+      savedTokenInId: 'nep141:eth.omft.near'
+    }),
+    'intents'
+  )
 })
 
 it('lists Intents and native Shield ZEC as separate selectable sources with distinct balances', () => {

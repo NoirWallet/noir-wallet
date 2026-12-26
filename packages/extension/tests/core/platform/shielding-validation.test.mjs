@@ -19,7 +19,7 @@ const readSource = path => readFileSync(new URL(path, import.meta.url), 'utf-8')
 
 const walletConfigSource = readSource('../../../src/config/wallet.ts')
 const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
-const approvalSource = readSource('../../../src/popup/pages/dapp/Approval.tsx')
+const approvalSource = readSource('../../../src/popup/pages/dapp/approval/utils/labels.ts')
 const backgroundSource = readSource('../../../src/background/index.ts')
 const dappHandlerSource = readSource('../../../src/background/dapp-handler.ts')
 const walletRpcErrorsSource = readSource('../../../src/core/zcash/wallet-rpc-errors.ts')
@@ -88,7 +88,7 @@ describe('Shielding minimum balance regressions', () => {
   })
 
   it('blocks dApp approval and both background execution paths below the minimum', () => {
-    assert.match(approvalSource, /disabled=\{[\s\S]*?!hasEnoughShieldingBalance/)
+    assert.match(approvalSource, /!input\.hasEnoughShieldingBalance|!hasEnoughShieldingBalance/)
 
     const dappShieldHandler = dappHandlerSource.slice(
       dappHandlerSource.indexOf('private async shieldFunds'),

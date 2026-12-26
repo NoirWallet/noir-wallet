@@ -12,10 +12,22 @@ const monitorSource = readFileSync(
   new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
   'utf-8'
 )
-const resultPageSource = readFileSync(
-  new URL('../../../src/popup/pages/transactions/TransactionOutcome.tsx', import.meta.url),
-  'utf-8'
-)
+const resultPageSource = [
+  '../../../src/popup/pages/transactions/result/page.tsx',
+  '../../../src/popup/pages/transactions/result/page-shell.tsx',
+  '../../../src/popup/pages/transactions/result/hooks/use-scope.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-zcash-sync.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-swap-sync.ts',
+  '../../../src/popup/pages/transactions/result/hooks/use-actions.tsx',
+  '../../../src/popup/pages/transactions/result/utils/scope.ts',
+  '../../../src/popup/pages/transactions/result/utils/zcash.ts',
+  '../../../src/popup/pages/transactions/result/utils/swap.ts',
+  '../../../src/popup/pages/transactions/result/utils/navigation.ts',
+  '../../../src/popup/pages/transactions/result/components/zcash-result.tsx',
+  '../../../src/popup/pages/transactions/result/components/swap-result.tsx'
+]
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
+  .join('\n')
 const transactionDetailSource = readFileSync(
   new URL(
     '../../../src/popup/components/transaction/MultichainActivityDetail.tsx',
@@ -35,12 +47,19 @@ const resultStoreSource = readFileSync(
   new URL('../../../src/store/transaction-result-store.ts', import.meta.url),
   'utf-8'
 )
-const swapSource = readFileSync(
-  new URL('../../../src/popup/pages/swap/Swap.tsx', import.meta.url),
+const swapSource = [
+  '../../../src/popup/pages/swap/swap-page.tsx',
+  '../../../src/popup/pages/swap/hooks/use-public-incognito-swap.ts',
+  '../../../src/popup/pages/swap/components/swap-token-picker-host.tsx'
+]
+  .map(path => readFileSync(new URL(path, import.meta.url), 'utf-8'))
+  .join('\n')
+const swapSubmitSource = readFileSync(
+  new URL('../../../src/popup/pages/swap/hooks/use-swap-submit.ts', import.meta.url),
   'utf-8'
 )
 const swapReviewSource = readFileSync(
-  new URL('../../../src/popup/components/swap/SwapReviewView.tsx', import.meta.url),
+  new URL('../../../src/popup/pages/swap/components/swap-review-view.tsx', import.meta.url),
   'utf-8'
 )
 const dappHandlerSource = readFileSync(
@@ -144,7 +163,7 @@ describe('Cross-chain transaction lifecycle regressions', () => {
 
   it('refreshes an open cross-chain result and cancels RHEA rechecks on cleanup', () => {
     assert.match(resultStoreSource, /depositAddress:\s*string/)
-    assert.match(swapSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*swap\.depositAddress/)
+    assert.match(swapSubmitSource, /type:\s*'swap',[\s\S]*?depositAddress:\s*state\.depositAddress/)
     assert.match(resultPageSource, /setInterval\(refresh,\s*10_000\)/)
     assert.match(resultPageSource, /RHEA_STATUS_RECHECK_INTERVAL_MS = 15_000/)
     assert.match(resultPageSource, /if \(timer !== undefined\) clearTimeout\(timer\)/)

@@ -89,6 +89,8 @@ export function createEvmGasStationPreview(input: {
           readonly l1FeeWei?: string | null
         })
       | null
+    /** Combined swap totals for USD; details.tierMaximumFeeWei stays the rate basis. */
+    readonly tierMaximumFeeWei?: Partial<Record<'low' | 'standard' | 'fast', string>> | null
   }
   readonly nativeDecimals: number
   readonly nativeSymbol: string
@@ -98,7 +100,8 @@ export function createEvmGasStationPreview(input: {
   readonly onFeeSelectionChange: (selection: EvmFeeSelection) => void | Promise<void>
   readonly chains?: readonly GasStationChain[] | null
 }): GasStationPanelPreviewModel {
-  const tiers = input.feePreview.details?.tierMaximumFeeWei
+  const rateTiers = input.feePreview.details?.tierMaximumFeeWei
+  const tiers = input.feePreview.tierMaximumFeeWei ?? rateTiers
   const l1FeeWei = input.feePreview.details?.l1FeeWei ?? null
   const previewFee = input.feePreview.amountRaw
     ? formatBaseUnitAmount(
@@ -127,6 +130,7 @@ export function createEvmGasStationPreview(input: {
     fee: {
       selectedSpeed: input.feeSelection.kind === 'tier' ? input.feeSelection.tier : 'custom',
       tierAmounts: tiers ?? {},
+      tierRateAmounts: rateTiers,
       gasLimit: input.feePreview.details?.gasLimit ?? null,
       selectedFeePerGasWei: input.feePreview.details?.maxFeePerGasWei ?? null,
       nativeDecimals: input.nativeDecimals,

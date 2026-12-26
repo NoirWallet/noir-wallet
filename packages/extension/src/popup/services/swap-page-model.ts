@@ -23,11 +23,13 @@ import {
   type RheaSwapToken
 } from '@/core/services/rhea-swap'
 import { createInitialProductChainRegistry } from '@/core/chains/registry'
+import { getInitialProductChainDefinitions } from '@/core/chains/registry/product-chain-definitions'
 import {
   resolveNearSwapSettlement,
   type NearSwapSettlement
 } from '@/core/chains/near/near-swap-settlement'
 import { safeBig } from '@/lib/big'
+import { getFundingAmountError } from '@/core/wallet/funding-balance'
 import {
   formatBaseUnitAmount,
   formatBaseUnitDecimalAmount,
@@ -160,6 +162,71 @@ export function resolveSwapRecipientChainId(
     createInitialProductChainRegistry(network)
       .list()
       .find(chain => chain.family === descriptor.walletFamily)?.id ?? null
+  )
+}
+
+export function isOrdinarySwapDestinationEnabled(
+  token: RheaSwapToken,
+  enabledChains: readonly { readonly id: string }[] | undefined,
+  network: Network
+): boolean {
+  if (!enabledChains) return false
+  const chainId = resolveSwapRecipientChainId(token, network)
+  return Boolean(chainId && enabledChains.some(chain => chain.id === chainId))
+}
+
+/** Ordinary Swap source rows hide catalog ZEC when Shield/Legacy extra rows already represent it. */
+export function isOrdinarySwapSourceCatalogToken(
+  token: SwapToken,
+  input: {
+    readonly zecSourceRowCount: number
+    readonly hasManagedZcashDestination: boolean
+  }
+): boolean {
+  return !isZecToken(token) || (input.zecSourceRowCount === 0 && input.hasManagedZcashDestination)
+}
+
+export function resolveOrdinarySwapRecipientNotice(input: {
+  readonly tokenOut: RheaSwapToken | null
+  readonly recipientAddress: string
+  readonly destinationLoading: boolean
+  readonly selectionReady: boolean
+  readonly network: Network
+  readonly receiveTargetsReady?: boolean
+}): 'cannotReceive' | 'networkUnavailable' | null {
+  if (
+    !input.tokenOut ||
+    input.recipientAddress ||
+    input.destinationLoading ||
+    !input.selectionReady ||
+    input.receiveTargetsReady === false
+  ) {
+    return null
+  }
+  const chainId = resolveSwapRecipientChainId(input.tokenOut, input.network)
+  const supported = Boolean(
+    chainId && getInitialProductChainDefinitions(input.network).some(chain => chain.id === chainId)
+  )
+  return supported ? 'cannotReceive' : 'networkUnavailable'
+}
+
+export function canEnableOrdinarySwapReceiveNetwork(input: {
+  readonly tokenOut: RheaSwapToken | null
+  readonly enabledChains: readonly { readonly id: string }[] | undefined
+  readonly bonsai: boolean
+  readonly walletId: string | null
+  readonly accountId: string | null
+  readonly network: Network
+}): boolean {
+  const chainId = resolveSwapRecipientChainId(input.tokenOut, input.network)
+  return Boolean(
+    input.tokenOut &&
+    chainId &&
+    getInitialProductChainDefinitions(input.network).some(chain => chain.id === chainId) &&
+    input.bonsai &&
+    input.walletId &&
+    input.accountId &&
+    !input.enabledChains?.some(chain => chain.id === chainId)
   )
 }
 
@@ -354,7 +421,13 @@ export function swapSessionReducer(state: SwapSession, action: SwapSessionAction
   if (action.type === 'amount')
     return state.amount === action.value ? state : { ...state, amount: action.value }
   const next = { ...state, revision: state.revision + 1, amount: '' }
-  if (action.type === 'domain') return { ...next, domain: action.domain, selection: null }
+  if (action.type === 'domain')
+    return {
+      ...next,
+      domain: action.domain,
+      // Scope reset leaves domain unset; initializing it must keep a selection chosen in that gap.
+      selection: state.domain && state.domain !== action.domain ? null : state.selection
+    }
   if (action.type === 'funding') return { ...next, selection: action.selection }
   const reverse = action.type === 'reverse'
   const from = reverse ? action.to : action.from
@@ -641,6 +714,21 @@ export function resolveSwapSelectorBalanceMode(input: {
   return input.isPrivateFunding ? 'private' : input.destinationMode
 }
 
+export function isOrdinaryZcashSwapAmountInsufficient(input: {
+  readonly amount: string
+  readonly available: string
+  readonly pending: string
+  readonly spendable: string
+}): boolean {
+  return (
+    getFundingAmountError(
+      input.amount,
+      { available: input.available, pending: input.pending },
+      input.spendable
+    ) !== null
+  )
+}
+
 export function isSwapSourceAmountInsufficient(input: {
   readonly isZecSource: boolean
   readonly amount: string
@@ -661,6 +749,30 @@ export function isSwapSourceAmountInsufficient(input: {
 }
 
 const NEAR_SWAP_RAW_AMOUNT = /^(?:0|[1-9][0-9]*)$/
+
+export function shouldBuildOrdinaryLiveSwapQuote(settlement: NearSwapSettlement | null): boolean {
+  return (
+    settlement?.kind !== 'direct-wrap' &&
+    settlement?.kind !== 'direct-unwrap' &&
+    settlement?.kind !== 'unavailable'
+  )
+}
+
+export function nearNativeSwapSpendableRaw(
+  availableRaw: string,
+  holdRaw: string | null
+): string | null {
+  if (
+    holdRaw === null ||
+    !NEAR_SWAP_RAW_AMOUNT.test(availableRaw) ||
+    !NEAR_SWAP_RAW_AMOUNT.test(holdRaw)
+  ) {
+    return null
+  }
+  return BigInt(holdRaw) >= BigInt(availableRaw)
+    ? '0'
+    : (BigInt(availableRaw) - BigInt(holdRaw)).toString()
+}
 
 export function nearNativeSwapShortageMessage(input: {
   readonly availableRaw: string

@@ -12,7 +12,7 @@ export interface GuideLink {
 
 /**
  * Moving ZEC to a Quantum-Safe address. Words between asterisks are the wallet's own
- * (packages/extension, QuantumSafeMigration.tsx and its i18n messages); the panel sets them bold.
+ * (packages/extension, pages/transactions/quantum-safe/ and its i18n messages); the panel sets them bold.
  */
 export const ZEC_STEPS: readonly string[] = [
   'Open Noir 2.2.1 or later. Select *Public* for transparent ZEC. Select *Shield* only if you accept that the amount you move will be public.',

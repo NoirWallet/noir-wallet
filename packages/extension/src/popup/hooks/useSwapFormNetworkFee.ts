@@ -76,22 +76,55 @@ export function useSwapFormNetworkFee(input: {
   const sequence = useRef(0)
   const bitcoinPrepared = useRef<SwapFormBitcoinFeePreview['prepared'] | null>(null)
   const reviewCache = useRef<{ quoteHandle: string; review: RheaSwapReviewView } | null>(null)
-  const setDepositAddress = input.setDepositAddress
+  const setDepositAddress = useRef(input.setDepositAddress)
+  setDepositAddress.current = input.setDepositAddress
+  const capabilities = useRef(input.capabilities)
+  capabilities.current = input.capabilities
   const feeTier = useRef(input.feeTier)
   feeTier.current = input.feeTier
+  // Portfolio refreshes rebuild source objects; gas should follow the quoted intent, not identity.
+  const latest = useRef(input)
+  latest.current = input
   const feeKey = JSON.stringify([
+    purpose,
     input.quote?.quoteHandle ?? null,
+    input.quoteKey,
     input.liveQuoteKey,
-    // EVM estimates include all three tier quotes; Bitcoin preparation remains tier-specific.
-    input.walletOwnedSource?.family === 'bitcoin' ? input.feeTier : null,
+    input.swapType ?? null,
+    input.requestedAmount ?? null,
+    input.tokenIn?.assetId ?? null,
+    input.tokenOut?.assetId ?? null,
+    // Estimates include tier quotes for display; the selected tier still needs its own fee preview.
+    input.walletOwnedSource?.family === 'bitcoin' || input.walletOwnedSource?.family === 'evm'
+      ? input.feeTier
+      : null,
     input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading === true,
     input.executionMode,
-    input.walletOwnedSource?.family ?? (input.isZecSource ? 'zcash' : null)
+    input.walletOwnedSource
+      ? [
+          input.walletOwnedSource.family,
+          input.walletOwnedSource.chain.chain.id,
+          input.walletOwnedSource.refundAddress,
+          input.walletOwnedSource.sourceAssetId
+        ]
+      : input.isZecSource
+        ? 'zcash'
+        : null,
+    input.confidentiality ?? null,
+    // Callers rebuild this object every render; compare the capability flags instead.
+    input.capabilities.transaction,
+    input.capabilities.dapp,
+    input.capabilities.personalSign,
+    input.capabilities.typedData,
+    input.capabilities.approval,
+    input.capabilities.combinedApproval
   ])
 
   useEffect(() => {
+    const input = latest.current
+    const purpose = input.purpose
     const discardBitcoin = () => {
       const prepared = bitcoinPrepared.current
       bitcoinPrepared.current = null
@@ -158,7 +191,7 @@ export function useSwapFormNetworkFee(input: {
           if (!review.execution.target || review.execution.amountRaw !== review.amountIn) {
             throw new Error('Zcash transaction amount differs from the quote. Get a new quote.')
           }
-          setDepositAddress(review.execution.target)
+          setDepositAddress.current(review.execution.target)
           discardBitcoin()
           setState({
             review,
@@ -198,7 +231,7 @@ export function useSwapFormNetworkFee(input: {
             review,
             binding: createBinding(),
             executionMode: input.executionMode,
-            capabilities: input.capabilities,
+            capabilities: capabilities.current,
             feeTier: feeTier.current,
             customFee: input.customFee,
             stationPaysGas: input.stationPaysGas,
@@ -328,27 +361,7 @@ export function useSwapFormNetworkFee(input: {
     return () => {
       sequence.current += 1
     }
-  }, [
-    purpose,
-    feeKey,
-    input.quote,
-    input.quoteKey,
-    input.liveQuoteKey,
-    input.swapType,
-    input.requestedAmount,
-    input.tokenIn,
-    input.tokenOut,
-    input.portfolio,
-    input.walletOwnedSource,
-    input.isZecSource,
-    input.executionMode,
-    input.customFee,
-    input.stationPaysGas,
-    input.gasStationCatalogLoading,
-    input.capabilities,
-    input.confidentiality,
-    setDepositAddress
-  ])
+  }, [feeKey])
 
   useEffect(
     () => () => {

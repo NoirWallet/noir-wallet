@@ -28,7 +28,7 @@ const offscreenSource = readFileSync(
   'utf-8'
 )
 const zcashSettingsSource = readFileSync(
-  new URL('../../../src/popup/pages/account/ZcashSettings.tsx', import.meta.url),
+  new URL('../../../src/popup/pages/account/zcash-setting/page-shell.tsx', import.meta.url),
   'utf-8'
 )
 
@@ -352,7 +352,7 @@ describe('Wallet sync recovery', () => {
   })
 
   it('runs manual resync in the trusted Background credential session', () => {
-    assert.ok(zcashSettingsSource.includes("from '../../hooks/useResyncZcash'"))
+    assert.ok(zcashSettingsSource.includes("from '@/popup/hooks/useResyncZcash'"))
     assert.ok(!zcashSettingsSource.includes('backgroundZcashWalletRuntime.resyncZcashWallet('))
 
     const handlerStart = backgroundSource.indexOf('function createZcashRecoveryScope(')
