@@ -119,7 +119,7 @@ import {
 } from '@/popup/components/ui/dropdown-menu'
 import { ZcashFundingBadge } from '@/popup/components/zcash/ZcashFundingBadge'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
-import { toWalletEvmQuoteToken } from '@/popup/services/token-address-discovery'
+import { toWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import type { SwapToken } from '@/core/services/intents-api'
 import { resolvePortfolioTransferAvailability } from '@/popup/services/transfer-availability'
 import {

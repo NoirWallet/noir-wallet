@@ -276,7 +276,7 @@ import {
   resolveManagedIntentsCatalogAsset
 } from '@/popup/services/intents-asset-manager-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
-import { toWalletEvmSwapToken } from '@/popup/services/token-address-discovery'
+import { toWalletEvmSwapToken } from '@/core/tokens/evm-swap-token'
 import {
   buildPublicPrivateSendPath,
   parsePublicPrivateSwapRoute,
@@ -5857,6 +5857,12 @@ function SwapWorkflow({
             onBack={() => resolve(undefined)}
           >
             <SwapTokenSelector
+              enableTokenSearch={
+                ordinarySwapRequested &&
+                !privateSwapRequested &&
+                !shieldSwapSelected &&
+                !publicPrivacySendRequested
+              }
               scopeNetwork={currentNetwork}
               spotPriceNetwork={ordinarySwapRequested ? currentNetwork : undefined}
               onScopeInvalidated={() => resolve(undefined)}

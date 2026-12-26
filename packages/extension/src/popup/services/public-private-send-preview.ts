@@ -9,7 +9,7 @@ import { assertRoutableAssetId } from './send-transfer-model'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { RheaSwapQuoteMode, RheaSwapToken } from '@/core/services/rhea-swap'
 import { getSendRouteCostFromAmounts } from './send-route-cost'
-import { preferWalletEvmQuoteToken } from './token-address-discovery'
+import { preferWalletEvmQuoteToken } from '@/core/tokens/evm-swap-token'
 import {
   resolveWalletOwnedQuoteAsset,
   resolveWalletSwapSourceToken,

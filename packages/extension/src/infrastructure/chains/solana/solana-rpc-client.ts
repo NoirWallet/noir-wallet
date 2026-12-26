@@ -196,7 +196,10 @@ export function createSolanaRpcClient(
   config: SolanaRpcClientConfig,
   fetchImplementation?: typeof fetch,
   transport: JsonRpcTransport = directJsonRpcTransport
-): SolanaReadRpc & SolanaBroadcastRpc {
+): SolanaReadRpc &
+  SolanaBroadcastRpc & {
+    readonly getMintDecimals: (address: string, signal?: AbortSignal) => Promise<number | null>
+  } {
   const expectedNetwork = parseExpectedNetwork(config.chainId)
   const rpcUrl = parseRpcUrl(config.rpcUrl)
   const timeoutMs = config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
@@ -716,6 +719,43 @@ export function createSolanaRpcClient(
         nativeDeltaRaw: nativeDelta.toString(),
         tokenDeltas: Object.freeze(tokenDeltas)
       })
+    },
+    getMintDecimals: async (address: string, signal?: AbortSignal) => {
+      const result = await request(
+        'getAccountInfo',
+        [
+          parseBase58Bytes(address, 32, 'Solana token mint'),
+          Object.freeze({ commitment: 'confirmed', encoding: 'jsonParsed' })
+        ],
+        signal
+      )
+      if (!isRecord(result) || !hasExactKeys(result, ['context', 'value'])) {
+        throw new SolanaRpcError('invalid-response', 'Invalid Solana account information response')
+      }
+      parseContext(result.context)
+      if (result.value === null) return null
+      const account = result.value
+      if (!isRecord(account) || account.executable !== false) {
+        throw new SolanaRpcError('invalid-response', 'Invalid Solana mint account')
+      }
+      const program = resolveSolanaTokenProgram(account.owner)
+      const data = account.data
+      if (
+        !program ||
+        !isRecord(data) ||
+        data.program !== SOLANA_TOKEN_PROGRAMS[program].name ||
+        !isRecord(data.parsed) ||
+        data.parsed.type !== 'mint' ||
+        !isRecord(data.parsed.info) ||
+        data.parsed.info.isInitialized !== true
+      ) {
+        throw new SolanaRpcError('invalid-response', 'Invalid or uninitialized Solana mint')
+      }
+      const decimals = parseSafeUnsignedInteger(data.parsed.info.decimals, 'Solana mint decimals')
+      if (decimals > 255) {
+        throw new SolanaRpcError('invalid-response', 'Invalid Solana mint decimals')
+      }
+      return decimals
     },
     getAddressLookupTable: async (address: string, signal?: AbortSignal) => {
       const parsedAddress = parseBase58Bytes(address, 32, 'Solana address lookup table address')

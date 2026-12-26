@@ -5,7 +5,7 @@ import {
   discoverTokenAddresses,
   type InspectedTokenAddress,
   type TokenAddressMatch
-} from '@/popup/services/token-address-discovery'
+} from '@/services/tokens/token-address-discovery'
 
 export interface TokenPickerDiscovery {
   readonly scopeKey: string

@@ -20,10 +20,12 @@ import {
 import {
   addTokenAddressMatch,
   discoverTokenAddresses,
+  inspectTokenAddress
+} from '../../../src/services/tokens/token-address-discovery.ts'
+import {
   findVerifiedRheaSwapToken,
-  inspectTokenAddress,
   toWalletEvmSwapToken
-} from '../../../src/popup/services/token-address-discovery.ts'
+} from '../../../src/core/tokens/evm-swap-token.ts'
 
 const NOW = Date.parse('2026-08-15T03:00:00.000Z')
 const CONTRACT = '0x1111111111111111111111111111111111111111'
