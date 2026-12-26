@@ -142,7 +142,7 @@ import {
   MIN_SHIELDING_BALANCE_MESSAGE
 } from '@/core/zcash/shielding'
 import type { TransactionStatusUpdatedMessage } from '@/types/transaction-messages'
-import { initializeExtensionUpdates, refreshExtensionUpdateNotice } from './extension-update'
+import { initializeExtensionUpdates, handleExtensionUpdateMessage } from './extension-update'
 import type { Network, QuoteBinding, SendTransactionParams, TransactionType } from '@/types'
 import { isIntentsSettledTransaction } from '@/lib/cross-chain-transaction'
 import {
@@ -7184,21 +7184,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       )
     return true
   }
-  if (isRuntimeRecord(message) && message.type === 'REFRESH_EXTENSION_UPDATE') {
-    if (
-      !__EXTENSION_UPDATES_ENABLED__ ||
-      !hasExactRuntimeKeys(message, ['type']) ||
-      getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page'
-    ) {
-      sendResponse({ success: false })
-      return false
-    }
-    void refreshExtensionUpdateNotice().then(
-      () => sendResponse({ success: true }),
-      () => sendResponse({ success: false })
-    )
-    return true
-  }
+  if (handleExtensionUpdateMessage(message, sender, sendResponse)) return true
 
   if (mempool.handleMessage(message, sender, sendResponse)) return true
 
