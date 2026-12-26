@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { reportExtensionPreview } from '../scripts/extension-preview-comment.mjs'
+import { planPreview } from '../scripts/extension-preview-plan.mjs'
+import { previewKey, previewTargets } from '../scripts/lib/extension-preview.mjs'
 
 const repository = 'NoirWallet/noir-wallet'
 const sha = 'a'.repeat(40)
 const runId = 100
 const runAttempt = 1
+const env = { GITHUB_REPOSITORY: repository, RHEA_SEND_ACCESS_TOKEN: 'example' }
+const nameFor = (pr, service) =>
+  `noir-wallet-${service}-pr.${pr.number}.${previewKey(pr, service, env)}`
 
 function fixture() {
   const run = {
     id: runId,
     run_attempt: runAttempt,
+    display_title: 'Extension preview for PR #20',
     repository: { full_name: repository },
     head_repository: { id: 9 },
     path: '.github/workflows/extension-ci.yml',
@@ -25,12 +31,13 @@ function fixture() {
     number: 20,
     state: 'open',
     head: { sha, repo: { id: 9, full_name: repository } },
-    base: { ref: 'main', repo: { full_name: repository } },
+    base: { ref: 'main', sha: 'c'.repeat(40), repo: { full_name: repository } },
+    merge_commit_sha: 'b'.repeat(40),
     labels: []
   }
   const artifact = {
     id: 300,
-    name: 'noir-wallet-development-v2.0.0-pr.20.bbbbbbb',
+    name: nameFor(pr, 'production'),
     expired: false,
     size_in_bytes: 100,
     created_at: '2026-10-14T10:05:00Z',
@@ -64,7 +71,14 @@ function fixture() {
     throw new Error(`Unexpected request: ${route}`)
   }
   state.report = (eventAction = 'completed') =>
-    reportExtensionPreview({ repository, runId, runAttempt, eventAction, request: state.request })
+    reportExtensionPreview({
+      repository,
+      runId,
+      runAttempt,
+      eventAction,
+      request: state.request,
+      env
+    })
   return state
 }
 
@@ -81,14 +95,26 @@ for (const base of ['main', 'release/2.0.0']) {
     assert.equal(state.writes[0].method, 'POST')
     const { body } = state.writes[0].body
     assert.match(body, /actions\/runs\/100\/artifacts\/300/)
-    assert.match(body, /V2 development/)
-    assert.match(body, /Expires: 2026-10-21T10:05:00 UTC/)
-    assert.match(body, /Built: 2026-10-14T10:05:00 UTC/)
-    assert.match(body, /Preview package: \*\*ready\*\*/)
+    assert.match(body, /Production \| \[Download ZIP\]/)
+    assert.match(body, /2026-10-21T10:05:00 UTC/)
+    assert.match(body, /2026-10-14T10:05:00 UTC/)
     assert.doesNotMatch(body, /Swap is unavailable/)
     assert.match(body, new RegExp(`/commit/${sha}`))
   })
 }
+
+test('single-package workflows link only the tested merge without claiming a service environment', async () => {
+  const state = fixture()
+  state.run.display_title = 'Prepare release'
+  state.pr.labels = [{ name: 'build:both' }]
+  state.artifact.name = 'noir-wallet-development-v2.3.1-pr.20.bbbbbbb'
+  await state.report()
+  assert.match(state.writes[0].body.body, /Preview \| \[Download ZIP\].*artifacts\/300/)
+  assert.doesNotMatch(state.writes[0].body.body, /Production|Staging/)
+  state.pr.merge_commit_sha = 'd'.repeat(40)
+  await state.report()
+  assert.doesNotMatch(state.writes[1].body.body, /\/artifacts\//)
+})
 
 test('updates only its own comment and deduplicates repeated completion events', async () => {
   const state = fixture()
@@ -148,13 +174,6 @@ test('skips closed, advanced, retargeted and unrelated PRs', async () => {
   }
 })
 
-test('checks PR identity again before writing after an intervening push', async () => {
-  const state = fixture()
-  state.currentPr = { ...state.pr, head: { ...state.pr.head, sha: 'b'.repeat(40) } }
-  assert.deepEqual(await state.report(), [])
-  assert.equal(state.writes.length, 0)
-})
-
 function forkWithoutRunAssociation(state) {
   const headBranch = 'feat/shield-sdk'
   state.run.pull_requests = []
@@ -162,6 +181,7 @@ function forkWithoutRunAssociation(state) {
   state.run.head_branch = headBranch
   state.pr.head.ref = headBranch
   state.pr.head.repo = { id: 42, full_name: 'contributor/noir-wallet' }
+  state.artifact.name = nameFor(state.pr, 'production')
   state.responses.set(`commits/${sha}/pulls?per_page=100&page=1`, [])
   return 'pulls?state=open&head=contributor%3Afeat%2Fshield-sdk&per_page=100&page=1'
 }
@@ -207,15 +227,12 @@ test('replaces a previous download with the current failed or cancelled build re
   for (const conclusion of ['failure', 'cancelled', 'timed_out']) {
     const state = fixture()
     state.run.conclusion = conclusion
+    state.artifacts = []
     state.comments.push(botComment('<!-- noir-extension-preview:99:1 -->\nOld download'))
     await state.report()
     const body = state.writes[0].body.body
     assert.ok(body.includes(`**${conclusion}**`))
     assert.doesNotMatch(body, /\/artifacts\//)
-    assert.equal(
-      state.routes.some(route => route.includes('/artifacts?')),
-      false
-    )
   }
 })
 
@@ -224,10 +241,9 @@ test('never links missing, ambiguous, expired, unrelated, or previous-attempt ar
     { expired: true },
     { id: -1 },
     { size_in_bytes: 0 },
-    { name: 'noir-wallet-v1.0.39-pr.21.bbbbbbb' },
-    { name: 'noir-wallet-v1.0.39-pr.20.bbbbbbb' },
-    { name: 'noir-wallet-development-v1.0.39-pr.20.bbbbbbb' },
-    { name: 'noir-wallet-v2.0.0-pr.20.bbbbbbb' },
+    { name: 'noir-wallet-development-v2.0.0-pr.20.bbbbbbb' },
+    { name: `noir-wallet-production-pr.21.${'a'.repeat(24)}` },
+    { name: `noir-wallet-production-pr.20.${'b'.repeat(24)}` },
     { workflow_run: { id: 99, head_sha: sha } },
     { workflow_run: { id: runId, head_sha: 'b'.repeat(40) } },
     { created_at: '2026-10-14T09:00:00Z' },
@@ -288,7 +304,7 @@ test('a requested run replaces an older download with building, then its result'
   state.run.status = 'queued'
   state.run.conclusion = null
   await state.report('requested')
-  assert.match(state.writes[0].body.body, /Preview package: \*\*building\*\*/)
+  assert.match(state.writes[0].body.body, /Production \| \*\*building\*\*/)
   assert.doesNotMatch(state.writes[0].body.body, /\/artifacts\//)
   assert.equal(state.writes[0].method, 'PATCH')
   state.run.status = 'completed'
@@ -338,13 +354,15 @@ test('finds a newer fork run through branch association on a later inventory pag
 })
 
 test('a push between inventory and comment write leaves the new head untouched', async () => {
-  const state = fixture()
-  state.currentPr = { ...state.pr, head: { ...state.pr.head, sha: 'c'.repeat(40) } }
-  assert.deepEqual(await state.report('requested'), [])
-  assert.equal(state.writes.length, 0)
+  for (const action of ['requested', 'completed']) {
+    const state = fixture()
+    state.currentPr = { ...state.pr, head: { ...state.pr.head, sha: 'c'.repeat(40) } }
+    assert.deepEqual(await state.report(action), [])
+    assert.equal(state.writes.length, 0)
+  }
 })
 
-test('keeps only the two newest verified preview artifacts for this PR', async () => {
+test('keeps the two newest verified preview artifacts per service for this PR', async () => {
   const state = fixture()
   const oldSha = 'b'.repeat(40)
   const makeArtifact = (id, createdAt, name = state.artifact.name, sourceRun = runId) => ({
@@ -358,8 +376,11 @@ test('keeps only the two newest verified preview artifacts for this PR', async (
     makeArtifact(300, '2026-10-14T10:05:00Z'),
     makeArtifact(301, '2026-10-14T09:04:00Z', state.artifact.name, 90),
     makeArtifact(302, '2026-10-14T08:03:00Z', state.artifact.name, 89),
-    makeArtifact(303, '2026-10-14T10:02:00Z', 'noir-wallet-development-v2.0.0-pr.21.bbbbbbb'),
-    makeArtifact(304, '2026-10-14T10:01:00Z', state.artifact.name, 999)
+    makeArtifact(303, '2026-10-14T10:02:00Z', nameFor({ ...state.pr, number: 21 }, 'production')),
+    makeArtifact(304, '2026-10-14T10:01:00Z', state.artifact.name, 999),
+    makeArtifact(305, '2026-10-14T10:03:00Z', nameFor(state.pr, 'staging')),
+    makeArtifact(306, '2026-10-14T09:05:00Z', nameFor(state.pr, 'staging'), 90),
+    makeArtifact(307, '2026-10-14T08:04:00Z', nameFor(state.pr, 'staging'), 89)
   ]
   for (const [id, startedAt] of [
     [90, '2026-10-14T09:00:00Z'],
@@ -379,7 +400,7 @@ test('keeps only the two newest verified preview artifacts for this PR', async (
   await state.report()
   assert.deepEqual(
     state.writes.filter(write => write.method === 'DELETE').map(write => write.route),
-    ['actions/artifacts/302']
+    ['actions/artifacts/302', 'actions/artifacts/307']
   )
 })
 
@@ -388,4 +409,77 @@ test('does not treat an unrelated newer PR run as superseding this PR', async ()
   state.buildRuns = [{ ...state.run, id: 101, pull_requests: [{ number: 21 }] }, state.run]
   assert.deepEqual(await state.report(), [20])
   assert.equal(state.writes[0].method, 'POST')
+})
+
+test('only builds missing services and invalidates stale merge or service inputs', async () => {
+  const state = fixture()
+  const plan = (config = env) => planPreview(state.pr, config, state.request)
+  assert.deepEqual(await plan(), { include: [], verify: false })
+  state.pr.labels = [{ name: 'build:staging' }]
+  assert.deepEqual(previewTargets(state.pr), ['staging'])
+  state.pr.labels.push({ name: 'build:both' })
+  const missing = await plan()
+  assert.equal(missing.verify, false)
+  assert.deepEqual(
+    missing.include.map(build => build.service),
+    ['staging']
+  )
+  state.artifacts.push({ ...state.artifact, id: 303, name: nameFor(state.pr, 'staging') })
+  assert.deepEqual(await plan(), { include: [], verify: false })
+  const rotated = await plan({ ...env, RHEA_SEND_ACCESS_TOKEN: 'changed' })
+  assert.deepEqual(
+    rotated.include.map(build => build.service),
+    ['production']
+  )
+  state.pr.labels = []
+  state.artifact.expired = true
+  assert.deepEqual(
+    (await plan()).include.map(build => build.service),
+    ['production']
+  )
+  state.pr.merge_commit_sha = 'd'.repeat(40)
+  assert.equal((await plan()).verify, true)
+  state.pr.head.repo.full_name = 'contributor/wallet'
+  state.pr.labels = [{ name: 'build:both' }]
+  assert.deepEqual(previewTargets(state.pr), ['production'])
+})
+
+test('a staging request preserves the same merge’s production link in one comment', async () => {
+  const state = fixture()
+  state.pr.labels = [{ name: 'build:staging' }]
+  const prior = { ...state.run, id: 99 }
+  state.buildRuns = [state.run, prior]
+  state.responses.set('actions/runs/99/artifacts?per_page=100&page=1', {
+    artifacts: [{ ...state.artifact, id: 299, workflow_run: { id: 99, head_sha: sha } }]
+  })
+  state.comments.push(botComment('<!-- noir-extension-preview:99:1 -->'))
+  state.run.status = 'queued'
+  state.run.conclusion = null
+  await state.report('requested')
+  assert.match(state.writes[0].body.body, /runs\/99\/artifacts\/299/)
+  assert.match(state.writes[0].body.body, /Staging \| \*\*building/)
+  state.artifact.name = nameFor(state.pr, 'staging')
+  state.run.status = 'completed'
+  state.run.conclusion = 'success'
+  await state.report()
+  assert.equal(state.writes[1].method, 'PATCH')
+  assert.match(state.writes[1].body.body, /runs\/99\/artifacts\/299/)
+  assert.match(state.writes[1].body.body, /runs\/100\/artifacts\/300/)
+})
+
+test('a failed matrix exposes only the independently successful environment', async () => {
+  const state = fixture()
+  state.pr.labels = [{ name: 'build:both' }]
+  state.run.conclusion = 'failure'
+  state.artifacts.push({ ...state.artifact, id: 301, name: nameFor(state.pr, 'staging') })
+  state.responses.set('actions/runs/100/jobs?per_page=100&page=1', {
+    jobs: [
+      { name: 'Build production', conclusion: 'success' },
+      { name: 'Build staging', conclusion: 'failure' }
+    ]
+  })
+  await state.report()
+  assert.match(state.writes[0].body.body, /artifacts\/300/)
+  assert.doesNotMatch(state.writes[0].body.body, /artifacts\/301/)
+  assert.match(state.writes[0].body.body, /Staging \| \*\*failure/)
 })
