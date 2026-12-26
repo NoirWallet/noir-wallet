@@ -9,8 +9,8 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useVotingRound } from '@/popup/hooks/useVotingRound'
 import { formatVotingDate, formatVotingZec } from '@/lib/voting'
 import { useNavigate } from '@/popup/provider/Router'
-import { SubmitAction, VotingQuestions } from './VotingBallot'
-import { VotingReceipt, VotingSubmission } from './VotingSubmission'
+import { SubmitAction, VotingQuestions } from './voting-ballot'
+import { VotingReceipt, VotingSubmission } from './voting-submission'
 
 export function VotingRound() {
   const { t } = useTranslation()

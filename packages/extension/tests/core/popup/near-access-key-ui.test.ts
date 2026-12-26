@@ -4,13 +4,16 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { base58 } from '@scure/base'
 import { SecretTextBlock } from '@/popup/components/secret/SecretTextBlock'
-import { SecretReveal } from '@/popup/pages/near/access-keys/SecretReveal'
+import { SecretReveal } from '@/popup/pages/near/access-keys/secret-reveal'
 import { NearAccessKeyCard } from '@/popup/components/near/access-keys/NearAccessKeyCard'
 import { displayNearActivityPublicKey } from '@/popup/components/near/access-keys/display-near-access-key'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
 import { NearKeySecurityStatus } from '@/popup/components/near/access-keys/NearKeySecurityStatus'
 import { NearKeyTypeSelector } from '@/popup/components/near/access-keys/NearKeyTypeSelector'
-import { AddKeyChoices, ImportKeyChoices } from '@/popup/pages/near/access-keys/NearAccessKeyFlows'
+import {
+  AddKeyChoices,
+  ImportKeyChoices
+} from '@/popup/pages/near/access-keys/near-access-key-flows'
 import {
   AccessKeyPhraseBackup,
   AccessKeyPhraseConfirm

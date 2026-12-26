@@ -34,8 +34,8 @@ import {
   type CustomEvmNetworkForm
 } from '../../services/custom-evm-network-model'
 import { buildNetworkSettingsOptions } from '../../services/chain-settings-options'
-import { RpcEndpoint } from './RpcEndpoint'
-import { PreferredExplorer } from './PreferredExplorer'
+import { RpcEndpoint } from './rpc-endpoint'
+import { PreferredExplorer } from './preferred-explorer'
 
 const fields: readonly {
   key: CustomEvmNetworkField

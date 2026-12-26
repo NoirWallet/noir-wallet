@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { NearKeyOpProgress } from '@/popup/components/near/access-keys/NearKeyOpProgress'
-import { NearAddKeyConfirmForm } from '@/popup/pages/near/access-keys/NearAddKeyConfirmForm'
+import { NearAddKeyConfirmForm } from '@/popup/pages/near/access-keys/near-add-key-confirm-form'
 import { submitNearAccessKeySetPrimary } from '@/popup/pages/near/access-keys/access-key-client'
 import type { ParsedNearAccessKeyList } from '@/popup/pages/near/access-keys/access-key-client'
 import {
@@ -14,12 +14,12 @@ import {
   watchNearAccessKeySecrets,
   type NearAccessKeyCardModel
 } from '@/popup/pages/near/access-keys/access-key-screen'
-import { ExportKeySecret } from '@/popup/pages/near/access-keys/ExportKeySecret'
-import { NearAccessKeysScreen } from '@/popup/pages/near/access-keys/NearAccessKeysScreen'
+import { ExportKeySecret } from '@/popup/pages/near/access-keys/export-key-secret'
+import { NearAccessKeysScreen } from '@/popup/pages/near/access-keys/near-access-keys-screen'
 import {
   RevokeConfirmBody,
   SetPrimaryDialogBody
-} from '@/popup/pages/near/access-keys/NearAccessKeyDialogs'
+} from '@/popup/pages/near/access-keys/near-access-key-dialogs'
 
 const ledgerKey = 'ed25519:4fA2example9k'
 const exportSecret = 'ed25519:export-fixture-secret'

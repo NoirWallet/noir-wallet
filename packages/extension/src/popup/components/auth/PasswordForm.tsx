@@ -8,7 +8,7 @@ import { PASSWORD_POLICY } from '@/config/wallet'
 import { getNewPasswordIssue } from '@/core/wallet/password-policy'
 import { classifyError } from '@/lib/errors'
 import { openModal } from '../../provider/ModalManager'
-import { TermsOfUse } from '../../pages/settings/TermsOfUse'
+import { TermsOfUse } from '../../pages/settings/terms-of-use'
 import { useTranslation } from '@/i18n'
 
 type PasswordFormMode = 'create' | 'import' | 'change'

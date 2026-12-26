@@ -92,7 +92,7 @@ import {
   type LedgerNearBoundSelection,
   type LedgerNearBoundState
 } from '../../services/ledger-near-bound-accounts'
-import { LedgerAccountPicker } from './LedgerAccountPicker'
+import { LedgerAccountPicker } from './ledger-account-picker'
 import {
   ledgerAppName,
   ledgerDeviceStatus,

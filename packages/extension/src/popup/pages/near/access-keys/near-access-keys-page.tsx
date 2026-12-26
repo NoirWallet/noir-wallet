@@ -42,7 +42,7 @@ import {
   watchNearAccessKeySecrets,
   type NearAccessKeyCardModel
 } from './access-key-screen'
-import { NearAccessKeyAddBody, NearAccessKeyImportBody } from './NearAccessKeyFlows'
+import { NearAccessKeyAddBody, NearAccessKeyImportBody } from './near-access-key-flows'
 import {
   NEAR_ACCESS_KEY_LABEL_MAX_LENGTH,
   NEAR_ACCESS_KEY_LABELS_STORAGE_KEY,
@@ -54,9 +54,9 @@ import {
   type NearAccessKeyLabelEntry,
   type NearAccessKeyLabelScope
 } from '@/core/chains/near/access-keys/labels'
-import { RevokeConfirmBody } from './NearAccessKeyDialogs'
-import { NearAccessKeysScreen } from './NearAccessKeysScreen'
-import { SecretReveal } from './SecretReveal'
+import { RevokeConfirmBody } from './near-access-key-dialogs'
+import { NearAccessKeysScreen } from './near-access-keys-screen'
+import { SecretReveal } from './secret-reveal'
 import { useNearAccessKeyRoute } from './use-near-access-key-route'
 
 type LabelEdit = {

@@ -22,7 +22,7 @@ if (new URLSearchParams(window.location.search).get('surface') === 'side-panel')
 
 async function loadApp() {
   await initializeRuntimeNetwork()
-  return (await import('./App')).default
+  return (await import('./app')).default
 }
 
 async function bootstrap() {

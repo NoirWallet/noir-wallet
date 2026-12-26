@@ -30,7 +30,7 @@ import { accountNetworksClient } from '@/popup/services/account-networks-client'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
 import { useOnboardingStore } from '@/store/onboarding-store'
 import { useWalletStore } from '@/store/wallet-store'
-import { NearImportAccountPage } from './NearImportAccountPage'
+import { NearImportAccountPage } from './near-import-account-page'
 import { nearOpenPageDecision, type NearOpenPageWrite } from './near-open-page-decision'
 import {
   namedAccountCreationView,

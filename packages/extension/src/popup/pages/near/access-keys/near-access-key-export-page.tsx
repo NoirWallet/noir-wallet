@@ -18,7 +18,7 @@ import {
   nearAccessKeysScreen,
   watchNearAccessKeySecrets
 } from './access-key-screen'
-import { ExportKeySecret } from './ExportKeySecret'
+import { ExportKeySecret } from './export-key-secret'
 import { useNearAccessKeyRoute } from './use-near-access-key-route'
 
 export function NearAccessKeyExportPage() {

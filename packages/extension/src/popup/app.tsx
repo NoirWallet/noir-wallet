@@ -31,19 +31,19 @@ import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 import { Home } from './pages/home/page'
 
 // Onboarding Pages
-import { Welcome } from './pages/onboarding/Welcome'
-import { Password } from './pages/onboarding/Password'
-import { SecureWallet } from './pages/onboarding/SecureWallet'
-import { ViewPhrase } from './pages/onboarding/ViewPhrase'
-import { ConfirmPhrase } from './pages/onboarding/ConfirmPhrase'
-import { Congratulations } from './pages/onboarding/Congratulations'
-import { NearNamedAccountPage } from './pages/near/NearNamedAccountPage'
-import { ImportWordCount } from './pages/onboarding/ImportWordCount'
-import { CreateWordCount } from './pages/onboarding/CreateWordCount'
-import { ImportWallet } from './pages/onboarding/ImportWallet'
-import { ImportAccounts } from './pages/onboarding/ImportAccounts'
-import { ImportPassword } from './pages/onboarding/ImportPassword'
-import { Unlock } from './pages/onboarding/Unlock'
+import { Welcome } from './pages/onboarding/welcome'
+import { Password } from './pages/onboarding/password'
+import { SecureWallet } from './pages/onboarding/secure-wallet'
+import { ViewPhrase } from './pages/onboarding/view-phrase'
+import { ConfirmPhrase } from './pages/onboarding/confirm-phrase'
+import { Congratulations } from './pages/onboarding/congratulations'
+import { NearNamedAccountPage } from './pages/near/near-named-account-page'
+import { ImportWordCount } from './pages/onboarding/import-word-count'
+import { CreateWordCount } from './pages/onboarding/create-word-count'
+import { ImportWallet } from './pages/onboarding/import-wallet'
+import { ImportAccounts } from './pages/onboarding/import-accounts'
+import { ImportPassword } from './pages/onboarding/import-password'
+import { Unlock } from './pages/onboarding/unlock'
 
 // Account Pages
 import { AccountList } from './pages/account/list/page'
@@ -54,10 +54,10 @@ import { ZcashSettings } from './pages/account/zcash-setting/page'
 import { ImportPrivateKey } from './pages/account/import-private-key/page'
 import { ExportPrivateKey } from './pages/account/export-private-key/page'
 import { ExportViewingKey } from './pages/account/export-viewing-key/page'
-import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
-import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
-import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
-import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
+import { NearAccessKeysPage } from './pages/near/access-keys/near-access-keys-page'
+import { NearAccessKeyAddPage } from './pages/near/access-keys/near-access-key-add-page'
+import { NearAccessKeyImportPage } from './pages/near/access-keys/near-access-key-import-page'
+import { NearAccessKeyExportPage } from './pages/near/access-keys/near-access-key-export-page'
 
 // Transaction Pages
 import { Send } from './pages/send/send-page'
@@ -75,41 +75,41 @@ import { SwapRoute } from './pages/swap/page'
 import { GasStation } from './pages/gas-station/page'
 
 // Hardware Wallet Pages (full-tab flows)
-import { KeystoneConnect } from './pages/hardware/KeystoneConnect'
-import { HardwareConnect } from './pages/hardware/HardwareConnect'
+import { KeystoneConnect } from './pages/hardware/keystone-connect'
+import { HardwareConnect } from './pages/hardware/hardware-connect'
 import { INCOGNITO_DEVICE_ROUTE } from '@/lib/hardware-incognito-device'
-import { KeystoneSign } from './pages/hardware/KeystoneSign'
-import { KeystoneTransferSign } from './pages/hardware/KeystoneTransferSign'
+import { KeystoneSign } from './pages/hardware/keystone-sign'
+import { KeystoneTransferSign } from './pages/hardware/keystone-transfer-sign'
 
 // DApp Pages
 import { Approval } from './pages/dapp/approval/page'
-import { EvmWalletChoice } from './pages/dapp/EvmWalletChoice'
-import { DAppConnections } from './pages/dapp/DAppConnections'
+import { EvmWalletChoice } from './pages/dapp/evm-wallet-choice'
+import { DAppConnections } from './pages/dapp/dapp-connections'
 
 // Settings Pages
-import { Settings } from './pages/settings/Settings'
-import { General } from './pages/settings/General'
-import { Networks } from './pages/settings/Networks'
-import { DefaultEvmWallet } from './pages/settings/DefaultEvmWallet'
-import { ManageTokens } from './pages/settings/ManageTokens'
-import { SecurityPrivacy } from './pages/settings/SecurityPrivacy'
-import { ZeroIndexerNodes } from './pages/settings/ZeroIndexerNodes'
-import { ChangePassword } from './pages/settings/ChangePassword'
-import { About } from './pages/settings/About'
-import { Help } from './pages/settings/Help'
-import { DeveloperSettings } from './pages/settings/DeveloperSettings'
-import { AddressBook } from './pages/settings/AddressBook'
-import { TermsOfUse } from './pages/settings/TermsOfUse'
-import { ViewSeedPhrase } from './pages/settings/ViewSeedPhrase'
-import { TaskAuthorizations } from './pages/settings/TaskAuthorizations'
-import { TaskFunding } from './pages/settings/TaskFunding'
-import { TaskWallets } from './pages/TaskWallets'
+import { Settings } from './pages/settings/settings'
+import { General } from './pages/settings/general'
+import { Networks } from './pages/settings/networks'
+import { DefaultEvmWallet } from './pages/settings/default-evm-wallet'
+import { ManageTokens } from './pages/settings/manage-tokens'
+import { SecurityPrivacy } from './pages/settings/security-privacy'
+import { ZeroIndexerNodes } from './pages/settings/zero-indexer-nodes'
+import { ChangePassword } from './pages/settings/change-password'
+import { About } from './pages/settings/about'
+import { Help } from './pages/settings/help'
+import { DeveloperSettings } from './pages/settings/developer-settings'
+import { AddressBook } from './pages/settings/address-book'
+import { TermsOfUse } from './pages/settings/terms-of-use'
+import { ViewSeedPhrase } from './pages/settings/view-seed-phrase'
+import { TaskAuthorizations } from './pages/settings/task-authorizations'
+import { TaskFunding } from './pages/settings/task-funding'
+import { TaskWallets } from './pages/task-wallets'
 import { taskWalletsEnabled } from './hooks/useTaskWallets'
 import { taskFeaturesEnabled } from '@/core/services/task-funding/task-features'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import { VotingRounds } from './pages/voting/VotingRounds'
-import { VotingRound } from './pages/voting/VotingRound'
-import { Update } from './pages/Update'
+import { VotingRounds } from './pages/voting/voting-rounds'
+import { VotingRound } from './pages/voting/voting-round'
+import { Update } from './pages/update'
 
 import { useOnboardingStore } from '@/store/onboarding-store'
 import {
@@ -119,20 +119,20 @@ import {
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
 
-const HardwareIncognito = lazy(() => import('./pages/hardware/HardwareIncognito'))
+const HardwareIncognito = lazy(() => import('./pages/hardware/hardware-incognito'))
 const LedgerConnect = lazy(() =>
-  import('./pages/hardware/LedgerConnect').then(module => ({
+  import('./pages/hardware/ledger-connect').then(module => ({
     default: module.LedgerConnect
   }))
 )
 const LedgerSign = lazy(() =>
-  import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
+  import('./pages/hardware/ledger-sign').then(module => ({ default: module.LedgerSign }))
 )
 const LedgerIncognito = lazy(() =>
-  import('./pages/hardware/LedgerIncognito').then(module => ({ default: module.LedgerIncognito }))
+  import('./pages/hardware/ledger-incognito').then(module => ({ default: module.LedgerIncognito }))
 )
 const NearLedgerAccessKey = lazy(() =>
-  import('./pages/hardware/NearLedgerAccessKey').then(module => ({
+  import('./pages/hardware/near-ledger-access-key').then(module => ({
     default: module.NearLedgerAccessKey
   }))
 )
