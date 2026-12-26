@@ -41,6 +41,7 @@ import { minimumShieldMessage } from '@/popup/services/zcash-send-validation'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { ApprovalWindowLayout } from '@/popup/components/dapp/ApprovalWindowLayout'
 import { MultichainConnectionAccounts } from '@/popup/components/dapp/MultichainConnectionAccounts'
+import { ShieldedBalanceSwitch } from '@/popup/components/dapp/ShieldedBalanceSwitch'
 import { ZcashConnectionAddresses } from '@/popup/components/dapp/ZcashConnectionAddresses'
 import {
   toggleMultichainConnectionAccount,
@@ -282,6 +283,7 @@ export function Approval() {
   >(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [selectedScopes, setSelectedScopes] = useState<Record<string, string[]>>({})
+  const [shareShieldedBalance, setShareShieldedBalance] = useState(false)
   const [editingAccounts, setEditingAccounts] = useState(false)
   const { copyToClipboard, showToast: showCopyToast, isCopied } = useCopyToClipboard()
 
@@ -698,6 +700,7 @@ export function Approval() {
         }
       }
       setSelectedScopes(scopeSelections)
+      setShareShieldedBalance(requestData.shareShieldedBalance === true)
       setLoadedRequest(parsed.request)
     })
 
@@ -858,7 +861,8 @@ export function Approval() {
           ...(MULTI_ACCOUNT_CONNECT_ACTIONS.has(action) && (data.accounts?.length ?? 0) > 0
             ? { selectedIds }
             : {}),
-          ...(isMultichainConnect ? { selectedScopes } : {})
+          ...(isMultichainConnect ? { selectedScopes } : {}),
+          ...(typeof data.shareShieldedBalance === 'boolean' ? { shareShieldedBalance } : {})
         })) as { success?: boolean; error?: string; review?: unknown } | undefined
         if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
         if (hasShieldDepositFee && response?.review !== undefined) {
@@ -1015,6 +1019,17 @@ export function Approval() {
       ? t(count === 1 ? 'dapp.selectedEvmAccount' : 'dapp.selectedEvmAccounts', { count })
       : t(count === 1 ? 'dapp.selectedAccount' : 'dapp.selectedAccounts', { count })
 
+  const choosesShieldedBalance = typeof data.shareShieldedBalance === 'boolean'
+  const shieldedBalanceSwitch = choosesShieldedBalance && (
+    <ShieldedBalanceSwitch
+      checked={shareShieldedBalance}
+      disabled={isLoading}
+      onChange={setShareShieldedBalance}
+    />
+  )
+  const connectionAccess =
+    choosesShieldedBalance && !shareShieldedBalance ? t('dapp.viewPublicBalances') : undefined
+
   const renderContent = () => {
     switch (action) {
       case 'multichainConnect': {
@@ -1043,7 +1058,8 @@ export function Approval() {
               onTogglePermission={toggleScopeAccount}
             />
 
-            <ConnectionPermissionSummary />
+            {shieldedBalanceSwitch}
+            <ConnectionPermissionSummary access={connectionAccess} />
           </div>
         )
       }
@@ -1373,7 +1389,8 @@ export function Approval() {
               </WarningBox>
             )}
 
-            {!editingAccounts && <ConnectionPermissionSummary />}
+            {!editingAccounts && shieldedBalanceSwitch}
+            {!editingAccounts && <ConnectionPermissionSummary access={connectionAccess} />}
           </div>
         )
       }

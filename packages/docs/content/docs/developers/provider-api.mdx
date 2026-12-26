@@ -142,7 +142,8 @@ With no argument, the top-level balance belongs to the active primary account. P
 ```ts
 type Balance = {
   transparent: string
-  shielded: string
+  shielded?: string
+  shieldedHidden?: true
   bonsai?: string
   total?: string
   spendable?: string
@@ -167,6 +168,10 @@ is the Quantum-Safe balance, including pending funds. `total` already includes `
 `synced: false` marks a zero fallback without current synced data. When the wallet is locked,
 `getBalance()` rejects.
 
+`shieldedHidden: true` means that the user does not share their shielded balance with your site,
+which is the default for a new connection. `shielded`, `total`, `spendable`, and `available` are
+then absent. Do not treat them as zero: the user can still pay from Shield.
+
 <Callout type="warn">
   `available` and `spendable` exclude pending funds but are not destination-specific post-fee Max
   values. Use `getMaxTransfer()` for an exact send limit.
@@ -187,7 +192,8 @@ getMaxTransfer(params: MaxTransferParams): Promise<{
 }>
 ```
 
-Calculates send-max without opening approval. The connected wallet must be unlocked.
+Calculates send-max without opening approval. The connected wallet must be unlocked. A `"shielded"`
+maximum rejects while the user does not share their shielded balance with your site.
 
 - `to: string` — destination on the installed network.
 - `memo?: string` — shielded recipients only; at most 512 UTF-8 bytes. Omit for Bonsai transfers.

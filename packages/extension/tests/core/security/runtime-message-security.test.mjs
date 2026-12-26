@@ -474,6 +474,16 @@ test.describe('Runtime message security', () => {
         'caip25-approval'
       )
     ).toThrow(/Rejected approval/)
+    const choice = { type: 'DAPP_APPROVAL_RESULT', requestId: 'connect', success: true }
+    expect(
+      parseDAppApprovalResultMessage({ ...choice, shareShieldedBalance: false }, 'connect')
+    ).toEqual({ ...choice, shareShieldedBalance: false })
+    for (const invalid of [
+      { ...choice, shareShieldedBalance: 'yes' },
+      { ...choice, success: false, shareShieldedBalance: true }
+    ]) {
+      expect(() => parseDAppApprovalResultMessage(invalid, 'connect')).toThrow()
+    }
   })
 
   test('separates extension pages, service workers, and content scripts', () => {

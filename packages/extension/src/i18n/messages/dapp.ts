@@ -138,6 +138,17 @@ export const dappMessages = {
     '선택한 주소와 잔액을 볼 수 있습니다.',
     '查看所選地址和餘額。'
   ],
+  viewPublicBalances: [
+    'View selected addresses and public balances.',
+    '선택한 주소와 공개 잔액을 볼 수 있습니다.',
+    '查看所選地址和公開餘額。'
+  ],
+  shareShieldedBalance: ['Share shielded ZEC balance', '보호된 ZEC 잔액 공유', '分享隱私 ZEC 餘額'],
+  shieldedBalanceChoiceFailed: [
+    'Unable to change balance sharing',
+    '잔액 공유 설정을 변경할 수 없습니다',
+    '無法變更餘額分享設定'
+  ],
   approvalRequired: [
     'Transactions and signatures still require your approval.',
     '거래와 서명에는 여전히 회원님의 승인이 필요합니다.',
