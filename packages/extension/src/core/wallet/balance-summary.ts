@@ -139,3 +139,11 @@ export function toZcashProviderBalance(balance?: ZcashBalance | null) {
   const { transparent, shielded, bonsai, total, spendable, available } = balance
   return { transparent, shielded, bonsai: bonsai ?? '0', total, spendable, available }
 }
+
+/** Leaves out the shielded amount and every figure that would reveal it, instead of a zero. */
+export function hideShieldedProviderBalance({
+  transparent,
+  bonsai
+}: ReturnType<typeof toZcashProviderBalance>) {
+  return { transparent, bonsai, shieldedHidden: true as const }
+}

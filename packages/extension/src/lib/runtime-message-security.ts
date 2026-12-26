@@ -122,6 +122,7 @@ export interface DAppApprovalResultMessage {
   readonly feeZats?: number
   readonly selectedIds?: readonly string[]
   readonly selectedScopes?: Readonly<Record<string, readonly string[]>>
+  readonly shareShieldedBalance?: boolean
   readonly transferPrivacyRevision?: number
 }
 
@@ -576,6 +577,7 @@ const TRUSTED_RUNTIME_SCHEMAS: Readonly<
   },
   CONNECT_CURRENT_ACCOUNT_TO_DAPP: { required: { origin: isShortString } },
   DISCONNECT_DAPP: { required: { origin: isShortString } },
+  SET_DAPP_SHIELDED_BALANCE_SHARED: { required: { origin: isShortString, shared: isBoolean } },
   GET_TASK_AUTHORIZATIONS: {},
   HAS_TASKS: {},
   REVOKE_TASK_AUTHORIZATION: {
@@ -1239,6 +1241,7 @@ const TRUSTED_RUNTIME_CONTEXTS: Readonly<Record<string, readonly OwnExtensionSen
     SET_CURRENT_DAPP_EVM_NETWORK: ['extension-page'],
     CONNECT_CURRENT_ACCOUNT_TO_DAPP: ['extension-page'],
     DISCONNECT_DAPP: ['extension-page'],
+    SET_DAPP_SHIELDED_BALANCE_SHARED: ['extension-page'],
     GET_TASK_AUTHORIZATIONS: ['extension-page'],
     HAS_TASKS: ['extension-page'],
     REVOKE_TASK_AUTHORIZATION: ['extension-page'],
@@ -1963,6 +1966,7 @@ export function parseDAppApprovalResultMessage(
     'feeZats',
     'selectedIds',
     'selectedScopes',
+    'shareShieldedBalance',
     'transferPrivacyRevision'
   ])
   if (
@@ -2000,6 +2004,9 @@ export function parseDAppApprovalResultMessage(
       (value.transferPrivacyRevision as number) < 0)
   ) {
     throw new Error('Invalid transfer privacy revision')
+  }
+  if (value.shareShieldedBalance !== undefined && typeof value.shareShieldedBalance !== 'boolean') {
+    throw new Error('Invalid shielded balance choice')
   }
   if (
     value.selectedIds !== undefined &&
@@ -2039,6 +2046,7 @@ export function parseDAppApprovalResultMessage(
       value.feeZats !== undefined ||
       value.selectedIds !== undefined ||
       value.selectedScopes !== undefined ||
+      value.shareShieldedBalance !== undefined ||
       value.transferPrivacyRevision !== undefined)
   ) {
     throw new Error('Rejected approval cannot include approval data')
@@ -2058,6 +2066,9 @@ export function parseDAppApprovalResultMessage(
       ? {}
       : { selectedIds: Object.freeze([...(value.selectedIds as string[])]) }),
     ...(selectedScopes === undefined ? {} : { selectedScopes }),
+    ...(value.shareShieldedBalance === undefined
+      ? {}
+      : { shareShieldedBalance: value.shareShieldedBalance as boolean }),
     ...(value.transferPrivacyRevision === undefined
       ? {}
       : { transferPrivacyRevision: value.transferPrivacyRevision as number })

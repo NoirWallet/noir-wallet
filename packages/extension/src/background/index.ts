@@ -5691,6 +5691,14 @@ const handleRuntimeMessage: Parameters<typeof chrome.runtime.onMessage.addListen
     return true
   }
 
+  if (message.type === 'SET_DAPP_SHIELDED_BALANCE_SHARED') {
+    dappManager
+      .setShieldedBalanceShared(message.origin, message.shared)
+      .then(() => sendResponse({ success: true }))
+      .catch(error => sendResponse({ error: error.message }))
+    return true
+  }
+
   if (message.type === 'GET_TASK_AUTHORIZATIONS') {
     taskAuthorizations
       .list()

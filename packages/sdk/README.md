@@ -50,7 +50,7 @@ async function readAccounts(connection: ZcashConnectResult) {
 const accounts = existing ? await readAccounts(existing) : []
 ```
 
-`getBalance(id)` selects one authorized account for the top-level balance. A locked wallet rejects balance reads. Treat `synced: false` and a missing `bonsai` field as unavailable data, not zero. The Bonsai balance includes pending funds and already counts toward `total`, but not `spendable` or `available`.
+`getBalance(id)` selects one authorized account for the top-level balance. A locked wallet rejects balance reads. Treat `synced: false` and a missing `bonsai` field as unavailable data, not zero. `shieldedHidden: true` means that the user does not share their shielded balance: `shielded`, `total`, `spendable`, and `available` are absent. The Bonsai balance includes pending funds and already counts toward `total`, but not `spendable` or `available`.
 
 On [`accountsChanged`](https://docs.zknoir.com/developers/accounts-and-events), clear stale account data and read the connection again. Remove listeners during cleanup. Call `zcash.disconnect()` to revoke access.
 

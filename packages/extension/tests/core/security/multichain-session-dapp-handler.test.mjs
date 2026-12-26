@@ -31,6 +31,7 @@ function proposal(scope = { chainId: ethereum, chainName: 'Ethereum', iconChain:
 
 function createHandler({
   selectedIds,
+  readShieldedBalanceAnswer = () => undefined,
   selectScopes = choices =>
     selectedIds
       ? { evm: selectedIds }
@@ -74,6 +75,7 @@ function createHandler({
       canAutoConnectSession: async () => false,
       getAllConnections: async () => [],
       getAuthorizationRevision: async () => 4,
+      getShieldedBalanceChoice: async () => false,
       getCaip25Session: async () => stored,
       getChainAuthorization: async (_origin, chainId) =>
         stored?.scopes.some(scope => scope.chainId === chainId)
@@ -97,7 +99,8 @@ function createHandler({
         return {
           approved: true,
           requestId: 'approval-1',
-          selectedScopes: selectScopes(data.scopes)
+          selectedScopes: selectScopes(data.scopes),
+          shareShieldedBalance: readShieldedBalanceAnswer()
         }
       },
       broadcastProviderEvent: async (...args) => {
@@ -380,6 +383,7 @@ test('multichain Connect offers other wallets without granting an unchecked or s
       executionAccounts: activeChain === ethereum ? [address] : [],
       manager: {
         getAuthorizationRevision: async () => 1,
+        getShieldedBalanceChoice: async () => false,
         getCaip25Session: async () => written?.session ?? null,
         getChainAuthorization: async (_origin, chainId) =>
           written?.authorizations.find(item => item.chainId === chainId),
@@ -498,6 +502,7 @@ function firstPartyFixture({ executionAccounts, executionMode = 'main' } = {}) {
     manager,
     readFirstPartySnapshot: async () => state.snapshot,
     readZcashAccounts: async () => state.zcashAddresses,
+    readShieldedBalanceAnswer: () => state.shieldedBalanceAnswer,
     ...(executionAccounts === undefined ? {} : { executionAccounts })
   }
   return {
@@ -664,7 +669,7 @@ test('notifications based on stored authorization update the mode address withou
 })
 
 test('official Connect all skips connection approval while third-party Connect retains it', async () => {
-  const { handler, manager, approvals, zcash } = firstPartyFixture()
+  const { handler, manager, state, approvals, zcash } = firstPartyFixture()
   const request = {
     method: 'wallet_createSession',
     params: {
@@ -689,6 +694,21 @@ test('official Connect all skips connection approval while third-party Connect r
   ).toBeNull()
   await handler.request(request, 'https://untrusted.example', {})
   expect(approvals).toHaveLength(1)
+
+  expect(await manager.sharesShieldedBalance(origin)).toBe(true)
+  state.snapshot.accounts[zcash] = [{ reference, address: 'u1publicfixture' }]
+  const scopes = { [zcash]: { methods: ['zcash_getBalance'], notifications: [] } }
+  for (const answer of [undefined, true, false]) {
+    state.shieldedBalanceAnswer = answer
+    await handler.request({ ...request, params: { scopes } }, 'https://untrusted.example', {})
+    expect(await manager.sharesShieldedBalance('https://untrusted.example')).toBe(answer === true)
+  }
+  expect(approvals.map(({ data }) => data.shareShieldedBalance)).toEqual([
+    undefined,
+    false,
+    false,
+    true
+  ])
 })
 
 test('automatic refresh preserves chain revocation and declines changed or locked snapshots', async () => {

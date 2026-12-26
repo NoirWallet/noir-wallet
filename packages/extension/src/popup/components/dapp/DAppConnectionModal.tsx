@@ -7,20 +7,31 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { ChainIcon } from '../common/ChainIcon'
 import { InlineError } from '../common/InlineError'
+import { ShieldedBalanceSwitch } from './ShieldedBalanceSwitch'
 import { useDAppConnection } from '@/popup/hooks/useDAppConnection'
 import { useDialog } from '@/popup/hooks/useDialog'
-import { presentDAppPermissions } from '@/popup/services/dapp-connection-presentation'
+import {
+  presentDAppPermissions,
+  presentShieldedBalanceChoice
+} from '@/popup/services/dapp-connection-presentation'
 import { dappSiteLabel } from '@/popup/services/dapp-site'
 import { cn } from '@/lib/utils'
 import { toast } from '@/store/toast-store'
 
 export function DAppConnectionModal() {
   const { t } = useTranslation()
-  const { connectedDApps, loading, connectionError, refreshConnectedDApps, disconnectDApp } =
-    useDAppConnection()
+  const {
+    connectedDApps,
+    loading,
+    connectionError,
+    refreshConnectedDApps,
+    disconnectDApp,
+    setShieldedBalanceShared
+  } = useDAppConnection()
   const { confirm } = useDialog()
   const [disconnecting, setDisconnecting] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
+  const [savingChoice, setSavingChoice] = useState(false)
   const networkMode = useWalletStore(state => state.currentNetwork)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
 
@@ -46,6 +57,17 @@ export function DAppConnectionModal() {
       toast.error(t('dapp.disconnectFailed'))
     } finally {
       setDisconnecting(null)
+    }
+  }
+
+  const handleShieldedBalanceChange = async (origin: string, shared: boolean) => {
+    setSavingChoice(true)
+    try {
+      await setShieldedBalanceShared(origin, shared)
+    } catch {
+      toast.error(t('dapp.shieldedBalanceChoiceFailed'))
+    } finally {
+      setSavingChoice(false)
     }
   }
 
@@ -82,6 +104,7 @@ export function DAppConnectionModal() {
                 network: networkMode,
                 endpointSettings
               })
+              const shieldedBalanceShared = presentShieldedBalanceChoice(dapp)
               return (
                 <div key={dapp.origin}>
                   <div className="flex min-h-[68px] items-center gap-3 px-4 py-2">
@@ -163,6 +186,15 @@ export function DAppConnectionModal() {
                           {permission.accountCount > 1 && <span>· {permission.accountCount}</span>}
                         </span>
                       ))}
+                    </div>
+                  )}
+                  {isExpanded && shieldedBalanceShared !== null && (
+                    <div className="px-4 pb-3 pl-[61px]">
+                      <ShieldedBalanceSwitch
+                        checked={shieldedBalanceShared}
+                        disabled={savingChoice || disconnecting !== null}
+                        onChange={shared => void handleShieldedBalanceChange(dapp.origin, shared)}
+                      />
                     </div>
                   )}
                 </div>
