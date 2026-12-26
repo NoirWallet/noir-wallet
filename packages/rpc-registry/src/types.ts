@@ -4,6 +4,14 @@ export const BONSAI_CHECKS = [
   'GetTaddressTransactions'
 ] as const
 
+export const PRIVATE_MAINNET = 'zcash-mainnet-private'
+
+export function probeErrorReason(message?: string): string | undefined {
+  return message?.match(
+    /^(?:HTTP \d+|gRPC status \d+|(?:First message timed out|Timed out) after \d+ms)/
+  )?.[0]
+}
+
 export const CHECK_NAMES = [
   'GetLatestBlock',
   'GetBlockRange',
