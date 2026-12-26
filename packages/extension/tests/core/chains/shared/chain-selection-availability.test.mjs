@@ -99,14 +99,18 @@ describe('Chain selection availability', () => {
     )
   })
 
-  it('keeps Zcash firmware usable and requests EVM and NEAR from Keystone multi-coin firmware', () => {
+  it('only requests Keystone networks with transaction signing support', () => {
     const bundles = buildKeystoneNetworkBundles(DEFAULT_ENABLED_CHAIN_FEATURE_FLAGS)
     assert.deepEqual(bundles.find(bundle => bundle.id === 'zcash').requestedNetworks, ['zcash'])
-    assert.deepEqual(bundles.find(bundle => bundle.id === 'multi-chain').requestedNetworks, [
-      'evm',
-      'near'
-    ])
+    const multiCoin = bundles.find(bundle => bundle.id === 'multi-chain')
+    assert.deepEqual(multiCoin.requestedNetworks, ['evm'])
+    assert.deepEqual(multiCoin.comingSoonNetworks, ['bitcoin'])
     assert.equal(bundles.find(bundle => bundle.id === 'bitcoin-only').disabled, true)
+    const allEnabled = buildKeystoneNetworkBundles(ALL_CHAIN_FEATURE_FLAGS)
+    assert.deepEqual(allEnabled.find(bundle => bundle.id === 'multi-chain').requestedNetworks, [
+      'evm',
+      'bitcoin'
+    ])
 
     const payload = {
       type: 'multi-accounts',
@@ -114,12 +118,15 @@ describe('Chain selection availability', () => {
       keys: [
         { derivationPath: "m/44'/60'/0'", publicKeyHex: '11'.repeat(33) },
         { derivationPath: "m/84'/0'/0'", publicKeyHex: '22'.repeat(33) },
-        { derivationPath: "m/44'/501'/0'", publicKeyHex: '33'.repeat(32) },
+        { derivationPath: "m/44'/397'/0'", publicKeyHex: '55'.repeat(32) },
+        { derivationPath: "m/44'/501'/0'/0'", publicKeyHex: '33'.repeat(32) },
         { derivationPath: "m/44'/195'/0'", publicKeyHex: '44'.repeat(33) }
       ]
     }
     assert.deepEqual(
-      filterKeystoneMultiAccountsPayload(payload, ['evm']).keys.map(key => key.derivationPath),
+      filterKeystoneMultiAccountsPayload(payload, multiCoin.requestedNetworks).keys.map(
+        key => key.derivationPath
+      ),
       ["m/44'/60'/0'"]
     )
   })
