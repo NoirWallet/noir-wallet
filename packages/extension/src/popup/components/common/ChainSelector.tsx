@@ -7,7 +7,6 @@ import { SearchInput } from '../ui/input'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { ChainIcon } from './ChainIcon'
 import { PageHeader } from './PageHeader'
-import { useNavigate } from '../../provider/Router'
 import { useTranslation } from '@/i18n'
 
 export interface ChainSelectorOption {
@@ -26,6 +25,7 @@ interface ChainSelectorProps {
   readonly options: readonly ChainSelectorOption[]
   readonly selectedId?: string | null
   readonly onSelect: (id: string) => void | Promise<void>
+  readonly onManageNetworks?: () => void
   readonly title?: string
   readonly label?: string
   readonly loading?: boolean
@@ -42,6 +42,7 @@ export function ChainSelector({
   options,
   selectedId,
   onSelect,
+  onManageNetworks,
   title: customTitle,
   label,
   loading = false,
@@ -51,7 +52,6 @@ export function ChainSelector({
   enabledFirst = false
 }: ChainSelectorProps) {
   const { t } = useTranslation()
-  const { navigate } = useNavigate()
   const title = customTitle ?? t('common.selectNetwork')
   const [search, setSearch] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -188,22 +188,24 @@ export function ChainSelector({
             </div>
           )}
         </div>
-        <div className="shrink-0 px-4 pt-2 pb-5">
-          <Button
-            type="button"
-            variant="secondary"
-            size="wallet"
-            className="w-full font-normal"
-            disabled={pendingId !== null}
-            onClick={() => {
-              onOpenChange(false)
-              navigate('/networks')
-            }}
-          >
-            <Icon icon="lucide:settings" width={16} height={16} aria-hidden="true" />
-            {t('common.manageNetworks')}
-          </Button>
-        </div>
+        {onManageNetworks && (
+          <div className="shrink-0 px-4 pt-2 pb-5">
+            <Button
+              type="button"
+              variant="secondary"
+              size="wallet"
+              className="w-full font-normal"
+              disabled={pendingId !== null}
+              onClick={() => {
+                onOpenChange(false)
+                onManageNetworks()
+              }}
+            >
+              <Icon icon="lucide:settings" width={16} height={16} aria-hidden="true" />
+              {t('common.manageNetworks')}
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )

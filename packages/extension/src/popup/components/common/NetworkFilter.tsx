@@ -4,6 +4,7 @@ import { Icon } from '@iconify/react'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { ChainIcon } from './ChainIcon'
 import { useTranslation } from '@/i18n'
+import { useNavigate } from '@/popup/provider/Router'
 import {
   deferredChainChoices,
   selectableChainOptions
@@ -25,6 +26,7 @@ export interface NetworkFilterOption {
 
 interface NetworkFilterProps {
   readonly ariaLabelPrefix: string
+  readonly showManageNetworks?: boolean
   readonly options: readonly NetworkFilterOption[]
   readonly selectedIds: readonly string[]
   readonly onSelectionChange: (selectedIds: readonly string[]) => void
@@ -32,11 +34,13 @@ interface NetworkFilterProps {
 
 export function NetworkFilter({
   ariaLabelPrefix,
+  showManageNetworks = false,
   options,
   selectedIds,
   onSelectionChange
 }: NetworkFilterProps) {
   const { t } = useTranslation()
+  const { navigate } = useNavigate()
   const selectableOptions = selectableChainOptions(options, __ENABLED_CHAIN_FEATURE_FLAGS__)
   const availableIds = selectableOptions.map(option => option.id)
   const selectedIdSet = new Set(selectedIds)
@@ -78,6 +82,7 @@ export function NetworkFilter({
       <ChainSelector
         open={open}
         onOpenChange={setOpen}
+        onManageNetworks={showManageNetworks ? () => navigate('/networks') : undefined}
         selectedId={selectedId}
         onSelect={value => onSelectionChange(value === 'all' ? availableIds : [value])}
         options={[
