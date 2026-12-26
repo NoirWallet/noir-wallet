@@ -114,6 +114,7 @@ jobs:
         working-directory: wallet
         env:
           BUILD_CHANNEL: ${{ needs.prepare.outputs.mode == 'candidate' && 'production' || 'beta' }}
+          SERVICE_ENV: production
 
           EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
           RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
