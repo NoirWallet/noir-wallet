@@ -3193,7 +3193,7 @@ export class TaskFundingLoopService {
   }
 
   /**
-   * Sells a token for what it is priced in, or USDT four.meme refunded or bnbZEC for BNB. A token
+   * Sells a token for what the task pays with, or USDT four.meme refunded or bnbZEC for BNB. A token
    * the leg has not yet let the trading contract take is approved first; that approval is the
    * transaction sent this time, and the sale follows on a later call.
    */
@@ -3214,7 +3214,11 @@ export class TaskFundingLoopService {
         ? await planEvmUsdtSale(evm, sale)
         : token === FOUR_MEME_BSC.zec
           ? await planEvmZecSale(evm, sale)
-          : await planEvmTrade(evm, { ...sale, side: 'sell', token }, this.venues)
+          : await planEvmTrade(
+              evm,
+              { ...sale, side: 'sell', token, pay: loop.evmPay === 'zec' ? 'zec' : 'bnb' },
+              this.venues
+            )
     const spender = plan.spender!
     const allowance =
       plan.allowance === undefined
