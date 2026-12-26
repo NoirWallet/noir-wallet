@@ -35,4 +35,11 @@ jobs:
           PREVIEW_RUN_ID: ${{ github.event.workflow_run.id }}
           PREVIEW_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           PREVIEW_EVENT_ACTION: ${{ github.event.action }}
+          PR_APP_ORIGIN: ${{ vars.PR_APP_ORIGIN }}
+          PR_WORKBENCH_ORIGIN: ${{ vars.PR_WORKBENCH_ORIGIN }}
+          EVM_HISTORY_API_ORIGIN: ${{ vars.EVM_HISTORY_API_ORIGIN }}
+          RHEA_SEND_ACCESS_TOKEN: ${{ vars.RHEA_SEND_ACCESS_TOKEN }}
+          RHEA_SWAP_ACCESS_TOKEN: ${{ vars.RHEA_SWAP_ACCESS_TOKEN }}
+          STAGING_RHEA_SEND_ACCESS_TOKEN: ${{ vars.STAGING_RHEA_SEND_ACCESS_TOKEN }}
+          STAGING_RHEA_SWAP_ACCESS_TOKEN: ${{ vars.STAGING_RHEA_SWAP_ACCESS_TOKEN }}
         run: node scripts/extension-preview-comment.mjs
