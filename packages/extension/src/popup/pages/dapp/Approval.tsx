@@ -67,6 +67,8 @@ import {
   type DAppApprovalRequest
 } from '@/popup/services/dapp-approval-request'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
+import { useZcashBalance } from '@/popup/hooks/usePortfolioSnapshot'
+import { getFundingAmountError, getFundingBalance } from '@/core/wallet/funding-balance'
 import { EvmGasFundingApproval } from '@/popup/components/dapp/EvmGasFundingApproval'
 import { ShieldDappApproval } from '@/popup/components/dapp/ShieldDappApproval'
 import { TaskAuthorizationApproval } from '@/popup/components/dapp/TaskAuthorizationApproval'
@@ -441,7 +443,17 @@ export function Approval() {
     enabled: usesFeeTiers && walletReady && hasEnoughShieldingBalance
   })
   const retryFee = usesFeeTiers && feeEstimate.error
-  const preparationError = retryFee && !feeEstimate.retryable ? feeEstimate.errorMessage : null
+  // ZEC that has arrived but is not confirmed yet counts in the balance, so say why it cannot pay.
+  const zcashBalance = useZcashBalance(currentNetwork, currentWalletId, currentAccount?.id ?? null)
+  const waitingForConfirmations =
+    isSend &&
+    feeEstimate.insufficientBalance &&
+    getFundingAmountError(data.amount, getFundingBalance(zcashBalance, fundingSource)) === 'pending'
+  const preparationError = !retryFee
+    ? null
+    : waitingForConfirmations
+      ? t('transaction.pendingFunds')
+      : feeEstimate.errorMessage
   const tieredFeeReady =
     !!feeEstimate.feeQuote &&
     feeEstimate.feeQuote.expiresAt > Date.now() &&
