@@ -10,7 +10,7 @@ import {
   CredentialLifecycleCoordinator,
   type ExportTaskKeysInput,
   type ExportWalletPrivateKeyInput
-} from '../../../src/background/credential-lifecycle'
+} from '../../../src/background/wallet/credential-lifecycle'
 import { KeyringError } from '../../../src/core/keyring/protocol/errors'
 import { createLedgerMultichainHardwareCredential } from '../../../src/core/wallet/ledger-hardware-credential'
 import { CredentialAuthenticationError } from '../../../src/infrastructure/keyring/credential-envelope-authentication'

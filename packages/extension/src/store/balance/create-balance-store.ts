@@ -1,0 +1,37 @@
+import { bitcoinFeatureRuntimePolicy } from '@/background/bootstrap/feature-flags'
+import { backgroundState } from '@/background/bootstrap/runtime-state'
+import { backgroundServices } from '@/background/bootstrap/services'
+import {
+  readTokenDisplayPolicy,
+  refreshDetectedEvmAssetsForActiveAccount
+} from '@/background/bootstrap/multichain-runtime'
+import { credentialSession } from '@/background/wallet/credential-session'
+import { BalanceStore } from './background'
+
+export function createBalanceStore(): BalanceStore {
+  return new BalanceStore({
+    bitcoinAddressBalancesEnabled: bitcoinFeatureRuntimePolicy.newOperationsEnabled,
+    ready: () => backgroundServices.multichainStartupReady,
+    hasUnlockSession: () =>
+      backgroundState.networkRestartRequired || backgroundState.walletLockCleanupPending
+        ? Promise.resolve(false)
+        : credentialSession.hasUnlockSession(),
+    readConfidentialSource: () => backgroundState.confidentialFundingCoordinator,
+    readTokenDisplayPolicy,
+    readAssetInventory: model => ({
+      userAssets: backgroundState.userEvmAssetRecords,
+      detectedAssets: backgroundState.detectedEvmAssetRecords,
+      protocolAssets: Object.freeze([
+        ...backgroundState.intentsProtocolAssets,
+        ...(backgroundState.confidentialFundingCoordinator?.getPortfolioAssetDefinitions(model) ??
+          [])
+      ])
+    }),
+    discoverTokens: refreshDetectedEvmAssetsForActiveAccount,
+    observe: () => {
+      void backgroundServices.assetPriceStore
+        .then(store => store.onPortfolioChanged())
+        .catch(() => {})
+    }
+  })
+}

@@ -32,7 +32,7 @@ import {
   mergeAssetMarketChanges
 } from '../../../src/store/price/sources.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'
-import { BackgroundSwapTokenCatalog } from '../../../src/background/swap-token-catalog.ts'
+import { BackgroundSwapTokenCatalog } from '../../../src/background/swap/swap-token-catalog.ts'
 import {
   hasRetryablePortfolioPriceGap,
   summarizePortfolioFiat

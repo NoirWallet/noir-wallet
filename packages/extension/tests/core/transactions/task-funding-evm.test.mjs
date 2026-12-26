@@ -31,10 +31,10 @@ import {
   ChromeTaskFundingLoopStore,
   TaskFundingLoopService,
   TaskRefusedError
-} from '../../../src/background/task-funding-loop.ts'
-import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task-pea.ts'
-import { toCaip25ErrorShape } from '../../../src/background/multichain-session-dapp-handler.ts'
-import { WorkbenchDAppHandler } from '../../../src/background/workbench-dapp-handler.ts'
+} from '../../../src/background/task/task-funding-loop.ts'
+import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task/task-pea.ts'
+import { toCaip25ErrorShape } from '../../../src/background/dapp/multichain-session-dapp-handler.ts'
+import { WorkbenchDAppHandler } from '../../../src/background/dapp/workbench/workbench-dapp-handler.ts'
 import {
   createEvmJsonRpcReader,
   createTokenVenueCache,

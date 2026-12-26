@@ -5,11 +5,11 @@ import { readFileSync } from 'node:fs'
 const describe = it.describe
 
 const backgroundSource = readFileSync(
-  new URL('../../../src/background/index.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/background-zcash-tx.ts', import.meta.url),
   'utf-8'
 )
 const monitorSource = readFileSync(
-  new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
+  new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
   'utf-8'
 )
 const resultPageSource = [
@@ -36,11 +36,11 @@ const transactionDetailSource = readFileSync(
   'utf-8'
 )
 const zcashMonitorSource = readFileSync(
-  new URL('../../../src/background/zcash-tx-monitor.ts', import.meta.url),
+  new URL('../../../src/background/chains/zcash/zcash-tx-monitor.ts', import.meta.url),
   'utf-8'
 )
 const txSyncSource = readFileSync(
-  new URL('../../../src/background/tx-sync.ts', import.meta.url),
+  new URL('../../../src/background/transactions/tx-sync.ts', import.meta.url),
   'utf-8'
 )
 const resultStoreSource = readFileSync(
@@ -63,7 +63,7 @@ const swapReviewSource = readFileSync(
   'utf-8'
 )
 const dappHandlerSource = readFileSync(
-  new URL('../../../src/background/dapp-handler.ts', import.meta.url),
+  new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
   'utf-8'
 )
 

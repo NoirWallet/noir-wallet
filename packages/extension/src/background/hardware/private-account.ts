@@ -42,8 +42,8 @@ import {
 import { InFlightRequests } from '@/lib/async-utils'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { withUndeletedWalletAccountMetadata } from '@/lib/wallet-metadata-storage'
-import type { AccountNetworksCatalog } from '../account-networks'
-import { credentialSession } from '../credential-session'
+import type { AccountNetworksCatalog } from '../account/account-networks'
+import { credentialSession } from '../wallet/credential-session'
 
 const keyring = {
   storageRepository: new IndexedDbStorageV2Repository(),

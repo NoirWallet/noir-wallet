@@ -14,7 +14,7 @@ import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-act
 import { useSwapPageStore } from '@/popup/pages/swap/store/swap-page-store'
 import type { usePublicIncognitoSwap } from '@/popup/pages/swap/hooks/use-public-incognito-swap'
 import type { useSwapQuoteReview } from '@/popup/pages/swap/hooks/use-swap-quote-review'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/background/swap/swap-approval-continuation'
 import type { TransactionGraph } from '@/core/transactions/domain'
 
 type PublicSwap = ReturnType<typeof usePublicIncognitoSwap>

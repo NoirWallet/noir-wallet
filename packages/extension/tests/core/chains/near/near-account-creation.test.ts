@@ -20,17 +20,17 @@ import {
   submitNearAccountCreation,
   type NearAccountCreationRejectionReason
 } from '../../../../src/infrastructure/chains/near/account-creation/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
-import { selectNearAccountCreationKey } from '../../../../src/background/near/near-account-creation-key.ts'
+import { observeNearAccountAccess } from '../../../../src/background/chains/near/near-account-access-observation.ts'
+import { selectNearAccountCreationKey } from '../../../../src/background/chains/near/near-account-creation-key.ts'
 import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/chains/near/near-identity-pin.ts'
 import {
   NEAR_CHAIN_OPEN_RECEIPT_SESSION_KEY,
   createNearChainOpener,
   type NearChainOpenKeys
-} from '../../../../src/background/near/near-chain-open.ts'
+} from '../../../../src/background/chains/near/near-chain-open.ts'
 import {
   NEAR_ACCOUNT_CREATION_INTENT_STORAGE_KEY,
   NEAR_ACCOUNT_CREATION_POLL_INTERVAL_MS,
@@ -41,7 +41,7 @@ import {
   type NearAccountCreationChain,
   type NearAccountCreationDiagnosticStage,
   type NearAccountCreationKeyMaterial
-} from '../../../../src/background/near/near-named-account.ts'
+} from '../../../../src/background/chains/near/near-named-account.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../../src/lib/runtime-message-security.ts'
 
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'

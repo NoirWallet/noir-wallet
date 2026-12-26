@@ -3,9 +3,9 @@ import { it } from 'node:test'
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../src/background/rhea-swap-service.ts'
+} from '../../../src/background/swap/rhea/rhea-swap-service.ts'
 import { toRheaSwapToken } from '../../../src/core/services/rhea-swap/index.ts'
-import { RheaSwapCatalogClient } from '../../../src/background/rhea-swap-catalog-client.ts'
+import { RheaSwapCatalogClient } from '../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
 import { normalizeFromTokenList } from '../../../src/services/swap/rhea-swap-token-catalog.ts'
 import { RheaSwapApi } from '../../../src/services/swap/rhea-swap-api.ts'
 import {

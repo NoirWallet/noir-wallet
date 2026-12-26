@@ -6,10 +6,10 @@ import { PublicKey, TransactionMessage, VersionedTransaction } from '@solana/web
 import { encodeFunctionData, erc20Abi, parseAbi } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 
-const { RheaSwapService } = await import('../../../src/background/rhea-swap-service.ts')
-const { ChromeRheaSwapQuoteStore } = await import('../../../src/background/rhea-swap.ts')
+const { RheaSwapService } = await import('../../../src/background/swap/rhea/rhea-swap-service.ts')
+const { ChromeRheaSwapQuoteStore } = await import('../../../src/background/swap/rhea/rhea-swap.ts')
 const { RheaSwapCatalogClient } =
-  await import('../../../src/background/rhea-swap-catalog-client.ts')
+  await import('../../../src/background/swap/rhea/rhea-swap-catalog-client.ts')
 const { parseOmniAccountResult, parseRheaSwapReviewView } =
   await import('../../../src/core/services/rhea-swap/rhea-swap-runtime.ts')
 const { prepareOmniTradeExecution } =

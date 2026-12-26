@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   createTransactionExecution,
   parsePendingTransaction
-} from '../../../src/background/rhea-swap-transaction.ts'
+} from '../../../src/background/swap/rhea/rhea-swap-transaction.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const sender = '11111111111111111111111111111111'

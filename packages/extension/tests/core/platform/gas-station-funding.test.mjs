@@ -829,7 +829,7 @@ test('Request gas creates one Activity record and continues after the popup is g
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
-    await import('../../../src/background/gas-station-funding-coordinator.ts')
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
   const stored = new Map()
   const storage = {
@@ -919,7 +919,7 @@ test('Request gas signs an unbound recipient instead of checking or binding the 
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
-    await import('../../../src/background/gas-station-funding-coordinator.ts')
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const stored = new Map()
   const storage = {
     async get(key) {
@@ -996,7 +996,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
   const { GasStationFundingCoordinator } =
-    await import('../../../src/background/gas-station-funding-coordinator.ts')
+    await import('../../../src/background/gas-station/gas-station-funding-coordinator.ts')
   const repository = new InMemoryTransactionRepository()
   const stored = new Map()
   const storage = {
@@ -1056,7 +1056,7 @@ test('Request gas marks the same Activity record failed when gas is released', a
 
 test('Gas Station combined Swap starts from the pending Incognito approval', async () => {
   const { continueGasStationFunding } =
-    await import('../../../src/background/gas-station-funding-continuation.ts')
+    await import('../../../src/background/gas-station/gas-station-funding-continuation.ts')
   const owner = `0x${'2'.repeat(40)}`
   const token = `0x${'3'.repeat(40)}`
   const target = `0x${'4'.repeat(40)}`

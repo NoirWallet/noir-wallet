@@ -12,7 +12,7 @@ import { useWalletStore } from '@/store/wallet-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useLockedQuoteStore } from '@/popup/pages/transactions/locked-page/store'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/background/swap/swap-approval-continuation'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type { useLockedQuoteFlow } from '@/popup/pages/transactions/locked-page/hooks/use-locked-quote-flow'
 

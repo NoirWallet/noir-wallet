@@ -165,7 +165,18 @@ export default tseslint.config(
   boundaries(['popup/services/wallet-signing.ts'], ...sharedSigning),
   boundaries(['lib/ledger/**'], keystoneSdk, ...legacy),
   boundaries(['lib/keystone/**'], ledgerSdk, ...legacy),
-  boundaries(['background/index.ts'], ledgerSdk, keystoneSdk, ...legacy, ...hardwareFlow),
+  boundaries(
+    [
+      'background/index.ts',
+      'background/messaging/handlers/pre-init.ts',
+      'background/messaging/handlers/hardware.ts',
+      'background/bootstrap/device-interactions.ts'
+    ],
+    ledgerSdk,
+    keystoneSdk,
+    ...legacy,
+    ...hardwareFlow
+  ),
   boundaries(
     [
       'background/hardware/**',
@@ -179,7 +190,7 @@ export default tseslint.config(
   ),
   boundaries(
     [
-      'background/v1-to-v2-migration.ts',
+      'background/wallet/v1-to-v2-migration.ts',
       'infrastructure/persistence/migrations/**',
       'infrastructure/keyring/migration/{index,*retained-v1-*,keystone-hardware-migration-coordinator,hardware-credential-reconciliation}.ts'
     ],

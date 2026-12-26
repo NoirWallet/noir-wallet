@@ -41,11 +41,11 @@ import type {
   BitcoinAccountSigner,
   BitcoinSigningAccount,
   BitcoinSigningOptions
-} from '../bitcoin-signing'
+} from '../chains/bitcoin/bitcoin-signing'
 import { ledgerBitcoinSigner } from './ledger-bitcoin-dapp-review'
 import { requestKeystoneEvmSignature } from './keystone-evm-message-signing'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
-import { credentialSession } from '../credential-session'
+import { credentialSession } from '../wallet/credential-session'
 
 async function resolveLedgerSigningAccount(
   keyDomainId: KeyDomainId,

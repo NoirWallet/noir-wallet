@@ -2,12 +2,12 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { ConfidentialFundingApi } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import {
   createNearShieldDeposit,
   createNearShieldDepositSigning
-} from '../../../src/background/confidential-funding.ts'
-import { NearConfidentialDepositAdapter } from '../../../src/background/confidential-funding-adapters.ts'
+} from '../../../src/background/confidential/confidential-funding.ts'
+import { NearConfidentialDepositAdapter } from '../../../src/background/confidential/confidential-funding-adapters.ts'
 import {
   createAssetRegistry,
   createInitialProductChainRegistry,

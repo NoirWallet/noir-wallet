@@ -17,11 +17,11 @@ const {
   NativeZecIntentsSwapCoordinator,
   readNativeZecIntentsStatusViewer,
   readNativeZecIntentsSwapStatus
-} = await import('../../../src/background/native-zec-intents-swap.ts')
+} = await import('../../../src/background/swap/native-zec-intents-swap.ts')
 const { ConfidentialFundingApi } =
   await import('../../../src/services/confidential/confidential-funding-api.ts')
 const { BackgroundZcashWalletRuntime } =
-  await import('../../../src/background/zcash-wallet-runtime.ts')
+  await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
 const bonsaiReceiver =
   'tu1kjkuag4ft2928khupdxpmscdsvvq8jdjghrk7kt0du23sqs07qczda959annknsjuts075wrxhj60wvt7y2mr7sx'
 const otherBonsaiReceiver =

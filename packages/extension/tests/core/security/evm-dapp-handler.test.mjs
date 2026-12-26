@@ -10,7 +10,7 @@ import {
 import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
 import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
 
-import { BackgroundEvmDAppHandler } from '../../../src/background/evm-dapp-handler.ts'
+import { BackgroundEvmDAppHandler } from '../../../src/background/dapp/evm/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import { DAppManager } from '../../../src/core/dapp/dapp-manager.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'

@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import {
   observeNearAccountAccess,
   readNearCreationAccessKey
-} from '../../../../src/background/near/near-account-access-observation.ts'
+} from '../../../../src/background/chains/near/near-account-access-observation.ts'
 import { NearRpcError } from '../../../../src/infrastructure/chains/near/near-rpc-client.ts'
 import type {
   NearAccessKeySnapshot,

@@ -3,8 +3,8 @@ import { describe, it } from 'node:test'
 
 import { base58 } from '@scure/base'
 
-import { createNearAccessKeyDraftStore } from '../../../../src/background/near/near-access-key-drafts.ts'
-import { createNearAccessKeyOpStore } from '../../../../src/background/near/near-access-key-ops.ts'
+import { createNearAccessKeyDraftStore } from '../../../../src/background/chains/near/near-access-key-drafts.ts'
+import { createNearAccessKeyOpStore } from '../../../../src/background/chains/near/near-access-key-ops.ts'
 import {
   createNearAccessKeyService,
   NearAccessKeyRequestError,
@@ -12,7 +12,7 @@ import {
   type NearAccessKeyChainPort,
   type NearAccessKeyCryptoPort,
   type NearAccessKeyService
-} from '../../../../src/background/near/near-access-key-service.ts'
+} from '../../../../src/background/chains/near/near-access-key-service.ts'
 import {
   createNearAccessKeyStore,
   type NearAccessKeyRecord,

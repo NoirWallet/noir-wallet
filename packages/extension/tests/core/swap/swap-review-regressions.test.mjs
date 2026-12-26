@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { CombinedEvmSwap } from '../../../src/background/combined-evm-swap.ts'
+import { CombinedEvmSwap } from '../../../src/background/swap/combined-evm-swap.ts'
 import { KeyringError } from '../../../src/core/keyring/ports/index.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { selectWalletOwnedQuoteAssetExecution } from '../../../src/popup/services/quote-deposit-transfer-client.ts'

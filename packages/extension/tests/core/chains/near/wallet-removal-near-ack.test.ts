@@ -7,7 +7,7 @@ import {
   decideWalletRemovalNearAck,
   type WalletRemovalNearAck,
   type WalletRemovalNearSnapshot
-} from '../../../../src/background/near/wallet-removal-near-ack.ts'
+} from '../../../../src/background/chains/near/wallet-removal-near-ack.ts'
 import type { NearChainAccessKey } from '../../../../src/core/chains/near/access-keys/model.ts'
 import { nearImplicitAccountIdFromPublicKey } from '../../../../src/core/chains/near/identifiers.ts'
 import {

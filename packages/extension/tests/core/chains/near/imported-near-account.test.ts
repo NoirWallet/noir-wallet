@@ -5,7 +5,7 @@ import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPin,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/chains/near/near-identity-pin.ts'
 import {
   implicitAddressHeldByNearEd25519PrivateKey,
   indexImportedNearAccounts,

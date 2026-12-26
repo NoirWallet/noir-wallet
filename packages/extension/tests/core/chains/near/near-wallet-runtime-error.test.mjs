@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { mapNearWalletRuntimeError } from '../../../../src/background/near-wallet-runtime-error.ts'
+import { mapNearWalletRuntimeError } from '../../../../src/background/chains/near/near-wallet-runtime-error.ts'
 import { NearTransferError } from '../../../../src/infrastructure/chains/near/index.ts'
 
 const FULL_ACCESS_KEY = {

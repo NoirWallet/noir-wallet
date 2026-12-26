@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createBatchExecution } from '../../../src/background/rhea-swap-batch.ts'
-import { normalizeNearConfidentialQuote } from '../../../src/background/confidential-near-quote.ts'
+import { createBatchExecution } from '../../../src/background/swap/rhea/rhea-swap-batch.ts'
+import { normalizeNearConfidentialQuote } from '../../../src/background/confidential/confidential-near-quote.ts'
 import {
   createInitialProductChainRegistry,
   getZcashChainId

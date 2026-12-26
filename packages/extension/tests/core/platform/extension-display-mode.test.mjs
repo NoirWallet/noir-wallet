@@ -7,11 +7,11 @@ import {
   persistSidePanelMode,
   readPersistedSidePanelMode,
   readSidePanelMode
-} from '../../../src/background/extension-display-mode.ts'
+} from '../../../src/background/settings/extension-display-mode.ts'
 import {
   isSidePanelPromptSender,
   openExtensionPrompt
-} from '../../../src/background/extension-prompt-surface.ts'
+} from '../../../src/background/surface/extension-prompt-surface.ts'
 import {
   isSidePanelSurface,
   readStoredExtensionDisplayMode

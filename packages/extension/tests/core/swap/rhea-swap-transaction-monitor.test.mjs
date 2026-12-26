@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it, test } from 'node:test'
 
-import { RheaSwapTransactionMonitor } from '../../../src/background/rhea-swap-transaction-monitor.ts'
+import { RheaSwapTransactionMonitor } from '../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 import {
   createRheaSwapSignedBatchGraph,
   createRheaSwapSignedOrderGraph,
@@ -18,7 +18,7 @@ import {
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 import { getZcashChainId } from '../../../src/core/chains/registry/index.ts'
 import { mapTransactionGraphToActivityItem } from '../../../src/core/activity/activity-read-model.ts'
-import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/rhea-swap-zcash-sync.ts'
+import { prepareRheaSwapZcashDestinationCatchUp } from '../../../src/background/swap/rhea/rhea-swap-zcash-sync.ts'
 import { EvmTransactionMonitor } from '../../../src/infrastructure/chains/evm/evm-transaction-monitor.ts'
 import { getRheaSwapProgressStatus } from '../../../src/core/services/swap-progress.ts'
 import { getShieldFundsNotice } from '../../../src/popup/services/shield-transfer.ts'

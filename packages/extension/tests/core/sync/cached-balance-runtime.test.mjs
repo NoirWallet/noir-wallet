@@ -51,7 +51,7 @@ function createRuntime(overrides = {}) {
   }
   const events = []
   const source = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -102,7 +102,7 @@ function createRuntime(overrides = {}) {
       ensureBonsaiEnabled: async () => true,
       isBonsaiEnabled: () => true
     },
-    './credential-session': { credentialSession: overrides.credentialSession },
+    '../../wallet/credential-session': { credentialSession: overrides.credentialSession },
     '@/core/worker/client': { forwardKeyringRpcToOffscreen: async () => 'unlocked' },
     '@/infrastructure/chains/zcash/lightwalletd-client': {
       lightwalletd: overrides.lightwalletd ?? (() => ({ getLatestBlockHeight: async () => 100 }))
@@ -129,11 +129,11 @@ function createRuntime(overrides = {}) {
       writeLocalActivity: async () => ({ transactions: [] })
     },
     './zcash-mempool-activity': { reconcileMempoolReceives: async () => [] },
-    './sync-status-policy': {
+    '../../sync/sync-status-policy': {
       isSyncOccupyingWallet: (operationActive, persistedSyncing, preflight) =>
         operationActive || persistedSyncing || preflight
     },
-    './transaction-recipient-recovery': {
+    '../../transactions/transaction-recipient-recovery': {
       TransactionRecipientRecovery: class {}
     }
   }

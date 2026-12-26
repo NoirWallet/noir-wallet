@@ -12,7 +12,7 @@ import { isRecoverableSyncJournal } from '../../../src/lib/indexed-db-quarantine
 const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 const { outputText } = typescript.transpileModule(
-  readFileSync(new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url), 'utf8'),
   {
     compilerOptions: {
       module: typescript.ModuleKind.CommonJS,
@@ -197,7 +197,7 @@ function createSync({
     '@/config/wallet': { WALLET_CONFIG },
     '@/lib/async-utils': { withTimeout, waitForDelayOrAbort },
     '@/lib/errors': { isRpcEndpointError: () => false },
-    './transaction-recipient-recovery': { TransactionRecipientRecovery: class {} }
+    '../../transactions/transaction-recipient-recovery': { TransactionRecipientRecovery: class {} }
   }
   const module = { exports: {} }
   new Function('require', 'module', 'exports', '__DEBUG_LOGS__', outputText)(

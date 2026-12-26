@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import ts from 'typescript'
 
-import { resolveSoftwareNearAccount } from '../../../src/background/software-ed25519-metadata.ts'
+import { resolveSoftwareNearAccount } from '../../../src/background/wallet/software-ed25519-metadata.ts'
 
 const publicKey = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'
 const implicitAccountId = '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412'
@@ -106,7 +106,7 @@ test('a new pinned NEAR account does not call FastNEAR', async () => {
 test('a failed Solana derivation waits for the NEAR derivation before closing the client', async () => {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../src/background/software-ed25519-metadata.ts', import.meta.url),
+      new URL('../../../src/background/wallet/software-ed25519-metadata.ts', import.meta.url),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }

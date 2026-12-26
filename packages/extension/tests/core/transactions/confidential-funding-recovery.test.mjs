@@ -2,17 +2,17 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { encodeSolanaBase58 } from '../../../src/infrastructure/chains/solana/solana-rpc-codecs.ts'
 import {
   OneClickAuthorizationRequired,
   OneClickStatusClient
-} from '../../../src/background/one-click-status-client.ts'
+} from '../../../src/background/swap/one-click/one-click-status-client.ts'
 import {
   ConfidentialFundingApiError,
   parseConfidentialOneClickStatus
 } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+import { serializeConfidentialFundingPlan } from '../../../src/background/confidential/confidential-funding-store.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import {
   createConfidentialFundingGraph,
@@ -638,7 +638,13 @@ async function harness(
       store,
       signer,
       repository,
-      assets: { list: () => [] },
+      assets: {
+        get: id => ({
+          asset: { id, chainId: id.split('/')[0] },
+          metadata: { decimals: near ? 24 : 18, symbol: near ? 'NEAR' : 'ETH' }
+        }),
+        list: () => []
+      },
       evmNetworks: [{ chainId: 'eip155:1', rpcUrl: 'https://rpc.example.test' }],
       assetMappings: [],
       ...hooks,

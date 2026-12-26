@@ -5,7 +5,7 @@ import {
 import { NearTransferError } from '@/infrastructure/chains/near/near-transfer-preparer'
 import { isNearAccessKeyUnavailableMessage } from '@/lib/near-access-key-unavailable'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-funding-api'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
+import type { ConfidentialFundingCoordinator } from '@/background/confidential/confidential-funding-coordinator'
 import type { ConfidentialBalanceErrorCode } from '@/store/balance/transport'
 
 function classifyBalanceReadError(error: unknown): ConfidentialBalanceErrorCode {

@@ -5,7 +5,7 @@ import { encodeFunctionData, keccak256, parseAbi, parseSignature, parseTransacti
 import { privateKeyToAccount } from 'viem/accounts'
 import { bindHardwareAdapters } from '../../../../src/background/hardware/registry.ts'
 import { createEvmDeviceSigner } from '../../../../src/infrastructure/keyring/evm-device-adapter.ts'
-import { BackgroundEvmTransferController } from '../../../../src/background/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../../src/background/chains/evm/evm-transfer-controller.ts'
 import { testDevice, testEvmCredential } from '../../hardware/test-device.mjs'
 import {
   inferPrivateExecutionAddressFromLocalGraphs,
@@ -28,7 +28,7 @@ import {
   parsePendingEvmTransfer
 } from '../../../../src/infrastructure/chains/evm/index.ts'
 import { InMemoryTransactionRepository } from '../../../../src/infrastructure/persistence/repositories/index.ts'
-import { RheaSwapTransactionMonitor } from '../../../../src/background/rhea-swap-transaction-monitor.ts'
+import { RheaSwapTransactionMonitor } from '../../../../src/background/swap/rhea/rhea-swap-transaction-monitor.ts'
 
 const chainId = parseChainId('eip155:1').id
 const chains = createEvmBitcoinChainRegistry('mainnet')

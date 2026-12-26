@@ -63,8 +63,8 @@ globalThis.chrome = {
 }
 
 const [{ CredentialSessionCoordinator }, { credentialLifecycle }] = await Promise.all([
-  import('../../../src/background/credential-session.ts'),
-  import('../../../src/background/credential-lifecycle.ts')
+  import('../../../src/background/wallet/credential-session.ts'),
+  import('../../../src/background/wallet/credential-lifecycle.ts')
 ])
 
 after(() => {

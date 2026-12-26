@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { concat, hashTypedData, keccak256, verifyMessage, verifyTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { mapEvmMessageSigningError } from '../../../src/background/evm-dapp-handler.ts'
+import { mapEvmMessageSigningError } from '../../../src/background/dapp/evm/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import {
   formatLedgerEvmSignature,

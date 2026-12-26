@@ -15,7 +15,7 @@ import type {
   GasStationFundingActivityIntent,
   GasStationFundingContinuation,
   GasStationFundingTask
-} from '@/background/gas-station-funding-task'
+} from '@/background/gas-station/gas-station-funding-task'
 
 export function useGasStationCatalog(transaction: GasStationTransactionSupport): {
   readonly supported: boolean

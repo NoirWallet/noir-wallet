@@ -5,7 +5,7 @@ import { wordlist } from '@scure/bip39/wordlists/english'
 import { describe, it } from 'node:test'
 import ts from 'typescript'
 
-import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/software-wallet-provisioning.ts'
+import type { SoftwareWalletPreviewDependencies } from '../../../../src/background/wallet/software-wallet-provisioning.ts'
 import {
   nearImplicitAccountIdFromPublicKey,
   parseNearPublicKey
@@ -14,7 +14,7 @@ import {
   NEAR_IDENTITY_PIN_STORAGE_KEY,
   createNearIdentityPin,
   createNearIdentityPinStore
-} from '../../../../src/background/near/near-identity-pin.ts'
+} from '../../../../src/background/chains/near/near-identity-pin.ts'
 import {
   NEAR_NAMED_ACCOUNT_PATH,
   nearCreateDuplicateForOpenedChain,
@@ -931,7 +931,7 @@ function loadPreviewModule(): {
 } {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+      new URL('../../../../src/background/wallet/software-wallet-provisioning.ts', import.meta.url),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }

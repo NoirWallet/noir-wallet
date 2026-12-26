@@ -10,7 +10,7 @@ import {
   computePassiveSyncDelayMinutes,
   getPeriodicSyncGap,
   shouldResumeInterruptedSync
-} from '../../../src/background/passive-sync-policy.ts'
+} from '../../../src/background/sync/passive-sync-policy.ts'
 import { shouldMarkSyncJobInterrupted } from '../../../src/lib/sync-job-store.ts'
 import { WALLET_CONFIG } from '../../../src/config/wallet.ts'
 

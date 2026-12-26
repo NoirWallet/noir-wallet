@@ -20,8 +20,8 @@ const readSource = path => readFileSync(new URL(path, import.meta.url), 'utf-8')
 const walletConfigSource = readSource('../../../src/config/wallet.ts')
 const shieldingSource = readSource('../../../src/core/zcash/shielding.ts')
 const approvalSource = readSource('../../../src/popup/pages/dapp/approval/utils/labels.ts')
-const backgroundSource = readSource('../../../src/background/index.ts')
-const dappHandlerSource = readSource('../../../src/background/dapp-handler.ts')
+const backgroundSource = readSource('../../../src/background/chains/zcash/background-zcash-tx.ts')
+const dappHandlerSource = readSource('../../../src/background/dapp/dapp-handler.ts')
 const walletRpcErrorsSource = readSource('../../../src/core/zcash/wallet-rpc-errors.ts')
 
 describe('Shielding minimum balance regressions', () => {
@@ -114,11 +114,11 @@ describe('Shielding minimum balance regressions', () => {
     const failureHandler = backgroundSource.slice(
       backgroundSource.indexOf(
         '} catch (error: any) {',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
+        backgroundSource.indexOf('export async function handleBackgroundZcashTx')
       ),
       backgroundSource.indexOf(
-        '// Chrome notification for failure',
-        backgroundSource.indexOf('async function handleBackgroundZcashTx')
+        '} finally {',
+        backgroundSource.indexOf('} catch (error: any) {', backgroundSource.indexOf('export async function handleBackgroundZcashTx'))
       )
     )
 

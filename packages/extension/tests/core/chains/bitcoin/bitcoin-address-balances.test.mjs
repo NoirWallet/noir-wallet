@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   BitcoinAddressBalancesCoordinator,
   projectBitcoinAddressBalanceCatalog
-} from '../../../../src/background/bitcoin-address-balances.ts'
+} from '../../../../src/background/chains/bitcoin/bitcoin-address-balances.ts'
 
 const chainId = 'bip122:000000000019d6689c085ae165831e93'
 

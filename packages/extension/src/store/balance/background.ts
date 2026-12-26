@@ -19,16 +19,16 @@ import { logger } from '@/lib/logger'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { useWalletStore } from '@/store/wallet-store'
-import { BitcoinAddressBalancesCoordinator } from '@/background/bitcoin-address-balances'
+import { BitcoinAddressBalancesCoordinator } from '@/background/chains/bitcoin/bitcoin-address-balances'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import {
   balanceRetryDelay,
   PORTFOLIO_AUTOMATIC_REFRESH_MAX_AGE_MS
 } from '@/core/portfolio/refresh-policy'
 import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-source'
-import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
-import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
-import { createBackgroundPortfolioCoordinator } from '@/background/portfolio'
+import type { ConfidentialFundingCoordinator } from '@/background/confidential/confidential-funding-coordinator'
+import { mapEvmWalletRuntimeError } from '@/background/chains/evm/evm-wallet-runtime-error'
+import { createBackgroundPortfolioCoordinator } from '@/background/portfolio/portfolio'
 import { runWithSigningHost } from '@/background/hardware/signing-host'
 
 const BALANCE_PORT = 'noir:balances'

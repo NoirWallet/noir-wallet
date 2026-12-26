@@ -5,7 +5,7 @@ import {
   pruneMempoolReceives,
   loadMempoolActivity,
   reconcileMempoolReceives
-} from '../../../src/background/zcash-mempool-activity.ts'
+} from '../../../src/background/chains/zcash/zcash-mempool-activity.ts'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '../../../src/core/wallet/credential-session-state.ts'
 import { parseActivityReadModel } from '../../../src/core/activity/activity-read-model.ts'
 import {
@@ -106,7 +106,7 @@ async function mempoolActivity(context, network = 'mainnet', addresses, siblingS
     },
     runtime: { sendMessage: async message => messages.push(message) }
   }
-  const { acceptMempoolHits } = await import('../../../src/background/zcash-mempool.ts')
+  const { acceptMempoolHits } = await import('../../../src/background/chains/zcash/zcash-mempool.ts')
   const history = []
   const local = addresses && {
     account: { id: scope.accountId, networkAddresses: { [network]: addresses } },
@@ -148,7 +148,7 @@ async function receiptMonitor(context) {
   const activity = await mempoolActivity(context)
   globalThis.location = new URL('chrome-extension://test/index.html')
   context.after(() => delete globalThis.location)
-  const { ZcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+  const { ZcashTxMonitor } = await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { useAccountDataStore } = await import('../../../src/store/account-data-store.ts')
   const { network, walletId } = activity.target.subscription

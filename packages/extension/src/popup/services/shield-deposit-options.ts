@@ -25,7 +25,7 @@ import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-fla
 import {
   NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
   NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
-} from '@/background/confidential-near-quote'
+} from '@/background/confidential/confidential-near-quote'
 import { parseNearOriginRefundAccount } from '@/core/chains/near'
 import { parseZcashAddress } from '@/core/address-book/address-book'
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'

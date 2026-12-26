@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { mapEvmWalletRuntimeError } from '../../../src/background/evm-wallet-runtime-error.ts'
+import { mapEvmWalletRuntimeError } from '../../../src/background/chains/evm/evm-wallet-runtime-error.ts'
 import { createEvmTypedDataSummary } from '../../../src/infrastructure/keyring/multichain/evm-typed-data-summary.ts'
 import { EvmTransactionError } from '../../../src/infrastructure/chains/evm/evm-transaction-builder.ts'
 import { buildSolanaNativeTransfer } from '../../../src/infrastructure/chains/solana/solana-transaction-builder.ts'

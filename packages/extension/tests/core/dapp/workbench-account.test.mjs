@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { readActiveWorkbenchAccount } from '../../../src/background/workbench-account.ts'
+import { readActiveWorkbenchAccount } from '../../../src/background/dapp/workbench/workbench-account.ts'
 
 const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
 const POINTER = { generationId: 'generation-1', sourceFingerprint: 'fingerprint-1' }

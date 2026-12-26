@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
-import { AccountNetworksCoordinator } from '../../../src/background/account-networks.ts'
+import { AccountNetworksCoordinator } from '../../../src/background/account/account-networks.ts'
 import { testDevice } from '../hardware/test-device.mjs'
 
 import {

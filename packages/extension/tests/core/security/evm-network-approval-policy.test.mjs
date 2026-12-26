@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { handleEvmDAppNetworkSwitch } from '../../../src/background/evm-dapp-network-switch.ts'
+import { handleEvmDAppNetworkSwitch } from '../../../src/background/dapp/evm/evm-dapp-network-switch.ts'
 import { parseEip1193ChainRequest } from '../../../src/core/dapp/eip1193.ts'
 import { parseDAppRuntimeRequestMessage } from '../../../src/lib/runtime-message-security.ts'
 import {

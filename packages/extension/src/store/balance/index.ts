@@ -13,7 +13,7 @@ import {
   waitForAccountDataHydration,
   type SyncState
 } from '@/store/account-data-store'
-import type { SyncStateSnapshot } from '@/background/sync-scheduler'
+import type { SyncStateSnapshot } from '@/background/sync/sync-scheduler'
 import { useSettingsStore } from '@/store/settings-store'
 import { VisibleRecovery } from '@/store/visible-recovery'
 import { isWalletPageActive, watchWalletActivity } from '@/store/wallet-activity'

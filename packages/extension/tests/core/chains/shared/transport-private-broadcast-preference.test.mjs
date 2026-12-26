@@ -23,7 +23,7 @@ const { createChromeStorageAdapter } = await import('../../../../src/lib/chrome-
 const { isTrustedRuntimeMessageSender, parseTrustedExtensionRuntimeMessage } =
   await import('../../../../src/lib/runtime-message-security.ts')
 const { createTransportRoutingSettings } =
-  await import('../../../../src/background/transport-routing-settings.ts')
+  await import('../../../../src/background/settings/transport-routing-settings.ts')
 
 const SETTINGS_KEY = 'wallet_settings'
 

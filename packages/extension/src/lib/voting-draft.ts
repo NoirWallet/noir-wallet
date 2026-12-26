@@ -1,7 +1,7 @@
 import type {
   AccountContextInvalidation,
   WalletAccountContext
-} from '@/background/account-context-transition'
+} from '@/background/account/account-context-transition'
 import { getZcashChainId } from '@/core/chains/registry/product-chain-definitions'
 import { parseKeyringSessionDescriptor } from '@/core/keyring/protocol/session'
 import { isAccountChainEnabled } from '@/core/wallet/account-network-selection'

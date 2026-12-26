@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
 import { testDevice } from '../../hardware/test-device.mjs'
 
-import { BackgroundBitcoinTransferController } from '../../../../src/background/bitcoin-transfer-controller.ts'
+import { BackgroundBitcoinTransferController } from '../../../../src/background/chains/bitcoin/bitcoin-transfer-controller.ts'
 import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
 import { parseTransactionRepositoryScope } from '../../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 

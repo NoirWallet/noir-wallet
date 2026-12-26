@@ -1,7 +1,7 @@
 import type {
   CurrentDAppEvmNetworkSelectionContext,
   CurrentDAppEvmNetworkState
-} from '@/background/wallet-dapp-evm-networks'
+} from '@/background/dapp/wallet-dapp-evm-networks'
 
 export type { CurrentDAppEvmNetworkState }
 

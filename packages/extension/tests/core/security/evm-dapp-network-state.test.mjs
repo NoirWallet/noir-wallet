@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   evmDAppNetworkActorAuthorized,
   resolveCurrentDAppEvmNetworkState
-} from '../../../src/background/wallet-dapp-evm-networks.ts'
+} from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
 
 const origin = 'https://app.aave.com'
 const eth = 'eip155:1'

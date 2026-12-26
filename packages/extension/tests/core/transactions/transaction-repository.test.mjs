@@ -8,7 +8,7 @@ import {
   TRANSACTION_REPOSITORY_LIMITS
 } from '../../../src/infrastructure/persistence/repositories/index.ts'
 import { assertPersistableTransactionGraph } from '../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
-import { createGasStationFundingActivityGraph } from '../../../src/background/gas-station-funding-activity.ts'
+import { createGasStationFundingActivityGraph } from '../../../src/background/gas-station/gas-station-funding-activity.ts'
 import {
   parseTransactionEventId,
   parseTransactionId,

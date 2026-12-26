@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { useTranslation } from '@/i18n'
-import type { SwapApprovalContinuation } from '@/background/swap-approval-continuation'
+import type { SwapApprovalContinuation } from '@/background/swap/swap-approval-continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
 import {
   TransactionSubmissionUnknownError,
@@ -28,7 +28,7 @@ globalThis.chrome = {
 }
 
 const { handleShieldDAppRequest, resolveShieldDappScope } = await import(
-  '../../../src/background/shield-dapp-handler.ts'
+  '../../../src/background/dapp/shield/shield-dapp-handler.ts'
 )
 
 const scope = {
@@ -601,11 +601,11 @@ test('a typed payer fee rejection leaves the Shield deposit retryable with a new
     { zcashTxMonitor },
     { useWalletStore }
   ] = await Promise.all([
-    import('../../../src/background/shield-zcash-deposit-broadcast.ts'),
-    import('../../../src/background/sync-scheduler.ts'),
-    import('../../../src/background/transaction-recorder.ts'),
-    import('../../../src/background/zcash-wallet-runtime.ts'),
-    import('../../../src/background/zcash-tx-monitor.ts'),
+    import('../../../src/background/dapp/shield/shield-zcash-deposit-broadcast.ts'),
+    import('../../../src/background/sync/sync-scheduler.ts'),
+    import('../../../src/background/transactions/transaction-recorder.ts'),
+    import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts'),
+    import('../../../src/background/chains/zcash/zcash-tx-monitor.ts'),
     import('../../../src/store/wallet-store.ts')
   ])
   const accountIndex = 2

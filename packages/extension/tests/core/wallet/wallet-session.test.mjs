@@ -32,10 +32,10 @@ const [
   { useWalletStore },
   { credentialSession }
 ] = await Promise.all([
-  import('../../../src/background/zcash-wallet-runtime.ts'),
+  import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts'),
   import('../../../src/core/wallet/secure-storage.ts'),
   import('../../../src/store/wallet-store.ts'),
-  import('../../../src/background/credential-session.ts')
+  import('../../../src/background/wallet/credential-session.ts')
 ])
 
 after(() => {
@@ -127,7 +127,7 @@ test('failed first-wallet persistence does not install the session password', as
 test('additional software wallet provision succeeds after selecting a native account', async () => {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+      new URL('../../../src/background/wallet/software-wallet-provisioning.ts', import.meta.url),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
@@ -160,7 +160,7 @@ test('additional software wallet provision succeeds after selecting a native acc
     '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/config/wallet': {},
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
@@ -181,7 +181,7 @@ test('additional software wallet provision succeeds after selecting a native acc
         }
       }
     },
-    './sync-scheduler': {
+    '../sync/sync-scheduler': {
       syncScheduler: {
         pauseForTx() {},
         abortSync() {},
@@ -206,10 +206,10 @@ test('additional software wallet provision succeeds after selecting a native acc
       takeNearMnemonicImportChoice: async () => null,
       shouldSyncImportedSoftwareWallet: duplicate => duplicate === false
     },
-    './near/near-mnemonic-create': {
+    '../chains/near/near-mnemonic-create': {
       prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
     },
-    './near/near-mnemonic-import': {
+    '../chains/near/near-mnemonic-import': {
       prepareImportedMnemonicNearAccount: async () => 'congratulations'
     }
   }
@@ -244,7 +244,7 @@ test('additional software wallet provision succeeds after selecting a native acc
 test('software account creation cannot commit after a lock and same-password unlock', async ({
   mock
 }) => {
-  const { credentialLifecycle } = await import('../../../src/background/credential-lifecycle.ts')
+  const { credentialLifecycle } = await import('../../../src/background/wallet/credential-lifecycle.ts')
   const originalState = useWalletStore.getState()
   const runtime = new BackgroundZcashWalletRuntime()
   const walletId = 'software-wallet'
@@ -282,7 +282,7 @@ const COMMITTED_EPOCH = 'global-unlock:committed'
 function loadSoftwareWalletProvisioning(options = {}) {
   const source = ts.transpileModule(
     readFileSync(
-      new URL('../../../src/background/software-wallet-provisioning.ts', import.meta.url),
+      new URL('../../../src/background/wallet/software-wallet-provisioning.ts', import.meta.url),
       'utf8'
     ),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
@@ -326,7 +326,7 @@ function loadSoftwareWalletProvisioning(options = {}) {
     '@/core/wallet/hardware-wallet-data': { isZcashHardwareKeySource: () => false },
     '@scure/bip39': { validateMnemonic: () => true },
     '@scure/bip39/wordlists/english': { wordlist: [] },
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/config/wallet': {},
     '@/store/wallet-store': {
       rehydrateWalletStore: async () => {},
@@ -354,7 +354,7 @@ function loadSoftwareWalletProvisioning(options = {}) {
         }
       }
     },
-    './sync-scheduler': {
+    '../sync/sync-scheduler': {
       syncScheduler: {
         pauseForTx() {},
         abortSync() {},
@@ -382,10 +382,10 @@ function loadSoftwareWalletProvisioning(options = {}) {
         observed.stagedWordCount = wordCount
       }
     },
-    './near/near-mnemonic-create': {
+    '../chains/near/near-mnemonic-create': {
       prepareMnemonicNearAccount: async () => ({ finish: () => 'congratulations' })
     },
-    './near/near-mnemonic-import': {
+    '../chains/near/near-mnemonic-import': {
       prepareImportedMnemonicNearAccount:
         options.prepareImportedMnemonicNearAccount ?? (async () => 'congratulations')
     },
@@ -505,10 +505,10 @@ test('Ledger Zcash provisioning recovers a cold runtime from an unlocked EVM acc
     { syncScheduler }
   ] = await Promise.all([
     import('../../../src/background/hardware/wallet-provisioning.ts'),
-    import('../../../src/background/zcash-wallet-runtime.ts'),
+    import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts'),
     import('../../../src/core/wallet/hardware-wallet-data.ts'),
-    import('../../../src/background/credential-lifecycle.ts'),
-    import('../../../src/background/sync-scheduler.ts')
+    import('../../../src/background/wallet/credential-lifecycle.ts'),
+    import('../../../src/background/sync/sync-scheduler.ts')
   ])
   const originalState = useWalletStore.getState()
   const originalChainFlags = globalThis.__ENABLED_CHAIN_FEATURE_FLAGS__
@@ -814,9 +814,21 @@ const lockFunctionNames = [
   'performWalletLockState',
   'performKeyringRuntimesResetAfterCredentialChange'
 ]
-const backgroundSource = ts.createSourceFile(
-  'background/index.ts',
-  readFileSync(new URL('../../../src/background/index.ts', import.meta.url), 'utf8'),
+const accountOperationsSource = ts.createSourceFile(
+  'background/account/account-operations.ts',
+  readFileSync(new URL('../../../src/background/account/account-operations.ts', import.meta.url), 'utf8'),
+  ts.ScriptTarget.Latest,
+  true
+)
+const sessionTransitionsSource = ts.createSourceFile(
+  'background/wallet/session-transitions.ts',
+  readFileSync(new URL('../../../src/background/wallet/session-transitions.ts', import.meta.url), 'utf8'),
+  ts.ScriptTarget.Latest,
+  true
+)
+const deviceInteractionsSource = ts.createSourceFile(
+  'background/bootstrap/device-interactions.ts',
+  readFileSync(new URL('../../../src/background/bootstrap/device-interactions.ts', import.meta.url), 'utf8'),
   ts.ScriptTarget.Latest,
   true
 )
@@ -827,11 +839,11 @@ test('a switch cannot report success or schedule sync after reselecting its acco
     'captureAccountSwitchCompletion',
     'handleSwitchWalletAccount'
   ].map(name => {
-    const declaration = backgroundSource.statements.find(
+    const declaration = accountOperationsSource.statements.find(
       statement => ts.isFunctionDeclaration(statement) && statement.name?.text === name
     )
     assert.ok(declaration)
-    return declaration.getText(backgroundSource)
+    return declaration.getText(accountOperationsSource).replace(/^export\s+/, '')
   })
   const compiled = ts.transpileModule(switchFunctions.join('\n'), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
@@ -878,20 +890,25 @@ test('a switch cannot report success or schedule sync after reselecting its acco
       getActivePointer: async () => null,
       getSnapshot: async () => null
     },
-    retainedWalletSwitchRoute
+    retainedWalletSwitchRoute,
+    isAccountNetworkEnabled: () => false,
+    isZcashHardwareKeySource: () => false,
+    backgroundState: {
+      networkRestartRequired: false,
+      walletLockCleanupPending: false,
+      zcashRecoveryScopeVersion: 0
+    }
   }
   const { switchAccount, select } = new Function(
     'active',
     ...Object.keys(dependencies),
     `
-    let zcashRecoveryScopeVersion = 0;
-    const networkRestartRequired = false, walletLockCleanupPending = false;
     ${compiled}
     return {
       switchAccount: handleSwitchWalletAccount,
       select(accountId) {
         active.currentAccountId = accountId;
-        zcashRecoveryScopeVersion++;
+        backgroundState.zcashRecoveryScopeVersion++;
       }
     };
     `
@@ -906,19 +923,26 @@ test('a switch cannot report success or schedule sync after reselecting its acco
   assert.deepEqual(effects, [])
 })
 
-const lockDeclarations = backgroundSource.statements.filter(
-  statement =>
-    ts.isFunctionDeclaration(statement) &&
-    [...lockFunctionNames, 'cancelDeviceInteractions'].includes(statement.name?.text)
-)
+const lockDeclarations = [
+  ...sessionTransitionsSource.statements.filter(
+    statement =>
+      ts.isFunctionDeclaration(statement) && lockFunctionNames.includes(statement.name?.text)
+  ),
+  ...deviceInteractionsSource.statements.filter(
+    statement =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === 'cancelDeviceInteractions'
+  )
+]
 assert.equal(lockDeclarations.length, lockFunctionNames.length + 1)
 const compiledLockFunctions = lockDeclarations
-  .map(
-    declaration =>
-      ts.transpileModule(declaration.getText(backgroundSource), {
-        compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
-      }).outputText
-  )
+  .map(declaration => {
+    const source = lockFunctionNames.includes(declaration.name?.text)
+      ? sessionTransitionsSource
+      : deviceInteractionsSource
+    return ts.transpileModule(declaration.getText(source).replace(/^export\s+/, ''), {
+      compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 }
+    }).outputText
+  })
   .join('\n')
 
 function lockHarness({
@@ -957,6 +981,18 @@ function lockHarness({
     async cancelAllLedgerSigning() {
       state.ledgerSigningCancelled = true
     },
+    backgroundState: {
+      swapActions: {
+        async invalidate() {
+          state.swapsInvalidated = true
+        }
+      },
+      bitcoinDAppHandler: { async notifyAccountsChanged() {} },
+      solanaDAppHandler: null,
+      nearDAppHandler: null,
+      multichainSessionDAppHandler: null
+    },
+    async notifyEvmAccountsChanged() {},
     swapActions: {
       async invalidate() {
         state.swapsInvalidated = true

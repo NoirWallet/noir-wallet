@@ -1,4 +1,4 @@
-import { ActivityNotifications } from '@/background/activity-notifications'
+import { ActivityNotifications } from '@/background/activity/activity-notifications'
 import type { ActivityReadModel } from '@/core/activity'
 import { parseAccountId } from '@/core/accounts/domain'
 import { deleteHistoryCacheByAccountScope } from '@/infrastructure/chains/evm/evm-activity-history-cache'

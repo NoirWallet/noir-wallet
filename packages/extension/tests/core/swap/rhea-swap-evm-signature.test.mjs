@@ -21,8 +21,8 @@ import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-d
 import {
   createRheaOrderExecution,
   parsePendingOrder
-} from '../../../src/background/rhea-swap-order.ts'
-import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/rhea-swap-pending-store.ts'
+} from '../../../src/background/swap/rhea/rhea-swap-order.ts'
+import { ChromeSessionRheaSwapPendingStore } from '../../../src/background/swap/rhea/rhea-swap-pending-store.ts'
 import { InMemoryTransactionRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts'
 
 const main = privateKeyToAccount(`0x${'11'.repeat(32)}`)

@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import {
   ChromeConfidentialFundingStore,
   serializeConfidentialFundingPlan
-} from '../../../src/background/confidential-funding-store.ts'
+} from '../../../src/background/confidential/confidential-funding-store.ts'
 
 const SCOPE = { keyDomainId: 'wallet:one', accountId: 'account:one' }
 const EVM = '0x1111111111111111111111111111111111111111'

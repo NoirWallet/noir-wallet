@@ -17,19 +17,19 @@ function sourceFiles(directory) {
 test.describe('Background Zcash wallet runtime boundary', () => {
   test('keeps the owning runtime in Background and exposes only trusted Popup messages', () => {
     const backgroundRuntime = readFileSync(
-      join(sourceRoot, 'background/zcash-wallet-runtime.ts'),
+      join(sourceRoot, 'background/chains/zcash/zcash-wallet-runtime.ts'),
       'utf8'
     )
-    const background = readFileSync(join(sourceRoot, 'background/index.ts'), 'utf8')
+    const background = readFileSync(join(sourceRoot, 'background/messaging/handlers/zcash.ts'), 'utf8')
     expect(backgroundRuntime).not.toContain("type: 'ADD_ACCOUNT'")
     expect(backgroundRuntime).not.toContain("type: 'SWITCH_ACCOUNT'")
     expect(backgroundRuntime).not.toContain("type: 'CHANGE_WALLET_PASSWORD'")
-    expect(background).toContain("message.type === 'ESTIMATE_ZCASH_MAX_TRANSFER'")
-    expect(background).toContain("message.type === 'ROTATE_ZCASH_SHIELDED_ADDRESS'")
+    expect(background).toContain('ESTIMATE_ZCASH_MAX_TRANSFER:')
+    expect(background).toContain('ROTATE_ZCASH_SHIELDED_ADDRESS:')
 
     for (const relativeDirectory of ['popup', 'store']) {
       for (const path of sourceFiles(join(sourceRoot, relativeDirectory))) {
-        expect(readFileSync(path, 'utf8'), path).not.toContain('background/zcash-wallet-runtime')
+        expect(readFileSync(path, 'utf8'), path).not.toContain('background/chains/zcash/zcash-wallet-runtime')
       }
     }
   })

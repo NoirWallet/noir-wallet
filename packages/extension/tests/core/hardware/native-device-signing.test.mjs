@@ -6,7 +6,7 @@ import { transactions, utils } from 'near-api-js'
 import { SCHEMA } from 'near-api-js/lib/transaction.js'
 import { buildNearDeviceCheckPayloads } from '../../../src/infrastructure/keyring/multichain/near-signing-payload.ts'
 import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
-import { bindNativeDevice } from '../../../src/background/native-signing.ts'
+import { bindNativeDevice } from '../../../src/background/chains/native/native-signing.ts'
 import { testDevice } from './test-device.mjs'
 import { SecureStorage } from '../../../src/core/wallet/secure-storage.ts'
 import {

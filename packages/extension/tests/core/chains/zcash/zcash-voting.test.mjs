@@ -544,7 +544,7 @@ test('public voting reads reuse only the unlocked active network and account cor
   }
   try {
     const { BackgroundZcashWalletRuntime } =
-      await import('../../../../src/background/zcash-wallet-runtime.ts')
+      await import('../../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
     const account = { derivationIndex: 2 }
     const core = {
       accountId: 7,

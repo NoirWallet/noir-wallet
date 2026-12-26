@@ -39,7 +39,7 @@ import {
   isNearChainConfidentialProtocolAsset,
   NEAR_CONFIDENTIAL_DEPOSIT_MODE,
   normalizeNearConfidentialQuote
-} from '@/background/confidential-near-quote'
+} from '@/background/confidential/confidential-near-quote'
 import {
   ConfidentialFundingApiError,
   isRecord,

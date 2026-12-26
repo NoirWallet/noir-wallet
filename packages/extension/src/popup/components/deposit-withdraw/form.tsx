@@ -239,7 +239,7 @@ import {
   shieldTransferPreferenceKey,
   type ShieldTransferPreference
 } from '@/popup/services/shield-transfer-preference'
-import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential-near-quote'
+import { NEAR_CONFIDENTIAL_CHAIN_ASSET_ID } from '@/background/confidential/confidential-near-quote'
 import {
   nearDirectQuoteAsset,
   nearWrappedClusterAsset,

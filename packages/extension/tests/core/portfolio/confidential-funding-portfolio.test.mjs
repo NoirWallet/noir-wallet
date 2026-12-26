@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { withTimeout } from '../../../src/lib/async-utils.ts'
 
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
 import { ConfidentialFundingApiError } from '../../../src/services/confidential/confidential-funding-api.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { fingerprintConfidentialValue } from '../../../src/core/services/confidential-funding/confidential-funding-model.ts'
@@ -606,7 +606,7 @@ test(
     const scope = { network: 'mainnet', keyDomainId: 'wallet:one', accountId: 'account:one' }
     const message = { scope, authorize: true }
     const { AccountContextTransitionCoordinator } =
-      await import('../../../src/background/account-context-transition.ts')
+      await import('../../../src/background/account/account-context-transition.ts')
     const { notifyBalanceChanged } = await import('../../../src/store/balance/updates.ts')
     const accountContextTransition = new AccountContextTransitionCoordinator()
     let activeAccount = scope.accountId
@@ -793,9 +793,9 @@ test(
     globalThis.chrome = { storage: { local: storage, session: storage } }
     try {
       const { getConfidentialFundingMessageHandler } =
-        await import('../../../src/background/confidential-funding-messages.ts')
+        await import('../../../src/background/confidential/confidential-funding-messages.ts')
       const { AccountContextTransitionCoordinator } =
-        await import('../../../src/background/account-context-transition.ts')
+        await import('../../../src/background/account/account-context-transition.ts')
       const transition = new AccountContextTransitionCoordinator()
       const events = []
       let active = { walletId: 'wallet:one', accountId: 'account:one' }

@@ -1,10 +1,13 @@
 import { closeHardwareSignSurface } from '@/lib/hardware/sign-launcher'
-import type { CombinedEvmSwapInput, CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
+import type {
+  CombinedEvmSwapInput,
+  CombinedEvmSwapProgress
+} from '@/background/swap/combined-evm-swap'
 import type {
   SwapApprovalContinuation,
   SwapApprovalContinuationInput,
   SwapApprovalContinuationResult
-} from '@/background/swap-approval-continuation'
+} from '@/background/swap/swap-approval-continuation'
 import { parseAccountId } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import type { RheaSwapQuoteView } from '@/core/services/rhea-swap'

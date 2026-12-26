@@ -24,7 +24,7 @@ import {
   dappExecutionModeCoordinator,
   readAccountIncognitoSetup,
   readDAppExecutionModeState
-} from '../../../src/background/dapp-execution-mode.ts'
+} from '../../../src/background/dapp/dapp-execution-mode.ts'
 import { executionCapabilities } from '../../../src/core/accounts/execution-identity.ts'
 import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
 import { WALLET_STATE_KEY, writeWalletMetadata } from '../../../src/lib/wallet-metadata-storage.ts'

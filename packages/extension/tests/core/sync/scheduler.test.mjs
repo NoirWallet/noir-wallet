@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url)
 const typescript = require('typescript')
 
 const { outputText } = typescript.transpileModule(
-  readFileSync(new URL('../../../src/background/sync-scheduler.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../src/background/sync/sync-scheduler.ts', import.meta.url), 'utf8'),
   {
     compilerOptions: {
       module: typescript.ModuleKind.CommonJS,
@@ -63,7 +63,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
   }
   const wallet = { id: 'wallet-a', accounts: [{ id: 'account-a' }] }
   const dependencies = {
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/lib/logger': { logger: { warn: () => {} } },
     '@/lib/indexed-db': {
       getWalletPersistenceQuarantine: async () => quarantine,
@@ -93,7 +93,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
         })
       }
     },
-    './credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
+    '../wallet/credential-session': { credentialSession: { hasUnlockSession: async () => hasSession } }
   }
   setupChrome(messages)
   return {
@@ -145,7 +145,7 @@ test('returns the persisted checkpoint before the first sync event in a new back
 test('sync snapshots keep transaction history refresh failures scoped to the requested account', () => {
   const failures = new Set()
   const scheduler = loadScheduler({
-    './zcash-wallet-runtime': {
+    '../chains/zcash/zcash-wallet-runtime': {
       backgroundZcashWalletRuntime: {
         getNetwork: () => 'mainnet',
         hasTransactionHistoryRefreshFailure: (walletId, accountId) =>
@@ -309,7 +309,7 @@ test('sync snapshot reads the current background balance for the requested accou
     ['testnet_wallet-a_account-a', { total: '5' }]
   ])
   const scheduler = loadScheduler({
-    './zcash-wallet-runtime': {
+    '../chains/zcash/zcash-wallet-runtime': {
       backgroundZcashWalletRuntime: {
         getNetwork: () => 'mainnet',
         hasTransactionHistoryRefreshFailure: () => false
@@ -374,7 +374,7 @@ function createPauseScheduler(overrides = {}) {
     { id: 'wallet-other', accounts: [{ id: 'other-account' }] }
   ]
   return loadScheduler({
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     '@/lib/logger': {
       logger: { log: noop, warn: noop, error: noop, getWalletLabel: id => id }
     },
@@ -409,10 +409,10 @@ function createPauseScheduler(overrides = {}) {
       }
     },
     '@/core/wallet/account-network-selection': { isAccountNetworkEnabled },
-    './credential-session': {
+    '../wallet/credential-session': {
       credentialSession: { hasUnlockSession: overrides.hasUnlockSession ?? (async () => true) }
     },
-    '../core/wallet/pending-zcash-tx': {
+    '../../core/wallet/pending-zcash-tx': {
       hasPendingZcashTxForWallet: overrides.hasPendingZcashTxForWallet ?? (async () => false)
     },
     '@/core/zcash/wallet-core': { isRetryableWalletRpcError: () => false },

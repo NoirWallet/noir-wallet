@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { BackgroundEvmTransferController } from '../../../../src/background/evm-transfer-controller.ts'
+import { BackgroundEvmTransferController } from '../../../../src/background/chains/evm/evm-transfer-controller.ts'
 
 const chainAccount = Object.freeze({
   id: 'chain-account:evm:active',
@@ -469,7 +469,7 @@ test.describe('Background EVM transfer controller', () => {
   })
 
   test('binds a Private contract call to the prepared quote, including value and calldata', async t => {
-    const { RheaSwapService } = await import('../../../../src/background/rhea-swap-service.ts')
+    const { RheaSwapService } = await import('../../../../src/background/swap/rhea/rhea-swap-service.ts')
     for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
       const previous = Object.getOwnPropertyDescriptor(globalThis, key)
       Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })
@@ -568,7 +568,7 @@ test.describe('Background EVM transfer controller', () => {
   })
 
   test('binds a native empty-calldata transfer to the prepared quote', async t => {
-    const { RheaSwapService } = await import('../../../../src/background/rhea-swap-service.ts')
+    const { RheaSwapService } = await import('../../../../src/background/swap/rhea/rhea-swap-service.ts')
     for (const key of ['__RHEA_SEND_ACCESS_TOKEN__', '__RHEA_SWAP_ACCESS_TOKEN__']) {
       const previous = Object.getOwnPropertyDescriptor(globalThis, key)
       Object.defineProperty(globalThis, key, { configurable: true, value: 'offline' })

@@ -78,8 +78,8 @@ globalThis.chrome = {
 }
 
 const [{ DAppHandler }, { pendingRequestsManager }] = await Promise.all([
-  import('../../../src/background/dapp-handler.ts'),
-  import('../../../src/background/pending-requests.ts')
+  import('../../../src/background/dapp/dapp-handler.ts'),
+  import('../../../src/background/surface/pending-requests.ts')
 ])
 
 after(() => {
@@ -103,10 +103,10 @@ function sendApprovalMessage(requestId, message) {
 }
 
 test('an uncertain dApp ZEC send reports pending and monitors the original transaction', async context => {
-  const { transactionRecorder } = await import('../../../src/background/transaction-recorder.ts')
+  const { transactionRecorder } = await import('../../../src/background/transactions/transaction-recorder.ts')
   const { backgroundZcashWalletRuntime: runtime } =
-    await import('../../../src/background/zcash-wallet-runtime.ts')
-  const { zcashTxMonitor } = await import('../../../src/background/zcash-tx-monitor.ts')
+    await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
+  const { zcashTxMonitor } = await import('../../../src/background/chains/zcash/zcash-tx-monitor.ts')
   const { useWalletStore } = await import('../../../src/store/wallet-store.ts')
   const { TRANSACTION_PENDING_MESSAGE } =
     await import('../../../src/lib/transaction-status-copy.ts')
@@ -124,7 +124,7 @@ test('an uncertain dApp ZEC send reports pending and monitors the original trans
   context.after(() => {
     delete chrome.runtime.sendMessage
   })
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const bound = {
     ...scope,
     revision: 1,

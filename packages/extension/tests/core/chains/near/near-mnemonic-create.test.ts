@@ -24,11 +24,11 @@ import {
   type NearMnemonicCreateInput,
   type NearMnemonicSavedKey
 } from '../../../../src/core/chains/near/mnemonic-create.ts'
-import { NearAccountCreationVaultError } from '../../../../src/background/near/near-account-creation-key.ts'
+import { NearAccountCreationVaultError } from '../../../../src/background/chains/near/near-account-creation-key.ts'
 import {
   createNearAccountCreationController,
   type NearAccountCreationIntent
-} from '../../../../src/background/near/near-named-account.ts'
+} from '../../../../src/background/chains/near/near-named-account.ts'
 import {
   nearNamedAccountErrorView,
   nearNamedAccountSubmitState

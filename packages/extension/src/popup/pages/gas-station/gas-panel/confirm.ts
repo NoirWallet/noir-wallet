@@ -12,7 +12,7 @@ import type {
   GasStationFundingActivityIntent,
   GasStationFundingContinuation,
   GasStationFundingTask
-} from '@/background/gas-station-funding-task'
+} from '@/background/gas-station/gas-station-funding-task'
 
 type OpenReviewResult = { ok: true; review: GasStationReview } | { ok: false; error: string }
 

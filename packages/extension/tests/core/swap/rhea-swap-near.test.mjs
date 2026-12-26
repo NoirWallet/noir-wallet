@@ -5,10 +5,10 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { utils } from 'near-api-js'
 import { testDevice } from '../hardware/test-device.mjs'
 import { bindHardwareAdapters } from '../../../src/background/hardware/registry.ts'
-import { bindNativeDevice } from '../../../src/background/native-signing.ts'
+import { bindNativeDevice } from '../../../src/background/chains/native/native-signing.ts'
 import { NearMultichainSigningClient } from '../../../src/infrastructure/keyring/multichain/near-signing-client.ts'
 
-import { createBatchExecution } from '../../../src/background/rhea-swap-batch.ts'
+import { createBatchExecution } from '../../../src/background/swap/rhea/rhea-swap-batch.ts'
 import { createRheaSwapClient } from '../../../src/popup/services/rhea-swap-client.ts'
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import {

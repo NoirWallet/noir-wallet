@@ -12,28 +12,28 @@ import {
   readFourMemeQuote,
   readFourMemeStatusUpdate,
   hasFourMemeQuoteScope
-} from '../../../src/background/four-meme/params.ts'
+} from '../../../src/background/dapp/four-meme/params.ts'
 import {
   fourMemeApprovalSessionKey,
   hasFourMemeApproval,
   writeFourMemeApproval
-} from '../../../src/background/four-meme/session.ts'
-import { fourMemeGasIdempotencyKey } from '../../../src/background/four-meme/gas-key.ts'
+} from '../../../src/background/dapp/four-meme/session.ts'
+import { fourMemeGasIdempotencyKey } from '../../../src/background/dapp/four-meme/gas-key.ts'
 import {
   estimateFourMemeReceivingGasFee,
   fourMemeFundedNativeCost,
   fourMemeGasShortfall,
   fourMemeTransactionValue,
   isFourMemeInsufficientNativeFunds
-} from '../../../src/background/four-meme/gas-estimate.ts'
+} from '../../../src/background/dapp/four-meme/gas-estimate.ts'
 import { EvmRpcError } from '../../../src/infrastructure/chains/evm/evm-rpc-client.ts'
-import { fourMemeBuildDigest } from '../../../src/background/four-meme/digest.ts'
-import { isBlockingFourMemeRequest } from '../../../src/background/four-meme/store.ts'
+import { fourMemeBuildDigest } from '../../../src/background/dapp/four-meme/digest.ts'
+import { isBlockingFourMemeRequest } from '../../../src/background/dapp/four-meme/store.ts'
 import {
   hasFourMemeDestinationReceive,
   isFourMemeShieldSettled,
   isFourMemeUnshieldSettled
-} from '../../../src/background/four-meme/status.ts'
+} from '../../../src/background/dapp/four-meme/status.ts'
 import { ShieldProviderError } from '../../../src/core/dapp/shield-provider.ts'
 import { FeeQuoteRegistry } from '../../../src/core/zcash/fee-quotes.ts'
 import { marginalFeeForTier } from '../../../src/core/zcash/fee-policy.ts'
@@ -44,8 +44,8 @@ import {
   signFourMemeTransaction
 } from '../../../src/infrastructure/keyring/multichain/four-meme-key.ts'
 import { encodeFunctionData, parseAbi } from 'viem'
-import { fourMemeTokenAmountRaw } from '../../../src/background/four-meme/bsc.ts'
-import { readFinalizedFourMemeExecution } from '../../../src/background/four-meme/finalize-parse.ts'
+import { fourMemeTokenAmountRaw } from '../../../src/background/dapp/four-meme/bsc.ts'
+import { readFinalizedFourMemeExecution } from '../../../src/background/dapp/four-meme/finalize-parse.ts'
 
 const fourMeme = {
   chain: 56,

@@ -24,7 +24,7 @@ import {
   TaskPeaTradeDeniedError
 } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { taskPeaAccountKey } from '../../../src/core/accounts/task-pea.ts'
-import { TaskFundingLoopService } from '../../../src/background/task-funding-loop.ts'
+import { TaskFundingLoopService } from '../../../src/background/task/task-funding-loop.ts'
 import { createJupiterTokenInfoReader } from '../../../src/core/services/task-funding/jupiter-tokens.ts'
 import {
   buildTaskWalletTask,

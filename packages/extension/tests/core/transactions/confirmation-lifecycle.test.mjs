@@ -300,15 +300,15 @@ test.describe('Withdraw monitor continuation', () => {
 
 test.describe('Source invariants for confirmation lifecycle', () => {
   const monitorSource = readFileSync(
-    new URL('../../../src/background/zcash-tx-monitor.ts', import.meta.url),
+    new URL('../../../src/background/chains/zcash/zcash-tx-monitor.ts', import.meta.url),
     'utf-8'
   )
   const transactionMonitorSource = readFileSync(
-    new URL('../../../src/background/transaction-monitor.ts', import.meta.url),
+    new URL('../../../src/background/transactions/transaction-monitor.ts', import.meta.url),
     'utf-8'
   )
   const backgroundSource = readFileSync(
-    new URL('../../../src/background/index.ts', import.meta.url),
+    new URL('../../../src/background/bootstrap/startup.ts', import.meta.url),
     'utf-8'
   )
   const walletTypes = readFileSync(
@@ -316,7 +316,7 @@ test.describe('Source invariants for confirmation lifecycle', () => {
     'utf-8'
   )
   const zcashWalletRuntimeSource = readFileSync(
-    new URL('../../../src/background/zcash-wallet-runtime.ts', import.meta.url),
+    new URL('../../../src/background/chains/zcash/zcash-wallet-runtime.ts', import.meta.url),
     'utf-8'
   )
 

@@ -9,16 +9,16 @@ import {
   getConnectionChainAuthorization,
   parseStoredDAppConnection
 } from '../../../src/core/dapp/dapp-manager.ts'
-import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
-import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
-import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
-import { readPromptSourceWindowId } from '../../../src/background/extension-prompt-surface.ts'
-import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
+import { initializeEvmSiteNetworks } from '../../../src/background/dapp/wallet-dapp-evm-networks.ts'
+import { AccountContextTransitionCoordinator } from '../../../src/background/account/account-context-transition.ts'
+import { signApprovedDAppMessage } from '../../../src/background/dapp/dapp-message-signing.ts'
+import { readPromptSourceWindowId } from '../../../src/background/surface/extension-prompt-surface.ts'
+import { dappApprovalMetadata } from '../../../src/background/dapp/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
 import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
 import { dappSiteKey, parseDappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 import { getShieldableTransparentBalance } from '../../../src/core/zcash/shielding.ts'
-import * as sessionAccounts from '../../../src/background/dapp-session-accounts.ts'
+import * as sessionAccounts from '../../../src/background/dapp/dapp-session-accounts.ts'
 import { isAccountProjected } from '../../../src/core/wallet/account-network-selection.ts'
 import { toZcashProviderBalance } from '../../../src/core/wallet/balance-summary.ts'
 import { resolveProviderPayment } from '../../../src/core/zcash/address.ts'
@@ -378,7 +378,7 @@ function balanceHandlerFixture(manager) {
     available: '2'
   }
   const source = readFileSync(
-    new URL('../../../src/background/dapp-handler.ts', import.meta.url),
+    new URL('../../../src/background/dapp/dapp-handler.ts', import.meta.url),
     'utf8'
   )
   const { outputText } = typescript.transpileModule(source, {
@@ -392,7 +392,7 @@ function balanceHandlerFixture(manager) {
     '@/core/wallet/hardware-wallet-data': {
       isZcashHardwareKeySource: keySource => keySource === 'keystone' || keySource === 'ledger'
     },
-    '../core/dapp/dapp-manager': {
+    '../../core/dapp/dapp-manager': {
       dappManager: manager,
       connectionAuthorizesAccount,
       getConnectionAccountRefs,
@@ -408,7 +408,7 @@ function balanceHandlerFixture(manager) {
     '@/core/chains/registry': {
       getZcashChainId: () => 'bip122:00040fe8ec8471911baa1db1266ea15d'
     },
-    './credential-session': {
+    '../wallet/credential-session': {
       credentialSession: {
         hasUnlockSession: async () => session.unlocked,
         getUnlockEpoch: async () => (session.unlocked ? session.epoch : null),
@@ -420,20 +420,20 @@ function balanceHandlerFixture(manager) {
         getZcashPublicKey: (...args) => session.getZcashPublicKey(...args)
       }
     },
-    './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
+    '../chains/zcash/zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     // Requests in these tests come from no window, so prompts open without a source window.
-    './sync-scheduler': {
+    '../sync/sync-scheduler': {
       syncScheduler: sync,
       withSyncPriority,
       withTxSyncPause: (_walletId, operation) => withSyncPriority(operation)
     },
     './dapp-message-signing': { signApprovedDAppMessage },
-    './extension-prompt-surface': { readPromptSourceWindowId },
+    '../surface/extension-prompt-surface': { readPromptSourceWindowId },
     './dapp-document': { dappApprovalMetadata },
     './dapp-session-accounts': sessionAccounts,
     '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
     '@/core/wallet/identity-cache': { fetchCachedIdentity },
-    './account-context-transition': {
+    '../account/account-context-transition': {
       accountContextTransition: new AccountContextTransitionCoordinator()
     },
     '@/store/wallet-store': {

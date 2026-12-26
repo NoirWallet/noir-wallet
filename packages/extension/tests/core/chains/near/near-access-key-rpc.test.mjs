@@ -7,7 +7,7 @@ import {
   mlDsa65PublicKeyHash,
   NEAR_ML_DSA_65_PUBLIC_KEY_BYTES
 } from '../../../../src/core/chains/near/index.ts'
-import { observeNearAccountAccess } from '../../../../src/background/near/near-account-access-observation.ts'
+import { observeNearAccountAccess } from '../../../../src/background/chains/near/near-account-access-observation.ts'
 import { nearChainAccessKeysFromList } from '../../../../src/infrastructure/chains/near/access-keys/chain-snapshot.ts'
 import { parseNearAccessKeyList } from '../../../../src/infrastructure/chains/near/near-rpc-codecs.ts'
 import {

@@ -27,8 +27,8 @@ import { createQuoteDepositTransferClient } from '../../../../src/popup/services
 import {
   MemoryRheaSwapQuoteSessionStore,
   RheaSwapService
-} from '../../../../src/background/rhea-swap-service.ts'
-import { RheaSwapCatalogClient } from '../../../../src/background/rhea-swap-catalog-client.ts'
+} from '../../../../src/background/swap/rhea/rhea-swap-service.ts'
+import { RheaSwapCatalogClient } from '../../../../src/background/swap/rhea/rhea-swap-catalog-client.ts'
 import { createEvmWalletClient } from '../../../../src/popup/services/evm-wallet-client.ts'
 
 const chain = { id: 'eip155:1', family: 'evm', network: { kind: 'mainnet' } }

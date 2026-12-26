@@ -17,7 +17,7 @@ import { InMemoryCredentialRepository } from '../../../src/infrastructure/persis
 import { parseTrustedExtensionRuntimeMessage } from '../../../src/lib/runtime-message-security.ts'
 import { isValidPrivateKeyExport } from '../../../src/popup/services/private-key-export.ts'
 import { privateKeyNearImportMessages } from '../../../src/popup/services/private-key-near-import.ts'
-import { createNearIdentityPin } from '../../../src/background/near/near-identity-pin.ts'
+import { createNearIdentityPin } from '../../../src/background/chains/near/near-identity-pin.ts'
 
 const PASSWORD = 'synthetic-near-private-key-password'
 const PUBLIC_KEY = 'ed25519:6j4b6zUaty6fD1awqcGCCU9JYGCWYUgdJhQrzfZhqE25'

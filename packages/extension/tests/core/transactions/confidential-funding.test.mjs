@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
-import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential-funding-adapters.ts'
+import { isEvmConfidentialDepositIdentity } from '../../../src/background/confidential/confidential-funding-adapters.ts'
 import { keccak256, parseSignature } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import {
@@ -19,13 +19,13 @@ import {
   ConfidentialFundingApi,
   parseConfidentialOneClickStatus
 } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { readNativeZecActiveAccountSnapshot } from '../../../src/background/native-zec-active-account.ts'
-import { ConfidentialFundingSigner } from '../../../src/background/confidential-funding-signer.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
+import { readNativeZecActiveAccountSnapshot } from '../../../src/background/chains/zcash/native-zec-active-account.ts'
+import { ConfidentialFundingSigner } from '../../../src/background/confidential/confidential-funding-signer.ts'
 import {
   createBackgroundConfidentialFundingApi,
   createBackgroundConfidentialFundingCoordinator
-} from '../../../src/background/confidential-funding.ts'
+} from '../../../src/background/confidential/confidential-funding.ts'
 import { userEvmAssetToDefinition } from '../../../src/core/chains/user-assets/user-evm-asset.ts'
 import { getActiveChainEndpointSettings } from '../../../src/core/chains/chain-endpoint-settings.ts'
 import { createIntentsWalletAssetCatalog } from '../../../src/core/services/intents-wallet-assets.ts'

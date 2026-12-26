@@ -9,7 +9,7 @@ import { initializeRuntimeNetwork } from '@/lib/runtime-network'
 import {
   createNearAccountCreationIntentStore,
   type NearAccountCreationResult
-} from '@/background/near/near-named-account'
+} from '@/background/chains/near/near-named-account'
 import type { NearNamedAccountError } from '@/popup/components/near/near-account-ui-model'
 
 export { NEAR_NAME_AVAILABILITY_DEBOUNCE_MS, NEAR_NAMED_ACCOUNT_PATH }

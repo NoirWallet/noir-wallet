@@ -1,17 +1,17 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { toCaip25ErrorShape } from '../../../src/background/multichain-session-dapp-handler.ts'
+import { toCaip25ErrorShape } from '../../../src/background/dapp/multichain-session-dapp-handler.ts'
 import { createEvmJsonRpcReader, EvmTradeRefusedError } from '@noir-wallet/bsc-trade'
 import {
   TaskPeaNotAuthorizedError,
   TaskPeaTransactionRejectedError
-} from '../../../src/background/task-pea-signing.ts'
-import { ChromeWorkbenchConnectionStore } from '../../../src/background/workbench-connections.ts'
+} from '../../../src/background/task/task-pea-signing.ts'
+import { ChromeWorkbenchConnectionStore } from '../../../src/background/dapp/workbench/workbench-connections.ts'
 import {
   WORKBENCH_ACCOUNT_UNAVAILABLE,
   WorkbenchDAppHandler
-} from '../../../src/background/workbench-dapp-handler.ts'
+} from '../../../src/background/dapp/workbench/workbench-dapp-handler.ts'
 import { TaskPeaTradeDeniedError } from '../../../src/core/accounts/task-pea-authorization.ts'
 import { Caip25ProviderError } from '../../../src/core/dapp/caip25.ts'
 import { Eip1193ProviderError } from '../../../src/core/dapp/eip1193.ts'

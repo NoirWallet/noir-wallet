@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/receive-targets.ts'
+import { AdditionalReceiveTargetsCoordinator } from '../../../src/background/account/receive-targets.ts'
 import {
   createAddressGatedChainRegistry,
   createInitialProductChainRegistry

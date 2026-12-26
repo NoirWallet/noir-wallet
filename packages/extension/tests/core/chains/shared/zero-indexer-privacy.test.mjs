@@ -15,7 +15,7 @@ import {
   refreshZeroIndexerRegistry,
   removeCustomZeroIndexerNode,
   selectZeroIndexerNode
-} from '../../../../src/background/zero-indexer-node-settings.ts'
+} from '../../../../src/background/settings/zero-indexer-node-settings.ts'
 import {
   ZERO_INDEXER_NODES_STORAGE_KEY,
   ZERO_INDEXER_REGISTRY_CACHE_KEY

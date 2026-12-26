@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { decideMonitorSignal, isExpiredAtTip } from '../../../src/background/tx-monitor-policy.ts'
+import { decideMonitorSignal, isExpiredAtTip } from '../../../src/background/transactions/tx-monitor-policy.ts'
 
 function decide(overrides) {
   return decideMonitorSignal({

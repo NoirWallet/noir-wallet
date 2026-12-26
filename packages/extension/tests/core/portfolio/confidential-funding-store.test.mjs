@@ -4,7 +4,7 @@ import { expect } from '@playwright/test'
 import {
   ChromeConfidentialFundingStore,
   CONFIDENTIAL_BALANCE_CACHE_TTL_MS
-} from '../../../src/background/confidential-funding-store.ts'
+} from '../../../src/background/confidential/confidential-funding-store.ts'
 import { dappSiteKey } from '../../../src/core/dapp/site-scope.ts'
 
 function storageArea() {

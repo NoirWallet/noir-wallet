@@ -5,8 +5,8 @@ import {
   CONFIDENTIAL_QUOTED_FEE_UNREPRESENTABLE_ERROR,
   confidentialQuoteAppFeeUnrepresentable
 } from '../../../src/services/confidential/confidential-funding-api.ts'
-import { ConfidentialFundingCoordinator } from '../../../src/background/confidential-funding-coordinator.ts'
-import { serializeConfidentialFundingPlan } from '../../../src/background/confidential-funding-store.ts'
+import { ConfidentialFundingCoordinator } from '../../../src/background/confidential/confidential-funding-coordinator.ts'
+import { serializeConfidentialFundingPlan } from '../../../src/background/confidential/confidential-funding-store.ts'
 import {
   createConfidentialFundingGraph,
   projectConfidentialAppFeeRejection

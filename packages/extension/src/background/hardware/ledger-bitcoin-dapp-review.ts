@@ -20,7 +20,7 @@ import type {
   BitcoinAccountSigner,
   BitcoinSigningAccount,
   BitcoinSigningOptions
-} from '../bitcoin-signing'
+} from '../chains/bitcoin/bitcoin-signing'
 import { requestLedgerSignature } from './ledger-signing-coordinator'
 
 export async function ledgerBitcoinMessageSummary(

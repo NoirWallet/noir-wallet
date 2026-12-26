@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test'
 import { createHash } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task-pea.ts'
+import { ChromeTaskPeaStore, TaskPeaService } from '../../../src/background/task/task-pea.ts'
 import { parseSolanaPublicKey } from '../../../src/core/chains/solana/identifiers.ts'
 import { canTransitionTaskPeaLeg, parseTaskPeaTask } from '../../../src/core/accounts/task-pea.ts'
 import { createTaskPeaAuthorization } from '../../../src/core/accounts/task-pea-authorization.ts'

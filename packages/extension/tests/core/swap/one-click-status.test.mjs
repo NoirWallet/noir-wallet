@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {
   OneClickStatusClient,
   oneClickTokenKey
-} from '../../../src/background/one-click-status-client.ts'
-import { nearOneClickSigningAccount } from '../../../src/background/one-click-status-signing.ts'
+} from '../../../src/background/swap/one-click/one-click-status-client.ts'
+import { nearOneClickSigningAccount } from '../../../src/background/swap/one-click/one-click-status-signing.ts'
 import {
   OneClickUnsupportedWalletError,
   parseOneClickChallenge
@@ -62,11 +62,11 @@ test('ready Zcash 1Click authorization leaves sync running and rejects a changed
   const addresses = { transparent: walletAddress, transparentAddressIndex: 0 }
   setupWallet(t, addresses)
   const { resolveOneClickSigner, resolveZcashOneClickViewer } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const { backgroundZcashWalletRuntime } =
-    await import('../../../src/background/zcash-wallet-runtime.ts')
-  const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+    await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
+  const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
   const core = {
     signMessage: t.mock.fn(async input => {
       assert.equal(input, message)
@@ -102,9 +102,9 @@ test('automatic 1Click signing keeps the original Public or Private owner and un
   const { privateKeyToAccount } = await import('viem/accounts')
   const { sha256, verifyMessage } = await import('viem')
   const { resolveOneClickSigner } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
-  const { ChromeTaskPeaStore } = await import('../../../src/background/task-pea.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
+  const { ChromeTaskPeaStore } = await import('../../../src/background/task/task-pea.ts')
   const { IndexedDbStorageV2Repository } =
     await import('../../../src/infrastructure/persistence/repositories/index.ts')
   const { EvmMultichainSigningClient } =
@@ -182,14 +182,14 @@ test('automatic 1Click signing keeps the original Public or Private owner and un
 test('only an explicit 1Click review can authorize the bound sender or Shield refund owner', async t => {
   setupWallet(t)
   const { rheaOrderStatusAuthorization, ChromeRheaSwapQuoteStore } =
-    await import('../../../src/background/rhea-swap.ts')
+    await import('../../../src/background/swap/rhea/rhea-swap.ts')
   const { resolveOneClickSigner } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const { EvmMessageExecution } =
     await import('../../../src/infrastructure/keyring/evm-message-signing.ts')
   const { oneClickStatusTokens } =
-    await import('../../../src/background/one-click-status-tokens.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-tokens.ts')
   const { OneClickStatusApi } = await import('../../../src/services/swap/one-click-status-api.ts')
   const { IndexedDbStorageV2Repository, IndexedDbTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/index.ts')
@@ -356,12 +356,12 @@ test('only an explicit 1Click review can authorize the bound sender or Shield re
 test('Ledger NEAR Incognito orders need an explicit 1Click status authorization', async t => {
   setupWallet(t)
   const { rheaOrderStatusAuthorization, ChromeRheaSwapQuoteStore } =
-    await import('../../../src/background/rhea-swap.ts')
+    await import('../../../src/background/swap/rhea/rhea-swap.ts')
   const { resolveOneClickSigner } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const { oneClickStatusTokens } =
-    await import('../../../src/background/one-click-status-tokens.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-tokens.ts')
   const { IndexedDbStorageV2Repository, IndexedDbTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/index.ts')
   const { NearMultichainSigningClient } =
@@ -513,11 +513,11 @@ test('unready Zcash 1Click authorization restores the credential session before 
   const walletAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
   setupWallet(t, { transparent: walletAddress, transparentAddressIndex: 0 })
   const { resolveOneClickSigner } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const { backgroundZcashWalletRuntime } =
-    await import('../../../src/background/zcash-wallet-runtime.ts')
-  const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+    await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
+  const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
   const core = {
     isReady: () => true,
     signMessage: t.mock.fn(async () => ({
@@ -556,11 +556,11 @@ test('unavailable Zcash 1Click signer does not surface Wallet not unlocked', asy
   const walletAddress = 't1Ku2KLyndDPsR32jwnrTMd3yvi9tfFP8ML'
   setupWallet(t, { transparent: walletAddress, transparentAddressIndex: 0 })
   const { resolveOneClickSigner } =
-    await import('../../../src/background/one-click-status-signing.ts')
-  const { credentialSession } = await import('../../../src/background/credential-session.ts')
+    await import('../../../src/background/swap/one-click/one-click-status-signing.ts')
+  const { credentialSession } = await import('../../../src/background/wallet/credential-session.ts')
   const { backgroundZcashWalletRuntime } =
-    await import('../../../src/background/zcash-wallet-runtime.ts')
-  const { syncScheduler } = await import('../../../src/background/sync-scheduler.ts')
+    await import('../../../src/background/chains/zcash/zcash-wallet-runtime.ts')
+  const { syncScheduler } = await import('../../../src/background/sync/sync-scheduler.ts')
   t.mock.method(credentialSession, 'getCredentialBinding', async () => ({ kind: 'credential' }))
   t.mock.method(credentialSession, 'bindZcashCredential', async () => false)
   t.mock.method(backgroundZcashWalletRuntime, 'getReadyAccountCore', () => null)

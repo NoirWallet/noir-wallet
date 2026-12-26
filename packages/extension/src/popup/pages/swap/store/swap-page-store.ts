@@ -19,7 +19,7 @@ import type { ChainDefinition } from '@/core/chains/registry/chain-registry'
 import type { EvmFeeEstimate, EvmFeeSelection } from '@/infrastructure/chains/evm'
 import type { EvmFeeDefaults } from '@/popup/services/network-fee-presentation'
 import type { PrepareConfidentialFundingRequest } from '@/popup/services/confidential-funding-client'
-import type { CombinedEvmSwapProgress } from '@/background/combined-evm-swap'
+import type { CombinedEvmSwapProgress } from '@/background/swap/combined-evm-swap'
 import { buildZcashSwapRows, type NativeZecSwapRow } from '@/popup/services/shield-swap-zec-sources'
 import {
   DEFAULT_NETWORK_FEE_TIER,
