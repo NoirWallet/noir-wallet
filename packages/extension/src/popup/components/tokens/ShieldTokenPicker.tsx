@@ -92,7 +92,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
   initialNetwork = 'all',
   networks: suppliedNetworks,
   toolbar,
-  policy,
+  policy = 'all',
   spotPriceNetwork,
   emptyMessage
 }: {
@@ -135,7 +135,7 @@ export function ShieldTokenPicker<Row extends ShieldTokenPickerItem>({
       initialNetwork={initialNetwork}
       toItem={toItem}
       isDisabled={row => Boolean(row.disabledReason)}
-      visibility={policy ? { policy, balance: shieldTokenPickerBalance } : undefined}
+      visibility={{ policy, balance: shieldTokenPickerBalance }}
       selectedKey={selectedKey}
       onSelect={onSelect}
       loading={!ready || loading}

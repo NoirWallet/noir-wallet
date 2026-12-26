@@ -14,7 +14,7 @@ import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
 import { listDepositTokenChoices } from './shield-deposit-options'
 import { listExternalShieldReceiveAssets } from './shield-deposit-route'
 import { parseTokenBalanceDecimal } from './token-balance-format'
-import { sortTokenPickerRows } from './token-selector-visibility'
+import type { TokenPickerBalance } from './token-selector-visibility'
 import { getConfidentialZcashTransferRecipients } from './zcash-self-transfer'
 
 type ExternalAsset = ReturnType<typeof listExternalShieldReceiveAssets>[number]
@@ -114,17 +114,16 @@ export function listShieldReceiveTokens(
   return [{ id: 'native-zec', symbol: 'ZEC', name: 'Zcash', routes: [native] }, ...tokens]
 }
 
-export function sortShieldReceiveTokens(
-  tokens: readonly ShieldReceiveToken[],
+export function createShieldReceiveBalanceReader(
   model: PortfolioReadModel | null,
   prices: AssetPriceReadModel | null
-): readonly ShieldReceiveToken[] {
+): (token: ShieldReceiveToken) => TokenPickerBalance {
   const nativeAssets = new Map<string, PortfolioReadModel['assets'][number]>(
     model?.assets.map(asset => [asset.asset.id, asset])
   )
   const confidential = model?.confidential?.status === 'ready' ? model.confidential.assets : null
   const nearAssets = new Map(confidential?.map(asset => [asset.protocolAssetId, asset]))
-  const rows = tokens.map(token => {
+  return token => {
     let amount: Big | null = null
     let fiat = new Big(0)
     let missingPrice = false
@@ -154,20 +153,16 @@ export function sortShieldReceiveTokens(
     }
 
     return {
-      token,
-      balance: {
-        symbol: token.symbol,
-        pinned: token.id === 'native-zec',
-        isNative: token.routes.some(route => route.assetId.startsWith(`${route.chain.id}/slip44:`)),
-        amount: amount?.toFixed() ?? '—',
-        decimals:
-          token.routes.find(route => route.provider === 'near-confidential')?.asset.token
-            .decimals ?? ZEC_DECIMALS,
-        valueUsd: missingPrice ? null : fiat.toFixed()
-      }
+      symbol: token.symbol,
+      pinned: token.id === 'native-zec',
+      isNative: token.routes.some(route => route.assetId.startsWith(`${route.chain.id}/slip44:`)),
+      amount: amount?.toFixed() ?? null,
+      decimals:
+        token.routes.find(route => route.provider === 'near-confidential')?.asset.token.decimals ??
+        ZEC_DECIMALS,
+      valueUsd: missingPrice ? null : fiat.toFixed()
     }
-  })
-  return sortTokenPickerRows(rows, row => row.balance, 'grouped').map(row => row.token)
+  }
 }
 
 export function resolveShieldReceiveSelection(

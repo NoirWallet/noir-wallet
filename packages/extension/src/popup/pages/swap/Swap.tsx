@@ -15,10 +15,8 @@ import {
   shieldTokenSelectionItem
 } from '@/popup/components/tokens/ShieldTokenPicker'
 import { useTokenSelectorReady } from '@/popup/hooks/useTokenSelectorWindow'
-import {
-  buildShieldDestinationPickerRows,
-  sortShieldSwapPickerRows
-} from '@/popup/services/shield-swap-form'
+import { buildShieldDestinationPickerRows } from '@/popup/services/shield-swap-form'
+import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
 import {
   TokenSelectorContent,
   TokenSelectorDialog
@@ -31,6 +29,7 @@ import {
   shieldFundingSources,
   shieldPortfolioBalances,
   shieldFundingAvailableRaw,
+  shieldTokenPickerBalance,
   type ShieldTokenPickerItem
 } from '@/popup/services/shield-transfer'
 import {
@@ -6409,10 +6408,12 @@ function SwapWorkflow({
               accountScope={effectiveAccount}
               extraItems={
                 ordinarySwapRequested && type === 'in'
-                  ? sortShieldSwapPickerRows(
+                  ? sortTokenPickerRows(
                       zecSourceRows.filter(
                         row => !privateSwapRequested || row.zcashFundingSource === 'shielded'
-                      )
+                      ),
+                      shieldTokenPickerBalance,
+                      'all'
                     ).map(
                       (row): TokenSelectorExtraItem => ({
                         ...shieldTokenSelectionItem(row, balancesHidden),
@@ -6446,7 +6447,7 @@ function SwapWorkflow({
                         tokens: rows.length
                           ? catalogTokens.filter(token => !isZecToken(token))
                           : catalogTokens,
-                        extraItems: sortShieldSwapPickerRows(rows).map(
+                        extraItems: sortTokenPickerRows(rows, shieldTokenPickerBalance, 'all').map(
                           (row): TokenSelectorExtraItem => ({
                             ...shieldTokenSelectionItem(row, balancesHidden),
                             blockchain: 'zec',

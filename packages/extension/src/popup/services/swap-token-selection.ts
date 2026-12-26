@@ -10,6 +10,7 @@ import { resolveRheaSwapCanonicalAssetId, type RheaSwapToken } from '@/core/serv
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { ManagedTokenRow } from './managed-token-list'
 import { toManagedEvmSwapToken, toWalletEvmQuoteToken } from './token-address-discovery'
+import { swapTokenBalanceKey } from './swap-page-model'
 
 function managedAssetId(token: RheaSwapToken): string | null {
   if (token.isNative) return null
@@ -109,6 +110,51 @@ export type TokenSearchFields = Readonly<{
   assetId?: string
   searchTerms?: readonly string[]
 }>
+
+export function createSwapPickerAdapter({
+  balances,
+  tokenKey,
+  priceForToken,
+  previousOrder,
+  defaultOrder
+}: {
+  readonly balances?: ReadonlyMap<string, string>
+  readonly tokenKey: (token: SwapToken) => string
+  readonly priceForToken: (token: SwapToken, key: string) => string | number | undefined
+  readonly previousOrder?: ReadonlyMap<string, number>
+  readonly defaultOrder?: ReadonlyMap<string, number>
+}) {
+  const balance = (token: SwapToken) => {
+    const key = tokenKey(token)
+    return {
+      token,
+      symbol: token.symbol,
+      decimals: token.decimals,
+      isNative: isNativeToken(token),
+      pinned: isZecToken(token),
+      amount: balances?.get(swapTokenBalanceKey(token)),
+      priceUsd: priceForToken(token, key),
+      previousIndex: previousOrder?.get(key) ?? Infinity,
+      defaultIndex: defaultOrder?.get(key) ?? Infinity
+    }
+  }
+  type Entry = ReturnType<typeof balance>
+  const compareTies = (left: Entry, right: Entry) => {
+    if (left.amount === undefined && right.amount !== undefined) return 1
+    if (right.amount === undefined && left.amount !== undefined) return -1
+    if (left.previousIndex !== right.previousIndex) return left.previousIndex - right.previousIndex
+    if (left.defaultIndex !== right.defaultIndex) return left.defaultIndex - right.defaultIndex
+    return (
+      left.symbol.localeCompare(right.symbol) ||
+      left.token.blockchain.localeCompare(right.token.blockchain) ||
+      left.token.assetId.localeCompare(right.token.assetId)
+    )
+  }
+  return {
+    balance,
+    compareTies: balances || previousOrder || defaultOrder ? compareTies : undefined
+  }
+}
 
 /** "All" stays on the curated list. A selected chain or a search uses the loaded catalog. */
 export function selectSwapCatalogCandidates<T>(input: {

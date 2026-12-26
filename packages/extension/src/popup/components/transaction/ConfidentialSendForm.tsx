@@ -39,7 +39,7 @@ import { ChainSelector, type ChainSelectorOption } from '@/popup/components/comm
 import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
+import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
 import {
   TransactionReviewExchangeSummary,
@@ -421,35 +421,25 @@ export function ConfidentialSendForm({
   }, [fundedSources, options])
   const sourcePickerItems = useMemo(() => {
     if (!sourceSelectorActive) return []
-    return sortSendAssetsByBalanceValue(
-      sources.map(item => ({
-        key: item.asset.asset.id,
-        amount: formatBaseUnitDecimalAmount(
-          shieldFundingAvailableRaw(item, displayBalances),
-          item.asset.metadata.decimals
-        ),
-        priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd ?? null,
-        item
-      }))
-    ).map(row => ({
-      key: row.item.asset.asset.id,
-      assetId: row.item.asset.asset.id,
+    return sources.map(item => ({
+      key: item.asset.asset.id,
+      assetId: item.asset.asset.id,
       contractAddress:
-        row.item.asset.asset.namespace === 'erc20' ? row.item.asset.asset.reference : undefined,
-      symbol: row.item.asset.metadata.symbol,
-      iconUrl: row.item.asset.metadata.iconUrl,
-      chainName: row.item.chain.chain.displayName,
+        item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : undefined,
+      symbol: item.asset.metadata.symbol,
+      iconUrl: item.asset.metadata.iconUrl,
+      chainName: item.chain.chain.displayName,
       subtitle: SHIELD_PROVIDERS['near-confidential'].name,
-      chainId: row.item.chain.chain.id,
+      chainId: item.chain.chain.id,
       badgeBlockchain: resolveChainIconAlias(
-        row.item.chain.chain.family,
-        row.item.chain.chain.displayName,
-        row.item.chain.chain.id
+        item.chain.chain.family,
+        item.chain.chain.displayName,
+        item.chain.chain.id
       ),
-      nativeIconChain: row.item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
-      availableRaw: shieldFundingAvailableRaw(row.item, displayBalances),
-      decimals: row.item.asset.metadata.decimals,
-      priceUsd: row.priceUsd
+      nativeIconChain: item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
+      availableRaw: shieldFundingAvailableRaw(item, displayBalances),
+      decimals: item.asset.metadata.decimals,
+      priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd
     }))
   }, [sourceSelectorActive, displayBalances, pickerPrices, sources])
   const routedPublicAsset = model?.assets.find(item => item.asset.id === sourceId)
@@ -528,7 +518,7 @@ export function ConfidentialSendForm({
       chains.set(item.chain.id, item.chain)
     }
     for (const chain of routes.networks) chains.set(chain.id, chain)
-    return sortSendNetworks(
+    return sortTokenSelectorNetworks(
       [...chains.values()].map(chain => {
         const supported = Boolean(source && routes.getDestination(source, chain.id))
         const routeFamily =

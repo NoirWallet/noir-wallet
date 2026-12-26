@@ -170,7 +170,7 @@ export function listBalanceTransferAssetPickerRows(input: {
   readonly managedAssets: readonly IntentsManagedAsset[]
   readonly catalogTokens: readonly SwapToken[]
 }): readonly BalanceTransferAssetPickerRow[] {
-  const rows = input.assets.flatMap(item => {
+  return input.assets.flatMap(item => {
     const managed =
       input.from === 'shield'
         ? resolveShieldManagedAsset(
@@ -195,10 +195,5 @@ export function listBalanceTransferAssetPickerRows(input: {
           .toFixed()
       : null
     return [{ ...item, sourceRaw, valueUsd }]
-  })
-  return rows.sort((left, right) => {
-    if (left.valueUsd === null) return right.valueUsd === null ? 0 : 1
-    if (right.valueUsd === null) return -1
-    return new Big(right.valueUsd).cmp(left.valueUsd)
   })
 }

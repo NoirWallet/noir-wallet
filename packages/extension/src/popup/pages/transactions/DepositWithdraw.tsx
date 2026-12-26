@@ -1638,7 +1638,7 @@ function DepositWithdrawForm({
           symbol: item.asset.metadata.symbol,
           decimals: item.asset.metadata.decimals,
           isNative: item.asset.asset.kind === 'native',
-          priceUsd: findAssetPrice(assetPrices, item.asset.asset.id)?.priceUsd
+          valueUsd: item.valueUsd
         }
   const selectionRows: readonly TransferPickerRow[] = shieldAssetPicker
     ? providerAssetRows
@@ -4630,14 +4630,15 @@ function DepositWithdrawForm({
           loading={
             loadState === 'loading' || (from === 'shield' && shieldConnection === 'checking')
           }
-          visibility={
-            receiveEntry || groupedAssetPicker
-              ? {
-                  policy: receiveEntry ? 'all' : withdrawalPicker ? 'withdrawal' : 'grouped',
-                  balance: getTokenPickerBalance
-                }
-              : undefined
-          }
+          visibility={{
+            policy:
+              receiveEntry || !groupedAssetPicker
+                ? 'all'
+                : withdrawalPicker
+                  ? 'withdrawal'
+                  : 'grouped',
+            balance: getTokenPickerBalance
+          }}
           isDisabled={item =>
             'key' in item
               ? Boolean(item.disabledReason)

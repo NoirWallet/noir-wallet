@@ -26,14 +26,12 @@ import {
 } from '@/lib/number-format'
 import type { PrepareConfidentialFundingRequest } from './confidential-funding-client'
 import type { NativeZecSwapRow } from './shield-swap-zec-sources'
-import { sortTokenPickerRows } from './token-selector-visibility'
 import {
   buildExternalShieldWithdrawRequest,
   getZcashTokenPickerChain,
   matchesExternalShieldWithdrawReview,
   nearConfidentialHoldingSearchTerms,
   shieldFundingAvailableRaw,
-  shieldTokenPickerBalance,
   type ShieldFundingAsset,
   type ShieldTokenPickerItem
 } from './shield-transfer'
@@ -119,12 +117,6 @@ export function shieldSwapPickerChain(asset: ShieldFundingAsset) {
     badgeBlockchain: resolveChainIconAlias(chain.family, chain.displayName, chain.id),
     sourceLabel: asset.managed.protocolAssetId === ZEC_ZCASH_ASSET ? 'NEAR Confidential' : undefined
   }
-}
-
-export function sortShieldSwapPickerRows<Row extends ShieldTokenPickerItem>(
-  rows: readonly Row[]
-): readonly Row[] {
-  return sortTokenPickerRows(rows, shieldTokenPickerBalance, 'all')
 }
 
 function isNativeZecAsset(asset: ShieldFundingAsset, network: Network): boolean {

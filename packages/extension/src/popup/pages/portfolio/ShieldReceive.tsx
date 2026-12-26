@@ -33,11 +33,12 @@ import type {
 import type { ShieldProvider } from '@/popup/services/asset-domains'
 import {
   canReceiveNearShield,
+  createShieldReceiveBalanceReader,
   listShieldReceiveTokens,
   resolveShieldReceiveSelection,
-  sortShieldReceiveTokens,
   type ShieldReceiveToken
 } from '@/popup/services/shield-receive'
+import { sortTokenPickerRows } from '@/popup/services/token-selector-visibility'
 import { useSwapPreferences } from '@/store/swap-store'
 import { useWalletStore } from '@/store/wallet-store'
 
@@ -262,7 +263,7 @@ function ShieldReceiveForm({
   })
   const prices = useAssetPrices(network)
   const orderedTokens = useMemo(
-    () => sortShieldReceiveTokens(tokens, model, prices),
+    () => sortTokenPickerRows(tokens, createShieldReceiveBalanceReader(model, prices), 'grouped'),
     [tokens, model, prices]
   )
   const [picker, setPicker] = useState<'token' | 'network' | 'provider' | null>(() =>

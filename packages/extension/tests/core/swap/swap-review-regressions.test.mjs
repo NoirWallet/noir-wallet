@@ -46,8 +46,7 @@ import {
   matchesShieldSwapReview,
   resolveShieldFormCatalogToken,
   resolveShieldFormDisplayToken,
-  shieldFormDisplaySymbol,
-  sortShieldSwapPickerRows
+  shieldFormDisplaySymbol
 } from '../../../src/popup/services/shield-swap-form.ts'
 import { getTokenIconCandidates } from '../../../src/popup/services/token-icon-candidates.ts'
 import {
