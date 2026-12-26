@@ -4,7 +4,7 @@ import { getBitcoinChainId, getZcashChainId, parseChainId } from '@/core/chains/
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
 import { parseSupportedBitcoinAddress } from '@/core/chains/bitcoin'
-import { parseZcashAddress } from '@/core/address-book/address-book'
+import { parseZcashRecipient } from '@/core/zcash/address'
 import type { AccountNetworksCatalogView } from '@/popup/services/account-networks-client'
 import type { AddressBookContact } from '@/core/address-book/address-book'
 import { ALL_EVM_NETWORKS_CHAIN_ID, ALL_EVM_NETWORKS_NAME } from '@/core/address-book/address-book'
@@ -84,7 +84,7 @@ export function resolveAddressBookNetwork(
       continue
     }
     try {
-      if (network.family === 'zcash') parseZcashAddress(value, DEFAULT_NETWORK)
+      if (network.family === 'zcash') parseZcashRecipient(value, DEFAULT_NETWORK)
       else parseSupportedBitcoinAddress(value, parseChainId(getBitcoinChainId(DEFAULT_NETWORK)).id)
       return network
     } catch {
