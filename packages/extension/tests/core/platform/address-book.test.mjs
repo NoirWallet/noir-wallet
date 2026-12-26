@@ -7,6 +7,7 @@ import {
   createAddressBookContact,
   migrateLegacyContacts,
   parseAddressBookContact,
+  parseAddressBookContacts,
   readLegacyContactsStorage
 } from '../../../src/core/address-book/address-book.ts'
 import { getBitcoinChainId, getZcashChainId } from '../../../src/core/chains/registry/index.ts'
@@ -108,6 +109,36 @@ test.describe('Address Book V2', () => {
     expect(() => parseAddressBookContact({ ...contact, networkName: 'Bitcoin' })).toThrow(
       'network name does not match'
     )
+  })
+
+  test('keeps valid contacts when one stored contact is no longer accepted', () => {
+    const contact = createAddressBookContact(
+      {
+        chainId: 'eip155:1',
+        chainFamily: 'evm',
+        network: 'mainnet',
+        networkName: 'Ethereum',
+        address: '0x1111111111111111111111111111111111111111',
+        name: 'Alice'
+      },
+      100
+    )
+    // Releases before 2.2.0 saved Sapling addresses without checking the checksum.
+    const chainId = getZcashChainId('mainnet')
+    const address = `zs${'a'.repeat(76)}`
+    const rejected = {
+      ...contact,
+      id: `${chainId}:${address}`,
+      chainId,
+      chainFamily: 'zcash',
+      networkName: 'Zcash',
+      address,
+      normalizedAddress: address,
+      addressScheme: 'zcash-sapling'
+    }
+
+    expect(() => parseAddressBookContact(rejected)).toThrow()
+    expect(parseAddressBookContacts([rejected, contact])).toEqual([contact])
   })
 
   test('migrates only legacy contacts with a provable Zcash network', () => {
