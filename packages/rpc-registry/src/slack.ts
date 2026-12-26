@@ -1,5 +1,6 @@
 import type { PlannedNotification } from './alert-state'
 import { getMonitorTargets } from './registry'
+import { probeErrorReason } from './types'
 
 const SLACK_TIMEOUT_MS = 5_000
 const SECTION_CONTENT_LIMIT = 2_950
@@ -36,9 +37,7 @@ export function formatSlackNotification(
       .join('/')
     const provider = RPC_URLS.get(`${chainId}:${item.targetId}`) ?? item.targetLabel
     const errors = providers.get(provider) ?? []
-    const reason = item.lastError?.match(
-      /^(?:HTTP \d+|gRPC status \d+|(?:First message timed out|Timed out) after \d+ms)/
-    )?.[0]
+    const reason = probeErrorReason(item.lastError)
     errors.push(reason ? `${method} (${reason})` : method)
     providers.set(provider, errors)
   }

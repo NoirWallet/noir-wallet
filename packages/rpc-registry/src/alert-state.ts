@@ -1,10 +1,12 @@
 import { getMonitorTargets } from './registry'
 import {
+  PRIVATE_MAINNET,
   isBonsaiCheck,
   isMonitoringOnly,
   resultKey,
   type CheckName,
   type ProbeResult,
+  type RpcTarget,
   type SubtreePool
 } from './types'
 
@@ -105,7 +107,8 @@ export function parseStoredSnapshot(value: unknown): MonitorSnapshot {
 export function advanceMonitorState(
   previous: MonitorSnapshot,
   results: ProbeResult[],
-  now: number
+  now: number,
+  configured: RpcTarget[] = TARGETS
 ): StateTransition {
   const snapshot = cloneSnapshot(previous)
 
@@ -177,7 +180,7 @@ export function advanceMonitorState(
 
   return {
     snapshot,
-    notifications: planNotifications(snapshot, results, now)
+    notifications: planNotifications(snapshot, results, now, configured)
   }
 }
 
@@ -233,12 +236,13 @@ function distinctNodes(states: CheckState[]): number {
 function planNotifications(
   snapshot: MonitorSnapshot,
   results: ProbeResult[],
-  now: number
+  now: number,
+  configured: RpcTarget[]
 ): PlannedNotification[] {
   const notifications: PlannedNotification[] = []
   for (const chainId of new Set(results.map(result => result.chainId))) {
     const targets = new Set(
-      TARGETS.filter(target => target.chainId === chainId).map(target => target.id)
+      configured.filter(target => target.chainId === chainId).map(target => target.id)
     )
     const states = Object.values(snapshot.checks).filter(
       state => state.chainId === chainId && targets.has(state.targetId)
@@ -246,19 +250,24 @@ function planNotifications(
     const items = states.filter(isCheckUnavailable)
     const failed = distinctNodes(items)
     const previous = snapshot.pools?.[chainId]
-    const level = failed === targets.size ? 'CRITICAL' : failed >= 6 ? 'ERROR' : 'WARN'
+    const privateOrigin = chainId === PRIVATE_MAINNET
+    const tolerated = privateOrigin ? 0 : 3
+    const level =
+      !privateOrigin && failed === targets.size ? 'CRITICAL' : failed >= 6 ? 'ERROR' : 'WARN'
     let kind: NotificationKind
-    if (failed <= 3) {
+    if (failed <= tolerated) {
       if (
         !previous ||
-        distinctNodes(states.filter(state => state.incidentOpen || isCheckUnavailable(state))) > 3
+        distinctNodes(states.filter(state => state.incidentOpen || isCheckUnavailable(state))) >
+          tolerated
       )
         continue
       kind = 'recovery'
     } else if (!previous) {
       if (
+        !privateOrigin &&
         level !== 'CRITICAL' &&
-        distinctNodes(items.filter(item => (item.consecutiveOutages ?? 0) >= 2)) <= 3
+        distinctNodes(items.filter(item => (item.consecutiveOutages ?? 0) >= 2)) <= tolerated
       )
         continue
       kind = 'opened'
