@@ -16,7 +16,7 @@ const contentScriptSource = readFileSync(
   'utf-8'
 )
 const executableContentScriptSource = contentScriptSource.replace(
-  /import\s*\{[^}]*\}\s*from '@\/(?:core\/dapp\/access-policy|lib\/runtime-message-security)'\s*/g,
+  /import\s*(?:type\s*)?\{[^}]*\}\s*from '@\/(?:core\/dapp\/(?:access-policy|zcash-payment-outcome)|lib\/runtime-message-security)'\s*/g,
   ''
 )
 const compiledContentScript = ts.transpileModule(executableContentScriptSource, {
@@ -218,6 +218,27 @@ describe('dApp message bridge', () => {
         target: 'noir-provider',
         requestId: 'request-1',
         error: { code: 4100, message: 'This site is not authorized.' }
+      }
+    ])
+  })
+
+  it('passes on only the known outcome fields of an unconfirmed payment', async () => {
+    const txid = 'ab'.repeat(32)
+    const error = { code: -32603, message: 'Status unknown.', data: { status: 'unknown', txid } }
+    const harness = createBridgeHarness([
+      { requestId: 'request-1', error },
+      { requestId: 'request-2', error: { ...error, data: { ...error.data, address: 'private' } } }
+    ])
+
+    await harness.request('zcash_sendTransaction')
+    await harness.request('zcash_sendTransaction', 'request-2')
+
+    assert.deepEqual(plain(harness.postedMessages), [
+      { target: 'noir-provider', requestId: 'request-1', error },
+      {
+        target: 'noir-provider',
+        requestId: 'request-2',
+        error: 'No response from Noir Wallet background. Reload the page and try again.'
       }
     ])
   })
