@@ -36,7 +36,9 @@ export function previewKey(pr, service, env) {
 
 export function previewIdentity(artifact, number) {
   const match = /^noir-wallet-(production|staging)-pr\.(\d+)\.([a-f0-9]{24})$/.exec(artifact.name)
-  const legacy = /^noir-wallet-development-v(\d+)\.\d+\.\d+-pr\.(\d+)\.([a-f0-9]{7})$/.exec(artifact.name)
+  const legacy = /^noir-wallet-development-v(\d+)\.\d+\.\d+-pr\.(\d+)\.([a-f0-9]{7})$/.exec(
+    artifact.name
+  )
   if (
     (!match && !(legacy && Number(legacy[1]) >= 2)) ||
     (match ?? legacy)[2] !== String(number) ||
@@ -94,7 +96,11 @@ export async function availablePreviews(request, pr, runs, env, legacy = false) 
   const found = new Map()
   if (![pr.base.sha, pr.head.sha, pr.merge_commit_sha].every(sha => shaPattern.test(sha)))
     return found
-  const allowed = legacy ? ['legacy'] : pr.head.repo.full_name === pr.base.repo.full_name ? services : ['production']
+  const allowed = legacy
+    ? ['legacy']
+    : pr.head.repo.full_name === pr.base.repo.full_name
+      ? services
+      : ['production']
   for (const run of [...runs].sort((left, right) => right.id - left.id)) {
     if (
       run.status !== 'completed' ||
