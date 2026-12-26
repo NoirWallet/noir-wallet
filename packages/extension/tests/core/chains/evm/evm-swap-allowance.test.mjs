@@ -8,7 +8,7 @@ import { createRheaSwapBinding } from '../../../../src/popup/services/quote-depo
 import {
   estimateRheaEvmReview,
   prepareRheaEvmReview
-} from '../../../../src/popup/services/rhea-evm-review.ts'
+} from '../../../../src/popup/services/rhea-review.ts'
 
 const token = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 const owner = '0x1111111111111111111111111111111111111111'
@@ -115,8 +115,7 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
     execution: 'evm-transaction',
     binding,
     executionMode: 'private',
-    isHardwareWallet: false,
-    isLedgerWallet: false,
+    capabilities: { transaction: true, typedData: true, approval: true, combinedApproval: true },
     allowCombinedApproval: true,
     feeTier: 'fast',
     feeEdit: { approval: true, selection: { kind: 'tier', tier: 'low' } },
@@ -150,6 +149,34 @@ function approvalReviewFixture(estimatePlan, isCurrent = () => true) {
   }
   return { input, review, estimates, preparations, clients }
 }
+
+test('checks order signing, token approval and combined approval independently', async () => {
+  const { input, clients, estimates, preparations } = approvalReviewFixture()
+  const capabilities = {
+    transaction: true,
+    typedData: false,
+    approval: false,
+    combinedApproval: false
+  }
+  await expect(
+    prepareRheaEvmReview({ ...input, execution: 'evm-signature', capabilities }, clients)
+  ).resolves.toMatchObject({ kind: 'blocked' })
+  await expect(prepareRheaEvmReview({ ...input, capabilities }, clients)).resolves.toMatchObject({
+    kind: 'blocked'
+  })
+  expect(preparations).toEqual([])
+
+  const result = await prepareRheaEvmReview(
+    { ...input, capabilities: { ...input.capabilities, combinedApproval: false } },
+    clients
+  )
+  expect(result.kind).toBe('prepared')
+  expect(result.afterApproval).toEqual({
+    approval: { token, spender, amountRaw: approval.amountRaw }
+  })
+  expect(estimates).toEqual([])
+  expect(preparations).toHaveLength(1)
+})
 
 test('combined approval estimates preserve the reviewed action for the same cross-chain route', async () => {
   const { input, estimates, clients } = approvalReviewFixture(plan => ({

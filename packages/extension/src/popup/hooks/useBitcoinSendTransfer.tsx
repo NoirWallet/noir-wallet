@@ -10,7 +10,12 @@ import {
 import type { BitcoinTransferAmount } from '@/infrastructure/chains/bitcoin'
 import { formatBaseUnitAmount, parseDisplayUnitAmount } from '@/lib/number-format'
 import { formatPortfolioNetworkName } from '@/popup/services/portfolio-format'
-import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
+import {
+  completeHardwareExternalSignature,
+  handoffWalletConfirm,
+  usesWalletSigning,
+  resumeHardwareExternalSignature
+} from '@/popup/services/wallet-signing'
 import {
   formatBitcoinInputAddressType,
   getBitcoinSendApprovalError,
@@ -354,6 +359,13 @@ export function useBitcoinSendTransfer({
     setApproving(true)
     setError(null)
     try {
+      const hostedSigning = usesWalletSigning(activeAccount?.walletSource)
+      if (await handoffWalletConfirm(hostedSigning)) {
+        pendingReview.current = null
+        setReview(null)
+        await bitcoinWalletClient.rejectTransfer(review.value.graph.root.id).catch(() => {})
+        return
+      }
       const submission = await bitcoinWalletClient.approveTransfer(
         review.value.graph.root.id,
         review.value.review.payloadFingerprint.digestHex
@@ -362,7 +374,16 @@ export function useBitcoinSendTransfer({
       setReview(null)
       if (submission.status === 'external-signature-required') {
         try {
-          await openMultichainHardwareSignTab(submission.transactionId, 'bitcoin')
+          const outcome = await completeHardwareExternalSignature({
+            family: 'bitcoin',
+            transactionId: submission.transactionId,
+            title: 'Send',
+            network: selection.chain.chain.displayName
+          })
+          if (outcome === 'signed') {
+            onSubmitted(await resumeHardwareExternalSignature('bitcoin', submission.transactionId))
+            return
+          }
         } catch (handoffError) {
           await bitcoinWalletClient.rejectTransfer(submission.transactionId)
           throw handoffError
@@ -427,7 +448,7 @@ export function useBitcoinSendTransfer({
     continueDisabled: !validAmount || !parsedRecipient || maximum.loading || feePreview.loading,
     continueLoading: preparing || maximum.loading || feePreview.loading,
     approving,
-    error,
+    error: error === null ? null : { message: error },
     setInputAmount: value => {
       if (/^\d*\.?\d*$/.test(value)) {
         setAmount(value)

@@ -46,6 +46,7 @@ import {
   type RawDerivedBitcoinAccount,
   type RawDerivedEd25519Account,
   type RawDerivedPeaAccount,
+  type RawNearMlDsaAccessKey,
   type RawDerivedSolanaTaskPeaAccount,
   type RawPeaExecutionAccount,
   type UnknownRecord
@@ -54,6 +55,7 @@ import {
   adaptNearPreparedSigning,
   adaptNearSignedResult,
   parseNearSigningPreparePayload,
+  type NearPeaSigningBinding,
   type NearSigningPreparePayload
 } from './signing-adapter-near'
 import {
@@ -181,6 +183,7 @@ export interface AdaptedPreparedSigning {
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
   readonly prepared: PreparedSigningCommand
 }
 
@@ -322,7 +325,13 @@ export function parseSigningPreparePayload(value: unknown): ParsedSigningPrepare
   if (record.kind === 'pea-solana-transaction' || record.kind === 'pea-solana-message') {
     return parseSolanaPeaSigningPreparePayload(record)
   }
-  if (record.kind === 'near-transaction' || record.kind === 'near-nep413-message') {
+  if (
+    record.kind === 'near-transaction' ||
+    record.kind === 'pea-near-transaction' ||
+    record.kind === 'near-nep413-message' ||
+    record.kind === 'pea-near-message' ||
+    record.kind === 'near-delegate-action'
+  ) {
     return parseNearSigningPreparePayload(record)
   }
   const kind = readLiteral(
@@ -499,10 +508,52 @@ function requireRawSummary(value: unknown, keys: readonly string[], label: strin
   return summary
 }
 
-// Every EVM transaction field is a fixed lowercase literal, a decimal or hex, so lowercasing
-// compares hex by value; the engine echoes addresses in checksum case.
-function evmTransactionKey(transaction: EvmTransaction): string {
-  return JSON.stringify(transaction).toLowerCase()
+function accessListsMatch(
+  left: readonly EvmAccessListItem[],
+  right: readonly EvmAccessListItem[]
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((item, index) => {
+      const other = right[index]
+      return (
+        other !== undefined &&
+        evmAddressesMatch(item.address, other.address) &&
+        item.storageKeys.length === other.storageKeys.length &&
+        item.storageKeys.every((key, keyIndex) => key === other.storageKeys[keyIndex])
+      )
+    })
+  )
+}
+
+function evmTransactionsMatch(left: EvmTransaction, right: EvmTransaction): boolean {
+  if (
+    left.type !== right.type ||
+    left.chainId !== right.chainId ||
+    left.nonce !== right.nonce ||
+    left.gasLimit !== right.gasLimit ||
+    !evmAddressesMatch(left.to, right.to) ||
+    left.value !== right.value ||
+    left.input !== right.input
+  ) {
+    return false
+  }
+  if (left.type === 'legacy') {
+    return right.type === 'legacy' && left.gasPrice === right.gasPrice
+  }
+  if (left.type === 'eip2930') {
+    return (
+      right.type === 'eip2930' &&
+      left.gasPrice === right.gasPrice &&
+      accessListsMatch(left.accessList, right.accessList)
+    )
+  }
+  return (
+    right.type === 'eip1559' &&
+    left.maxFeePerGas === right.maxFeePerGas &&
+    left.maxPriorityFeePerGas === right.maxPriorityFeePerGas &&
+    accessListsMatch(left.accessList, right.accessList)
+  )
 }
 
 async function adaptEvmTransaction(
@@ -522,12 +573,8 @@ async function adaptEvmTransaction(
     [],
     'PreparedEvmTransaction'
   )
-  // The engine echoes the transaction it cached for signing; it must be the one requested.
-  if (
-    evmTransactionKey(parseEvmTransaction(prepared.value.transaction)) !==
-    evmTransactionKey(parseEvmTransaction(payload.transaction))
-  ) {
-    throw new Error('PreparedEvmTransaction.transaction does not match the request')
+  if (!evmTransactionsMatch(parseEvmTransaction(prepared.value.transaction), payload.transaction)) {
+    throw new Error('Prepared EVM transaction does not match its input')
   }
   const account =
     payload.kind === 'pea-evm-transaction'
@@ -1178,6 +1225,7 @@ export async function adaptPreparedSigning(
   expiresAt: number,
   bitcoinAccount?: RawDerivedBitcoinAccount,
   imported = false,
+  nearPea?: NearPeaSigningBinding,
   solanaPeaAccount?: RawDerivedSolanaTaskPeaAccount
 ): Promise<AdaptedPreparedSigning> {
   switch (payload.kind) {
@@ -1210,8 +1258,11 @@ export async function adaptPreparedSigning(
         solanaPeaAccount
       )
     case 'near-transaction':
+    case 'pea-near-transaction':
     case 'near-nep413-message':
-      return adaptNearPreparedSigning(raw, payload, signingCommandId, expiresAt, imported)
+    case 'pea-near-message':
+    case 'near-delegate-action':
+      return adaptNearPreparedSigning(raw, payload, signingCommandId, expiresAt, imported, nearPea)
   }
 }
 
@@ -1224,6 +1275,7 @@ export function adaptSignedResult(
     | RawDerivedEd25519Account
     | RawDerivedPeaAccount
     | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
 ): SigningResult {
   switch (kind) {
     case 'evm-transaction':
@@ -1239,6 +1291,7 @@ export function adaptSignedResult(
     case 'pea-evm-personal-message':
     case 'evm-typed-data':
     case 'pea-evm-typed-data': {
+      if (isNearMlDsaAccount(account)) throw new Error('EVM signing account is missing')
       const signed = parseRawSignedEvmMessage(raw)
       return Object.freeze({
         kind: 'signature',
@@ -1256,6 +1309,7 @@ export function adaptSignedResult(
       })
     }
     case 'bitcoin-bip322-message': {
+      if (isNearMlDsaAccount(account)) throw new Error('Bitcoin signing account is missing')
       const signed = parseRawSignedBitcoinMessage(raw)
       if (signed.address !== account.address) {
         throw new Error('Signed Bitcoin message address does not match the prepared account')
@@ -1271,11 +1325,34 @@ export function adaptSignedResult(
     case 'solana-message':
     case 'pea-solana-transaction':
     case 'pea-solana-message':
-      if (account.curve !== 'ed25519') throw new Error('Ed25519 signing account is missing')
+      if (isNearMlDsaAccount(account) || account.curve !== 'ed25519') {
+        throw new Error('Ed25519 signing account is missing')
+      }
       return adaptSolanaSignedResult(kind, raw, account)
     case 'near-transaction':
+    case 'pea-near-transaction':
     case 'near-nep413-message':
+    case 'pea-near-message':
+    case 'near-delegate-action':
+      if (isNearMlDsaAccount(account)) {
+        if (kind === 'pea-near-transaction' || kind === 'pea-near-message') {
+          throw new Error('NEAR signing account is missing')
+        }
+        return adaptNearSignedResult(kind, raw, account)
+      }
       if (account.curve !== 'ed25519') throw new Error('Ed25519 signing account is missing')
       return adaptNearSignedResult(kind, raw, account)
   }
+}
+
+function isNearMlDsaAccount(
+  account:
+    | RawDerivedAccount
+    | RawDerivedBitcoinAccount
+    | RawDerivedEd25519Account
+    | RawDerivedPeaAccount
+    | RawPeaExecutionAccount
+    | RawNearMlDsaAccessKey
+): account is RawNearMlDsaAccessKey {
+  return 'scheme' in account && account.scheme === 'ml-dsa-65'
 }

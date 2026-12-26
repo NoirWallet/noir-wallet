@@ -1,5 +1,21 @@
+import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha256'
 import {
+  prepareOmniTradeExecution,
+  validateOmniTradeSigning
+} from '@/services/swap/omni-trade/execution'
+import {
+  resolveOmniAccount,
+  type OmniWalletContext,
+  type OmniReceiptStore
+} from '@/services/swap/omni-trade/account'
+import {
+  resolveMcaSigner,
+  resolveMcaWallet,
+  isOmniTrade,
+  requiresOmniAccount,
   isOneClickConfidentialRoute,
+  chooseConfidentialOneClickViewer,
   normalizeBuild,
   normalizeQuote,
   readRheaSwapReportRecordId,
@@ -17,10 +33,11 @@ import {
 } from '@/core/services/rhea-swap/rhea-swap-protocol'
 import {
   RHEA_SWAP_CHAIN_CATALOG,
+  type OmniAccountAction,
+  type OmniAccountResult,
   isEvmNativeQuoteAddress,
   isRheaQuoteFundingScopeValid,
   parseRheaSwapQuoteRequest,
-  isPrivateWithdrawPurpose,
   publicConfidentialRefundViewer,
   readRheaSwapRouterName,
   rheaSwapCatalogTokenKey,
@@ -40,6 +57,7 @@ import {
   type RheaSwapQuoteScope,
   type PrivateQuotePurpose
 } from '@/core/services/rhea-swap/rhea-swap-model'
+import { loadConfidentialViewerChoice } from './confidential-viewer-choice'
 import { isDeprecatedIntentsToken } from '@/core/services/intents-evm-assets'
 import { RheaSwapHttpError } from '@/core/services/rhea-swap/rhea-swap-error'
 import { isRheaIntentsRoute } from '@/core/transactions/domain/protocol'
@@ -202,6 +220,7 @@ export type RheaSwapProtocolClient = Pick<
   | 'getCrossChainToTokens'
   | 'quote'
   | 'buildSwap'
+  | 'finalizeOmniTrade'
   | 'submitOrderRaw'
   | 'reportRaw'
   | 'getOrderStatusRaw'
@@ -214,6 +233,10 @@ export type RheaSwapProtocolClient = Pick<
   >
 
 export class RheaSwapService {
+  private readonly omniReviews = new Map<
+    string,
+    { build: SwapBuild; fingerprint: string; owner: string; unlockEpoch: string }
+  >()
   private readonly now: () => number
   private readonly createHandle: () => string
   private readonly catalogs = new Map<string, RheaSwapCatalogResult>()
@@ -266,7 +289,8 @@ export class RheaSwapService {
   async quote(
     value: unknown,
     signal?: AbortSignal,
-    privateSwapScope?: RheaSwapQuoteSessionRecord['privateSwapScope']
+    privateSwapScope?: RheaSwapQuoteSessionRecord['privateSwapScope'],
+    canSignMca = true
   ): Promise<RheaSwapQuoteView> {
     if (this.clearingSessions) throw new Error('RHEA Swap sessions are being cleared')
     const epoch = this.sessionEpoch
@@ -279,7 +303,13 @@ export class RheaSwapService {
     ) {
       throw new Error('Swap type is unavailable for this route.')
     }
-    const request = toRheaSwapProtocolRequest(parsed, purpose)
+    const base = toRheaSwapProtocolRequest(parsed, purpose)
+    const request: QuoteRequest =
+      purpose === 'wallet-swap' &&
+      !base.confidentiality &&
+      (base.fromChain === 'near' || (canSignMca && resolveMcaWallet(base)))
+        ? { ...base, enableOmniTrade: true }
+        : base
     if (
       !isRheaQuoteFundingScopeValid(
         request.fromChain,
@@ -370,6 +400,142 @@ export class RheaSwapService {
     return this.runSessionOperation(handle, () => this.prepareOnce(handle, signal))
   }
 
+  private async omniSession(handle: string, wallet: OmniWalletContext) {
+    const record = await this.requireSession(handle)
+    const { request, privateSwapScope: scope } = record
+    const signer = resolveMcaWallet(request)
+    const quote = normalizeQuote(request, record.quoteRaw, record.receivedAt)
+    if (
+      wallet.quoteHandle !== handle ||
+      !wallet.unlockEpoch ||
+      scope?.purpose !== 'wallet-swap' ||
+      !request.enableOmniTrade ||
+      record.submission ||
+      record.build ||
+      !isOmniTrade(quote.route.router) ||
+      scope.walletId !== wallet.walletId ||
+      scope.accountId !== wallet.accountId ||
+      signer?.fromChain !== wallet.fromChain ||
+      signer.sender !== wallet.sender
+    )
+      throw new Error('Omni Trade account changed. Get a new quote.')
+    return { record, quote, scope }
+  }
+
+  private invalidateOmniReviews(handle: string) {
+    for (const [key, pending] of this.omniReviews) {
+      if (key === handle || pending.owner === handle) this.omniReviews.delete(key)
+    }
+  }
+
+  async resolveOmniTrade(
+    handle: string,
+    action: OmniAccountAction,
+    wallet: OmniWalletContext,
+    store: OmniReceiptStore
+  ): Promise<OmniAccountResult> {
+    return this.runSessionOperation(this.parseQuoteHandle(handle), async () => {
+      const { record, scope } = await this.omniSession(handle, wallet)
+      await wallet.assertActive()
+      this.invalidateOmniReviews(handle)
+      const state = await resolveOmniAccount(wallet, action, store)
+      if (state.kind !== 'ready') return state
+      await wallet.assertActive()
+      const request: QuoteRequest = {
+        ...record.request,
+        mca: { mcaAccountId: state.mcaAccountId, signer: resolveMcaSigner(wallet) }
+      }
+      const refreshed = await this.client.quote(request, { scope })
+      this.assertQuoteMatchesRequest(refreshed, request)
+      const selected = [refreshed.route, ...refreshed.alternatives].find(route =>
+        isOmniTrade(route.router)
+      )
+      if (!selected) throw noSwapRoute('quote')
+      const quote = normalizeQuote(
+        request,
+        { ...refreshed.raw, bestQuote: selected.raw, allQuotes: [] },
+        refreshed.receivedAt
+      )
+      this.assertQuoteMatchesRequest(quote, request)
+      const quoteHandle = `rhea-quote:${this.createHandle()}`
+      const updated: RheaSwapQuoteSessionRecord = {
+        ...record,
+        quoteHandle,
+        request,
+        quoteRaw: quote.raw,
+        receivedAt: quote.receivedAt,
+        expiresAt: quote.expiresAt ?? null
+      }
+      const build = await this.client.buildSwap({ quote, scope })
+      this.assertBuildMatchesQuote(build, quote, scope.purpose)
+      if (build.execution.kind !== 'omni-trade-signature' || !build.request)
+        throw noSwapRoute('build')
+      validateOmniTradeSigning(build.raw, build.request)
+      await wallet.assertActive()
+      this.assertQuoteFresh(updated, quote)
+      const fingerprint = bytesToHex(
+        sha256(JSON.stringify([quoteHandle, scope, build.executionId, build.request, build.raw]))
+      )
+      await this.sessions.put(updated)
+      if (this.omniReviews.size >= MAXIMUM_SESSION_RECORDS)
+        this.omniReviews.delete(this.omniReviews.keys().next().value!)
+      this.omniReviews.set(quoteHandle, {
+        build,
+        fingerprint,
+        owner: handle,
+        unlockEpoch: wallet.unlockEpoch
+      })
+      return {
+        kind: 'ready',
+        quote: this.toQuoteView(updated, quote),
+        payloadFingerprint: fingerprint,
+        mcaAccountId: state.mcaAccountId,
+        sender: wallet.sender
+      }
+    })
+  }
+
+  async confirmOmniTrade(
+    handle: string,
+    fingerprint: string,
+    wallet: OmniWalletContext
+  ): Promise<RheaSwapReviewView> {
+    return this.runSessionOperation(this.parseQuoteHandle(handle), async () => {
+      const { record, quote, scope } = await this.omniSession(handle, wallet)
+      const pending = this.omniReviews.get(handle)
+      if (
+        !pending ||
+        pending.unlockEpoch !== wallet.unlockEpoch ||
+        pending.fingerprint !== fingerprint ||
+        !pending.build.request
+      )
+        throw new Error('Omni Trade review expired. Get a new quote.')
+      this.omniReviews.delete(handle)
+      this.assertBuildMatchesQuote(pending.build, quote, scope.purpose)
+      const assertActive = async () => {
+        await wallet.assertActive()
+        this.assertQuoteFresh(record, quote)
+        if (this.clearingSessions) throw new Error('Omni Trade review cancelled')
+      }
+      const build = await prepareOmniTradeExecution({
+        raw: pending.build.raw,
+        request: pending.build.request,
+        executionId: pending.build.executionId,
+        signMessage: async message => {
+          await assertActive()
+          return wallet.signMessage(message)
+        },
+        finalize: async body => {
+          await assertActive()
+          return this.client.finalizeOmniTrade(body)
+        }
+      })
+      await assertActive()
+      this.assertBuildMatchesQuote(build, quote, scope.purpose)
+      return this.storePreparedReview(record, quote, build)
+    })
+  }
+
   async readPrivateSwapRequest(quoteHandle: string): Promise<Readonly<{
     request: QuoteRequest
     scope: NonNullable<RheaSwapQuoteSessionRecord['privateSwapScope']>
@@ -404,8 +570,22 @@ export class RheaSwapService {
     const record = await this.requireSession(quoteHandle)
     const quote = normalizeQuote(record.request, record.quoteRaw, record.receivedAt)
     this.assertQuoteFresh(record, quote)
+    if (requiresOmniAccount(quote.route.router, record.request)) {
+      if (!record.build || record.submission) throw new Error('Omni Trade requires account review')
+      return this.reviewView(record, quote, this.readBuild(record))
+    }
     const build = await this.client.buildSwap({ quote, signal, scope: record.privateSwapScope })
     this.assertBuildMatchesQuote(build, quote, record.privateSwapScope?.purpose)
+    return this.storePreparedReview(record, quote, build)
+  }
+
+  private async storePreparedReview(
+    record: RheaSwapQuoteSessionRecord,
+    quote: Quote,
+    build: SwapBuild
+  ) {
+    if (build.execution.kind === 'omni-trade-signature')
+      throw new Error('Omni Trade requires business approval')
     if (!build.request) throw new Error('RHEA Swap build is missing its normalized request')
     const updated = Object.freeze({
       ...record,
@@ -416,6 +596,14 @@ export class RheaSwapService {
       })
     })
     await this.sessions.put(updated)
+    return this.reviewView(updated, quote, build)
+  }
+
+  private reviewView(
+    updated: RheaSwapQuoteSessionRecord,
+    quote: Quote,
+    build: SwapBuild
+  ): RheaSwapReviewView {
     const rawTimeEstimate = build.deposit?.timeEstimate
     const timeEstimateSeconds =
       typeof rawTimeEstimate === 'string' ? Number(rawTimeEstimate) : rawTimeEstimate
@@ -425,7 +613,7 @@ export class RheaSwapService {
       minAmountOut: build.minAmountOut,
       router: build.router,
       executionId: build.executionId,
-      ...(record.request.confidentiality === 'basic' &&
+      ...(updated.request.confidentiality === 'basic' &&
       typeof timeEstimateSeconds === 'number' &&
       Number.isFinite(timeEstimateSeconds) &&
       timeEstimateSeconds > 0
@@ -441,14 +629,8 @@ export class RheaSwapService {
     })
   }
 
-  async readPreparedBuild(quoteHandle: string): Promise<SwapBuild> {
-    const record = await this.requireSession(quoteHandle)
-    if (!record.build) throw new Error('RHEA Swap has not been prepared')
-    const quote = normalizeQuote(record.request, record.quoteRaw, record.receivedAt)
-    this.assertQuoteFresh(record, quote)
-    const build = normalizeBuild(record.build.raw, record.build.executionId, record.build.request)
-    this.assertBuildMatchesQuote(build, quote, record.privateSwapScope?.purpose)
-    return build
+  async readPreparedBuild(quoteHandle: string, allowExpired = false): Promise<SwapBuild> {
+    return this.readBuild(await this.requireSession(quoteHandle), allowExpired)
   }
 
   async readZcashTransferDeadline(
@@ -935,15 +1117,21 @@ export class RheaSwapService {
     if (!scope || !record.build || !this.client.getPublicConfidentialTransferStatus) return null
     const order = this.readBuild(record, true).deposit
     if (!order || order.depositAddress !== orderId) return null
-    const withdraw = isPrivateWithdrawPurpose(record.privateSwapScope?.purpose)
-    const viewer =
+    const fallback =
       order.viewer ??
       publicConfidentialRefundViewer(
         record.request.fromChain,
-        withdraw ? (record.request.recipient ?? record.request.sender) : record.request.sender,
-        withdraw ? undefined : record.privateSwapScope?.purpose
+        record.request.sender,
+        record.privateSwapScope?.purpose
       )
-    if (!viewer) return null
+    if (!fallback) return null
+    const choice = await loadConfidentialViewerChoice({
+      walletId: scope.walletId,
+      accountId: scope.accountId,
+      nearAccountId: fallback.chainFamily === 'near' ? fallback.walletAddress : null
+    }).catch(() => null)
+    const viewer = chooseConfidentialOneClickViewer(fallback, choice)
+    if (!viewer) return { status: 'FAILED', code: 'unsupported_wallet_type' }
     const { depositAddress, depositMemo } = order
     return this.client.getPublicConfidentialTransferStatus(
       { depositAddress, ...(depositMemo === undefined ? {} : { depositMemo }), viewer },
@@ -1023,7 +1211,10 @@ export class RheaSwapService {
 
   discard(quoteHandle: string): Promise<void> {
     const handle = this.parseQuoteHandle(quoteHandle)
-    return this.runSessionOperation(handle, () => this.sessions.delete(handle))
+    return this.runSessionOperation(handle, () => {
+      this.invalidateOmniReviews(handle)
+      return this.sessions.delete(handle)
+    })
   }
 
   async clearSessions(): Promise<void> {
@@ -1034,6 +1225,7 @@ export class RheaSwapService {
         [...this.sessionQueues.values()].map(state => state.queue.run(async () => {}))
       )
       await this.sessions.clear()
+      this.omniReviews.clear()
     } finally {
       this.clearingSessions = false
     }
@@ -1153,6 +1345,8 @@ export class RheaSwapService {
     const quote = normalizeQuote(record.request, record.quoteRaw, record.receivedAt)
     if (!allowExpired) this.assertQuoteFresh(record, quote)
     const build = normalizeBuild(record.build.raw, record.build.executionId, record.build.request)
+    if (build.execution.kind === 'omni-trade-signature')
+      throw new Error('Omni Trade requires business approval')
     this.assertBuildMatchesQuote(build, quote, record.privateSwapScope?.purpose)
     return build
   }
@@ -1326,10 +1520,44 @@ export class RheaSwapService {
     quote: Quote,
     purpose?: PrivateQuotePurpose
   ): void {
+    if (isOmniTrade(quote.route.router) || isOmniTrade(build.router)) {
+      const expected = quote.buildContext.request.mca
+      const actual = build.request?.mca
+      if (
+        purpose !== 'wallet-swap' ||
+        !quote.buildContext.request.enableOmniTrade ||
+        !isOmniTrade(build.router) ||
+        !isOmniTrade(quote.route.router) ||
+        build.minAmountOut !== quote.minAmountOut ||
+        build.estimatedOut !== quote.estimatedOut ||
+        build.request?.quoteMinAmountOut !== quote.minAmountOut ||
+        build.request?.quoteId !== quote.id ||
+        (quote.fromChain === 'near'
+          ? build.execution.kind !== 'near-transaction-batch'
+          : !expected ||
+            actual?.mcaAccountId !== expected.mcaAccountId ||
+            actual.signer.chain !== expected.signer.chain ||
+            actual.signer.identityKey !== expected.signer.identityKey ||
+            (build.execution.kind !== 'omni-trade-signature' &&
+              build.execution.kind !==
+                (quote.fromChain === 'zcash'
+                  ? 'zcash-transfer'
+                  : quote.fromChain === 'solana'
+                    ? 'solana-transaction'
+                    : 'evm-transaction')))
+      ) {
+        throw new Error('Omni Trade build does not match the reviewed quote')
+      }
+    }
     if (
       isWalletSwap(purpose) &&
       build.fromChain === 'zcash' &&
+      build.execution.kind !== 'omni-trade-signature' &&
       (build.execution.kind !== 'zcash-transfer' ||
+        (isOmniTrade(build.router) &&
+          (build.execution.amount !== build.amountIn ||
+            build.tokenIn.decimals !== 8 ||
+            (build.deposit && build.deposit.depositAddress !== build.execution.depositAddress))) ||
         !isZcashPaymentAddress(build.execution.depositAddress, 'mainnet'))
     ) {
       throw noSwapRoute('build')
@@ -1338,7 +1566,9 @@ export class RheaSwapService {
       ['isCrossChain', purpose === 'private-cross-chain-withdraw' && !build.isCrossChain],
       [
         'execution kind',
-        purpose === 'private-cross-chain-withdraw' && build.execution.kind !== 'evm-transaction'
+        purpose === 'private-cross-chain-withdraw' &&
+          build.execution.kind !==
+            (quote.fromChain === 'near' ? 'near-transaction-batch' : 'evm-transaction')
       ],
       ['fromChain', build.fromChain !== quote.fromChain],
       ['toChain', build.toChain !== quote.toChain],

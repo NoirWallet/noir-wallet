@@ -2,10 +2,16 @@ import type { ReactNode } from 'react'
 import { useTranslation } from '@/i18n'
 import type { RheaSwapReviewView, RheaSwapToken } from '@/core/services/rhea-swap'
 import { formatChainName, formatSortAddress, formatSymbol } from '@/lib/format'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { AmountDisplay } from '@/popup/components/common/AmountDisplay'
 import { TransactionNotice } from '@/popup/components/transaction/TransactionNotice'
+import {
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/popup/services/swap-quote-error-message'
 import { localizedQuoteAction, insufficientBalanceLabel } from '@/popup/components/swap/swap-copy'
+import { isSwapAwaitingBroadcastMessage } from '@/popup/services/rhea-swap-client'
 import { QuoteFeeAmount } from './QuoteFeeAmount'
 import { RouteProviderLabel } from './RouteProviderLabel'
 import { TransactionReviewView } from './TransactionReviewView'
@@ -80,6 +86,12 @@ export function CrossChainSendReviewView({
   readonly onConfirm: () => void
 }) {
   const { t } = useTranslation()
+  const nearBalanceShortage = transferPreparationError
+    ? readNearBalanceShortage(transferPreparationError)
+    : null
+  const awaitingBroadcast = Boolean(
+    transferPreparationError && isSwapAwaitingBroadcastMessage(transferPreparationError)
+  )
   const primaryAction = localizedQuoteAction(t, {
     confirmLabel: combinedNetworkFee
       ? t('send.approveAndSend')
@@ -88,11 +100,13 @@ export function CrossChainSendReviewView({
         : t('send.confirmSend'),
     onConfirm,
     confirmDisabled: !reviewedQuoteReady || Boolean(transferPreparationError) || insufficientFunds,
-    refresh: transferPreparationError
-      ? { onClick: onRetryPreparation, retry: true }
-      : !reviewedQuoteReady
-        ? { onClick: onRefresh }
-        : undefined,
+    refresh: awaitingBroadcast
+      ? undefined
+      : transferPreparationError && !nearBalanceShortage
+        ? { onClick: onRetryPreparation, retry: true }
+        : !reviewedQuoteReady && !nearBalanceShortage
+          ? { onClick: onRefresh }
+          : undefined,
     accept: quoteAcceptanceLabel ? { label: quoteAcceptanceLabel, onClick: onAccept } : undefined
   })
   return (
@@ -141,7 +155,7 @@ export function CrossChainSendReviewView({
           ) : reviewedQuoteReady ? (
             <AmountDisplay
               value={formatBaseUnitDecimalAmount(review.estimatedOut, destination.decimals)}
-              symbol={formatSymbol(destination.symbol)}
+              symbol={formatSwapReceiveSymbol(destination)}
             />
           ) : (
             t('portfolio.unavailable')
@@ -234,7 +248,10 @@ export function CrossChainSendReviewView({
       quoteChanges={reviewedQuoteReady ? quoteChanges : undefined}
       error={
         transferPreparationError ? (
-          <TransactionNotice message={transferPreparationError} />
+          <TransactionNotice
+            message={presentNearBalanceShortage(transferPreparationError, t)}
+            tone={nearBalanceShortage ? 'warning' : 'error'}
+          />
         ) : !isPreparingReview && !reviewedQuoteReady ? (
           <TransactionNotice
             message={t(quoteExpired ? 'swap.quoteExpired' : 'swap.quoteUnavailable')}

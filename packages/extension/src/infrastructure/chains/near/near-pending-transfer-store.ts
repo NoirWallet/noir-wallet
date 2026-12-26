@@ -45,6 +45,7 @@ export interface AwaitingApprovalNearTransfer extends PendingTransferBase {
   readonly signingSummary: NearTransactionSummary
   readonly signingCommandId: SigningCommandId
   readonly signingExecution?: SigningExecution
+  readonly mode?: 'private'
   readonly payloadFingerprint: string
   readonly expiresAt: number
 }
@@ -146,6 +147,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
         'prepared',
         'signingSummary',
         'signingCommandId',
+        ...(record.mode === 'private' ? ['mode'] : []),
         ...(Object.prototype.hasOwnProperty.call(record, 'signingExecution')
           ? ['signingExecution']
           : []),
@@ -165,10 +167,10 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
               return { kind: 'internal' as const }
             }
             assertExactKeys(execution, ['kind', 'request'], 'NEAR signing execution')
-            const request = readRecord(execution.request, 'NEAR Ledger signing request')
-            assertExactKeys(request, ['encoding', 'value'], 'NEAR Ledger signing request')
+            const request = readRecord(execution.request, 'NEAR external signing request')
+            assertExactKeys(request, ['encoding', 'value'], 'NEAR external signing request')
             if (execution.kind !== 'external' || request.encoding !== 'base64') {
-              throw new Error('Invalid pending NEAR Ledger signing request')
+              throw new Error('Invalid pending NEAR external signing request')
             }
             return {
               kind: 'external' as const,
@@ -197,6 +199,7 @@ export function parsePendingNearTransfer(value: unknown): PendingNearTransfer {
         typeof record.signingCommandId === 'string' ? record.signingCommandId : ''
       ),
       ...(signingExecution === undefined ? {} : { signingExecution }),
+      ...(record.mode === 'private' ? { mode: 'private' as const } : {}),
       payloadFingerprint: record.payloadFingerprint,
       expiresAt: readTimestamp(record.expiresAt, 'pending NEAR signing expiry')
     })

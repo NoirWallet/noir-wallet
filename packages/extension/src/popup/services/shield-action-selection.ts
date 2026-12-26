@@ -1,9 +1,15 @@
-import type { PortfolioReadModel } from '@/core/portfolio'
-import type { AssetPriceReadModel } from '@/core/prices'
-import type { Network } from '@/types/wallet'
+import {
+  getZcashChainId,
+  type ChainDefinition,
+  type TransactionAction
+} from '@/core/chains/registry'
+import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
+import type { KeySource, Network } from '@/types/wallet'
 import type { AccountNetworksView } from './account-networks-client'
-import { summarizeNearConfidentialHoldings } from '@/core/portfolio/near-confidential-holdings'
-import { getShieldTransferChainIds, type ShieldTokenPickerItem } from './shield-transfer'
+import type { NearMessageKeyFacts } from '@/core/chains/near/key-capabilities'
+import { canAuthorizeNearConfidentialShield } from './shield-login'
+import type { ShieldTokenPickerItem } from './shield-transfer'
 import type { ShieldProvider } from './asset-domains'
 import { shieldSwapZecSourceParam, type ShieldSwapZecSourceKind } from './shield-swap-zec-sources'
 import { hasTokenPickerBalance } from './token-selector-visibility'
@@ -69,28 +75,66 @@ export function buildShieldActionPath(
   return `/swap?${query}`
 }
 
-export function selectShieldActions(input: {
-  readonly model: PortfolioReadModel | null
-  readonly prices: AssetPriceReadModel | null
-  readonly account: AccountNetworksView | null
-  readonly network: Network
-}) {
-  const { model, prices, account, network } = input
-  const near = summarizeNearConfidentialHoldings(model, prices)
-  const canManageNear = getShieldTransferChainIds(account, network === 'mainnet').length > 0
-  const hasZcash = account?.networks.some(item => item.chain.family === 'zcash') ?? false
+export function canSignChainAction(chain: ChainDefinition | undefined, action: TransactionAction) {
+  return (
+    chain?.capabilities.signing.status === 'available' &&
+    chain.capabilities.transaction.status === 'available' &&
+    chain.capabilities.transaction.actions.includes(action)
+  )
+}
+
+export function selectNativeZcashActions(
+  chain: ChainDefinition | undefined,
+  keySource?: KeySource
+) {
+  const canSignTransfer = canSignChainAction(chain, 'native-transfer')
+  const canSpendTransparent = !getFundingSourceUnavailableReason(keySource, 'transparent')
+  return {
+    canSendPublic: canSignTransfer && canSpendTransparent,
+    canSendShield: canSignTransfer && !getFundingSourceUnavailableReason(keySource, 'shielded'),
+    canReceive: chain?.capabilities.address.status === 'available',
+    canShield: canSpendTransparent && canSignChainAction(chain, 'shield')
+  }
+}
+
+export function selectHomeActions(
+  account: AccountNetworksView | null,
+  network: Network,
+  facts?: NearMessageKeyFacts | null
+) {
+  const canManageNear = canAuthorizeNearConfidentialShield(account, network === 'mainnet', facts)
+  const chains = account?.networks.map(({ chain }) => chain) ?? []
+  const { zcash } = getAccountExecutionCapabilities(account?.walletSource)
+  const otherPublicChains = chains.filter(
+    chain =>
+      chain.network.kind === network &&
+      (chain.family === 'evm' || chain.family === 'bitcoin' || chain.family === 'near')
+  )
+  const nativeZcash = selectNativeZcashActions(
+    zcash.supported ? chains.find(chain => chain.id === getZcashChainId(network)) : undefined,
+    zcash.keySource
+  )
+  const canSendPublic =
+    nativeZcash.canSendPublic ||
+    otherPublicChains.some(chain => canSignChainAction(chain, 'native-transfer'))
   const providersFor = (action: ShieldAction): readonly ShieldProvider[] => {
-    const nearAvailable = canManageNear
-    const zcashAvailable = action !== 'swap' && hasZcash
+    const zcashAvailable =
+      (action === 'send' && nativeZcash.canSendShield) ||
+      (action === 'receive' && nativeZcash.canReceive)
     return [
-      ...(nearAvailable ? (['near-confidential'] as const) : []),
+      ...(canManageNear ? (['near-confidential'] as const) : []),
       ...(zcashAvailable ? (['zcash-shield'] as const) : [])
     ]
   }
   return {
-    near,
     canManageNear,
-    hasZcash,
+    canSendPublic,
+    canReceivePublic:
+      nativeZcash.canReceive ||
+      otherPublicChains.some(chain => chain.capabilities.address.status === 'available'),
+    canShield: canManageNear || nativeZcash.canShield,
+    canUnshield: canManageNear || nativeZcash.canSendShield,
+    sendFromNativeShield: nativeZcash.canSendShield && !canSendPublic,
     providersFor
   }
 }

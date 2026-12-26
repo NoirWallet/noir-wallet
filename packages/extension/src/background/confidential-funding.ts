@@ -1,7 +1,14 @@
-import { getConfidentialFundingNetworkConfig, getRheaAccessTokens } from '@/config/intents'
+import {
+  getConfidentialFundingNetworkConfig,
+  getRheaAccessTokens,
+  type ConfidentialFundingNetworkConfig,
+  type RheaAccessTokens
+} from '@/config/intents'
+import { readEnabledChainFeatureFlags } from '@/config/enabled-chain-feature-flags'
+import { NEAR_CHAIN_FEATURE_FLAG } from '@/config/multichain-feature-flags'
 import { getAssetProtocolSourceMappings } from '@/core/prices/asset-market-mappings'
 import type { ChainEndpointSettings } from '@/core/chains/chain-endpoint-settings'
-import type { EvmNetworkConfig } from '@/config/networks'
+import { getSolanaNetworkConfig, type EvmNetworkConfig } from '@/config/networks'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { buildAccountKey } from '@/core/wallet/account-scope'
 import { resolveNearRuntimeNetworkConfig } from '@/core/chains/solana-near-runtime-config'
@@ -10,23 +17,32 @@ import {
   createInitialProductChainRegistry,
   getBundledInitialProductAssetDefinitions,
   parseAssetDisplayMetadata,
-  type AssetDefinitionInput
+  parseAssetId,
+  type AssetDefinitionInput,
+  type AssetRegistry
 } from '@/core/chains/registry'
+import { nearOperationWalletAssetId } from '@/core/chains/near/near-portfolio-assets'
 import type { SwapToken } from '@/core/services/intents-api'
+import {
+  isDeprecatedIntentsToken,
+  resolveIntentsEvmAssets
+} from '@/core/services/intents-evm-assets'
 import { backgroundSwapTokenCatalog } from './swap-token-catalog'
-import { resolveIntentsEvmAssets } from '@/core/services/intents-evm-assets'
 import { resolveShieldSolanaAsset } from '@/core/services/intents-wallet-assets'
-import { getSolanaNetworkConfig } from '@/config/networks'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { loadActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
 import {
-  IndexedDbCredentialRepository,
+  createConfiguredNearRpcClient,
+  type PreparedNearConfidentialDeposit
+} from '@/infrastructure/chains/near'
+import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import { parseChainId } from '@/core/chains/registry'
+import { parseSigningCommandId } from '@/core/keyring/ports/signing'
+import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
+import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
-import { credentialSession } from './credential-session'
 import { accountContextTransition } from './account-context-transition'
 import { ConfidentialFundingApi } from '@/services/confidential/confidential-funding-api'
 import {
@@ -35,14 +51,218 @@ import {
   type ConfidentialFundingCoordinatorOptions
 } from './confidential-funding-coordinator'
 import { ConfidentialFundingSigner } from './confidential-funding-signer'
+import type { ConfidentialSigningIdentity } from './confidential-funding-signer'
+import {
+  NearConfidentialDepositAdapter,
+  type NearConfidentialAccount,
+  type NearConfidentialDepositSigning
+} from './confidential-funding-adapters'
+import {
+  NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+  NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
+} from './confidential-near-quote'
+import { loadActiveNearTransferContext } from './near-transfer'
+import { createNearSigner } from './native-signing'
 import { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { isTaskPeaLegAddress } from './task-pea'
-import { requestLedgerSignature } from './ledger-signing-coordinator'
-import {
-  requestKeystoneEvmPersonalSignature,
-  requestKeystoneEvmTransactionSignature
-} from './keystone-evm-message-signing'
+import { nearFundingSource } from '@/core/accounts/confidential-identity'
+import { createEvmSigning } from './evm-signing'
 import { authorizeOneClickOrderOwner, queryOneClickOrderStatus } from './one-click-status'
+
+export function createBackgroundConfidentialFundingApi(
+  config: ConfidentialFundingNetworkConfig,
+  nearRpcUrl: string,
+  accessTokens: RheaAccessTokens
+): ConfidentialFundingApi {
+  return new ConfidentialFundingApi(config, nearRpcUrl, accessTokens)
+}
+
+type NearShieldDepositSigner = Pick<
+  NearMultichainSigningClient,
+  'deriveNearPea' | 'prepare' | 'confirm' | 'cancel'
+>
+
+export function createNearShieldDepositSigning(
+  signer: NearShieldDepositSigner,
+  now: () => number = Date.now
+): NearConfidentialDepositSigning {
+  return {
+    async prepare(input) {
+      return accountContextTransition.runActiveOperation(async () => {
+        if (
+          input.kind === 'pea-near-transaction' &&
+          !supportsNearPrivateExecution(
+            input.identity.context.keyDomainSource,
+            input.prepared.accountIndex
+          )
+        ) {
+          throw new Error('NEAR private execution is unavailable')
+        }
+        const keyDomainId = input.identity.context.chainAccount.scope.keyDomainId
+        const prepared = await signer.prepare(keyDomainId, {
+          kind: input.kind,
+          chainId: parseChainId(input.prepared.chainId).id,
+          accountIndex: input.prepared.accountIndex,
+          transaction: {
+            chainId: input.prepared.transaction.chainId,
+            accountIndex: input.prepared.transaction.accountIndex,
+            signerId: input.prepared.transaction.signerId,
+            receiverId: input.prepared.transaction.receiverId,
+            nonce: input.prepared.transaction.nonce,
+            blockHash: input.prepared.transaction.blockHash,
+            actions: input.prepared.transaction.actions
+          }
+        })
+        if (
+          (prepared.execution.kind !== 'internal' && prepared.execution.kind !== 'external') ||
+          prepared.operation !== 'transaction' ||
+          !Number.isFinite(prepared.expiresAt) ||
+          prepared.expiresAt <= now()
+        ) {
+          await signer.cancel(keyDomainId, prepared.commandId).catch(() => undefined)
+          throw new Error('NEAR Shield signing request cannot be approved')
+        }
+        return {
+          commandId: prepared.commandId,
+          payloadFingerprint: prepared.payloadFingerprint.digestHex,
+          expiresAt: prepared.expiresAt
+        }
+      })
+    },
+    async confirm(input: {
+      readonly identity: ConfidentialSigningIdentity
+      readonly commandId: string
+      readonly prepared: PreparedNearConfidentialDeposit
+    }) {
+      return accountContextTransition.runActiveOperation(async () => {
+        const signed = await signer.confirm(
+          input.identity.context.chainAccount.scope.keyDomainId,
+          parseSigningCommandId(input.commandId)
+        )
+        if (
+          signed.kind !== 'signed-payload' ||
+          signed.payload.encoding !== 'base64' ||
+          signed.transactionId === undefined
+        ) {
+          throw new Error('Signed NEAR Shield deposit failed integrity validation')
+        }
+        return {
+          rawTransaction: signed.payload.value,
+          transactionHash: signed.transactionId
+        }
+      })
+    },
+    cancel(input) {
+      return accountContextTransition.runActiveOperation(() =>
+        signer.cancel(
+          input.identity.context.chainAccount.scope.keyDomainId,
+          parseSigningCommandId(input.commandId)
+        )
+      )
+    }
+  }
+}
+
+export function createNearShieldDeposit(
+  storage: Parameters<typeof loadActiveNearTransferContext>[0],
+  rpcUrl: string,
+  signer?: NearShieldDepositSigner
+): NonNullable<ConfidentialFundingCoordinatorOptions['nearDeposit']> {
+  const rpc = createConfiguredNearRpcClient({ chainId: 'near:mainnet', rpcUrl })
+  const nearSigner = signer ?? createNearSigner(rpc)
+  const resolveAccount = async (
+    identity: ConfidentialSigningIdentity
+  ): Promise<NearConfidentialAccount> => {
+    const context = await loadActiveNearTransferContext(storage, 'near:mainnet')
+    const source = context?.keyDomainSource
+    const walletSource = context && source && nearFundingSource(source, context.accountIndex)
+    if (
+      !context ||
+      !source ||
+      context.chainAccount.identity.kind !== 'account-identifier' ||
+      !walletSource ||
+      context.chainAccount.scope.keyDomainId !== identity.context.chainAccount.scope.keyDomainId ||
+      context.chainAccount.scope.accountId !== identity.context.chainAccount.scope.accountId
+    ) {
+      throw new Error('NEAR Shield deposit requires the active NEAR account')
+    }
+    let peaAccountId: string | null = null
+    if (supportsNearPrivateExecution(source, context.accountIndex)) {
+      try {
+        peaAccountId = (
+          await nearSigner.deriveNearPea(
+            context.chainAccount.scope.keyDomainId,
+            context.accountIndex
+          )
+        ).address
+      } catch {
+        peaAccountId = null
+      }
+    }
+    return {
+      accountIndex: context.accountIndex,
+      mainAccountId: context.chainAccount.identity.value,
+      publicKey: context.publicKey,
+      peaAccountId,
+      walletSource
+    }
+  }
+  const signing = createNearShieldDepositSigning(nearSigner)
+  return {
+    resolveAccount,
+    adapter: new NearConfidentialDepositAdapter({ resolve: resolveAccount }, signing, rpc),
+    broadcastSignedTransaction: rawTransaction => rpc.broadcastSignedTransaction(rawTransaction),
+    getTransactionStatus: (transactionHash, signerId) =>
+      rpc.getTransactionStatus(transactionHash, signerId)
+  }
+}
+
+function nearConfidentialCatalogDefinitions(
+  tokens: readonly SwapToken[],
+  existing: AssetRegistry
+): readonly AssetDefinitionInput[] {
+  if (
+    DEFAULT_NETWORK !== 'mainnet' ||
+    !readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG)
+  ) {
+    return []
+  }
+  return tokens.flatMap(token => {
+    const assetId = nearOperationWalletAssetId(token.assetId)
+    if (
+      !assetId ||
+      assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+      token.blockchain !== 'near' ||
+      isDeprecatedIntentsToken(token) ||
+      existing.inspect(assetId)
+    ) {
+      return []
+    }
+    try {
+      const parsed = parseAssetId(assetId)
+      if (parsed.namespace !== 'nep141' || parsed.chainId !== 'near:mainnet') return []
+      const metadata = parseAssetDisplayMetadata({
+        name: token.symbol,
+        symbol: token.symbol,
+        decimals: token.decimals,
+        ...(token.icon ? { iconUrl: token.icon } : {})
+      })
+      return [
+        Object.freeze({
+          chainId: parsed.chainId,
+          namespace: 'nep141' as const,
+          reference: parsed.reference,
+          kind: 'token' as const,
+          metadata,
+          source: 'protocol' as const,
+          verification: 'trusted' as const
+        })
+      ]
+    } catch {
+      return []
+    }
+  })
+}
 
 export function createBackgroundConfidentialFundingCoordinator(
   evmNetworks: readonly EvmNetworkConfig[],
@@ -107,18 +327,15 @@ export function createBackgroundConfidentialFundingCoordinator(
       }
     })
   const protocolDefinitionIds = new Set(confidentialEvmDefinitions.map(definitionId))
+  const nearTokenDefinitions = nearConfidentialCatalogDefinitions(protocolTokens, existingAssets)
   const assets = createAssetRegistry(chains, [
     ...existingDefinitions.filter(asset => !protocolDefinitionIds.has(definitionId(asset))),
-    ...confidentialEvmDefinitions
+    ...confidentialEvmDefinitions,
+    ...nearTokenDefinitions
   ])
   const storage = new IndexedDbStorageV2Repository()
-  const signerClient = new EvmMultichainSigningClient({ credentials: credentialSession })
-  const hardware = new HardwareEvmSigningContextResolver({
-    storageRepository: storage,
-    credentialRepository: new IndexedDbCredentialRepository(),
-    credentials: credentialSession,
-    network: DEFAULT_NETWORK
-  })
+  const runActiveOperation = <Result>(operation: () => Promise<Result>) =>
+    accountContextTransition.runActiveOperation(operation)
   const near = resolveNearRuntimeNetworkConfig(DEFAULT_NETWORK, endpointSettings)
   // SOL and Solana USDC reach Shield from the account's own Solana addresses and leave it for that
   // address or task legs; builds without Solana keep no Solana route at all.
@@ -140,36 +357,69 @@ export function createBackgroundConfidentialFundingCoordinator(
       ...solanaShieldAssets
     ].map(mapping => [mapping.assetId, Object.freeze(mapping)])
   )
+  const nearShieldEnabled =
+    DEFAULT_NETWORK === 'mainnet' &&
+    readEnabledChainFeatureFlags().includes(NEAR_CHAIN_FEATURE_FLAG) &&
+    near.chainId === 'near:mainnet' &&
+    assets.get(NEAR_CONFIDENTIAL_CHAIN_ASSET_ID) !== undefined
+  if (nearShieldEnabled) {
+    if (
+      ![...mappings.values()].some(
+        mapping => mapping.protocolAssetId === NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
+      )
+    ) {
+      mappings.set(
+        NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+        Object.freeze({
+          assetId: NEAR_CONFIDENTIAL_CHAIN_ASSET_ID,
+          protocolAssetId: NEAR_CONFIDENTIAL_PROTOCOL_ASSET_ID
+        })
+      )
+    }
+    for (const token of protocolTokens) {
+      const assetId = nearOperationWalletAssetId(token.assetId)
+      if (
+        !assetId ||
+        assetId === NEAR_CONFIDENTIAL_CHAIN_ASSET_ID ||
+        mappings.has(assetId) ||
+        assets.get(assetId) === undefined ||
+        token.blockchain !== 'near' ||
+        isDeprecatedIntentsToken(token)
+      ) {
+        continue
+      }
+      mappings.set(assetId, Object.freeze({ assetId, protocolAssetId: token.assetId }))
+    }
+  }
+  const nearRpc = createConfiguredNearRpcClient({ chainId: near.chainId, rpcUrl: near.rpcUrl })
   return new ConfidentialFundingCoordinator({
     network: DEFAULT_NETWORK,
-    api: new ConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
+    api: createBackgroundConfidentialFundingApi(config, near.rpcUrl, getRheaAccessTokens()),
     authorizeOneClickOrderOwner,
     queryOneClickOrderStatus,
     store,
     getActiveGenerationId: async () => (await storage.getActivePointer())?.generationId ?? null,
     signer: new ConfidentialFundingSigner(
-      signerClient,
+      createEvmSigning(storage, runActiveOperation),
       chainId => loadActiveEvmPortfolioContext(storage, chainId),
-      operation => accountContextTransition.runActiveOperation(operation),
-      DEFAULT_NETWORK === 'mainnet'
-        ? {
-            resolve: chainAccount => hardware.resolve(chainAccount),
-            request: (vendor, request, binding, masterFingerprintHex) => {
-              if (vendor === 'ledger') return requestLedgerSignature(request, binding)
-              if (!masterFingerprintHex) throw new Error('Keystone account fingerprint unavailable')
-              if (request.kind === 'personal-sign') {
-                return requestKeystoneEvmPersonalSignature(
-                  { ...request, address: request.expectedAddress, masterFingerprintHex },
-                  binding
-                )
-              }
-              return requestKeystoneEvmTransactionSignature(
-                { ...request, address: request.expectedAddress, masterFingerprintHex },
-                binding
-              )
-            }
-          }
-        : undefined
+      runActiveOperation,
+      {
+        client: createNearSigner(nearRpc),
+        rpc: nearRpc,
+        chainId: parseChainId(near.chainId).id,
+        loadContext: async chainId => {
+          const context = await loadActiveNearTransferContext(storage, chainId)
+          const pointer = await storage.getActivePointer()
+          if (!context || !pointer) return null
+          return Object.freeze({
+            generationId: pointer.generationId,
+            chainAccount: context.chainAccount,
+            keyDomainSource: context.keyDomainSource,
+            accountIndex: context.accountIndex,
+            publicKey: context.publicKey
+          })
+        }
+      }
     ),
     repository: new IndexedDbTransactionRepository(),
     assets,
@@ -181,7 +431,13 @@ export function createBackgroundConfidentialFundingCoordinator(
     },
     ...nativeZecFunding,
     assetMappings: Object.freeze([...mappings.values()]),
-    isOwnEvmTaskLeg: (scope, address) => isTaskPeaLegAddress(scope, 'evm', address),
+    ...(nearShieldEnabled
+      ? {
+          nearDeposit: createNearShieldDeposit(storage, near.rpcUrl),
+          nearAccountExists: async (accountId: string) =>
+            (await nearRpc.getAccount(accountId)) !== null
+        }
+      : {}),
     ...(options.solanaShield
       ? {
           // Refunds and payouts stay with this account: its own Solana address, or a task leg.
@@ -197,6 +453,19 @@ export function createBackgroundConfidentialFundingCoordinator(
                   candidate.scope.chainId === chainId &&
                   candidate.identity.kind === 'account-identifier' &&
                   candidate.identity.value === address
+              )
+            )
+          },
+          accountHasSolanaAddress: async scope => {
+            const chainId = getSolanaNetworkConfig(scope.network).chainId
+            const snapshot = await readActiveStorageV2Snapshot(storage)
+            return Boolean(
+              snapshot?.chainAccounts.some(
+                candidate =>
+                  candidate.scope.keyDomainId === scope.keyDomainId &&
+                  candidate.scope.accountId === scope.accountId &&
+                  candidate.scope.chainId === chainId &&
+                  candidate.identity.kind === 'account-identifier'
               )
             )
           }

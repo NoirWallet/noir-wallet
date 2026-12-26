@@ -1,8 +1,6 @@
-import { chainAccountsEqual, type ChainAccount } from '@/core/accounts/domain'
-import { supportsEvmPrivateExecution } from '@/core/chains/evm'
-import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
+import { chainAccountsEqual } from '@/core/accounts/domain'
+import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import type { AssetRegistry, ChainRegistry } from '@/core/chains/registry'
-import type { KeyDomainSource } from '@/core/keyring/domain'
 import { parseChainId } from '@/core/chains/registry'
 import {
   buildPortfolioReadModel,
@@ -10,11 +8,14 @@ import {
   type PortfolioSourceSnapshot
 } from '@/core/portfolio'
 import { DedupPromise } from '@/lib/async-utils'
-import type {
-  PortfolioCacheRepository,
-  StorageV2GenerationId,
-  StorageV2ReadRepository
-} from '@/ports/repositories'
+import type { PortfolioCacheRepository, StorageV2ReadRepository } from '@/ports/repositories'
+import {
+  findEvmIdentityContext,
+  privateIdentityKind,
+  resolveIdentity,
+  type EvmIdentityContext,
+  type EvmIdentityReaders
+} from './evm-account-identity'
 import { completePublicOnlyEvmBalance, readEvmPortfolioSource } from './evm-balance-reader'
 import type { EvmBalanceRpc, EvmContractRpc } from './evm-rpc-client'
 
@@ -23,7 +24,7 @@ export type EvmPortfolioStorageRepository = Pick<
   'getActivePointer' | 'getSnapshot'
 >
 
-export interface EvmPortfolioCoordinatorOptions {
+export interface EvmPortfolioCoordinatorOptions extends EvmIdentityReaders {
   readonly storageRepository: EvmPortfolioStorageRepository
   readonly cacheRepository: PortfolioCacheRepository
   readonly chainId: string
@@ -31,18 +32,11 @@ export interface EvmPortfolioCoordinatorOptions {
   readonly assets: AssetRegistry
   readonly rpc: EvmBalanceRpc
   readonly resolvePreferredBalanceRpc?: () => EvmContractRpc | undefined
-  readonly resolvePrivateExecutionAddress?: (
-    context: ActiveEvmPortfolioContext
-  ) => Promise<string | null>
   readonly canCommit?: () => boolean | Promise<boolean>
   readonly now?: () => number
 }
 
-export interface ActiveEvmPortfolioContext {
-  readonly generationId: StorageV2GenerationId
-  readonly chainAccount: ChainAccount
-  readonly keyDomainSource: KeyDomainSource
-}
+export type ActiveEvmPortfolioContext = EvmIdentityContext
 
 export interface ActiveEvmPortfolioSource extends ActiveEvmPortfolioContext {
   readonly source: PortfolioSourceSnapshot
@@ -57,40 +51,26 @@ export async function loadActiveEvmPortfolioContext(
   if (!chainId.startsWith('eip155:')) {
     throw new Error('Active EVM context requires an EVM chain ID')
   }
-  const pointer = await storageRepository.getActivePointer()
-  if (!pointer) return null
-  const snapshot = await storageRepository.getSnapshot(pointer.generationId)
-  if (!snapshot) throw new Error('Active Storage V2 generation is missing')
-  if (
-    snapshot.manifest.status !== 'verified' ||
-    snapshot.manifest.generationId !== pointer.generationId ||
-    snapshot.manifest.sourceFingerprint !== pointer.sourceFingerprint
-  ) {
-    throw new Error('Active Storage V2 generation does not match its pointer')
-  }
-  const active = snapshot.manifest.activeAccount
-  if (!active) return null
-  const keyDomain = resolveKeyDomain(snapshot.keyDomains, active.keyDomainId)
-  if (!keySourceSupportsChainFamily(keyDomain.source, 'evm')) return null
-  const candidates = snapshot.chainAccounts.filter(
-    chainAccount =>
-      chainAccount.scope.keyDomainId === active.keyDomainId &&
-      chainAccount.scope.accountId === active.accountId &&
-      chainAccount.scope.chainId === chainId
-  )
-  if (candidates.length === 0) return null
-  if (candidates.length !== 1) throw new Error('Active Account has ambiguous EVM ChainAccounts')
-  if (
-    /^m\/44'\/60'\/0'\/(0|[1-9][0-9]*)$/.test(candidates[0].derivation.path) &&
-    (keyDomain.source.kind !== 'hardware' || keyDomain.source.vendor !== 'ledger')
-  ) {
-    throw new Error('Ledger legacy EVM path requires a Ledger KeyDomain')
-  }
-  return Object.freeze({
-    generationId: pointer.generationId,
-    chainAccount: candidates[0],
-    keyDomainSource: keyDomain.source
+  const snapshot = await readActiveStorageV2Snapshot(storageRepository)
+  const active = snapshot?.manifest.activeAccount
+  return snapshot && active ? findEvmIdentityContext(snapshot, active, new Set([chainId])) : null
+}
+
+function publicOnlySource(source: PortfolioSourceSnapshot): PortfolioSourceSnapshot {
+  const balances = source.balances.map(balance => {
+    const { mainRaw } = balance
+    if (mainRaw === undefined || balance.privateRaw === '0') {
+      return completePublicOnlyEvmBalance(balance)
+    }
+    return Object.freeze({
+      ...balance,
+      totalRaw: mainRaw,
+      spendableRaw: mainRaw,
+      availableRaw: mainRaw,
+      privateRaw: '0'
+    })
   })
+  return Object.freeze({ ...source, balances: Object.freeze(balances) })
 }
 
 function preserveCachedBalances(
@@ -132,6 +112,9 @@ export class EvmPortfolioCoordinator {
       context.generationId,
       context.chainAccount
     )
+    const hasPrivateBalance = cached?.source.balances.some(
+      balance => balance.privateRaw !== undefined && balance.privateRaw !== '0'
+    )
     const source = cached
       ? this.requiresPrivateBalanceRefresh(context, cached.source)
         ? {
@@ -139,12 +122,10 @@ export class EvmPortfolioCoordinator {
             status: cached.source.status === 'ready' ? ('loading' as const) : cached.source.status,
             balances: Object.freeze([])
           }
-        : supportsEvmPrivateExecution(context.keyDomainSource)
+        : privateIdentityKind(context.keyDomainSource) === 'derived' ||
+            (hasPrivateBalance && (await this.privateAddress(context)))
           ? cached.source
-          : Object.freeze({
-              ...cached.source,
-              balances: Object.freeze(cached.source.balances.map(completePublicOnlyEvmBalance))
-            })
+          : publicOnlySource(cached.source)
       : {
           chainAccount: context.chainAccount,
           status: 'loading' as const,
@@ -175,6 +156,16 @@ export class EvmPortfolioCoordinator {
     return loadActiveEvmPortfolioContext(this.options.storageRepository, this.options.chainId)
   }
 
+  private async privateAddress(context: ActiveEvmPortfolioContext) {
+    try {
+      const resolved = await resolveIdentity(context, 'private', this.options)
+      return resolved === null ? null : resolved?.identity.value
+    } catch (error) {
+      if (privateIdentityKind(context.keyDomainSource) === 'bound') return null
+      throw error
+    }
+  }
+
   private buildReadModel(active: ActiveEvmPortfolioSource): PortfolioReadModel {
     return buildPortfolioReadModel(
       {
@@ -199,11 +190,10 @@ export class EvmPortfolioCoordinator {
     if (!Number.isSafeInteger(refreshedAt) || refreshedAt < 0) {
       throw new Error('Invalid EVM Portfolio refresh timestamp')
     }
-    const privateAddress =
-      supportsEvmPrivateExecution(context.keyDomainSource) &&
-      this.options.resolvePrivateExecutionAddress
-        ? await this.options.resolvePrivateExecutionAddress(context)
-        : undefined
+    const requiresBinding = privateIdentityKind(context.keyDomainSource) === 'bound'
+    const address = await this.privateAddress(context)
+    const privateAddress = requiresBinding ? (address ?? undefined) : address
+    const publicOnly = privateIdentityKind(context.keyDomainSource) !== 'derived' && !privateAddress
     let blockHeight: number | undefined
     const refreshedSource =
       privateAddress === null
@@ -219,12 +209,12 @@ export class EvmPortfolioCoordinator {
             assets: this.options.assets,
             rpc: this.options.rpc,
             preferredBalanceRpc: this.options.resolvePreferredBalanceRpc?.(),
+            publicOnly,
             onBlockHeight: trackBlockHeight
               ? height => {
                   blockHeight = height
                 }
               : undefined,
-            publicOnly: !supportsEvmPrivateExecution(context.keyDomainSource),
             ...(privateAddress === undefined ? {} : { privateAddress }),
             now: () => refreshedAt
           })
@@ -237,12 +227,7 @@ export class EvmPortfolioCoordinator {
         : null
     const source = preserveCachedBalances(
       refreshedSource,
-      cached && !supportsEvmPrivateExecution(context.keyDomainSource)
-        ? Object.freeze({
-            ...cached.source,
-            balances: Object.freeze(cached.source.balances.map(completePublicOnlyEvmBalance))
-          })
-        : cached?.source
+      cached && publicOnly ? publicOnlySource(cached.source) : cached?.source
     )
     if (this.options.canCommit && !(await this.options.canCommit())) return null
     const pointerBeforeWrite = await this.options.storageRepository.getActivePointer()
@@ -251,11 +236,15 @@ export class EvmPortfolioCoordinator {
     if (
       !activeBeforeWrite ||
       activeBeforeWrite.generationId !== context.generationId ||
-      !chainAccountsEqual(activeBeforeWrite.chainAccount, context.chainAccount)
+      !chainAccountsEqual(activeBeforeWrite.chainAccount, context.chainAccount) ||
+      (requiresBinding &&
+        address !== null &&
+        (await this.privateAddress(activeBeforeWrite)) !== address)
     ) {
       return null
     }
     if (this.options.canCommit && !(await this.options.canCommit())) return null
+    if (requiresBinding && address === null) return Object.freeze({ ...context, source })
     await this.options.cacheRepository.put({
       generationId: context.generationId,
       cachedAt: refreshedAt,
@@ -286,7 +275,7 @@ export class EvmPortfolioCoordinator {
     source: PortfolioSourceSnapshot
   ): boolean {
     return (
-      supportsEvmPrivateExecution(context.keyDomainSource) &&
+      privateIdentityKind(context.keyDomainSource) === 'derived' &&
       this.options.resolvePrivateExecutionAddress !== undefined &&
       source.balances.some(
         balance => balance.mainRaw === undefined || balance.privateRaw === undefined

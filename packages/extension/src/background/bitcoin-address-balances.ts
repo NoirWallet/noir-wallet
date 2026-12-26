@@ -6,7 +6,7 @@ import {
   IndexedDbBitcoinDiscoveryRepository,
   IndexedDbBitcoinInputReservationRepository,
   isActiveBitcoinAddressObservation,
-  isLedgerBitcoinAccountObservation,
+  bitcoinDiscoveryAccountRoot,
   loadActiveBitcoinDiscoveryContext,
   parseBitcoinAddressType,
   type BitcoinInputReservationRepository,
@@ -71,7 +71,7 @@ function observationTotals(
   for (const utxo of observation.utxos) {
     const outpoint = outpointKey(utxo.transactionId, utxo.outputIndex)
     if (seenOutpoints?.has(outpoint)) {
-      throw new Error('Ledger Bitcoin balance contains a duplicate outpoint')
+      throw new Error('Bitcoin balance contains a duplicate outpoint')
     }
     seenOutpoints?.add(outpoint)
     const value = BigInt(utxo.valueRaw)
@@ -89,30 +89,27 @@ export function projectBitcoinAddressBalanceCatalog(
   state: BitcoinDiscoveryState,
   unavailableOutpoints: ReadonlySet<string> = new Set(),
   activeAddressType: BitcoinSupportedAddressType = DEFAULT_BITCOIN_ADDRESS_TYPE,
-  ledgerAccountRoot?: string
+  accountRoot?: string
 ): BitcoinAddressBalanceCatalog {
   if (
-    ledgerAccountRoot !== undefined &&
+    accountRoot !== undefined &&
     bitcoinAccountRootFromPath(
       state.chainAccount.derivation.path,
       state.chainAccount.scope.chainId,
       'p2wpkh',
       false,
       0
-    ) !== ledgerAccountRoot
+    ) !== accountRoot
   ) {
-    throw new Error('Ledger Bitcoin balance scope does not match the active account')
+    throw new Error('Bitcoin balance scope does not match the active account')
   }
   let confirmed = 0n
   let available = 0n
   let pending = 0n
-  const seenOutpoints = ledgerAccountRoot === undefined ? undefined : new Set<string>()
+  const seenOutpoints = accountRoot === undefined ? undefined : new Set<string>()
   const entries = state.observations
     .filter(observation =>
-      ledgerAccountRoot === undefined
-        ? isActiveBitcoinAddressObservation(observation, activeAddressType)
-        : observation.derived.addressType === activeAddressType &&
-          isLedgerBitcoinAccountObservation(observation, ledgerAccountRoot)
+      isActiveBitcoinAddressObservation(observation, activeAddressType, accountRoot)
     )
     .map(observation => {
       const totals = observationTotals(observation, unavailableOutpoints, seenOutpoints)
@@ -216,18 +213,9 @@ export class BitcoinAddressBalancesCoordinator {
         unavailableOutpoints.add(outpointKey(outpoint.transactionId, outpoint.outputIndex))
       }
     }
-    const ledgerRoot =
-      context.keyDomainSource.kind === 'hardware' && context.keyDomainSource.vendor === 'ledger'
-        ? bitcoinAccountRootFromPath(
-            context.chainAccount.derivation.path,
-            context.chainAccount.scope.chainId,
-            'p2wpkh',
-            false,
-            0
-          )
-        : undefined
+    const accountRoot = bitcoinDiscoveryAccountRoot(context)
     if (
-      ledgerRoot !== undefined &&
+      accountRoot !== undefined &&
       (isFixedSingleAddressBitcoinCheckpoint(state.checkpoint) ||
         !bitcoinDiscoveryAddressTypeComplete(state, 'p2wpkh'))
     )
@@ -237,7 +225,7 @@ export class BitcoinAddressBalancesCoordinator {
       state,
       unavailableOutpoints,
       activeAddressType,
-      ledgerRoot
+      accountRoot
     )
   }
 
@@ -259,7 +247,7 @@ export class BitcoinAddressBalancesCoordinator {
     }
     const addressType = parseBitcoinAddressType(input.addressType)
     if (context.keyDomainSource.kind === 'hardware' && addressType !== 'p2wpkh') {
-      throw new Error('Keystone Bitcoin accounts support only Native SegWit')
+      throw new Error('Hardware Bitcoin accounts support only Native SegWit')
     }
     const state = await this.scanAddressType(addressType)
     if (

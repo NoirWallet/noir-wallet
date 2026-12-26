@@ -5,7 +5,9 @@ import { getZcashChainId } from '@/core/chains/registry'
 import type { QuoteResult } from '@/core/services/intents-api'
 import { receiveTargetsClient } from '@/popup/services/receive-targets-client'
 import { swapTokenCatalogClient } from '@/popup/services/swap-token-catalog-client'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { gasStationApi } from '../api/popup-client'
+import { ensureGasStationDepositRefundBound } from '../ensure-binding'
 import { useChains } from './use-chains'
 import { findAssetPrice } from '@/core/prices'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
@@ -45,10 +47,10 @@ import {
 } from '../deposit-modal/intent'
 import {
   fetchGasStationDepositQuote,
+  resolveGasStationDepositCreditAccount,
   resolveGasStationDepositOrigin,
   resolveGasStationDepositPair
 } from '../deposit-modal/quote'
-import { ensureGasStationAddressBound } from '../ensure-binding'
 
 interface UseDepositOptions {
   open: boolean
@@ -68,10 +70,22 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     accountId: string
     context: string
   } | null>(null)
-  const { network, walletId, accountId, activeAccount, contextChanging } =
-    useGasStationAccountScope()
+  const {
+    network,
+    walletId,
+    accountId,
+    activeAccount,
+    catalog: accountCatalog,
+    contextChanging,
+    loading: accountCatalogLoading,
+    catalogLoading,
+    error: accountCatalogError
+  } = useGasStationAccountScope()
   const validScope =
     !contextChanging &&
+    !accountCatalogLoading &&
+    !catalogLoading &&
+    !accountCatalogError &&
     activeAccount?.walletId === walletId &&
     activeAccount?.accountId === accountId
   const selectedInContext = selectedAsset?.context === `${network}:${walletId}:${accountId}`
@@ -99,8 +113,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const selectedAssetRef = useRef<typeof selectedAsset>(null)
   const [busy, setBusy] = useState(false)
   const [sendError, setSendError] = useState<string | null>(null)
-  // Post-submit warnings must survive a later quote refresh so the user does not send twice.
+  // Post-submit warnings must survive a later quote refresh of the same amount.
   const keepSendErrorRef = useRef(false)
+  const sendErrorAmountRef = useRef<string | null>(null)
   const [pendingReport, setPendingReport] = useState<{
     address: string
     scope: string
@@ -181,6 +196,10 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   const family = target?.chain.family
   const refundTo = target && target.kind === family ? target.address : ''
   const normalizedRefund = family === 'evm' || family === 'near' ? refundTo.toLowerCase() : refundTo
+  const creditAccount =
+    family === 'evm' || family === 'solana' || family === 'near'
+      ? resolveGasStationDepositCreditAccount(accountCatalog, family, asset?.chainId ?? '')
+      : null
   const quoteAmount =
     tokenAmount && asset && new Big(tokenAmount).gt(0)
       ? new Big(tokenAmount)
@@ -196,6 +215,9 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     amount,
     quoteAmount,
     normalizedRefund,
+    creditAccount?.chainFamily,
+    creditAccount?.address,
+    accountCatalog?.generationId,
     pair?.recipient,
     pair?.origin.assetId,
     pair?.destination.assetId,
@@ -217,6 +239,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     routePair &&
     family &&
     normalizedRefund &&
+    creditAccount &&
     quoteAmount &&
     quoteAmount !== '0' &&
     target &&
@@ -327,6 +350,8 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         target: depositTarget,
         amount: quoteAmount!,
         refundTo: normalizedRefund,
+        creditAccount: creditAccount!,
+        accountCatalog,
         viewer: {
           chainFamily: family as 'evm' | 'solana' | 'near',
           walletAddress: normalizedRefund,
@@ -367,10 +392,13 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
   }, [quoteEligible, quoteKey])
 
   useEffect(() => {
-    // A new quote is a new deposit try, unless the previous submit outcome is still unknown.
-    if (keepSendErrorRef.current) return
+    // Keep the uncertain-submit warning across automatic quote refreshes of the same amount.
+    // A different amount is a new deposit try and must clear that warning before the next quote.
+    if (keepSendErrorRef.current && sendErrorAmountRef.current === amount) return
+    keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
-  }, [quoteKey])
+  }, [amount, quoteKey])
 
   useEffect(() => {
     if (!preparedSend || (open && preparedKey === depositIntentKey)) return
@@ -425,32 +453,31 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       !depositTarget ||
       !quoteAmount ||
       !family ||
+      (family !== 'evm' && family !== 'solana' && family !== 'near') ||
       !normalizedRefund ||
+      !selectedWalletId ||
       network !== 'mainnet'
     )
       return
     busyRef.current = true
     setBusy(true)
     keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     const startedIntent = readDepositIntent()
     const depositStillCurrent = () =>
       openRef.current && isCurrentGasStationDepositIntent(startedIntent, readDepositIntent())
     try {
-      if (family !== 'evm' && family !== 'solana' && family !== 'near') {
-        throw new Error(
-          'Unable to bind this refund address. Verify the active account and try again.'
-        )
-      }
-      await ensureGasStationAddressBound({
+      await ensureGasStationDepositRefundBound({
+        mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(accountCatalog)?.walletId,
+        keyDomainId: selectedWalletId,
         scope,
         family,
         address: normalizedRefund,
         api: gasStationApi,
-        isCurrent: depositStillCurrent,
-        bindFailureMessage:
-          'Unable to bind this refund address. Verify the active account and try again.'
+        isCurrent: depositStillCurrent
       })
+      if (!depositStillCurrent()) return
       const send = await prepareGasStationDepositSend({
         context: {
           network,
@@ -496,6 +523,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
     busyRef.current = true
     setBusy(true)
     keepSendErrorRef.current = false
+    sendErrorAmountRef.current = null
     setSendError(null)
     try {
       const submission = await approveGasStationDepositSend(send)
@@ -504,6 +532,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
         setPreparedSend(null)
         setPreparedKey(null)
         keepSendErrorRef.current = true
+        sendErrorAmountRef.current = amount
         setSendError(
           'Transfer is awaiting signing or broadcast. Check your activity before retrying; do not send again.'
         )
@@ -515,6 +544,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       }
       setPendingReport(pending)
       keepSendErrorRef.current = false
+      sendErrorAmountRef.current = null
       setSendError(null)
       toast.success(t('gasStation.depositSubmitted'), t('gasStation.depositAwaiting'))
       onOpenChange(false)
@@ -535,6 +565,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setPreparedSend(null)
       setPreparedKey(null)
       keepSendErrorRef.current = true
+      sendErrorAmountRef.current = amount
       setSendError(
         `Submission outcome is uncertain. Check activity before sending again. ${error instanceof Error ? error.message : ''}`
       )
@@ -552,6 +583,7 @@ export function useDeposit({ open, onOpenChange, onUpdate }: UseDepositOptions) 
       setPickerOpen(false)
       setSelectedAsset(null)
       keepSendErrorRef.current = false
+      sendErrorAmountRef.current = null
       setSendError(null)
     }
   }, [open])

@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { useTranslation } from '@/i18n'
-import { openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { openHardwareWalletTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
 import { TransactionNotice } from './TransactionNotice'
 
-export function ShieldHardwareTabNotice({ path }: Readonly<{ path: string }>) {
+export function ShieldHardwareTabNotice({
+  path,
+  surface = 'hardware-shield'
+}: Readonly<{ path: string; surface?: 'hardware-shield' | 'hardware-wallet' }>) {
   const { t } = useTranslation()
   const [opening, setOpening] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -11,7 +14,9 @@ export function ShieldHardwareTabNotice({ path }: Readonly<{ path: string }>) {
     setOpening(true)
     setFailed(false)
     try {
-      await openShieldHardwareTab(path)
+      await (surface === 'hardware-wallet'
+        ? openHardwareWalletTab(path)
+        : openShieldHardwareTab(path))
     } catch {
       setFailed(true)
     } finally {

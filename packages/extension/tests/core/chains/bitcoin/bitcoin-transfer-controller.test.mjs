@@ -2,9 +2,11 @@ import * as secp256k1 from '@bitcoinerlab/secp256k1'
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import { initEccLib, networks, payments } from 'bitcoinjs-lib'
+import { testDevice } from '../../hardware/test-device.mjs'
 
 import { BackgroundBitcoinTransferController } from '../../../../src/background/bitcoin-transfer-controller.ts'
 import { BitcoinTransactionBuildError } from '../../../../src/infrastructure/chains/bitcoin/index.ts'
+import { parseTransactionRepositoryScope } from '../../../../src/infrastructure/persistence/repositories/transaction-repository-support.ts'
 
 initEccLib(secp256k1)
 
@@ -43,7 +45,7 @@ function harness(options = {}) {
     keyDomainSource: options.hardware
       ? {
           kind: 'hardware',
-          vendor: 'keystone',
+          vendor: options.vendor ?? 'keystone',
           firmwareProfile: 'multi-coin',
           capabilities: ['bitcoin', 'evm']
         }
@@ -92,7 +94,13 @@ function harness(options = {}) {
     getPendingApproval: async () => null,
     reject: async () => graph,
     resumeBroadcast: async () => ({ status: 'broadcast', graph }),
-    getExternalSigningRequest: async input => ({ input }),
+    getExternalSigningRequest: async input => ({
+      input,
+      commandId:
+        options.commandId ??
+        calls.find(([action]) => action === 'orchestrator.prepare')?.[1].externalCommandId,
+      request: { encoding: 'base64', value: 'cHNidP8BAAoAAAAA' }
+    }),
     submitExternalSignature: async input => ({ status: 'broadcast', graph, input }),
     cancelAwaitingApprovalsForScope: async () => 0,
     cancelAwaitingApprovalsExceptScope: async () => 0,
@@ -103,8 +111,15 @@ function harness(options = {}) {
     clearPendingTransfers: async () => 0
   }
   const controller = new BackgroundBitcoinTransferController({
+    transactions: {
+      async get(account) {
+        parseTransactionRepositoryScope(account)
+        return graph
+      }
+    },
     preparation,
     orchestrator,
+    readDeviceIdentity: async () => ({ expectedAddress: sender }),
     loadActiveContext: async () => (options.noContext ? null : context),
     scanActive: async () =>
       options.mismatchedDiscovery
@@ -117,7 +132,7 @@ function harness(options = {}) {
     requiredConfirmations: 6,
     createId: () => 'fixed'
   })
-  return { controller, calls, recipient, chainAccount }
+  return { controller, calls, recipient, chainAccount, graph }
 }
 
 test('prepares a default BIP-84 transfer from active discovery without accepting address policy input', async () => {
@@ -132,7 +147,7 @@ test('prepares a default BIP-84 transfer from active discovery without accepting
     kind: 'swap',
     depositAddress: testHarness.recipient,
     refundAddress: testHarness.chainAccount.identity.value,
-    expiresAt: 5_000,
+    expiresAt: Date.now() + 60_000,
     origin: {
       chainId,
       assetId: `${chainId}/slip44:0`,
@@ -147,6 +162,15 @@ test('prepares a default BIP-84 transfer from active discovery without accepting
       minimumAmountRaw: '99'
     }
   }
+  await expect(
+    testHarness.controller.prepare(intent, {
+      ...nearIntentsBinding,
+      refundAddress: testHarness.recipient
+    })
+  ).rejects.toThrow(/refund/)
+  await expect(
+    testHarness.controller.prepare({ ...intent, amount: { mode: 'max' } }, nearIntentsBinding)
+  ).rejects.toThrow(/exact/)
   const review = await testHarness.controller.prepare(intent, nearIntentsBinding, 'fast')
 
   expect(review).toMatchObject({
@@ -171,9 +195,24 @@ test('prepares a default BIP-84 transfer from active discovery without accepting
     transactionId: 'transaction:bitcoin:fixed',
     segmentId: 'segment:bitcoin:fixed',
     requiredConfirmations: 6,
-    signingMode: 'internal',
     nearIntentsBinding
   })
+  const device = harness({ hardware: true })
+  device.graph.root.intent = {
+    protocol: { ...nearIntentsBinding, expiresAt: 1 },
+    sender: { chainId, address: nearIntentsBinding.refundAddress },
+    recipient: { chainId, address: intent.recipient },
+    primaryAmount: {
+      assetId: nearIntentsBinding.origin.assetId,
+      amountRaw: intent.amount.valueSats
+    }
+  }
+  const id = device.graph.root.id
+  await expect(device.controller.approve(id, 'a'.repeat(64))).rejects.toThrow(/binding/)
+  await expect(device.controller.getExternalSigningRequest(id)).rejects.toThrow(/binding/)
+  await expect(
+    device.controller.submitExternalSignature(id, 'a'.repeat(64), 'signed')
+  ).rejects.toThrow(/binding/)
 })
 
 test('selects Keystone signing only from the active authenticated hardware source', async () => {
@@ -182,7 +221,7 @@ test('selects Keystone signing only from the active authenticated hardware sourc
     recipient: testHarness.recipient,
     amount: { mode: 'exact', valueSats: '50000' }
   })
-  expect(testHarness.calls[2][1]).toMatchObject({ signingMode: 'keystone' })
+  expect(testHarness.calls[2][1].externalCommandId).toBeDefined()
 
   await expect(
     testHarness.controller.getExternalSigningRequest('transaction:bitcoin:fixed')
@@ -206,6 +245,40 @@ test('selects Keystone signing only from the active authenticated hardware sourc
   await expect(
     harness().controller.getExternalSigningRequest('transaction:bitcoin:fixed')
   ).rejects.toThrow(/not a Bitcoin-capable hardware Wallet/)
+})
+
+test('binds a PSBT to an independently registered device without switching it to a legacy signer', async () => {
+  const id = 'transaction:bitcoin:fixed'
+  const commandId = `signing-command:${testDevice.vendor}-bitcoin:fixed`
+  const pending = { hardware: true, vendor: testDevice.vendor, commandId }
+  const review = await harness(pending).controller.getExternalSigningRequest(id)
+  expect(review.vendor).toBe(testDevice.vendor)
+  expect(review.request.value).toBe('cHNidP8BAAoAAAAA')
+  await expect(
+    harness({ ...pending, vendor: 'keystone' }).controller.getExternalSigningRequest(id)
+  ).rejects.toThrow(/account changed/)
+})
+
+test('restores a pending Ledger PSBT only for its authenticated device type', async () => {
+  const pending = { hardware: true, commandId: 'signing-command:ledger-bitcoin:fixed' }
+  const { controller, chainAccount } = harness({ ...pending, vendor: 'ledger' })
+  const transactionId = 'transaction:bitcoin:fixed'
+  await expect(controller.getExternalSigningRequest(transactionId)).resolves.toMatchObject({
+    vendor: 'ledger',
+    ledgerRequest: {
+      kind: 'psbt',
+      expectedAddress: chainAccount.identity.value,
+      psbtBase64: 'cHNidP8BAAoAAAAA'
+    }
+  })
+  await expect(
+    harness(pending).controller.getExternalSigningRequest(transactionId)
+  ).rejects.toThrow(/account changed/)
+  await expect(
+    controller.submitExternalSignature(transactionId, 'a'.repeat(64), 'signed', async () => {
+      throw new Error('Website authorization revoked')
+    })
+  ).rejects.toThrow(/authorization revoked/)
 })
 
 test('spends only the selected Bitcoin account type and keeps Keystone on BIP-84', async () => {

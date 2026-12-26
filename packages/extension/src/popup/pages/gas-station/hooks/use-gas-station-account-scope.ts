@@ -12,7 +12,8 @@ export function useGasStationAccountScope() {
     currentAccountId,
     nativeAccount: null
   })
-  const { activeAccount, loading, contextChanging, error, refresh } = useActiveAccountNetworks()
+  const { activeAccount, catalog, loading, contextChanging, error, refresh } =
+    useActiveAccountNetworks()
   const nativeWalletId = activeAccount?.walletId ?? null
   const nativeAccountId = activeAccount?.accountId ?? null
 
@@ -37,7 +38,9 @@ export function useGasStationAccountScope() {
     walletId: identity?.walletId ?? null,
     accountId: identity?.accountId ?? null,
     activeAccount,
+    catalog,
     contextChanging,
+    catalogLoading: loading,
     error,
     refresh,
     loading: !storeIdentity && (loading || contextChanging) && !identity

@@ -41,11 +41,17 @@ it('opens the selected Ledger app and returns its verified version', async () =>
 })
 
 it('does not accept a different app or a rejected app switch', async () => {
-  const wrongApp = deviceWithApp('BOLOS', { reportedApp: 'Bitcoin' })
-  await assert.rejects(
-    openAndVerifyLedgerApp('Bitcoin Test', wrongApp.open, wrongApp.read),
-    /verify.*Bitcoin Test/
-  )
+  for (const [expected, reportedApp] of [
+    ['Bitcoin Test', 'Bitcoin'],
+    ['Bitcoin', 'Bitcoin Test'],
+    ['Bitcoin Test', 'BOLOS']
+  ]) {
+    const wrongApp = deviceWithApp('BOLOS', { reportedApp })
+    await assert.rejects(
+      openAndVerifyLedgerApp(expected, wrongApp.open, wrongApp.read),
+      new RegExp(`verify.*${expected} app`)
+    )
+  }
 
   const rejected = deviceWithApp('BOLOS', { openError: new Error('Request rejected') })
   await assert.rejects(

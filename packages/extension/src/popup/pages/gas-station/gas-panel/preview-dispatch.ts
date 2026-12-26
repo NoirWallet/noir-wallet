@@ -1,11 +1,30 @@
 import { createGasStationQuote } from './operation'
 import { createEvmGasStationPreview } from './evm'
+import { createNearGasStationPreview } from './near'
 import type { GasStationPanelPreviewModel } from './preview'
 
 export function createGasStationPreview(
-  input: Parameters<typeof createEvmGasStationPreview>[0]
+  input: Parameters<typeof createEvmGasStationPreview>[0] & {
+    readonly feePreview: Parameters<typeof createEvmGasStationPreview>[0]['feePreview'] & {
+      readonly fundingAmountRaw?: string | null
+    }
+  }
 ): GasStationPanelPreviewModel {
   if (input.chainId.startsWith('eip155:')) return createEvmGasStationPreview(input)
+  if (input.chainId.startsWith('near:')) {
+    return createNearGasStationPreview({
+      walletId: input.walletId,
+      accountId: input.accountId,
+      networkMode: input.networkMode,
+      chainId: input.chainId,
+      feePreview: input.feePreview,
+      nativeDecimals: input.nativeDecimals,
+      payer: input.payer,
+      onPayerChange: input.onPayerChange,
+      onSelectSpeed: input.onSelectSpeed,
+      chains: input.chains
+    })
+  }
   return {
     operation: createGasStationQuote({
       chainId: input.chainId,

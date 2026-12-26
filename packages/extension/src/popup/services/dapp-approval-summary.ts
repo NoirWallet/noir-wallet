@@ -8,6 +8,7 @@ import {
   type EvmPersonalMessageSummary,
   type EvmTransactionSummary,
   type EvmTypedDataSummary,
+  type NearDelegateActionSummary,
   type NearNep413MessageSummary,
   type NearTransactionSummary,
   type SolanaMessageSummary,
@@ -272,6 +273,7 @@ export function parseNativeSigningSummary(
   | SolanaMessageSummary
   | NearTransactionSummary
   | NearNep413MessageSummary
+  | NearDelegateActionSummary
   | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const chainId = Reflect.get(value, 'chainId')
@@ -292,7 +294,9 @@ export function parseNativeSigningSummary(
     }
     if (
       family === 'near' &&
-      (summary.schema === 'near.transaction.v1' || summary.schema === 'near.nep413-message.v1')
+      (summary.schema === 'near.transaction.v1' ||
+        summary.schema === 'near.nep413-message.v1' ||
+        summary.schema === 'near.delegate-action.v1')
     ) {
       return summary
     }

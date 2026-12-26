@@ -67,7 +67,7 @@ export function useWalletSurfaceNavigation(initialized: boolean): void {
         sendResponse(true)
         return
       }
-      if (message.type === 'LEDGER_SWAP_APPROVAL_SIGNED' && sidePanel) {
+      if (message.type === 'SWAP_APPROVAL_SIGNED' && sidePanel) {
         let transactionId: string
         try {
           transactionId = parseTransactionId(message.transactionId)

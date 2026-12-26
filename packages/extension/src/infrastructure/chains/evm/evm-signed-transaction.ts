@@ -64,7 +64,7 @@ export function serializePreparedEvmUnsignedTransaction(prepared: PreparedEvmTra
     : serializeTransaction(toSerializableEip1559(prepared))
 }
 
-export async function createKeystoneSignedEvmTransaction(
+export async function createSignedEvmTransaction(
   prepared: PreparedEvmTransfer,
   signatureHex: string
 ): Promise<SignedEvmTransactionEnvelope> {

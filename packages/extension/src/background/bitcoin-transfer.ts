@@ -24,8 +24,10 @@ import {
 } from '@/infrastructure/chains/bitcoin'
 import { BitcoinMultichainDerivationClient } from '@/infrastructure/keyring/multichain/bitcoin-derivation-client'
 import { BitcoinAddressDerivationRouter } from '@/infrastructure/keyring/bitcoin-address-derivation-router'
-import { bitcoinAccountRootFromPath } from '@/infrastructure/chains/bitcoin/bitcoin-transaction-model'
-import { BitcoinMultichainSigningClient } from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
+import {
+  BitcoinMultichainSigningClient,
+  readBitcoinDeviceIdentity
+} from '@/infrastructure/keyring/multichain/bitcoin-signing-client'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbCredentialRepository,
@@ -111,8 +113,7 @@ function createBackgroundBitcoinRuntime(customRpcUrl?: string): BackgroundBitcoi
     discoveryRepository,
     reservationRepository: new IndexedDbBitcoinChangeReservationRepository(),
     derivation,
-    ensureDiscovered: (scope, addressIndex) =>
-      discovery.ensureLedgerChangeAddress(scope, addressIndex)
+    ensureDiscovered: (scope, addressIndex) => discovery.ensureChangeAddress(scope, addressIndex)
   })
   const preparation = new BitcoinTransferPreparationCoordinator({
     discoveryRepository,
@@ -132,8 +133,9 @@ function createBackgroundBitcoinRuntime(customRpcUrl?: string): BackgroundBitcoi
       chrome.alarms.create(NEAR_INTENTS_TRANSACTION_MONITOR_ALARM, { delayInMinutes: 0.1 })
     ])
   }
+  const transactions = new IndexedDbTransactionRepository()
   const orchestrator = new BitcoinTransferOrchestrator({
-    repository: new IndexedDbTransactionRepository(),
+    repository: transactions,
     pendingStore: new ChromeSessionBitcoinPendingTransferStore(),
     signer: new BitcoinMultichainSigningClient({ credentials: credentialSession }),
     rpc,
@@ -157,6 +159,7 @@ function createBackgroundBitcoinRuntime(customRpcUrl?: string): BackgroundBitcoi
     onMonitoringRequired: scheduleMonitor
   })
   const controller = new BackgroundBitcoinTransferController({
+    transactions,
     preparation,
     orchestrator,
     loadActiveContext: async () =>
@@ -166,30 +169,7 @@ function createBackgroundBitcoinRuntime(customRpcUrl?: string): BackgroundBitcoi
       ),
     scanActive: addressType => discovery.scanActive({ addressType }),
     getAddressType,
-    resolveLedgerSigner: async context => {
-      const derived = await derivation.deriveAddress(context.chainAccount.scope.keyDomainId, {
-        chainId: context.chainAccount.scope.chainId,
-        addressType: 'p2wpkh',
-        accountIndex: context.accountIndex,
-        change: false,
-        addressIndex: 0
-      })
-      if (!derived.masterFingerprint || !/^0x[0-9a-f]{8}$/.test(derived.masterFingerprint)) {
-        throw new Error('Ledger Bitcoin fingerprint is unavailable')
-      }
-      return Object.freeze({
-        accountPath: bitcoinAccountRootFromPath(
-          derived.derivationPath,
-          context.chainAccount.scope.chainId,
-          'p2wpkh',
-          false,
-          0
-        ),
-        masterFingerprintHex: derived.masterFingerprint.slice(2),
-        expectedAddress: derived.address,
-        network: DEFAULT_NETWORK
-      })
-    },
+    readDeviceIdentity: context => readBitcoinDeviceIdentity(context, derivation, DEFAULT_NETWORK),
     requiredConfirmations: network.requiredConfirmations
   })
   const portfolio = new BitcoinPortfolioCoordinator({

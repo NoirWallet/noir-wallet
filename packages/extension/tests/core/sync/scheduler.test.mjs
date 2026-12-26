@@ -70,7 +70,7 @@ function createSchedulerHarness({ storedSyncState } = {}) {
       hasWalletDb: async () => false
     },
     '@/store/wallet-store': {
-      prepareWalletStoreForUse: async () => {},
+      waitForHydration: async () => {},
       useWalletStore: {
         getState: () => ({
           currentWalletId: 'wallet-a',
@@ -397,7 +397,7 @@ function createPauseScheduler(overrides = {}) {
       }
     },
     '@/store/wallet-store': {
-      prepareWalletStoreForUse: async () => {},
+      waitForHydration: async () => {},
       useWalletStore: {
         getState: () => ({
           currentWalletId: 'wallet',

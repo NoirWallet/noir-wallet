@@ -90,6 +90,8 @@ test.describe('Solana JSON-RPC client', () => {
         })
       }
       if (body.method === 'getBlockHeight') return jsonResult(body, 11)
+      if (body.method === 'isBlockhashValid')
+        return jsonResult(body, { context: { slot: 10 }, value: false })
       if (body.method === 'getSignatureStatuses') {
         return jsonResult(body, {
           context: { slot: 12 },
@@ -113,6 +115,7 @@ test.describe('Solana JSON-RPC client', () => {
       lastValidBlockHeight: 20
     })
     await expect(state.client.getBlockHeight()).resolves.toBe(11)
+    await expect(state.client.isBlockhashValid(blockhash)).resolves.toBe(false)
     await expect(state.client.getSignatureStatus(signature)).resolves.toEqual({
       status: 'finalized',
       contextSlot: 12,

@@ -1,7 +1,18 @@
 import dayjs from './dayjs'
 import { english, type Translator } from '@/i18n/translator'
 import type { AddressType } from '@/types/wallet'
-import { formatBlockExplorerLink, resolveZcashExplorer } from './block-explorer-preferences'
+import {
+  getKnownEvmNetworkIdentities,
+  getNearNetworkConfig,
+  getSolanaNetworkConfig
+} from '@/config/networks'
+import {
+  getBitcoinChainId,
+  getZcashChainId,
+  type AssetDefinitionInput
+} from '@/core/chains/registry'
+import type { Network } from '@/types'
+import { formatBlockExplorerLink, resolveChainExplorerTarget } from './block-explorer-preferences'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { detectZcashAddressType } from './zcash-memo'
 
@@ -13,6 +24,7 @@ export function formatTimestamp(timestamp: string | number | Date, template?: st
 export function formatSortAddress(address: string | undefined) {
   if (!address) return ''
   if (/[() ]/.test(address)) return address
+  if (/\.(?:near|testnet)\b/i.test(address)) return address
   const maxLength = 12
   const isLongAddress = address.length > maxLength
   return isLongAddress ? `${address.slice(0, 6)}...${address.slice(-6)}` : address
@@ -81,13 +93,13 @@ export function formatChainName(blockchain: string): string {
 }
 
 export function formatSymbol(symbol?: string) {
-  const displaySymbol = symbol?.replace(/\s*\(deprecated\)\s*$/i, '').trim() ?? ''
-  switch (displaySymbol) {
-    case 'wNEAR':
-      return 'NEAR'
-    default:
-      return displaySymbol
-  }
+  return symbol?.replace(/\s*\(deprecated\)\s*$/i, '').trim() ?? ''
+}
+
+/** Shield and Intents abstract balances present wrapped NEAR as NEAR. Chain rows do not. */
+export function formatShieldSymbol(symbol?: string) {
+  const displaySymbol = formatSymbol(symbol)
+  return displaySymbol === 'wNEAR' ? 'NEAR' : displaySymbol
 }
 
 export function formatInsufficientBalance(symbol?: string): string {
@@ -103,128 +115,6 @@ export function formatInsufficientNativeAndGasStationBalance(
   return displaySymbol
     ? t('gasStation.insufficientNativeAndStation', { symbol: displaySymbol })
     : t('gasStation.insufficientStation')
-}
-
-const explorerUrls: Record<string, string> = {
-  near: 'https://nearblocks.io',
-  solana: 'https://solscan.io',
-  bitcoin: 'https://mempool.space',
-  ethereum: 'https://etherscan.io',
-  bsc: 'https://bscscan.com',
-  arbitrum: 'https://arbiscan.io',
-  base: 'https://basescan.org',
-  optimism: 'https://optimistic.etherscan.io',
-  polygon: 'https://polygonscan.com',
-  avalanche: 'https://snowtrace.io',
-  berachain: 'https://berascan.com',
-  gnosis: 'https://gnosisscan.io',
-  monad: 'https://monadscan.com',
-  plasma: 'https://plasmascan.to',
-  xlayer: 'https://www.okx.com/web3/explorer/xlayer'
-}
-const explorerPaths: Record<string, Record<string, string>> = {
-  near: {
-    transaction: 'txns',
-    account: 'address',
-    token: 'token'
-  },
-  solana: {
-    transaction: 'tx',
-    account: 'account',
-    token: 'token'
-  },
-  bitcoin: {
-    transaction: 'tx',
-    account: 'address',
-    token: ''
-  },
-  ethereum: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  bsc: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  arbitrum: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  base: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  optimism: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  polygon: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  avalanche: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  berachain: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  gnosis: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  monad: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  plasma: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  },
-  xlayer: {
-    transaction: 'tx',
-    account: 'address',
-    token: 'token'
-  }
-}
-
-export function formatExplorerUrl(
-  chain: string,
-  val: string,
-  type: 'transaction' | 'account' | 'token' = 'transaction'
-) {
-  if (chain === 'zcash') {
-    const { baseUrl, transactionPath } = resolveZcashExplorer(DEFAULT_NETWORK)
-    const paths = {
-      transaction: transactionPath,
-      account: 'address',
-      token: DEFAULT_NETWORK === 'mainnet' ? 'ua' : 'token'
-    }
-    return formatBlockExplorerLink(baseUrl, paths[type], val)
-  }
-
-  const explorerUrl = explorerUrls[chain]
-  if (!explorerUrl) return ''
-  const explorerPath = explorerPaths[chain]?.[type]
-
-  let params = ''
-  if (chain === 'solana') {
-    params = '?cluster=mainnet-beta'
-  }
-
-  return `${explorerUrl}/${explorerPath}/${val}${params}`
 }
 
 const assetChainMap: Record<string, string> = {
@@ -245,6 +135,52 @@ const assetChainMap: Record<string, string> = {
   monad: 'monad',
   plasma: 'plasma',
   xlayer: 'xlayer'
+}
+
+function explorerChainId(chain: string, network: Network) {
+  if (chain.includes(':')) return chain
+  const alias = assetChainMap[chain] ?? chain
+  switch (alias) {
+    case 'zcash':
+      return getZcashChainId(network)
+    case 'bitcoin':
+      return getBitcoinChainId(network)
+    case 'solana':
+      return getSolanaNetworkConfig(network === 'mainnet' ? 'mainnet' : 'devnet').chainId
+    case 'near':
+      return getNearNetworkConfig(network).chainId
+    default:
+      return getKnownEvmNetworkIdentities(network).find(
+        ({ iconChain }) => (assetChainMap[iconChain] ?? iconChain) === alias
+      )?.chainId
+  }
+}
+
+type ExplorerAsset = Pick<AssetDefinitionInput, 'kind' | 'namespace' | 'reference'>
+
+export function formatExplorerUrl(
+  chain: string,
+  ...args:
+    | [value: string, type?: 'transaction' | 'account' | 'token', network?: Network]
+    | [value: ExplorerAsset, type: 'asset', network?: Network]
+): string {
+  const [value, type, network = DEFAULT_NETWORK] = args
+  const chainId = explorerChainId(chain, network)
+  if (!chainId) return ''
+  const target = resolveChainExplorerTarget(chainId, network)
+  if (!target) return ''
+  if (type === 'asset') {
+    return target.tokenPath && value.kind === 'token' && value.namespace === 'erc20'
+      ? formatBlockExplorerLink(target.baseUrl, target.tokenPath, value.reference)
+      : target.baseUrl
+  }
+  const path =
+    type === 'account'
+      ? (target.addressPath ?? 'address')
+      : type === 'token'
+        ? target.tokenPath
+        : target.transactionPath
+  return path ? formatBlockExplorerLink(target.baseUrl, path, value) : target.baseUrl
 }
 
 /**

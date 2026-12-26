@@ -18,15 +18,12 @@ import type { BitcoinInputReservationRepository } from './bitcoin-input-reservat
 import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { BitcoinRpcError } from './bitcoin-esplora-client'
 import {
+  bitcoinDiscoveryAccountRoot,
   bitcoinDiscoveryAddressTypeComplete,
   loadActiveBitcoinDiscoveryContext
 } from './bitcoin-discovery-coordinator'
 import { isFixedSingleAddressBitcoinCheckpoint } from './bitcoin-discovery-persistence-model'
-import {
-  isActiveBitcoinAddressObservation,
-  isLedgerBitcoinAccountObservation
-} from './bitcoin-spendable-utxos'
-import { bitcoinAccountRootFromPath } from './bitcoin-transaction-model'
+import { isActiveBitcoinAddressObservation } from './bitcoin-spendable-utxos'
 
 export interface ActiveBitcoinPortfolioSource {
   readonly generationId: StorageV2GenerationId
@@ -249,15 +246,9 @@ export class BitcoinPortfolioCoordinator {
     let spendable = 0n
     let available = 0n
     let pending = 0n
-    const ledgerRoot = this.ledgerAccountRoot(context)
+    const accountRoot = bitcoinDiscoveryAccountRoot(context)
     for (const observation of state.observations) {
-      if (
-        ledgerRoot === undefined
-          ? !isActiveBitcoinAddressObservation(observation, addressType)
-          : observation.derived.addressType !== addressType ||
-            !isLedgerBitcoinAccountObservation(observation, ledgerRoot)
-      )
-        continue
+      if (!isActiveBitcoinAddressObservation(observation, addressType, accountRoot)) continue
       for (const utxo of observation.utxos) {
         const key = outpointKey(utxo.transactionId, utxo.outputIndex)
         if (seen.has(key)) throw new Error('Duplicate Bitcoin Portfolio UTXO')
@@ -299,14 +290,11 @@ export class BitcoinPortfolioCoordinator {
     addressType: BitcoinSupportedAddressType
   ): Promise<boolean> {
     if (!state) return false
-    const ledgerRoot = this.ledgerAccountRoot(context)
+    const accountRoot = bitcoinDiscoveryAccountRoot(context)
     const cachedOutpoints = new Set(
       state.observations
         .filter(observation =>
-          ledgerRoot === undefined
-            ? isActiveBitcoinAddressObservation(observation, addressType)
-            : observation.derived.addressType === addressType &&
-              isLedgerBitcoinAccountObservation(observation, ledgerRoot)
+          isActiveBitcoinAddressObservation(observation, addressType, accountRoot)
         )
         .flatMap(observation =>
           observation.utxos.map(utxo => outpointKey(utxo.transactionId, utxo.outputIndex))
@@ -335,19 +323,6 @@ export class BitcoinPortfolioCoordinator {
       : Promise.resolve(DEFAULT_BITCOIN_ACCOUNT_TYPE)
   }
 
-  private ledgerAccountRoot(context: ActiveBitcoinDiscoveryContext): string | undefined {
-    return context.keyDomainSource.kind === 'hardware' &&
-      context.keyDomainSource.vendor === 'ledger'
-      ? bitcoinAccountRootFromPath(
-          context.chainAccount.derivation.path,
-          this.chainId,
-          'p2wpkh',
-          false,
-          0
-        )
-      : undefined
-  }
-
   private discoveryComplete(
     context: ActiveBitcoinDiscoveryContext,
     state: BitcoinDiscoveryState | null,
@@ -356,7 +331,7 @@ export class BitcoinPortfolioCoordinator {
     return Boolean(
       state &&
       bitcoinDiscoveryAddressTypeComplete(state, addressType) &&
-      (this.ledgerAccountRoot(context) === undefined ||
+      (bitcoinDiscoveryAccountRoot(context) === undefined ||
         !isFixedSingleAddressBitcoinCheckpoint(state.checkpoint))
     )
   }

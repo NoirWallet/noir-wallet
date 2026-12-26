@@ -39,6 +39,12 @@ export interface PreparedSigningCommand {
   readonly expiresAt: number
 }
 
+export interface SigningCommandResume<Payload> {
+  readonly accountId: string
+  readonly payload: Payload
+  readonly prepared: PreparedSigningCommand
+}
+
 export type ConfirmSigningCommand =
   | {
       readonly commandId: SigningCommandId

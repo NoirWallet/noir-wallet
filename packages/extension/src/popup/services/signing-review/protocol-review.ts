@@ -6,6 +6,7 @@ import type {
   EvmTypedDataSummary,
   EvmTypedDataValue,
   NearActionSummary,
+  NearDelegateActionSummary,
   NearNep413MessageSummary,
   NearTransactionSummary,
   SolanaMessageSummary,
@@ -872,6 +873,39 @@ export function nearTransactionReview(
         title: t('signing.actions', { count: summary.fields.actions.length }),
         rows: summary.fields.actions.flatMap((action, index) => nearActionRows(action, index, t))
       }
+    ]
+  }
+}
+
+export function nearDelegateActionReview(
+  summary: NearDelegateActionSummary,
+  t: Translator
+): SigningSummaryReviewPresentation {
+  const { reviewRow, advancedRow } = createReviewRows(t)
+  return {
+    title: t('signing.nearDelegateAction'),
+    sections: [
+      {
+        title: t('dapp.transaction'),
+        rows: [
+          advancedRow(t('signing.signer'), summary.fields.signerId, { code: true, breakAll: true }),
+          advancedRow(t('signing.publicKey'), summary.fields.publicKey, {
+            code: true,
+            breakAll: true
+          }),
+          reviewRow(t('signing.delegateActions'), String(summary.fields.items.length))
+        ]
+      },
+      ...summary.fields.items.map((item, itemIndex) => ({
+        title: t('signing.delegateActionNumber', { number: itemIndex + 1 }),
+        rows: [
+          reviewRow(t('signing.receiver'), item.receiverId, { code: true, breakAll: true }),
+          reviewRow(t('signing.deposit'), `${item.totalDepositYocto} yoctoNEAR`, { code: true }),
+          reviewRow(t('signing.nonce'), item.nonce, { code: true }),
+          reviewRow(t('signing.maxBlockHeight'), item.maxBlockHeight, { code: true }),
+          ...item.actions.flatMap((action, index) => nearActionRows(action, index, t))
+        ]
+      }))
     ]
   }
 }

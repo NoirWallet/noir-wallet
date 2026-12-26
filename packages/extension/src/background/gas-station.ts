@@ -1,13 +1,19 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { readActiveStorageV2Snapshot } from '@/core/keyring/application/active-storage-v2-snapshot'
 import { parseKeyDomainId } from '@/core/keyring/domain'
-import { getEvmNetworkConfigs, getSolanaNetworkConfig } from '@/config/networks'
+import {
+  getEvmNetworkConfigs,
+  getNearNetworkConfig,
+  getSolanaNetworkConfig
+} from '@/config/networks'
 import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { supportsNearPrivateExecution } from '@/core/chains/near/execution-capability'
 import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
 import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import { IndexedDbStorageV2Repository } from '@/infrastructure/persistence/repositories'
 import { bytesToHex } from '@/lib/bytes'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
+import { resolveGasStationPrimaryAccountFromSnapshot } from './gas-station-signer-model'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
 import type { Network } from '@/types'
 import {
@@ -21,9 +27,11 @@ import { getNoirAccountToken } from './noir-account-token'
 import { credentialSession } from './credential-session'
 import {
   deriveEvmGasStationPrivateAddress,
+  deriveNearGasStationPrivateAddress,
   gasStationSignerFields,
   signEvmGasStationMessage,
   signGasStationIdentity,
+  signNearGasStationMessage,
   supportsGasStationSigning
 } from './gas-station-signer'
 
@@ -64,7 +72,13 @@ let submittingId: string | null = null
 const RECOVERY_KEY = 'gas_station_withdrawal_recovery_v1'
 const RECOVERY_MS = 24 * 60 * 60_000
 const ZEC_SIGNATURE = /^[a-zA-Z0-9+/]{86}==$/
+const ZEC_SIGNER_ADDRESS = /^[0-9a-fA-F]{66}$/
 const EVM_SIGNATURE = /^(?:0x)?[0-9a-fA-F]{130}$/
+const NEAR_SIGNATURE = /^[A-Za-z0-9+/]{86}==$/
+const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
+const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
+const SOLANA_SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/
+const SOLANA_SIGNER_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
 interface Recovery {
   id: string
   scope: Scope
@@ -81,12 +95,41 @@ function isSignedWithdrawal(
   const hasFamily = signed.signer_family !== undefined
   const hasAddress = signed.signer_address !== undefined
   if (hasFamily !== hasAddress) return false
+  // Older in-session ZEC withdrawals omitted signer fields and used the base wallet.
   if (!hasFamily) return ZEC_SIGNATURE.test(signed.signature)
-  return (
+  if (
+    signed.signer_family === 'zec' &&
+    typeof signed.signer_address === 'string' &&
+    ZEC_SIGNER_ADDRESS.test(signed.signer_address) &&
+    ZEC_SIGNATURE.test(signed.signature)
+  ) {
+    return true
+  }
+  if (
     signed.signer_family === 'evm' &&
     typeof signed.signer_address === 'string' &&
     /^0x[0-9a-f]{40}$/.test(signed.signer_address) &&
     EVM_SIGNATURE.test(signed.signature)
+  ) {
+    return true
+  }
+  if (
+    signed.signer_family === 'near' &&
+    typeof signed.signer_address === 'string' &&
+    /^[a-z0-9_.-]{2,64}$/.test(signed.signer_address) &&
+    NEAR_SIGNATURE.test(signed.signature) &&
+    typeof signed.public_key === 'string' &&
+    NEAR_PUBLIC_KEY.test(signed.public_key) &&
+    typeof signed.nonce === 'string' &&
+    NEAR_NONCE.test(signed.nonce)
+  ) {
+    return true
+  }
+  return (
+    signed.signer_family === 'solana' &&
+    typeof signed.signer_address === 'string' &&
+    SOLANA_SIGNER_ADDRESS.test(signed.signer_address) &&
+    SOLANA_SIGNATURE.test(signed.signature)
   )
 }
 function isRecovery(value: unknown): value is Recovery {
@@ -158,6 +201,17 @@ function parseIntent(input: unknown): Intent {
     throw new Error('Invalid withdrawal recipient')
   return { chain: fields.chain, token: fields.token, recipient, amount: fields.amount }
 }
+async function assertMainWalletWithdrawalAccount(
+  scope: Scope,
+  dependencies: Dependencies
+): Promise<NonNullable<Awaited<ReturnType<typeof readActiveStorageV2Snapshot>>>> {
+  const snapshot = await readActiveStorageV2Snapshot(dependencies.repository)
+  if (!snapshot) throw new Error('Withdrawal is available only for the main wallet')
+  const primary = resolveGasStationPrimaryAccountFromSnapshot(snapshot, scope.network)
+  if (primary.keyDomainId !== scope.keyDomainId)
+    throw new Error('Withdrawal is available only for the main wallet')
+  return snapshot
+}
 async function assertScope(entry: Pending, dependencies: Dependencies): Promise<void> {
   const current = await dependencies.readActiveScope()
   if (
@@ -170,6 +224,7 @@ async function assertScope(entry: Pending, dependencies: Dependencies): Promise<
       entry.unlockEpoch
   )
     throw new Error('Active account changed during withdrawal')
+  await assertMainWalletWithdrawalAccount(current, dependencies)
 }
 async function validate(
   entry: Pending,
@@ -265,9 +320,8 @@ export function handleGasStationWithdrawal(
       const scope = await dependencies.readActiveScope()
       if (!scope || scope.network !== dependencies.network)
         throw new Error('Active account unavailable')
-      const keyDomain = (
-        await readActiveStorageV2Snapshot(dependencies.repository)
-      )?.keyDomains.find(item => item.id === scope.keyDomainId)
+      const snapshot = await assertMainWalletWithdrawalAccount(scope, dependencies)
+      const keyDomain = snapshot.keyDomains.find(item => item.id === scope.keyDomainId)
       if (!supportsGasStationSigning(keyDomain?.source))
         throw new Error('Gas Station signing account required')
       const unlockEpoch = (await credentialSession.getCredentialBinding(scope.keyDomainId))
@@ -433,8 +487,10 @@ async function signBindingBatch(
 ): Promise<{
   base: string
   base_signature: string
-  signer_family?: 'evm'
-  signer_address?: string
+  signer_family: 'zec' | 'evm' | 'near' | 'solana'
+  signer_address: string
+  base_public_key?: string
+  base_nonce?: string
 }> {
   const proof = await signGasStationIdentity({
     walletId: scope.keyDomainId,
@@ -442,14 +498,42 @@ async function signBindingBatch(
     globalUnlockEpoch: epoch,
     intent: { kind: 'binding', time, itemsHash }
   })
+  const fields = gasStationSignerFields(proof)
   return {
-    base: proof.address.toLowerCase(),
+    base: proof.family === 'solana' ? proof.address : proof.address.toLowerCase(),
     base_signature: proof.signature,
-    ...gasStationSignerFields(proof)
+    signer_family: fields.signer_family,
+    signer_address: fields.signer_address,
+    ...(proof.family === 'near'
+      ? { base_public_key: proof.public_key, base_nonce: proof.nonce }
+      : {})
   }
 }
 
-async function signAddress(scope: Scope, family: ChainFamily, address: string, message: string) {
+function bindRequestFields(batch: Awaited<ReturnType<typeof signBindingBatch>>) {
+  return {
+    signer_family: batch.signer_family,
+    signer_address: batch.signer_address,
+    ...(batch.base_public_key && batch.base_nonce
+      ? { base_public_key: batch.base_public_key, base_nonce: batch.base_nonce }
+      : {})
+  }
+}
+
+function normalizeBindAddress(family: ChainFamily, address: string): string {
+  return family === 'solana' ? address : address.toLowerCase()
+}
+
+async function signAddress(
+  scope: Scope,
+  family: ChainFamily,
+  address: string,
+  message: string
+): Promise<{
+  signature: string
+  public_key?: string
+  nonce?: string
+}> {
   const key = parseKeyDomainId(scope.keyDomainId)
   const snapshot = await readActiveStorageV2Snapshot(bindingRepository)
   const wallet = snapshot?.keyDomains.find(item => item.id === scope.keyDomainId)
@@ -458,7 +542,15 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
   )
   if (!wallet || !account || !supportsGasStationSigning(wallet.source))
     throw new Error('Gas Station signing account required for address binding')
-  if (wallet.source.kind === 'private-key' && family !== 'evm')
+  if (
+    wallet.source.kind === 'private-key' &&
+    ((wallet.source.chainFamily === 'eip155' && family !== 'evm') ||
+      (wallet.source.chainFamily === 'near' && family !== 'near') ||
+      (wallet.source.chainFamily === 'solana' && family !== 'solana') ||
+      (wallet.source.chainFamily !== 'eip155' &&
+        wallet.source.chainFamily !== 'near' &&
+        wallet.source.chainFamily !== 'solana'))
+  )
     throw new Error('Imported account cannot bind this address family')
   if (family === 'evm') {
     const expected = address.toLowerCase()
@@ -511,7 +603,9 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
     throw new Error('Refund address does not belong to active EVM account')
   }
   if (family === 'solana') {
-    const chainId = getSolanaNetworkConfig(scope.network).chainId
+    const chainId = getSolanaNetworkConfig(
+      scope.network === 'mainnet' ? 'mainnet' : 'devnet'
+    ).chainId
     const chain = snapshot?.chainAccounts.find(
       item =>
         item.scope.keyDomainId === scope.keyDomainId &&
@@ -550,9 +644,46 @@ async function signAddress(scope: Scope, family: ChainFamily, address: string, m
       if (!consumed) await solanaSigner.cancel(key, prepared.commandId).catch(() => {})
     }
   }
-  // NEAR binding needs the service's oneClick.walletDomain and a verified FullAccess key.
-  // Neither is currently exposed by the Gas Station chains response; never guess a recipient.
-  throw new Error('NEAR address binding requires the configured 1Click wallet domain')
+  if (family === 'near') {
+    const expected = address.toLowerCase()
+    const chainId = getNearNetworkConfig(scope.network).chainId
+    const chain = snapshot?.chainAccounts.find(
+      item =>
+        item.scope.keyDomainId === scope.keyDomainId &&
+        item.scope.accountId === scope.accountId &&
+        item.scope.chainId === chainId &&
+        item.identity.kind === 'account-identifier'
+    )
+    if (!chain) throw new Error('Refund address does not belong to active NEAR account')
+    if (chain.identity.value.toLowerCase() === expected) {
+      return signNearGasStationMessage({
+        keyDomainId: scope.keyDomainId,
+        chainId: chain.scope.chainId,
+        accountIndex: account.accountIndex,
+        address: expected,
+        message
+      })
+    }
+    // Incognito NEAR funding pays from the PEA, so binding must sign that FullAccess account.
+    if (supportsNearPrivateExecution(wallet.source)) {
+      const privateAddress = await deriveNearGasStationPrivateAddress(
+        scope.keyDomainId,
+        account.accountIndex
+      )
+      if (privateAddress === expected) {
+        return signNearGasStationMessage({
+          keyDomainId: scope.keyDomainId,
+          chainId: chain.scope.chainId,
+          accountIndex: account.accountIndex,
+          address: expected,
+          message,
+          privateExecution: true
+        })
+      }
+    }
+    throw new Error('Refund address does not belong to active NEAR account')
+  }
+  throw new Error('Address binding unavailable')
 }
 
 export async function bindActiveGasStationAddress(input: {
@@ -578,10 +709,11 @@ export async function bindActiveGasStationAddress(input: {
       throw new Error('Active account changed during binding')
   }
   const api = scopedGasStationApi(scope)
-  const existing = await api.bindings([`${input.family}:${input.address}`])
+  const address = normalizeBindAddress(input.family, input.address)
+  const existing = await api.bindings([`${input.family}:${address}`])
   if (
     existing.items.some(
-      item => item.chain_family === input.family && item.address === input.address && item.bound
+      item => item.chain_family === input.family && item.address === address && item.bound
     )
   ) {
     await assertActive()
@@ -589,31 +721,32 @@ export async function bindActiveGasStationAddress(input: {
   }
   await assertActive()
   const time = Date.now()
-  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${input.address}`)))
+  const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${input.family}:${address}`)))
   const batch = await signBindingBatch(scope, epoch, time, itemsHash)
-  const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${input.family}\nAddress: ${input.address}\nTime: ${time}`
-  const signed = await signAddress(scope, input.family, input.address, ownMessage)
+  const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${input.family}\nAddress: ${address}\nTime: ${time}`
+  const signed = await signAddress(scope, input.family, address, ownMessage)
   await assertActive()
   await api.bind({
     time,
     base_signature: batch.base_signature,
-    ...(batch.signer_family
-      ? { signer_family: batch.signer_family, signer_address: batch.signer_address }
-      : {}),
+    ...bindRequestFields(batch),
     items: [
       {
         chain_family: input.family,
-        address: input.address,
+        address,
         time,
-        signature: signed.signature
+        signature: signed.signature,
+        ...(signed.public_key && signed.nonce
+          ? { public_key: signed.public_key, nonce: signed.nonce }
+          : {})
       }
     ]
   })
   await assertActive()
-  const verified = await api.bindings([`${input.family}:${input.address}`])
+  const verified = await api.bindings([`${input.family}:${address}`])
   if (
     !verified.items.some(
-      item => item.chain_family === input.family && item.address === input.address && item.bound
+      item => item.chain_family === input.family && item.address === address && item.bound
     )
   )
     throw new Error('Address binding could not be verified')
@@ -634,7 +767,10 @@ export function handleGasStationBinding(
   }
 ): void {
   const family = message.family
-  const address = message.address
+  const address =
+    typeof message.address === 'string' && (family === 'evm' || family === 'near')
+      ? message.address.toLowerCase()
+      : message.address
   if (
     getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page' ||
     dependencies.isUnavailable() ||
@@ -668,10 +804,11 @@ export function handleGasStationBinding(
         throw new Error('Active account changed during binding')
     }
     const api = scopedGasStationApi(scope)
-    const existing = await api.bindings([`${family}:${address}`])
+    const normalized = normalizeBindAddress(family, address)
+    const existing = await api.bindings([`${family}:${normalized}`])
     if (
       existing.items.some(
-        item => item.chain_family === family && item.address === address && item.bound
+        item => item.chain_family === family && item.address === normalized && item.bound
       )
     ) {
       await assertActive()
@@ -679,31 +816,32 @@ export function handleGasStationBinding(
     }
     await assertActive()
     const time = Date.now()
-    const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${family}:${address}`)))
+    const itemsHash = bytesToHex(sha256(new TextEncoder().encode(`${family}:${normalized}`)))
     const batch = await signBindingBatch(scope, epoch, time, itemsHash)
-    const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${family}\nAddress: ${address}\nTime: ${time}`
-    const signed = await signAddress(scope, family, address, ownMessage)
+    const ownMessage = `Noir Gas Station Bind\nVersion: 1\nBase: ${batch.base}\nFamily: ${family}\nAddress: ${normalized}\nTime: ${time}`
+    const signed = await signAddress(scope, family, normalized, ownMessage)
     await assertActive()
     await api.bind({
       time,
       base_signature: batch.base_signature,
-      ...(batch.signer_family
-        ? { signer_family: batch.signer_family, signer_address: batch.signer_address }
-        : {}),
+      ...bindRequestFields(batch),
       items: [
         {
           chain_family: family,
-          address,
+          address: normalized,
           time,
-          signature: signed.signature
+          signature: signed.signature,
+          ...(signed.public_key && signed.nonce
+            ? { public_key: signed.public_key, nonce: signed.nonce }
+            : {})
         }
       ]
     })
     await assertActive()
-    const verified = await api.bindings([`${family}:${address}`])
+    const verified = await api.bindings([`${family}:${normalized}`])
     if (
       !verified.items.some(
-        item => item.chain_family === family && item.address === address && item.bound
+        item => item.chain_family === family && item.address === normalized && item.bound
       )
     )
       throw new Error('Address binding could not be verified')

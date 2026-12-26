@@ -1,7 +1,7 @@
 import { getBitcoinNetworkConfig } from '@/config/networks'
 import { parseAccountId } from '@/core/accounts/domain'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
-import type { LedgerBitcoinSigningRequest } from '@/lib/ledger/bitcoin'
+import { parseDeviceTransfer, type DeviceTransfer } from '@/core/keyring/protocol/device-transfer'
 import {
   BITCOIN_WALLET_RUNTIME_ERROR_CODES,
   createBitcoinWalletRuntimeError,
@@ -71,9 +71,7 @@ export interface BitcoinExternalSignatureRequired {
   readonly expiresAt: number
 }
 
-export interface BitcoinExternalSigningRequest {
-  readonly vendor: 'keystone' | 'ledger'
-  readonly ledgerRequest?: Extract<LedgerBitcoinSigningRequest, { kind: 'psbt' }>
+export interface BitcoinExternalSigningRequest extends DeviceTransfer<'bitcoin'> {
   readonly transactionId: TransactionId
   readonly scope: { readonly keyDomainId: string; readonly accountId: string }
   readonly chainId: string
@@ -372,43 +370,6 @@ function parseExternalSigningRequest(
 ): BitcoinExternalSigningRequest | null {
   if (value === null) return null
   const record = readRecord(value, 'Bitcoin external signing request')
-  const vendor = record.vendor === 'ledger' ? 'ledger' : 'keystone'
-  assertExactKeys(
-    record,
-    vendor === 'ledger'
-      ? [
-          'transactionId',
-          'scope',
-          'chainId',
-          'summary',
-          'request',
-          'payloadFingerprint',
-          'expiresAt',
-          'vendor',
-          'ledgerRequest'
-        ]
-      : record.vendor === 'keystone'
-        ? [
-            'transactionId',
-            'scope',
-            'chainId',
-            'summary',
-            'request',
-            'payloadFingerprint',
-            'expiresAt',
-            'vendor'
-          ]
-        : [
-            'transactionId',
-            'scope',
-            'chainId',
-            'summary',
-            'request',
-            'payloadFingerprint',
-            'expiresAt'
-          ],
-    'Bitcoin external signing request'
-  )
   const request = readRecord(record.request, 'Bitcoin external signing payload')
   assertExactKeys(request, ['encoding', 'value'], 'Bitcoin external signing payload')
   if (
@@ -431,51 +392,16 @@ function parseExternalSigningRequest(
     chainId,
     operation: 'transaction'
   })
-  let ledgerRequest: Extract<LedgerBitcoinSigningRequest, { kind: 'psbt' }> | undefined
-  if (vendor === 'ledger') {
-    const ledger = readRecord(record.ledgerRequest, 'Ledger Bitcoin signing request')
-    assertExactKeys(
-      ledger,
-      ['kind', 'psbtBase64', 'accountPath', 'masterFingerprintHex', 'expectedAddress', 'network'],
-      'Ledger Bitcoin signing request'
-    )
-    if (
-      ledger.kind !== 'psbt' ||
-      ledger.psbtBase64 !== request.value ||
-      typeof ledger.accountPath !== 'string' ||
-      !new RegExp(`^m/84'/${DEFAULT_NETWORK === 'mainnet' ? 0 : 1}'/(?:0|[1-9][0-9]*)'$`).test(
-        ledger.accountPath
-      ) ||
-      typeof ledger.masterFingerprintHex !== 'string' ||
-      !/^[0-9a-fA-F]{8}$/.test(ledger.masterFingerprintHex) ||
-      typeof ledger.expectedAddress !== 'string' ||
-      !new RegExp(`^${DEFAULT_NETWORK === 'mainnet' ? 'bc' : 'tb'}1q[ac-hj-np-z02-9]{38}$`).test(
-        ledger.expectedAddress
-      ) ||
-      typeof ledger.network !== 'string' ||
-      ledger.network !== DEFAULT_NETWORK
-    ) {
-      throw new Error('Ledger Bitcoin signing request does not match its transaction')
-    }
-    ledgerRequest = Object.freeze({
-      kind: 'psbt',
-      psbtBase64: ledger.psbtBase64 as string,
-      accountPath: ledger.accountPath,
-      masterFingerprintHex: ledger.masterFingerprintHex,
-      expectedAddress: ledger.expectedAddress,
-      network: ledger.network
-    })
-  }
+  const bytes = parseCanonicalBase64(request.value, 'Bitcoin PSBT signing payload')
   return Object.freeze({
-    vendor,
-    ...(ledgerRequest ? { ledgerRequest } : {}),
+    ...parseDeviceTransfer('bitcoin', record, chainId, bytes),
     transactionId: expectedTransactionId,
     scope: Object.freeze({ keyDomainId, accountId }),
     chainId,
     summary,
     request: Object.freeze({
       encoding: 'base64' as const,
-      value: parseCanonicalBase64(request.value, 'Bitcoin PSBT signing payload')
+      value: bytes
     }),
     payloadFingerprint: record.payloadFingerprint,
     expiresAt: parseTimestamp(record.expiresAt)

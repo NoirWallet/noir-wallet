@@ -1,6 +1,8 @@
-import { hasTokenPickerBalance, sortTokenPickerRows } from './token-selector-visibility'
+import { sortTokenPickerRows } from './token-selector-visibility'
+import { ZEC_DECIMALS } from '@/config/wallet'
 import { formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { resolveEvmSendAvailableRaw } from '@/popup/services/evm-send-routing'
+import { readNearSwapBalanceRaw } from '@/popup/services/near-quote-asset-execution'
 import { filterTokenPickerRows } from '@/popup/services/swap-token-selection'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import type { AssetPriceReadModel } from '@/core/prices'
@@ -59,32 +61,6 @@ export interface SendAssetNetworkOption {
   readonly label: string
   readonly iconAlias: string
   readonly disabled?: true
-}
-
-export interface SendAssetOrderCandidate {
-  readonly kind?: SendAssetSelectionRow['kind']
-  readonly key: string
-  readonly amount: string | null
-  readonly priceUsd: string | number | null
-}
-
-export { sortTokenSelectorNetworks as sortSendNetworks }
-
-export function hasSendPickerBalance(amount: string | null | undefined): boolean {
-  return hasTokenPickerBalance({ amount, decimals: 0, symbol: '' })
-}
-
-/** Orders sendable assets by spendable USD value while keeping unknown values stable. */
-export function sortSendAssetsByBalanceValue<T extends SendAssetOrderCandidate>(
-  candidates: readonly T[]
-): readonly T[] {
-  return Object.freeze(
-    sortTokenPickerRows(
-      candidates,
-      candidate => ({ ...candidate, pinned: candidate.kind === 'zcash', decimals: 0, symbol: '' }),
-      'all'
-    )
-  )
 }
 
 export function buildSendAssetSelectionModel(input: {
@@ -159,16 +135,16 @@ export function buildSendAssetSelectionModel(input: {
   )
   const zcashSources =
     input.zcashEnabled && isSelectableChainFamily('zcash', enabledFlags)
-      ? input.zcashSources.filter(
-          source => !source.disabledReason && hasSendPickerBalance(source.available)
-        )
+      ? input.zcashSources.filter(source => !source.disabledReason)
       : []
   const portfolioRows = selectableAssets.flatMap(entry => {
     const raw =
       entry.chain.chain.family === 'evm'
         ? resolveEvmSendAvailableRaw(entry.asset.balance, 'main')
-        : entry.asset.balance.availableRaw
-    if (!raw || BigInt(raw) <= 0n) return []
+        : entry.chain.chain.family === 'near'
+          ? (readNearSwapBalanceRaw(entry.asset.balance, 'main') ?? null)
+          : entry.asset.balance.availableRaw
+    if (!raw) return []
     return [
       {
         kind: 'portfolio' as const,
@@ -180,16 +156,26 @@ export function buildSendAssetSelectionModel(input: {
     ]
   })
   const orderedRows = filterTokenPickerRows(
-    sortSendAssetsByBalanceValue<SendAssetSelectionRow>([
-      ...portfolioRows,
-      ...zcashSources.map(source => ({
-        kind: 'zcash' as const,
-        key: `zcash:${source.type}` as const,
-        source: source.type,
-        amount: source.available,
-        priceUsd: input.zecPrice
-      }))
-    ]),
+    sortTokenPickerRows<SendAssetSelectionRow>(
+      [
+        ...portfolioRows,
+        ...zcashSources.map(source => ({
+          kind: 'zcash' as const,
+          key: `zcash:${source.type}` as const,
+          source: source.type,
+          amount: source.available,
+          priceUsd: input.zecPrice
+        }))
+      ],
+      row => ({
+        amount: row.amount,
+        priceUsd: row.priceUsd,
+        pinned: row.kind === 'zcash',
+        symbol: row.kind === 'zcash' ? 'ZEC' : row.entry.asset.metadata.symbol,
+        decimals: row.kind === 'zcash' ? ZEC_DECIMALS : row.entry.asset.metadata.decimals
+      }),
+      'funded'
+    ),
     selectedNetwork,
     input.searchQuery,
     {

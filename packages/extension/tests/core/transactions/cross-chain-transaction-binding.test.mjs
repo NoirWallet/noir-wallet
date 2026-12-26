@@ -383,4 +383,112 @@ test.describe('RHEA CrossChainDex transaction binding', () => {
       })
     ).toThrow('RHEA Swap binding does not match the source transfer')
   })
+
+  test('parses a same-chain NEAR withdraw binding and still rejects other chains', () => {
+    const nearSender = '407c27aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa6a59d2'
+    const nearRecipient = '5ef522c7e26e6e7e6246722060ed65c273585d332acf1eb280d5f21505085785'
+    const nearAssetId = 'near:mainnet/slip44:397'
+    const nearWithdraw = {
+      schemaVersion: 1,
+      provider: 'rhea-cross-chain-dex',
+      kind: 'swap',
+      userAction: 'transfer',
+      balanceTransfer: 'withdraw',
+      refundDomain: 'shield',
+      quoteHandle: 'rhea-quote:near-withdraw',
+      executionId: 'execution-near',
+      router: 'nearintents',
+      sourceTarget: nearSender,
+      sender: nearSender,
+      originAmountRaw: '1000',
+      expiresAt: 10_000,
+      isCrossChain: false,
+      origin: {
+        chainId: 'near:mainnet',
+        assetId: nearAssetId,
+        protocolChainId: 'near',
+        protocolAssetId: 'nep141:wrap.near'
+      },
+      destination: {
+        chainId: 'near:mainnet',
+        assetId: nearAssetId,
+        protocolChainId: 'near',
+        protocolAssetId: 'nep141:wrap.near',
+        recipient: nearRecipient,
+        expectedAmountRaw: '900',
+        minimumAmountRaw: '850'
+      }
+    }
+    expect(parseRheaSwapTransactionBinding(nearWithdraw)).toMatchObject({
+      balanceTransfer: 'withdraw',
+      origin: { chainId: 'near:mainnet', assetId: nearAssetId },
+      destination: { chainId: 'near:mainnet', recipient: nearRecipient }
+    })
+    expect(() =>
+      parseRheaSwapTransactionBinding({
+        ...nearWithdraw,
+        destination: {
+          ...nearWithdraw.destination,
+          assetId: 'near:mainnet/nep141:wrap.near',
+          protocolAssetId: 'nep141:wrap.near'
+        }
+      })
+    ).toThrow('Invalid RHEA Swap Withdraw binding')
+    expect(() =>
+      parseRheaSwapTransactionBinding({
+        ...nearWithdraw,
+        origin: {
+          chainId: ZCASH_CHAIN_ID,
+          assetId: ZEC_ASSET_ID,
+          protocolChainId: 'zcash',
+          protocolAssetId: 'nep141:zec.omft.near'
+        },
+        destination: {
+          chainId: ZCASH_CHAIN_ID,
+          assetId: ZEC_ASSET_ID,
+          protocolChainId: 'zcash',
+          protocolAssetId: 'nep141:zec.omft.near',
+          recipient: 'u1destination',
+          expectedAmountRaw: '900',
+          minimumAmountRaw: '850'
+        }
+      })
+    ).toThrow('Invalid RHEA Swap Withdraw binding')
+    expect(
+      parseRheaSwapTransactionBinding({
+        schemaVersion: 1,
+        provider: 'rhea-cross-chain-dex',
+        kind: 'swap',
+        userAction: 'transfer',
+        balanceTransfer: 'withdraw',
+        refundDomain: 'shield',
+        quoteHandle: 'rhea-quote:evm-withdraw',
+        executionId: 'execution-evm',
+        router: 'nearintents',
+        sourceTarget: '0x2222222222222222222222222222222222222222',
+        sender: '0x2222222222222222222222222222222222222222',
+        originAmountRaw: '1000',
+        expiresAt: 10_000,
+        isCrossChain: false,
+        origin: {
+          chainId: EVM_CHAIN_ID,
+          assetId: EVM_ASSET_ID,
+          protocolChainId: '1',
+          protocolAssetId: 'native'
+        },
+        destination: {
+          chainId: EVM_CHAIN_ID,
+          assetId: EVM_ASSET_ID,
+          protocolChainId: '1',
+          protocolAssetId: 'native',
+          recipient: '0x1111111111111111111111111111111111111111',
+          expectedAmountRaw: '900',
+          minimumAmountRaw: '850'
+        }
+      })
+    ).toMatchObject({
+      balanceTransfer: 'withdraw',
+      origin: { chainId: EVM_CHAIN_ID }
+    })
+  })
 })

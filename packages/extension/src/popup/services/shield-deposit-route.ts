@@ -1,11 +1,8 @@
 import type { SwapToken } from '@/core/services/intents-api'
 import type { Network } from '@/types/wallet'
-import type { AccountNetworkView } from './account-networks-client'
 import type { ShieldProvider } from './asset-domains'
 import {
   availableDepositTokens,
-  defaultDepositRefundAddress,
-  depositRefundAddressError,
   depositSourceAssetId,
   depositSourceNetworks,
   depositTokenChainId
@@ -38,15 +35,9 @@ export function resolveShieldReceiveProvider(input: {
   return { available, selected }
 }
 
-export function listExternalShieldReceiveAssets(
-  network: Network,
-  tokens: readonly SwapToken[],
-  accountNetworks: readonly AccountNetworkView[]
-) {
+export function listExternalShieldReceiveAssets(network: Network, tokens: readonly SwapToken[]) {
   if (network !== 'mainnet') return []
-  const chains = depositSourceNetworks().filter(
-    chain => !depositRefundAddressError(defaultDepositRefundAddress(chain, accountNetworks), chain)
-  )
+  const chains = depositSourceNetworks()
   const byChain = new Map<string, (typeof chains)[number]>(chains.map(chain => [chain.id, chain]))
   return availableDepositTokens(tokens, chains).flatMap(token => {
     const chain = byChain.get(depositTokenChainId(token) ?? '')

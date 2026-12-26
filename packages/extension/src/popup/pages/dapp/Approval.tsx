@@ -1,7 +1,16 @@
+import { inlineApprovalFor } from '@/popup/components/hardware/inline-approval'
 import { useTranslation, type MessageKey } from '@/i18n'
 import { InlineError } from '@/popup/components/common/InlineError'
 import { LabeledCheckbox } from '@/popup/components/common/LabeledCheckbox'
-import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react'
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  Suspense,
+  type ReactElement
+} from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/ui/button'
 import {
@@ -56,7 +65,10 @@ import {
   DAppNetworkCard,
   DAppRequestHeader
 } from '@/popup/components/dapp/ApprovalRequestPresentation'
-import { SigningSummaryReview } from '@/popup/components/signing/SigningSummaryReview'
+import {
+  SigningSummaryReview,
+  type SigningSummaryReviewProps
+} from '@/popup/components/signing/SigningSummaryReview'
 import { Skeleton } from '@/popup/components/ui/skeleton'
 import {
   canRetryPendingApprovalLoad,
@@ -248,6 +260,7 @@ export function Approval() {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [canRetryLoad, setCanRetryLoad] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const [inlineSigningActive, setInlineSigningActive] = useState(false)
   const [privacyUpdateError, setPrivacyUpdateError] = useState('')
   const [privacyRetryEnabled, setPrivacyRetryEnabled] = useState<boolean | null>(null)
   const [privacyNow, setPrivacyNow] = useState(Date.now())
@@ -328,6 +341,7 @@ export function Approval() {
   const isNearConnect = action === 'nearConnect'
   const isNearTransaction = action === 'nearTransaction'
   const isNearMessage = action === 'nearMessage'
+  const isNearDelegateAction = action === 'nearDelegateAction'
   const isMultichainConnect = action === 'multichainConnect'
   const requiresZcashAccountReady =
     action === 'connect' ||
@@ -344,7 +358,10 @@ export function Approval() {
       ? data.executionMode
       : undefined
   const approvalPalette =
-    evmExecutionMode === 'private' || isEvmPrivateTransfer || isEvmGasFunding
+    evmExecutionMode === 'private' ||
+    data.executionMode === 'private' ||
+    isEvmPrivateTransfer ||
+    isEvmGasFunding
       ? 'incognito'
       : 'public'
   useLayoutEffect(() => {
@@ -391,7 +408,7 @@ export function Approval() {
           'solana',
           isSolanaMessage ? 'message' : 'transaction'
         )
-      : isNearTransaction || isNearMessage
+      : isNearTransaction || isNearMessage || isNearDelegateAction
         ? parseNativeSigningSummary(
             data.review?.summary,
             'near',
@@ -742,10 +759,17 @@ export function Approval() {
     })
   }
 
-  const handleDecision = async (approved: boolean, viewingKeyAcknowledged = false) => {
+  const handleDecision = async (
+    approved: boolean,
+    viewingKeyAcknowledged = false,
+    options?: {
+      readonly inlineSigning?: boolean
+      readonly onFailure?: (message: string) => void
+    }
+  ): Promise<boolean> => {
     setCanRetryLoad(false)
-    if (approved && !site) return
-    if (approved && viewingKeyReview && !viewingKeyAcknowledged) return
+    if (approved && !site) return false
+    if (approved && viewingKeyReview && !viewingKeyAcknowledged) return false
     if (
       approved &&
       (isLoading ||
@@ -754,8 +778,8 @@ export function Approval() {
         !privacyRevisionReady ||
         (sendPrivately && !privateTransferReady))
     )
-      return
-    if (decisionInFlight.current) return
+      return false
+    if (decisionInFlight.current) return false
     decisionInFlight.current = true
     shieldFeeSubscription.current?.abort()
 
@@ -771,7 +795,7 @@ export function Approval() {
         console.error('Failed to send rejection:', err)
       }
       finishExtensionPrompt()
-      return
+      return false
     }
 
     setIsLoading(true)
@@ -805,7 +829,7 @@ export function Approval() {
           feeEstimate.retry()
           setIsLoading(false)
           decisionInFlight.current = false
-          return
+          return false
         }
         setResult(
           {
@@ -845,12 +869,13 @@ export function Approval() {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
-        return
+        return true
       } else {
         const response = (await chrome.runtime.sendMessage({
           type: 'DAPP_APPROVAL_RESULT',
           requestId,
           success: true,
+          ...(options?.inlineSigning ? { inlineSigning: true } : {}),
           ...(hasShieldDepositFee ? { feeZats: readShieldDepositFee(data).feeZats } : {}),
           ...(privacyTransferEligible
             ? { transferPrivacyRevision: data.transferPrivacyRevision }
@@ -860,20 +885,24 @@ export function Approval() {
             : {}),
           ...(isMultichainConnect ? { selectedScopes } : {})
         })) as { success?: boolean; error?: string; review?: unknown } | undefined
-        if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
+        if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return false
         if (hasShieldDepositFee && response?.review !== undefined) {
           applyShieldFee(readShieldDepositFee(response.review))
         } else if (response?.success !== true) {
           throw new Error(
             getResponseErrorMessage(response) || 'The approval could not be completed'
           )
+        } else if (options?.inlineSigning) {
+          setIsLoading(false)
+          decisionInFlight.current = false
+          return true
         } else {
           finishExtensionPrompt()
-          return
+          return true
         }
       }
     } catch (err) {
-      if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return
+      if (hasShieldDepositFee && fetchedRequestId.current !== requestId) return false
       if (resultListenerRef.current) {
         chrome.runtime.onMessage.removeListener(resultListenerRef.current)
         resultListenerRef.current = null
@@ -884,11 +913,14 @@ export function Approval() {
         toast.error(classifyError(err).userMessage)
       } else {
         console.error('Failed to send decision:', err)
-        setError(classifyError(err).userMessage)
+        const message = classifyError(err).userMessage
+        if (options?.onFailure) options.onFailure(message)
+        else setError(message)
       }
     }
     setIsLoading(false)
     decisionInFlight.current = false
+    return false
   }
 
   if (error) {
@@ -1519,6 +1551,7 @@ export function Approval() {
       case 'solanaMessage':
       case 'nearTransaction':
       case 'nearMessage':
+      case 'nearDelegateAction':
         return renderInvalidSigningRequest(
           t('dapp.invalidSummary'),
           action === 'solanaMessage' || action === 'nearMessage'
@@ -1543,8 +1576,43 @@ export function Approval() {
   )
   const evmDisplayTokenMetadata = readDisplayedErc20MetadataList(data.displayTokenMetadata)
 
+  const renderSigningReview = (review: ReactElement<SigningSummaryReviewProps>) => {
+    if (accountNetworksLoading && storageV2Account === null) {
+      return (
+        <div className="flex h-full items-center p-5">
+          <Skeleton className="h-48 w-full" />
+        </div>
+      )
+    }
+    const account = storageV2Account
+    const DeviceApproval = inlineApprovalFor(account?.walletSource)
+    if (requestId && account && DeviceApproval) {
+      return (
+        <Suspense
+          fallback={
+            <div className="flex h-full items-center p-5">
+              <Skeleton className="h-48 w-full" />
+            </div>
+          }
+        >
+          <DeviceApproval
+            review={review.props}
+            walletId={account.walletId}
+            network={currentNetwork === 'testnet' ? 'testnet' : 'mainnet'}
+            requestId={requestId}
+            onSigningChange={setInlineSigningActive}
+            onApprove={() => handleDecision(true, false, { inlineSigning: true })}
+            onApproveExternal={onFailure => handleDecision(true, false, { onFailure })}
+            onReject={() => handleDecision(false)}
+          />
+        </Suspense>
+      )
+    }
+    return review
+  }
+
   if (isEvmMessage && evmMessageSummary) {
-    return (
+    return renderSigningReview(
       <SigningSummaryReview
         summary={evmMessageSummary}
         chainName="EVM"
@@ -1717,7 +1785,7 @@ export function Approval() {
       evmTransactionSummary.fields.maximumFeeWei,
       nativeDecimals
     )
-    return (
+    return renderSigningReview(
       <SigningSummaryReview
         summary={evmTransactionSummary}
         chainName="EVM"
@@ -1740,7 +1808,7 @@ export function Approval() {
           displayTokenMetadata: evmDisplayTokenMetadata
         }}
         siteAmountRaw={typeof data.siteAmountRaw === 'string' ? data.siteAmountRaw : undefined}
-        onEditSpendingCap={handleEvmApprovalAmountChange}
+        onEditSpendingCap={inlineSigningActive ? undefined : handleEvmApprovalAmountChange}
         feeControl={
           data.feeEditingAvailable ? (
             <NetworkFeeTierPicker
@@ -1756,7 +1824,7 @@ export function Approval() {
               onTierChange={handleNetworkFeeTierChange}
               onSelectionChange={handleEvmFeeSelectionChange}
               loadTierPreviews={loadEvmFeeTierPreviews}
-              disabled={isLoading}
+              disabled={isLoading || inlineSigningActive}
             />
           ) : undefined
         }
@@ -1859,7 +1927,7 @@ export function Approval() {
       bitcoinSigningSummary.schema === 'bitcoin.psbt.v1'
         ? bitcoinSigningSummary.fields.signer
         : bitcoinSigningSummary.fields.address
-    return (
+    return renderSigningReview(
       <SigningSummaryReview
         summary={bitcoinSigningSummary}
         chainName="Bitcoin"
@@ -1878,7 +1946,7 @@ export function Approval() {
               amount={formatBaseUnitDecimalAmount(bitcoinSigningSummary.fields.feeSats, 8)}
               symbol="BTC"
               onTierChange={handleNetworkFeeTierChange}
-              disabled={isLoading}
+              disabled={isLoading || inlineSigningActive}
             />
           ) : undefined
         }
@@ -1896,7 +1964,7 @@ export function Approval() {
         : nativeSigningSummary.schema === 'solana.message.v1'
           ? nativeSigningSummary.fields.signer
           : nativeSigningSummary.fields.signerId
-    return (
+    return renderSigningReview(
       <SigningSummaryReview
         summary={nativeSigningSummary}
         chainName={solana ? 'Solana' : 'NEAR'}
@@ -1988,7 +2056,13 @@ export function Approval() {
   ) {
     confirmLabel = t('dapp.connect')
   } else if (isEvmNetwork) {
-    confirmLabel = t(data.action === 'add' ? 'networks.addNetwork' : 'dapp.confirmSwitchNetwork')
+    confirmLabel = t(
+      data.action !== 'add'
+        ? 'dapp.confirmSwitchNetwork'
+        : data.switchOnAdd === true
+          ? 'dapp.addAndSwitch'
+          : 'networks.addNetwork'
+    )
   } else if (isEvmMessage || isSolanaMessage || isNearMessage || action === 'signMessage') {
     confirmLabel = t('dapp.signMessage')
   } else if (isEvmTransaction || isSend || isShield) {
@@ -2033,7 +2107,11 @@ export function Approval() {
                 (isEvmNetwork && data.action === 'add' && evmAddNetwork === null) ||
                 (isEvmMessage && evmMessageSummary === null) ||
                 ((isBitcoinTransaction || isBitcoinMessage) && bitcoinSigningSummary === null) ||
-                ((isSolanaTransaction || isSolanaMessage || isNearTransaction || isNearMessage) &&
+                ((isSolanaTransaction ||
+                  isSolanaMessage ||
+                  isNearTransaction ||
+                  isNearMessage ||
+                  isNearDelegateAction) &&
                   nativeSigningSummary === null) ||
                 (MULTI_ACCOUNT_CONNECT_ACTIONS.has(action) &&
                   (data.accounts?.length ?? 0) > 0 &&

@@ -57,6 +57,8 @@ export interface BindRequest {
   items: BindItem[]
   signer_family?: ChainFamily
   signer_address?: string
+  base_public_key?: string
+  base_nonce?: string
 }
 export interface BindResult {
   bound: Array<{ chain_family: string; address: string }>
@@ -81,6 +83,12 @@ export interface CreateGasRequest {
   chain: string
   recipient: string
   amount: string
+  time: number
+  signature: string
+  signer_family?: ChainFamily
+  signer_address?: string
+  public_key?: string
+  nonce?: string
 }
 export interface GasRequest {
   id: string
@@ -107,6 +115,8 @@ export interface CreateWithdrawalRequest {
   signature: string
   signer_family?: ChainFamily
   signer_address?: string
+  public_key?: string
+  nonce?: string
 }
 export interface Withdrawal {
   id: string
@@ -128,15 +138,42 @@ export interface Submission {
   id: string
   status: string
 }
+export interface MergePartyProof {
+  family: ChainFamily
+  address: string
+  signature: string
+  signature_encoding?: 'base64'
+  public_key?: string
+  nonce?: string
+}
+export interface CreateMergeRequest {
+  idempotency_key: string
+  time: number
+  target: MergePartyProof
+  sources: MergePartyProof[]
+}
+export interface MergeSourceResult {
+  chain_family: string
+  address: string
+  amount_usd: string
+}
+export interface MergeRecord {
+  id: string
+  status: string
+  error: string | null
+  total_usd: string
+  sources: MergeSourceResult[]
+}
+export type HistoryType = 'deposit' | 'gas_request' | 'withdraw' | 'merge_in' | 'merge_out'
 export interface HistoryQuery {
-  type?: 'deposit' | 'gas_request' | 'withdraw'
+  type?: HistoryType
   status?: string
   page_size?: number
   page_number?: number
 }
 export interface HistoryItem {
   id: number | string
-  type: 'deposit' | 'gas_request' | 'withdraw'
+  type: HistoryType
   ref_id: number | string | null
   direction: 'in' | 'out'
   status: string
@@ -264,11 +301,37 @@ const withdrawalResult = (v: unknown): v is Omit<Withdrawal, 'id'> & { id: strin
     created_at: num,
     settled_at: value => nullable(value, num)
   })
+const mergeFamily = (v: unknown): v is ChainFamily =>
+  v === 'evm' || v === 'solana' || v === 'near' || v === 'zec'
+const mergeProof = (v: unknown): v is MergePartyProof =>
+  obj(v) &&
+  mergeFamily(v.family) &&
+  str(v.address) &&
+  !!v.address &&
+  str(v.signature) &&
+  !!v.signature &&
+  (v.signature_encoding === undefined || v.signature_encoding === 'base64') &&
+  (v.family !== 'near' || (str(v.public_key) && str(v.nonce)))
+const mergeSource = (v: unknown): v is MergeSourceResult =>
+  fields(v, { chain_family: str, address: str, amount_usd: decimal })
+const mergeRecord = (v: unknown): v is Omit<MergeRecord, 'id'> & { id: string | number } =>
+  fields(v, {
+    id: value => str(value) || (num(value) && (value as number) >= 0),
+    status: str,
+    error: value => nullable(value, str),
+    total_usd: decimal,
+    sources: value => array(value, mergeSource)
+  })
 const historyId = (v: unknown): v is number | string => str(v) || (num(v) && v >= 0)
 const item = (v: unknown): v is HistoryItem =>
   fields(v, {
     id: historyId,
-    type: value => value === 'deposit' || value === 'gas_request' || value === 'withdraw',
+    type: value =>
+      value === 'deposit' ||
+      value === 'gas_request' ||
+      value === 'withdraw' ||
+      value === 'merge_in' ||
+      value === 'merge_out',
     ref_id: value => nullable(value, historyId),
     direction: value => value === 'in' || value === 'out',
     status: str,
@@ -305,6 +368,9 @@ function positive(value: string): void {
 function time(value: number): void {
   if (!num(value) || value < 0) throw new TypeError('Invalid timestamp')
 }
+const NEAR_PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/
+const NEAR_NONCE = /^[A-Za-z0-9+/]{43}=$/
+
 function optionalSigner(body: { signer_family?: unknown; signer_address?: unknown }): void {
   const hasFamily = body.signer_family !== undefined
   const hasAddress = body.signer_address !== undefined
@@ -316,6 +382,17 @@ function optionalSigner(body: { signer_family?: unknown; signer_address?: unknow
     !body.signer_address
   ) {
     throw new TypeError('Invalid Gas Station signer')
+  }
+}
+
+function requireNearProof(publicKey: unknown, nonce: unknown): void {
+  if (
+    !str(publicKey) ||
+    !NEAR_PUBLIC_KEY.test(publicKey) ||
+    !str(nonce) ||
+    !NEAR_NONCE.test(nonce)
+  ) {
+    throw new TypeError('Invalid NEAR Gas Station proof')
   }
 }
 
@@ -375,6 +452,10 @@ export class GasStationApi extends GasStationClient {
     ) {
       throw new TypeError('Invalid binding request')
     }
+    if (body.signer_family === 'near') requireNearProof(body.base_public_key, body.base_nonce)
+    for (const item of body.items) {
+      if (obj(item) && item.chain_family === 'near') requireNearProof(item.public_key, item.nonce)
+    }
     return this.post('/v1/account/bindings', body, bindResult, signal)
   }
   reportDeposit(body: DepositReportRequest, signal?: AbortSignal): Promise<DepositReport> {
@@ -397,6 +478,10 @@ export class GasStationApi extends GasStationClient {
     required(body.chain)
     required(body.recipient)
     positive(body.amount)
+    required(body.signature)
+    time(body.time)
+    optionalSigner(body)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
     return this.post('/v1/gas-station/gas-requests', body, submission, signal).then(data => ({
       ...data,
       id: String(data.id)
@@ -418,6 +503,7 @@ export class GasStationApi extends GasStationClient {
     required(body.signature)
     time(body.time)
     optionalSigner(body)
+    if (body.signer_family === 'near') requireNearProof(body.public_key, body.nonce)
     if (body.token !== 'USDC' && body.token !== 'USDT') throw new TypeError('Invalid token')
     if (
       !str(body.amount) ||
@@ -435,6 +521,36 @@ export class GasStationApi extends GasStationClient {
     return this.get(
       GasStationClient.path('gas-station', 'withdrawals', required(id)),
       withdrawalResult,
+      undefined,
+      signal
+    ).then(data => ({ ...data, id: String(data.id) }))
+  }
+  createMerge(body: CreateMergeRequest, signal?: AbortSignal): Promise<Submission> {
+    if (!obj(body)) throw new TypeError('Invalid merge request')
+    key(body.idempotency_key)
+    time(body.time)
+    if (
+      !mergeProof(body.target) ||
+      !Array.isArray(body.sources) ||
+      body.sources.length < 1 ||
+      body.sources.length > 10 ||
+      !body.sources.every(mergeProof)
+    ) {
+      throw new TypeError('Invalid merge request')
+    }
+    if (body.target.family === 'near') requireNearProof(body.target.public_key, body.target.nonce)
+    for (const source of body.sources) {
+      if (source.family === 'near') requireNearProof(source.public_key, source.nonce)
+    }
+    return this.post('/v1/gas-station/merges', body, submission, signal).then(data => ({
+      ...data,
+      id: String(data.id)
+    }))
+  }
+  merge(id: string, signal?: AbortSignal): Promise<MergeRecord> {
+    return this.get(
+      GasStationClient.path('gas-station', 'merges', required(id)),
+      mergeRecord,
       undefined,
       signal
     ).then(data => ({ ...data, id: String(data.id) }))

@@ -1,13 +1,16 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
-  compareSwapTokenSearchRelevance,
   createSwapTokenPreferenceScope,
   filterManuallyHiddenSwapTokens,
+  filterTokenPickerRows,
   findSavedSwapToken,
-  matchesSwapTokenSearch,
+  getSwapDestinationTokens,
+  isSameSwapHolding,
+  presentSharedSwapPair,
   resolveSharedSwapPair,
-  resolveSwapTokenSelection
+  resolveSwapTokenSelection,
+  selectSwapCatalogCandidates
 } from '../../../src/popup/services/swap-token-selection.ts'
 
 function token(assetId, blockchain, symbol, contractAddress) {
@@ -22,6 +25,38 @@ function token(assetId, blockchain, symbol, contractAddress) {
   }
 }
 
+test('clears a private NEAR and wNEAR pair down to one confidential side', () => {
+  const pair = {
+    tokenInId: 'nep141:wrap.near',
+    tokenOutId: 'nep141:wrap.near',
+    tokenInSymbol: 'NEAR',
+    tokenOutSymbol: 'wNEAR',
+    tokenInNative: true,
+    tokenOutNative: false
+  }
+  expect(presentSharedSwapPair(pair, true)).toMatchObject({
+    tokenInId: 'nep141:wrap.near',
+    tokenInSymbol: 'NEAR',
+    tokenOutId: null
+  })
+  expect(presentSharedSwapPair(pair, true).tokenOutSymbol).toBeUndefined()
+  expect(presentSharedSwapPair(pair, false).tokenOutId).toBe('nep141:wrap.near')
+  expect(
+    presentSharedSwapPair(
+      {
+        tokenInId: 'nep141:usdt.tether-token.near',
+        tokenOutId: 'nep141:wrap.near',
+        tokenInSymbol: 'USDC',
+        tokenOutSymbol: 'NEAR',
+        tokenOutNative: true
+      },
+      true
+    ).tokenOutId
+  ).toBe('nep141:wrap.near')
+})
+
+const NEAR = token('nep141:wrap.near', 'near', 'NEAR')
+const NEAR_USDT = token('nep141:usdt.tether-token.near', 'near', 'USDT', 'usdt.tether-token.near')
 const ZEC = token('nep141:zec.omft.near', 'zec', 'ZEC')
 const ETH = token('nep141:eth.omft.near', 'eth', 'ETH')
 const ETH_USDC = token(
@@ -44,6 +79,35 @@ const bitcoinChain = {
   family: 'bitcoin',
   network: { kind: 'mainnet' }
 }
+
+test('shows a chain catalog without search and keeps All on the curated list', () => {
+  const tokens = [NEAR, NEAR_USDT, ETH]
+  const defaultTokens = [NEAR, ETH]
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'all',
+      searching: false
+    })
+  ).toEqual(defaultTokens)
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'near',
+      searching: false
+    })
+  ).toEqual(tokens)
+  expect(
+    selectSwapCatalogCandidates({
+      tokens,
+      defaultTokens,
+      blockchain: 'all',
+      searching: true
+    })
+  ).toEqual(tokens)
+})
 
 test('manual hiding excludes only the exact Swap chain and contract', () => {
   function rheaToken(assetId, chainId, address, symbol, isNative = false) {
@@ -120,31 +184,21 @@ test.describe('account-scoped Swap token selection', () => {
     expect(resolveSwapTokenSelection(input)).toEqual({ tokenIn: ETH, tokenOut: ETH_USDC })
     expect(resolveSwapTokenSelection({ ...input, walletSourceTokens: [] })).toBeNull()
   })
-  test('fuzzy-matches symbols but requires a complete contract address', () => {
-    expect(matchesSwapTokenSearch(ETH_USDC, 'usd')).toBe(true)
-    expect(matchesSwapTokenSearch(ETH_USDC, 'sDc')).toBe(true)
-    expect(matchesSwapTokenSearch(ETH_USDC, '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48')).toBe(
-      true
-    )
-    expect(matchesSwapTokenSearch(ETH_USDC, '0xa0b86991')).toBe(false)
-    expect(matchesSwapTokenSearch(ETH_USDC, 'ethereum')).toBe(false)
-    expect(matchesSwapTokenSearch(ETH_USDC, '  USDC  ')).toBe(true)
-    expect(matchesSwapTokenSearch(ZEC, '')).toBe(true)
-  })
-
-  test('ranks exact symbols and complete contracts before fuzzy symbol matches', () => {
+  test('ranks exact symbols before fuzzy matches and requires complete contract addresses', () => {
     const fuzzy = token('fuzzy', 'eth', '$AAVETHENA')
-    const exact = token('exact', 'eth', 'ETH')
-    const contract = token(
-      'contract',
-      'eth',
-      'Wrapped',
-      '0x3333333333333333333333333333333333333333'
-    )
-    expect(compareSwapTokenSearchRelevance(exact, fuzzy, 'ETH')).toBeLessThan(0)
-    expect(
-      compareSwapTokenSearchRelevance(contract, fuzzy, '0x3333333333333333333333333333333333333333')
-    ).toBeLessThan(0)
+    const rows = [fuzzy, ETH, ETH_USDC, ZEC]
+    const search = query =>
+      filterTokenPickerRows(rows, 'all', query, {
+        chainId: row => row.blockchain,
+        searchFields: row => row
+      })
+    expect(search('')).toEqual(rows)
+    expect(search('ETH')).toEqual([ETH, fuzzy, ETH_USDC])
+    for (const query of ['usd', 'sDc', '  USDC  ', ETH_USDC.contractAddress.toLowerCase()]) {
+      expect(search(query)).toEqual([ETH_USDC])
+    }
+    expect(search('0xa0b86991')).toEqual([])
+    expect(search('ethereum')).toEqual([])
   })
 
   test('shares one persistent scope per wallet account and network', () => {
@@ -301,4 +355,62 @@ test.describe('account-scoped Swap token selection', () => {
       })
     ).toMatchObject({ tokenIn: ETH, tokenOut: ETH_USDC })
   })
+
+  test('matches the saved wNEAR holding when native NEAR shares the asset id', () => {
+    const native = { ...NEAR, isNative: true, contractAddress: null }
+    const wrapped = { ...WNEAR, isNative: false, contractAddress: 'wrap.near' }
+    expect(findSavedSwapToken([native, wrapped], native.assetId, false)).toEqual(wrapped)
+    expect(findSavedSwapToken([native, wrapped], native.assetId, true)).toEqual(native)
+    expect(findSavedSwapToken([native, wrapped], native.assetId)).toEqual(native)
+    expect(isSameSwapHolding(native, wrapped)).toBe(false)
+    expect(
+      resolveSwapTokenSelection({
+        tokens: [native, wrapped],
+        sourceTokens: [native, wrapped],
+        sameChainDestinationTokens: [native, wrapped],
+        walletSourceTokens: [native],
+        savedSelection: {
+          tokenInId: native.assetId,
+          tokenInNative: true,
+          tokenOutId: wrapped.assetId,
+          tokenOutNative: false
+        },
+        preserveSavedSelection: true,
+        allowUnownedDefaultSource: true,
+        enabledChains: [{ id: 'near:mainnet', family: 'near', network: { kind: 'mainnet' } }]
+      })
+    ).toMatchObject({ tokenIn: native, tokenOut: wrapped })
+  })
+})
+
+test('keeps destination native NEAR beside source wNEAR that shares the wrap asset id', () => {
+  const wrappedNear = {
+    assetId: 'nep141:wrap.near',
+    blockchain: 'near',
+    contractAddress: 'wrap.near',
+    decimals: 24,
+    isNative: false,
+    symbol: 'wNEAR'
+  }
+  const nativeNear = {
+    ...wrappedNear,
+    contractAddress: null,
+    isNative: true,
+    symbol: 'NEAR'
+  }
+  const ethUsdc = {
+    assetId: 'nep141:eth-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.omft.near',
+    blockchain: 'eth',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    decimals: 6,
+    isNative: false,
+    symbol: 'USDC'
+  }
+
+  expect(
+    getSwapDestinationTokens(wrappedNear, [wrappedNear], [nativeNear]).map(row => row.symbol)
+  ).toEqual(['wNEAR', 'NEAR'])
+  expect(
+    getSwapDestinationTokens(ethUsdc, [ethUsdc], [nativeNear, wrappedNear]).map(row => row.symbol)
+  ).toEqual(['USDC', 'NEAR', 'wNEAR'])
 })

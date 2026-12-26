@@ -6,12 +6,12 @@ import { parseKeyDomainId } from '@/core/keyring/domain'
 import type {
   PreparedSigningCommand,
   SigningCommandId,
+  SigningCommandResume,
   SigningExecution,
   SigningResult
 } from '@/core/keyring/ports'
-import type { LedgerSigningResume } from '@/infrastructure/keyring/multichain/ledger-signing-bridge'
-import type { NearSigningPreparePayload } from '@/infrastructure/keyring/multichain/signing-adapter-near'
 import {
+  getTransactionProtocolIntentKind,
   type NearIntentsTransactionBinding,
   parseTransactionEventId,
   parseTransactionId,
@@ -23,7 +23,7 @@ import {
   type TransactionSegmentEvent
 } from '@/core/transactions/domain'
 import type { TransactionRepository } from '@/ports/repositories'
-import type { NearTransactionSigningPreparePayload } from '@/infrastructure/keyring/multichain/near-signing-client'
+import { nearPublicKeyFromImplicitAccountId } from '@/core/chains/near'
 import {
   hasReachedTransactionStatus,
   persistSignedTransactionGraph,
@@ -37,18 +37,43 @@ import {
   type SignedPendingNearTransfer
 } from './near-pending-transfer-store'
 import type { NearBroadcastRpc, NearReadRpc } from './near-rpc-types'
+import { prepareNearIntentsDeposit } from './near-intents-deposit-preparer'
+import { assertNearNamedAccountSigningKey } from './near-named-account-signing-key'
 import {
   assertNearTransferSigningMatchesPrepared,
-  computeNearTransactionFingerprint,
   prepareNearNativeTransfer,
-  prepareNearTokenTransfer
+  prepareNearTokenTransfer,
+  type PreparedNearTransfer
 } from './near-transfer-preparer'
+import type { PreparedNearConfidentialFungibleDeposit } from './near-intents-deposit-preparer'
 import { createNearTransferGraph } from './near-transaction-graph'
+
+function nearTransferPayload<Kind extends 'near-transaction' | 'pea-near-transaction'>(
+  kind: Kind,
+  chainId: ChainAccount['scope']['chainId'],
+  prepared: PreparedNearTransfer
+) {
+  const { accountIndex, transaction } = prepared
+  return Object.freeze({
+    kind,
+    chainId,
+    accountIndex,
+    transaction: Object.freeze({
+      chainId: transaction.chainId,
+      accountIndex: transaction.accountIndex,
+      signerId: transaction.signerId,
+      receiverId: transaction.receiverId,
+      nonce: transaction.nonce,
+      blockHash: transaction.blockHash,
+      actions: transaction.actions
+    })
+  })
+}
 
 export interface NearTransferSigningPort {
   readonly prepare: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
-    payload: NearTransactionSigningPreparePayload,
+    payload: ReturnType<typeof nearTransferPayload>,
     signal?: AbortSignal
   ) => Promise<PreparedSigningCommand>
   readonly confirm: (
@@ -57,7 +82,7 @@ export interface NearTransferSigningPort {
     signal?: AbortSignal,
     origin?: string,
     execution?: SigningExecution,
-    resume?: LedgerSigningResume<NearSigningPreparePayload>
+    resume?: SigningCommandResume<ReturnType<typeof nearTransferPayload>>
   ) => Promise<SigningResult>
   readonly cancel: (
     keyDomainId: ChainAccount['scope']['keyDomainId'],
@@ -80,6 +105,11 @@ export interface NearTransferOrchestratorOptions {
     graph: TransactionGraph,
     recovered: boolean
   ) => Promise<void> | void
+  readonly deriveNearPea?: (
+    keyDomainId: ChainAccount['scope']['keyDomainId'],
+    accountIndex: number,
+    signal?: AbortSignal
+  ) => Promise<Readonly<{ readonly address: string }>>
 }
 
 interface PrepareNearTransferBaseInput {
@@ -89,12 +119,20 @@ interface PrepareNearTransferBaseInput {
   readonly receiverId: string
   readonly signal?: AbortSignal
   readonly nearIntentsBinding?: NearIntentsTransactionBinding
+  readonly stationPaysGas?: boolean
 }
 
 export type PrepareNearTransferInput = PrepareNearTransferBaseInput &
   (
     | Readonly<{ readonly assetId: string; readonly amountRaw: string }>
     | Readonly<{ readonly depositYocto: string }>
+    | Readonly<{
+        readonly kind: 'intents-deposit'
+        readonly amountRaw: string
+        readonly memo?: string
+        readonly signerId?: string
+        readonly signingKind?: 'near-transaction' | 'pea-near-transaction'
+      }>
   )
 
 export interface PreparedNearTransferApproval {
@@ -103,6 +141,9 @@ export interface PreparedNearTransferApproval {
   readonly debit: {
     readonly maximumFeeRaw: string
     readonly storageReserveRaw: string
+    readonly attachedDepositsRaw: string
+    readonly wrapAmountRaw?: string
+    readonly storageFeeRaw?: string
   }
 }
 
@@ -148,6 +189,34 @@ function isUnrecoverableSigningError(error: unknown): boolean {
   )
 }
 
+function transferDebit(
+  prepared: PreparedNearTransfer | PreparedNearConfidentialFungibleDeposit
+): PreparedNearTransferApproval['debit'] {
+  const attachedDepositsRaw =
+    'kind' in prepared && prepared.kind === 'intents-deposit'
+      ? (BigInt(prepared.wrapAmountYocto) + BigInt(prepared.storageFeeYocto)).toString()
+      : 'kind' in prepared && prepared.kind === 'confidential-ft-deposit'
+        ? (BigInt(prepared.storageFeeYocto) + 1n).toString()
+        : 'kind' in prepared && prepared.kind === 'token'
+          ? (
+              BigInt(prepared.totalRequiredYocto) -
+              BigInt(prepared.maximumFeeYocto) -
+              BigInt(prepared.storageReserveYocto)
+            ).toString()
+          : '0'
+  return Object.freeze({
+    maximumFeeRaw: prepared.maximumFeeYocto,
+    storageReserveRaw: prepared.storageReserveYocto,
+    attachedDepositsRaw,
+    ...('kind' in prepared && prepared.kind === 'intents-deposit'
+      ? {
+          wrapAmountRaw: prepared.wrapAmountYocto,
+          storageFeeRaw: prepared.storageFeeYocto
+        }
+      : {})
+  })
+}
+
 function pendingSigning(pending: AwaitingApprovalNearTransfer): PreparedSigningCommand {
   return Object.freeze({
     commandId: pending.signingCommandId,
@@ -177,6 +246,7 @@ export class NearTransferOrchestrator {
     graph: TransactionGraph,
     recovered: boolean
   ) => Promise<void> | void
+  private readonly deriveNearPea?: NearTransferOrchestratorOptions['deriveNearPea']
 
   constructor(options: NearTransferOrchestratorOptions) {
     this.repository = options.repository
@@ -189,11 +259,35 @@ export class NearTransferOrchestrator {
     this.onPendingBroadcast = options.onPendingBroadcast
     this.canBroadcastSigned = options.canBroadcastSigned
     this.onMonitoringRequired = options.onMonitoringRequired
+    this.deriveNearPea = options.deriveNearPea
   }
 
-  async prepare(input: PrepareNearTransferInput): Promise<PreparedNearTransferApproval> {
-    if (input.chainAccount.identity.kind !== 'account-identifier') {
-      throw new Error('NEAR transfer requires an account-identifier binding')
+  private async prepareTransfer(input: PrepareNearTransferInput): Promise<PreparedNearTransfer> {
+    if ('kind' in input) {
+      const assetId = `${input.chainAccount.scope.chainId}/nep141:wrap.near`
+      const asset = this.assets.resolve(assetId)
+      if (
+        asset.asset.chainId !== input.chainAccount.scope.chainId ||
+        asset.asset.kind !== 'token' ||
+        asset.asset.namespace !== 'nep141' ||
+        asset.asset.reference !== 'wrap.near' ||
+        asset.metadata.symbol !== 'wNEAR'
+      ) {
+        throw new Error('NEAR Intents deposit asset is not wNEAR')
+      }
+      const signerId = input.signerId ?? input.chainAccount.identity.value
+      return prepareNearIntentsDeposit({
+        chainId: input.chainAccount.scope.chainId,
+        accountIndex: input.accountIndex,
+        signerId,
+        publicKey: input.publicKey,
+        depositAddress: input.receiverId,
+        amountRaw: input.amountRaw,
+        ...(input.memo === undefined ? {} : { memo: input.memo }),
+        rpc: this.rpc,
+        signal: input.signal,
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      })
     }
     const assetId =
       'assetId' in input ? input.assetId : `${input.chainAccount.scope.chainId}/slip44:397`
@@ -202,47 +296,93 @@ export class NearTransferOrchestrator {
     if (asset.asset.chainId !== input.chainAccount.scope.chainId) {
       throw new Error('NEAR transfer asset does not match its ChainAccount')
     }
-    const prepared =
-      asset.asset.kind === 'native'
-        ? await prepareNearNativeTransfer({
-            chainId: input.chainAccount.scope.chainId,
-            accountIndex: input.accountIndex,
-            signerId: input.chainAccount.identity.value,
-            publicKey: input.publicKey,
-            receiverId: input.receiverId,
-            depositYocto: amountRaw,
-            rpc: this.rpc,
-            signal: input.signal
-          })
-        : await prepareNearTokenTransfer({
-            chainId: input.chainAccount.scope.chainId,
-            accountIndex: input.accountIndex,
-            assetId: asset.asset.id,
-            signerId: input.chainAccount.identity.value,
-            publicKey: input.publicKey,
-            recipientId: input.receiverId,
-            contractId: asset.asset.reference.replace(/%5F/gi, '_'),
-            amountRaw,
-            rpc: this.rpc,
-            signal: input.signal
-          })
-    const signingTransaction = Object.freeze({
-      chainId: prepared.transaction.chainId,
-      accountIndex: prepared.transaction.accountIndex,
-      signerId: prepared.transaction.signerId,
-      receiverId: prepared.transaction.receiverId,
-      nonce: prepared.transaction.nonce,
-      blockHash: prepared.transaction.blockHash,
-      actions: prepared.transaction.actions
+    if (asset.asset.kind === 'native') {
+      return prepareNearNativeTransfer({
+        chainId: input.chainAccount.scope.chainId,
+        accountIndex: input.accountIndex,
+        signerId: input.chainAccount.identity.value,
+        publicKey: input.publicKey,
+        receiverId: input.receiverId,
+        depositYocto: amountRaw,
+        rpc: this.rpc,
+        signal: input.signal,
+        ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+      })
+    }
+    return prepareNearTokenTransfer({
+      chainId: input.chainAccount.scope.chainId,
+      accountIndex: input.accountIndex,
+      assetId: asset.asset.id,
+      signerId: input.chainAccount.identity.value,
+      publicKey: input.publicKey,
+      recipientId: input.receiverId,
+      contractId: asset.asset.reference.replace(/%5F/gi, '_'),
+      amountRaw,
+      rpc: this.rpc,
+      signal: input.signal,
+      ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
     })
+  }
+
+  private async resolveIntentsSigning(input: PrepareNearTransferInput): Promise<
+    Readonly<{
+      input: PrepareNearTransferInput
+      signingKind: 'near-transaction' | 'pea-near-transaction'
+    }>
+  > {
+    if (!('kind' in input) || input.kind !== 'intents-deposit') {
+      return Object.freeze({ input, signingKind: 'near-transaction' as const })
+    }
+    const signingKind = input.signingKind ?? 'near-transaction'
+    const signerId = input.signerId ?? input.chainAccount.identity.value
+    if (signingKind === 'pea-near-transaction') {
+      const derived = this.deriveNearPea
+        ? await this.deriveNearPea(
+            input.chainAccount.scope.keyDomainId,
+            input.accountIndex,
+            input.signal
+          )
+        : null
+      if (
+        derived === null ||
+        derived.address !== signerId ||
+        derived.address === input.chainAccount.identity.value
+      ) {
+        throw new Error('The Incognito signer does not match its parent account.')
+      }
+    } else if (signerId !== input.chainAccount.identity.value) {
+      throw new Error('The private transfer could not be prepared.')
+    }
+    const publicKey =
+      /^[0-9a-f]{64}$/.test(signerId) && signerId !== input.chainAccount.identity.value
+        ? nearPublicKeyFromImplicitAccountId(signerId)
+        : input.publicKey
+    return Object.freeze({
+      signingKind,
+      input: Object.freeze({
+        ...input,
+        publicKey,
+        signerId,
+        signingKind
+      })
+    })
+  }
+
+  async prepare(input: PrepareNearTransferInput): Promise<PreparedNearTransferApproval> {
+    if (input.chainAccount.identity.kind !== 'account-identifier') {
+      throw new Error('NEAR transfer requires an account-identifier binding')
+    }
+    await assertNearNamedAccountSigningKey({
+      rpc: this.rpc,
+      accountId: input.chainAccount.identity.value,
+      publicKey: input.publicKey,
+      signal: input.signal
+    })
+    const resolved = await this.resolveIntentsSigning(input)
+    const prepared = await this.prepareTransfer(resolved.input)
     const signing = await this.signer.prepare(
       input.chainAccount.scope.keyDomainId,
-      Object.freeze({
-        kind: 'near-transaction' as const,
-        chainId: input.chainAccount.scope.chainId,
-        accountIndex: prepared.accountIndex,
-        transaction: signingTransaction
-      }),
+      nearTransferPayload(resolved.signingKind, input.chainAccount.scope.chainId, prepared),
       input.signal
     )
     try {
@@ -296,6 +436,7 @@ export class NearTransferOrchestrator {
       prepared,
       signingSummary: signing.summary,
       signingCommandId: signing.commandId,
+      ...(resolved.signingKind === 'pea-near-transaction' ? { mode: 'private' as const } : {}),
       signingExecution: signing.execution,
       payloadFingerprint: signing.payloadFingerprint.digestHex,
       expiresAt: signing.expiresAt
@@ -305,10 +446,7 @@ export class NearTransferOrchestrator {
       return Object.freeze({
         graph,
         signing,
-        debit: Object.freeze({
-          maximumFeeRaw: prepared.maximumFeeYocto,
-          storageReserveRaw: prepared.storageReserveYocto
-        })
+        debit: transferDebit(prepared)
       })
     } catch (error) {
       await Promise.all([
@@ -340,10 +478,7 @@ export class NearTransferOrchestrator {
     return Object.freeze({
       graph,
       signing: pendingSigning(pending),
-      debit: Object.freeze({
-        maximumFeeRaw: pending.prepared.maximumFeeYocto,
-        storageReserveRaw: pending.prepared.storageReserveYocto
-      })
+      debit: transferDebit(pending.prepared)
     })
   }
 
@@ -391,12 +526,11 @@ export class NearTransferOrchestrator {
         pending.signingExecution?.kind === 'external'
           ? {
               accountId: pending.scope.accountId,
-              payload: {
-                kind: 'near-transaction',
-                chainId: parseChainId(pending.prepared.chainId).id,
-                accountIndex: pending.prepared.transaction.accountIndex,
-                transaction: { ...pending.prepared.transaction }
-              },
+              payload: nearTransferPayload(
+                pending.mode === 'private' ? 'pea-near-transaction' : 'near-transaction',
+                parseChainId(pending.prepared.chainId).id,
+                pending.prepared
+              ),
               prepared: pendingSigning(pending)
             }
           : undefined
@@ -592,7 +726,12 @@ export class NearTransferOrchestrator {
           candidate.target.kind === 'onchain' &&
           candidate.target.chainId.startsWith('near:')
       )
-      if (graph?.root.kind === 'transfer' && segment) {
+      if (
+        (graph?.root.kind === 'transfer' ||
+          graph?.root.kind === 'swap' ||
+          graph?.root.kind === 'supply') &&
+        segment
+      ) {
         const occurredAt = this.timestamp()
         await this.applyStatus(
           { scope, transactionId, segmentId: segment.id },
@@ -613,15 +752,7 @@ export class NearTransferOrchestrator {
     const segment = graph.segments.find(candidate => candidate.id === pending.segmentId)
     const intent = graph.root.intent
     try {
-      await assertNearTransferSigningMatchesPrepared(pending.prepared, {
-        commandId: pending.signingCommandId,
-        chainId: parseChainId(pending.prepared.chainId).id,
-        operation: 'transaction',
-        summary: pending.signingSummary,
-        payloadFingerprint: { algorithm: 'sha256', digestHex: pending.payloadFingerprint },
-        execution: pending.signingExecution ?? { kind: 'internal' },
-        expiresAt: pending.expiresAt
-      })
+      await assertNearTransferSigningMatchesPrepared(pending.prepared, pendingSigning(pending))
       const tokenTransfer = 'kind' in pending.prepared
       const primaryAssetId = tokenTransfer
         ? pending.prepared.assetId
@@ -630,18 +761,31 @@ export class NearTransferOrchestrator {
         ? pending.prepared.amountRaw
         : pending.prepared.depositYocto
       const recipientId = tokenTransfer ? pending.prepared.recipientId : pending.prepared.receiverId
+      const protocol = intent?.protocol
+      const expectedKind =
+        protocol === undefined ? 'transfer' : getTransactionProtocolIntentKind(protocol)
+      const protocolMatches =
+        protocol === undefined
+          ? graph.segments.length === 1
+          : protocol.provider === 'near-intents' &&
+            protocol.origin.chainId === pending.prepared.chainId &&
+            protocol.origin.assetId === primaryAssetId &&
+            protocol.depositAddress === recipientId &&
+            graph.segments.length === 4
       return (
-        pending.payloadFingerprint ===
-          (await computeNearTransactionFingerprint(pending.prepared.transaction)) &&
         graph.root.id === pending.transactionId &&
         scopesMatch(graph.root.scope, pending.scope) &&
-        graph.root.kind === 'transfer' &&
+        graph.root.kind === expectedKind &&
+        protocolMatches &&
         (graph.root.status === 'prepared' || graph.root.status === 'approved') &&
         intent?.schemaVersion === 1 &&
         intent.primaryAmount?.assetId === primaryAssetId &&
         intent.primaryAmount.amountRaw === primaryAmountRaw &&
         intent.feeLimit?.assetId === `${pending.prepared.chainId}/slip44:397` &&
         intent.feeLimit.amountRaw === pending.prepared.maximumFeeYocto &&
+        (pending.prepared.expectedFeeYocto === undefined ||
+          (intent.networkFee?.assetId === `${pending.prepared.chainId}/slip44:397` &&
+            intent.networkFee.amountRaw === pending.prepared.expectedFeeYocto)) &&
         intent.sender?.chainId === pending.prepared.chainId &&
         intent.sender.address === pending.prepared.signerId &&
         intent.recipient?.chainId === pending.prepared.chainId &&

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { localizeGasStationMessage } from '../localize'
 import { useSettingsStore } from '@/store/settings-store'
-import { currentGasStationChains, gasStationBalanceScope } from '@/store/gas-station-store'
+import { currentGasStationChains, gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import { gasStationApi } from '../api/popup-client'
 import { useChains } from '../hooks/use-chains'
 import { confirmWithGasStation } from './confirm'
 import { defaultGasPayer, supportsGasStation, type GasStationTransactionSupport } from './dispatch'
 import { openEvmGasStationReview, type GasStationReview } from './evm'
+import { openNearGasStationReview } from './near'
 import { startGasStationFunding, waitForGasStationFundingTask } from './funding-client'
 import type {
   GasStationFundingActivityIntent,
@@ -45,9 +46,8 @@ export function useGasStationPayment(input: {
   const [settingsHydrated, setSettingsHydrated] = useState(() =>
     useSettingsStore.persist.hasHydrated()
   )
-  const { network, walletId, accountId } = useGasStationAccountScope()
-  const priorityScope =
-    walletId && accountId ? gasStationBalanceScope(network, walletId, accountId) : null
+  const { network, walletId } = useGasStationAccountScope()
+  const priorityScope = walletId ? gasStationNetworkScope(network) : null
   const priorityUse = useSettingsStore(state =>
     Boolean(priorityScope && state.gasStationPriorityUseScopes[priorityScope])
   )
@@ -117,12 +117,24 @@ export function useGasStationPayment(input: {
     frozen
   ])
 
-  const openReview = (draft: Parameters<typeof openEvmGasStationReview>[0]) => {
+  const openReview = (
+    draft:
+      | Parameters<typeof openEvmGasStationReview>[0]
+      | Parameters<typeof openNearGasStationReview>[0]
+  ) => {
     const catalog = chains ?? currentGasStationChains()
     if (!supportsGasStation({ chainId: draft.chainId }, catalog)) {
       return { ok: false as const, error: t('gasStation.unavailableOnChain') }
     }
-    const opened = openEvmGasStationReview({ ...draft, chains: catalog })
+    const opened = draft.chainId.startsWith('near:')
+      ? openNearGasStationReview({
+          ...(draft as Parameters<typeof openNearGasStationReview>[0]),
+          chains: catalog
+        })
+      : openEvmGasStationReview({
+          ...(draft as Parameters<typeof openEvmGasStationReview>[0]),
+          chains: catalog
+        })
     if (opened.ok) {
       reviewRef.current = opened.review
       setReview(opened.review)
@@ -214,7 +226,9 @@ export function useGasStationPayment(input: {
   }
   const confirm = (request: {
     readonly feeKey: string
-    readonly draft?: Parameters<typeof openEvmGasStationReview>[0]
+    readonly draft?:
+      | Parameters<typeof openEvmGasStationReview>[0]
+      | Parameters<typeof openNearGasStationReview>[0]
     readonly continuation: GasStationFundingContinuation
     readonly activity: GasStationFundingActivityIntent
     readonly expiresAt: number

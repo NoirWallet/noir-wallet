@@ -4,6 +4,11 @@ import { Buffer } from 'buffer'
 import { UR } from '@ngraveio/bc-ur'
 import { keccak256, numberToHex, serializeTransaction } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import { signingAdapter } from '../../../src/background/hardware/registry.ts'
+import { createEvmDeviceSigner } from '../../../src/infrastructure/keyring/evm-device-adapter.ts'
+import { bindEvmMessageDevice } from '../../../src/infrastructure/keyring/evm-message-signing.ts'
+import { sha256 } from '../../../src/infrastructure/keyring/multichain/signing-adapter-common.ts'
+import { createEvmTypedDataSummary } from '../../../src/infrastructure/keyring/multichain/evm-typed-data-summary.ts'
 
 import {
   KEYSTONE_ETHEREUM_SIGN_REQUEST_UR_TYPE,
@@ -16,10 +21,9 @@ import {
   cancelAllKeystoneEvmSigning,
   getKeystoneEvmSigningRequest,
   registerKeystoneEvmSigningTabLifecycle,
-  requestKeystoneEvmPersonalSignature,
-  requestKeystoneEvmTransactionSignature,
+  requestKeystoneEvmSignature,
   submitKeystoneEvmSigningResponse
-} from '../../../src/background/keystone-evm-message-signing.ts'
+} from '../../../src/background/hardware/keystone-evm-message-signing.ts'
 
 const requestId = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
 const unsignedTransactionHex =
@@ -135,28 +139,30 @@ test.describe('Keystone signature-only session', () => {
   let tabOpened
   let tabRemoved
 
-  async function begin(request, overrides = {}) {
+  async function openSession(sign) {
     const opened = new Promise(resolve => {
       tabOpened = resolve
     })
-    const requestSignature =
-      request.kind === 'personal-sign'
-        ? requestKeystoneEvmPersonalSignature
-        : requestKeystoneEvmTransactionSignature
-    const result = requestSignature(
-      { ...accountBinding, ...request },
-      {
-        scope: { chainId: 'eip155:1' },
-        expiresAt: Date.now() + 5_000,
-        payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
-        validate: async () => {},
-        ...overrides
-      }
-    )
+    const result = sign()
     void result.catch(() => {})
     const { tabId, url } = await Promise.race([opened, result])
     const id = new URLSearchParams(new URL(url).hash.split('?')[1]).get('requestId')
     return { id, tabId, result }
+  }
+
+  async function begin(request, overrides = {}) {
+    return openSession(() =>
+      requestKeystoneEvmSignature(
+        { ...accountBinding, ...request },
+        {
+          scope: { chainId: 'eip155:1' },
+          expiresAt: Date.now() + 5_000,
+          payloadFingerprint: { algorithm: 'sha256', digestHex: 'a'.repeat(64) },
+          validate: async () => {},
+          ...overrides
+        }
+      )
+    )
   }
 
   async function submit(session, signature, id = session.id) {
@@ -188,6 +194,80 @@ test.describe('Keystone signature-only session', () => {
   }
   registerKeystoneEvmSigningTabLifecycle()
   afterEach(() => cancelAllKeystoneEvmSigning('Test cleanup'))
+
+  test('binds EIP-712 QR data and the returned signature to the reviewed Private identity', async () => {
+    const typedData = {
+      primaryType: 'Note',
+      domain: { chainId: 1 },
+      types: {
+        EIP712Domain: [{ name: 'chainId', type: 'uint256' }],
+        Note: [{ name: 'text', type: 'string' }]
+      },
+      message: { text: 'caf\u00e9' }
+    }
+    const typedDataJson = JSON.stringify(typedData)
+    const chainAccount = { scope: { chainId: 'eip155:1' } }
+    const request = {
+      kind: 'typed-data',
+      mode: 'private',
+      chainAccount,
+      expectedAddress: account.address,
+      typedDataJson
+    }
+    const binding = {
+      summary: createEvmTypedDataSummary(chainAccount.scope.chainId, account.address, typedData),
+      expiresAt: Date.now() + 5_000,
+      payloadFingerprint: {
+        algorithm: 'sha256',
+        digestHex: await sha256(new TextEncoder().encode(typedDataJson))
+      },
+      validate: async () => {}
+    }
+    let signer = { ...accountBinding, vendor: 'keystone', derivationPath: "m/44'/60'/1000000'/0/3" }
+    const resolver = {
+      resolve: async (_, mode) =>
+        mode === 'private' ? signer : { ...signer, address: otherAccount.address }
+    }
+    const signDevice = createEvmDeviceSigner(vendor => signingAdapter(vendor)?.evm?.sign)
+    const device = bindEvmMessageDevice(resolver, async () => 'session', signDevice)
+    const sign = () => device.sign(request, binding)
+    const session = await openSession(sign)
+    const view = await getKeystoneEvmSigningRequest(session.id, session.tabId)
+    const { CryptoKeypath, extend } = await registry()
+    const data = extend.decodeToDataItem(Buffer.from(view.request.value, 'base64')).getData()
+    expect(view.kind).toBe('typed-data')
+    expect(data[1].getData().toString('hex')).toBe(session.id.replaceAll('-', ''))
+    expect(data[2].toString('utf8')).toBe(typedDataJson)
+    expect(data[3]).toBe(2)
+    expect(data[4]).toBe(1)
+    expect(`m/${CryptoKeypath.fromDataItem(data[5]).getPath()}`).toBe(signer.derivationPath)
+    expect(`0x${data[6].toString('hex')}`).toBe(account.address.toLowerCase())
+    const signature = await account.signTypedData(typedData)
+    await submit(session, signature)
+    await expect(session.result).resolves.toEqual({ signatureHex: signature })
+
+    const replay = await openSession(sign)
+    await expect(submit(replay, signature, session.id)).rejects.toThrow(/request ID/)
+    await expect(replay.result).rejects.toThrow(/request ID/)
+    const wrong = await openSession(sign)
+    const altered = await account.signTypedData({ ...typedData, message: { text: 'different' } })
+    await expect(submit(wrong, altered)).rejects.toThrow(/approved payload/)
+    await expect(wrong.result).rejects.toThrow(/approved payload/)
+
+    const stale = await openSession(sign)
+    signer = { ...signer, masterFingerprintHex: 'deadbeef' }
+    await submit(stale, signature)
+    await expect(stale.result).rejects.toThrow(/account changed/)
+    await expect(device.sign({ ...request, mode: 'main' }, binding)).rejects.toThrow(
+      /reviewed signer/
+    )
+    await expect(
+      device.sign({ ...request, typedDataJson: ` ${typedDataJson}` }, binding)
+    ).rejects.toThrow(/review/)
+    await expect(
+      device.sign({ ...request, chainAccount: { scope: { chainId: 'eip155:10' } } }, binding)
+    ).rejects.toThrow(/chainId/)
+  })
 
   test('encodes the exact personal message and resolves a tab-bound signature once', async () => {
     const session = await begin({ kind: 'personal-sign', messageHex })

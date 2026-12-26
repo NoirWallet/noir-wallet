@@ -16,6 +16,11 @@ import {
 import { registerNearConnectWallet } from './near-connect-wallet'
 import { NOIR_WALLET_PROVIDER_ICON, NOIR_WALLET_PROVIDER_NAME } from './provider-brand'
 
+const NEAR_ML_DSA_65_PUBLIC_KEY_BYTES = 1952
+const NEAR_ML_DSA_65_PUBLIC_KEY_BASE58_CHARACTERS =
+  Math.floor((NEAR_ML_DSA_65_PUBLIC_KEY_BYTES * 138) / 100) + 1
+const NEAR_ML_DSA_65_SIGNATURE_BASE64_CHARACTERS = Math.ceil(3309 / 3) * 4
+
 interface ProviderRequestArguments {
   readonly method: string
   readonly params?: readonly unknown[] | Readonly<Record<string, unknown>>
@@ -114,6 +119,7 @@ interface NearProvider {
     readonly methodNames?: readonly string[]
   }) => Promise<{ readonly accountId: string; readonly accessKey: { readonly publicKey: string } }>
   getAccounts: () => Promise<readonly string[]>
+  getNetwork: () => Promise<'near:mainnet' | 'near:testnet'>
   signOut: () => Promise<void>
   isSignedIn: () => boolean
   getAccountId: () => string | null
@@ -180,7 +186,6 @@ class ProviderRpcError extends Error {
 
 const eventListeners = new Map<string, Set<ProviderListener>>()
 const appVersion = import.meta.env.NOIR_APP_VERSION
-const networkMode = import.meta.env.NOIR_NETWORK_MODE
 const enabledChainFeatureFlags = import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS
 const evmProviderEnabled = enabledChainFeatureFlags.includes('chain.evm')
 const bitcoinProviderEnabled = enabledChainFeatureFlags.includes('chain.bitcoin')
@@ -256,6 +261,25 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
     throw new ProviderRpcError({ code: -32602, message: 'Invalid provider request.' })
   }
 
+  return requestBridge({
+    type: 'NOIR_REQUEST',
+    chainId,
+    payload: {
+      method: args.method,
+      ...(args.params === undefined ? {} : { params: args.params })
+    }
+  })
+}
+
+function requestBridge(
+  message:
+    | { readonly type: 'NOIR_GET_NETWORK_MODE' }
+    | {
+        readonly type: 'NOIR_REQUEST'
+        readonly chainId: ProviderChain
+        readonly payload: ProviderRequestArguments
+      }
+): Promise<unknown> {
   return new Promise<unknown>((resolve, reject) => {
     const requestId = generateRequestId()
     let settled = false
@@ -284,16 +308,7 @@ async function requestProvider(chainId: ProviderChain, args: ProviderRequestArgu
     void bridgeReady.then(() => {
       if (settled) return
       window.postMessage(
-        {
-          target: 'noir-content-script',
-          type: 'NOIR_REQUEST',
-          requestId,
-          chainId,
-          payload: {
-            method: args.method,
-            ...(args.params === undefined ? {} : { params: args.params })
-          }
-        },
+        { ...message, target: 'noir-content-script', requestId },
         window.location.origin
       )
     })
@@ -528,6 +543,25 @@ function createSolanaPublicKey(address: string): SolanaPublicKey {
   })
 }
 
+function readNearPublicKey(publicKey: unknown): string | null {
+  if (typeof publicKey !== 'string') return null
+  try {
+    if (publicKey.startsWith('ml-dsa-65:')) {
+      decodeBase58(
+        publicKey.slice('ml-dsa-65:'.length),
+        NEAR_ML_DSA_65_PUBLIC_KEY_BYTES,
+        NEAR_ML_DSA_65_PUBLIC_KEY_BASE58_CHARACTERS
+      )
+      return publicKey
+    }
+    if (!publicKey.startsWith('ed25519:') || publicKey.length > 128) return null
+    decodeBase58(publicKey.slice('ed25519:'.length), 32)
+    return publicKey
+  } catch {
+    return null
+  }
+}
+
 function readNativeConnectResult(value: unknown, provider: 'Solana'): { readonly address: string }
 function readNativeConnectResult(
   value: unknown,
@@ -557,15 +591,11 @@ function readNativeConnectResult(
     decodeBase58(address, 32)
     return Object.freeze({ address })
   }
-  if (
-    typeof publicKey !== 'string' ||
-    !publicKey.startsWith('ed25519:') ||
-    publicKey.length > 128
-  ) {
+  const parsedPublicKey = readNearPublicKey(publicKey)
+  if (!parsedPublicKey) {
     throw new Error('Noir Wallet returned an invalid NEAR access key.')
   }
-  decodeBase58(publicKey.slice('ed25519:'.length), 32)
-  return Object.freeze({ address, publicKey })
+  return Object.freeze({ address, publicKey: parsedPublicKey })
 }
 
 function readNativeAccounts(value: unknown, provider: 'Solana' | 'NEAR'): readonly string[] {
@@ -598,23 +628,26 @@ function readNearSignedMessage(value: unknown): {
   const publicKey = Reflect.get(value, 'publicKey')
   const signature = Reflect.get(value, 'signature')
   const state = Reflect.get(value, 'state')
+  const parsedPublicKey = readNearPublicKey(publicKey)
+  const signatureLimit =
+    parsedPublicKey?.startsWith('ml-dsa-65:') === true
+      ? NEAR_ML_DSA_65_SIGNATURE_BASE64_CHARACTERS
+      : 256
   if (
     typeof accountId !== 'string' ||
     accountId.length === 0 ||
     accountId.length > 128 ||
-    typeof publicKey !== 'string' ||
-    !publicKey.startsWith('ed25519:') ||
-    publicKey.length > 128 ||
+    !parsedPublicKey ||
     typeof signature !== 'string' ||
     signature.length === 0 ||
-    signature.length > 256 ||
+    signature.length > signatureLimit ||
     (state !== undefined && (typeof state !== 'string' || state.length > 2048))
   ) {
     throw new Error('Noir Wallet returned an invalid NEAR message signature.')
   }
   return Object.freeze({
     accountId,
-    publicKey,
+    publicKey: parsedPublicKey,
     signature,
     ...(state === undefined ? {} : { state })
   })
@@ -716,6 +749,55 @@ function createSolanaProvider(): SolanaProvider {
   return Object.freeze(provider)
 }
 
+function omitUndefinedNearValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitUndefinedNearValue)
+  if (!value || typeof value !== 'object' || value instanceof Uint8Array) return value
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .map(([key, item]) => [key, omitUndefinedNearValue(item)])
+  )
+}
+
+function readNearRequestRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${label} must be an object.`)
+  }
+  return omitUndefinedNearValue(value) as Record<string, unknown>
+}
+
+function assertNearSignerId(signerId: unknown, accountId: string | null): void {
+  if (signerId === undefined) return
+  if (typeof signerId !== 'string' || signerId.length === 0 || signerId.length > 128) {
+    throw new TypeError('NEAR signer account ID is invalid.')
+  }
+  if (accountId === null || signerId !== accountId) {
+    throw new Error('The requested NEAR signer is not authorized.')
+  }
+}
+
+function normalizeNearTransactionRequest(
+  params: unknown,
+  accountId: string | null
+): Readonly<Record<string, unknown>> {
+  const record = readNearRequestRecord(params, 'NEAR transaction')
+  assertNearSignerId(record.signerId, accountId)
+  return Object.freeze({
+    receiverId: record.receiverId,
+    actions: record.actions,
+    ...(typeof record.signerId === 'string' ? { signerId: record.signerId } : {})
+  })
+}
+
+function normalizeNearBatchRequest(
+  params: unknown,
+  accountId: string | null
+): Readonly<{ readonly transactions: unknown }> {
+  const record = readNearRequestRecord(params, 'NEAR batch request')
+  assertNearSignerId(record.signerId, accountId)
+  return Object.freeze({ transactions: record.transactions })
+}
+
 function createNearProvider(): NearProvider {
   const request = (method: string, params: readonly unknown[] = []) =>
     requestProvider('near', { method, params })
@@ -725,6 +807,15 @@ function createNearProvider(): NearProvider {
     const changed = next !== accountId
     accountId = next
     if (changed) emitProviderEvent('near', 'accountChanged', next ?? '')
+  }
+  const currentAccountId = async (params: unknown) => {
+    const signerId =
+      params && typeof params === 'object' && !Array.isArray(params)
+        ? Reflect.get(params, 'signerId')
+        : undefined
+    if (signerId === undefined) return accountId
+    updateAccount(await request('getAccounts'))
+    return accountId
   }
   const provider: NearProvider = {
     async requestSignIn() {
@@ -740,6 +831,7 @@ function createNearProvider(): NearProvider {
     async getAccounts() {
       return readNativeAccounts(await request('getAccounts'), 'NEAR')
     },
+    getNetwork: () => request('getNetwork') as Promise<'near:mainnet' | 'near:testnet'>,
     async signOut() {
       await request('disconnect')
       updateAccount([])
@@ -747,17 +839,28 @@ function createNearProvider(): NearProvider {
     },
     isSignedIn: () => accountId !== null,
     getAccountId: () => accountId,
-    signTransaction: params => request('signTransaction', [params]) as Promise<string>,
-    requestSignTransactions: params =>
-      request('requestSignTransactions', [params]) as Promise<{
+    async signTransaction(params) {
+      return request('signTransaction', [
+        normalizeNearTransactionRequest(params, await currentAccountId(params))
+      ]) as Promise<string>
+    },
+    async requestSignTransactions(params) {
+      return request('requestSignTransactions', [
+        normalizeNearBatchRequest(params, await currentAccountId(params))
+      ]) as Promise<{
         readonly txs: readonly { readonly signedTx: string }[]
-      }>,
-    signAndSendTransaction: params =>
-      request('signAndSendTransaction', [params]) as Promise<Readonly<Record<string, unknown>>>,
-    signAndSendTransactions: params =>
-      request('signAndSendTransactions', [params]) as Promise<
-        readonly Readonly<Record<string, unknown>>[]
-      >,
+      }>
+    },
+    async signAndSendTransaction(params) {
+      return request('signAndSendTransaction', [
+        normalizeNearTransactionRequest(params, await currentAccountId(params))
+      ]) as Promise<Readonly<Record<string, unknown>>>
+    },
+    async signAndSendTransactions(params) {
+      return request('signAndSendTransactions', [
+        normalizeNearBatchRequest(params, await currentAccountId(params))
+      ]) as Promise<readonly Readonly<Record<string, unknown>>[]>
+    },
     async signMessage(params) {
       if (!params || typeof params !== 'object') {
         throw new TypeError('NEAR message parameters are required.')
@@ -803,6 +906,20 @@ function installProviders() {
     : null
   const bitcoinProvider = bitcoinProviderEnabled ? createBitcoinProvider() : null
   const solanaProvider = solanaProviderEnabled ? createSolanaProvider() : null
+  let nearDelegateActionSupport = false
+  async function refreshNearDelegateActionSupport(): Promise<void> {
+    if (!nearProviderEnabled) {
+      nearDelegateActionSupport = false
+      return
+    }
+    try {
+      nearDelegateActionSupport =
+        (await requestProvider('near', { method: 'getDelegateActionSupport', params: [] })) === true
+    } catch {
+      nearDelegateActionSupport = false
+    }
+  }
+
   const nearProvider = nearProviderEnabled ? createNearProvider() : null
   const multichainProvider = createMultichainProvider()
   const noirWalletProvider: NoirWalletProvider = Object.freeze({
@@ -824,8 +941,17 @@ function installProviders() {
     if (source !== window || message?.target !== 'noir-provider' || !isProviderEvent(message))
       return
     const { chainId, eventName, data } = message
-    if (chainId === 'evm') evmProvider?.handleEvent(eventName, data)
-    else emitProviderEvent(chainId, eventName, data)
+    if (chainId === 'evm') return evmProvider?.handleEvent(eventName, data)
+    if (chainId === 'near' && eventName === 'accountsChanged') {
+      void refreshNearDelegateActionSupport().finally(() => {
+        emitProviderEvent(chainId, eventName, data)
+      })
+      return
+    }
+    if (chainId === 'near' && (eventName === 'networkChanged' || eventName === 'disconnect')) {
+      nearDelegateActionSupport = false
+    }
+    emitProviderEvent(chainId, eventName, data)
   })
 
   Object.defineProperty(window, 'noirwallet', {
@@ -835,49 +961,72 @@ function installProviders() {
     enumerable: true
   })
 
-  if (solanaProvider) {
-    registerSolanaWalletStandard({
-      chain: networkMode === 'testnet' ? 'solana:devnet' : 'solana:mainnet',
-      request: (method, params = []) => requestProvider('solana', { method, params }),
-      onAccountCapabilitiesChanged: listener => {
-        addProviderListener('solana', 'accountCapabilitiesChanged', value => {
-          if (!Array.isArray(value)) return
-          listener(
-            value.flatMap(item =>
-              item &&
-              typeof item === 'object' &&
-              typeof item.address === 'string' &&
-              typeof item.signMessage === 'boolean'
-                ? [{ address: item.address, signMessage: item.signMessage }]
-                : []
+  const runtimeNetwork =
+    solanaProvider || nearProvider
+      ? requestBridge({ type: 'NOIR_GET_NETWORK_MODE' }).then(
+          network => (network === 'mainnet' || network === 'testnet' ? network : null),
+          () => null
+        )
+      : null
+
+  if (solanaProvider && runtimeNetwork) {
+    void runtimeNetwork.then(networkMode => {
+      if (networkMode === null) return
+      registerSolanaWalletStandard({
+        chain: networkMode === 'testnet' ? 'solana:devnet' : 'solana:mainnet',
+        request: (method, params = []) => requestProvider('solana', { method, params }),
+        onAccountCapabilitiesChanged: listener => {
+          addProviderListener('solana', 'accountCapabilitiesChanged', value => {
+            if (!Array.isArray(value)) return
+            listener(
+              value.flatMap(item =>
+                item &&
+                typeof item === 'object' &&
+                typeof item.address === 'string' &&
+                typeof item.signMessage === 'boolean'
+                  ? [{ address: item.address, signMessage: item.signMessage }]
+                  : []
+              )
             )
-          )
-        })
-      },
-      onAccountsChanged: listener => {
-        addProviderListener('solana', 'accountsChanged', value => {
-          listener(Array.isArray(value) ? value.filter(item => typeof item === 'string') : [])
-        })
-      }
+          })
+        },
+        onAccountsChanged: listener => {
+          addProviderListener('solana', 'accountsChanged', value => {
+            listener(Array.isArray(value) ? value.filter(item => typeof item === 'string') : [])
+          })
+        }
+      })
     })
   }
 
-  if (nearProvider) {
-    registerNearConnectWallet({
-      network: networkMode,
+  if (nearProvider && runtimeNetwork) {
+    registerNearConnectWallet(runtimeNetwork, {
       version: appVersion,
       connect: async () => {
         const connection = await nearProvider.requestSignIn()
+        await refreshNearDelegateActionSupport()
         return Object.freeze({
           accountId: connection.accountId,
           publicKey: connection.accessKey.publicKey
         })
       },
-      disconnect: () => nearProvider.signOut(),
-      getAccounts: () => nearProvider.getAccounts(),
+      disconnect: async () => {
+        nearDelegateActionSupport = false
+        await nearProvider.signOut()
+      },
+      getAccounts: async () => {
+        const accounts = await nearProvider.getAccounts()
+        await refreshNearDelegateActionSupport()
+        return accounts
+      },
       signAndSendTransaction: input => nearProvider.signAndSendTransaction(input),
       signAndSendTransactions: input => nearProvider.signAndSendTransactions(input),
-      signMessage: input => nearProvider.signMessage(input)
+      signMessage: input => nearProvider.signMessage(input),
+      signDelegateActions: input =>
+        requestProvider('near', { method: 'signDelegateActions', params: [input] }) as Promise<
+          Readonly<{ signedDelegateActions: readonly string[] }>
+        >,
+      supportsDelegateActions: () => nearDelegateActionSupport
     })
   }
 

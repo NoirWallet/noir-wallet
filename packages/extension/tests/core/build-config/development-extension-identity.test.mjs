@@ -5,7 +5,9 @@ import {
   DEVELOPMENT_EXTENSION_PUBLIC_KEY,
   isLocalInstallBuild,
   isMarkedTestBuild,
+  resolveBuildChannel,
   resolveDevelopmentExtensionKey,
+  resolveServiceEnvironment,
   testBuildVersionName
 } from '../../../scripts/lib/extension-build-config.ts'
 
@@ -61,7 +63,6 @@ test.describe('development extension identity', () => {
     // The dev server, and packages built for testers without a channel or as development.
     expect(isMarkedTestBuild({ EXTENSION_DEV_SERVER: '1' })).toBe(true)
     expect(isMarkedTestBuild({})).toBe(true)
-    expect(isMarkedTestBuild({ BUILD_CHANNEL: '' })).toBe(true)
     expect(isMarkedTestBuild({ BUILD_CHANNEL: 'development' })).toBe(true)
     // Store releases, PR previews, and isolated browser-verification builds keep the store marks.
     expect(isMarkedTestBuild({ BUILD_CHANNEL: 'production' })).toBe(false)
@@ -86,4 +87,18 @@ test.describe('development extension identity', () => {
       resolveDevelopmentExtensionKey({ EXTENSION_DEV_SERVER: '1', BUILD_CHANNEL: 'production' })
     ).toThrow('EXTENSION_DEV_SERVER requires BUILD_CHANNEL=development')
   })
+})
+
+test('rejects misspelled build channels instead of bypassing release configuration', () => {
+  expect(resolveBuildChannel(undefined)).toBe('development')
+  expect(() => resolveBuildChannel('')).toThrow(/BUILD_CHANNEL/)
+  expect(() => resolveBuildChannel('prod')).toThrow(/BUILD_CHANNEL/)
+})
+
+test('defaults to production services and permits staging only for non-production channels', () => {
+  expect(resolveServiceEnvironment(undefined, 'development')).toBe('production')
+  expect(resolveServiceEnvironment(undefined, 'beta')).toBe('production')
+  expect(resolveServiceEnvironment('staging', 'beta')).toBe('staging')
+  expect(() => resolveServiceEnvironment('staging', 'production')).toThrow(/SERVICE_ENV=production/)
+  expect(() => resolveServiceEnvironment('testnet', 'development')).toThrow(/SERVICE_ENV/)
 })

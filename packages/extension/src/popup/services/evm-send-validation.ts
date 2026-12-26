@@ -205,7 +205,7 @@ export function getEvmSendPrepareError(error: unknown, nativeSymbol?: string): s
   if (error.code === 'network-unavailable') {
     return 'The network is unavailable. Check your connection and try again.'
   }
-  if (error.code === 'nonce-recovery-required' || error.code === 'nonce-queue-unavailable') {
+  if (error.code === 'nonce-queue-unavailable') {
     return 'Check your pending transactions in Activity before sending.'
   }
   if (error.code === 'account-unavailable') return 'This wallet does not have an EVM account.'

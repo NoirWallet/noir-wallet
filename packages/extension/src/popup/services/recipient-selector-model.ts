@@ -32,6 +32,8 @@ export interface MyAccountRecipientGroupOptions {
   readonly wallets?: readonly WalletItem[]
   readonly includeUnavailableAccounts?: boolean
   readonly includeCurrentAccount?: boolean
+  /** `${walletId}:${accountId}` accounts whose Incognito setup is complete. */
+  readonly incognitoReadyAccountKeys?: ReadonlySet<string>
 }
 
 export function getMyAccountRecipientUnavailableReason(
@@ -77,12 +79,21 @@ export function buildMyAccountRecipientGroups(
   const groups: MyAccountRecipientGroup[] = []
 
   for (const account of catalog.accounts) {
+    const accountKey = recipientAccountKey(account.walletId, account.accountId)
     const network = account.networks.find(candidate => candidate.chain.id === chainId)
     if (!network && !options.includeUnavailableAccounts) continue
 
     const isZcash = network?.chain.family === 'zcash'
     const isEvm = network?.chain.family === 'evm'
-    if (account.active && network && !isZcash && !isEvm && !options.includeCurrentAccount) {
+    const isNear = network?.chain.family === 'near'
+    const showsExecutionAccounts = isEvm || isNear
+    if (
+      account.active &&
+      network &&
+      !isZcash &&
+      !showsExecutionAccounts &&
+      !options.includeCurrentAccount
+    ) {
       continue
     }
 
@@ -99,14 +110,15 @@ export function buildMyAccountRecipientGroups(
       if (preferred) receiveAddresses = [preferred]
     }
     const candidates: readonly MyAccountRecipientAddress[] =
-      isEvm && network
+      showsExecutionAccounts && network
         ? [
             ...receiveAddresses.map(address => ({ ...address, executionMode: 'main' as const })),
-            ...(network.privateExecutionAddress
+            ...(network.privateExecutionAddress &&
+            options.incognitoReadyAccountKeys?.has(accountKey)
               ? [
                   {
                     value: network.privateExecutionAddress,
-                    scheme: 'evm',
+                    scheme: isNear ? 'near' : 'evm',
                     privacy: 'transparent' as const,
                     preferredForReceive: false,
                     executionMode: 'private' as const
@@ -125,7 +137,7 @@ export function buildMyAccountRecipientGroups(
 
     groups.push(
       Object.freeze({
-        key: recipientAccountKey(account.walletId, account.accountId),
+        key: accountKey,
         walletId: account.walletId,
         accountId: account.accountId,
         active: account.active,

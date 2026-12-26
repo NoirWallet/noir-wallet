@@ -16,5 +16,6 @@ export async function requiredRheaEvmApproval(input: {
     input.owner,
     input.executionMode
   )
-  return BigInt(allowanceRaw) >= BigInt(input.approval.amountRaw) ? null : input.approval
+  if (BigInt(allowanceRaw) >= BigInt(input.approval.amountRaw)) return null
+  return input.approval
 }

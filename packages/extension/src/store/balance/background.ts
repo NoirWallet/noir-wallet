@@ -29,6 +29,7 @@ import { refreshConfidentialBalanceSource } from '@/store/balance/confidential-s
 import type { ConfidentialFundingCoordinator } from '@/background/confidential-funding-coordinator'
 import { mapEvmWalletRuntimeError } from '@/background/evm-wallet-runtime-error'
 import { createBackgroundPortfolioCoordinator } from '@/background/portfolio'
+import { runWithSigningHost } from '@/background/hardware/signing-host'
 
 const BALANCE_PORT = 'noir:balances'
 const BALANCE_ALARM = 'noir:balances:refresh'
@@ -149,7 +150,8 @@ export class BalanceStore {
     customNetworks: PortfolioConfiguration[1],
     userAssets: PortfolioConfiguration[2],
     protocolAssets: PortfolioConfiguration[3],
-    settings: PortfolioConfiguration[4]
+    settings: PortfolioConfiguration[4],
+    nearPortfolioOptions?: PortfolioConfiguration[5]
   ): void {
     this.portfolioRecovery.reset()
     this.clearWake()
@@ -161,6 +163,7 @@ export class BalanceStore {
       userAssets,
       protocolAssets,
       settings,
+      nearPortfolioOptions,
       async (model, refresh) => {
         try {
           return (
@@ -281,7 +284,8 @@ export class BalanceStore {
 
   route(
     message: Readonly<Record<string, unknown>>,
-    sendResponse: (response: unknown) => void
+    sendResponse: (response: unknown) => void,
+    sender?: chrome.runtime.MessageSender
   ): boolean {
     if (message.type === 'GET_BITCOIN_ADDRESS_BALANCES') {
       if (!this.options.bitcoinAddressBalancesEnabled) {
@@ -304,7 +308,8 @@ export class BalanceStore {
       sendResponse({ error: createEvmWalletRuntimeError('unavailable') })
       return true
     }
-    void this.readRequest(coordinator, message)
+    const read = () => this.readRequest(coordinator, message)
+    void (sender ? runWithSigningHost(sender, read) : read())
       .then(sendResponse)
       .catch(error => sendResponse(this.mapRequestError(error)))
     return true

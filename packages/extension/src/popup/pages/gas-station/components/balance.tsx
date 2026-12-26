@@ -3,10 +3,11 @@ import { useTranslation } from '@/i18n'
 import { formatFiatAmount } from '@/lib/number-format'
 import { Popover, PopoverContent, PopoverTrigger } from '@/popup/components/ui/popover'
 import { useSettingsStore } from '@/store/settings-store'
-import { gasStationBalanceScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import { GasStationIcon } from '../icons/pump'
 import { PriorityInfoIcon } from '../icons/priority-info'
+import { GasStationMergeBalance } from './merge-balance'
 
 function PriorityUseHelp() {
   const { t } = useTranslation()
@@ -43,10 +44,16 @@ function PriorityUseHelp() {
   )
 }
 
-export function GasStationBalance({ available }: { available: string }) {
+export function GasStationBalance({
+  available,
+  onMerged
+}: {
+  available: string
+  onMerged?: () => void
+}) {
   const { t } = useTranslation()
-  const { network, walletId, accountId } = useGasStationAccountScope()
-  const scope = walletId && accountId ? gasStationBalanceScope(network, walletId, accountId) : null
+  const { network, walletId } = useGasStationAccountScope()
+  const scope = walletId ? gasStationNetworkScope(network) : null
   const priorityUse = useSettingsStore(state =>
     Boolean(scope && state.gasStationPriorityUseScopes[scope])
   )
@@ -69,9 +76,14 @@ export function GasStationBalance({ available }: { available: string }) {
       <div className="flex size-14 items-center justify-center rounded-full bg-[#00D18A]/20 text-[#00D18A]">
         <GasStationIcon />
       </div>
-      <p className="mt-5 text-[32px] font-medium leading-[42px]">
-        {formatFiatAmount(available, { showSign: true })}
-      </p>
+      <div className="flex items-end">
+        <p className="mt-5 text-[32px] font-medium leading-[42px]">
+          {formatFiatAmount(available, { showSign: true })}
+        </p>
+        <div className="mb-1">
+          <GasStationMergeBalance onMerged={onMerged} />
+        </div>
+      </div>
       <h2 className="text-sm font-medium leading-[18px] text-[#A7A9AF]">
         {t('gasStation.gasBalance')}
       </h2>

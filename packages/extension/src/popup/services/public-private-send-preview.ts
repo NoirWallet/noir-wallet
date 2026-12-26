@@ -1,4 +1,17 @@
 import { ZEC_ZCASH_ASSET } from '@/config/intents'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  decodeNearContractId,
+  isNearPortfolioContractId,
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  nearFungibleAssetId
+} from '@/core/chains/near/near-portfolio-assets'
+import {
+  nearDirectCatalogToken,
+  nearDirectQuoteAsset,
+  nearQuoteCatalogProtocolAssetId
+} from '@/core/chains/near/near-incognito-move'
 import type { FundingSource, Network } from '@/types/wallet'
 import { normalizeZcashTransparentRecipient } from '@/core/zcash/address'
 import {
@@ -21,6 +34,99 @@ import {
   isConfidentialSwapDestinationSupported
 } from '@/popup/services/swap-page-model'
 
+function isNearMainnetPortfolioWalletAsset(assetId: string): boolean {
+  if (assetId === NEAR_MAINNET_NATIVE_ASSET_ID) return true
+  const marker = '/nep141:'
+  const split = assetId.indexOf(marker)
+  if (!assetId.startsWith(`${NEAR_MAINNET_CHAIN_ID}/`) || split < 0) return false
+  const contractId = decodeNearContractId(assetId.slice(split + marker.length))
+  return (
+    isNearPortfolioContractId(contractId) &&
+    assetId === nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, contractId)
+  )
+}
+
+function canonicalNearAccountId(value: string): string | null {
+  try {
+    const accountId = parseNearAccountId(value)
+    return accountId === value ? accountId : null
+  } catch {
+    return null
+  }
+}
+
+function sameNearDirectToken(left: RheaSwapToken, right: RheaSwapToken): boolean {
+  return (
+    left.assetId === right.assetId &&
+    left.blockchain === right.blockchain &&
+    left.rheaChainId === right.rheaChainId &&
+    left.rheaAddress === right.rheaAddress &&
+    left.decimals === right.decimals &&
+    left.isNative === right.isNative
+  )
+}
+
+function resolveNearPublicPrivateSendQuotePair(input: {
+  readonly assetId: string
+  readonly chainId: string
+  readonly sender: string
+  readonly portfolio: PortfolioReadModel
+  readonly receiveTargets: AdditionalReceiveTargetsView
+  readonly sourceTokens: readonly RheaSwapToken[]
+  readonly destinationTokens: readonly RheaSwapToken[]
+}): Readonly<{
+  sourceToken: RheaSwapToken
+  destinationToken: RheaSwapToken
+}> | null {
+  if (input.chainId !== NEAR_MAINNET_CHAIN_ID) return null
+  const asset = input.portfolio.assets.find(candidate => candidate.asset.id === input.assetId)
+  if (!asset || asset.asset.chainId !== input.chainId) return null
+  const contractId =
+    asset.asset.kind === 'token' && asset.asset.reference
+      ? decodeNearContractId(asset.asset.reference)
+      : ''
+  const quoteAsset = nearDirectQuoteAsset({
+    ...asset.asset,
+    catalogProtocolAssetId: contractId
+      ? nearQuoteCatalogProtocolAssetId(contractId, [
+          ...input.sourceTokens.map(token => token.assetId),
+          ...input.destinationTokens.map(token => token.assetId)
+        ])
+      : null
+  })
+  if (!quoteAsset) return null
+  const sourceToken = nearDirectCatalogToken(input.sourceTokens, quoteAsset)
+  if (!sourceToken || sourceToken.rheaChainId !== 'near') return null
+  const source = resolveWalletOwnedQuoteAsset(sourceToken, input.portfolio, input.receiveTargets)
+  const publicSource = source
+    ? selectWalletOwnedQuoteAssetExecution(source, 'main', undefined, true)
+    : null
+  if (
+    publicSource?.family !== 'near' ||
+    publicSource.asset.asset.id !== input.assetId ||
+    publicSource.chain.chain.id !== input.chainId ||
+    publicSource.refundAddress !== input.sender
+  ) {
+    return null
+  }
+  const listedDestination = nearDirectCatalogToken(input.destinationTokens, quoteAsset)
+  const destinationToken =
+    listedDestination &&
+    sameNearDirectToken(listedDestination, sourceToken) &&
+    (isConfidentialSwapDestinationSupported(listedDestination) ||
+      listedDestination.rheaChainId === 'near')
+      ? listedDestination
+      : sourceToken
+  if (
+    !sameNearDirectToken(destinationToken, sourceToken) ||
+    (!isConfidentialSwapDestinationSupported(destinationToken) &&
+      destinationToken.rheaChainId !== 'near')
+  ) {
+    return null
+  }
+  return Object.freeze({ sourceToken, destinationToken })
+}
+
 export function resolvePublicPrivateSendQuotePair(input: {
   readonly assetId: string
   readonly chainId: string
@@ -33,6 +139,9 @@ export function resolvePublicPrivateSendQuotePair(input: {
   sourceToken: RheaSwapToken
   destinationToken: RheaSwapToken
 }> | null {
+  if (input.chainId === NEAR_MAINNET_CHAIN_ID) {
+    return resolveNearPublicPrivateSendQuotePair(input)
+  }
   const requested = resolveWalletSwapSourceToken(
     input.assetId,
     input.sourceTokens,
@@ -127,6 +236,13 @@ interface PublicPrivateSendPreviewIdentity {
 export function createPublicPrivateSendPreviewKey(
   input: PublicPrivateSendPreviewIdentity
 ): string | null {
+  const nearMainnet = input.chainId === NEAR_MAINNET_CHAIN_ID
+  const sender = nearMainnet ? canonicalNearAccountId(input.sender) : input.sender
+  const recipient = nearMainnet
+    ? canonicalNearAccountId(input.recipient)
+    : /^0x[0-9a-fA-F]{40}$/.test(input.recipient)
+      ? input.recipient
+      : null
   if (
     input.network !== 'mainnet' ||
     !input.walletId ||
@@ -136,8 +252,8 @@ export function createPublicPrivateSendPreviewKey(
     !input.assetId ||
     !input.assetReference ||
     !input.chainId ||
-    !input.sender ||
-    !/^0x[0-9a-fA-F]{40}$/.test(input.recipient) ||
+    !sender ||
+    !recipient ||
     !/^[1-9]\d*$/.test(input.amountRaw) ||
     !Number.isInteger(input.assetDecimals) ||
     input.assetDecimals < 0 ||
@@ -154,8 +270,8 @@ export function createPublicPrivateSendPreviewKey(
     input.assetReference,
     input.assetDecimals,
     input.chainId,
-    input.sender.toLowerCase(),
-    input.recipient,
+    nearMainnet ? sender : sender.toLowerCase(),
+    recipient,
     input.amountRaw,
     input.slippage,
     input.quoteMode,
@@ -171,6 +287,11 @@ export function buildPublicPrivateSendPreviewRequest(
     readonly destinationToken: RheaSwapToken
   }
 ) {
+  // isConfidentialSwapDestinationSupported lists Zcash and EVM only. NEAR direct quotes use rhea chain "near".
+  const nearMainnetDestination =
+    input.chainId === NEAR_MAINNET_CHAIN_ID &&
+    input.sourceToken.rheaChainId === 'near' &&
+    input.destinationToken.rheaChainId === 'near'
   const key = createPublicPrivateSendPreviewKey(input)
   if (
     !key ||
@@ -178,7 +299,11 @@ export function buildPublicPrivateSendPreviewRequest(
     input.sourceToken.rheaChainId !== input.destinationToken.rheaChainId ||
     input.sourceToken.rheaAddress !== input.destinationToken.rheaAddress ||
     input.sourceToken.decimals !== input.destinationToken.decimals ||
-    !isConfidentialSwapDestinationSupported(input.destinationToken)
+    !(
+      nearMainnetDestination ||
+      (input.chainId !== NEAR_MAINNET_CHAIN_ID &&
+        isConfidentialSwapDestinationSupported(input.destinationToken))
+    )
   ) {
     return null
   }
@@ -215,9 +340,17 @@ function isPositiveRouteAmount(amount: string): boolean {
   return /^\d+(?:\.\d+)?$/.test(amount) && /[1-9]/.test(amount)
 }
 
-function normalizePublicPrivateSendRecipient(assetId: string, recipient: string): string | null {
+function normalizePublicPrivateSendRecipient(
+  { assetId, network }: PublicPrivateSendScope,
+  recipient: string
+): string | null {
   if (assetId === ZEC_ZCASH_ASSET) {
     return normalizeZcashTransparentRecipient(recipient, 'mainnet')
+  }
+  if (assetId.startsWith(`${NEAR_MAINNET_CHAIN_ID}/`)) {
+    return network === 'mainnet' && isNearMainnetPortfolioWalletAsset(assetId)
+      ? canonicalNearAccountId(recipient)
+      : null
   }
   return /^eip155:[1-9][0-9]*\//.test(assetId) &&
     /^0x[0-9a-fA-F]{40}$/.test(recipient) &&
@@ -277,7 +410,7 @@ export function buildPublicPrivateSendPath(
     PublicPrivateFunding
 ): string {
   assertRoutableAssetId(input.assetId)
-  const recipient = normalizePublicPrivateSendRecipient(input.assetId, input.recipient)
+  const recipient = normalizePublicPrivateSendRecipient(input, input.recipient)
   const funding = publicPrivateFunding(input, input.fundingSource, input.sourceAddress)
   if (
     !recipient ||
@@ -329,10 +462,7 @@ function parseScopedPublicPrivacyDraft(
     'amount'
   ]
   if (required.some(key => searchParams.getAll(key).length !== 1)) return null
-  const recipient = normalizePublicPrivateSendRecipient(
-    scope.assetId,
-    searchParams.get('recipient') ?? ''
-  )
+  const recipient = normalizePublicPrivateSendRecipient(scope, searchParams.get('recipient') ?? '')
   const amount = searchParams.get('amount') ?? ''
   const funding = publicPrivateFunding(
     scope,

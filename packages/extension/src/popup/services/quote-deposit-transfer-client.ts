@@ -1,4 +1,5 @@
 import type { PortfolioAssetView, PortfolioChainView, PortfolioReadModel } from '@/core/portfolio'
+import { privateIdentityPolicy } from '@/core/accounts/execution-identity'
 import {
   addEvmL1FeeWei,
   type EvmFeeEstimate,
@@ -21,6 +22,7 @@ import type {
 } from '@/core/services/rhea-swap'
 import {
   getRheaSwapQuoteDeadline,
+  isPrivateWithdrawPurpose,
   RHEA_SWAP_CHAIN_CATALOG,
   rheaFeePurpose,
   resolveRheaSwapCanonicalAssetId
@@ -30,13 +32,31 @@ import {
   type AssetProtocolSourceMapping
 } from '@/core/prices/asset-market-mappings'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { buildAccountKey } from '@/core/wallet/account-scope'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
+import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
+import { isSidePanelSurface } from '@/lib/extension-display-mode'
+import { signWalletPczt, usesWalletSigning } from './wallet-signing'
+import {
+  openHardwareSignAndWait,
+  openHardwareSignTab,
+  openMultichainHardwareSignTab
+} from '@/lib/hardware-tab'
+import type { SendTransactionParams, TransactionResult } from '@/popup/hooks/useTransaction'
+import type { Network } from '@/types/wallet'
+import {
+  getNetworkExecutionCapabilities,
+  type AccountNetworksView
+} from './account-networks-client'
 import { InsufficientBalanceError } from '@/lib/errors'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import {
   createAssetId,
   createAssetRegistry,
   createInitialProductChainRegistry,
+  getBitcoinChainId,
   getBundledInitialProductAssetDefinitions,
+  getZcashChainId,
   parseAssetDisplayMetadata,
   parseAssetId,
   parseChainId
@@ -62,7 +82,7 @@ import {
   resolveIntentsEvmAssets,
   resolveIntentsEvmChainId
 } from '@/core/services/intents-evm-assets'
-import type { BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
+import { BITCOIN_ADDRESS_POLICY, type BitcoinSupportedAddressType } from '@/core/chains/bitcoin'
 import { resolveIntentsWalletAsset } from '@/core/services/intents-wallet-assets'
 import {
   solanaWalletClient,
@@ -76,8 +96,145 @@ import {
   type NearTransferSubmission,
   type NearWalletClient
 } from './near-wallet-client'
+import { selectEvmQuoteAssetExecution } from './evm-quote-asset-execution'
+import { selectNearQuoteAssetExecution } from './near-quote-asset-execution'
 
 export type QuoteDepositExecutionMode = 'main' | 'private'
+
+export function getQuoteDepositCapabilities(
+  account: AccountNetworksView | null | undefined,
+  network: Network,
+  bitcoinAddressType?: BitcoinSupportedAddressType
+) {
+  const source = account?.active ? account.walletSource : undefined
+  const { interactionRequired, zcash } = getAccountExecutionCapabilities(source)
+  const bitcoin =
+    (source?.kind === 'software' ||
+      (source?.kind === 'private-key' && source.bitcoinNetwork === network) ||
+      (interactionRequired && bitcoinAddressType === 'p2wpkh')) &&
+    BITCOIN_ADDRESS_POLICY.importDiscovery.some(
+      target => target.addressType === bitcoinAddressType
+    ) &&
+    getNetworkExecutionCapabilities(account, getBitcoinChainId(network), 'main', network)
+      .transaction
+  const supported =
+    zcash.supported &&
+    getNetworkExecutionCapabilities(account, getZcashChainId(network), 'main', network).transaction
+  return { bitcoin, zcash: { ...zcash, supported }, interactionRequired }
+}
+
+type DepositOutcome =
+  | (TransactionResult & { monitored?: boolean })
+  | { step: 'sync-required' }
+  | { step: 'interaction-required' }
+  | { step: 'refresh-fee' }
+  | { step: 'cancelled' }
+  | { step: 'timeout' }
+
+export async function submitZcashQuoteDeposit(
+  scope: {
+    network: Network
+    walletId: string
+    accountId: string
+    account: AccountNetworksView | null | undefined
+  },
+  payment: SendTransactionParams,
+  send: (input: SendTransactionParams) => Promise<TransactionResult | { step: 'sync-required' }>
+): Promise<DepositOutcome> {
+  const { network, walletId, accountId, account } = scope
+  if (!account?.active || account.walletId !== walletId || account.accountId !== accountId) {
+    throw new Error('Swap account changed. Review again.')
+  }
+  const { interactionRequired, zcash } = getQuoteDepositCapabilities(account, network)
+  const {
+    to,
+    amount,
+    displayTo,
+    quoteBinding,
+    monitorParams,
+    fromType,
+    marginalFeeZats,
+    feeQuoteId,
+    feeTier
+  } = payment
+  if (
+    !zcash.supported ||
+    (fromType === 'bonsai' && !zcash.bonsai) ||
+    (interactionRequired &&
+      network === 'mainnet' &&
+      quoteBinding?.recipientType === 'CONFIDENTIAL_INTENTS' &&
+      !zcash.restrictedDestinations)
+  ) {
+    throw new Error('Zcash funding is unavailable for this account')
+  }
+  const unavailable = getFundingSourceUnavailableReason(zcash.keySource, fromType)
+  if (unavailable) throw new Error(unavailable)
+  if (
+    !quoteBinding ||
+    quoteBinding.depositAddress !== to ||
+    (quoteBinding.fundingSource !== undefined && quoteBinding.fundingSource !== fromType) ||
+    (monitorParams && monitorParams.depositAddress !== to)
+  ) {
+    throw new Error('Swap quote changed. Review again.')
+  }
+  const expectedAccountKey = buildAccountKey(network, walletId, accountId)
+  if (!interactionRequired) return send({ ...payment, txType: 'swap', expectedAccountKey })
+  if (!feeQuoteId || !marginalFeeZats) return { step: 'refresh-fee' }
+  const request = {
+    kind: 'swap' as const,
+    walletId,
+    accountId,
+    to,
+    amount,
+    displayTo,
+    quoteBinding,
+    monitorParams,
+    fundingSource: fromType,
+    marginalFeeZats,
+    feeQuoteId,
+    feeTier
+  }
+  if (usesWalletSigning(account.walletSource)) {
+    const txHash = await signWalletPczt({
+      request,
+      title: 'Swap',
+      network: network === 'testnet' ? 'Zcash Testnet' : 'Zcash'
+    })
+    return { step: 'success', txHash, accountKey: expectedAccountKey, monitored: true }
+  }
+  if (!isSidePanelSurface(window.location.search)) {
+    await openHardwareSignTab(request)
+    return { step: 'interaction-required' }
+  }
+  const result = await openHardwareSignAndWait(request)
+  if (result.status !== 'success') return { step: result.status }
+  if (result.accountKey !== expectedAccountKey)
+    throw new Error('Swap account changed. Review again.')
+  return {
+    step: 'success',
+    txHash: result.txHash,
+    transactionId: result.transactionId,
+    accountKey: result.accountKey,
+    monitored: true
+  }
+}
+
+export async function openQuoteDepositInteraction(
+  submission: QuoteDepositTransferSubmission,
+  fromSidePanel = false
+) {
+  if (
+    (submission.family !== 'bitcoin' && submission.family !== 'evm') ||
+    submission.value.status !== 'external-signature-required'
+  ) {
+    throw new Error('Swap signing request is unavailable')
+  }
+  return openMultichainHardwareSignTab(
+    submission.value.transactionId,
+    submission.family,
+    fromSidePanel
+  )
+}
 
 interface WalletOwnedQuoteAssetBase {
   readonly sourceAssetId: string
@@ -182,6 +339,7 @@ export interface QuoteDepositTransferClient {
     readonly rheaSwapBinding?: RheaSwapTransactionBinding
     readonly feeTier?: NetworkFeeTier
     readonly executionMode?: QuoteDepositExecutionMode
+    readonly stationPaysGas?: boolean
   }) => Promise<PreparedQuoteDepositTransfer>
   readonly approve: (
     prepared: PreparedQuoteDepositTransfer
@@ -225,6 +383,9 @@ export function createRheaSwapBinding(input: {
     provider: 'rhea-cross-chain-dex',
     kind: 'swap',
     ...(rheaFeePurpose(input.purpose) === 'send' ? { userAction: 'transfer' } : {}),
+    ...(isPrivateWithdrawPurpose(input.purpose)
+      ? { balanceTransfer: 'withdraw', refundDomain: 'shield' }
+      : {}),
     quoteHandle: input.quote.quoteHandle,
     executionId: input.review.executionId,
     router: input.review.router,
@@ -451,54 +612,37 @@ export function resolveWalletOwnedQuoteAsset(
   return null
 }
 
-function selectEvmBalance(
-  asset: PortfolioAssetView,
-  mode: QuoteDepositExecutionMode,
-  publicOnly: boolean
-): PortfolioAssetView | null {
-  const selectedRaw =
-    mode === 'private'
-      ? (asset.balance.privateOnchainRaw ?? asset.balance.privateRaw)
-      : (asset.balance.mainRaw ?? (publicOnly ? asset.balance.availableRaw : undefined))
-  if (selectedRaw === undefined) return null
-  return Object.freeze({
-    ...asset,
-    balance: Object.freeze({
-      ...asset.balance,
-      totalRaw: selectedRaw,
-      spendableRaw: selectedRaw,
-      availableRaw: selectedRaw
-    })
-  })
+export function resolvePrivateQuoteAddress(
+  target: AdditionalReceiveTargetView | null,
+  addresses: ReadonlyMap<string, string>
+): string | undefined {
+  if (!target || target.kind !== target.chain.family) return undefined
+  const address = addresses.get(target.chain.id)
+  return privateIdentityPolicy(target.chain)?.isAddress(address, [{ value: target.address }])
+    ? address
+    : undefined
 }
 
 export function selectWalletOwnedQuoteAssetExecution(
   source: WalletOwnedQuoteAsset,
   mode: QuoteDepositExecutionMode,
-  privateExecutionAddress?: string,
+  privateAddresses?: ReadonlyMap<string, string>,
   publicOnly = false
 ): WalletOwnedQuoteAsset | null {
-  if (source.family !== 'evm') return mode === 'main' ? source : null
-  const asset = selectEvmBalance(source.asset, mode, publicOnly)
-  const networkFeeAsset = selectEvmBalance(source.networkFeeAsset, mode, publicOnly)
-  if (!asset || !networkFeeAsset) return null
-  let refundAddress = source.refundAddress
-  if (mode === 'private') {
-    if (
-      !privateExecutionAddress ||
-      !/^0x[0-9a-fA-F]{40}$/.test(privateExecutionAddress) ||
-      privateExecutionAddress.toLowerCase() === source.refundAddress.toLowerCase()
-    ) {
-      return null
+  const privateExecutionAddress = privateAddresses?.get(source.chain.chain.id)
+  switch (source.family) {
+    case 'evm':
+      return selectEvmQuoteAssetExecution(source, mode, privateExecutionAddress, publicOnly)
+    case 'near':
+      return selectNearQuoteAssetExecution(source, mode, privateExecutionAddress)
+    case 'bitcoin':
+    case 'solana':
+      return mode === 'main' ? source : null
+    default: {
+      const unsupported: never = source
+      return unsupported
     }
-    refundAddress = privateExecutionAddress
   }
-  return Object.freeze({
-    ...source,
-    asset,
-    networkFeeAsset,
-    refundAddress
-  })
 }
 
 export function resolveWalletQuoteReceiveTarget(
@@ -663,6 +807,15 @@ function assertAmountRaw(value: string): string {
   return value
 }
 
+function assertQuoteDepositMode(
+  source: WalletOwnedQuoteAsset,
+  mode: QuoteDepositExecutionMode = 'main'
+) {
+  if (source.family === 'bitcoin' && !selectWalletOwnedQuoteAssetExecution(source, mode)) {
+    throw new Error('Bitcoin quote deposits require a public account')
+  }
+}
+
 function evmMaximumFeeRaw(estimate: Pick<EvmFeeEstimate, 'maximumFeeWei' | 'l1FeeWei'>): bigint {
   return BigInt(addEvmL1FeeWei(estimate.maximumFeeWei, estimate.l1FeeWei))
 }
@@ -689,6 +842,7 @@ export function createQuoteDepositTransferClient(options: {
 }): QuoteDepositTransferClient {
   const client: QuoteDepositTransferClient = {
     estimateMaximum: async input => {
+      assertQuoteDepositMode(input.source, input.executionMode)
       const availableRaw = BigInt(input.source.asset.balance.availableRaw)
       if (availableRaw <= 0n) throw new Error('The source wallet has no available balance')
 
@@ -795,13 +949,16 @@ export function createQuoteDepositTransferClient(options: {
           amountRaw: probeAmountRaw
         })
         try {
-          const maximumFeeRaw =
+          const prepaidFeeRaw =
             'debit' in review
               ? review.debit.maximumFeeRaw
               : review.graph.root.intent?.feeLimit?.amountRaw
-          if (maximumFeeRaw === undefined || !/^(0|[1-9][0-9]*)$/.test(maximumFeeRaw))
+          if (prepaidFeeRaw === undefined || !/^(0|[1-9][0-9]*)$/.test(prepaidFeeRaw))
             throw new Error('The maximum estimate has no valid network fee')
-          const feeRaw = BigInt(maximumFeeRaw)
+          const displayedFeeRaw = review.graph.root.intent?.networkFee?.amountRaw ?? prepaidFeeRaw
+          if (!/^(0|[1-9][0-9]*)$/.test(displayedFeeRaw))
+            throw new Error('The maximum estimate has no valid network fee')
+          const feeRaw = BigInt(prepaidFeeRaw)
           const summary = review.review.summary
           const reserveRaw = 'debit' in review ? BigInt(review.debit.storageReserveRaw) : 0n
           const actionDepositRaw =
@@ -824,7 +981,7 @@ export function createQuoteDepositTransferClient(options: {
           }
           return Object.freeze({
             amountRaw: amountRaw.toString(),
-            networkFeeRaw: feeRaw.toString(),
+            networkFeeRaw: displayedFeeRaw,
             networkFeeSymbol: input.source.networkFeeAsset.metadata.symbol,
             networkFeeDecimals: input.source.networkFeeAsset.metadata.decimals
           })
@@ -864,6 +1021,7 @@ export function createQuoteDepositTransferClient(options: {
       }
     },
     prepare: async input => {
+      assertQuoteDepositMode(input.source, input.executionMode)
       const amountRaw = assertAmountRaw(input.amountRaw)
       const bindingCount = [input.nearIntentsBinding, input.rheaSwapBinding].filter(Boolean).length
       if (bindingCount !== 1) {
@@ -911,7 +1069,10 @@ export function createQuoteDepositTransferClient(options: {
             recipient: input.depositAddress,
             amountRaw
           },
-          { nearIntentsBinding }
+          {
+            nearIntentsBinding,
+            ...(input.stationPaysGas === true ? { stationPaysGas: true } : {})
+          }
         )
         return Object.freeze({ family: 'near' as const, source: input.source, review })
       }

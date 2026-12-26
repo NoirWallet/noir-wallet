@@ -11,6 +11,7 @@ import type {
 import type { SwapToken } from '@/core/services/intents-api'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import type { SigningSummary } from '@/core/keyring/domain'
+import type { ExecutionAccount } from '@/core/accounts/execution-identity'
 import type { TransactionGraph } from '@/core/transactions/domain'
 import type { FundingSource } from '@/types/wallet'
 import {
@@ -23,17 +24,31 @@ import {
   NOIR_SWAP_REFERRAL,
   type RheaFeePurpose
 } from '@/config/intents'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
+import {
+  isNearFungibleContractId,
+  NEAR_MAINNET_CHAIN_ID,
+  NEAR_MAINNET_NATIVE_ASSET_ID,
+  NEAR_MAINNET_WRAPPED_ASSET_ID,
+  nearFungibleAssetId,
+  nearOperationProtocolAssetId,
+  parseNearChainBridgeProtocolAssetId
+} from '@/core/chains/near/near-portfolio-assets'
 import { createInitialProductChainRegistry, getZcashChainId } from '@/core/chains/registry'
 import {
   getEvmRouteAssetIdentity,
   getPrivateCrossChainTransferAssetGroup
 } from '@/core/chains/cross-chain-asset-group'
+import {
+  assertNearPrivateQuoteRoute,
+  assertPrivateSwapDestination
+} from './rhea-swap-near-private-route'
 
 const RAW_AMOUNT_PATTERN = /^(0|[1-9][0-9]{0,77})$/
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const MAXIMUM_STRING_LENGTH = 512
 
-export interface PrivateSwapAccountRoute {
+export interface PrivateSwapAccountRoute extends Partial<ExecutionAccount> {
   readonly walletId: string
   readonly accountId: string
   readonly networks: readonly {
@@ -109,6 +124,20 @@ export function rheaSwapReferral(purpose?: PrivateQuotePurpose): string {
   return NOIR_SWAP_REFERRAL
 }
 
+type PrivateQuoteSourceFamily = 'evm' | 'zcash' | 'near' | 'other'
+
+function privateQuoteSourceFamily(fromChain: string): PrivateQuoteSourceFamily {
+  if (/^[1-9]\d*$/.test(fromChain)) return 'evm'
+  switch (fromChain) {
+    case 'zcash':
+      return 'zcash'
+    case 'near':
+      return 'near'
+    default:
+      return 'other'
+  }
+}
+
 /** Referral persisted on a quote. Cross-chain cover matches same-chain Public Send. */
 export function rheaSwapQuoteReferral(
   purpose: PrivateQuotePurpose | undefined,
@@ -142,6 +171,9 @@ export function publicConfidentialRefundViewer(
       ? { chainFamily: 'zcash', walletAddress, signingMode: 'transparent' }
       : undefined
   }
+  if (fromChain === 'near') {
+    return { chainFamily: 'near', walletAddress }
+  }
   if (/^0x[0-9a-f]{40}$/i.test(walletAddress)) {
     const privateRefund =
       purpose === 'private-transfer' ||
@@ -157,6 +189,52 @@ export function publicConfidentialRefundViewer(
 }
 
 export function assertPrivateQuoteRoute(
+  request: Pick<
+    QuoteRequest,
+    'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut' | 'sender' | 'recipient' | 'confidentiality'
+  >,
+  account: PrivateSwapAccountRoute | null,
+  purpose: PrivateQuotePurpose,
+  scope?: RheaSwapQuoteScope,
+  zcashChecks?: ZcashReceiverLookup
+): void {
+  const family = privateQuoteSourceFamily(request.fromChain)
+  switch (family) {
+    case 'near':
+      assertNearPrivateQuoteRoute(
+        request,
+        account,
+        purpose,
+        nearPrivateQuoteScope(scope),
+        assertEstablishedPrivateQuoteRoute,
+        getPrivateWithdrawAsset
+      )
+      return
+    case 'evm':
+    case 'zcash':
+    case 'other':
+      assertEstablishedPrivateQuoteRoute(request, account, purpose, scope, zcashChecks)
+      return
+    default: {
+      const unsupported: never = family
+      throw new Error(`Unsupported private quote family: ${JSON.stringify(unsupported)}`)
+    }
+  }
+}
+
+function nearPrivateQuoteScope(scope: RheaSwapQuoteScope | undefined) {
+  if (!scope) return undefined
+  const fundingSource = scope.zcashFundingSource
+  return {
+    walletId: scope.walletId,
+    accountId: scope.accountId,
+    ...(fundingSource === 'transparent' || fundingSource === 'shielded'
+      ? { zcashFundingSource: fundingSource }
+      : {})
+  }
+}
+
+function assertEstablishedPrivateQuoteRoute(
   request: Pick<
     QuoteRequest,
     'fromChain' | 'toChain' | 'tokenIn' | 'tokenOut' | 'sender' | 'recipient' | 'confidentiality'
@@ -186,9 +264,14 @@ export function assertPrivateQuoteRoute(
   )?.addresses
   const zcash = zcashAccountOwnership(account, zcashAddresses, zcashChecks)
   const hasZcashFundingScope = hasRheaZcashFundingScope(request.fromChain, purpose)
+  const shieldedPrivateSender =
+    purpose === 'private-swap' && request.fromChain === 'zcash' && request.sender.startsWith('u1')
   if (
     !isRheaQuoteFundingScopeValid(request.fromChain, purpose, fundingSource) ||
-    (hasZcashFundingScope && !zcash.ownsRefundAddress(fundingSource, request.sender))
+    (hasZcashFundingScope &&
+      (shieldedPrivateSender
+        ? fundingSource !== 'shielded' || !zcash.ownsShielded(request.sender)
+        : !zcash.ownsRefundAddress(fundingSource, request.sender)))
   ) {
     throw new Error('Swap funding source does not match the quoted Zcash account.')
   }
@@ -255,6 +338,13 @@ export function assertPrivateQuoteRoute(
       ) {
         throw new Error('Confidential funding must stay in this Account.')
       }
+      if (purpose === 'public-private-move' && request.fromChain !== request.toChain) {
+        const origin = getPrivateWithdrawAsset(request.fromChain, request.tokenIn)
+        const target = getPrivateWithdrawAsset(request.toChain, request.tokenOut)
+        if (!origin || !target || origin.group !== target.group) {
+          throw new Error('Confidential funding must stay in this Account.')
+        }
+      }
       return
     }
     const recipient = request.recipient ?? ''
@@ -291,24 +381,28 @@ export function assertPrivateQuoteRoute(
     return
   }
   if (purpose === 'private-cross-chain-withdraw') {
-    const destination = account.networks.find(
-      network => network.chainId === `eip155:${request.toChain}`
-    )
-    const recipient = request.recipient?.toLowerCase()
+    const destinationChainId =
+      request.toChain === 'near'
+        ? NEAR_MAINNET_CHAIN_ID
+        : /^[1-9]\d*$/.test(request.toChain)
+          ? `eip155:${request.toChain}`
+          : undefined
+    const destination = destinationChainId
+      ? account.networks.find(network => network.chainId === destinationChainId)
+      : undefined
     const origin = getPrivateWithdrawAsset(request.fromChain, request.tokenIn)
     const target = getPrivateWithdrawAsset(request.toChain, request.tokenOut)
+    const recipientMatches =
+      request.toChain === 'near'
+        ? nearPublicRecipient(request.recipient, destination)
+        : evmPublicRecipient(request.recipient, destination)
     if (
       !scope ||
       request.fromChain === request.toChain ||
       !origin ||
       !target ||
       origin.group !== target.group ||
-      origin.namespace !== target.namespace ||
-      !recipient ||
-      !/^0x[0-9a-f]{40}$/.test(recipient) ||
-      /^0x0{40}$/.test(recipient) ||
-      !destination?.addresses?.some(address => address.value.toLowerCase() === recipient) ||
-      destination.privateExecutionAddress?.toLowerCase() === recipient
+      !recipientMatches
     ) {
       throw new Error('Cross-chain Withdraw must stay in this Account and asset.')
     }
@@ -335,6 +429,10 @@ export function assertPrivateQuoteRoute(
     ) {
       throw new Error('Private Move must stay in this Account and asset.')
     }
+    return
+  }
+  if (purpose === 'private-swap' && request.toChain === 'near') {
+    assertPrivateSwapDestination(request, account)
     return
   }
   if (purpose === 'private-swap' && request.toChain === 'zcash') {
@@ -365,9 +463,95 @@ export function isEvmNativeQuoteAddress(chain: string, address: string): boolean
   ]).has(address.toLowerCase())
 }
 
+export function sameQuotedAccount(left: string, right: string | undefined, chain: string): boolean {
+  if (typeof right !== 'string') return false
+  if (chain !== 'near') return left.toLowerCase() === right.toLowerCase()
+  try {
+    const canonicalLeft = parseNearAccountId(left)
+    const canonicalRight = parseNearAccountId(right)
+    return canonicalLeft === left && canonicalRight === right && canonicalLeft === canonicalRight
+  } catch {
+    return false
+  }
+}
+
+export function samePrivateWithdrawAsset(assetId: string, resolvedId: string | undefined): boolean {
+  if (!resolvedId) return false
+  if (assetId === resolvedId) return true
+  return (
+    (assetId === NEAR_MAINNET_NATIVE_ASSET_ID && resolvedId === NEAR_MAINNET_WRAPPED_ASSET_ID) ||
+    (assetId === NEAR_MAINNET_WRAPPED_ASSET_ID && resolvedId === NEAR_MAINNET_NATIVE_ASSET_ID)
+  )
+}
+
+function evmPublicRecipient(
+  recipient: string | undefined,
+  destination: PrivateSwapAccountRoute['networks'][number] | undefined
+): boolean {
+  const value = recipient?.toLowerCase()
+  return Boolean(
+    value &&
+    /^0x[0-9a-f]{40}$/.test(value) &&
+    !/^0x0{40}$/.test(value) &&
+    destination?.addresses?.some(address => address.value.toLowerCase() === value) &&
+    destination.privateExecutionAddress?.toLowerCase() !== value
+  )
+}
+
+function nearPublicRecipient(
+  recipient: string | undefined,
+  destination: PrivateSwapAccountRoute['networks'][number] | undefined
+): boolean {
+  if (!recipient || !sameQuotedAccount(recipient, recipient, 'near')) return false
+  if (destination?.privateExecutionAddress === recipient) return false
+  return Boolean(destination?.addresses?.some(address => address.value === recipient))
+}
+
+function getNearPrivateWithdrawAsset(token: AssetRef) {
+  const address =
+    token.address === 'near' || token.address === 'native' ? 'wrap.near' : token.address
+  if (token.isNative === true && address !== 'wrap.near') return null
+  if (address === 'wrap.near') {
+    const group = getPrivateCrossChainTransferAssetGroup({
+      chainId: NEAR_MAINNET_CHAIN_ID,
+      namespace: 'slip44',
+      reference: '397'
+    })
+    return group ? { group, namespace: 'slip44' as const, id: NEAR_MAINNET_NATIVE_ASSET_ID } : null
+  }
+  const bridgeContract = parseNearChainBridgeProtocolAssetId(address)
+  const contractId = bridgeContract ?? address
+  if (bridgeContract) {
+    if (
+      nearOperationProtocolAssetId({
+        contractId: bridgeContract,
+        catalogProtocolAssetId: address
+      }) !== address
+    ) {
+      return null
+    }
+  } else if (!isNearFungibleContractId(contractId)) {
+    return null
+  }
+  const asset = {
+    chainId: NEAR_MAINNET_CHAIN_ID,
+    namespace: 'nep141' as const,
+    reference: contractId
+  }
+  const group = getPrivateCrossChainTransferAssetGroup(asset)
+  return group
+    ? {
+        group,
+        namespace: asset.namespace,
+        id: nearFungibleAssetId(NEAR_MAINNET_CHAIN_ID, contractId)
+      }
+    : null
+}
+
 export function getPrivateWithdrawAsset(chain: ChainRef, token: AssetRef) {
+  if (token.chain !== chain) return null
+  if (chain === 'near') return getNearPrivateWithdrawAsset(token)
   if (
-    token.chain !== chain ||
     !RHEA_SWAP_CHAIN_CATALOG.some(item => item.apiChainId === chain && item.walletFamily === 'evm')
   )
     return null
@@ -638,6 +822,40 @@ export interface RheaSwapQuoteView {
   readonly expiresAt: number | null
 }
 
+export type OmniAccountAction =
+  | { kind: 'check' }
+  | { kind: 'create'; token: 'USDC' | 'USDT'; maxAmount: string }
+  | { kind: 'upgrade'; maxAmount: string }
+
+export interface OmniSetupFee {
+  readonly token: 'USDC' | 'USDT'
+  readonly amount: string
+  readonly decimals: number
+  readonly balance?: string
+}
+
+export interface OmniPaymentTransaction {
+  readonly chainId: string
+  readonly hash: string
+}
+
+export type OmniAccountState =
+  | { kind: 'ready'; mcaAccountId: string }
+  | { kind: 'create'; fees: readonly OmniSetupFee[] }
+  | { kind: 'upgrade'; amount: string }
+  | { kind: 'creating'; transaction?: OmniPaymentTransaction }
+  | { kind: 'upgrading' }
+
+export type OmniAccountResult =
+  | Exclude<OmniAccountState, { kind: 'ready' }>
+  | {
+      kind: 'ready'
+      quote: RheaSwapQuoteView
+      payloadFingerprint: string
+      mcaAccountId: string
+      sender: string
+    }
+
 export interface RheaSwapRouteView {
   readonly index: number
   readonly router: string
@@ -756,6 +974,10 @@ export interface RheaSwapNearTransactionBatchReview {
   readonly summaries: readonly SigningSummary[]
   readonly payloadFingerprint: string
   readonly expiresAt: number
+  /** Expected burned NEAR gas for the transactions this review will sign. */
+  readonly networkFeeYocto: string
+  readonly storageReserveYocto: string
+  readonly attachedDepositsYocto: string
 }
 
 export interface RheaSwapSignedOrderResult {

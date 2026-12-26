@@ -69,26 +69,6 @@ export type EvmDappConfirmation =
       readonly copyText: string | null
     }
 
-export function evmDappConfirmationTitle(confirmation: EvmDappConfirmation): string {
-  switch (confirmation.kind) {
-    case 'spending-cap-transaction':
-    case 'spending-cap-signature':
-      return 'Spending cap request'
-    case 'sending':
-      return 'Sending'
-    case 'transaction-request':
-      return 'Transaction request'
-    case 'signature-request':
-      return 'Signature request'
-    default:
-      return assertNever(confirmation)
-  }
-}
-
-function assertNever(value: never): never {
-  return value
-}
-
 function validDecimals(decimals: number): boolean {
   return Number.isInteger(decimals) && decimals >= 0 && decimals <= 255
 }

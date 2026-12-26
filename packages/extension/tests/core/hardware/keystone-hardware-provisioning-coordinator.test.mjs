@@ -1,14 +1,26 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
-import { createMultiAccountsHardwareCredential } from '../../../src/core/wallet/hardware-wallet-data.ts'
+import {
+  createMultiAccountsHardwareCredential,
+  createZcashHardwareCredential
+} from '../../../src/core/wallet/hardware-wallet-data.ts'
 import { unwrapHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/credential-envelope-authentication.ts'
-import { KeystoneHardwareProvisioningCoordinator } from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
+import {
+  KeystoneHardwareProvisioningCoordinator,
+  newKeystoneZcashIdentity
+} from '../../../src/infrastructure/keyring/keystone-hardware-provisioning-coordinator.ts'
 import { verifyActiveHardwareCredentialInventory } from '../../../src/infrastructure/keyring/active-hardware-credential-inventory.ts'
 import { CredentialPasswordChangeCoordinator } from '../../../src/infrastructure/keyring/migration/credential-password-change-coordinator.ts'
+import { CredentialRemovalCoordinator } from '../../../src/infrastructure/keyring/migration/credential-removal-coordinator.ts'
 import { readHardwareCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/hardware-credential-password-change.ts'
 import { decodeV1EncryptedCredentialEnvelope } from '../../../src/infrastructure/keyring/migration/v1-credential-envelope.ts'
 import { InMemoryCredentialRepository } from '../../../src/infrastructure/persistence/repositories/in-memory-credential-repository.ts'
+import {
+  HardwareEvmSigningContextResolver,
+  keystonePrivateConfirmation,
+  provisionHardwarePrivateAccount
+} from '../../../src/infrastructure/keyring/hardware-evm-signing-context.ts'
 
 const PASSWORD = 'keystone-provisioning-password'
 const CREATED_AT = 1_700_000_000_000
@@ -106,6 +118,151 @@ function input(credential = multiCoinCredential(), displayName = 'Keystone Multi
   return { credential, displayName, password: PASSWORD, network: 'mainnet' }
 }
 
+async function signingContext() {
+  const { coordinator, credentialRepository, storageRepository } = setup()
+  const credential = multiCoinCredential({
+    publicKey: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798',
+    includeBitcoin: false
+  })
+  await coordinator.provision(input(credential))
+  const snapshot = await activeSnapshot(storageRepository)
+  const account = snapshot.chainAccounts.find(item => item.scope.chainId === 'eip155:1')
+  const credentials = {
+    getUnlockEpoch: async () => 'unlocked',
+    getProvisioningPassword: async () => PASSWORD
+  }
+  const resolver = new HardwareEvmSigningContextResolver({
+    credentialRepository,
+    storageRepository,
+    credentials,
+    network: 'mainnet'
+  })
+  return { account, credentials, resolver }
+}
+
+test('authenticates the stored Keystone public export and returns its exact path, address and fingerprint', async () => {
+  const { account, credentials, resolver } = await signingContext()
+  const expected = {
+    vendor: 'keystone',
+    derivationPath: "m/44'/60'/0'/0/0",
+    masterFingerprintHex: 'e9181cf3',
+    address: '0x7e5f4552091a69125d5dfcb7b8c2659029395bdf'
+  }
+  await expect(resolver.resolve(account)).resolves.toEqual(expected)
+  await expect(resolver.resolve(account, 'main')).resolves.toEqual(expected)
+  credentials.getProvisioningPassword = async () => 'wrong-password'
+  await expect(resolver.resolve(account)).rejects.toThrow()
+})
+
+test('fails closed while locked or when the active Keystone ChainAccount was substituted', async () => {
+  const { account, credentials, resolver } = await signingContext()
+  await expect(
+    resolver.resolve({
+      ...account,
+      identity: { ...account.identity, value: '0x1111111111111111111111111111111111111111' }
+    })
+  ).rejects.toThrow(/metadata mismatch/)
+  credentials.getUnlockEpoch = async () => null
+  await expect(resolver.resolve(account)).rejects.toThrow(/locked/)
+})
+
+test('requires matching Keystone Public and hardened target keys before binding across EVM chains', async context => {
+  const { coordinator, credentialRepository, storageRepository } = setup()
+  const credential = multiCoinCredential({
+    publicKey: '02f0e62263b1f3c571b79167cd6a9a1e092abdf166fb8da0b1449b22e18bc2ca6c'
+  })
+  const request = { ...input(credential), evmChainIds: ['eip155:1', 'eip155:10'] }
+  await coordinator.provision(request)
+  const snapshot = await activeSnapshot(storageRepository)
+  const [account, otherChain] = snapshot.chainAccounts.filter(item =>
+    item.scope.chainId.startsWith('eip155:')
+  )
+  let epoch = 'unlocked'
+  const options = {
+    credentialRepository,
+    storageRepository,
+    network: 'mainnet',
+    credentials: {
+      getUnlockEpoch: async () => epoch,
+      getProvisioningPassword: async () => PASSWORD
+    }
+  }
+  const resolver = new HardwareEvmSigningContextResolver(options)
+  const main = await resolver.resolve(account)
+  const scan = {
+    protocol: 'crypto-multi-accounts-v1',
+    masterFingerprintHex: 'e9181cf3',
+    keys: [
+      {
+        derivationPath: "m/44'/60'/0'",
+        publicKeyHex: PUBLIC_KEY,
+        chainCodeHex: CHAIN_CODE,
+        sourceFingerprintHex: 'e9181cf3'
+      },
+      {
+        derivationPath: "m/44'/60'/1000000'/0/0",
+        publicKeyHex: SECOND_PUBLIC_KEY,
+        sourceFingerprintHex: 'e9181cf3'
+      }
+    ]
+  }
+  const bind = (accountExport, confirmKeystone) =>
+    provisionHardwarePrivateAccount(options, account, {
+      epoch,
+      enabled: true,
+      available: () => true,
+      withAccountLock: commit => commit(),
+      resolveConfirmation: vendor =>
+        vendor === 'keystone' &&
+        keystonePrivateConfirmation(
+          async () => accountExport,
+          (_account, ...args) => confirmKeystone(...args)
+        )
+    })
+  await expect(resolver.resolve(account, 'private')).rejects.toThrow(/not configured/)
+  await expect(bind(credential.accountExport)).rejects.toThrow(/Incognito EVM keys/)
+  await expect(bind({ ...scan, keys: [scan.keys[1]] })).rejects.toThrow(/Public address/)
+  await expect(bind({ ...scan, masterFingerprintHex: '12345678' })).rejects.toThrow(/fingerprint/)
+  await expect(
+    bind({ ...scan, keys: [{ ...scan.keys[0], publicKeyHex: SECOND_PUBLIC_KEY }, scan.keys[1]] })
+  ).rejects.toThrow(/Public address/)
+  await expect(
+    bind(scan, async () => {
+      epoch = 'new-session'
+    })
+  ).rejects.toThrow(/session changed/)
+  await expect(
+    bind(scan, async (_candidate, _validate, expiresAt) => {
+      context.mock.method(Date, 'now', () => expiresAt)
+    })
+  ).rejects.toThrow(/expired/)
+  context.mock.restoreAll()
+  expect(await resolver.readPrivateAddress(account)).toBeUndefined()
+  const expected = {
+    address: '0x2ef1f47e3244806c0faf4bd42d96cd1e05aeffec',
+    derivationPath: "m/44'/60'/1000000'/0/0",
+    masterFingerprintHex: 'e9181cf3'
+  }
+  const commit = storageRepository.commit.bind(storageRepository)
+  context.mock.method(storageRepository, 'commit', async (...args) => {
+    await commit(...args)
+    throw new Error('interrupted after pointer switch')
+  })
+  await expect(
+    bind(scan, async candidate => expect(candidate).toMatchObject(expected))
+  ).rejects.toThrow(/interrupted after pointer switch/)
+  context.mock.restoreAll()
+  expect((await coordinator.provision(request)).status).toBe('already-committed')
+  expect(await credentialRepository.findIncompleteJournal('migrate')).toBeNull()
+  const reopened = new HardwareEvmSigningContextResolver(options)
+  expect(await reopened.readPrivateAddress(otherChain)).toBe(expected.address)
+  expect(await resolver.resolve(account, 'private')).toEqual({ vendor: 'keystone', ...expected })
+  expect(await resolver.resolve(account)).toEqual(main)
+  epoch = null
+  await expect(reopened.readPrivateAddress(otherChain)).rejects.toThrow(/locked/)
+  await expect(resolver.resolve(account)).rejects.toThrow(/locked/)
+})
+
 async function activeSnapshot(storageRepository) {
   const pointer = await storageRepository.getActivePointer()
   expect(pointer).not.toBeNull()
@@ -115,6 +272,72 @@ async function activeSnapshot(storageRepository) {
 }
 
 test.describe('Keystone hardware provisioning coordinator', () => {
+  test('binds a nonzero Zcash account to its native credential and rejects a different export on reconnect', async () => {
+    const { coordinator, credentialRepository, storageRepository } = setup()
+    const data = { ufvk: 'uview1keystone', seedFingerprintHex: 'ab'.repeat(32), accountHdIndex: 3 }
+    const credential = createZcashHardwareCredential(data)
+    const identity = await newKeystoneZcashIdentity(credential, 'mainnet')
+    const request = {
+      ...input(credential, 'Keystone Zcash'),
+      zcashProjection: {
+        ...identity,
+        addresses: { fullUnified: 'u1full', shielded: 'u1shielded', transparent: 't1test' }
+      }
+    }
+    await expect(coordinator.provision(input(credential))).rejects.toThrow(/verified Zcash/)
+    const result = await coordinator.provision(request)
+    const snapshot = await activeSnapshot(storageRepository)
+    expect(result.keyDomainId).toBe(identity.walletId)
+    expect(result.accountIds).toEqual([identity.accountId])
+    expect(snapshot.accounts[0].accountIndex).toBe(3)
+    expect(snapshot.chainAccounts[0]).toMatchObject({
+      scope: { keyDomainId: identity.walletId, accountId: identity.accountId },
+      derivation: { path: "m/32'/133'/3'" },
+      identity: { value: 'u1full' }
+    })
+    expect(
+      await verifyActiveHardwareCredentialInventory(credentialRepository, snapshot, PASSWORD)
+    ).toBe(1)
+    expect((await coordinator.provision(request)).status).toBe('already-committed')
+    await expect(
+      coordinator.provision({
+        ...request,
+        credential: createZcashHardwareCredential({ ...data, ufvk: 'uview1different' })
+      })
+    ).rejects.toThrow(/does not match/)
+    expect(storageRepository.commits).toHaveLength(1)
+  })
+
+  test('reimports the same Keystone Wallet without reactivating its retired credential', async () => {
+    const { coordinator, credentialRepository, storageRepository } = setup()
+    const original = await coordinator.provision(input())
+    const previous = (await activeSnapshot(storageRepository)).keyDomains[0].credentialRef
+    const other = multiCoinCredential({
+      fingerprint: '01020304',
+      publicKey: SECOND_PUBLIC_KEY,
+      includeBitcoin: false
+    })
+    await coordinator.provision(input(other, 'Second Keystone'))
+    await new CredentialRemovalCoordinator({
+      credentialRepository,
+      storageRepository
+    }).removeWallet(original.keyDomainId)
+    const restored = await coordinator.provision(input())
+    expect(restored.keyDomainId).toBe(original.keyDomainId)
+    expect(restored.accountIds).toEqual(original.accountIds)
+    const snapshot = await activeSnapshot(storageRepository)
+    const current = snapshot.keyDomains.find(domain => domain.id === original.keyDomainId)
+    expect(current.credentialRef).not.toBe(previous)
+    const activation = await credentialRepository.validateForActivation(
+      previous,
+      original.keyDomainId
+    )
+    expect(activation.status).toBe('retired')
+    expect(
+      await verifyActiveHardwareCredentialInventory(credentialRepository, snapshot, PASSWORD)
+    ).toBe(2)
+  })
+
   test('atomically provisions EVM and BIP-84 Bitcoin Account 0 from one Multi-Coin QR', async () => {
     const { coordinator, credentialRepository, storageRepository } = setup()
     const credential = multiCoinCredential()
@@ -237,15 +460,6 @@ test.describe('Keystone hardware provisioning coordinator', () => {
     })
 
     const result = await passwordChange.changePassword({
-      discovery: {
-        status: 'empty',
-        source: 'none',
-        currentWalletId: null,
-        currentAccountId: null,
-        wallets: [],
-        issues: []
-      },
-      credentialEnvelopes: {},
       currentPassword: PASSWORD,
       newPassword,
       chains: {

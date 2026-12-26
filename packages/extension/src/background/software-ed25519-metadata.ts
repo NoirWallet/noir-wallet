@@ -8,7 +8,14 @@ import {
 import { parseSolanaPublicKey } from '@/core/chains/solana'
 import type { Network } from '@/types'
 import type { DerivedEd25519NetworkAccount } from '@/infrastructure/keyring/network-account-metadata-coordinator'
-import { createConfiguredNearRpcClient, discoverNearAccounts } from '@/infrastructure/chains/near'
+import {
+  applyNearNamedAccountDiscovery,
+  applyPinnedNearIdentity,
+  createConfiguredNearRpcClient,
+  discoverNearAccounts,
+  type DiscoverNearAccountsInput,
+  type NearAccountDiscoveryResult
+} from '@/infrastructure/chains/near'
 import { BackgroundMultichainTransport } from '@/infrastructure/keyring/multichain/background-transport'
 import { formatWalletLogPrefix } from '@/lib/logger'
 import {
@@ -31,6 +38,70 @@ export interface DeriveSoftwareEd25519MetadataInput {
   readonly network: Network
   readonly solanaEnabled: boolean
   readonly nearEnabled: boolean
+  readonly nearAccountPresence?: SoftwareNearAccountPresence
+  readonly nearIdentityPin?: PinnedNearIdentity | null
+  readonly nearIdentity?: PinnedNearIdentity
+}
+
+export type SoftwareNearAccountPresence = 'new' | 'current' | 'other-network'
+
+export interface PinnedNearIdentity {
+  readonly address: string
+  readonly implicitAddress: string | null
+}
+
+export function softwareNearAccountPresence(
+  nearChainIds: readonly string[],
+  targetChainId: string
+): SoftwareNearAccountPresence {
+  if (nearChainIds.includes(targetChainId)) return 'current'
+  if (nearChainIds.length > 0) return 'other-network'
+  return 'new'
+}
+
+export async function resolveSoftwareNearAccount(input: {
+  readonly network: Network
+  readonly chainId: string
+  readonly presence: SoftwareNearAccountPresence
+  readonly derived: DerivedEd25519NetworkAccount
+  readonly pin: PinnedNearIdentity | null
+  readonly keyDomainId?: string
+  readonly fetchImpl?: typeof fetch
+  readonly rpc?: DiscoverNearAccountsInput['rpc']
+}): Promise<DerivedEd25519NetworkAccount | undefined> {
+  if (input.network === 'mainnet' && input.pin) {
+    return applyPinnedNearIdentity(input.derived, input.pin)
+  }
+  if (input.presence === 'current') return undefined
+  if (input.presence === 'other-network') {
+    return Object.freeze({
+      ...input.derived,
+      implicitAddress: input.derived.address,
+      accountIds: Object.freeze([input.derived.address]),
+      namedAccountDiscovery: 'unavailable'
+    })
+  }
+  let discovered: NearAccountDiscoveryResult | null = null
+  try {
+    discovered = await discoverNearAccounts({
+      network: input.network,
+      publicKey: input.derived.publicKey,
+      rpc:
+        input.rpc ??
+        createConfiguredNearRpcClient({
+          chainId: input.chainId,
+          rpcUrl: getNearNetworkConfig(input.network).rpcUrl
+        }),
+      ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl })
+    })
+  } catch (error) {
+    const prefix =
+      input.keyDomainId === undefined
+        ? ''
+        : `${formatWalletLogPrefix('Wallet', input.keyDomainId)} `
+    console.warn(`${prefix}NEAR named account discovery failed; using the implicit account`, error)
+  }
+  return applyNearNamedAccountDiscovery(input.derived, discovered)
 }
 
 function toMetadata(
@@ -131,7 +202,7 @@ export async function deriveSoftwareEd25519NetworkMetadata(
       input.network === 'mainnet' ? 'mainnet' : 'devnet'
     ).chainId
     const nearChainId = getNearNetworkConfig(input.network).chainId
-    ;[solana, near] = await Promise.all([
+    const [solanaResult, nearResult] = await Promise.allSettled([
       input.solanaEnabled
         ? commandClient.execute(
             {
@@ -152,7 +223,7 @@ export async function deriveSoftwareEd25519NetworkMetadata(
               )
             }
           )
-        : undefined,
+        : Promise.resolve(undefined),
       input.nearEnabled
         ? commandClient.execute(
             {
@@ -173,33 +244,26 @@ export async function deriveSoftwareEd25519NetworkMetadata(
               )
             }
           )
-        : undefined
+        : Promise.resolve(undefined)
     ])
+    if (solanaResult.status === 'rejected') throw solanaResult.reason
+    if (nearResult.status === 'rejected') throw nearResult.reason
+    solana = solanaResult.value
+    near = nearResult.value
   } finally {
     await commandClient.destroy()
   }
   if (near) {
-    try {
-      const discovered = await discoverNearAccounts({
-        network: input.network,
-        publicKey: near.publicKey,
-        rpc: createConfiguredNearRpcClient({
+    near = input.nearIdentity
+      ? applyPinnedNearIdentity(near, input.nearIdentity)
+      : await resolveSoftwareNearAccount({
+          network: input.network,
           chainId: near.chainId,
-          rpcUrl: getNearNetworkConfig(input.network).rpcUrl
+          presence: input.nearAccountPresence ?? 'new',
+          derived: near,
+          pin: input.nearIdentityPin ?? null,
+          keyDomainId: input.keyDomainId
         })
-      })
-      near = Object.freeze({
-        ...near,
-        address: discovered.primaryAccountId,
-        implicitAddress: discovered.implicitAccountId,
-        accountIds: discovered.accountIds
-      })
-    } catch (error) {
-      console.warn(
-        `${formatWalletLogPrefix('Wallet', input.keyDomainId)} NEAR named account discovery failed; using the implicit account`,
-        error
-      )
-    }
   }
   return Object.freeze({
     ...(solana === undefined ? {} : { solana }),

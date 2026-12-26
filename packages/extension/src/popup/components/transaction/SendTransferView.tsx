@@ -12,6 +12,7 @@ import {
 import { type SendFormAdapter, SendFormActions, SendRouteInfoCard } from './SendInputCards'
 import { SendFormSlot } from './SendFormLayout'
 import { TransactionReviewParty } from './TransactionReviewParty'
+import { GasStationNetworkFee } from '@/popup/pages/gas-station/gas-panel'
 
 type DestinationPicker = Pick<
   ComponentProps<typeof ChainSelector>,
@@ -43,12 +44,18 @@ export function SendTransferScreen({
   )
 }
 
+export interface SendTransferNotice {
+  readonly message: string
+  readonly action?: { readonly label: string; readonly onClick: () => void }
+}
+
 interface SendTransferReviewState {
   readonly recipient: string
   readonly sender: string
   readonly amount: string
   readonly fee: string
   readonly total: string | null
+  readonly registration?: string | null
   readonly asset?: TransactionReviewAsset
   readonly feeContent?: ReactNode
   readonly beforeFeeRows?: readonly TransactionReviewRow[]
@@ -60,7 +67,7 @@ export interface SendTransferViewState {
   readonly family: 'solana' | 'near' | 'bitcoin'
   readonly asset: Pick<
     SendFormAdapter['asset'],
-    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain'
+    'assetId' | 'symbol' | 'icon' | 'nativeChain' | 'blockchain' | 'onSelectAsset'
   >
   readonly networkName: string
   readonly recipientPlaceholder: string
@@ -79,10 +86,12 @@ export interface SendTransferViewState {
   readonly maxDisabled: boolean
   readonly feePreviewLoading: boolean
   readonly previewFee: string
+  readonly previewRegistration?: string | null
   readonly continueDisabled: boolean
   readonly continueLoading: boolean
   readonly approving: boolean
-  readonly error: string | null
+  readonly privacy?: { readonly checked: boolean; readonly onChange: () => void }
+  readonly error: SendTransferNotice | null
   readonly review: SendTransferReviewState | null
   readonly setInputAmount: (value: string) => void
   readonly setInputRecipient: (value: string) => void
@@ -91,6 +100,11 @@ export interface SendTransferViewState {
   readonly continueTransfer: () => Promise<void>
   readonly closeReview: () => Promise<void>
   readonly approveTransfer: () => Promise<void>
+  readonly gasStation?: {
+    readonly preview: import('@/popup/pages/gas-station/gas-panel').GasStationPanelPreviewModel
+    readonly notice: string | null
+    readonly feeUsd: string | null
+  }
 }
 
 export function SendTransferView({
@@ -104,7 +118,7 @@ export function SendTransferView({
   readonly routeInfo?: ComponentProps<typeof SendRouteInfoCard>
   readonly networkSelection?: {
     readonly trigger: Omit<SendFormAdapter['recipient']['network'], 'name'>
-    readonly picker: DestinationPicker
+    readonly picker?: DestinationPicker
   }
 }) {
   const { t } = useTranslation()
@@ -146,30 +160,49 @@ export function SendTransferView({
             notice: state.recipientInvalid ? { message: state.invalidRecipientMessage } : null
           }
         },
-        globalNotice: !state.recipientInvalid && state.error ? { message: state.error } : null,
+        globalNotice:
+          !state.recipientInvalid && state.error
+            ? { message: state.error.message, action: state.error.action }
+            : !state.recipientInvalid && state.gasStation?.notice
+              ? { message: state.gasStation.notice, tone: 'warning' }
+              : null,
         footer: (
           <SendFormActions
             disabled={state.continueDisabled}
             loading={state.continueLoading}
             onContinue={() => void state.continueTransfer()}
+            privacy={state.privacy}
           />
         ),
         children: (
           <SendRouteInfoCard
             networkFee={
-              <span>
-                {state.feePreviewLoading && (
-                  <Icon
-                    icon="lucide:loader-circle"
-                    width={14}
-                    height={14}
-                    className="mr-1 inline animate-spin"
-                  />
-                )}
-                {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
-              </span>
+              state.gasStation ? (
+                <GasStationNetworkFee
+                  preview={state.gasStation.preview}
+                  usd={state.gasStation.feeUsd}
+                  loading={state.feePreviewLoading}
+                />
+              ) : (
+                <span>
+                  {state.feePreviewLoading && (
+                    <Icon
+                      icon="lucide:loader-circle"
+                      width={14}
+                      height={14}
+                      className="mr-1 inline animate-spin"
+                    />
+                  )}
+                  {state.previewFee === '—' ? state.previewFee : `${state.previewFee} ${feeSymbol}`}
+                </span>
+              )
             }
             {...routeInfo}
+            registration={
+              state.previewRegistration
+                ? `${state.previewRegistration} ${feeSymbol}`
+                : routeInfo?.registration
+            }
           />
         )
       }}
@@ -210,12 +243,29 @@ export function SendTransferView({
                 />
               )
             },
+            ...(review.registration
+              ? [
+                  {
+                    label: t('send.registration'),
+                    content: (
+                      <AmountDisplay value={review.registration} symbol={feeSymbol} profile="fee" />
+                    )
+                  }
+                ]
+              : []),
             ...(review.beforeFeeRows ?? []),
             {
               label: t('send.networkFee'),
-              content: review.feeContent ?? (
-                <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
-              )
+              content:
+                review.feeContent ??
+                (state.gasStation ? (
+                  <GasStationNetworkFee
+                    preview={state.gasStation.preview}
+                    usd={state.gasStation.feeUsd}
+                  />
+                ) : (
+                  <AmountDisplay value={review.fee} symbol={feeSymbol} profile="fee" />
+                ))
             },
             ...(review.total !== null
               ? [

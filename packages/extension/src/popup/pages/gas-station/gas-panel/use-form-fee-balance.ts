@@ -1,10 +1,10 @@
 import { addEvmL1FeeWei } from '@/infrastructure/chains/evm'
-import { gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationNetworkScope } from '@/store/gas-station-store'
 import { gasStationApi } from '../api/popup-client'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
 import { createGasStationQuote } from './operation'
-import { referenceTierFreezeUsd } from './fee-display'
+import { gasTokenUsd, referenceTierFreezeUsd } from './fee-display'
 import { useGasFundingPreview } from './use-funding-preview'
 
 export function useGasStationFormFeeBalance(input: {
@@ -18,9 +18,11 @@ export function useGasStationFormFeeBalance(input: {
   /** Optional reference fee for indicative estimates; never replaces the review quote. */
   readonly standardFeeAmountRaw?: string | null
   readonly nativeDecimals?: number
+  readonly payer?: 'token' | 'station'
 }): {
   readonly available: string | null
   readonly freezeUsd: string | null
+  readonly displayUsd: string | null
 } {
   const { chains } = useChains(gasStationApi)
   const standardAmount = input.standardFeeAmountRaw
@@ -37,7 +39,7 @@ export function useGasStationFormFeeBalance(input: {
   })
   const scope =
     input.enabled && input.walletId && input.networkMode === 'mainnet'
-      ? gasStationWalletScope(input.networkMode, input.walletId)
+      ? gasStationNetworkScope(input.networkMode)
       : null
   const { balance } = useBalance(gasStationApi, scope)
   const { quote } = useGasFundingPreview(input.enabled ? operation : null)
@@ -53,8 +55,13 @@ export function useGasStationFormFeeBalance(input: {
       : standardAmount === null
         ? (quote?.estimated_freeze_usd ?? null)
         : null
+  const tokenUsd =
+    quote && selectedAmount && input.nativeDecimals != null
+      ? gasTokenUsd(selectedAmount, input.nativeDecimals, quote.price)
+      : null
   return {
     available: input.enabled ? (balance?.available ?? null) : null,
-    freezeUsd: input.enabled ? freezeUsd : null
+    freezeUsd: input.enabled ? freezeUsd : null,
+    displayUsd: input.enabled ? (input.payer === 'token' ? tokenUsd : freezeUsd) : null
   }
 }

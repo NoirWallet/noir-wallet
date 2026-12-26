@@ -1,28 +1,64 @@
+import { nearPrivateIdentityKind } from '@/core/chains/near/execution-capability'
+import {
+  nearFundingSource,
+  resolveShieldLoginKind,
+  type ShieldLoginKind
+} from '@/core/accounts/confidential-identity'
+import { loadNearMessageKeyFacts } from '@/core/chains/near/near-message-auth'
+import { nearAccessKeyChainId } from '@/core/chains/near/key-capabilities'
 import type { ChainId } from '@/core/chains/domain'
 import { supportsEvmConfidentialShield } from '@/core/chains/evm'
+import { parseNearAccountId } from '@/core/chains/near'
+import { parseChainId } from '@/core/chains/registry'
 import type { ConfidentialSignedPayload } from '@/core/services/confidential-funding'
-import { secp256k1 } from '@noble/curves/secp256k1'
-import { hashMessage, hexToBytes, toHex, type Hex } from 'viem'
-import { publicKeyToAddress } from 'viem/accounts'
-import { parseEvmAccountBinding, type ActiveEvmPortfolioContext } from '@/infrastructure/chains/evm'
+import { base64ToBytes, bytesToBase64 } from '@/lib/bytes'
+import { encodeNearFunctionArgs } from '@/infrastructure/chains/near/near-rpc-codecs'
+import type { NearMultichainSigningClient } from '@/infrastructure/keyring/multichain/near-signing-client'
+import type {
+  NearCommitBroadcastRpc,
+  NearReadRpc
+} from '@/infrastructure/chains/near/near-rpc-types'
+import { assertNearNamedAccountSigningKey } from '@/infrastructure/chains/near/near-named-account-signing-key'
+import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import type {
+  EvmMessageExecution,
+  EvmMessageRequest
+} from '@/infrastructure/keyring/evm-message-signing'
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
 import {
-  assertEvmSigningSummaryMatchesPrepared,
-  assertSignedEvmTransactionMatchesPrepared,
-  createEvmSigningSummary,
-  createEvmSigningPreparePayload,
-  createKeystoneSignedEvmTransaction,
+  resolveIdentity,
+  type EvmIdentityReaders
+} from '@/infrastructure/chains/evm/evm-account-identity'
+import {
+  parseEvmAccountBinding,
+  type ActiveEvmPortfolioContext,
   parsePreparedEvmTransfer,
-  serializePreparedEvmUnsignedTransaction,
   type PreparedEvmTransfer
 } from '@/infrastructure/chains/evm'
-import { parseSigningCommandId } from '@/core/keyring/ports'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import type { HardwareEvmSigningContextResolver } from '@/infrastructure/keyring/hardware-evm-signing-context'
-import type { LedgerEvmSigningRequest, LedgerEvmSigningResponse } from '@/lib/ledger/evm'
-import { digestLedgerPayload, ledgerEvmPersonalSummary } from './ledger-evm-dapp-review'
-import type { LedgerSigningBinding } from './ledger-signing-coordinator'
+import type { EvmTransactionSigning } from '@/infrastructure/keyring/evm-transaction-signing'
 
 const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+const INTENTS_CONTRACT = 'intents.near'
+const ADD_PUBLIC_KEY_GAS = '30000000000000'
+
+export interface ConfidentialNearSigningContext extends ActiveEvmPortfolioContext {
+  readonly accountIndex: number
+  readonly publicKey: string
+}
+
+export interface ConfidentialNearChain {
+  readonly client: Pick<
+    NearMultichainSigningClient,
+    'deriveNearPea' | 'prepare' | 'confirm' | 'cancel'
+  >
+  readonly rpc: Pick<
+    NearReadRpc & NearCommitBroadcastRpc,
+    'viewFunction' | 'getAccessKey' | 'broadcastSignedTransactionAndWait'
+  >
+  readonly chainId: ChainId
+  loadContext(chainId: ChainId): Promise<ConfidentialNearSigningContext | null>
+}
 
 function encodeBase58(bytes: Uint8Array): string {
   if (bytes.length === 0) return ''
@@ -61,7 +97,10 @@ function encodeSignature(bytes: Uint8Array): string {
   return `secp256k1:${encodeBase58(bytes)}`
 }
 
+export type ConfidentialAuthIdentityKind = 'evm' | 'near'
+
 export interface ConfidentialSigningIdentity {
+  readonly kind: ConfidentialAuthIdentityKind
   readonly context: ActiveEvmPortfolioContext
   readonly address: string
   readonly addressIndex: number
@@ -73,96 +112,130 @@ export function requireConfidentialPea(identity: ConfidentialSigningIdentity): s
   return identity.peaAddress
 }
 
-type ShieldDeviceRequest = Extract<
-  LedgerEvmSigningRequest,
-  { kind: 'personal-sign' | 'transaction' }
->
+function assertDepositSource(
+  identity: ConfidentialSigningIdentity,
+  prepared: PreparedEvmTransfer,
+  source: 'public' | 'private' = 'public'
+): 'main' | 'private' {
+  const address = source === 'private' ? requireConfidentialPea(identity) : identity.address
+  if (
+    prepared.from.toLowerCase() !== address.toLowerCase() ||
+    prepared.addressIndex !== identity.addressIndex
+  )
+    throw new Error('Confidential funding deposit does not match the selected account')
+  return source === 'private' ? 'private' : 'main'
+}
 
 export interface ConfidentialHardwareMessageReview {
-  readonly purpose: NonNullable<LedgerSigningBinding['purpose']>
+  readonly purpose: NonNullable<EvmMessageRequest['purpose']>
   readonly validate: () => Promise<void>
 }
 
-type DeviceSigner = Readonly<{
-  resolve: HardwareEvmSigningContextResolver['resolve']
-  request: (
-    vendor: 'ledger' | 'keystone',
-    request: ShieldDeviceRequest,
-    binding: LedgerSigningBinding,
-    masterFingerprintHex?: string
-  ) => Promise<LedgerEvmSigningResponse>
-}>
-
-type HardwareDepositReview = Readonly<{
-  identity: ConfidentialSigningIdentity
-  serialized: string
-  payloadFingerprint: string
-  expiresAt: number
-}>
-
 export class ConfidentialFundingSigner {
-  private readonly hardwareDeposits = new Map<string, HardwareDepositReview>()
-
   constructor(
-    private readonly signer: EvmMultichainSigningClient,
+    private readonly evm: {
+      readonly transactions: EvmTransactionSigning
+      readonly messages: EvmMessageExecution
+      readonly readers: EvmIdentityReaders
+    },
     private readonly loadContext: (chainId: ChainId) => Promise<ActiveEvmPortfolioContext | null>,
-    private readonly runActiveOperation: <T>(
-      operation: () => Promise<T>
-    ) => Promise<T> = operation => operation(),
-    private readonly device?: DeviceSigner
+    private readonly runActiveOperation: <Result>(
+      operation: () => Promise<Result>
+    ) => Promise<Result> = operation => operation(),
+    private readonly nearChain: ConfidentialNearChain | null = null
   ) {}
 
   private async assertCurrentIdentity(
     identity: ConfidentialSigningIdentity,
     chainId: ChainId
-  ): Promise<void> {
+  ): Promise<ActiveEvmPortfolioContext> {
     const current = await this.resolveIdentity(chainId)
     if (
       current.context.chainAccount.scope.keyDomainId !==
         identity.context.chainAccount.scope.keyDomainId ||
       current.context.chainAccount.scope.accountId !==
         identity.context.chainAccount.scope.accountId ||
-      current.address !== identity.address ||
-      current.peaAddress?.toLowerCase() !== identity.peaAddress?.toLowerCase() ||
+      current.kind !== identity.kind ||
+      current.context.keyDomainSource.kind !== identity.context.keyDomainSource.kind ||
+      !sameConfidentialAddress(current.address, identity.address) ||
+      !sameOptionalConfidentialPea(current.peaAddress, identity.peaAddress) ||
       current.addressIndex !== identity.addressIndex ||
       (chainId === identity.context.chainAccount.scope.chainId &&
         (current.context.chainAccount.id !== identity.context.chainAccount.id ||
           current.context.chainAccount.derivation.path !==
             identity.context.chainAccount.derivation.path)) ||
-      (identity.context.keyDomainSource.kind === 'hardware' &&
-        (current.context.generationId !== identity.context.generationId ||
-          current.context.keyDomainSource.kind !== 'hardware' ||
-          current.context.keyDomainSource.vendor !== identity.context.keyDomainSource.vendor))
+      current.context.generationId !== identity.context.generationId
     )
       throw new Error('Active Wallet Account changed before confidential signing')
+    return current.context
   }
 
   async resolveIdentity(chainId: ChainId): Promise<ConfidentialSigningIdentity> {
+    if (parseChainId(chainId).namespace === 'near') return this.resolveNearIdentity(chainId)
+    return this.resolveEvmIdentity(chainId)
+  }
+
+  async nearShieldLoginKind(chainId: ChainId): Promise<ShieldLoginKind | null> {
+    const near = this.nearChain
+    if (!near || near.chainId !== chainId) return null
+    const context = await near.loadContext(chainId)
+    if (!context) return null
+    return this.shieldLoginKind(context, context.accountIndex)
+  }
+
+  private async shieldLoginKind(
+    context: ActiveEvmPortfolioContext,
+    accountIndex: number
+  ): Promise<ShieldLoginKind> {
+    const chainId = context.chainAccount.scope.chainId
+    const nearAccountId =
+      context.chainAccount.identity.kind === 'account-identifier'
+        ? context.chainAccount.identity.value
+        : null
+    const nearChainId = nearAccessKeyChainId(chainId)
+    const facts =
+      nearAccountId && nearChainId
+        ? await loadNearMessageKeyFacts({
+            walletId: context.chainAccount.scope.keyDomainId,
+            accountId: context.chainAccount.scope.accountId,
+            chainId: nearChainId,
+            nearAccountId
+          }).catch(() => null)
+        : null
+    return resolveShieldLoginKind({ walletSource: context.keyDomainSource, accountIndex }, facts)
+  }
+
+  private async resolveEvmIdentity(chainId: ChainId): Promise<ConfidentialSigningIdentity> {
     const context = await this.loadContext(chainId)
     if (!context || !supportsEvmConfidentialShield(context.keyDomainSource)) {
       throw new Error('Confidential funding requires a supported active EVM Account')
     }
     const binding = parseEvmAccountBinding(context.chainAccount, chainId)
-    if (context.keyDomainSource.kind === 'hardware') {
-      if (!this.device) throw new Error('Confidential hardware signing is unavailable')
-      return Object.freeze({
-        context,
-        address: binding.address.toLowerCase(),
-        addressIndex: binding.addressIndex
-      })
-    }
-    const pea = await this.signer.deriveGlobalPea(
-      context.chainAccount.scope.keyDomainId,
-      binding.addressIndex
-    )
-    if (pea.address.toLowerCase() === binding.address.toLowerCase()) {
-      throw new Error('Confidential address must be distinct from the Main address')
-    }
+    const privateIdentity = await resolveIdentity(context, 'private', this.evm.readers)
+    const privateAddress = privateIdentity?.identity.value
+    const enabled = getEvmExecutionCapabilities(context.keyDomainSource, {
+      network: DEFAULT_NETWORK,
+      mode: 'private',
+      bound: Boolean(privateAddress)
+    }).transaction
     return Object.freeze({
+      kind: 'evm' as const,
       context,
       address: binding.address.toLowerCase(),
       addressIndex: binding.addressIndex,
-      peaAddress: pea.address
+      ...(enabled && privateAddress ? { peaAddress: privateAddress } : {})
+    })
+  }
+
+  async assertNamedAccountSigningKey(): Promise<void> {
+    const near = this.nearChain
+    if (!near) return
+    const context = await near.loadContext(near.chainId)
+    if (!context || context.chainAccount.identity.kind !== 'account-identifier') return
+    await assertNearNamedAccountSigningKey({
+      rpc: near.rpc,
+      accountId: context.chainAccount.identity.value,
+      publicKey: context.publicKey
     })
   }
 
@@ -172,56 +245,199 @@ export class ConfidentialFundingSigner {
     readonly payload: string
     readonly expiresAt?: number
     readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
   }): Promise<ConfidentialSignedPayload> {
-    if (input.identity.context.keyDomainSource.kind === 'hardware') {
-      const signature = await this.signHardwarePersonalMessage(input)
-      return Object.freeze({
-        standard: 'erc191',
-        payload: input.payload,
-        signature: encodeSignature(signature)
-      })
+    if (parseChainId(input.chainId).namespace === 'near') return this.signNearMessage(input)
+    const signature = await this.signPersonalMessage(input)
+    return Object.freeze({
+      standard: 'erc191',
+      payload: input.payload,
+      signature: encodeSignature(signature)
+    })
+  }
+
+  async signPersonalMessage(input: {
+    readonly identity: ConfidentialSigningIdentity
+    readonly chainId: ChainId
+    readonly payload: string
+    readonly expiresAt?: number
+    readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
+  }): Promise<Uint8Array> {
+    const { identity, chainId, hardwareReview } = input
+    const validate = async () => {
+      await hardwareReview?.validate()
+      await this.assertCurrentIdentity(identity, chainId)
     }
+    await validate()
+    const request = {
+      mode: 'main' as const,
+      chainId,
+      address: identity.address,
+      message: new TextEncoder().encode(input.payload),
+      expiresAt: input.expiresAt,
+      purpose: hardwareReview?.purpose,
+      clusterTransfer: input.clusterTransfer
+    }
+    const review = await this.evm.messages.prepare(request)
+    try {
+      if (
+        review.scope.keyDomainId !== identity.context.chainAccount.scope.keyDomainId ||
+        review.scope.accountId !== identity.context.chainAccount.scope.accountId ||
+        review.generationId !== identity.context.generationId ||
+        review.summary.review.level === 'blocked'
+      )
+        throw new Error('Confidential signing request cannot be approved')
+      return parseSignature(await this.evm.messages.confirm(request, review, validate))
+    } catch (error) {
+      await this.evm.messages.cancel(review).catch(() => {})
+      throw error
+    }
+  }
+
+  private async resolveNearIdentity(chainId: ChainId): Promise<ConfidentialSigningIdentity> {
+    const near = this.nearChain
+    if (!near || near.chainId !== chainId) {
+      throw new Error('Confidential NEAR signing chain is unavailable')
+    }
+    const context = await near.loadContext(chainId)
+    if (!context || context.chainAccount.identity.kind !== 'account-identifier') {
+      throw new Error('Confidential funding requires an active NEAR Account')
+    }
+    const address = parseNearAccountId(context.chainAccount.identity.value)
+    const accountIndex = context.accountIndex
+    if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
+      throw new Error('Confidential funding requires an active NEAR Account')
+    }
+    const loginKind = await this.shieldLoginKind(context, accountIndex)
+    if (loginKind === 'near-key-unsupported') {
+      throw new Error('Add an Ed25519 key to use this feature.')
+    }
+    const kind = nearPrivateIdentityKind(context.keyDomainSource, accountIndex)
+    if (
+      kind === 'unavailable' &&
+      loginKind !== 'near' &&
+      !nearFundingSource(context.keyDomainSource, accountIndex)
+    )
+      throw new Error('NEAR private execution is unavailable')
+    const pea =
+      kind === 'unavailable'
+        ? null
+        : await near.client
+            .deriveNearPea(context.chainAccount.scope.keyDomainId, accountIndex)
+            .catch(error => {
+              if (kind === 'bound') return null
+              throw error
+            })
+    if (!pea)
+      return Object.freeze({ kind: 'near' as const, context, address, addressIndex: accountIndex })
+    if (pea.address === address) {
+      throw new Error('Confidential address must differ from the NEAR account')
+    }
+    return Object.freeze({
+      kind: 'near' as const,
+      context,
+      address,
+      addressIndex: accountIndex,
+      peaAddress: pea.address
+    })
+  }
+
+  private async signNearMessage(input: {
+    readonly identity: ConfidentialSigningIdentity
+    readonly chainId: ChainId
+    readonly payload: string
+    readonly hardwareReview?: ConfidentialHardwareMessageReview
+    readonly clusterTransfer?: LedgerClusterTransfer
+  }): Promise<ConfidentialSignedPayload> {
+    const near = this.nearChain
+    if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
     return this.runActiveOperation(async () => {
-      await this.assertCurrentIdentity(input.identity, input.chainId)
-      const prepared = await this.signer.prepare(
+      const current = await this.resolveIdentity(input.chainId)
+      const loginKind = await this.shieldLoginKind(current.context, current.addressIndex)
+      if (loginKind === 'near-key-unsupported') {
+        throw new Error('Add an Ed25519 key to use this feature.')
+      }
+      await this.assertNamedAccountSigningKey()
+      if (
+        current.kind !== 'near' ||
+        current.context.chainAccount.scope.keyDomainId !==
+          input.identity.context.chainAccount.scope.keyDomainId ||
+        current.context.chainAccount.scope.accountId !==
+          input.identity.context.chainAccount.scope.accountId ||
+        !sameConfidentialAddress(current.address, input.identity.address) ||
+        !confidentialPeasMatch(current, input.identity) ||
+        current.addressIndex !== input.identity.addressIndex
+      ) {
+        throw new Error('Active Wallet Account changed before confidential signing')
+      }
+      const envelope = parseNep413SigningPayload(input.payload)
+      const nonce = [...base64ToBytes(envelope.nonce)]
+      if (nonce.length !== 32) throw new Error('NEAR confidential message nonce is invalid')
+      const prepared = await near.client.prepare(
         input.identity.context.chainAccount.scope.keyDomainId,
         {
-          kind: 'evm-personal-message',
+          kind: 'near-nep413-message',
           chainId: input.chainId,
-          addressIndex: input.identity.addressIndex,
-          message: new TextEncoder().encode(input.payload)
+          accountIndex: input.identity.addressIndex,
+          request: Object.freeze({
+            chainId: input.chainId,
+            accountIndex: input.identity.addressIndex,
+            accountId: input.identity.address,
+            message: envelope.message,
+            recipient: envelope.recipient,
+            nonce,
+            callbackUrl: null,
+            state: null
+          })
         }
       )
       let consumed = false
       try {
-        if (
-          prepared.execution.kind !== 'internal' ||
-          prepared.operation !== 'message' ||
-          prepared.expiresAt <= Date.now() ||
-          prepared.summary.review.level === 'blocked'
-        ) {
+        if (prepared.operation !== 'message' || prepared.expiresAt <= Date.now()) {
           throw new Error('Confidential signing request cannot be approved')
         }
-        const result = await this.signer.confirm(
+        await input.hardwareReview?.validate()
+        const result = await near.client.confirm(
           input.identity.context.chainAccount.scope.keyDomainId,
-          prepared.commandId
+          prepared.commandId,
+          undefined,
+          input.hardwareReview ? { validate: input.hardwareReview.validate } : undefined,
+          undefined,
+          undefined,
+          input.hardwareReview?.purpose,
+          input.clusterTransfer
         )
         consumed = true
         if (
           result.kind !== 'signature' ||
-          result.signature.encoding !== 'hex' ||
-          result.address?.toLowerCase() !== input.identity.address
+          result.signature.encoding !== 'base64' ||
+          result.address !== input.identity.address ||
+          !result.publicKey
         ) {
-          throw new Error('Confidential signature does not match the Main account')
+          throw new Error('NEAR confidential signature payload is not a NEP-413 signature')
         }
+        const signatureBytes = base64ToBytes(result.signature.value)
+        if (signatureBytes.length !== 64) {
+          throw new Error('NEAR confidential signature payload is not a NEP-413 signature')
+        }
+        const publicKey = result.publicKey.startsWith('ed25519:')
+          ? result.publicKey
+          : `ed25519:${result.publicKey}`
+        await this.ensureNearIntentsPublicKey(input.identity, publicKey)
         return Object.freeze({
-          standard: 'erc191' as const,
-          payload: input.payload,
-          signature: encodeSignature(parseSignature(result.signature.value))
+          standard: 'nep413' as const,
+          payload: Object.freeze({
+            recipient: envelope.recipient,
+            nonce: envelope.nonce,
+            message: envelope.message
+          }),
+          public_key: publicKey,
+          signature: `ed25519:${encodeBase58(signatureBytes)}`
         })
       } finally {
         if (!consumed) {
-          await this.signer
+          await near.client
             .cancel(input.identity.context.chainAccount.scope.keyDomainId, prepared.commandId)
             .catch(() => {})
         }
@@ -229,277 +445,296 @@ export class ConfidentialFundingSigner {
     })
   }
 
+  /**
+   * Hardware order-status proofs stay raw base64. Intent submit uses
+   * ed25519:<base58> and may register the key; this read does neither.
+   * The recipient comes from the status challenge, not intents.near.
+   */
+  async signNearOrderStatus(input: {
+    readonly identity: ConfidentialSigningIdentity
+    readonly chainId: ChainId
+    readonly accountId?: string
+    readonly message: string
+    readonly recipient: string
+    readonly nonce: Uint8Array
+    readonly expiresAt: number
+    readonly validate?: () => Promise<void>
+  }): Promise<{ accountId: string; publicKey: string; signature: string }> {
+    const near = this.nearChain
+    if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
+    const accountId = input.accountId ?? input.identity.address
+    const signingPea =
+      input.identity.peaAddress !== undefined &&
+      accountId === input.identity.peaAddress &&
+      accountId !== input.identity.address
+    if (
+      input.identity.kind !== 'near' ||
+      (accountId !== input.identity.address && !signingPea) ||
+      input.message.length === 0 ||
+      input.message.length > 512 ||
+      !/^[a-z0-9._-]{2,64}$/.test(input.recipient) ||
+      input.nonce.length !== 32 ||
+      !Number.isSafeInteger(input.expiresAt)
+    ) {
+      throw new Error('Confidential order status challenge is invalid')
+    }
+    return this.runActiveOperation(async () => {
+      await this.assertCurrentIdentity(input.identity, input.chainId)
+      if (Date.now() >= input.expiresAt) {
+        throw new Error('Confidential order status challenge expired')
+      }
+      const prepared = await near.client.prepare(
+        input.identity.context.chainAccount.scope.keyDomainId,
+        {
+          kind: signingPea ? 'pea-near-message' : 'near-nep413-message',
+          chainId: input.chainId,
+          accountIndex: input.identity.addressIndex,
+          request: Object.freeze({
+            chainId: input.chainId,
+            accountIndex: input.identity.addressIndex,
+            accountId,
+            message: input.message,
+            recipient: input.recipient,
+            nonce: Array.from(input.nonce),
+            callbackUrl: null,
+            state: null
+          })
+        }
+      )
+      let consumed = false
+      try {
+        const summary = prepared.summary
+        if (
+          prepared.operation !== 'message' ||
+          Date.now() >= Math.min(input.expiresAt, prepared.expiresAt) ||
+          summary.schema !== 'near.nep413-message.v1' ||
+          summary.review.level === 'blocked'
+        ) {
+          throw new Error('Confidential order status challenge cannot be signed')
+        }
+        if (
+          summary.fields.signerId !== accountId ||
+          summary.fields.recipient !== input.recipient ||
+          summary.fields.nonceBase64 !== bytesToBase64(input.nonce) ||
+          summary.fields.message.encoding !== 'utf8' ||
+          summary.fields.message.value !== input.message
+        ) {
+          throw new Error('Confidential order status challenge cannot be signed')
+        }
+        await input.validate?.()
+        if (Date.now() >= Math.min(input.expiresAt, prepared.expiresAt)) {
+          throw new Error('Confidential order status challenge expired')
+        }
+        const result = await near.client.confirm(
+          input.identity.context.chainAccount.scope.keyDomainId,
+          prepared.commandId,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'confidential-order-status'
+        )
+        consumed = true
+        if (
+          result.kind !== 'signature' ||
+          result.signature.encoding !== 'base64' ||
+          result.address !== accountId ||
+          !result.publicKey
+        ) {
+          throw new Error('Confidential order status signature is invalid')
+        }
+        const signatureBytes = base64ToBytes(result.signature.value)
+        if (signatureBytes.length !== 64) {
+          throw new Error('Confidential order status signature is invalid')
+        }
+        return {
+          accountId,
+          publicKey: result.publicKey,
+          signature: result.signature.value
+        }
+      } finally {
+        if (!consumed) {
+          await near.client
+            .cancel(input.identity.context.chainAccount.scope.keyDomainId, prepared.commandId)
+            .catch(() => {})
+        }
+      }
+    })
+  }
+
+  private async ensureNearIntentsPublicKey(
+    identity: ConfidentialSigningIdentity,
+    publicKey: string
+  ): Promise<void> {
+    // An implicit account's public key is the account id. Named accounts register once.
+    if (/^[0-9a-f]{64}$/i.test(identity.address)) return
+    const near = this.nearChain
+    const context = identity.context
+    if (!near || !('publicKey' in context) || typeof context.publicKey !== 'string') {
+      throw new Error('Confidential NEAR signing chain is unavailable')
+    }
+    if (await this.nearHasPublicKey(identity.address, publicKey)) return
+    const accessKey = await near.rpc.getAccessKey(identity.address, context.publicKey)
+    if (!accessKey) {
+      throw new Error('The derived NEAR access key is not registered on the sender account')
+    }
+    const nonce = BigInt(accessKey.nonce) + 1n
+    const prepared = await near.client.prepare(identity.context.chainAccount.scope.keyDomainId, {
+      kind: 'near-transaction',
+      chainId: near.chainId,
+      accountIndex: identity.addressIndex,
+      transaction: {
+        chainId: near.chainId,
+        accountIndex: identity.addressIndex,
+        signerId: identity.address,
+        receiverId: INTENTS_CONTRACT,
+        nonce: nonce.toString(),
+        blockHash: accessKey.blockHash,
+        actions: [
+          {
+            type: 'functionCall',
+            methodName: 'add_public_key',
+            args: encodeNearFunctionArgs({ public_key: publicKey }),
+            gas: ADD_PUBLIC_KEY_GAS,
+            depositYocto: '1'
+          }
+        ]
+      }
+    })
+    let consumed = false
+    try {
+      const signed = await near.client.confirm(
+        identity.context.chainAccount.scope.keyDomainId,
+        prepared.commandId
+      )
+      consumed = true
+      if (signed.kind !== 'signed-payload' || signed.payload.encoding !== 'base64') {
+        throw new Error('NEAR add_public_key signature is invalid')
+      }
+      await near.rpc.broadcastSignedTransactionAndWait(signed.payload.value)
+    } finally {
+      if (!consumed) {
+        await near.client
+          .cancel(identity.context.chainAccount.scope.keyDomainId, prepared.commandId)
+          .catch(() => {})
+      }
+    }
+    if (!(await this.nearHasPublicKey(identity.address, publicKey))) {
+      throw new Error('NEAR Intents public key was not registered')
+    }
+  }
+
+  private async nearHasPublicKey(accountId: string, publicKey: string): Promise<boolean> {
+    const near = this.nearChain
+    if (!near) throw new Error('Confidential NEAR signing chain is unavailable')
+    const value = await near.rpc.viewFunction(INTENTS_CONTRACT, 'has_public_key', {
+      account_id: accountId,
+      public_key: publicKey
+    })
+    if (typeof value !== 'boolean') {
+      throw new Error('NEAR Intents public key query is invalid')
+    }
+    return value
+  }
+
+  private transactionRequest(
+    identity: ConfidentialSigningIdentity,
+    prepared: PreparedEvmTransfer,
+    sourceDomain?: 'public' | 'private'
+  ) {
+    return {
+      prepared,
+      mode: assertDepositSource(identity, prepared, sourceDomain),
+      validate: () => this.assertCurrentIdentity(identity, prepared.chainId)
+    }
+  }
+
   async prepareTransaction(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly prepared: PreparedEvmTransfer
     readonly sourceDomain?: 'public' | 'private'
-  }): Promise<
-    Readonly<{
-      commandId: string
-      payloadFingerprint: string
-      expiresAt: number
-    }>
-  > {
-    return this.runActiveOperation(async () => {
-      await this.assertCurrentIdentity(input.identity, input.prepared.chainId)
-      const expectedAddress =
-        input.sourceDomain === 'private'
-          ? requireConfidentialPea(input.identity)
-          : input.identity.address
-      if (
-        input.prepared.from.toLowerCase() !== expectedAddress.toLowerCase() ||
-        input.prepared.addressIndex !== input.identity.addressIndex
-      ) {
-        throw new Error('Confidential funding deposit does not match the active Main account')
-      }
-      if (input.identity.context.keyDomainSource.kind === 'hardware') {
-        const now = Date.now()
-        for (const [commandId, review] of this.hardwareDeposits) {
-          if (review.expiresAt <= now) this.hardwareDeposits.delete(commandId)
-        }
-        const commandId = `shield-device:${crypto.randomUUID()}`
-        const serialized = serializePreparedEvmUnsignedTransaction(input.prepared)
-        const payloadFingerprint = await digestLedgerPayload(hexToBytes(serialized as Hex))
-        const expiresAt = now + 5 * 60_000
-        this.hardwareDeposits.set(
-          commandId,
-          Object.freeze({
-            identity: input.identity,
-            serialized,
-            payloadFingerprint,
-            expiresAt
-          })
-        )
-        return Object.freeze({ commandId, payloadFingerprint, expiresAt })
-      }
-      const prepared = await this.signer.prepare(
-        input.identity.context.chainAccount.scope.keyDomainId,
-        createEvmSigningPreparePayload(
-          input.prepared,
-          input.sourceDomain === 'private' ? 'private' : 'main'
-        )
-      )
-      try {
-        await assertEvmSigningSummaryMatchesPrepared(input.prepared, prepared.summary)
-        if (
-          prepared.execution.kind !== 'internal' ||
-          prepared.operation !== 'transaction' ||
-          prepared.summary.review.level === 'blocked' ||
-          prepared.expiresAt <= Date.now()
-        ) {
-          throw new Error('Confidential funding deposit cannot be approved')
-        }
-        return Object.freeze({
-          commandId: prepared.commandId,
-          payloadFingerprint: prepared.payloadFingerprint.digestHex,
-          expiresAt: prepared.expiresAt
-        })
-      } catch (error) {
-        await this.signer
-          .cancel(input.identity.context.chainAccount.scope.keyDomainId, prepared.commandId)
-          .catch(() => {})
-        throw error
-      }
-    })
+  }) {
+    return this.evm.transactions.prepare(
+      this.transactionRequest(input.identity, input.prepared, input.sourceDomain)
+    )
   }
 
   async confirmTransaction(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly commandId: string
+    readonly payloadFingerprint?: string
     readonly preparedTransfer: unknown
     readonly sourceDomain?: 'public' | 'private'
     readonly expiresAt?: number
-  }): Promise<
-    Readonly<{
-      prepared: PreparedEvmTransfer
-      rawTransaction: string
-      transactionHash: string
-    }>
-  > {
-    if (input.identity.context.keyDomainSource.kind === 'hardware') {
-      const prepared = parsePreparedEvmTransfer(input.preparedTransfer)
-      const review = this.hardwareDeposits.get(input.commandId)
-      if (
-        !review ||
-        review.expiresAt <= Date.now() ||
-        input.sourceDomain === 'private' ||
-        review.identity.context.chainAccount.scope.keyDomainId !==
-          input.identity.context.chainAccount.scope.keyDomainId ||
-        review.identity.context.chainAccount.scope.accountId !==
-          input.identity.context.chainAccount.scope.accountId ||
-        review.identity.context.generationId !== input.identity.context.generationId ||
-        input.identity.address !== prepared.from.toLowerCase() ||
-        input.identity.addressIndex !== prepared.addressIndex ||
-        serializePreparedEvmUnsignedTransaction(prepared) !== review.serialized
-      ) {
-        throw new Error('Confidential hardware deposit review is unavailable or changed')
-      }
-      this.hardwareDeposits.delete(input.commandId)
-      const signatureHex = await this.requestDeviceSignature(
-        review.identity,
-        prepared.chainId,
-        { kind: 'transaction', unsignedTransactionHex: review.serialized },
-        await createEvmSigningSummary(prepared),
-        review.payloadFingerprint,
-        Math.min(review.expiresAt, input.expiresAt ?? Infinity)
-      )
-      const signed = await createKeystoneSignedEvmTransaction(prepared, signatureHex)
-      await this.assertCurrentIdentity(review.identity, prepared.chainId)
-      return Object.freeze({ prepared, ...signed })
+  }) {
+    if (!input.payloadFingerprint || input.expiresAt === undefined) {
+      throw new Error('Confidential deposit review is unavailable')
     }
-    return this.runActiveOperation(async () => {
-      const prepared = parsePreparedEvmTransfer(input.preparedTransfer)
-      await this.assertCurrentIdentity(input.identity, prepared.chainId)
-      const expectedAddress =
-        input.sourceDomain === 'private'
-          ? requireConfidentialPea(input.identity)
-          : input.identity.address
-      if (
-        prepared.from.toLowerCase() !== expectedAddress.toLowerCase() ||
-        prepared.addressIndex !== input.identity.addressIndex
-      ) {
-        throw new Error('Confidential funding deposit does not match the active Main account')
-      }
-      const result = await this.signer.confirm(
-        input.identity.context.chainAccount.scope.keyDomainId,
-        parseSigningCommandId(input.commandId)
-      )
-      if (
-        result.kind !== 'signed-payload' ||
-        result.payload.encoding !== 'hex' ||
-        !result.transactionId
-      ) {
-        throw new Error('Confidential funding deposit signature is invalid')
-      }
-      await assertSignedEvmTransactionMatchesPrepared(prepared, {
-        rawTransaction: result.payload.value,
-        transactionHash: result.transactionId
-      })
-      return Object.freeze({
-        prepared,
-        rawTransaction: result.payload.value,
-        transactionHash: result.transactionId
-      })
+    const prepared = parsePreparedEvmTransfer(input.preparedTransfer)
+    const signed = await this.evm.transactions.confirm({
+      ...this.transactionRequest(input.identity, prepared, input.sourceDomain),
+      commandId: input.commandId,
+      payloadFingerprint: input.payloadFingerprint,
+      expiresAt: input.expiresAt
     })
-  }
-
-  async signHardwarePersonalMessage(input: {
-    readonly identity: ConfidentialSigningIdentity
-    readonly chainId: ChainId
-    readonly payload: string
-    readonly expiresAt?: number
-    readonly hardwareReview?: ConfidentialHardwareMessageReview
-  }): Promise<Uint8Array> {
-    const bytes = new TextEncoder().encode(input.payload)
-    const messageHex = toHex(bytes)
-    const signatureHex = await this.requestDeviceSignature(
-      input.identity,
-      input.chainId,
-      { kind: 'personal-sign', messageHex },
-      await ledgerEvmPersonalSummary(input.chainId, input.identity.address, bytes),
-      await digestLedgerPayload(bytes),
-      Math.min(input.expiresAt ?? Infinity, Date.now() + 5 * 60_000),
-      input.hardwareReview
-    )
-    const signature = parseSignature(signatureHex)
-    const messageHash = hashMessage({ raw: messageHex })
-    const publicKey = secp256k1.Signature.fromCompact(signature.subarray(0, 64))
-      .addRecoveryBit(signature[64])
-      .recoverPublicKey(messageHash.slice(2))
-      .toHex(false)
-    if (publicKeyToAddress(`0x${publicKey}`).toLowerCase() !== input.identity.address) {
-      throw new Error('Confidential signature does not match the active EVM account')
-    }
-    await this.assertCurrentIdentity(input.identity, input.chainId)
-    return signature
-  }
-
-  private async requestDeviceSignature(
-    identity: ConfidentialSigningIdentity,
-    chainId: ChainId,
-    request:
-      | Pick<Extract<ShieldDeviceRequest, { kind: 'personal-sign' }>, 'kind' | 'messageHex'>
-      | Pick<
-          Extract<ShieldDeviceRequest, { kind: 'transaction' }>,
-          'kind' | 'unsignedTransactionHex'
-        >,
-    summary: LedgerSigningBinding['summary'],
-    digestHex: string,
-    expiresAt: number,
-    review?: ConfidentialHardwareMessageReview
-  ): Promise<string> {
-    const device = this.device
-    const source = identity.context.keyDomainSource
-    if (!device || source.kind !== 'hardware') throw new Error('Confidential device is unavailable')
-    const loadBinding = async () => {
-      await review?.validate()
-      return this.runActiveOperation(async () => {
-        if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) {
-          throw new Error('Confidential hardware signing request expired')
-        }
-        await this.assertCurrentIdentity(identity, chainId)
-        const binding = await device.resolve(identity.context.chainAccount)
-        if (binding.address.toLowerCase() !== identity.address) {
-          throw new Error('Confidential device does not match the active EVM account')
-        }
-        return binding
-      })
-    }
-    const binding = await loadBinding()
-    const fingerprint = 'masterFingerprintHex' in binding ? binding.masterFingerprintHex : undefined
-    const validate = async () => {
-      const current = await loadBinding()
-      if (
-        current.derivationPath !== binding.derivationPath ||
-        current.address !== binding.address ||
-        ('masterFingerprintHex' in current ? current.masterFingerprintHex : undefined) !==
-          fingerprint
-      ) {
-        throw new Error('Confidential device binding changed')
-      }
-    }
-    const signed = await device.request(
-      source.vendor === 'ledger' ? 'ledger' : 'keystone',
-      { ...request, derivationPath: binding.derivationPath, expectedAddress: binding.address },
-      {
-        scope: identity.context.chainAccount.scope,
-        payloadFingerprint: { algorithm: 'sha256', digestHex },
-        expiresAt,
-        summary,
-        ...(review && { purpose: review.purpose }),
-        validate
-      },
-      fingerprint
-    )
-    await validate()
-    return signed.signatureHex
+    return Object.freeze({ prepared, ...signed })
   }
 
   async cancelTransaction(input: {
     readonly identity: ConfidentialSigningIdentity
     readonly commandId: string
   }): Promise<void> {
-    if (input.identity.context.keyDomainSource.kind === 'hardware') {
-      const review = this.hardwareDeposits.get(input.commandId)
-      if (
-        review?.identity.context.chainAccount.scope.keyDomainId ===
-          input.identity.context.chainAccount.scope.keyDomainId &&
-        review?.identity.context.chainAccount.scope.accountId ===
-          input.identity.context.chainAccount.scope.accountId
-      ) {
-        this.hardwareDeposits.delete(input.commandId)
-      }
-      return
-    }
-    await this.runActiveOperation(async () => {
-      await this.assertCurrentIdentity(
-        input.identity,
-        input.identity.context.chainAccount.scope.chainId
-      )
-      await this.signer.cancel(
-        input.identity.context.chainAccount.scope.keyDomainId,
-        parseSigningCommandId(input.commandId)
-      )
-    })
+    await this.evm.transactions.cancel(input.identity.context, input.commandId, () =>
+      this.assertCurrentIdentity(input.identity, input.identity.context.chainAccount.scope.chainId)
+    )
   }
+}
+
+function sameConfidentialAddress(left: string, right: string): boolean {
+  return /^0x[0-9a-fA-F]{40}$/.test(left) && /^0x[0-9a-fA-F]{40}$/.test(right)
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right
+}
+
+function sameOptionalConfidentialPea(left?: string, right?: string): boolean {
+  if (!left && !right) return true
+  if (!left || !right) return false
+  return sameConfidentialAddress(left, right)
+}
+
+function confidentialPeasMatch(
+  current: ConfidentialSigningIdentity,
+  requested: ConfidentialSigningIdentity
+): boolean {
+  if (
+    nearPrivateIdentityKind(current.context.keyDomainSource, current.addressIndex) !== 'derived'
+  ) {
+    return sameOptionalConfidentialPea(current.peaAddress, requested.peaAddress)
+  }
+  return sameConfidentialAddress(requireConfidentialPea(current), requireConfidentialPea(requested))
+}
+
+function parseNep413SigningPayload(payload: string): {
+  message: string
+  recipient: 'intents.near' | 'intents.far'
+  nonce: string
+} {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(payload)
+  } catch {
+    parsed = null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('NEAR confidential message payload must include message, recipient, and nonce')
+  }
+  const record = parsed as Record<string, unknown>
+  const recipient =
+    record.recipient === 'intents.near' || record.recipient === 'intents.far'
+      ? record.recipient
+      : null
+  if (typeof record.message !== 'string' || !recipient || typeof record.nonce !== 'string') {
+    throw new Error('NEAR confidential message payload must include message, recipient, and nonce')
+  }
+  return { message: record.message, recipient, nonce: record.nonce }
 }

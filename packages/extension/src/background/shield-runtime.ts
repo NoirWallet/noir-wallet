@@ -7,16 +7,15 @@ import { isShieldUnlockRetryError } from '@/core/dapp/shield-provider'
 import type { SwapToken } from '@/core/services/intents-api'
 import type { CreateExternalShieldDepositInput } from '@/core/services/confidential-funding'
 import { ExternalShieldDepositError } from '@/core/services/confidential-funding/confidential-external-deposit'
-import { isAccountNetworkEnabled } from '@/core/wallet/account-network-selection'
-import { mergeShieldedReceiveAddressHistory } from '@/core/wallet/shielded-address-history'
-import { getBonsaiReceiveAddress, type ZcashReceiverLookup } from '@/core/zcash/account-addresses'
-import { isBonsaiEnabled } from '@/infrastructure/chains/rpc-endpoints'
+import type { ZcashReceiverLookup } from '@/core/zcash/account-addresses'
 import { logger } from '@/lib/logger'
 import { ConfidentialFundingApiError } from '@/services/confidential/confidential-http'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { accountContextTransition } from './account-context-transition'
+import type { AccountNetworksCatalog } from './account-networks'
+import { readNativeZecActiveAccountSnapshot } from './native-zec-active-account'
 import type { BalanceStore } from '@/store/balance/background'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundConfidentialFundingCoordinator } from './confidential-funding'
@@ -25,6 +24,7 @@ import type {
   PrepareConfidentialFundingInput
 } from './confidential-funding-coordinator'
 import { getConfidentialFundingMessageHandler } from './confidential-funding-messages'
+import { runWithSigningHost } from './hardware/signing-host'
 import type { ChromeConfidentialFundingStore } from './confidential-funding-store'
 import { credentialSession } from './credential-session'
 import {
@@ -37,6 +37,7 @@ import {
   quoteShieldZcashDeposit
 } from './shield-zcash-deposit-broadcast'
 import type { transactionMonitor } from './transaction-monitor'
+import type { WalletDAppActiveAccount } from './wallet-dapp-connection'
 
 export function createBackgroundShieldFundingRuntime(deps: {
   readonly evmNetworks: readonly EvmNetworkConfig[]
@@ -48,6 +49,8 @@ export function createBackgroundShieldFundingRuntime(deps: {
   readonly store: ChromeConfidentialFundingStore
   readonly zcashReceivers: ZcashReceiverLookup
   readonly balanceStore: Pick<BalanceStore, 'invalidate' | 'isActiveAccount'>
+  readonly readActiveAccount: () => Promise<WalletDAppActiveAccount | null>
+  readonly readCatalog: () => Promise<AccountNetworksCatalog | null>
 }): ConfidentialFundingCoordinator | null {
   return createBackgroundConfidentialFundingCoordinator(
     deps.evmNetworks,
@@ -76,43 +79,14 @@ export function createBackgroundShieldFundingRuntime(deps: {
     {
       quoteZcashShieldDeposit: quoteShieldZcashDeposit,
       broadcastZcashShieldDeposit: broadcastShieldZcashDeposit,
-      getNativeZecActiveAccount: () => {
-        const state = useWalletStore.getState()
-        const walletId = state.currentWalletId
-        const accountId = state.currentAccountId
-        const network = state.currentNetwork
-        const account = walletId && accountId ? state.getAccount(walletId, accountId) : undefined
-        const zcashAccount =
-          account && isAccountNetworkEnabled(account, network, 'zcash') ? account : undefined
-        const addresses = zcashAccount?.addresses
-        const bonsaiReceiveAddress =
-          walletId && zcashAccount && isBonsaiEnabled(network)
-            ? getBonsaiReceiveAddress(state.getWallet(walletId), accountId, network)
-            : undefined
-        const history = mergeShieldedReceiveAddressHistory(
-          zcashAccount?.networkShieldedReceiveAddressHistory?.[network]
-        )
-        return {
-          network,
-          walletId,
-          accountId,
-          refundAddresses: [
-            addresses?.transparent,
-            addresses?.shielded,
-            addresses?.fullUnified
-          ].filter((address): address is string => Boolean(address)),
-          bonsaiReceiveAddress,
-          ownsBonsaiReceiver: (address: string) =>
-            Boolean(bonsaiReceiveAddress) &&
-            !!walletId &&
-            !!accountId &&
-            deps.zcashReceivers.ownsBonsaiReceiver({ walletId, accountId, address }),
-          shieldedRefundAddressHistory: history.flatMap(({ shielded, fullUnified }) => [
-            shielded,
-            fullUnified
-          ])
-        }
-      }
+      getNativeZecActiveAccount: () =>
+        readNativeZecActiveAccountSnapshot({
+          rehydrate: rehydrateWalletStore,
+          readWallet: () => useWalletStore.getState(),
+          readActiveAccount: deps.readActiveAccount,
+          readCatalog: deps.readCatalog,
+          zcashReceivers: deps.zcashReceivers
+        })
     },
     { solanaShield: __ENABLED_CHAIN_FEATURE_FLAGS__.includes(SOLANA_CHAIN_FEATURE_FLAG) }
   )
@@ -266,13 +240,15 @@ export function routeConfidentialFundingMessage(
     return true
   }
   if (
-    message.type === 'CHECK_CONFIDENTIAL_FUNDING_SUBMISSION' &&
+    (message.type === 'PREPARE_CONFIDENTIAL_FUNDING' ||
+      message.type === 'CHECK_CONFIDENTIAL_FUNDING_SUBMISSION' ||
+      message.type === 'ENSURE_CONFIDENTIAL_DEPOSIT_ORDER_STATUS') &&
     getOwnExtensionSenderContext(sender, chrome.runtime.id) !== 'extension-page'
   ) {
     sendResponse({ error: 'Unauthorized confidential funding request' })
     return true
   }
-  const operation = Promise.resolve().then(async () => {
+  const operation = runWithSigningHost(sender, async () => {
     if (
       message.type === 'CREATE_EXTERNAL_SHIELD_DEPOSIT' &&
       !coordinator.hasExternalDepositAsset(

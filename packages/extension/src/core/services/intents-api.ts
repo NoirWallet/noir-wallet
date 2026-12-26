@@ -1,5 +1,8 @@
 import Big from 'big.js'
+import { RHEA_ONE_CLICK_QUOTE_URL } from '@/config/intents'
 import type { QuoteBinding } from '@/types/wallet'
+import { request } from '@/lib/fetch'
+import { assertMainnetProtocolFeature } from '@/lib/runtime-network'
 import type { OneClickViewer } from './near-intents/one-click-order'
 
 export interface SwapToken {
@@ -224,4 +227,18 @@ export type SwapIconRefreshState = Readonly<
 export function isZecToken(token: SwapToken | null): boolean {
   if (!token) return false
   return token.blockchain === 'zec' || token.blockchain === 'zcash'
+}
+
+export async function postExactNearIntentsQuote(
+  body: object,
+  signal?: AbortSignal
+): Promise<unknown> {
+  assertMainnetProtocolFeature('Swap')
+  return request(RHEA_ONE_CLICK_QUOTE_URL, {
+    method: 'POST',
+    json: body,
+    timeoutMs: 20000,
+    maxBytes: 1024 * 1024,
+    signal
+  })
 }

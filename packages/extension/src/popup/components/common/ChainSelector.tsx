@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '@iconify/react'
 import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
+import { Button } from '../ui/button'
 import { SearchInput } from '../ui/input'
 import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { ChainIcon } from './ChainIcon'
@@ -20,9 +21,11 @@ export interface ChainSelectorOption {
 interface ChainSelectorProps {
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
+  readonly onCloseAutoFocus?: (event: Event) => void
   readonly options: readonly ChainSelectorOption[]
   readonly selectedId?: string | null
   readonly onSelect: (id: string) => void | Promise<void>
+  readonly onManageNetworks?: () => void
   readonly title?: string
   readonly label?: string
   readonly loading?: boolean
@@ -35,9 +38,11 @@ interface ChainSelectorProps {
 export function ChainSelector({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   options,
   selectedId,
   onSelect,
+  onManageNetworks,
   title: customTitle,
   label,
   loading = false,
@@ -91,6 +96,7 @@ export function ChainSelector({
         scroll="body"
         className="gap-0 p-0"
         onOpenAutoFocus={event => event.preventDefault()}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogDescription className="sr-only">{t('common.chooseNetwork')}</DialogDescription>
@@ -99,6 +105,25 @@ export function ChainSelector({
           showBack
           backDisabled={pendingId !== null}
           onBack={() => onOpenChange(false)}
+          rightContent={
+            onManageNetworks && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-6 text-muted hover:bg-white/8 hover:text-foreground active:bg-white/12"
+                aria-label={t('common.manageNetworks')}
+                title={t('common.manageNetworks')}
+                disabled={pendingId !== null}
+                onClick={() => {
+                  onOpenChange(false)
+                  onManageNetworks()
+                }}
+              >
+                <Icon icon="lucide:settings-2" width={16} height={16} aria-hidden="true" />
+              </Button>
+            )
+          }
         />
         <div className="shrink-0 px-4 pt-1 pb-2">
           <SearchInput
@@ -109,7 +134,7 @@ export function ChainSelector({
             className="h-[45px] rounded-xl border-white/5 bg-card"
           />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {label && <p className="px-4 pt-2 pb-1 text-xs text-muted">{label}</p>}
           <div role="radiogroup" aria-label={title}>
             {filtered.map(option => (
@@ -123,7 +148,7 @@ export function ChainSelector({
                 disabled={busy || option.disabled}
                 onClick={() => void select(option.id)}
                 className={cn(
-                  'wallet-interactive flex min-h-[72px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
+                  'wallet-interactive flex min-h-[62px] w-full items-center gap-3 px-4 py-4 text-left text-sm hover:bg-wallet-selected active:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-45',
                   selectedId === option.id && 'bg-wallet-selected'
                 )}
               >

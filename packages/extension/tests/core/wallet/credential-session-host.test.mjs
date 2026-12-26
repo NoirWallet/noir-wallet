@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import { expect } from '@playwright/test'
 import { KEYRING_MAX_UNLOCKED_CREDENTIALS } from '../../../src/core/keyring/ports/index.ts'
 
@@ -20,6 +21,7 @@ function unlockInput() {
       {
         keyDomainId: 'wallet:1',
         credentialGenerationId: 'credential-generation:1',
+        zcashAccounts: { network: 'mainnet', accountIndexes: [0] },
         zcashEnvelope: {
           encryptedData: 'AAAAAAAAAAAAAAAAAAAAAA==',
           salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
@@ -43,7 +45,7 @@ function unlockInput() {
   }
 }
 
-function createHarness(now = () => 1_000, onUnlock = async () => {}, onZcashBind = async () => {}) {
+function createHarness(now = () => 1_000, onUnlock = async () => {}) {
   const multichainStates = new Map()
   const zcashStates = new Map()
   const zcashBindings = []
@@ -85,8 +87,8 @@ function createHarness(now = () => 1_000, onUnlock = async () => {}, onZcashBind
     }
   }
   const zcash = {
+    async preparePublicKeys() {},
     async bind(input) {
-      await onZcashBind(input)
       zcashStates.clear()
       zcashStates.set(input.keyDomainId, {
         credentialGenerationId: input.credentialGenerationId,
@@ -120,6 +122,7 @@ function createHarness(now = () => 1_000, onUnlock = async () => {}, onZcashBind
   })
   return {
     host,
+    zcash,
     multichainStates,
     zcashStates,
     zcashBindings,
@@ -171,20 +174,17 @@ test.describe('Offscreen credential session host', () => {
     expect(zcashBindings[0]).not.toHaveProperty('mnemonic')
   })
 
-  test('unlocks the maximum credential inventory serially', async () => {
+  test('limits Multichain unlocks to one wallet at a time at maximum inventory', async () => {
     let activeUnlocks = 0
     let maximumConcurrentUnlocks = 0
     let unlockCalls = 0
-    const { host } = createHarness(
-      () => 1_000,
-      async () => {
-        unlockCalls += 1
-        activeUnlocks += 1
-        maximumConcurrentUnlocks = Math.max(maximumConcurrentUnlocks, activeUnlocks)
-        await Promise.resolve()
-        activeUnlocks -= 1
-      }
-    )
+    const { host } = createHarness(undefined, async () => {
+      unlockCalls += 1
+      activeUnlocks += 1
+      maximumConcurrentUnlocks = Math.max(maximumConcurrentUnlocks, activeUnlocks)
+      await Promise.resolve()
+      activeUnlocks -= 1
+    })
     const template = unlockInput()
     const credentials = Array.from({ length: KEYRING_MAX_UNLOCKED_CREDENTIALS }, (_, index) => ({
       ...template.credentials[0],
@@ -197,6 +197,21 @@ test.describe('Offscreen credential session host', () => {
     expect(descriptor.unlockedCredentials).toHaveLength(KEYRING_MAX_UNLOCKED_CREDENTIALS)
     expect(unlockCalls).toBe(KEYRING_MAX_UNLOCKED_CREDENTIALS)
     expect(maximumConcurrentUnlocks).toBe(1)
+  })
+
+  test('a late Multichain unlock cannot survive a failed Zcash public key preparation', async () => {
+    let multichainFinished = false
+    const { host, zcash, multichainStates } = createHarness(undefined, async () => {
+      await nextTurn()
+      multichainFinished = true
+    })
+    zcash.preparePublicKeys = async () => {
+      throw new Error('Zcash public keys unavailable')
+    }
+    await expect(host.unlock(unlockInput())).rejects.toThrow('Zcash public keys unavailable')
+    expect(multichainFinished).toBe(true)
+    expect(multichainStates.size).toBe(0)
+    expect(host.sessionLifetime).toBeNull()
   })
 
   test('updates activity atomically and fails closed for a stale descriptor', async () => {
@@ -274,13 +289,10 @@ test.describe('Offscreen credential session host', () => {
   })
 
   test('locks both engines when Zcash credential binding fails', async () => {
-    const { host, multichainStates, zcashStates } = createHarness(
-      () => 1_000,
-      async () => {},
-      async () => {
-        throw new Error('Zcash Worker unavailable')
-      }
-    )
+    const { host, zcash, multichainStates, zcashStates } = createHarness()
+    zcash.bind = async () => {
+      throw new Error('Zcash Worker unavailable')
+    }
     const descriptor = await host.unlock(unlockInput())
 
     await expect(host.bindZcashCredential(descriptor, 'wallet:1')).rejects.toThrow(

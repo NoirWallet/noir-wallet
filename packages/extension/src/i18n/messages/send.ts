@@ -21,10 +21,10 @@ export const sendMessages = {
     '이 Quantum-Safe 이체의 견적을 받지 못했습니다.',
     '無法取得這筆 Quantum-Safe 轉帳的報價。'
   ],
-  noKeystoneTransparent: [
-    'Transparent funding is not supported by Keystone.',
-    'Keystone은 투명 잔액 사용을 지원하지 않습니다.',
-    'Keystone 不支援使用透明餘額。'
+  transparentUnavailable: [
+    'Transparent funding is not supported by this account.',
+    '이 계정은 투명 잔액 사용을 지원하지 않습니다.',
+    '此帳戶不支援使用透明餘額。'
   ],
   unsupportedQuantumSafe: [
     'This account cannot send to or from a Quantum-Safe address.',
@@ -311,6 +311,13 @@ export const sendMessages = {
   sendAnyway: ['Send anyway', '그래도 전송', '仍要發送'],
   networkFee: ['Network fee', '네트워크 수수료', '網路手續費'],
   fee: ['Fee', '수수료', '手續費'],
+  registration: ['Registration', '등록', '登記'],
+  retryBroadcast: ['Retry broadcast', '거래 다시 전파', '重新廣播'],
+  retryBroadcastFailed: [
+    'Broadcast retry failed. Check the network and try again.',
+    '거래를 다시 전파하지 못했습니다. 네트워크를 확인한 후 다시 시도하세요.',
+    '重新廣播失敗。請檢查網路後再試一次。'
+  ],
   feeCoverage: ['Fee coverage', '수수료 부담 방식', '手續費支付方式'],
   youCoverFee: ['You cover the fee', '수수료는 내가 부담', '由您支付手續費'],
   feeDeducted: ['Fee deducted', '수수료 차감', '扣除手續費'],
@@ -432,5 +439,16 @@ export const sendMessages = {
   status: ['Status', '상태', '狀態'],
   time: ['Time', '시간', '時間'],
   txHash: ['Transaction Hash', '거래 해시', '交易雜湊'],
-  cancellation: ['Cancellation', '취소 상태', '取消狀態']
+  cancellation: ['Cancellation', '취소 상태', '取消狀態'],
+  nearAddFullAccessKey: [
+    'Add a full-access key on this device before sending from this account.',
+    '이 계정에서 보내려면 이 기기에 전체 액세스 키를 추가하세요.',
+    '請先在此裝置上新增完整存取金鑰，才能從此帳戶轉出。'
+  ],
+  nearAccountUnavailable: [
+    "This NEAR account isn't available for sending.",
+    '이 NEAR 계정으로는 보낼 수 없습니다.',
+    '此 NEAR 帳戶目前無法轉出。'
+  ],
+  manageKeys: ['Manage keys', '키 관리', '管理金鑰']
 } as const satisfies MessageCatalog

@@ -1,3 +1,4 @@
+import { zcashDeviceOperations } from '@/core/keyring/domain/hardware-capabilities'
 import {
   ZcashWalletCore,
   isRetryableWalletRpcError,
@@ -7,11 +8,11 @@ import {
 import { SecureStorage } from '@/core/wallet/secure-storage'
 import { deriveZcashViewingKeyIdentities } from '@/infrastructure/keyring/zcash-viewing-key'
 import {
-  createLedgerHardwareCredential,
   isZcashHardwareKeySource,
-  legacyZcashHardwareWalletData,
-  parseStoredHardwareCredential
+  parseStoredHardwareCredential,
+  resolveHardwareZcashCredentialForDerivation
 } from '@/core/wallet/hardware-wallet-data'
+import { formatWalletName } from '@/lib/format'
 import { createDebugRequestId, logDebugTiming, logger, traceDebugStage } from '@/lib/logger'
 import type { FeeQuote, QuotedFeeEstimate } from '@/config/fee'
 import type { MaxTransferEstimate, RPCSchema } from '@/core/worker/types'
@@ -55,16 +56,16 @@ import {
 } from '@/lib/indexed-db-quarantine'
 import {
   flushWalletStore,
-  prepareWalletStoreForUse,
+  waitForHydration,
   rehydrateWalletStore,
   resetWalletStoreMetadata,
   useWalletStore
 } from '@/store/wallet-store'
 import {
-  commitWalletMetadataDeletion,
   getDeletedAccountIndexes,
   markWalletBackupVerified,
-  readWalletMetadata
+  rememberSoftwareNearSelectionDecisions,
+  selectRetainedReimportAccount
 } from '@/lib/wallet-metadata-storage'
 import {
   getWalletsNeedingSecretPhraseBackup,
@@ -76,6 +77,10 @@ import {
   flushAccountDataStore,
   useAccountDataStore
 } from '@/store/account-data-store'
+import {
+  clearImportedAccountPreferences,
+  readImportedAccountPreferenceFlags
+} from '@/lib/imported-account-preferences-storage'
 import { getNetworkConfig, getZcashRpcPoolKey, DEFAULT_NETWORK } from '@/lib/runtime-network'
 import { bonsaiQueryFailure } from '@/core/zcash/wallet-rpc-errors'
 import { ZcashSyncRequiredError } from '@/core/zcash/transfer-result'
@@ -89,12 +94,7 @@ import { safeBig } from '@/lib/big'
 import { normalizeTxHash } from '@/lib/tx-history-dedup'
 import { reconcileMempoolReceives } from './zcash-mempool-activity'
 import { notifyBalanceChanged } from '@/store/balance/updates'
-import {
-  isMnemonicWordCount,
-  WALLET_CONFIG,
-  ZEC_DECIMALS,
-  type MnemonicWordCount
-} from '@/config/wallet'
+import { isMnemonicWordCount, WALLET_CONFIG, ZEC_DECIMALS } from '@/config/wallet'
 import { assertNewPassword } from '@/core/wallet/password-policy'
 import { getZcashConfirmationHeight, resolveMinedTransactionStatus } from '@/lib/transaction-status'
 import { formatAmount, parseDisplayUnitAmount } from '@/lib/number-format'
@@ -150,7 +150,12 @@ import {
 } from '@/core/worker/client'
 import { clearZcashMcaCache } from '@/core/services/zcash-mca-cache'
 import { resolveAccountIdForRemoval } from './account-removal-account-id'
-import { selectNextZcashAccountIndex } from '@/core/wallet/account-index'
+import { normalizeAccountName } from '@/core/wallet/account-name'
+import {
+  isSoftwareAccountIndex,
+  planSoftwareAccountIndexes,
+  softwareAccountPreviewIndexes
+} from '@/core/wallet/account-index'
 import { clearIdentityCache } from '@/core/wallet/identity-cache'
 import type { BirthdayHeightSource } from '@/lib/zcash-birthday'
 import { hasPendingZcashTxForWallet } from '@/core/wallet/pending-zcash-tx'
@@ -165,13 +170,10 @@ import {
   selectShieldedReceiveAddress,
   shieldedReceiveAddress
 } from '@/core/wallet/shielded-address-history'
-import {
-  replaceV1CredentialPassword,
-  type V1PlaintextCredential
-} from '@/core/wallet/v1-password-change'
 import { credentialSession } from './credential-session'
+import { credentialLifecycle } from './credential-lifecycle'
+import type { HardwareProvisioningResult } from './hardware/wallet-provisioning'
 import { registerZcashOneClickRuntime } from './zcash-one-click-access'
-import { generateCanonicalMnemonic } from '@/infrastructure/keyring/multichain/canonical-mnemonic-generator'
 import {
   getFullZcashRecoveryBirthdayHeight,
   getRetainedZcashHardwareBirthdayHeight,
@@ -788,17 +790,17 @@ export class BackgroundZcashWalletRuntime {
     password: string
   ): Promise<WalletCredential | null> {
     if (this.isHardwareWallet(walletId)) {
-      const hw = await SecureStorage.loadHardwareWalletData(walletId, password)
+      const hw = await credentialLifecycle.readHardwareWalletData(walletId, password)
       return hw ? { kind: 'hardware', hw } : null
     }
-    const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, password)
+    const seedPhrase = await credentialLifecycle.loadWalletSeedPhrase(walletId, password)
     return seedPhrase ? { kind: 'seed', seedPhrase } : null
   }
 
   private async inspectWalletCredential(
     wallet: WalletItem,
     password: string,
-    hardwareAccount?: { accountIndex: number; network: Network }
+    hardwareAccount?: { derivationIndex: number; network: Network }
   ): Promise<
     | { status: 'valid'; credential: WalletCredential }
     | { status: 'missing' }
@@ -806,17 +808,14 @@ export class BackgroundZcashWalletRuntime {
     | { status: 'wrong_password' }
   > {
     const hardware = isZcashHardwareKeySource(wallet.keySource)
-    const result = await SecureStorage.inspectEncryptedCredential(
-      `${hardware ? 'hw' : 'seed'}_${wallet.id}`,
-      password
-    )
+    const result = await credentialLifecycle.inspectWalletCredential(wallet.id, hardware, password)
     if (result.status !== 'valid') return result
     if (hardware) {
       try {
         const parsed = parseStoredHardwareCredential(result.data)
         if (parsed.vendor !== wallet.keySource) return { status: 'invalid' }
-        const hw = legacyZcashHardwareWalletData(parsed, hardwareAccount)
-        if (!hw || (hardwareAccount && hw.accountHdIndex !== hardwareAccount.accountIndex)) {
+        const hw = resolveHardwareZcashCredentialForDerivation(parsed, hardwareAccount)
+        if (!hw) {
           return { status: 'invalid' }
         }
         return {
@@ -849,12 +848,14 @@ export class BackgroundZcashWalletRuntime {
   ): Promise<void> {
     try {
       if (credential.kind === 'hardware') {
+        const source = this.store.getWallet(walletId)?.keySource
+        if (!isZcashHardwareKeySource(source)) throw new Error('Hardware wallet changed')
         await core.createAccountFromUfvk({
           accountName: account.name,
           ufvk: credential.hw.ufvk,
           seedFingerprintHex: credential.hw.seedFingerprintHex,
           accountHdIndex: account.derivationIndex,
-          keySource: this.store.getWallet(walletId)?.keySource === 'ledger' ? 'ledger' : 'keystone',
+          keySource: zcashDeviceOperations(source).pcztFormat,
           birthdayHeight: getRetainedZcashHardwareBirthdayHeight(
             account.birthdayHeight,
             this.network
@@ -1267,7 +1268,7 @@ export class BackgroundZcashWalletRuntime {
    * This method is idempotent - safe to call multiple times
    */
   async initialize(): Promise<void> {
-    await prepareWalletStoreForUse()
+    await waitForHydration()
 
     if (this.isInitialized && this.walletCore) {
       return
@@ -1540,6 +1541,7 @@ export class BackgroundZcashWalletRuntime {
     }
     const active = currentTarget(walletId)?.accounts.find(item => item.id === accountId)
     if (!active || !isAccountNetworkEnabled(active, network, 'zcash')) return
+    const previous = this.store.wallets
     for (const receiver of receivers) {
       if (!session.canApply()) return
       const current = currentTarget(receiver.walletId)
@@ -1551,6 +1553,7 @@ export class BackgroundZcashWalletRuntime {
         addresses: { ...account.addresses, bonsai: receiver.bonsai }
       })
     }
+    if (previous !== this.store.wallets) await flushWalletStore()
   }
 
   async refreshBonsaiBalance(walletId: string, signal: AbortSignal, settlementHeight?: number) {
@@ -1659,6 +1662,7 @@ export class BackgroundZcashWalletRuntime {
       this.store.updateAccountInWallets(walletId, accountId, {
         addresses: { ...addresses, bonsai: projection.defaultAddress }
       })
+      await flushWalletStore()
     }
     await this.publishBonsaiBalance(session, projection)
     if (!canApply()) return
@@ -1823,22 +1827,30 @@ export class BackgroundZcashWalletRuntime {
     await this.refreshBalances(walletId, { canApply })
   }
 
-  // Helper to create a wallet item
+  private assertProvisioningSession(generation: number, walletId?: string): void {
+    if (
+      generation !== this.passwordGeneration ||
+      (walletId && this.purgingWalletIds.has(walletId))
+    ) {
+      throw new Error('Wallet changed or locked. Please try again.')
+    }
+  }
+
   private async internalCreateWalletItem(
     seedPhrase: string,
     password: string,
+    passwordGeneration: number,
     secretPhraseOrigin: 'created' | 'imported',
     accountName: string,
-    walletName?: string,
-    shouldReset = false,
-    skipInit = false,
+    walletName: string,
+    isPrimary: boolean,
     birthdayHeight?: number,
     selectedNetworkFamilies?: readonly AccountNetworkFamily[]
   ): Promise<WalletItem> {
+    const skipInit = !isPrimary || selectedNetworkFamilies?.includes('zcash') === false
     const walletId = crypto.randomUUID()
     const previousWalletId = this.currentWalletId
 
-    await SecureStorage.saveWalletSeedPhrase(walletId, seedPhrase, password)
     try {
       const core = this.getOrCreateWalletCore(walletId)
       this.currentWalletId = walletId
@@ -1868,10 +1880,8 @@ export class BackgroundZcashWalletRuntime {
       if (skipInit) {
         addresses = await core.getAddresses(seedPhrase, this.network)
       } else {
-        if (shouldReset) {
-          await core.reset()
-          await core.initialize()
-        }
+        await core.reset()
+        await core.initialize()
 
         logger.log(`Creating account with birthday: ${effectiveBirthdayHeight}`, walletId)
         await withRetry(() => core.createAccount(seedPhrase, 0, effectiveBirthdayHeight), {
@@ -1899,21 +1909,22 @@ export class BackgroundZcashWalletRuntime {
         isHidden: false
       }
 
-      return {
+      if (isPrimary) await credentialLifecycle.assertWalletSetupAvailable()
+      const wallet: WalletItem = {
         id: walletId,
-        name: walletName || 'Wallet 1',
-        seedPhraseKey: `seed_${walletId}`,
+        name: walletName,
+        seedPhraseKey: `v2:${walletId}`,
         secretPhraseOrigin,
         ...(secretPhraseOrigin === 'created' ? { secretPhraseCreationRevision: 1 } : {}),
         accounts: [account],
         createdAt: Date.now(),
         isPinned: false
       }
+      this.assertProvisioningSession(passwordGeneration)
+      await credentialLifecycle.provisionSoftware(wallet, password, seedPhrase)
+      return wallet
     } catch (error) {
-      await Promise.allSettled([
-        SecureStorage.removeWalletSeedPhrase(walletId),
-        this.resetWalletCoreSafely(walletId, { discard: true })
-      ])
+      await this.resetWalletCoreSafely(walletId, { discard: true }).catch(() => {})
       this.currentWalletId = previousWalletId
       throw error
     }
@@ -1922,13 +1933,17 @@ export class BackgroundZcashWalletRuntime {
   private async setPrimaryWalletState(
     wallet: WalletItem,
     password: string,
-    startSync = true
+    startSync = true,
+    passwordGeneration = this.passwordGeneration
   ): Promise<void> {
-    this.store.setWallets([wallet])
+    if (this.store.wallets.length) throw new Error('Wallet setup is no longer available')
+    this.store.addWallet(wallet)
     this.store.setCurrentAccount(wallet.id, wallet.accounts[0].id)
     this.store.setCurrentNetwork(this.network)
 
+    await rememberSoftwareNearSelectionDecisions(wallet)
     await Promise.all([flushWalletStore(), SecureStorage.saveLastActivityTime()])
+    this.assertProvisioningSession(passwordGeneration, wallet.id)
     this.setSessionPassword(password)
     this.sessionCredentialWalletId = null
 
@@ -1937,40 +1952,46 @@ export class BackgroundZcashWalletRuntime {
     logger.refreshCache(this.store.wallets)
   }
 
-  async generateNewWalletMnemonic(
-    wordCount: MnemonicWordCount,
-    password?: string
-  ): Promise<string[]> {
-    const credentialPassword = password ?? this.password
-    if (!credentialPassword) throw new Error('Password not set')
-    const mnemonic = await generateCanonicalMnemonic(wordCount, credentialPassword)
-    if (!(await MnemonicGenerator.validate(mnemonic))) {
-      throw new Error('Generated recovery phrase failed Zcash validation')
+  private async findMatchingSoftwareWallet(
+    seedPhrase: string,
+    password: string,
+    isCurrent: () => boolean
+  ): Promise<WalletItem | undefined> {
+    await rehydrateWalletStore()
+    if (!isCurrent()) throw new Error('Wallet changed or locked. Please try again.')
+    for (const wallet of this.store.wallets) {
+      if (wallet.keySource !== undefined && wallet.keySource !== 'software') continue
+      const existingSeedPhrase = await credentialLifecycle.loadWalletSeedPhrase(wallet.id, password)
+      if (!isCurrent()) throw new Error('Wallet changed or locked. Please try again.')
+      if (!existingSeedPhrase) throw new Error('Could not load seed phrase')
+      if (existingSeedPhrase === seedPhrase) return wallet
     }
-    return mnemonic.split(' ')
   }
 
-  async createNewWallet(password: string, accountName: string = 'Account 1'): Promise<string> {
-    if (!this.isInitialized) {
-      throw new Error('Zcash wallet runtime not initialized')
+  private async selectReimportedAccount(
+    seedPhrase: string,
+    password: string
+  ): Promise<{ walletId: string; accountId: string } | undefined> {
+    const passwordGeneration = this.passwordGeneration
+    const network = this.store.currentNetwork
+    const isSessionCurrent = () =>
+      this.passwordGeneration === passwordGeneration && this.store.currentNetwork === network
+    const wallet = await this.findMatchingSoftwareWallet(seedPhrase, password, isSessionCurrent)
+    if (!wallet) return
+    const isCurrent = () => isSessionCurrent() && !this.purgingWalletIds.has(wallet.id)
+    await this.ensureSingleWalletSyncTarget(wallet.id)
+    const accountId = await selectRetainedReimportAccount(wallet, network, isCurrent)
+    await rehydrateWalletStore()
+    if (
+      !isCurrent() ||
+      this.store.currentWalletId !== wallet.id ||
+      this.store.currentAccountId !== accountId
+    ) {
+      throw new Error('Wallet changed or locked. Please try again.')
     }
-    assertNewPassword(password)
-
-    const seedPhrase = await this.generateNewWalletMnemonic(WALLET_CONFIG.MNEMONIC_LENGTH, password)
-    const seedString = seedPhrase.join(' ')
-
-    const wallet = await this.internalCreateWalletItem(
-      seedString,
-      password,
-      'created',
-      accountName,
-      'Wallet 1',
-      true
-    )
-
-    await this.setPrimaryWalletState(wallet, password)
-
-    return seedString
+    this.synchronizeActiveWalletFromStore()
+    logger.refreshCache(this.store.wallets)
+    return { walletId: wallet.id, accountId }
   }
 
   async importWallet(
@@ -1985,43 +2006,29 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Zcash wallet runtime not initialized')
     }
     assertNewPassword(password)
+    const passwordGeneration = this.passwordGeneration
 
     const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
     if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) {
       throw new Error('Invalid seed phrase')
     }
 
-    for (const existingWallet of this.store.wallets) {
-      const existingSeedPhrase = await SecureStorage.loadWalletSeedPhrase(
-        existingWallet.id,
-        password
-      )
-      if (existingSeedPhrase === normalizedSeedPhrase) {
-        await this.switchWallet(existingWallet.id)
-        return
-      }
-    }
-
-    const preImportWalletId = this.store.currentWalletId
-    if (preImportWalletId) {
-      await this.ensureSingleWalletSyncTarget(preImportWalletId)
-    } else {
-      this.onSyncAbortRequested?.()
-    }
+    this.assertProvisioningSession(passwordGeneration)
+    this.onSyncAbortRequested?.()
 
     const wallet = await this.internalCreateWalletItem(
       normalizedSeedPhrase,
       password,
+      passwordGeneration,
       secretPhraseOrigin,
       accountName,
       'Wallet 1',
       true,
-      selectedNetworkFamilies?.includes('zcash') === false, // skipInit
       birthdayHeight,
       selectedNetworkFamilies
     )
 
-    await this.setPrimaryWalletState(wallet, password)
+    await this.setPrimaryWalletState(wallet, password, true, passwordGeneration)
   }
 
   private async readAuthorizedSeedPhrase(
@@ -2134,7 +2141,7 @@ export class BackgroundZcashWalletRuntime {
       const credential = await this.inspectWalletCredential(
         wallet,
         password ?? (await credentialSession.getProvisioningPassword()),
-        { accountIndex: account.derivationIndex, network }
+        { derivationIndex: account.derivationIndex, network }
       )
       if (credential.status === 'wrong_password') throw new Error('Incorrect password')
       if (credential.status !== 'valid' || credential.credential.kind !== 'hardware') {
@@ -2458,6 +2465,7 @@ export class BackgroundZcashWalletRuntime {
                 if (JSON.stringify(storedAccount.addresses) !== JSON.stringify(addresses)) {
                   logger.log('Updating stored addresses', storeWalletId)
                   this.store.updateAccountInWallets(cwid, caid, { addresses })
+                  await flushWalletStore()
                 }
               }
             }
@@ -2506,47 +2514,145 @@ export class BackgroundZcashWalletRuntime {
     }
   }
 
-  async previewNextSoftwareAccount(walletId: string): Promise<{
-    derivationIndex: number
-    transparentAddress: string
-  }> {
+  private requireMutableSoftwareWallet(walletId: string): WalletItem {
     if (!this.password) {
       throw new Error('Wallet is locked. Please unlock and try again.')
     }
-
     const wallet = this.store.getWallet(walletId)
-    if (!wallet) {
-      throw new Error('Wallet not found')
-    }
-
+    if (!wallet) throw new Error('Wallet not found')
     if (isZcashHardwareKeySource(wallet.keySource)) {
       throw new Error(
         'Hardware wallets cannot derive new accounts. Reconnect the device to import another account.'
       )
     }
+    return wallet
+  }
 
-    const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, this.password)
-    if (!seedPhrase) {
-      throw new Error('Could not load seed phrase')
+  private async collectOccupiedDerivationIndexes(
+    walletId: string,
+    core: ZcashWalletCore
+  ): Promise<{
+    readonly liveIndexes: number[]
+    readonly reservedIndexes: number[]
+    readonly wasmIndexes: (number | null)[]
+  }> {
+    const wallet = this.store.getWallet(walletId)
+    if (!wallet) throw new Error('Wallet not found')
+    const wasmAccountIds = await core.getAllAccountIds()
+    const wasmIndexes = await Promise.all(
+      wasmAccountIds.map(accountId => core.getAccountHdIndex(accountId))
+    )
+    return {
+      liveIndexes: wallet.accounts.map(account => account.derivationIndex),
+      reservedIndexes: [
+        ...(await getDeletedAccountIndexes(walletId)),
+        ...(await getBlockedAccountIndexes(walletId))
+      ],
+      wasmIndexes
     }
+  }
 
+  private async withOccupiedDerivationIndexes<T>(
+    walletId: string,
+    core: ZcashWalletCore,
+    read: (occupied: {
+      readonly liveIndexes: number[]
+      readonly reservedIndexes: number[]
+      readonly wasmIndexes: (number | null)[]
+    }) => Promise<T>
+  ): Promise<T> {
+    const dbKey = `${this.network}_${walletId}`
+    await core.ensureInitialized(dbKey)
+    try {
+      return await read(await this.collectOccupiedDerivationIndexes(walletId, core))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!isWalletDirtyError(message)) throw error
+      logger.warn('Wallet dirty before Add Account, reloading from persisted DB', walletId)
+      await this.reloadWalletRuntime(walletId, { mode: 'dirty', dbKey })
+      return read(await this.collectOccupiedDerivationIndexes(walletId, core))
+    }
+  }
+
+  private async deriveZcashAddresses(walletId: string, index: number): Promise<AccountAddresses> {
+    const accountIndex = softwareAccountPreviewIndexes([index])[0]
+    if (accountIndex === undefined) throw new Error('Invalid Zcash account derivation index')
+    const seedPhrase = await this.loadSoftwareSeedPhrase(walletId)
+    const core = this.getOrCreateWalletCore(walletId)
+    return this.withWalletCoreLock(walletId, async () => {
+      const dbKey = `${this.network}_${walletId}`
+      await core.ensureInitialized(dbKey)
+      return core.getAddresses(seedPhrase, this.network, accountIndex)
+    })
+  }
+
+  private async loadSoftwareSeedPhrase(walletId: string): Promise<string> {
+    this.requireMutableSoftwareWallet(walletId)
+    const password = this.password
+    if (!password) throw new Error('Wallet is locked. Please unlock and try again.')
+    const generation = this.passwordGeneration
+    const seedPhrase = await credentialLifecycle.loadWalletSeedPhrase(walletId, password)
+    this.assertProvisioningSession(generation, walletId)
+    if (!seedPhrase) throw new Error('Could not load seed phrase')
+    return seedPhrase
+  }
+
+  async readSoftwareAccountDraft(walletId: string): Promise<{
+    readonly derivationIndex: number
+    readonly occupiedIndexes: readonly number[]
+  }> {
+    this.requireMutableSoftwareWallet(walletId)
+    const core = this.getOrCreateWalletCore(walletId)
+    return this.withWalletCoreLock(walletId, () =>
+      this.withOccupiedDerivationIndexes(walletId, core, async occupied =>
+        planSoftwareAccountIndexes(occupied)
+      )
+    )
+  }
+
+  async previewSoftwareAccountAtIndex(
+    walletId: string,
+    derivationIndex: number
+  ): Promise<{ derivationIndex: number; transparentAddress: string }> {
+    const addresses = await this.deriveZcashAddresses(walletId, derivationIndex)
+    if (!addresses.transparent) throw new Error('Unable to derive Zcash transparent address')
+    return { derivationIndex, transparentAddress: addresses.transparent }
+  }
+
+  async previewZcashUnifiedAddresses(
+    walletId: string,
+    indexes: readonly number[]
+  ): Promise<readonly { readonly index: number; readonly address: string }[]> {
+    const accountIndexes = softwareAccountPreviewIndexes(indexes)
+    const seedPhrase = await this.loadSoftwareSeedPhrase(walletId)
+    const core = this.getOrCreateWalletCore(walletId)
+    return this.withWalletCoreLock(walletId, async () => {
+      const dbKey = `${this.network}_${walletId}`
+      await core.ensureInitialized(dbKey)
+      const rows: { index: number; address: string }[] = []
+      for (const index of accountIndexes) {
+        const addresses = await core.getAddresses(seedPhrase, this.network, index)
+        // WASM names the shielded unified receiver `unified`. `fullUnified` covers a seed that only returned the combined receiver.
+        const unified = addresses.shielded || addresses.fullUnified
+        if (!unified) throw new Error('Unable to derive Zcash unified address')
+        rows.push({ index, address: unified })
+      }
+      return rows
+    })
+  }
+
+  async previewNextSoftwareAccount(walletId: string): Promise<{
+    derivationIndex: number
+    transparentAddress: string
+  }> {
+    const seedPhrase = await this.loadSoftwareSeedPhrase(walletId)
     const core = this.getOrCreateWalletCore(walletId)
 
     return this.withWalletCoreLock(walletId, async () => {
       const dbKey = `${this.network}_${walletId}`
       await core.ensureInitialized(dbKey)
-      const wasmAccountIds = await core.getAllAccountIds()
-      const wasmIndexes = await Promise.all(
-        wasmAccountIds.map(accountId => core.getAccountHdIndex(accountId))
-      )
-      const derivationIndex = selectNextZcashAccountIndex(
-        [
-          ...wallet.accounts.map(account => account.derivationIndex),
-          ...(await getDeletedAccountIndexes(walletId)),
-          ...(await getBlockedAccountIndexes(walletId))
-        ],
-        wasmIndexes
-      )
+      const occupied = await this.collectOccupiedDerivationIndexes(walletId, core)
+      const derivationIndex = planSoftwareAccountIndexes(occupied).derivationIndex
       const addresses = await core.getAddresses(seedPhrase, this.network, derivationIndex)
       return { derivationIndex, transparentAddress: addresses.transparent }
     })
@@ -2560,20 +2666,7 @@ export class BackgroundZcashWalletRuntime {
       readonly expectedDerivationIndex?: number
     } = {}
   ): Promise<string> {
-    if (!this.password) {
-      throw new Error('Wallet is locked. Please unlock and try again.')
-    }
-
-    const wallet = this.store.getWallet(walletId)
-    if (!wallet) {
-      throw new Error('Wallet not found')
-    }
-
-    if (isZcashHardwareKeySource(wallet.keySource)) {
-      throw new Error(
-        'Hardware wallets cannot derive new accounts. Reconnect the device to import another account.'
-      )
-    }
+    const passwordGeneration = this.passwordGeneration
 
     if (
       options.birthdayHeight !== undefined &&
@@ -2583,11 +2676,7 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Invalid Zcash birthday height')
     }
 
-    const seedPhrase = await SecureStorage.loadWalletSeedPhrase(walletId, this.password)
-    if (!seedPhrase) {
-      throw new Error('Could not load seed phrase')
-    }
-
+    const seedPhrase = await this.loadSoftwareSeedPhrase(walletId)
     const core = this.getOrCreateWalletCore(walletId)
 
     await this.ensureSingleWalletSyncTarget(walletId)
@@ -2595,37 +2684,20 @@ export class BackgroundZcashWalletRuntime {
     let newAccountId = ''
 
     await this.withWalletCoreLock(walletId, async () => {
-      const dbKey = `${this.network}_${walletId}`
-      await core.ensureInitialized(dbKey)
-
-      let wasmAccountIds: number[]
-      try {
-        wasmAccountIds = await core.getAllAccountIds()
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        if (!isWalletDirtyError(message)) throw error
-        logger.warn('Wallet dirty before Add Account, reloading from persisted DB', walletId)
-        await this.reloadWalletRuntime(walletId, { mode: 'dirty', dbKey })
-        wasmAccountIds = await core.getAllAccountIds()
-      }
-      const wasmIndexes = await Promise.all(
-        wasmAccountIds.map(accountId => core.getAccountHdIndex(accountId))
-      )
-      const nextIndex = selectNextZcashAccountIndex(
-        [
-          ...wallet.accounts.map(account => account.derivationIndex),
-          ...(await getDeletedAccountIndexes(walletId)),
-          ...(await getBlockedAccountIndexes(walletId))
-        ],
-        wasmIndexes
-      )
-      if (
-        options.expectedDerivationIndex !== undefined &&
-        nextIndex !== options.expectedDerivationIndex
-      ) {
-        throw new Error('Account list changed. Please retry account setup.')
-      }
-      const name = accountName || `Account_${nextIndex}_${Date.now()}`
+      const nextIndex = await this.withOccupiedDerivationIndexes(walletId, core, async occupied => {
+        const plan = planSoftwareAccountIndexes(occupied)
+        if (options.expectedDerivationIndex === undefined) return plan.derivationIndex
+        if (!isSoftwareAccountIndex(options.expectedDerivationIndex)) {
+          throw new Error('Invalid Zcash account derivation index')
+        }
+        if (plan.occupiedIndexes.includes(options.expectedDerivationIndex)) {
+          throw new Error('Account list changed. Please retry account setup.')
+        }
+        return options.expectedDerivationIndex
+      })
+      const name = accountName
+        ? normalizeAccountName(accountName)
+        : `Account_${nextIndex}_${Date.now()}`
       const addresses = await core.getAddresses(seedPhrase, this.network, nextIndex)
 
       let birthdayHeight = options.birthdayHeight ?? 0
@@ -2634,10 +2706,11 @@ export class BackgroundZcashWalletRuntime {
           birthdayHeight = getSafeNewWalletBirthdayHeight(await core.getLatestBlock())
         } catch {
           logger.warn('Failed to get latest block for new account:', walletId)
-          birthdayHeight = wallet.accounts[0]?.birthdayHeight || 0
+          birthdayHeight = this.store.getWallet(walletId)?.accounts[0]?.birthdayHeight || 0
         }
       }
 
+      this.assertProvisioningSession(passwordGeneration, walletId)
       await core.createAccount(seedPhrase, nextIndex, birthdayHeight)
 
       const account: AccountData = {
@@ -2651,12 +2724,17 @@ export class BackgroundZcashWalletRuntime {
         isHidden: false
       }
 
+      this.assertProvisioningSession(passwordGeneration, walletId)
+      const wallet = this.requireMutableSoftwareWallet(walletId)
+      if (!this.password) throw new Error('Wallet is locked')
+      await credentialLifecycle.provisionSoftware({ ...wallet, accounts: [account] }, this.password)
       newAccountId = account.id
 
       this.store.updateWallet(walletId, w => ({
         ...w,
         accounts: [...w.accounts, account]
       }))
+      await flushWalletStore()
 
       logger.log(
         `New account added (derivation ${account.derivationIndex}) and successfully registered to WASM DB.`,
@@ -2664,8 +2742,6 @@ export class BackgroundZcashWalletRuntime {
         account.id
       )
     })
-
-    await flushWalletStore()
 
     return newAccountId
   }
@@ -2777,6 +2853,7 @@ export class BackgroundZcashWalletRuntime {
           [this.network]: shieldedAddressHistory
         }
       })
+      await flushWalletStore()
       logger.log('Rotated shielded receive address', wid, aid)
     })
 
@@ -2830,6 +2907,7 @@ export class BackgroundZcashWalletRuntime {
         this.store.updateAccountInWallets(walletId, accountId, {
           birthdayHeight: effectiveBirthday
         })
+        await flushWalletStore()
         logger.log(
           `Persisted effective birthday ${effectiveBirthday} for account`,
           walletId,
@@ -2896,12 +2974,13 @@ export class BackgroundZcashWalletRuntime {
   }
 
   /**
-   * Derives public Zcash metadata for another network without initializing its
+   * Derives public Zcash metadata for the requested network without initializing its
    * wallet database. The mnemonic remains inside the active credential path.
    */
   async deriveSoftwareWalletAddresses(
     walletId: string,
-    network: Network
+    network: Network,
+    accountIds?: ReadonlySet<string>
   ): Promise<Readonly<Record<string, AccountAddresses>>> {
     const wallet = this.store.getWallet(walletId)
     if (!wallet || isZcashHardwareKeySource(wallet.keySource)) {
@@ -2913,12 +2992,10 @@ export class BackgroundZcashWalletRuntime {
     if (!credential || credential.kind === 'hardware') {
       throw new Error('Wallet credential is unavailable')
     }
-    if (credential.kind === 'session' && network === this.network) {
-      throw new Error('Cross-network public derivation requires a distinct network')
-    }
 
     const derived: Record<string, AccountAddresses> = {}
     for (const account of wallet.accounts) {
+      if (accountIds && !accountIds.has(account.id)) continue
       if (credential.kind === 'seed') {
         derived[account.id] = await this.getOrCreateWalletCore(walletId).getAddresses(
           credential.seedPhrase,
@@ -4257,18 +4334,10 @@ export class BackgroundZcashWalletRuntime {
 
     await resetWalletStoreMetadata()
 
-    const localStorage = await chrome.storage.local.get(null)
-    const credentialKeys = Object.keys(localStorage).filter(
-      key => key.startsWith('seed_') || key.startsWith('hw_')
-    )
-    if (credentialKeys.length > 0) {
-      await chrome.storage.local.remove(credentialKeys)
-    }
-
     this.accountDataStore.reset()
     await Promise.all([
       flushAccountDataStore({ reset: true }),
-      chrome.storage.local.remove(['walletData', 'legacy_wallet_data_migration_v1']),
+      credentialLifecycle.upgrade?.reset(),
       SecureStorage.resetLoginAttempts(),
       SecureStorage.clearLegacySessionPasswordArtifacts(),
       SecureStorage.clearLastActivityTime()
@@ -4366,6 +4435,8 @@ export class BackgroundZcashWalletRuntime {
       )
     }
 
+    if (wallet.accounts.some(item => item.birthdayHeight !== birthdayHeight))
+      await flushWalletStore()
     if (!(await core.restoreFromDB(account.derivationIndex))) {
       throw new Error('Active Zcash account could not be restored after resync')
     }
@@ -4384,7 +4455,9 @@ export class BackgroundZcashWalletRuntime {
     accountName: string = 'Account 1',
     selectedNetworkFamilies?: readonly AccountNetworkFamily[]
   ): Promise<{ walletId: string; seedPhrase: string }> {
-    if (!this.password) {
+    const password = this.password
+    const passwordGeneration = this.passwordGeneration
+    if (!password) {
       throw new Error('Password not set')
     }
 
@@ -4397,16 +4470,15 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Invalid seed phrase')
     }
 
-    for (const existingWallet of this.store.wallets) {
-      if (isZcashHardwareKeySource(existingWallet.keySource)) continue
-      const existingSeedPhrase = await SecureStorage.loadWalletSeedPhrase(
-        existingWallet.id,
-        this.password
-      )
-      if (existingSeedPhrase === seedString) {
-        await this.switchWallet(existingWallet.id)
-        return { walletId: existingWallet.id, seedPhrase: seedString }
-      }
+    const existingWallet = await this.findMatchingSoftwareWallet(
+      seedString,
+      password,
+      () => this.passwordGeneration === passwordGeneration
+    )
+    if (existingWallet) {
+      await this.switchWallet(existingWallet.id)
+      this.assertProvisioningSession(passwordGeneration, existingWallet.id)
+      return { walletId: existingWallet.id, seedPhrase: seedString }
     }
 
     let birthdayHeight: number | undefined
@@ -4443,19 +4515,44 @@ export class BackgroundZcashWalletRuntime {
 
     const wallet = await this.internalCreateWalletItem(
       seedString,
-      this.password,
+      password,
+      passwordGeneration,
       'created',
       accountName,
       walletName || `Wallet ${Date.now()}`,
-      false, // shouldReset (ignored if skipInit)
-      true, // skipInit
+      false,
       birthdayHeight,
       selectedNetworkFamilies
     )
 
     await this.addWalletToList(wallet)
+    this.assertProvisioningSession(passwordGeneration, wallet.id)
 
     return { walletId: wallet.id, seedPhrase: seedString }
+  }
+
+  async findMatchingUnlockedMnemonic(
+    seedPhrase: string
+  ): Promise<{ readonly walletId: string; readonly walletName: string } | undefined> {
+    const password = this.password
+    const passwordGeneration = this.passwordGeneration
+    if (!password || !this.isInitialized) return undefined
+    const normalizedSeedPhrase = normalizeSupportedMnemonic(seedPhrase)
+    if (!(await MnemonicGenerator.validate(normalizedSeedPhrase))) return undefined
+    const wallet = await this.findMatchingSoftwareWallet(
+      normalizedSeedPhrase,
+      password,
+      () => passwordGeneration === this.passwordGeneration
+    )
+    if (!wallet) return undefined
+    return {
+      walletId: wallet.id,
+      walletName: formatWalletName(
+        { id: wallet.id, name: wallet.name.trim() || wallet.id },
+        this.store.wallets
+      )
+    }
+    return undefined
   }
 
   async addImportedWallet(
@@ -4464,8 +4561,10 @@ export class BackgroundZcashWalletRuntime {
     birthdayHeight?: number,
     accountName: string = 'Account 1',
     selectedNetworkFamilies?: readonly AccountNetworkFamily[]
-  ): Promise<string> {
-    if (!this.password) {
+  ): Promise<{ walletId: string; reimportedAccountId?: string }> {
+    const password = this.password
+    const passwordGeneration = this.passwordGeneration
+    if (!password) {
       throw new Error('Wallet is locked. Please unlock and try again.')
     }
 
@@ -4478,16 +4577,10 @@ export class BackgroundZcashWalletRuntime {
       throw new Error('Invalid seed phrase')
     }
 
-    for (const existingWallet of this.store.wallets) {
-      const existingSeedPhrase = await SecureStorage.loadWalletSeedPhrase(
-        existingWallet.id,
-        this.password
-      )
-      if (existingSeedPhrase === normalizedSeedPhrase) {
-        await this.switchWallet(existingWallet.id)
-        return existingWallet.id
-      }
-    }
+    this.assertProvisioningSession(passwordGeneration)
+    const reimported = await this.selectReimportedAccount(normalizedSeedPhrase, password)
+    if (reimported)
+      return { walletId: reimported.walletId, reimportedAccountId: reimported.accountId }
 
     const preImportWalletId = this.store.currentWalletId
     if (preImportWalletId) {
@@ -4498,19 +4591,20 @@ export class BackgroundZcashWalletRuntime {
 
     const wallet = await this.internalCreateWalletItem(
       normalizedSeedPhrase,
-      this.password,
+      password,
+      passwordGeneration,
       'imported',
       accountName,
       walletName || `Wallet ${Date.now()}`,
-      false, // shouldReset (ignored if skipInit)
-      true, // skipInit
+      false,
       birthdayHeight,
       selectedNetworkFamilies
     )
 
     await this.addWalletToList(wallet)
+    this.assertProvisioningSession(passwordGeneration, wallet.id)
 
-    return wallet.id
+    return { walletId: wallet.id }
   }
 
   private async addWalletToList(wallet: WalletItem): Promise<void> {
@@ -4519,6 +4613,7 @@ export class BackgroundZcashWalletRuntime {
     if (!this.store.currentWalletId) {
       this.store.setCurrentAccount(wallet.id, wallet.accounts[0].id)
     }
+    await rememberSoftwareNearSelectionDecisions(wallet)
     await flushWalletStore()
   }
 
@@ -4532,91 +4627,91 @@ export class BackgroundZcashWalletRuntime {
     ufvk: string
     seedFingerprintHex: string
     accountHdIndex: number
-    keySource?: 'keystone' | 'ledger'
-    deviceModel?: string
-    deviceName?: string
+    keySource: 'keystone' | 'ledger'
     birthdayHeight?: number
+    walletId: string
+    accountId: string
     existingLedgerWalletId?: string
-    existingLedgerAccountId?: string
-    /** Required when creating the very first wallet (onboarding) */
-    password?: string
-    /** The global Wallet inventory, rather than retained V1 alone, is empty. */
-    enforceNewPasswordPolicy?: boolean
-  }): Promise<string> {
-    if (
-      (params.existingLedgerWalletId || params.existingLedgerAccountId) &&
-      (params.keySource !== 'ledger' ||
-        !params.existingLedgerWalletId ||
-        !params.existingLedgerAccountId ||
-        !params.existingLedgerWalletId.startsWith('wallet:ledger-v3:'))
-    ) {
-      throw new Error('Ledger Zcash projection requires an existing native Wallet and Account')
-    }
+    provision: (projection: {
+      walletId: string
+      accountId: string
+      addresses: AccountAddresses
+      reconnect: boolean
+    }) => Promise<HardwareProvisioningResult>
+  }): Promise<HardwareProvisioningResult> {
     const name = params.name.trim()
     if (!name) throw new Error('Enter a wallet name')
     await rehydrateWalletStore()
     const isFirstWallet = this.store.wallets.length === 0
-    const password = this.password || params.password
+    const password = this.password
     if (!password) {
       throw new Error('Wallet must be unlocked to add a hardware wallet')
     }
-    if (params.enforceNewPasswordPolicy ?? isFirstWallet) assertNewPassword(password)
-
     if (!this.isInitialized) {
       await this.initialize()
+    }
+
+    const commit = async (walletId: string, account: AccountData, reconnect: boolean) => {
+      if (this.password !== password) throw new Error('Hardware Wallet session changed')
+      const result = await params.provision({
+        walletId,
+        accountId: account.id,
+        addresses: account.addresses,
+        reconnect
+      })
+      if (result.keyDomainId !== walletId || !result.accountIds.includes(account.id)) {
+        throw new Error('Hardware Wallet projection does not match Storage V2')
+      }
+      if (this.password !== password) throw new Error('Hardware Wallet session changed')
+      return result
     }
 
     // Reuse the existing wallet when the same UFVK is already imported
     for (const existing of this.store.wallets) {
       if (!isZcashHardwareKeySource(existing.keySource)) continue
-      const hw = await SecureStorage.loadHardwareWalletData(existing.id, password)
+      const hw = await credentialLifecycle.readHardwareWalletData(existing.id, password)
       if (!hw) {
-        throw new Error(
-          'An existing hardware wallet cannot be read. Remove its entry before importing again.'
-        )
+        throw new Error('An existing hardware wallet cannot be read')
       }
-      if (hw?.ufvk === params.ufvk) {
-        if (existing.keySource !== (params.keySource ?? 'keystone')) {
+      if (hw.ufvk === params.ufvk) {
+        if (existing.keySource !== params.keySource) {
           throw new Error('This Zcash account is already connected to another hardware device')
         }
         if (params.existingLedgerWalletId && existing.id !== params.existingLedgerWalletId) {
           throw new Error('This Zcash account is already added to another Ledger wallet.')
         }
+        const account = existing.accounts.find(
+          item => item.derivationIndex === params.accountHdIndex
+        )
+        if (
+          !account ||
+          hw.accountHdIndex !== params.accountHdIndex ||
+          hw.seedFingerprintHex !== params.seedFingerprintHex ||
+          (params.existingLedgerWalletId && account.id !== params.accountId)
+        ) {
+          throw new Error('Hardware Wallet account does not match the device export')
+        }
+        const result = await commit(existing.id, account, true)
+        await this.adoptCatalogAccountPreferences(existing.id, account.id)
         await this.switchWallet(existing.id)
-        return existing.id
+        return result
       }
     }
 
-    const walletId = params.existingLedgerWalletId ?? crypto.randomUUID()
-    if (this.store.getWallet(walletId)) {
-      throw new Error('Ledger Zcash projection conflicts with a retained Wallet')
-    }
-    if (params.keySource === 'ledger') {
-      await SecureStorage.saveLedgerHardwareCredential(
-        walletId,
-        createLedgerHardwareCredential({
-          ufvk: params.ufvk,
-          accountHdIndex: params.accountHdIndex,
-          deviceModel: params.deviceModel ?? 'unknown',
-          deviceName: params.deviceName ?? 'Ledger'
-        }),
-        password
+    const { walletId } = params
+    if (
+      this.store.getWallet(walletId) ||
+      this.store.wallets.some(wallet =>
+        wallet.accounts.some(account => account.id === params.accountId)
       )
-    } else {
-      await SecureStorage.saveHardwareWalletData(
-        walletId,
-        {
-          ufvk: params.ufvk,
-          seedFingerprintHex: params.seedFingerprintHex,
-          accountHdIndex: params.accountHdIndex
-        },
-        password
-      )
+    ) {
+      throw new Error('Zcash projection conflicts with an existing Wallet')
     }
 
+    const previousWalletId = this.currentWalletId
+    const hadCore = this.walletCores.has(walletId)
     try {
       const core = this.getOrCreateWalletCore(walletId)
-      this.currentWalletId = walletId
       await core.initialize()
 
       const wasmAccountId = await core.createAccountFromUfvk({
@@ -4624,7 +4719,7 @@ export class BackgroundZcashWalletRuntime {
         ufvk: params.ufvk,
         seedFingerprintHex: params.seedFingerprintHex,
         accountHdIndex: params.accountHdIndex,
-        keySource: params.keySource ?? 'keystone',
+        keySource: params.keySource,
         birthdayHeight: params.birthdayHeight
       })
 
@@ -4633,14 +4728,19 @@ export class BackgroundZcashWalletRuntime {
         core.getAccountBirthday(wasmAccountId)
       ])
 
+      const catalogPreferences = await readImportedAccountPreferenceFlags(
+        walletId,
+        params.accountId
+      )
+
       const account: AccountData = {
-        id: params.existingLedgerAccountId ?? crypto.randomUUID(),
+        id: params.accountId,
         name,
         addresses,
         derivationIndex: params.accountHdIndex,
         birthdayHeight: actualBirthday ?? params.birthdayHeight ?? 0,
-        isPinned: false,
-        isHidden: false
+        isPinned: catalogPreferences.isPinned,
+        isHidden: catalogPreferences.isHidden
       }
 
       const wallet: WalletItem = {
@@ -4650,80 +4750,77 @@ export class BackgroundZcashWalletRuntime {
         accounts: [account],
         createdAt: Date.now(),
         isPinned: false,
-        keySource: params.keySource ?? 'keystone'
+        keySource: params.keySource
       }
 
-      const startSync = params.existingLedgerWalletId === undefined
+      const result = await commit(walletId, account, false)
+      if (this.store.getWallet(walletId)) throw new Error('Hardware Wallet already exists')
+      this.currentWalletId = walletId
       if (isFirstWallet) {
-        await this.setPrimaryWalletState(wallet, password, startSync)
+        await this.setPrimaryWalletState(wallet, password, false)
       } else {
-        await this.addWalletToList(wallet)
+        this.store.addWallet(wallet)
         this.store.setCurrentAccount(walletId, account.id)
         await flushWalletStore()
-        if (startSync) this.startSyncFor(walletId)
       }
 
+      await clearImportedAccountPreferences(walletId, [account.id])
+
       logger.log('Hardware wallet created', walletId)
-      return walletId
-    } catch (e) {
-      let persisted = true
-      try {
-        persisted = Boolean(
-          (await readWalletMetadata())?.state.wallets.some(item => item.id === walletId)
-        )
-      } catch {
-        // Unknown commit state must retain the credential for a later recovery attempt.
-      }
-      if (!persisted) {
-        await commitWalletMetadataDeletion(walletId)
-        await SecureStorage.removeHardwareWalletData(walletId)
+      return result
+    } catch (error) {
+      if (this.currentWalletId === walletId && !this.store.getWallet(walletId))
+        this.currentWalletId = previousWalletId
+      if (!hadCore && !this.store.getWallet(walletId)) {
         this.walletCores.delete(walletId)
         this.walletCoreLastUsed.delete(walletId)
       }
-      throw e
+      throw error
     }
   }
 
-  getAllWallets(): WalletItem[] {
-    return this.store.wallets
+  private async adoptCatalogAccountPreferences(walletId: string, accountId: string): Promise<void> {
+    const flags = await readImportedAccountPreferenceFlags(walletId, accountId)
+    const account = this.store.getWallet(walletId)?.accounts.find(item => item.id === accountId)
+    if (
+      account &&
+      ((flags.isPinned && !account.isPinned) || (flags.isHidden && !account.isHidden))
+    ) {
+      useWalletStore.getState().updateAccountInWallets(walletId, accountId, {
+        isPinned: account.isPinned || flags.isPinned,
+        isHidden: account.isHidden || flags.isHidden
+      })
+      await flushWalletStore()
+    }
+    await clearImportedAccountPreferences(walletId, [accountId])
   }
 
   async removeAccountAuthoritatively(
     walletId: string,
     accountId: string
-  ): Promise<'account' | 'wallet' | 'missing'> {
+  ): Promise<'account' | 'missing'> {
     const wallet = this.store.getWallet(walletId)
-    if (!wallet) return 'missing'
+    const account = wallet?.accounts.find(item => item.id === accountId)
+    if (!wallet || !account) return 'missing'
+    if (wallet.accounts.length === 1) throw new Error('Cannot remove the last account')
 
-    const accountIndex = wallet.accounts.findIndex(a => a.id === accountId)
-    if (accountIndex === -1) return 'missing'
-
-    const totalAccounts = this.store.wallets.reduce((sum, w) => sum + w.accounts.length, 0)
-    if (totalAccounts <= 1) {
-      throw new Error('Cannot remove the last account')
-    }
-
-    const remainingAccounts = wallet.accounts.filter(a => a.id !== accountId)
-
-    if (remainingAccounts.length === 0) {
-      await this.removeWalletAuthoritatively(walletId)
-      return 'wallet'
-    } else {
-      const derivationIndex = wallet.accounts[accountIndex].derivationIndex
-      const core = this.walletCores.get(walletId)
-      const wasmAccountId = await resolveAccountIdForRemoval(
-        this.getAccountMapping(walletId, accountId),
-        derivationIndex,
-        core?.hasWasmInitialized()
-          ? () => this.resolveWasmAccountId(walletId, accountId, core)
-          : undefined
-      )
-      await this.finishAccountRemovalCleanup(walletId, accountId, derivationIndex, wasmAccountId)
-      this.store.removeAccount(walletId, accountId)
-      this.currentWalletId = this.store.currentWalletId
-      await flushWalletStore()
-      return 'account'
-    }
+    const core = this.walletCores.get(walletId)
+    const wasmAccountId = await resolveAccountIdForRemoval(
+      this.getAccountMapping(walletId, accountId),
+      account.derivationIndex,
+      core?.hasWasmInitialized()
+        ? () => this.resolveWasmAccountId(walletId, accountId, core)
+        : undefined
+    )
+    await this.finishAccountRemovalCleanup(
+      walletId,
+      accountId,
+      account.derivationIndex,
+      wasmAccountId
+    )
+    this.store.removeAccount(walletId, accountId)
+    this.currentWalletId = this.store.currentWalletId
+    return 'account'
   }
 
   private async discardWalletSnapshotsForAccountRemoval(walletId: string): Promise<void> {
@@ -4750,7 +4847,7 @@ export class BackgroundZcashWalletRuntime {
   async finishAccountRemovalCleanup(
     walletId: string,
     accountId: string,
-    derivationIndex?: number,
+    derivationIndex: number,
     wasmAccountId?: number | null
   ): Promise<void> {
     this.recipientRecovery.cancel(walletId, accountId)
@@ -4758,7 +4855,7 @@ export class BackgroundZcashWalletRuntime {
       blockAccountRecords('mainnet', walletId, accountId),
       blockAccountRecords('testnet', walletId, accountId)
     ])
-    if (wasmAccountId === undefined && derivationIndex !== undefined) {
+    if (wasmAccountId === undefined) {
       const core = this.walletCores.get(walletId)
       wasmAccountId = await resolveAccountIdForRemoval(
         this.getAccountMapping(walletId, accountId),
@@ -4860,6 +4957,7 @@ export class BackgroundZcashWalletRuntime {
       }
     }
 
+    await flushWalletStore()
     logger.refreshCache(this.store.wallets)
   }
 
@@ -4914,55 +5012,17 @@ export class BackgroundZcashWalletRuntime {
 
   async removeWalletAuthoritatively(
     walletId: string,
-    removedAccountIds?: readonly string[]
+    accountIds: readonly string[]
   ): Promise<void> {
-    const wallet = this.store.getWallet(walletId)
-    const accountIds = removedAccountIds ?? wallet?.accounts.map(account => account.id) ?? []
-    await commitWalletMetadataDeletion(walletId, accountIds)
     await this.purgeWalletData(walletId)
     if (accountIds.length > 0) {
       await this.accountDataStore.deleteWalletData('mainnet', walletId, [...accountIds])
       await this.accountDataStore.deleteWalletData('testnet', walletId, [...accountIds])
     }
 
-    await SecureStorage.removeWalletSeedPhrase(walletId)
-    await SecureStorage.removeHardwareWalletData(walletId)
+    await credentialLifecycle.upgrade?.removeWallet(walletId)
     this.store.removeWallet(walletId)
     this.currentWalletId = this.store.currentWalletId
-    await flushWalletStore()
-  }
-
-  async changePasswordAuthoritatively(currentPassword: string, newPassword: string): Promise<void> {
-    assertNewPassword(newPassword)
-    if (!this.store.wallets.length) {
-      throw new Error('No wallet data found')
-    }
-
-    const credentials: V1PlaintextCredential[] = []
-    for (const wallet of this.store.wallets) {
-      if (isZcashHardwareKeySource(wallet.keySource)) {
-        const hw = await SecureStorage.loadStoredHardwareCredential(wallet.id, currentPassword)
-        if (!hw || hw.vendor !== wallet.keySource) {
-          throw new Error('Current password is incorrect')
-        }
-        credentials.push({ storageKey: `hw_${wallet.id}`, plaintext: JSON.stringify(hw) })
-      } else {
-        const seedPhrase = await SecureStorage.loadWalletSeedPhrase(wallet.id, currentPassword)
-        if (!seedPhrase) {
-          throw new Error('Current password is incorrect')
-        }
-        credentials.push({
-          storageKey: `seed_${wallet.id}`,
-          plaintext: JSON.stringify({ seedPhrase })
-        })
-      }
-    }
-
-    await replaceV1CredentialPassword(credentials, currentPassword, newPassword)
-
-    this.setSessionPassword(newPassword)
-    this.sessionCredentialWalletId = null
-    await SecureStorage.resetLoginAttempts()
   }
 
   requestSync(): void {
@@ -5158,7 +5218,7 @@ export class BackgroundZcashWalletRuntime {
       this.clearAccountMappingCache(syncWalletId)
       await core.reinitialize(persistenceKey)
       if (!this.password) return
-      const seedPhrase = await SecureStorage.loadWalletSeedPhrase(syncWalletId, this.password)
+      const seedPhrase = await credentialLifecycle.loadWalletSeedPhrase(syncWalletId, this.password)
       if (!seedPhrase) return
       const selectedId =
         this.store.currentWalletId === syncWalletId ? this.store.currentAccountId : null

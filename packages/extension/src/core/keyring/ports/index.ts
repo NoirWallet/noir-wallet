@@ -64,6 +64,7 @@ export {
   type EncodedPayload,
   type PreparedSigningCommand,
   type SigningCommandId,
+  type SigningCommandResume,
   type SigningExecution,
   type SigningOperation,
   type SigningResult,

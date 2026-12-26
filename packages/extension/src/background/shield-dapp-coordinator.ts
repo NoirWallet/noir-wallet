@@ -44,6 +44,8 @@ import {
   type ShieldDappOperationDetails,
   type ShieldDappOperationReport
 } from '@/core/services/confidential-funding/shield-dapp-projection'
+import type { ConfidentialSigningIdentity } from './confidential-funding-signer'
+import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
 import type {
   ConfidentialFundingCoordinatorOptions,
   PrepareConfidentialFundingInput
@@ -78,6 +80,11 @@ export interface ShieldDappCoordinatorOptions extends Pick<
   | 'getNativeZecActiveAccount'
 > {
   readonly now: () => number
+  readonly resolveShieldAccountIdentity: () => Promise<ConfidentialSigningIdentity>
+  readonly resolveShieldDepositViewer: (
+    scope: ShieldAccountScope,
+    identity: ConfidentialSigningIdentity
+  ) => Promise<OneClickViewer>
   readonly prepare: (
     siteFingerprint: string,
     value: PrepareConfidentialFundingInput
@@ -122,7 +129,7 @@ export function selectOwnedTransparentZcashRefundAddress(input: {
   readonly network: Network
   readonly scope: ShieldAccountScope
   readonly account:
-    | ReturnType<NonNullable<ShieldDappCoordinatorOptions['getNativeZecActiveAccount']>>
+    | Awaited<ReturnType<NonNullable<ShieldDappCoordinatorOptions['getNativeZecActiveAccount']>>>
     | undefined
 }): string {
   const refundTo = input.account?.refundAddresses.find(address => {
@@ -307,7 +314,7 @@ export class ShieldDappCoordinator {
       ? source.chainId
       : this.options.evmNetworks.find(network => network.chainId.startsWith('eip155:'))?.chainId
     if (!signingChain) throw new Error('Confidential EVM network is unavailable')
-    const identity = await this.options.signer.resolveIdentity(parseChainId(signingChain).id)
+    const identity = await this.options.resolveShieldAccountIdentity()
     if (
       identity.context.chainAccount.scope.keyDomainId !== input.scope.keyDomainId ||
       identity.context.chainAccount.scope.accountId !== input.scope.accountId
@@ -350,9 +357,14 @@ export class ShieldDappCoordinator {
         ? selectOwnedTransparentZcashRefundAddress({
             network: this.options.network,
             scope: input.scope,
-            account: this.options.getNativeZecActiveAccount?.()
+            account: await this.options.getNativeZecActiveAccount?.()
           })
         : undefined
+    const evmReceiveRefundTo =
+      input.action === 'receive' && source.chainId.startsWith('eip155:')
+        ? (await this.options.signer.resolveIdentity(parseChainId(source.chainId).id)).address
+        : undefined
+    const receiveRefundTo = zcashReceiveRefundTo ?? evmReceiveRefundTo
     const binding = Object.freeze({
       originAsset: source.protocolAssetId,
       destinationAsset: destination.protocolAssetId,
@@ -365,18 +377,14 @@ export class ShieldDappCoordinator {
       input.action === 'receive'
         ? await this.options.api.quote({
             ...binding,
-            ...(zcashReceiveRefundTo ? { refundTo: zcashReceiveRefundTo } : {}),
+            ...(receiveRefundTo ? { refundTo: receiveRefundTo } : {}),
             recipient: identity.address,
             depositType: 'ORIGIN_CHAIN',
             refundType: 'ORIGIN_CHAIN',
             recipientType: 'CONFIDENTIAL_INTENTS',
             referral: NOIR_RECEIVE_REFERRAL,
             dry: false,
-            viewer: {
-              chainFamily: 'evm',
-              walletAddress: identity.address,
-              signingMode: 'public'
-            }
+            viewer: await this.options.resolveShieldDepositViewer(input.scope, identity)
           })
         : await this.options.api.quote({
             ...binding,
@@ -392,7 +400,7 @@ export class ShieldDappCoordinator {
       input.action === 'receive'
         ? {
             ...binding,
-            ...(zcashReceiveRefundTo ? { refundTo: zcashReceiveRefundTo } : {}),
+            ...(receiveRefundTo ? { refundTo: receiveRefundTo } : {}),
             recipient: identity.address,
             depositType: 'ORIGIN_CHAIN',
             refundType: 'ORIGIN_CHAIN',
@@ -516,7 +524,7 @@ export class ShieldDappCoordinator {
     const refundTo = selectOwnedTransparentZcashRefundAddress({
       network: this.options.network,
       scope: input.scope,
-      account: this.options.getNativeZecActiveAccount?.()
+      account: await this.options.getNativeZecActiveAccount?.()
     })
     const chainName = this.shieldProductChains().resolve(source.chainId).displayName
     // Each Receive click is its own deposit. A stable fingerprint would return an

@@ -1,3 +1,4 @@
+import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
 import { useGasStationBindingStore } from '@/store/gas-station-store'
 import type { ChainFamily, GasStationApi } from './api/endpoints'
 
@@ -93,4 +94,32 @@ export async function ensureGasStationAddressBound(input: {
   }
   store.setVerifiedBinding(input.scope, input.family, address)
   return address
+}
+
+/** Bind refund addresses from the Gas Station signing wallet, including later derived accounts. */
+export async function ensureGasStationDepositRefundBound(input: {
+  readonly mainKeyDomainId: string | null | undefined
+  readonly keyDomainId: string
+  readonly scope: string
+  readonly family: GasStationBindFamily
+  readonly address: string
+  readonly api: Pick<GasStationApi, 'bindings'>
+  readonly signal?: AbortSignal
+  readonly isCurrent?: () => boolean
+  readonly bindFailureMessage?: string
+  readonly bindAddress?: (
+    family: GasStationBindFamily,
+    address: string,
+    failureMessage: string
+  ) => Promise<void>
+}): Promise<void> {
+  if (
+    !isMainWalletWithdrawalAccount({
+      mainKeyDomainId: input.mainKeyDomainId,
+      keyDomainId: input.keyDomainId
+    })
+  ) {
+    return
+  }
+  await ensureGasStationAddressBound(input)
 }

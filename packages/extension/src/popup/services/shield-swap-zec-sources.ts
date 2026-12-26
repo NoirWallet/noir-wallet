@@ -2,13 +2,11 @@ import { ZEC_ZCASH_ASSET } from '@/config/intents'
 import { getEvmNetworkConfigs } from '@/config/networks'
 import type { PortfolioReadModel } from '@/core/portfolio'
 import { getZcashChainId } from '@/core/chains/registry'
-import {
-  supportsEvmPrivateExecution,
-  supportsLedgerNativeZecConfidentialSwap
-} from '@/core/chains/evm/execution-capability'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
 import {
   isNewWalletFamilyEnabled,
-  resolveEvmFeatureRuntimePolicy
+  resolveEvmFeatureRuntimePolicy,
+  resolveNearFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
 import {
   createBuildAddressGatedChainRegistry,
@@ -26,6 +24,7 @@ import { parseDisplayUnitAmount } from '@/lib/number-format'
 import { bonsaiFundingLabels } from './account-network-presentation'
 import { getZcashFundingReceivers } from './zcash-send-validation'
 import type { AccountNetworksView } from './account-networks-client'
+import { accountShieldLoginKind, canAuthorizeNearConfidentialShield } from './shield-login'
 import type { ShieldFundingAsset } from './shield-transfer'
 import { getZcashTokenPickerChain, shieldFundingAvailableRaw } from './shield-transfer'
 
@@ -102,35 +101,56 @@ export function hasNativeZecConfidentialSwapRoute(
   network: Network,
   enabledFlags: readonly ChainFeatureFlagValue[]
 ): boolean {
-  const settlementChainId = getEvmNetworkConfigs(network)[0]?.chainId
-  return Boolean(
-    resolveEvmFeatureRuntimePolicy(enabledFlags).newOperationsEnabled &&
-    (supportsEvmPrivateExecution(account?.walletSource)
-      ? account?.networks.some(entry => entry.chain.id === settlementChainId)
-      : network === 'mainnet' &&
-        supportsLedgerNativeZecConfidentialSwap(account?.walletSource) &&
-        account?.networks.some(entry => entry.chain.id === getZcashChainId(network)) &&
-        account.networks.some(entry => entry.chain.family === 'evm'))
+  if (!account) return false
+  const { interactionRequired, zcash } = getAccountExecutionCapabilities(account.walletSource)
+  if (
+    !zcash.supported ||
+    !account.networks.some(entry => entry.chain.id === getZcashChainId(network))
   )
+    return false
+  const evmEnabled = resolveEvmFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
+  if (!interactionRequired) {
+    const settlementChainId = getEvmNetworkConfigs(network)[0]?.chainId
+    return evmEnabled && account.networks.some(entry => entry.chain.id === settlementChainId)
+  }
+  if (
+    !zcash.restrictedDestinations ||
+    !canAuthorizeNearConfidentialShield(account, network === 'mainnet')
+  )
+    return false
+  return accountShieldLoginKind(account) === 'evm'
+    ? evmEnabled
+    : resolveNearFeatureRuntimePolicy(enabledFlags).newOperationsEnabled
 }
 
-export function canSwapNativeShieldZec(input: {
+export function canFundNativeZecConfidential(input: {
   readonly account: AccountNetworksView | null
   readonly network: Network
   readonly enabledFlags: readonly ChainFeatureFlagValue[]
   readonly keySource: KeySource | undefined
+  readonly fundingSource: FundingSource
 }): boolean {
-  const { account, network, enabledFlags, keySource } = input
+  const { account, network, enabledFlags, keySource, fundingSource } = input
+  const { zcash } = getAccountExecutionCapabilities(account?.walletSource, keySource)
   return (
-    !getFundingSourceUnavailableReason(keySource, 'shielded') &&
+    zcash.supported &&
+    (fundingSource !== 'bonsai' || zcash.bonsai) &&
+    !getFundingSourceUnavailableReason(zcash.keySource, fundingSource) &&
     (network === 'testnet' || hasNativeZecConfidentialSwapRoute(account, network, enabledFlags)) &&
     resolveShieldNativeZecSwapAvailable({
       network,
       portfolio: null,
       enabledFlags,
-      zcashAccountEnabled: account?.networks.some(entry => entry.chain.family === 'zcash') ?? false
+      zcashAccountEnabled:
+        account?.networks.some(entry => entry.chain.id === getZcashChainId(network)) ?? false
     })
   )
+}
+
+export function canSwapNativeShieldZec(
+  input: Omit<Parameters<typeof canFundNativeZecConfidential>[0], 'fundingSource'>
+): boolean {
+  return canFundNativeZecConfidential({ ...input, fundingSource: 'shielded' })
 }
 
 export function buildShieldSwapZecSourceOption(input: {

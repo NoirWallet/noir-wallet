@@ -6,7 +6,7 @@ import { DedupPromise, InFlightRequests, SerialTaskQueue } from '@/lib/async-uti
 import { request } from '@/lib/fetch'
 import type { Network } from '@/types'
 
-const TOKEN_TRADABILITY_URL = 'https://api.zknoir.com/v1/token/tradable'
+const TOKEN_TRADABILITY_URL = `${__SERVICE_CONFIG__.noirApiUrl}/v1/token/tradable`
 const APPROVED_TTL_MS = 24 * 60 * 60 * 1000
 const REJECTED_TTL_MS = 60 * 60 * 1000
 const EVM_ASSET_ID = /^eip155:[1-9]\d*\/erc20:0x[0-9a-f]{40}$/
@@ -72,7 +72,8 @@ export class TokenTradabilityService {
       readonly now?: () => number
     }
   ) {
-    this.storageKey = `token_tradability_${network}_v1`
+    const serviceSuffix = __SERVICE_CONFIG__.environment === 'staging' ? '_staging' : ''
+    this.storageKey = `token_tradability_${network}${serviceSuffix}_v1`
   }
 
   private get storage() {

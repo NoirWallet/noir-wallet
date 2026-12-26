@@ -1,6 +1,30 @@
 import type { ChainId } from '@/core/chains/domain'
 import type { CanonicalContent } from '@/core/keyring/domain/signing-summary'
+import type { LedgerClusterTransfer } from '@/core/keyring/protocol/ledger-signing'
 import type { PreparedSigningCommand, SigningCommandId } from '@/core/keyring/ports/signing'
+
+export interface DeviceSigningBinding extends Pick<
+  PreparedSigningCommand,
+  'payloadFingerprint' | 'summary' | 'expiresAt'
+> {
+  readonly scope: {
+    readonly keyDomainId: string
+    readonly accountId: string
+    readonly chainId: string
+  }
+  readonly origin?: string
+  readonly purpose?: 'confidential-session' | 'confidential-order-status'
+  readonly clusterTransfer?: LedgerClusterTransfer
+  readonly validate: () => Promise<void>
+  readonly signal?: AbortSignal
+  readonly hostTabId?: number
+  readonly hostDocumentId?: string
+}
+
+export type SigningInteraction = Pick<
+  DeviceSigningBinding,
+  'origin' | 'hostTabId' | 'hostDocumentId' | 'validate'
+>
 
 export const MAX_SIGNING_ACCOUNT_INDEX = 0x7fffffff
 

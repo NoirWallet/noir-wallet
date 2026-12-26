@@ -37,5 +37,15 @@ export const recoveryMessages = {
   confirmBackup: ['Confirm backup', '백업 확인', '確認備份'],
   prepareBackup: ['Preparing backup check', '백업 확인 준비 중', '準備確認備份'],
   wordNumber: ['Word {number}', '{number}번째 단어', '第 {number} 個單字'],
-  continue: ['Continue', '계속', '繼續']
+  continue: ['Continue', '계속', '繼續'],
+  removeWalletNearPhraseAck: [
+    "This wallet's recovery phrase is no longer a key on your NEAR account. If you created a separate NEAR recovery phrase, write it down first. Removing this wallet deletes that phrase from this device, and this wallet phrase cannot restore the NEAR account.",
+    '이 지갑의 복구 문구는 더 이상 NEAR 계정의 키가 아닙니다. 따로 만든 NEAR 복구 문구가 있다면 먼저 적어 두세요. 지갑을 삭제하면 그 문구가 이 기기에서 지워지고, 이 지갑 문구로는 NEAR 계정을 되돌릴 수 없습니다.',
+    '這個錢包的助記詞已經不在你的 NEAR 帳戶金鑰裡。如果另外建立過新的 NEAR 助記詞，請先抄下來。刪除這個錢包後，新助記詞會從這台裝置移除，也無法再用這個錢包助記詞找回該 NEAR 帳戶。'
+  ],
+  removeWalletNearCheckFailed: [
+    "Couldn't check this NEAR account's keys. Try again before removing the wallet.",
+    'NEAR 계정의 키를 확인하지 못했습니다. 지갑을 삭제하기 전에 다시 시도하세요.',
+    '暫時無法核對這個 NEAR 帳戶的金鑰。請先重試，再刪除錢包。'
+  ]
 } as const satisfies MessageCatalog

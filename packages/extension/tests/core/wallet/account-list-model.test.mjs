@@ -9,8 +9,12 @@ const storage = {
 globalThis.chrome = {
   storage: { local: storage, session: storage, onChanged: { addListener: () => {} } }
 }
-const { buildAccountSwitcherGroups, buildVisibleAccountList, hasAccountMenuAddAction } =
-  await import('../../../src/popup/services/account-list-model.ts')
+const {
+  buildAccountSwitcherGroups,
+  buildVisibleAccountList,
+  hasAccountMenuAddAction,
+  importedAccountPreferenceKeys
+} = await import('../../../src/popup/services/account-list-model.ts')
 
 const wallet = {
   id: 'wallet-1',
@@ -97,6 +101,7 @@ test('switcher uses the retained selection until the native account is selected'
     retainedSelected.map(account => account.accountId),
     ['account-1']
   )
+  assert.equal(retainedSelected[0].walletSourceKind, 'software')
 
   const nativeSelected = buildAccountSwitcherGroups({
     ...input,
@@ -108,6 +113,10 @@ test('switcher uses the retained selection until the native account is selected'
   assert.deepEqual(
     nativeSelected.map(account => account.accountId),
     ['native-account']
+  )
+  assert.equal(
+    nativeSelected.find(account => account.accountId === 'native-account').walletSourceKind,
+    'software'
   )
 })
 
@@ -333,6 +342,10 @@ test('groups imported private keys while keeping their account identities and na
     })),
     [{ id: 'private-keys', name: 'Imported Private Keys', walletIds: ['sol-key', 'evm-key'] }]
   )
+  assert.deepEqual(
+    switcherGroups[0].accounts.map(account => account.walletSourceKind),
+    ['private-key', 'private-key']
+  )
   assert.equal(
     buildVisibleAccountList({ ...input, searchQuery: 'Imported Private Key' }).regularEntries
       .length,
@@ -400,6 +413,22 @@ test('keeps different hardware wallets separate and groups retained and native a
     filtered.regularEntries.find(entry => entry.walletId === 'wallet-1').accounts.length,
     1
   )
+  const switcher = buildAccountSwitcherGroups({
+    wallets: [retained],
+    catalogAccounts: native,
+    accountDisplayNames: {},
+    currentWalletId: retained.id,
+    currentAccountId: 'account-1'
+  }).flatMap(group => group.accounts)
+  assert.equal(
+    switcher.find(account => account.walletId === 'wallet-1' && account.accountId === 'account-1')
+      .walletSourceKind,
+    'hardware'
+  )
+  assert.equal(
+    switcher.find(account => account.walletId === 'keystone').walletSourceKind,
+    'hardware'
+  )
 })
 
 test('hardware wallets never expose Add Account for pinned or hidden retained accounts', () => {
@@ -437,4 +466,66 @@ test('hardware wallets never expose Add Account for pinned or hidden retained ac
   })
   assert.equal(catalogResult.walletAddAccountActions.has(wallet.id), false)
   assert.equal(catalogResult.regularEntries.length, 0)
+})
+
+test('pins and hides catalog-only hardware accounts from imported account preferences', () => {
+  const hardware = (walletId, accountId, vendor) => ({
+    ...catalogAccount,
+    walletId,
+    accountId,
+    accountDisplayName: accountId,
+    walletDisplayName: vendor,
+    walletCreatedAt: 40,
+    walletSource: {
+      kind: 'hardware',
+      hardware: { vendor, firmwareProfile: vendor === 'ledger' ? 'multi-app' : 'multi-coin' }
+    }
+  })
+  const pinned = hardware('ledger-native', 'account-1', 'ledger')
+  const hidden = hardware('keystone-native', 'account-1', 'keystone')
+  const visible = hardware('ledger-visible', 'account-1', 'ledger')
+  const pinnedKeys = importedAccountPreferenceKeys(pinned.walletId, pinned.accountId)
+  const hiddenKeys = importedAccountPreferenceKeys(hidden.walletId, hidden.accountId)
+  const importedAccountPreferences = {
+    [pinnedKeys.isPinned]: true,
+    [hiddenKeys.isHidden]: true
+  }
+  const nativeAccounts = [pinned, hidden, visible]
+  const result = buildVisibleAccountList({
+    importedAccountPreferences,
+    wallets: [],
+    accountDisplayNames: {},
+    nativeAccounts,
+    searchQuery: ''
+  })
+  assert.deepEqual(
+    result.pinnedAccounts.map(account => account.walletId),
+    ['ledger-native']
+  )
+  assert.deepEqual(
+    result.hiddenAccounts.map(account => account.walletId),
+    ['keystone-native']
+  )
+  assert.deepEqual(
+    result.regularEntries.map(entry => entry.walletId),
+    ['ledger-visible']
+  )
+  const switcher = buildAccountSwitcherGroups({
+    importedAccountPreferences,
+    wallets: [],
+    catalogAccounts: nativeAccounts,
+    accountDisplayNames: {},
+    currentWalletId: null,
+    currentAccountId: null
+  })
+  assert.deepEqual(
+    switcher.map(group => ({
+      id: group.id,
+      walletIds: group.accounts.map(account => account.walletId)
+    })),
+    [
+      { id: 'pinned', walletIds: ['ledger-native'] },
+      { id: 'wallet:ledger-visible', walletIds: ['ledger-visible'] }
+    ]
+  )
 })

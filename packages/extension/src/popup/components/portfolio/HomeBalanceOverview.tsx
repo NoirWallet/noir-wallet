@@ -25,6 +25,7 @@ export interface HomeBalanceOverviewProps {
   readonly incognitoEnabled: boolean
   readonly onEnableIncognito?: () => Promise<boolean>
   readonly onAddIncognitoNetwork?: () => void
+  readonly autoOpenIncognitoSetup?: boolean
   readonly hidden: boolean
   readonly modeSelectionDisabled: boolean
   readonly quickShieldLabel?: string
@@ -43,6 +44,7 @@ export function HomeBalanceOverview({
   incognitoEnabled,
   onEnableIncognito,
   onAddIncognitoNetwork,
+  autoOpenIncognitoSetup,
   hidden,
   modeSelectionDisabled,
   quickShieldLabel,
@@ -193,6 +195,7 @@ export function HomeBalanceOverview({
                               complete={onEnableIncognito}
                               onAddEvmNetwork={onAddIncognitoNetwork}
                               onCompleted={() => selectCard('private')}
+                              autoOpen={autoOpenIncognitoSetup}
                               className="ml-auto"
                             />
                           )}

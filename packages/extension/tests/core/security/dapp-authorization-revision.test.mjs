@@ -12,6 +12,7 @@ import {
 import { initializeEvmSiteNetworks } from '../../../src/background/wallet-dapp-evm-networks.ts'
 import { AccountContextTransitionCoordinator } from '../../../src/background/account-context-transition.ts'
 import { signApprovedDAppMessage } from '../../../src/background/dapp-message-signing.ts'
+import { readPromptSourceWindowId } from '../../../src/background/extension-prompt-surface.ts'
 import { dappApprovalMetadata } from '../../../src/background/dapp-document.ts'
 import { canAutoAuthorize, resolveDappAccess } from '../../../src/core/dapp/access-policy.ts'
 import { getDAppSessionScopeLimit } from '../../../src/core/dapp/first-party-policy.ts'
@@ -364,6 +365,10 @@ function balanceHandlerFixture(manager) {
     requestPassiveSync() {},
     onRequestSync() {}
   }
+  const withSyncPriority = operation => {
+    sync.pauses += 1
+    return operation()
+  }
   const balance = {
     transparent: '1',
     shielded: '2',
@@ -417,15 +422,13 @@ function balanceHandlerFixture(manager) {
     },
     './zcash-wallet-runtime': { backgroundZcashWalletRuntime: runtime },
     // Requests in these tests come from no window, so prompts open without a source window.
-    './extension-prompt-surface': { readPromptSourceWindowId: () => undefined },
     './sync-scheduler': {
       syncScheduler: sync,
-      withTxSyncPause: (_walletId, operation) => {
-        sync.pauses += 1
-        return operation()
-      }
+      withSyncPriority,
+      withTxSyncPause: (_walletId, operation) => withSyncPriority(operation)
     },
     './dapp-message-signing': { signApprovedDAppMessage },
+    './extension-prompt-surface': { readPromptSourceWindowId },
     './dapp-document': { dappApprovalMetadata },
     './dapp-session-accounts': sessionAccounts,
     '@/lib/runtime-network': { DEFAULT_NETWORK: 'mainnet' },
@@ -833,6 +836,15 @@ async function verifySavedZcashSelection(site, kind) {
   const isCurrent = ref =>
     handler.isAuthorizedZcashAccountCurrent(site, ref.walletId, ref.accountId, revision)
   assert.equal(await isCurrent(account), true)
+  assert.equal(
+    await handler.isAuthorizedZcashAccountCurrent(
+      site,
+      account.walletId,
+      account.accountId,
+      revision + 1
+    ),
+    false
+  )
 
   state.currentAccountId = second.accountId
   await handler.notifyAccountsChanged({ transparent: 't-second', shielded: 'zs-second' })
@@ -1176,6 +1188,7 @@ test('ready Zcash dApp identity operations leave sync running and discard revoke
   await manager.setAuthorizedAccounts(origin, {}, [account], account)
   const { handler, runtime, sync, session } = balanceHandlerFixture(manager)
   await handler.initialize()
+  sync.running = true
   const identity = { pubkey: 'synthetic-key', address: 't-first' }
   session.getZcashPublicKey = async (walletId, network, index) => {
     assert.deepEqual([walletId, network, index], [account.walletId, 'mainnet', 0])

@@ -133,9 +133,6 @@ function createHarness({
         }
       }
     },
-    async readEvmSignaturePlan() {
-      return { approval: null }
-    },
     async recordTransactionSubmission(_quoteHandle, sourceHash) {
       calls.recorded.push(sourceHash)
       return {
@@ -172,6 +169,9 @@ function createHarness({
     network,
     service,
     signatureCoordinator: {
+      async readPlan() {
+        return { approval: null }
+      },
       async prepare(quoteHandle, binding, executionMode) {
         calls.preparedSignature = { quoteHandle, binding, executionMode }
         return {
@@ -179,7 +179,10 @@ function createHarness({
           payloadFingerprint: '33'.repeat(32)
         }
       },
-      async confirm(quoteHandle, fingerprint) {
+      async confirm(quoteHandle, fingerprint, approval) {
+        calls.beforeOrderConfirmation?.()
+        await approval.validate()
+        approval.signal?.throwIfAborted()
         calls.confirmed.push({ quoteHandle, fingerprint })
         if (calls.confirmError) throw calls.confirmError
         return {
@@ -200,11 +203,11 @@ function createHarness({
       }
     },
     transferController: {
-      async prepare(intent, binding, _fee, _mode, account) {
+      async prepare(intent, binding, _fee, mode) {
         calls.exactPrepared += 1
         calls.exactIntent = intent
         calls.exactBinding = binding
-        calls.exactAccount = account
+        calls.exactMode = mode
         return {
           graph: {
             root: {
@@ -218,17 +221,20 @@ function createHarness({
           }
         }
       },
-      async prepareContractCall(intent, _feeTier, binding, account) {
+      async prepareContractCall(intent, _feeTier, binding, _account, mode) {
         calls.events.push(binding ? 'prepare-route' : 'prepare-approval')
         if (binding && calls.prepareRouteError) throw calls.prepareRouteError
-        calls.preparedCalls.push({ intent, binding, account })
+        calls.preparedCalls.push({ intent, binding, mode })
         return prepared(`transaction:${calls.preparedCalls.length}`)
       },
-      async approveForDApp(transactionId, _fingerprint, authorize) {
+      async approveForDApp(transactionId, _fingerprint, authorize, interaction) {
         calls.events.push(`approve:${transactionId}`)
         if (calls.approveError) throw calls.approveError
         await authorize()
-        if (transactionId === 'transaction:evm:exact') calls.exactSubmitted += 1
+        if (transactionId === 'transaction:evm:exact') {
+          calls.exactSubmitted += 1
+          calls.exactInteraction = interaction
+        }
         return {
           graph: {
             root: { id: transactionId },
@@ -291,8 +297,7 @@ function createHarness({
     account: {
       keyDomainId: 'wallet:one',
       accountId: 'account:one',
-      address: PEA,
-      addressIndex: 0
+      address: PEA
     },
     intent: {
       assetId: tokenContract
@@ -390,8 +395,12 @@ test.describe('EVM dApp Private transfer coordinator', () => {
       viewer: { chainFamily: 'evm', walletAddress: PEA, signingMode: 'private' },
       destination: { recipient: RECIPIENT, minimumAmountRaw: '1000' }
     })
-    expect(h.calls.exactAccount).toMatchObject({ kind: 'pea', address: PEA })
-    await expect(prepared.execute()).resolves.toBe(DESTINATION_HASH)
+    expect(h.calls.exactMode).toBe('private')
+    await expect(prepared.execute({ hostDocumentId: 'panel' })).resolves.toBe(DESTINATION_HASH)
+    expect(h.calls.exactInteraction).toMatchObject({
+      origin: h.input.origin,
+      hostDocumentId: 'panel'
+    })
     expect(h.calls.exactSubmitted).toBe(1)
     await expect(h.coordinator.resumePending(h.input)).resolves.toBeNull()
     const nextPayment = await h.coordinator.prepareExactOutput(h.input)
@@ -578,9 +587,7 @@ test.describe('EVM dApp Private transfer coordinator', () => {
       'approve:transaction:2'
     ])
     expect(h.calls.preparedCalls[0].binding).toBeUndefined()
-    expect(h.calls.preparedCalls[0].account).toEqual(
-      expect.objectContaining({ kind: 'pea', address: PEA })
-    )
+    expect(h.calls.preparedCalls.map(call => call.mode)).toEqual(['private', 'private'])
     expect(h.calls.preparedCalls[1].binding).toEqual(
       expect.objectContaining({
         sender: PEA,
@@ -724,6 +731,27 @@ test.describe('EVM dApp Private transfer coordinator', () => {
       await expect(state.coordinator.send(state.input)).rejects.toThrow(status)
       expect(state.storeValues.size).toBe(0)
     }
+  })
+
+  test('stops a Private order when the dApp loses access or aborts during confirmation', async () => {
+    const revoked = createHarness()
+    let authorized = true
+    revoked.input.ensureIdentity = async () => {
+      if (!authorized) throw new Error('Origin revoked')
+    }
+    revoked.calls.beforeOrderConfirmation = () => {
+      authorized = false
+    }
+    await expect(revoked.coordinator.send(revoked.input)).rejects.toThrow('Origin revoked')
+    expect(revoked.calls.confirmed).toHaveLength(0)
+
+    const cancelled = createHarness()
+    const controller = new AbortController()
+    cancelled.calls.beforeOrderConfirmation = () => controller.abort()
+    await expect(
+      cancelled.coordinator.send({ ...cancelled.input, signal: controller.signal })
+    ).rejects.toThrow(/abort/i)
+    expect(cancelled.calls.confirmed).toHaveLength(0)
   })
 
   test('retains the request fingerprint after an ambiguous signing response', async () => {

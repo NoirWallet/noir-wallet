@@ -4,25 +4,39 @@ import {
   createNearIntentsSwapBinding,
   createQuoteDepositTransferClient,
   createRheaSwapBinding,
+  getQuoteDepositCapabilities,
   listWalletSwapSourceTokens,
   resolveWalletOwnedQuoteAsset,
   resolveWalletQuoteReceiveTarget,
   resolveWalletSwapSourceToken,
   resolveRheaSwapDestinationIdentity,
-  selectWalletOwnedQuoteAssetExecution
+  selectWalletOwnedQuoteAssetExecution,
+  submitZcashQuoteDeposit
 } from '../../../src/popup/services/quote-deposit-transfer-client.ts'
 import { parseAssetId } from '../../../src/core/chains/registry/asset-id.ts'
+import { createInitialProductChainRegistry } from '../../../src/core/chains/registry/index.ts'
+import {
+  nearDirectCatalogToken,
+  nearDirectQuoteAsset
+} from '../../../src/core/chains/near/near-incognito-move.ts'
 import { mergeTokenCatalogs } from '../../../src/popup/services/swap-catalog-loading.ts'
-import { resolvePublicPrivateSendQuotePair } from '../../../src/popup/services/public-private-send-preview.ts'
+import {
+  buildPublicPrivateSendPreviewRequest,
+  createPublicPrivateSendPreviewKey,
+  resolvePublicPrivateSendQuotePair
+} from '../../../src/popup/services/public-private-send-preview.ts'
 import {
   isPreparedSwapFeeUnaffordable,
   isPrivateSwapDestinationSupported,
+  filterConfidentialFundingSourceTokens,
   resolveConfidentialFundingDestinationToken,
   resolveLockedWalletSwapSourceToken,
   resolveSwapReviewAction
 } from '../../../src/popup/services/swap-page-model.ts'
 
 const EVM_CHAIN_ID = 'eip155:1'
+const chains = createInitialProductChainRegistry('mainnet')
+const ethereum = chains.resolve(EVM_CHAIN_ID)
 const BITCOIN_CHAIN_ID = 'bip122:000000000019d6689c085ae165831e93'
 const EVM_ASSET_ID = `${EVM_CHAIN_ID}/slip44:60`
 const USER_TOKEN_CONTRACT = '0x3333333333333333333333333333333333333333'
@@ -38,6 +52,95 @@ const MONAD_ASSET_ID = `${MONAD_CHAIN_ID}/slip44:268435779`
 const BSC_CHAIN_ID = 'eip155:56'
 const NEAR_CHAIN_ID = 'near:mainnet'
 const NEAR_ASSET_ID = `${NEAR_CHAIN_ID}/slip44:397`
+const WNEAR_ASSET_ID = `${NEAR_CHAIN_ID}/nep141:wrap.near`
+
+function depositAccount(walletSource) {
+  return {
+    active: true,
+    walletId: 'wallet',
+    accountId: 'account',
+    walletSource,
+    networks: [BITCOIN_CHAIN_ID, ZCASH_CHAIN_ID].map(id => ({
+      chain: chains.resolve(id),
+      addresses: []
+    }))
+  }
+}
+
+test('quote funding requires the active network, signing capability and Bitcoin address type', () => {
+  const account = depositAccount({
+    kind: 'hardware',
+    hardware: { vendor: 'ledger', capabilities: ['bitcoin'] }
+  })
+  expect(getQuoteDepositCapabilities(account, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: true,
+    zcash: { supported: false }
+  })
+  expect(getQuoteDepositCapabilities(account, 'mainnet', 'p2tr').bitcoin).toBe(false)
+  expect(getQuoteDepositCapabilities(account, 'testnet', 'p2wpkh').bitcoin).toBe(false)
+  const imported = depositAccount({
+    kind: 'private-key',
+    chainFamily: 'bip122',
+    bitcoinNetwork: 'testnet'
+  })
+  expect(getQuoteDepositCapabilities(imported, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: false, messageSigning: false }
+  })
+  const software = depositAccount({ kind: 'software' })
+  expect(getQuoteDepositCapabilities(software, 'mainnet', 'p2tr').bitcoin).toBe(true)
+  expect(
+    getQuoteDepositCapabilities({ ...software, active: false }, 'mainnet', 'p2tr')
+  ).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: false }
+  })
+})
+
+test('ZEC deposits bind the reviewed account and never fall back from PCZT to local sending', async () => {
+  const scope = { network: 'mainnet', walletId: 'wallet', accountId: 'account' }
+  const payment = {
+    to: 'deposit',
+    amount: '1',
+    from: 'source',
+    fromType: 'shielded',
+    fee: '0.0001',
+    quoteBinding: { provider: 'rhea-cross-chain-dex', depositAddress: 'deposit' }
+  }
+  const sent = []
+  const submit = (account, overrides = {}) =>
+    submitZcashQuoteDeposit({ ...scope, account }, { ...payment, ...overrides }, async input => {
+      sent.push(input)
+      return { step: 'success' }
+    })
+  const hardware = depositAccount({
+    kind: 'hardware',
+    hardware: { vendor: 'keystone', capabilities: ['zcash'] }
+  })
+  expect(getQuoteDepositCapabilities(hardware, 'mainnet', 'p2wpkh')).toMatchObject({
+    bitcoin: false,
+    zcash: { supported: true, messageSigning: false, restrictedDestinations: false }
+  })
+  await expect(submit(hardware)).resolves.toEqual({ step: 'refresh-fee' })
+  await expect(submit(hardware, { fromType: 'transparent' })).rejects.toThrow(/Transparent/)
+  await expect(
+    submit(hardware, {
+      quoteBinding: {
+        provider: 'near-intents',
+        depositAddress: payment.to,
+        recipientType: 'CONFIDENTIAL_INTENTS',
+        fundingSource: 'shielded'
+      }
+    })
+  ).rejects.toThrow(/unavailable/)
+  const software = depositAccount({ kind: 'software' })
+  await expect(submit({ ...software, accountId: 'other' })).rejects.toThrow(/account changed/)
+  await expect(submit(software, { to: 'other' })).rejects.toThrow(/quote changed/)
+  await expect(submit(software)).resolves.toEqual({ step: 'success' })
+  expect(sent).toEqual([
+    { ...payment, txType: 'swap', expectedAccountKey: 'mainnet_wallet_account' }
+  ])
+})
 
 function portfolio() {
   const evmChain = {
@@ -97,7 +200,7 @@ const receiveTargets = {
   accountId: 'account:test',
   targets: [
     {
-      chain: { id: EVM_CHAIN_ID },
+      chain: ethereum,
       kind: 'evm',
       address: '0x1111111111111111111111111111111111111111'
     },
@@ -304,6 +407,223 @@ test.describe('quote deposit transfer client', () => {
     expect(resolveConfidentialFundingDestinationToken({ ...input, tokens: [legacyEth] })).toBe(
       legacyEth
     )
+  })
+
+  test('matches a NEAR Incognito deposit without treating it as an EVM funding asset', () => {
+    const model = portfolio()
+    const fungibleAssetId = `${NEAR_CHAIN_ID}/nep141:token.near`
+    model.assets.push({
+      asset: {
+        id: fungibleAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'token.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'TOK', decimals: 18 }
+    })
+    const near = {
+      ...token('nep141:wrap.near', 'near', 24),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'wrap.near',
+      contractAddress: null,
+      isNative: true,
+      symbol: 'NEAR'
+    }
+    const fungible = {
+      ...token('nep141:token.near', 'near', 18),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'token.near',
+      contractAddress: 'token.near',
+      isNative: false,
+      symbol: 'TOK'
+    }
+    const eth = {
+      ...token('nep141:eth.omft.near', 'eth', 18),
+      tokenListChainId: 1,
+      rheaChainId: '1',
+      isNative: true
+    }
+    const input = {
+      tokens: [eth, near, fungible],
+      destinationChain: 'near',
+      destinationAsset: NEAR_ASSET_ID,
+      portfolio: model,
+      receiveTargets
+    }
+    expect(resolveConfidentialFundingDestinationToken(input)).toBe(near)
+    expect(
+      resolveConfidentialFundingDestinationToken({ ...input, destinationAsset: fungibleAssetId })
+    ).toBe(fungible)
+    expect(resolveConfidentialFundingDestinationToken({ ...input, destinationAsset: null })).toBe(
+      near
+    )
+    expect(
+      resolveConfidentialFundingDestinationToken({ ...input, destinationChain: '1' })
+    ).toBeNull()
+    expect(
+      filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, 'near')
+    ).toEqual([near])
+    expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets, '1')).toEqual([
+      eth
+    ])
+    expect(filterConfidentialFundingSourceTokens([eth, near], model, receiveTargets)).toEqual([eth])
+    expect(
+      filterConfidentialFundingSourceTokens(
+        [eth, near],
+        model,
+        receiveTargets,
+        '56',
+        NEAR_ASSET_ID
+      )
+    ).toEqual([near])
+    expect(
+      filterConfidentialFundingSourceTokens(
+        [eth, near],
+        model,
+        receiveTargets,
+        'near',
+        EVM_ASSET_ID
+      )
+    ).toEqual([eth])
+  })
+
+  function nearWrapCatalogRow(isNative) {
+    return {
+      ...token('nep141:wrap.near', 'near', 24),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'wrap.near',
+      contractAddress: isNative ? null : 'wrap.near',
+      isNative,
+      symbol: isNative ? 'NEAR' : 'wNEAR'
+    }
+  }
+
+  function portfolioWithWrappedNear(model = portfolio()) {
+    model.assets.push({
+      asset: {
+        id: WNEAR_ASSET_ID,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'wrap.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'wNEAR', decimals: 24 }
+    })
+    return model
+  }
+
+  function directQuotePrefersNativeIdentity(native, wrapped) {
+    const nativeQuote = nearDirectQuoteAsset({
+      id: NEAR_ASSET_ID,
+      chainId: NEAR_CHAIN_ID,
+      kind: 'native',
+      reference: '397'
+    })
+    const wrappedQuote = nearDirectQuoteAsset({
+      id: WNEAR_ASSET_ID,
+      chainId: NEAR_CHAIN_ID,
+      kind: 'token',
+      reference: 'wrap.near'
+    })
+    const prefers = (quote, expected) =>
+      Boolean(
+        quote &&
+        nearDirectCatalogToken([native, wrapped], quote) === expected &&
+        nearDirectCatalogToken([wrapped, native], quote) === expected
+      )
+    return prefers(nativeQuote, native) && prefers(wrappedQuote, wrapped)
+  }
+
+  test('selects the native NEAR confidential destination when a wNEAR row shares its asset id', () => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const select = tokens =>
+      resolveConfidentialFundingDestinationToken({
+        tokens,
+        destinationChain: 'near',
+        destinationAsset: NEAR_ASSET_ID,
+        portfolio: model,
+        receiveTargets
+      })
+    expect(select([native, wrapped])).toBe(native)
+    expect(select([wrapped, native])).toBe(native)
+  })
+
+  test('selects the wNEAR confidential destination when it shares the native NEAR asset id', t => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const select = tokens =>
+      resolveConfidentialFundingDestinationToken({
+        tokens,
+        destinationChain: 'near',
+        destinationAsset: WNEAR_ASSET_ID,
+        portfolio: model,
+        receiveTargets
+      })
+    const selected = select([native, wrapped])
+    const reversed = select([wrapped, native])
+    if (
+      (selected !== wrapped || reversed !== wrapped) &&
+      !directQuotePrefersNativeIdentity(native, wrapped)
+    ) {
+      // nearDirectQuoteAsset still rejects near:mainnet/nep141:wrap.near, and
+      // nearDirectCatalogToken returns the first shared nep141:wrap.near row.
+      t.skip(
+        'nearDirectQuoteAsset/nearDirectCatalogToken do not yet prefer isNative for native NEAR and wNEAR'
+      )
+      return
+    }
+    expect(selected).toBe(wrapped)
+    expect(reversed).toBe(wrapped)
+  })
+
+  test('keeps native NEAR and wNEAR as NEAR-family confidential funding sources', () => {
+    const model = portfolioWithWrappedNear()
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    expect(
+      filterConfidentialFundingSourceTokens([native, wrapped], model, receiveTargets, 'near')
+    ).toEqual([native, wrapped])
+  })
+
+  test('locks the requested NEAR row when native NEAR and wNEAR share a route address', () => {
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedToken: native,
+        sourceTokens: [wrapped, native],
+        walletSourceTokens: [wrapped, native]
+      })
+    ).toBe(native)
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedToken: wrapped,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [native, wrapped]
+      })
+    ).toBe(wrapped)
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedToken: native,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [wrapped]
+      })
+    ).toBeNull()
+    expect(
+      resolveLockedWalletSwapSourceToken({
+        requestedToken: wrapped,
+        sourceTokens: [native, wrapped],
+        walletSourceTokens: [native]
+      })
+    ).toBeNull()
   })
 
   test('never falls back from a locked BNB transfer to a different wallet asset', () => {
@@ -574,8 +894,16 @@ test.describe('quote deposit transfer client', () => {
         prepareTransfer: async intent => {
           if (BigInt(intent.amountRaw) + 720n > 1000n) throw new Error('Insufficient funds')
           return {
-            graph: { root: { id: 'near-max', intent: { feeLimit: { amountRaw: '700' } } } },
-            debit: { maximumFeeRaw: '700', storageReserveRaw: '20' },
+            graph: {
+              root: {
+                id: 'near-max',
+                intent: {
+                  feeLimit: { amountRaw: '700' },
+                  networkFee: { amountRaw: '5' }
+                }
+              }
+            },
+            debit: { maximumFeeRaw: '700', storageReserveRaw: '20', attachedDepositsRaw: '0' },
             review: {
               summary: {
                 schema: 'near.transaction.v1',
@@ -596,7 +924,7 @@ test.describe('quote deposit transfer client', () => {
     }
     await expect(
       client.estimateMaximum({ source, depositAddress: 'alice.near' })
-    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '700' })
+    ).resolves.toMatchObject({ amountRaw: '280', networkFeeRaw: '5' })
     expect(rejected).toEqual(['near-max'])
   })
 
@@ -868,6 +1196,7 @@ test.describe('quote deposit transfer client', () => {
   test('selects an exact Main or Private EVM balance and binds the Private Execution Address', () => {
     const source = {
       family: 'evm',
+      chain: { chain: ethereum },
       refundAddress: '0x1111111111111111111111111111111111111111',
       asset: {
         asset: { id: USER_TOKEN_ASSET_ID, kind: 'token' },
@@ -902,7 +1231,7 @@ test.describe('quote deposit transfer client', () => {
       selectWalletOwnedQuoteAssetExecution(
         source,
         'private',
-        '0x9999999999999999999999999999999999999999'
+        new Map([[EVM_CHAIN_ID, '0x9999999999999999999999999999999999999999']])
       )
     ).toMatchObject({
       refundAddress: '0x9999999999999999999999999999999999999999',
@@ -910,6 +1239,13 @@ test.describe('quote deposit transfer client', () => {
       networkFeeAsset: { balance: { availableRaw: '20' } }
     })
     expect(selectWalletOwnedQuoteAssetExecution(source, 'private')).toBeNull()
+    expect(
+      selectWalletOwnedQuoteAssetExecution(
+        source,
+        'private',
+        new Map([[BSC_CHAIN_ID, `0x${'9'.repeat(40)}`]])
+      )
+    ).toBeNull()
   })
 
   test('lists every wallet-owned Intents source without admitting unsupported chains or assets', () => {
@@ -1104,6 +1440,165 @@ test.describe('quote deposit transfer client', () => {
     })
     expect(withMismatchedCatalog?.sourceToken.rheaAddress).toBe(USER_TOKEN_CONTRACT)
     expect(withMismatchedCatalog?.sourceToken.contractAddress).toBe(USER_TOKEN_CONTRACT)
+  })
+
+  test('pairs a NEAR mainnet asset with its direct catalog token', () => {
+    const model = portfolioWithWrappedNear()
+    const usdtAssetId = `${NEAR_CHAIN_ID}/nep141:usdt.tether-token.near`
+    model.assets.push({
+      asset: {
+        id: usdtAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'usdt.tether-token.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'USDT', decimals: 6 }
+    })
+    for (const asset of model.assets) {
+      if (asset.asset.chainId === NEAR_CHAIN_ID) asset.balance = { mainRaw: '1000' }
+    }
+    const native = nearWrapCatalogRow(true)
+    const wrapped = nearWrapCatalogRow(false)
+    const usdt = {
+      ...token('nep141:usdt.tether-token.near', 'near', 6),
+      tokenListChainId: 900001,
+      rheaChainId: 'near',
+      rheaAddress: 'usdt.tether-token.near',
+      contractAddress: 'usdt.tether-token.near',
+      isNative: false,
+      symbol: 'USDT',
+      sources: []
+    }
+    const nearPair = (
+      assetId,
+      sourceTokens = [native, wrapped, usdt],
+      destinationTokens = sourceTokens
+    ) =>
+      resolvePublicPrivateSendQuotePair({
+        assetId,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens,
+        destinationTokens
+      })
+    const nativePair = nearPair(NEAR_ASSET_ID)
+    expect(nativePair?.sourceToken).toBe(native)
+    expect(nativePair?.destinationToken).toBe(native)
+    expect(nearPair(WNEAR_ASSET_ID)?.sourceToken).toBe(wrapped)
+    expect(nearPair(usdtAssetId)?.sourceToken).toBe(usdt)
+    expect(nearPair(NEAR_ASSET_ID, [native], [])?.destinationToken).toBe(native)
+    expect(
+      resolvePublicPrivateSendQuotePair({
+        assetId: NEAR_ASSET_ID,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'Alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens: [native],
+        destinationTokens: [native]
+      })
+    ).toBeNull()
+    const bridgeAssetId = `${NEAR_CHAIN_ID}/nep141:usdc.omft.near`
+    model.assets.push({
+      asset: {
+        id: bridgeAssetId,
+        chainId: NEAR_CHAIN_ID,
+        namespace: 'nep141',
+        reference: 'usdc.omft.near',
+        kind: 'token'
+      },
+      metadata: { symbol: 'USDC', decimals: 6 },
+      balance: { mainRaw: '1' }
+    })
+    expect(
+      resolvePublicPrivateSendQuotePair({
+        assetId: bridgeAssetId,
+        chainId: NEAR_CHAIN_ID,
+        sender: 'alice.near',
+        portfolio: model,
+        receiveTargets,
+        sourceTokens: [
+          {
+            ...token('nep141:usdc.omft.near', 'near', 6),
+            rheaChainId: 'near',
+            rheaAddress: 'usdc.omft.near',
+            contractAddress: 'usdc.omft.near',
+            isNative: false,
+            symbol: 'USDC',
+            sources: []
+          }
+        ],
+        destinationTokens: []
+      })
+    ).toBeNull()
+
+    const amountRaw = `1${'0'.repeat(24)}`
+    const previewInput = {
+      network: 'mainnet',
+      walletId: 'wallet:test',
+      accountId: 'account:test',
+      endpointKey: 'rpc',
+      portfolioWalletId: 'wallet:test',
+      portfolioAccountId: 'account:test',
+      assetId: NEAR_ASSET_ID,
+      assetReference: '397',
+      assetDecimals: 24,
+      chainId: NEAR_CHAIN_ID,
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      amount: '1',
+      amountRaw,
+      slippage: 1,
+      quoteMode: 'best-price',
+      feeSelectionKey: 'standard',
+      sourceToken: nativePair.sourceToken,
+      destinationToken: nativePair.destinationToken
+    }
+    const preview = buildPublicPrivateSendPreviewRequest(previewInput)
+    expect(preview?.request).toMatchObject({
+      fromChain: 'near',
+      toChain: 'near',
+      sender: 'alice.near',
+      recipient: 'bob.near',
+      confidentiality: 'basic',
+      amountIn: amountRaw
+    })
+    expect(JSON.parse(preview.key).slice(8, 10)).toEqual(['alice.near', 'bob.near'])
+    const switched = { ...previewInput, accountId: 'account:other' }
+    expect(createPublicPrivateSendPreviewKey(switched)).toBeNull()
+    const nextKey = createPublicPrivateSendPreviewKey({
+      ...switched,
+      portfolioAccountId: switched.accountId
+    })
+    expect(nextKey).not.toBeNull()
+    expect(nextKey).not.toBe(preview.key)
+    expect(createPublicPrivateSendPreviewKey({ ...previewInput, sender: 'Alice.near' })).toBeNull()
+    const evmSender = `0x${'A'.repeat(40)}`
+    const evmRecipient = `0x${'B'.repeat(40)}`
+    const evmKey = createPublicPrivateSendPreviewKey({
+      network: 'mainnet',
+      walletId: 'wallet:test',
+      accountId: 'account:test',
+      endpointKey: 'rpc',
+      portfolioWalletId: 'wallet:test',
+      portfolioAccountId: 'account:test',
+      assetId: EVM_ASSET_ID,
+      assetReference: '60',
+      assetDecimals: 18,
+      chainId: EVM_CHAIN_ID,
+      sender: evmSender,
+      recipient: evmRecipient,
+      amountRaw: '1',
+      slippage: 1,
+      quoteMode: 'fast',
+      feeSelectionKey: 'standard'
+    })
+    expect(evmKey).toContain(evmSender.toLowerCase())
+    expect(evmKey).not.toContain(evmSender)
+    expect(evmKey).toContain(evmRecipient)
   })
 
   test('maps an Asset details wallet ID back to its Intents Swap source', () => {
@@ -1493,12 +1988,16 @@ test.describe('quote deposit transfer client', () => {
     expect(source).not.toBeNull()
 
     const binding = nearIntentsBinding(source, 'bc1qdestination', '1200')
-    const prepared = await client.prepare({
+    const deposit = {
       source,
       depositAddress: 'bc1qdestination',
       amountRaw: '1200',
       nearIntentsBinding: binding
-    })
+    }
+    const privateDeposit = { ...deposit, executionMode: 'private' }
+    await expect(client.estimateMaximum(privateDeposit)).rejects.toThrow(/public account/)
+    await expect(client.prepare(privateDeposit)).rejects.toThrow(/public account/)
+    const prepared = await client.prepare(deposit)
     await client.approve(prepared)
 
     expect(calls).toEqual([

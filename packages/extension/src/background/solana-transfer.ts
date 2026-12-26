@@ -14,14 +14,12 @@ import {
   createConfiguredSolanaRpcClient,
   SolanaTransferOrchestrator
 } from '@/infrastructure/chains/solana'
-import { SolanaMultichainSigningClient } from '@/infrastructure/keyring/multichain/solana-signing-client'
 import {
   IndexedDbStorageV2Repository,
   IndexedDbTransactionRepository
 } from '@/infrastructure/persistence/repositories'
 import type { StorageV2ReadRepository } from '@/ports/repositories'
-import { credentialSession } from './credential-session'
-import { solanaLedgerSigningBridge } from './ledger-signing-bridge'
+import { createSolanaSigner } from './native-signing'
 import { SOLANA_TRANSACTION_MONITOR_ALARM } from './native-transaction-monitor'
 import {
   isSelectedTransferScope,
@@ -82,10 +80,7 @@ export function createBackgroundSolanaTransferController(
   const orchestrator = new SolanaTransferOrchestrator({
     repository: new IndexedDbTransactionRepository(),
     pendingStore: new ChromeSessionSolanaPendingTransferStore(),
-    signer: new SolanaMultichainSigningClient({
-      credentials: credentialSession,
-      ledger: solanaLedgerSigningBridge
-    }),
+    signer: createSolanaSigner(),
     rpc: createConfiguredSolanaRpcClient({ chainId: network.chainId, rpcUrl: network.rpcUrl }),
     assets,
     canBroadcastSigned: scope => isSelectedTransferScope(storageRepository, scope, 'solana'),

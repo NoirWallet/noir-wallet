@@ -17,6 +17,12 @@ export function availableSoftwareAccountFamilies(): readonly AccountNetworkFamil
   return FAMILY_ORDER.filter(family => available.has(family))
 }
 
+export function manageableSoftwareAccountFamilies() {
+  return availableSoftwareAccountFamilies().filter(
+    family => family === 'zcash' || family === 'evm' || family === 'near'
+  )
+}
+
 export async function setAccountNetworkSelection(input: {
   readonly walletId: string
   readonly accountId: string

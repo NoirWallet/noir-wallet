@@ -92,10 +92,6 @@ export interface BackgroundEvmTransferRouteController {
     executionModeValue?: unknown,
     feeSelectionValue?: unknown
   ) => Promise<EvmFeeEstimate>
-  readonly estimateNonceRecoveryFee: (
-    executionModeValue?: unknown,
-    feeSelectionValue?: unknown
-  ) => Promise<EvmFeeEstimate>
   readonly getNonceRecovery: (executionModeValue?: unknown) => Promise<EvmNonceRecoveryState | null>
   readonly prepareNonceRecovery: (
     executionModeValue?: unknown,
@@ -121,6 +117,10 @@ export interface BackgroundEvmTransferRouteController {
   readonly cancelAwaitingApprovalsForScope: (scope: TransactionAccountScope) => Promise<number>
   readonly cancelAwaitingApprovalsExceptScope: (scope: TransactionAccountScope) => Promise<number>
   readonly clearPendingTransfers: () => Promise<number>
+  readonly clearActivity: (
+    expected: TransactionAccountScope,
+    assertAvailable: () => Promise<void>
+  ) => Promise<number>
   readonly cancelAllAwaitingApprovals: () => Promise<number>
 }
 
@@ -143,6 +143,15 @@ function preparedChainId(pending: PendingEvmTransfer): ChainId | null {
   return pending.prepared.chainId
 }
 
+function isResumeRecoveryMiss(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return (
+    error.message === 'Signed EVM transfer was not found' ||
+    error.message === 'The active Account has no EVM ChainAccount' ||
+    error.message === 'The active Account has not enabled this network'
+  )
+}
+
 function resolveSignedGraphChainId(graph: TransactionGraph): ChainId {
   const originSegments = graph.segments.flatMap(segment =>
     segment.role === 'origin' && segment.target.kind === 'onchain' ? [segment.target] : []
@@ -158,7 +167,9 @@ function resolveSignedGraphChainId(graph: TransactionGraph): ChainId {
   const primaryAssetId = graph.root.intent?.primaryAmount?.assetId
   const feeAssetId = graph.root.intent?.feeLimit?.assetId
   const primaryAssetMatches =
-    (graph.root.kind === 'contract-call' || graph.root.kind === 'cancel') &&
+    (graph.root.kind === 'contract-call' ||
+      graph.root.kind === 'approve' ||
+      graph.root.kind === 'cancel') &&
     primaryAssetId === undefined
       ? true
       : primaryAssetId !== undefined && parseAssetId(primaryAssetId).chainId === chain.id
@@ -392,6 +403,14 @@ export class BackgroundEvmTransferRouter {
     return state
   }
 
+  clearActivity(
+    chainId: string,
+    expected: TransactionAccountScope,
+    assertAvailable: () => Promise<void>
+  ): Promise<number> {
+    return this.requireController(parseChainId(chainId).id).clearActivity(expected, assertAvailable)
+  }
+
   async estimateReplacementFee(
     action: 'cancel' | 'speed-up',
     chainIdValue: string,
@@ -409,22 +428,6 @@ export class BackgroundEvmTransferRouter {
     )
     if (estimate.chainId !== chain.id)
       throw new Error('EVM replacement estimate has the wrong chain')
-    return estimate
-  }
-
-  async estimateNonceRecoveryFee(
-    chainIdValue: string,
-    executionMode: EvmTransferExecutionMode = 'main',
-    feeSelectionValue?: unknown
-  ): Promise<EvmFeeEstimate> {
-    const chain = parseChainId(chainIdValue)
-    if (chain.namespace !== 'eip155') throw new Error('EVM nonce recovery requires an EVM chain')
-    const estimate = await this.requireController(chain.id).estimateNonceRecoveryFee(
-      executionMode,
-      feeSelectionValue
-    )
-    if (estimate.chainId !== chain.id)
-      throw new Error('EVM nonce recovery estimate has the wrong chain')
     return estimate
   }
 
@@ -494,8 +497,29 @@ export class BackgroundEvmTransferRouter {
   }
 
   async resumeBroadcast(transactionIdValue: string): Promise<EvmTransferSubmission> {
-    const routed = await this.requirePendingController(transactionIdValue)
-    return routed.controller.resumeBroadcast(routed.transactionId)
+    const routed = await this.resolvePendingController(transactionIdValue)
+    if (routed) {
+      return routed.controller.resumeBroadcast(routed.transactionId)
+    }
+    // Pending deletion removes the stored scope, so recover through each chain controller.
+    const transactionId = parseTransactionId(transactionIdValue)
+    let unexpected: unknown
+    for (const [chainId, controller] of this.controllers) {
+      try {
+        const submission = await controller.resumeBroadcast(transactionId)
+        if (
+          submission.status === 'broadcast' &&
+          resolveSignedGraphChainId(submission.graph) === chainId
+        ) {
+          return submission
+        }
+      } catch (error) {
+        // Another chain may lack this account or reject a graph it does not own.
+        if (!isResumeRecoveryMiss(error)) unexpected = error
+      }
+    }
+    if (unexpected instanceof Error) throw unexpected
+    throw new Error('Pending EVM transfer was not found')
   }
 
   cancelAwaitingApprovalsForScope(

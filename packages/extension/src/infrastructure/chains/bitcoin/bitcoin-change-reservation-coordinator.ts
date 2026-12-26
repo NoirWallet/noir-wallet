@@ -138,7 +138,7 @@ export class BitcoinChangeReservationCoordinator {
       if (input.signal?.aborted) throw new Error('Bitcoin change reservation was cancelled')
       const observation = await this.options.ensureDiscovered?.(scope, allocation.addressIndex)
       if (observation && (observation.activity.used || observation.utxos.length > 0)) {
-        throw new Error('Ledger Bitcoin change address is already used')
+        throw new Error('Bitcoin change address is already used')
       }
       if (allocation.state === 'reserved') {
         if (
@@ -146,7 +146,7 @@ export class BitcoinChangeReservationCoordinator {
           (allocation.address?.address !== observation.derived.address ||
             allocation.address.derivationPath !== observation.derived.derivationPath)
         ) {
-          throw new Error('Ledger Bitcoin change reservation conflicts with discovery')
+          throw new Error('Bitcoin change reservation conflicts with discovery')
         }
         return allocation
       }
@@ -166,7 +166,7 @@ export class BitcoinChangeReservationCoordinator {
         (address.address !== observation.derived.address ||
           address.derivationPath !== observation.derived.derivationPath)
       ) {
-        throw new Error('Ledger Bitcoin change address conflicts with discovery')
+        throw new Error('Bitcoin change address conflicts with discovery')
       }
       if (input.signal?.aborted) throw new Error('Bitcoin change reservation was cancelled')
       return this.options.reservationRepository.bindAddress({

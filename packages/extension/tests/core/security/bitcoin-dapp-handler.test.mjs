@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { expect } from '@playwright/test'
 
 import { BackgroundBitcoinDAppHandler } from '../../../src/background/bitcoin-dapp-handler.ts'
+import { approveBitcoinTransfer } from '../../../src/background/bitcoin-signing.ts'
 import { BITCOIN_NETWORKS } from '../../../src/config/networks.ts'
 import { networks, payments, Psbt, Transaction } from 'bitcoinjs-lib'
 
@@ -585,6 +586,46 @@ test.describe('Background Bitcoin dApp handler', () => {
       {}
     )
     expect(prepareCalls[0][4]).toBe(7)
+  })
+
+  test('discards a late external signature if the pending PSBT was replaced', async () => {
+    const transactionId = 'transaction:bitcoin:dapp-1'
+    const review = {
+      chainId: account.chainAccount.scope.chainId,
+      summary: signingSummary('bitcoin-psbt'),
+      payloadFingerprint: { algorithm: 'sha256', digestHex: '33'.repeat(32) },
+      expiresAt: Date.now() + 60_000
+    }
+    let payload = 'cHNidP8A'
+    let submitted = false
+    const controller = {
+      approveForDApp: async () => ({ status: 'external-signature-required' }),
+      getExternalSigningRequest: async () => ({
+        ...review,
+        transactionId,
+        payloadFingerprint: review.payloadFingerprint.digestHex,
+        request: { encoding: 'base64', value: payload }
+      }),
+      submitExternalSignature: async () => {
+        submitted = true
+      }
+    }
+    const signer = {
+      async signTransfer() {
+        payload = 'cHNidP8B'
+        return 'signed'
+      }
+    }
+    await expect(
+      approveBitcoinTransfer(
+        controller,
+        { graph: { root: { id: transactionId } }, review },
+        signer,
+        { origin: 'https://dapp.example', decision: { approved: true } },
+        async () => {}
+      )
+    ).rejects.toThrow(/transaction changed/)
+    expect(submitted).toBe(false)
   })
 
   test('rejects and releases a prepared send when permission is revoked after approval', async () => {

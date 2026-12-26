@@ -3,18 +3,15 @@ import { useState, type ReactNode } from 'react'
 import { isExternalShieldDepositActivity } from '@/core/activity/activity-balance-domains'
 import { getZcashChainId } from '@/core/chains/registry'
 import type { ConfidentialFundingPlan } from '@/core/services/confidential-funding'
-import { formatSortAddress } from '@/lib/format'
+import { formatExplorerUrl, formatSortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { getTransactionStatusToneClassName } from '@/lib/transaction-status-presentation'
-import {
-  formatChainAddressExplorerUrl,
-  formatChainTransactionExplorerUrl
-} from '@/popup/services/chain-explorer'
 import { isActivityTransactionHash } from '@/popup/services/activity-transaction-references'
 import type {
   ActivityTransactionFallback,
   ActivityTransactionView
 } from '@/popup/services/activity-transaction-model'
+import { displayNearActivityPublicKey } from '@/popup/components/near/access-keys/display-near-access-key'
 import { AmountDisplay } from '../common/AmountDisplay'
 import { ChainIcon } from '../common/ChainIcon'
 import { CopyFeedbackIcon, CopyToast, useCopyToClipboard } from '../common/CopyToast'
@@ -194,7 +191,7 @@ export function ActivityTransactionHero({ view }: { readonly view: ActivityTrans
             symbol={view.amount.symbol}
           />
         </div>
-      ) : view.showChanges || view.interaction ? null : (
+      ) : view.showChanges || view.interaction || view.item.snapshot?.nearAction ? null : (
         <p className="max-w-full break-all font-sans text-3xl font-bold">—</p>
       )}
     </div>
@@ -210,9 +207,10 @@ export function ActivityTransactionRoute({ view }: { readonly view: ActivityTran
         <ActivityNetworkLabel alias={view.primaryChainIconAlias} name={view.primaryNetworkName} />
       </DetailRow>
     )
-  const sameNetworkAccountTransfer =
-    isOwnedAccountTransfer(swap) && swap.sourceNetwork === swap.destinationNetwork
-  return sameNetworkAccountTransfer ? (
+  const showSingleNetwork =
+    swap.sourceNetwork === swap.destinationNetwork &&
+    (!view.isCrossChain || isOwnedAccountTransfer(swap))
+  return showSingleNetwork ? (
     <DetailRow label={t('send.network')}>
       <ActivityNetworkLabel alias={swap.sourceChainIconAlias} name={swap.sourceNetwork} />
     </DetailRow>
@@ -422,7 +420,7 @@ export function ActivityTransactionParties({
             address={sender}
             url={
               view?.senderChainId
-                ? formatChainAddressExplorerUrl(view.senderChainId, sender, view.network)
+                ? formatExplorerUrl(view.senderChainId, sender, 'account', view.network)
                 : ''
             }
             copyKey="sender"
@@ -518,9 +516,10 @@ function ActivityTransactionReferences({
               hash={reference.hash}
               url={
                 reference.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       reference.chainId,
                       reference.hash,
+                      'transaction',
                       view.network
                     )
                   : ''
@@ -535,9 +534,10 @@ function ActivityTransactionReferences({
               hash={reference.hash}
               url={
                 reference.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       reference.chainId,
                       reference.hash,
+                      'transaction',
                       view.network
                     )
                   : ''
@@ -615,14 +615,18 @@ export function ActivityTransactionProgress({
         ? { hash, chainId: segment.target.chainId }
         : view.references.find(candidate => candidate.id === segment.id)
     const replacement = view.replacementReferences.find(candidate => candidate.id === segment.id)
-    const fallback = fallbackReferences?.filter(
-      entry =>
-        entry.role === segment.role &&
-        reference?.hash !== entry.hash &&
-        replacement?.hash !== entry.hash &&
-        !displayedSegments.some(candidate => candidate.evidence?.transactionHash === entry.hash) &&
-        displayedSegments.find(candidate => candidate.role === entry.role)?.id === segment.id
-    )
+    const fallback = hash
+      ? undefined
+      : fallbackReferences?.filter(
+          entry =>
+            entry.role === segment.role &&
+            reference?.hash !== entry.hash &&
+            replacement?.hash !== entry.hash &&
+            !displayedSegments.some(
+              candidate => candidate.evidence?.transactionHash === entry.hash
+            ) &&
+            displayedSegments.find(candidate => candidate.role === entry.role)?.id === segment.id
+        )
     if (!reference && !replacement && !depositAddress && !fallback?.length) continue
     referenceByStepId.set(
       segment.id,
@@ -634,9 +638,10 @@ export function ActivityTransactionProgress({
               address={depositAddress}
               url={
                 segment.target.kind === 'onchain'
-                  ? formatChainAddressExplorerUrl(
+                  ? formatExplorerUrl(
                       segment.target.chainId,
                       depositAddress,
+                      'account',
                       view.network
                     )
                   : ''
@@ -652,7 +657,7 @@ export function ActivityTransactionProgress({
             hash={reference.hash}
             url={
               reference.chainId
-                ? formatChainTransactionExplorerUrl(reference.chainId, reference.hash, view.network)
+                ? formatExplorerUrl(reference.chainId, reference.hash, 'transaction', view.network)
                 : ''
             }
             compact
@@ -668,9 +673,10 @@ export function ActivityTransactionProgress({
               hash={replacement.hash}
               url={
                 replacement.chainId
-                  ? formatChainTransactionExplorerUrl(
+                  ? formatExplorerUrl(
                       replacement.chainId,
                       replacement.hash,
+                      'transaction',
                       view.network
                     )
                   : ''
@@ -892,6 +898,16 @@ export function ActivityTransactionBody({
         )}
         {!view.isShieldMove && <ActivityTransactionStatus view={view} />}
         <ActivityTransactionParties view={view} />
+        {view.item.snapshot?.nearAction?.publicKey ? (
+          <DetailRow label="Public key">
+            <span
+              className="max-w-[220px] whitespace-nowrap text-right font-mono text-sm"
+              title={view.item.snapshot.nearAction.publicKey}
+            >
+              {displayNearActivityPublicKey(view.item.snapshot.nearAction.publicKey)}
+            </span>
+          </DetailRow>
+        ) : null}
         <ActivityTransactionFee view={view} />
         {view.isShieldMove && <ActivityTransactionStatus view={view} />}
         <ActivityTransactionReferences

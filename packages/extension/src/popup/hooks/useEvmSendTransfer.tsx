@@ -14,7 +14,12 @@ import {
   formatBaseUnitDecimalAmount,
   parseDisplayUnitAmount
 } from '@/lib/number-format'
-import { openMultichainHardwareSignTab } from '@/lib/hardware-tab'
+import {
+  completeHardwareExternalSignature,
+  handoffWalletConfirm,
+  usesWalletSigning,
+  resumeHardwareExternalSignature
+} from '@/popup/services/wallet-signing'
 import { openModal } from '@/popup/provider/ModalManager'
 import { useNavigate } from '@/popup/provider/Router'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
@@ -66,6 +71,7 @@ import { getRheaSwapErrorMessage, rheaSwapClient } from '@/popup/services/rhea-s
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import {
   accountNetworksClient,
+  getNetworkExecutionCapabilities,
   type AccountNetworksCatalogView,
   type AccountNetworksView
 } from '@/popup/services/account-networks-client'
@@ -86,6 +92,7 @@ import {
 } from '@/popup/services/public-private-send-preview'
 import type { RheaSwapQuoteView, RheaSwapToken } from '@/core/services/rhea-swap'
 import { readEvmSendDestinationSupport } from '@/popup/services/evm-send-catalog'
+import { createCrossChainSendCapabilities } from '@/popup/services/cross-chain-send-assets'
 import {
   supportsGasStation,
   useGasStationPayment,
@@ -280,7 +287,8 @@ export function useEvmSendTransfer({
             }
             const availability = readEvmSendDestinationSupport({
               sourceAssetId: asset.asset.id,
-              destinationChainId: option.chainId
+              destinationChainId: option.chainId,
+              capabilities: createCrossChainSendCapabilities(__ENABLED_CHAIN_FEATURE_FLAGS__)
             })
             return {
               id: option.chainId,
@@ -451,10 +459,10 @@ export function useEvmSendTransfer({
     intentKey,
     chainId: chain.chain.id
   })
-  const isHardwareWallet = catalogAccount.walletSource.kind === 'hardware'
-  const isLedgerWallet =
-    catalogAccount.walletSource.kind === 'hardware' &&
-    catalogAccount.walletSource.hardware.vendor === 'ledger'
+  const publicCapabilities = useMemo(
+    () => getNetworkExecutionCapabilities(activeAccount, chain.chain.id, 'main', networkMode),
+    [activeAccount, chain.chain.id, networkMode]
+  )
   const amount =
     gas.review || gas.frozen
       ? maxSelected && route === 'onchain' && isNative
@@ -610,8 +618,7 @@ export function useEvmSendTransfer({
     accountId,
     feeSelection,
     stationPaysGas: gasStationSupported,
-    isHardwareWallet,
-    isLedgerWallet
+    capabilities: publicCapabilities
   })
   const coverDebitExceedsBalance = Boolean(
     sendPrivately &&
@@ -1280,6 +1287,13 @@ export function useEvmSendTransfer({
       setError(null)
     }
     try {
+      const hostedSigning = usesWalletSigning(catalogAccount.walletSource)
+      if (await handoffWalletConfirm(hostedSigning)) {
+        pendingReview.current = null
+        setReview(null)
+        await evmWalletClient.rejectTransfer(current.value.graph.root.id).catch(() => {})
+        return
+      }
       const submission = await evmWalletClient.approveTransfer(
         current.value.graph.root.id,
         current.value.review.payloadFingerprint.digestHex
@@ -1288,7 +1302,16 @@ export function useEvmSendTransfer({
       setReview(null)
       if (submission.status === 'external-signature-required') {
         try {
-          await openMultichainHardwareSignTab(submission.transactionId, 'evm')
+          const outcome = await completeHardwareExternalSignature({
+            family: 'evm',
+            transactionId: submission.transactionId,
+            title: 'Send',
+            network: selection.chain.chain.displayName
+          })
+          if (outcome === 'signed') {
+            onSubmitted(await resumeHardwareExternalSignature('evm', submission.transactionId))
+            return
+          }
         } catch (handoffError) {
           await evmWalletClient.rejectTransfer(submission.transactionId).catch(() => {})
           throw handoffError

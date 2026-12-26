@@ -7,10 +7,12 @@ import { publicKeyToAddress } from 'viem/accounts'
 import {
   alignLedgerAccountsToRetainedZcashIndex,
   createLedgerMultichainHardwareCredential,
+  ledgerAccountIdentity,
   parseStoredHardwareCredential,
   createLedgerHardwareCredential,
   legacyZcashHardwareWalletData,
-  findLedgerPublicAccount
+  findLedgerPublicAccount,
+  resolveHardwareZcashCredentialForDerivation
 } from '../../../src/core/wallet/hardware-wallet-data.ts'
 import { deriveLedgerBitcoinAddress } from '../../../src/lib/ledger/bitcoin-model.ts'
 import { parseHardwareCredentialMetadata } from '../../../src/core/keyring/domain/hardware-credential.ts'
@@ -433,5 +435,101 @@ it('keeps schema-2 Zcash credentials and their unavailable fingerprint intact du
         accountExport: { ...legacy.accountExport, seedFingerprintHex: '1'.repeat(64) }
       }),
     /fingerprint/
+  )
+})
+
+it('accepts an optional aligned index and still parses a credential that omits it', () => {
+  const plain = createLedgerMultichainHardwareCredential({ ...device, accounts: [evm] })
+  assert.equal(plain.schemaVersion, 3)
+  assert.equal('alignedIndex' in plain.accountExport.accounts[0], false)
+  assert.deepEqual(parseStoredHardwareCredential(plain), plain)
+  for (const alignedIndex of [0, 10]) {
+    const stamped = createLedgerMultichainHardwareCredential({
+      ...device,
+      accounts: [{ ...evm, alignedIndex }, { ...bitcoin, accountIndex: 1, alignedIndex }]
+    })
+    assert.equal(stamped.schemaVersion, 3)
+    assert.equal(stamped.accountExport.accounts[0].alignedIndex, alignedIndex)
+    assert.equal(stamped.accountExport.accounts[1].alignedIndex, alignedIndex)
+    assert.deepEqual(parseStoredHardwareCredential(stamped), stamped)
+  }
+  assert.equal(ledgerAccountIdentity({ ...evm, alignedIndex: 10 }), ledgerAccountIdentity(evm))
+  const create = accounts => createLedgerMultichainHardwareCredential({ ...device, accounts })
+  assert.throws(() => create([{ ...evm, alignedIndex: -1 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: 1.5 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: 0x80000000 }]), /index/)
+  assert.throws(() => create([{ ...evm, alignedIndex: '10' }]), /index/)
+})
+
+it('resolves a schema-3 Ledger UFVK for export by network and HD index', () => {
+  const zcash = {
+    family: 'zcash',
+    accountIndex: 0,
+    derivationPath: "m/32'/133'/5'",
+    network: 'mainnet',
+    ufvk: 'uview1public-unfunded-vector',
+    accountHdIndex: 5
+  }
+  const credential = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [evm, zcash]
+  })
+  assert.equal(
+    findLedgerPublicAccount(credential, { family: 'zcash', accountIndex: 5, network: 'mainnet' }),
+    null
+  )
+  assert.equal(
+    legacyZcashHardwareWalletData(credential, { accountIndex: 5, network: 'mainnet' }),
+    null
+  )
+  assert.deepEqual(
+    resolveHardwareZcashCredentialForDerivation(credential, {
+      derivationIndex: 5,
+      network: 'mainnet'
+    }),
+    {
+      ufvk: zcash.ufvk,
+      accountHdIndex: 5,
+      seedFingerprintHex: '0'.repeat(64)
+    }
+  )
+  assert.deepEqual(resolveHardwareZcashCredentialForDerivation(credential), {
+    ufvk: zcash.ufvk,
+    accountHdIndex: 5,
+    seedFingerprintHex: '0'.repeat(64)
+  })
+
+  const alignedZcash = { ...zcash, accountIndex: 5 }
+  const aligned = createLedgerMultichainHardwareCredential({
+    ...device,
+    accounts: [{ ...evm, accountIndex: 5, derivationPath: "m/44'/60'/5'/0/0" }, alignedZcash]
+  })
+  assert.deepEqual(
+    resolveHardwareZcashCredentialForDerivation(aligned, {
+      derivationIndex: 5,
+      network: 'mainnet'
+    }),
+    {
+      ufvk: alignedZcash.ufvk,
+      accountHdIndex: 5,
+      seedFingerprintHex: '0'.repeat(64)
+    }
+  )
+
+  const schema2 = createLedgerHardwareCredential({
+    ...device,
+    ufvk: zcash.ufvk,
+    accountHdIndex: 5
+  })
+  assert.deepEqual(
+    resolveHardwareZcashCredentialForDerivation(schema2, {
+      derivationIndex: 5,
+      network: 'mainnet'
+    }),
+    {
+      ufvk: zcash.ufvk,
+      accountHdIndex: 5,
+      seedFingerprintHex: '0'.repeat(64)
+    }
   )
 })

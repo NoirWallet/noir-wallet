@@ -5,14 +5,18 @@ import { secp256k1 } from '@noble/curves/secp256k1'
 import { sha256 } from '@noble/hashes/sha256'
 import {
   signNoirIdentityMessage,
+  gasStationGasRequestMessage,
+  gasStationMergeMessage,
   gasStationWithdrawalMessage,
   noirIdentityMessage
 } from '../../../src/core/worker/noir-identity-signing.ts'
 import {
   gasStationSignerFields,
+  resolveGasStationPrimaryAccountFromSnapshot,
   resolveGasStationSignerFromSnapshot,
   supportsGasStationSigning
 } from '../../../src/background/gas-station-signer-model.ts'
+import { resolveGasStationPrimaryAccountFromCatalog } from '../../../src/lib/gas-station-primary-account.ts'
 import { AccountTokenClient } from '../../../src/popup/pages/gas-station/api/account-token.ts'
 
 const seed = Uint8Array.from({ length: 64 }, (_, index) => index + 1)
@@ -79,6 +83,61 @@ test('Noir identity intent restricts signing to fixed protocol messages', () => 
     () => noirIdentityMessage({ ...intent, recipient: '0x' + 'AB'.repeat(20) }),
     /withdrawal intent/
   )
+  const gasIntent = {
+    kind: 'gas',
+    time,
+    idempotency_key: 'test-1',
+    chain: 'eth',
+    amount: '1000000000000000',
+    recipient: '0x' + 'ab'.repeat(20)
+  }
+  assert.equal(
+    noirIdentityMessage(gasIntent),
+    'gas Noir,time:' +
+      time +
+      ',key:test-1,chain:eth,amount:1000000000000000,to:0x' +
+      'ab'.repeat(20)
+  )
+  assert.equal(noirIdentityMessage(gasIntent), gasStationGasRequestMessage(gasIntent))
+  assert.throws(() => noirIdentityMessage({ ...gasIntent, amount: '0' }), /gas intent/)
+  assert.throws(() => noirIdentityMessage({ ...gasIntent, amount: '1.0' }), /gas intent/)
+  assert.throws(
+    () => noirIdentityMessage({ ...gasIntent, recipient: '0x' + 'AB'.repeat(20) }),
+    /gas intent/
+  )
+})
+
+test('Noir merge intent sorts source wallets and lowercases stored addresses', () => {
+  const time = Date.now()
+  const intent = {
+    kind: 'merge',
+    time,
+    idempotency_key: 'merge-1',
+    from: [
+      { family: 'evm', address: '0x' + 'CD'.repeat(20) },
+      { family: 'near', address: 'Alice.Near' }
+    ],
+    to: { family: 'zec', address: '02' + 'AB'.repeat(32) }
+  }
+  const message =
+    'merge Noir,time:' +
+    time +
+    ',key:merge-1,from:evm:0x' +
+    'cd'.repeat(20) +
+    ';near:alice.near,to:zec:02' +
+    'ab'.repeat(32)
+  assert.equal(gasStationMergeMessage(intent), message)
+  assert.equal(noirIdentityMessage(intent), message)
+  assert.throws(
+    () =>
+      noirIdentityMessage({
+        ...intent,
+        from: [{ family: 'evm', address: '0x' + 'cd'.repeat(20) }],
+        to: { family: 'evm', address: '0x' + 'CD'.repeat(20) }
+      }),
+    /merge intent/
+  )
+  assert.throws(() => noirIdentityMessage({ ...intent, from: [] }), /merge intent/)
 })
 
 test('Noir login proof uses index zero, raw SHA256, compact low-S signature', () => {
@@ -148,10 +207,234 @@ const importedSnapshot = {
   addresses: []
 }
 
+test('Gas Station identity resolves the first signing wallet index zero account', () => {
+  const snapshot = {
+    ...importedSnapshot,
+    manifest: { mainKeyDomainId: 'wallet-evm' },
+    accounts: [
+      { ...importedSnapshot.accounts[0], accountIndex: 1 },
+      { ...importedSnapshot.accounts[0], id: 'primary', accountIndex: 0 }
+    ],
+    chainAccounts: [
+      {
+        ...importedSnapshot.chainAccounts[0],
+        scope: { ...importedSnapshot.chainAccounts[0].scope, accountId: 'primary' }
+      }
+    ]
+  }
+  assert.deepEqual(resolveGasStationPrimaryAccountFromSnapshot(snapshot, 'mainnet'), {
+    keyDomainId: 'wallet-evm',
+    accountId: 'primary'
+  })
+  assert.throws(
+    () =>
+      resolveGasStationPrimaryAccountFromSnapshot(
+        {
+          ...snapshot,
+          accounts: [{ ...importedSnapshot.accounts[0], accountIndex: 1 }]
+        },
+        'mainnet'
+      ),
+    /primary account unavailable/
+  )
+})
+
+test('Gas Station identity skips wallets that cannot sign and falls back by creation order', () => {
+  const snapshot = {
+    manifest: { mainKeyDomainId: 'wallet-btc' },
+    keyDomains: [
+      {
+        id: 'wallet-btc',
+        credentialRef: 'cred-btc',
+        source: { kind: 'private-key', chainFamily: 'bip122' },
+        displayName: 'Imported Bitcoin',
+        createdAt: 1
+      },
+      {
+        id: 'wallet-hardware',
+        credentialRef: 'cred-hardware',
+        source: {
+          kind: 'hardware',
+          vendor: 'ledger',
+          firmwareProfile: 'ledger-live',
+          capabilities: ['near']
+        },
+        displayName: 'Hardware',
+        createdAt: 2
+      },
+      {
+        id: 'wallet-sol',
+        credentialRef: 'cred-sol',
+        source: { kind: 'private-key', chainFamily: 'solana' },
+        displayName: 'Imported Solana',
+        createdAt: 3
+      },
+      {
+        id: 'wallet-evm',
+        credentialRef: 'cred-evm',
+        source: { kind: 'private-key', chainFamily: 'eip155' },
+        displayName: 'Imported',
+        createdAt: 4
+      }
+    ],
+    accounts: [
+      {
+        id: 'account-btc',
+        keyDomainId: 'wallet-btc',
+        accountIndex: 0,
+        displayName: 'Imported Bitcoin',
+        createdAt: 1
+      },
+      {
+        id: 'account-hardware',
+        keyDomainId: 'wallet-hardware',
+        accountIndex: 0,
+        displayName: 'Hardware',
+        createdAt: 2
+      },
+      {
+        id: 'account-sol',
+        keyDomainId: 'wallet-sol',
+        accountIndex: 0,
+        displayName: 'Imported Solana',
+        createdAt: 3
+      },
+      {
+        id: 'account-evm',
+        keyDomainId: 'wallet-evm',
+        accountIndex: 0,
+        displayName: 'Imported',
+        createdAt: 4
+      }
+    ],
+    chainAccounts: [
+      {
+        id: 'chain-sol',
+        scope: {
+          keyDomainId: 'wallet-sol',
+          accountId: 'account-sol',
+          chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+        },
+        derivation: { scheme: 'imported', path: 'm' },
+        identity: {
+          kind: 'account-identifier',
+          value: '11111111111111111111111111111111'
+        },
+        createdAt: 2
+      },
+      {
+        id: 'chain-evm',
+        scope: { keyDomainId: 'wallet-evm', accountId: 'account-evm', chainId: 'eip155:1' },
+        derivation: { scheme: 'imported', path: 'm' },
+        identity: { kind: 'account-identifier', value: evmAddress },
+        createdAt: 3
+      }
+    ],
+    addresses: []
+  }
+  assert.deepEqual(resolveGasStationPrimaryAccountFromSnapshot(snapshot, 'mainnet'), {
+    keyDomainId: 'wallet-sol',
+    accountId: 'account-sol'
+  })
+  assert.deepEqual(
+    resolveGasStationPrimaryAccountFromCatalog({
+      accounts: [
+        {
+          walletId: 'wallet-btc',
+          accountId: 'account-btc',
+          accountIndex: 0,
+          walletCreatedAt: 1,
+          walletSource: { kind: 'private-key', chainFamily: 'bip122' },
+          networks: [
+            { chainId: 'bip122:000000000019d6689c085ae165831e93', addresses: [{ value: 'bc1q' }] }
+          ]
+        },
+        {
+          walletId: 'wallet-hardware',
+          accountId: 'account-hardware',
+          accountIndex: 0,
+          walletCreatedAt: 2,
+          walletSource: { kind: 'hardware' },
+          networks: []
+        },
+        {
+          walletId: 'wallet-sol',
+          accountId: 'account-sol',
+          accountIndex: 0,
+          walletCreatedAt: 3,
+          walletSource: { kind: 'private-key', chainFamily: 'solana' },
+          networks: [
+            {
+              chain: { family: 'solana' },
+              addresses: [{ value: '11111111111111111111111111111111' }]
+            }
+          ]
+        },
+        {
+          walletId: 'wallet-evm',
+          accountId: 'account-evm',
+          accountIndex: 0,
+          walletCreatedAt: 4,
+          walletSource: { kind: 'private-key', chainFamily: 'eip155' },
+          networks: [{ chainId: 'eip155:1', addresses: [{ value: evmAddress }] }]
+        }
+      ]
+    }),
+    { walletId: 'wallet-sol', accountId: 'account-sol' }
+  )
+  assert.throws(
+    () =>
+      resolveGasStationPrimaryAccountFromSnapshot(
+        {
+          ...snapshot,
+          keyDomains: snapshot.keyDomains.slice(0, 2),
+          accounts: snapshot.accounts.slice(0, 2),
+          chainAccounts: []
+        },
+        'mainnet'
+      ),
+    /primary account unavailable/
+  )
+  assert.equal(
+    resolveGasStationPrimaryAccountFromCatalog({
+      accounts: [
+        {
+          walletId: 'wallet-btc',
+          accountId: 'account-btc',
+          accountIndex: 0,
+          walletCreatedAt: 1,
+          walletSource: { kind: 'private-key', chainFamily: 'bip122' },
+          networks: []
+        },
+        {
+          walletId: 'wallet-hardware',
+          accountId: 'account-hardware',
+          accountIndex: 0,
+          walletCreatedAt: 2,
+          walletSource: { kind: 'hardware' },
+          networks: []
+        }
+      ]
+    }),
+    null
+  )
+})
+
 test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip155 keys', () => {
   assert.equal(supportsGasStationSigning({ kind: 'software' }), true)
   assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'eip155' }), true)
-  assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'solana' }), false)
+  assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'near' }), true)
+  assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'solana' }), true)
+  assert.equal(supportsGasStationSigning({ kind: 'private-key', chainFamily: 'bip122' }), false)
+  assert.equal(
+    supportsGasStationSigning({
+      kind: 'hardware',
+      vendor: 'ledger',
+      firmwareProfile: 'ledger-live',
+      capabilities: ['near']
+    }),
+    false
+  )
   assert.deepEqual(
     resolveGasStationSignerFromSnapshot(
       {
@@ -185,7 +468,138 @@ test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip1
     resolveGasStationSignerFromSnapshot(importedSnapshot, 'wallet-evm', 'account-evm', 'mainnet'),
     { kind: 'evm', address: evmAddress, chainId: 'eip155:1', addressIndex: 0 }
   )
-  assert.deepEqual(gasStationSignerFields({ family: 'zec', address: 'aa', signature: 'bb' }), {})
+  assert.deepEqual(
+    resolveGasStationSignerFromSnapshot(
+      {
+        ...importedSnapshot,
+        keyDomains: [
+          {
+            id: 'wallet-near',
+            credentialRef: 'cred-near',
+            source: { kind: 'private-key', chainFamily: 'near' },
+            displayName: 'Imported NEAR',
+            createdAt: 1
+          }
+        ],
+        accounts: [
+          {
+            id: 'account-near',
+            keyDomainId: 'wallet-near',
+            accountIndex: 0,
+            displayName: 'Imported NEAR',
+            createdAt: 1
+          }
+        ],
+        chainAccounts: [
+          {
+            id: 'chain-near',
+            scope: {
+              keyDomainId: 'wallet-near',
+              accountId: 'account-near',
+              chainId: 'near:mainnet'
+            },
+            derivation: { scheme: 'imported', path: 'm' },
+            identity: { kind: 'account-identifier', value: 'Alice.near' },
+            createdAt: 1
+          }
+        ]
+      },
+      'wallet-near',
+      'account-near',
+      'mainnet'
+    ),
+    { kind: 'near', address: 'alice.near', chainId: 'near:mainnet', accountIndex: 0 }
+  )
+  assert.deepEqual(
+    resolveGasStationSignerFromSnapshot(
+      {
+        ...importedSnapshot,
+        keyDomains: [
+          {
+            id: 'wallet-sol',
+            credentialRef: 'cred-sol',
+            source: { kind: 'private-key', chainFamily: 'solana' },
+            displayName: 'Imported Solana',
+            createdAt: 1
+          }
+        ],
+        accounts: [
+          {
+            id: 'account-sol',
+            keyDomainId: 'wallet-sol',
+            accountIndex: 0,
+            displayName: 'Imported Solana',
+            createdAt: 1
+          }
+        ],
+        chainAccounts: [
+          {
+            id: 'chain-sol',
+            scope: {
+              keyDomainId: 'wallet-sol',
+              accountId: 'account-sol',
+              chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
+            },
+            derivation: { scheme: 'imported', path: 'm' },
+            identity: {
+              kind: 'account-identifier',
+              value: '11111111111111111111111111111111'
+            },
+            createdAt: 1
+          }
+        ]
+      },
+      'wallet-sol',
+      'account-sol',
+      'mainnet'
+    ),
+    {
+      kind: 'solana',
+      address: '11111111111111111111111111111111',
+      chainId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp',
+      accountIndex: 0
+    }
+  )
+  assert.throws(
+    () =>
+      resolveGasStationSignerFromSnapshot(
+        {
+          ...importedSnapshot,
+          keyDomains: [
+            {
+              id: 'wallet-btc',
+              credentialRef: 'cred-btc',
+              source: { kind: 'private-key', chainFamily: 'bip122' },
+              displayName: 'Imported Bitcoin',
+              createdAt: 1
+            }
+          ]
+        },
+        'wallet-btc',
+        'account-evm',
+        'mainnet'
+      ),
+    /signing account unavailable/
+  )
+  assert.deepEqual(gasStationSignerFields({ family: 'zec', address: 'aa', signature: 'bb' }), {
+    signer_family: 'zec',
+    signer_address: 'aa'
+  })
+  assert.deepEqual(
+    gasStationSignerFields({
+      family: 'near',
+      address: 'alice.near',
+      signature: `${'A'.repeat(86)}==`,
+      public_key: `ed25519:${'1'.repeat(43)}`,
+      nonce: `${'A'.repeat(43)}=`
+    }),
+    {
+      signer_family: 'near',
+      signer_address: 'alice.near',
+      public_key: `ed25519:${'1'.repeat(43)}`,
+      nonce: `${'A'.repeat(43)}=`
+    }
+  )
   assert.deepEqual(
     gasStationSignerFields({
       family: 'evm',
@@ -193,6 +607,17 @@ test('Gas Station signer uses ZEC for mnemonic wallets and EVM for imported eip1
       signature: '0x' + 'cd'.repeat(65)
     }),
     { signer_family: 'evm', signer_address: evmAddress }
+  )
+  assert.deepEqual(
+    gasStationSignerFields({
+      family: 'solana',
+      address: '11111111111111111111111111111111',
+      signature: '1'.repeat(64)
+    }),
+    {
+      signer_family: 'solana',
+      signer_address: '11111111111111111111111111111111'
+    }
   )
 })
 
@@ -241,4 +666,65 @@ test('Account login accepts EVM personal_sign proofs and keeps ZEC proofs unchan
   const zecUrl = new URL(requests[1])
   assert.equal(zecUrl.searchParams.get('family'), null)
   assert.equal(zecUrl.searchParams.get('address'), 'ab'.repeat(33))
+})
+
+test('Account login accepts NEAR NEP-413 proofs and rejects missing public key or nonce', async () => {
+  const requests = []
+  const client = new AccountTokenClient('https://apinoir.refburrow.top', async url => {
+    requests.push(String(url))
+    return new Response(JSON.stringify({ code: 0, data: 'a'.repeat(64) }), { status: 200 })
+  })
+  const proof = {
+    family: 'near',
+    address: 'alice.near',
+    time: Date.now(),
+    signature: `${'A'.repeat(86)}==`,
+    public_key: `ed25519:${'1'.repeat(43)}`,
+    nonce: `${'A'.repeat(43)}=`
+  }
+  await assert.rejects(
+    client.login({ ...proof, public_key: undefined }),
+    /Invalid account login proof/
+  )
+  await assert.rejects(client.login({ ...proof, nonce: undefined }), /Invalid account login proof/)
+  await assert.rejects(
+    client.login({ ...proof, public_key: `ml-dsa-65:${'1'.repeat(43)}` }),
+    /Invalid account login proof/
+  )
+  const token = await client.login(proof)
+  assert.equal(token, 'a'.repeat(64))
+  const loginUrl = new URL(requests[0])
+  assert.equal(loginUrl.searchParams.get('family'), 'near')
+  assert.equal(loginUrl.searchParams.get('address'), 'alice.near')
+  assert.equal(loginUrl.searchParams.get('public_key'), proof.public_key)
+  assert.equal(loginUrl.searchParams.get('nonce'), proof.nonce)
+})
+
+test('Account login accepts Solana ed25519 proofs and keeps the base58 address', async () => {
+  const requests = []
+  const client = new AccountTokenClient('https://apinoir.refburrow.top', async url => {
+    requests.push(String(url))
+    return new Response(JSON.stringify({ code: 0, data: 'a'.repeat(64) }), { status: 200 })
+  })
+  const address = '11111111111111111111111111111111'
+  await assert.rejects(
+    client.login({
+      family: 'solana',
+      address,
+      time: Date.now(),
+      signature: 'not-a-signature'
+    }),
+    /Invalid account login proof/
+  )
+  const token = await client.login({
+    family: 'solana',
+    address,
+    time: Date.now(),
+    signature: '1'.repeat(64)
+  })
+  assert.equal(token, 'a'.repeat(64))
+  const loginUrl = new URL(requests[0])
+  assert.equal(loginUrl.searchParams.get('family'), 'solana')
+  assert.equal(loginUrl.searchParams.get('address'), address)
+  assert.equal(loginUrl.searchParams.get('signature'), '1'.repeat(64))
 })

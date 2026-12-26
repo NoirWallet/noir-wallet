@@ -40,6 +40,7 @@ const RAW_AMOUNT_PATTERN = new RegExp(
 )
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/
 const EVM_UNSIGNED_INPUT_LIMIT = 2 + 128 * 1024 * 2
+const NEAR_ACTION_PUBLIC_KEY_LIMIT = 4_096
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -240,11 +241,13 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
         'primaryAmount',
         'counterAmount',
         'feeLimit',
+        'networkFee',
         'sender',
         'recipient',
         'protocol',
         'shield',
-        'evm'
+        'evm',
+        'nearAction'
       ]
     ) ||
     value.schemaVersion !== 1 ||
@@ -265,6 +268,9 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
     ...(value.feeLimit === undefined
       ? {}
       : { feeLimit: parseAssetAmount(value.feeLimit, 'feeLimit') }),
+    ...(value.networkFee === undefined
+      ? {}
+      : { networkFee: parseAssetAmount(value.networkFee, 'networkFee') }),
     ...(value.sender === undefined ? {} : { sender: parseParty(value.sender, 'sender') }),
     ...(value.recipient === undefined
       ? {}
@@ -279,13 +285,14 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
             const shield = value.shield
             if (
               !isRecord(shield) ||
-              !hasExactKeys(shield, [
-                'schemaVersion',
-                'operation',
-                'sourceDomain',
-                'destinationDomain'
-              ]) ||
+              !hasExactKeys(
+                shield,
+                ['schemaVersion', 'operation', 'sourceDomain', 'destinationDomain'],
+                ['errorStatus']
+              ) ||
               shield.schemaVersion !== 1 ||
+              (shield.errorStatus !== undefined &&
+                shield.errorStatus !== 'APP_FEE_REJECTED_2002') ||
               !(
                 (shield.operation === 'deposit' &&
                   (shield.sourceDomain === 'public' || shield.sourceDomain === 'private') &&
@@ -321,7 +328,10 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
                 | 'swap'
                 | 'confidential-transfer',
               sourceDomain: shield.sourceDomain as 'public' | 'private' | 'shield',
-              destinationDomain: shield.destinationDomain as 'public' | 'private' | 'shield'
+              destinationDomain: shield.destinationDomain as 'public' | 'private' | 'shield',
+              ...(shield.errorStatus === undefined
+                ? {}
+                : { errorStatus: 'APP_FEE_REJECTED_2002' as const })
             })
           })()
         }),
@@ -395,8 +405,39 @@ export function parseTransactionIntentSnapshot(value: unknown): TransactionInten
               ...(unsignedTransaction === undefined ? {} : { unsignedTransaction })
             })
           })()
-        })
+        }),
+    ...(value.nearAction === undefined ? {} : { nearAction: parseNearAction(value.nearAction) })
   })
+}
+
+function parseNearAction(value: unknown): NonNullable<TransactionIntentSnapshot['nearAction']> {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, ['schemaVersion', 'action'], ['publicKey']) ||
+    value.schemaVersion !== 1 ||
+    (value.action !== 'add-key' && value.action !== 'delete-key')
+  ) {
+    throw new Error('Invalid NEAR action intent')
+  }
+  if (value.publicKey !== undefined && !isNearActionPublicKey(value.publicKey)) {
+    throw new Error('Invalid NEAR action intent')
+  }
+  const action = value.action === 'add-key' ? 'add-key' : 'delete-key'
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    action,
+    ...(isNearActionPublicKey(value.publicKey) ? { publicKey: value.publicKey } : {})
+  })
+}
+
+function isNearActionPublicKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= NEAR_ACTION_PUBLIC_KEY_LIMIT &&
+    value.trim() === value &&
+    !CONTROL_CHARACTERS.test(value)
+  )
 }
 
 function parseFailure(value: unknown): TransactionFailure {
@@ -422,6 +463,7 @@ export function parseTransactionSegmentEvidence(value: unknown): TransactionSegm
       [],
       [
         'transactionHash',
+        'progressLabel',
         'assetEffects',
         'settledAmount',
         'replacementTransactionHash',
@@ -439,6 +481,9 @@ export function parseTransactionSegmentEvidence(value: unknown): TransactionSegm
     throw new Error('Transaction asset effects require a transaction hash')
   }
   return Object.freeze({
+    ...(value.progressLabel === undefined
+      ? {}
+      : { progressLabel: parseString(value.progressLabel, 'progressLabel', 80) }),
     ...(value.transactionHash === undefined
       ? {}
       : {
@@ -681,6 +726,16 @@ export function parseTransactionGraph(value: unknown): TransactionGraph {
   })
   const intent = graph.root.intent
   for (const segment of graph.segments) {
+    if (
+      segment.evidence?.progressLabel !== undefined &&
+      (intent?.protocol?.provider !== 'rhea-cross-chain-dex' ||
+        segment.role !== 'origin' ||
+        segment.target.kind !== 'onchain' ||
+        !segment.target.chainId.startsWith('near:') ||
+        segment.target.chainId !== intent.protocol.origin.chainId)
+    ) {
+      throw new Error('Progress label requires a NEAR RHEA origin')
+    }
     const settledAmount = segment.evidence?.settledAmount
     if (!settledAmount) continue
     if (segment.target.kind === 'onchain' && intent?.shield?.operation !== 'withdraw') {

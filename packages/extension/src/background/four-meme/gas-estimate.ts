@@ -1,4 +1,8 @@
-import { inflateGasStationGas, padEvmGasEstimate } from '@/infrastructure/chains/evm/evm-fee-tier'
+import {
+  inflateGasStationFunding,
+  inflateGasStationGas,
+  padEvmGasEstimate
+} from '@/infrastructure/chains/evm/evm-fee-tier'
 import {
   evmStationEstimateOverrideBalance,
   isEvmStateOverrideUnsupported,
@@ -13,8 +17,14 @@ import type { Network } from '@/types'
 
 export type FourMemeGasStage = 'mca' | 'execute'
 
+/** Public Shield error when the receiving address still cannot pay gas plus the bridge value. */
+export const FOUR_MEME_ADD_BNB_HINT =
+  'Add a little BNB to the receiving address and retry. The cross-chain Shield step needs a small BNB balance.'
+
 /** Conservative gas limit when BSC refuses to estimate a value-bearing bridge call. */
 const FOUR_MEME_VALUE_TX_FALLBACK_GAS = 500_000n
+const FOUR_MEME_NATIVE_BALANCE_ATTEMPTS = 30
+const FOUR_MEME_NATIVE_BALANCE_DELAY_MS = 2_000
 
 function txValueRaw(value: string): string {
   return value.startsWith('0x') ? BigInt(value).toString() : BigInt(value || '0').toString()
@@ -60,7 +70,9 @@ async function estimateCallGas(
   const estimate = async (override?: EvmSenderBalanceOverride) => {
     if (preceding) {
       const sequential = await rpc.estimateGasAfterCall(preceding, call, undefined, override)
-      if (sequential) return inflateGasStationGas(BigInt(sequential))
+      if (sequential) {
+        return inflateGasStationGas(padEvmGasEstimate(BigInt(sequential)))
+      }
     }
     return inflateGasStationGas(
       padEvmGasEstimate(BigInt(await rpc.estimateGas(call, undefined, override)))
@@ -104,7 +116,7 @@ export async function estimateFourMemeReceivingGasFee(
   return totalGas * gasPrice
 }
 
-/** Gas plus attached native value. Gas Station funds this shortfall before broadcast. */
+/** Gas plus attached native value. The receiving address must hold this before broadcast. */
 export async function estimateFourMemeReceivingNativeCost(
   rpc: FourMemeBscRpc,
   from: string,
@@ -112,6 +124,69 @@ export async function estimateFourMemeReceivingNativeCost(
 ): Promise<bigint> {
   const gasFee = await estimateFourMemeReceivingGasFee(rpc, from, transactions)
   return gasFee + fourMemeTransactionValue(transactions)
+}
+
+/** Inflate only the gas fee. The Omni Bridge relayer fee is attached native value. */
+export function fourMemeFundedNativeCost(gasFee: bigint, transactionValue: bigint): bigint {
+  return inflateGasStationFunding(gasFee) + transactionValue
+}
+
+async function waitForFourMemeNativeBalance(
+  rpc: FourMemeBscRpc,
+  address: string,
+  minimum: bigint
+): Promise<bigint> {
+  let native = await readFourMemeNativeBalance(rpc, address)
+  for (
+    let attempt = 0;
+    native < minimum && attempt < FOUR_MEME_NATIVE_BALANCE_ATTEMPTS;
+    attempt += 1
+  ) {
+    await new Promise(resolve => setTimeout(resolve, FOUR_MEME_NATIVE_BALANCE_DELAY_MS))
+    native = await readFourMemeNativeBalance(rpc, address)
+  }
+  return native
+}
+
+async function fundFourMemeNativeShortfall(input: {
+  readonly rpc: FourMemeBscRpc
+  readonly network: Network
+  readonly keyDomainId: string
+  readonly accountIndex: number
+  readonly addressIndex: number
+  readonly address: string
+  readonly direction: FourMemeDirection
+  readonly referenceId: string
+  readonly requestId?: string
+  readonly stage: FourMemeGasStage
+  readonly fundedRequired: bigint
+  readonly required: bigint
+  readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
+}): Promise<bigint> {
+  const native = await readFourMemeNativeBalance(input.rpc, input.address)
+  const shortfall = fourMemeGasShortfall(native, input.fundedRequired)
+  if (shortfall === 0n) return native
+  await input.onStatus('funding-gas')
+  try {
+    await fundFourMemeReceivingAddress({
+      network: input.network,
+      keyDomainId: input.keyDomainId,
+      address: input.address,
+      amount: shortfall.toString(),
+      direction: input.direction,
+      referenceId: input.referenceId,
+      requestId: input.requestId,
+      stage: input.stage,
+      onStatus: () => undefined
+    })
+  } catch (error) {
+    if (isGasStationBalanceError(error)) {
+      await input.onStatus('awaiting-gas')
+      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
+    }
+    throw error
+  }
+  return waitForFourMemeNativeBalance(input.rpc, input.address, input.required)
 }
 
 export async function ensureFourMemeGas(input: {
@@ -128,34 +203,24 @@ export async function ensureFourMemeGas(input: {
   readonly transactions: readonly FourMemeUnsignedTx[]
   readonly onStatus: (status: 'awaiting-gas' | 'funding-gas') => Promise<void>
 }): Promise<void> {
-  const estimatedFee = await estimateFourMemeReceivingNativeCost(
-    input.rpc,
-    input.address,
-    input.transactions
-  )
-  const native = await readFourMemeNativeBalance(input.rpc, input.address)
-  const shortfall = fourMemeGasShortfall(native, estimatedFee)
-  if (shortfall === 0n) return
-  await input.onStatus('funding-gas')
-  try {
-    await fundFourMemeReceivingAddress({
-      network: input.network,
-      keyDomainId: input.keyDomainId,
-      accountIndex: input.accountIndex,
-      addressIndex: input.addressIndex,
-      address: input.address,
-      amount: shortfall.toString(),
-      direction: input.direction,
-      referenceId: input.referenceId,
-      requestId: input.requestId,
-      stage: input.stage,
-      onStatus: () => undefined
+  const gasFee = await estimateFourMemeReceivingGasFee(input.rpc, input.address, input.transactions)
+  const value = fourMemeTransactionValue(input.transactions)
+  const required = gasFee + value
+  const fundedRequired = fourMemeFundedNativeCost(gasFee, value)
+  let native = await fundFourMemeNativeShortfall({
+    ...input,
+    fundedRequired,
+    required
+  })
+  // A settled request can still leave the bridge short if the first payout was too small.
+  if (native < required) {
+    native = await fundFourMemeNativeShortfall({
+      ...input,
+      fundedRequired,
+      required
     })
-  } catch (error) {
-    if (isGasStationBalanceError(error)) {
-      await input.onStatus('awaiting-gas')
-      throw new Error('Gas Station balance is unavailable. Deposit to continue.')
-    }
-    throw error
+  }
+  if (native < required) {
+    throw new Error(FOUR_MEME_ADD_BNB_HINT)
   }
 }

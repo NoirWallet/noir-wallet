@@ -39,10 +39,13 @@ export function useTransferFeePreview<T = never>({
   useEffect(() => {
     let active = true
     if (!enabled) {
-      setState({ key: requestKey, amountRaw: null, details: null, loading: false })
+      setState(current =>
+        current.key === requestKey
+          ? { ...current, loading: false }
+          : { key: requestKey, amountRaw: null, details: null, loading: false }
+      )
       return () => undefined
     }
-    // Keep the last estimate on screen while a new request key is loading.
     setState(current => ({
       key: requestKey,
       amountRaw: current.amountRaw,
@@ -76,11 +79,11 @@ export function useTransferFeePreview<T = never>({
     }
   }, [delayMs, enabled, requestKey])
 
-  if (!enabled) {
-    return { amountRaw: null, details: null, loading: false }
-  }
-  if (state.key === requestKey) {
-    return { amountRaw: state.amountRaw, details: state.details, loading: state.loading }
-  }
-  return { amountRaw: state.amountRaw, details: state.details, loading: true }
+  return enabled || state.key === requestKey
+    ? {
+        amountRaw: state.amountRaw,
+        details: state.details,
+        loading: enabled && (state.loading || state.key !== requestKey)
+      }
+    : { amountRaw: null, details: null, loading: false }
 }

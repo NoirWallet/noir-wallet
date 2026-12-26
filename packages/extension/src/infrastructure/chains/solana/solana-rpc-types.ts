@@ -150,6 +150,7 @@ export interface SolanaReadRpc {
   ) => Promise<SolanaNativeBalanceResult>
   readonly getLatestBlockhash: (signal?: AbortSignal) => Promise<SolanaLatestBlockhash>
   readonly getBlockHeight: (signal?: AbortSignal) => Promise<number>
+  readonly isBlockhashValid: (blockhash: string, signal?: AbortSignal) => Promise<boolean>
   readonly getFeeForMessage: (
     messageBase64: string,
     signal?: AbortSignal

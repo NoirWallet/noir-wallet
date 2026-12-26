@@ -1,6 +1,7 @@
 import { parseAccountIndex, type AccountIndex, type ChainAccount } from '@/core/accounts/domain'
 import { keySourceSupportsChainFamily, resolveKeyDomain } from '@/core/accounts/application'
 import type { KeyDomainSource } from '@/core/keyring/domain'
+import { hardwareOperations } from '@/core/keyring/domain/hardware-capabilities'
 import type {
   BitcoinAddressObservation,
   BitcoinDiscoveryTarget,
@@ -28,7 +29,7 @@ import {
   parseScope
 } from './bitcoin-discovery-persistence-model'
 import { bitcoinAccountRootFromPath } from './bitcoin-transaction-model'
-import { isLedgerBitcoinAccountObservation } from './bitcoin-spendable-utxos'
+import { isActiveBitcoinAddressObservation } from './bitcoin-spendable-utxos'
 
 export type BitcoinDiscoveryStorageRepository = Pick<
   StorageV2ReadRepository,
@@ -40,6 +41,24 @@ export interface ActiveBitcoinDiscoveryContext {
   readonly chainAccount: ChainAccount
   readonly accountIndex: AccountIndex
   readonly keyDomainSource: KeyDomainSource
+}
+
+export function bitcoinDiscoveryAccountRoot({
+  keyDomainSource,
+  chainAccount
+}: ActiveBitcoinDiscoveryContext) {
+  if (
+    keyDomainSource.kind !== 'hardware' ||
+    !hardwareOperations(keyDomainSource, 'bitcoin')?.accountDiscovery
+  )
+    return undefined
+  return bitcoinAccountRootFromPath(
+    chainAccount.derivation.path,
+    chainAccount.scope.chainId,
+    'p2wpkh',
+    false,
+    0
+  )
 }
 
 export interface BitcoinDiscoveryCoordinatorOptions {
@@ -200,15 +219,15 @@ export class BitcoinDiscoveryCoordinator {
     return result
   }
 
-  async ensureLedgerChangeAddress(
+  async ensureChangeAddress(
     scope: Pick<ActiveBitcoinDiscoveryContext, 'chainAccount' | 'accountIndex'>,
     addressIndex: number
   ): Promise<BitcoinAddressObservation> {
     const context = await this.loadActiveContext()
+    const accountRoot = context && bitcoinDiscoveryAccountRoot(context)
     if (
       !context ||
-      context.keyDomainSource.kind !== 'hardware' ||
-      context.keyDomainSource.vendor !== 'ledger' ||
+      !accountRoot ||
       context.chainAccount.id !== scope.chainAccount.id ||
       context.accountIndex !== scope.accountIndex ||
       context.chainAccount.derivation.path !== scope.chainAccount.derivation.path ||
@@ -218,15 +237,8 @@ export class BitcoinDiscoveryCoordinator {
       !Number.isSafeInteger(addressIndex) ||
       addressIndex < 0
     ) {
-      throw new Error('Ledger Bitcoin change scope does not match the active account')
+      throw new Error('Bitcoin change scope does not match the active account')
     }
-    const accountRoot = bitcoinAccountRootFromPath(
-      context.chainAccount.derivation.path,
-      context.chainAccount.scope.chainId,
-      'p2wpkh',
-      false,
-      0
-    )
     const discoveryScope = {
       chainAccount: context.chainAccount,
       accountIndex: context.accountIndex
@@ -239,9 +251,7 @@ export class BitcoinDiscoveryCoordinator {
         .run(async () => {
           const cached = await this.options.discoveryRepository.get(discoveryScope)
           if (!cached) {
-            throw new Error(
-              'Ledger Bitcoin change discovery must complete before reserving an address'
-            )
+            throw new Error('Bitcoin change discovery must complete before reserving an address')
           }
           if (!bitcoinDiscoveryAddressTypeComplete(cached, 'p2wpkh')) {
             return this.scan(context, 'p2wpkh', false)
@@ -257,9 +267,7 @@ export class BitcoinDiscoveryCoordinator {
             cursor => cursor.target.addressType === 'p2wpkh' && cursor.target.change
           )
           if (!changeCursor || !changeCursor.complete) {
-            throw new Error(
-              'Ledger Bitcoin change discovery must complete before reserving an address'
-            )
+            throw new Error('Bitcoin change discovery must complete before reserving an address')
           }
           const gapLimit = Math.max(
             cached.checkpoint.gapLimit,
@@ -269,7 +277,7 @@ export class BitcoinDiscoveryCoordinator {
             gapLimit > BITCOIN_MAXIMUM_GAP_LIMIT ||
             addressIndex >= cached.checkpoint.maximumAddressesPerTarget
           ) {
-            throw new Error('Ledger Bitcoin change address exceeds discovery limit')
+            throw new Error('Bitcoin change address exceeds discovery limit')
           }
           await this.options.discoveryRepository.extendTargets({
             ...discoveryScope,
@@ -299,11 +307,11 @@ export class BitcoinDiscoveryCoordinator {
           item.derived.addressIndex === addressIndex
       )
       if (observation) {
-        isLedgerBitcoinAccountObservation(observation, accountRoot)
+        isActiveBitcoinAddressObservation(observation, 'p2wpkh', accountRoot)
         return observation
       }
     }
-    throw new Error('Ledger Bitcoin change address was not discovered')
+    throw new Error('Bitcoin change address was not discovered')
   }
 
   private loadActiveContext(): Promise<ActiveBitcoinDiscoveryContext | null> {
@@ -327,11 +335,10 @@ export class BitcoinDiscoveryCoordinator {
           ? BITCOIN_IMPORTED_PRIVATE_KEY_DISCOVERY_TARGETS
           : BITCOIN_FIRST_SLICE_DISCOVERY_TARGETS)
     const importedPrivateKey = context.keyDomainSource.kind === 'private-key'
-    const ledgerAccount =
-      context.keyDomainSource.kind === 'hardware' && context.keyDomainSource.vendor === 'ledger'
+    const scanAccount = bitcoinDiscoveryAccountRoot(context) !== undefined
     let cached = await this.options.discoveryRepository.get(discoveryScope)
     if (
-      ledgerAccount &&
+      scanAccount &&
       this.options.targets === undefined &&
       cached &&
       isFixedSingleAddressBitcoinCheckpoint(cached.checkpoint)
@@ -371,10 +378,10 @@ export class BitcoinDiscoveryCoordinator {
         updatedAt: this.timestamp()
       })
       cached = await this.options.discoveryRepository.get(discoveryScope)
-      if (!cached) throw new Error('Ledger Bitcoin discovery upgrade was not persisted')
+      if (!cached) throw new Error('Bitcoin discovery upgrade was not persisted')
     }
     const targets =
-      ledgerAccount ||
+      scanAccount ||
       this.options.targets !== undefined ||
       cached?.checkpoint.cursors.some(cursor => cursor.target.change)
         ? defaultTargets
@@ -435,7 +442,7 @@ export class BitcoinDiscoveryCoordinator {
         try {
           refreshed = await this.options.refresher.refresh({
             state: cached,
-            mode: ledgerAccount ? 'full' : 'active',
+            mode: scanAccount ? 'full' : 'active',
             addressType
           })
         } catch (error) {
@@ -463,11 +470,11 @@ export class BitcoinDiscoveryCoordinator {
       targets,
       ...(importedPrivateKey ||
       (this.options.targets === undefined &&
-        !ledgerAccount &&
+        !scanAccount &&
         (cached === null || cached.checkpoint.maximumAddressesPerTarget === 1))
         ? { gapLimit: 1, maximumAddressesPerTarget: 1, fixedAddressCountPerTarget: 1 }
         : {
-            ...(ledgerAccount && cached !== null
+            ...(scanAccount && cached !== null
               ? { gapLimit: cached.checkpoint.gapLimit }
               : this.options.gapLimit === undefined
                 ? {}

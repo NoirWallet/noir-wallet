@@ -8,9 +8,15 @@ import { ConnectedDAppBar } from '../components/dapp/ConnectedDAppBar'
 import { HomeDAppList } from '../components/dapp/HomeDAppList'
 import type { useAccountSwitch } from '../hooks/useAccountSwitch'
 import { useIncognitoSetup } from '@/popup/hooks/useIncognitoSetup'
-import { addIncognitoNetworkPath } from '@/popup/services/account-network-presentation'
-import { availableSoftwareAccountFamilies } from '@/popup/services/account-network-selection-client'
-import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import { useIncognitoSetupResume } from '@/popup/hooks/useIncognitoSetupResume'
+import {
+  addIncognitoNetworkPath,
+  incognitoPresentation
+} from '@/popup/services/account-network-presentation'
+import {
+  getIncognito,
+  getNetworkExecutionCapabilities
+} from '@/popup/services/account-networks-client'
 import { HomeBalanceOverview } from '../components/portfolio/HomeBalanceOverview'
 import { openModal } from '../provider/ModalManager'
 import { useDAppConnection } from '../hooks/useDAppConnection'
@@ -26,7 +32,8 @@ import {
 } from '@/popup/services/quantum-safe-migration'
 import { getPortfolioSwitchPreview } from '@/store/balance'
 import { getAccountDisplayName } from '@/lib/format'
-import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import { getAccountExecutionCapabilities } from '@/core/wallet/execution-capability'
+import { resolveShieldLoginKind } from '@/core/accounts/confidential-identity'
 import { useSpeedUp } from '../hooks/useSpeedUp'
 import { useHomeZcashTipProbe } from '../hooks/useHomeZcashTipProbe'
 import { ExtensionUpdateBanner } from '../components/shell/ExtensionUpdateBanner'
@@ -41,6 +48,7 @@ import { Button } from '../components/ui/button'
 import { HomeShieldProviders } from '../components/portfolio/ShieldProviderGrid'
 import { resolveConfidentialDetailAssetId } from '@/core/portfolio/near-confidential-holdings'
 import { MultichainActivityPanel } from '../components/transaction/MultichainActivityPanel'
+import { EvmActivityRecovery } from '../components/evm/EvmActivityRecovery'
 import { MultichainActivityDetail } from '../components/transaction/MultichainActivityDetail'
 import type { ActivityItem } from '@/core/activity'
 import { resolveEvmFeatureRuntimePolicy } from '@/core/chains/feature-runtime-policy'
@@ -79,9 +87,11 @@ import {
   resolveHomeAssetDomainDisplay,
   resolveHomePortfolioTotalStatus
 } from '../services/home-asset-breakdown'
-import { buildShieldActionPath, selectShieldActions } from '../services/shield-action-selection'
+import { buildShieldActionPath, selectHomeActions } from '../services/shield-action-selection'
 import { canSwapNativeShieldZec } from '../services/shield-swap-zec-sources'
-import { getPrivateTransferChainIds } from '../services/private-balance-transfer'
+import { resolveHomeActionAvailability } from '../services/home-action-availability'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { NearKeyUnsupportedHint } from '@/popup/components/near/NearKeyUnsupportedHint'
 import { prewarmInitialSwapCatalog } from '../services/swap-catalog-loading'
 import {
   createSwapTokenPreferenceScope,
@@ -102,6 +112,9 @@ import {
   withTaskWalletsTotal
 } from '../services/task-wallets-presentation'
 import { TaskWalletsHomeRow } from '../components/portfolio/TaskWalletsHomeRow'
+import { finishUnlockTiming } from '@/popup/services/unlock-timing'
+import { usesWalletSigning } from '@/popup/services/wallet-signing'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
 import { Header } from './home/header'
 
 const evmOperationsEnabled = resolveEvmFeatureRuntimePolicy(
@@ -114,6 +127,7 @@ export function Home({
   onSwitchAccount,
   onSwitchSettled
 }: ReturnType<typeof useAccountSwitch>) {
+  useEffect(finishUnlockTiming, [])
   const { t } = useTranslation()
   const { confirm } = useDialog()
   const navigate = useNavigate()
@@ -275,13 +289,14 @@ export function Home({
   const portfolioLoading = !hasCachedBalances && (accountResolving || initialChainBalancesPending)
   const multichainPortfolio = portfolioLoading ? null : scopedPortfolio
   const portfolioLoadStatus = portfolioLoading ? 'loading' : portfolioSnapshotStatus
-  const supportsEvmDAppExecutionMode =
-    storageV2Account?.networks.some(network => network.chain.family === 'evm') ??
-    Boolean(evmOperationsEnabled && currentAccount)
+  const incognito = getIncognito(storageV2Account, currentNetwork)
+  const supportsDAppExecutionMode = incognito.networks.some(
+    entry =>
+      getNetworkExecutionCapabilities(storageV2Account, entry.chain.id, 'private', currentNetwork)
+        .dapp
+  )
   const dappExecutionMode = useDAppExecutionMode(
-    Boolean(
-      !switchingTo && supportsEvmDAppExecutionMode && effectiveWalletId && effectiveAccountId
-    ),
+    Boolean(!switchingTo && supportsDAppExecutionMode && effectiveWalletId && effectiveAccountId),
     effectiveWalletId,
     effectiveAccountId,
     currentNetwork
@@ -291,6 +306,12 @@ export function Home({
     connectedDApp?.evmAuthorization ||
     connectedDApp?.chainAuthorizations?.some(grant => grant.chainId.startsWith('eip155:'))
   )
+  const currentDAppUsesNear = Boolean(
+    connectedDApp?.chainAuthorizations?.some(
+      grant => grant.chainId === 'near' || grant.chainId.startsWith('near:')
+    )
+  )
+  const currentDAppUsesExecutionMode = currentDAppUsesEvm || currentDAppUsesNear
   const [pendingModeChange, setPendingModeChange] = useState<{
     scopeKey: string
     mode: DAppExecutionMode | null
@@ -335,14 +356,25 @@ export function Home({
       ? modeScopeKey
       : null
   )
+  const nearMessageKey = useNearMessageKeyFacts(storageV2Account)
+  const nearKeyUnsupported =
+    resolveShieldLoginKind(storageV2Account, nearMessageKey) === 'near-key-unsupported'
+  const moveAndSwapActions = resolveHomeActionAvailability({
+    account: storageV2Account ?? null,
+    mainnet: currentNetwork === 'mainnet',
+    evmOperationsEnabled,
+    enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
+    nearMessageKey
+  })
   const supportsSwap =
     storageV2Account?.networks.some(network =>
-      ['zcash', 'evm', 'bitcoin'].includes(network.chain.family)
+      ['zcash', 'evm', 'bitcoin', 'near'].includes(network.chain.family)
     ) ??
     (Boolean(currentAccount) || accountNetworksLoading)
-  const hardwareWallet =
-    storageV2Account?.walletSource.kind === 'hardware' ||
-    isZcashHardwareKeySource(currentWallet?.keySource)
+  const { interactionRequired, zcash } = getAccountExecutionCapabilities(
+    storageV2Account?.walletSource,
+    currentWallet?.keySource
+  )
   const selectedNetworkFamilies = currentAccount?.networkSelections?.[currentNetwork]
   const localZcashOnlyAccount = Boolean(
     selectedNetworkFamilies?.length && selectedNetworkFamilies.every(family => family === 'zcash')
@@ -353,53 +385,40 @@ export function Home({
     storageV2Account.networks.every(network => network.chain.family === 'zcash')
   )
   const hardwareNetworksPending =
-    !storageV2Account &&
-    isZcashHardwareKeySource(currentWallet?.keySource) &&
-    (accountNetworksLoading || accountContextChanging)
-  // Gas Station identity signing is unavailable for Ledger accounts.
-  const ledgerAccount = storageV2Account
-    ? storageV2Account.walletSource.kind === 'hardware' &&
-      storageV2Account.walletSource.hardware.vendor === 'ledger'
-    : currentWallet?.keySource === 'ledger'
-  const showGasStationEntry =
-    !ledgerAccount &&
-    (storageV2Account
-      ? !catalogZcashOnlyAccount
-      : !localZcashOnlyAccount && !hardwareNetworksPending)
+    !storageV2Account && interactionRequired && (accountNetworksLoading || accountContextChanging)
+  const currentAccountShowsGasStation = storageV2Account
+    ? !catalogZcashOnlyAccount
+    : !localZcashOnlyAccount && !hardwareNetworksPending
+  const showGasStationEntry = accountCatalog
+    ? Boolean(resolveGasStationPrimaryAccountFromCatalog(accountCatalog)) &&
+      currentAccountShowsGasStation
+    : !usesWalletSigning(storageV2Account?.walletSource ?? currentWallet?.keySource) &&
+      currentAccountShowsGasStation
   const modeActionsReady =
-    !accountContextChanging &&
-    (hardwareWallet || !supportsEvmDAppExecutionMode || dappExecutionMode.ready)
+    !accountContextChanging && (!supportsDAppExecutionMode || dappExecutionMode.ready)
   const modeSelectionDisabled = accountContextChanging || (!modeActionsReady && !modeSwitchPending)
-  const privateDAppMode = !hardwareWallet && dappExecutionMode.state?.mode === 'private'
+  const privateDAppMode = supportsDAppExecutionMode && dappExecutionMode.state?.mode === 'private'
   const homeTabs = useRef<HTMLDivElement>(null)
   const enabledIncognito = useSettingsStore(state => state.incognitoCardScopes[modeScopeKey])
   const enableIncognitoCard = useSettingsStore(state => state.enableIncognitoCard)
-  const supportsIncognito = Boolean(
-    storageV2Account && supportsEvmPrivateExecution(storageV2Account.walletSource)
-  )
-  const hasIncognitoNetwork = storageV2Account?.networks.some(
-    network => network.chain.family === 'evm'
-  )
-  const needsIncognitoNetwork =
-    storageV2Account?.walletSource.kind === 'software' &&
-    !hasIncognitoNetwork &&
-    availableSoftwareAccountFamilies().includes('evm')
+  const { addFamily } = incognito
   const incognitoSetup = useIncognitoSetup(
     currentNetwork,
     effectiveWalletId,
     effectiveAccountId,
-    supportsIncognito && Boolean(hasIncognitoNetwork) && !accountContextChanging
+    incognito.canSetup && !accountContextChanging
   )
-  const existingIncognito = incognitoSetup.status === 'complete'
+  const existingIncognito = !incognito.requiresBinding && incognitoSetup.status === 'complete'
+  const presentation = incognitoPresentation(incognito, incognitoSetup.status, enabledIncognito)
+  const resumeIncognitoSetup = useIncognitoSetupResume(true)
   const { region: homeScrollRegion, nextPosition: nextHomeScrollPosition } = useHomeScrollPosition(
     location.key,
     modeScopeKey
   )
-  const incognitoEnabled = switchingTo
-    ? Boolean(enabledIncognito)
-    : !accountContextChanging &&
-      supportsIncognito &&
-      Boolean(hasIncognitoNetwork && (enabledIncognito || existingIncognito))
+  const incognitoEnabled =
+    switchingTo && !storageV2Account
+      ? Boolean(currentWallet && !interactionRequired && enabledIncognito)
+      : (!contextChanging || Boolean(switchingTo)) && presentation.enabled
   const requestedAssetDomain = resolveHomeAssetDomain(location.search)
   const assetDomain =
     requestedAssetDomain === 'private' && !incognitoEnabled ? 'public' : requestedAssetDomain
@@ -435,12 +454,7 @@ export function Home({
     setFocusTransactionId(null)
     navigate.replace(homeAssetDomainPath(location.search, domain))
   }
-  const shieldActions = selectShieldActions({
-    model: multichainPortfolio,
-    prices: assetPrices,
-    account: storageV2Account,
-    network: currentNetwork
-  })
+  const homeActions = selectHomeActions(storageV2Account, currentNetwork, nearMessageKey)
   const shieldBalanceScope =
     !accountContextChanging &&
     effectiveWalletId &&
@@ -451,33 +465,40 @@ export function Home({
       : null
   const shieldBalances = useShieldBalances({
     active: isShieldView && shieldBalanceScope !== null,
-    enabled: shieldActions.canManageNear,
+    enabled: homeActions.canManageNear,
     scope: shieldBalanceScope,
-    hardware: hardwareWallet,
-    authorizationPath: '/shield-provider?provider=near-confidential',
-    retryInBackground: true
+    hardware: interactionRequired,
+    authorizationPath: '/shield-provider?provider=near-confidential'
   })
   const showShieldBalanceLoading = shieldBalances.balances === null && shieldBalances.loading
   const showNearConfidentialSetup =
-    hardwareWallet &&
+    interactionRequired &&
     shieldBalances.balances === null &&
     !shieldBalances.loading &&
     shieldBalances.errorCode === 'authorization_required'
-  const canMoveEvm =
-    evmOperationsEnabled &&
-    getPrivateTransferChainIds(storageV2Account, currentNetwork === 'mainnet').length > 0
-  const canSwapShield = shieldActions.providersFor('swap').length > 0
+  const accountActionsReady = shieldBalanceScope !== null
+  const canSwapShield = homeActions.providersFor('swap').length > 0
   const nativeZecSwapContext = {
     account: storageV2Account,
     network: currentNetwork,
     enabledFlags: __ENABLED_CHAIN_FEATURE_FLAGS__,
-    keySource: currentWallet?.keySource
+    keySource: zcash.keySource
   }
   const canSwapNativeZec = canSwapNativeShieldZec(nativeZecSwapContext)
+  const shieldSendProviders = homeActions.providersFor('send')
+  const shieldReceiveProviders = homeActions.providersFor('receive')
   const openSend = () => {
     const originPath = `${location.pathname}${location.search}`
-    const sendPath = isShieldView
-      ? buildShieldActionPath('send', { originPath })
+    const useShield = isShieldView || homeActions.sendFromNativeShield
+    const useNative =
+      !isShieldView ||
+      (shieldSendProviders.length === 1 && shieldSendProviders[0] === 'zcash-shield')
+    const sendPath = useShield
+      ? buildShieldActionPath('send', {
+          account: effectiveAccount,
+          provider: useNative ? 'zcash-shield' : undefined,
+          originPath
+        })
       : `/send?${new URLSearchParams({ mode: 'public', originPath })}`
     navigate.navigate(sendPath, {
       state: {
@@ -797,14 +818,13 @@ export function Home({
     (showNearConfidentialSetup ||
       (quickShield.eligible && !showShieldBalanceLoading && !shieldBalances.errorCode))
   const showProviders = isShieldView
-  const dappModeControl =
-    !hardwareWallet && supportsEvmDAppExecutionMode
-      ? {
-          busy: !modeActionsReady || dappExecutionMode.updating || modeSwitchPending,
-          incognitoAvailable: dappExecutionMode.state?.privateAvailable === true,
-          onChange: handleDAppExecutionModeChange
-        }
-      : undefined
+  const dappModeControl = supportsDAppExecutionMode
+    ? {
+        busy: !modeActionsReady || dappExecutionMode.updating || modeSwitchPending,
+        incognitoAvailable: dappExecutionMode.state?.privateAvailable === true,
+        onChange: handleDAppExecutionModeChange
+      }
+    : undefined
   const darkDAppBar = assetDomain !== 'public'
 
   return (
@@ -847,23 +867,19 @@ export function Home({
             domain={assetDomain}
             display={balanceDisplay}
             publicZecValues={getHomePublicZecValues(multichainPortfolio, assetPrices)}
-            showIncognito={
-              incognitoEnabled ||
-              (supportsIncognito && Boolean(hasIncognitoNetwork || needsIncognitoNetwork))
-            }
+            showIncognito={incognitoEnabled || incognito.canSetup || Boolean(addFamily)}
             hidden={balancesHidden}
             incognitoEnabled={incognitoEnabled}
             onAddIncognitoNetwork={
-              needsIncognitoNetwork && effectiveWalletId && effectiveAccountId
+              addFamily && effectiveWalletId && effectiveAccountId
                 ? () =>
                     navigate.navigate(
-                      addIncognitoNetworkPath(effectiveWalletId, effectiveAccountId)
+                      addIncognitoNetworkPath(effectiveWalletId, effectiveAccountId, addFamily)
                     )
                 : undefined
             }
-            onEnableIncognito={
-              incognitoSetup.status === 'available' ? incognitoSetup.complete : undefined
-            }
+            onEnableIncognito={presentation.canStartSetup ? incognitoSetup.complete : undefined}
+            autoOpenIncognitoSetup={resumeIncognitoSetup && presentation.canStartSetup}
             modeSelectionDisabled={
               accountContextChanging || !effectiveAccountId || !effectiveWalletId
             }
@@ -915,7 +931,7 @@ export function Home({
                 <WalletActionButton
                   icon={<WalletActionIcon action="deposit" />}
                   label={t('portfolio.deposit')}
-                  disabled={!canMoveEvm}
+                  disabled={!accountActionsReady || !moveAndSwapActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=deposit&mode=private&from=public&to=private'
@@ -925,7 +941,7 @@ export function Home({
                 <WalletActionButton
                   icon={<WalletActionIcon action="withdraw" />}
                   label={t('portfolio.withdraw')}
-                  disabled={!canMoveEvm}
+                  disabled={!accountActionsReady || !moveAndSwapActions.canDepositWithdraw}
                   onClick={() =>
                     navigate.navigate(
                       '/transfer?intent=withdraw&mode=private&from=private&to=public'
@@ -938,15 +954,36 @@ export function Home({
                 <WalletActionButton
                   icon={<WalletActionIcon action="send" shielded={isShieldView} />}
                   label={t('common.send')}
-                  disabled={isShieldView && shieldActions.providersFor('send').length === 0}
+                  disabled={
+                    !accountActionsReady ||
+                    (isShieldView
+                      ? shieldSendProviders.length === 0
+                      : !homeActions.canSendPublic && !homeActions.sendFromNativeShield)
+                  }
                   onClick={openSend}
                 />
                 <WalletActionButton
                   icon={<WalletActionIcon action="receive" shielded={isShieldView} />}
                   label={t('portfolio.receive')}
-                  disabled={isShieldView && shieldActions.providersFor('receive').length === 0}
+                  disabled={
+                    !accountActionsReady ||
+                    (isShieldView
+                      ? shieldReceiveProviders.length === 0
+                      : !homeActions.canReceivePublic)
+                  }
                   onClick={() =>
-                    navigate.navigate(isShieldView ? buildShieldActionPath('receive') : '/receive')
+                    navigate.navigate(
+                      isShieldView
+                        ? buildShieldActionPath('receive', {
+                            account: effectiveAccount,
+                            provider:
+                              shieldReceiveProviders.length === 1 &&
+                              shieldReceiveProviders[0] === 'zcash-shield'
+                                ? 'zcash-shield'
+                                : undefined
+                          })
+                        : '/receive'
+                    )
                   }
                 />
               </>
@@ -955,7 +992,7 @@ export function Home({
               <WalletActionButton
                 icon={<WalletActionIcon action="shield" />}
                 label={t('portfolio.shield')}
-                disabled={!shieldActions.hasZcash && !shieldActions.canManageNear}
+                disabled={!accountActionsReady || !homeActions.canShield}
                 onClick={() => navigate.navigate('/shield')}
               />
             )}
@@ -963,7 +1000,7 @@ export function Home({
               <WalletActionButton
                 icon={<WalletActionIcon action="unshield" />}
                 label={t('portfolio.unshield')}
-                disabled={!shieldActions.hasZcash && !shieldActions.canManageNear}
+                disabled={!accountActionsReady || !homeActions.canUnshield}
                 onClick={() => navigate.navigate('/unshield')}
               />
             )}
@@ -972,12 +1009,22 @@ export function Home({
               label={t('portfolio.swap')}
               disabled={
                 !supportsSwap ||
-                (assetDomain === 'private' && !canMoveEvm) ||
+                !accountActionsReady ||
+                (assetDomain === 'public' && !moveAndSwapActions.canSwapPublic) ||
+                (assetDomain === 'private' && !moveAndSwapActions.canSwapPrivate) ||
                 (isShieldView && !canSwapShield && !canSwapNativeZec)
               }
               onClick={openSwap}
             />
           </div>
+          {nearKeyUnsupported ? (
+            <NearKeyUnsupportedHint
+              className="mb-4 px-5"
+              walletId={effectiveWalletId}
+              accountId={effectiveAccountId}
+              hasEd25519Key={nearMessageKey?.ed25519KeyOnDevice === true}
+            />
+          ) : null}
 
           <HomeAdBanner />
 
@@ -1040,7 +1087,6 @@ export function Home({
                       pricesLoading={assetPriceStatus === 'loading'}
                       balancesHidden={balancesHidden}
                       loadingShieldBalances={showShieldBalanceLoading}
-                      actions={shieldActions}
                     />
                   )}
                 </TabsContent>
@@ -1072,7 +1118,8 @@ export function Home({
                       className="mt-4 h-10 gap-1 px-7"
                       aria-haspopup={showNearConfidentialSetup ? undefined : 'dialog'}
                       onClick={event => {
-                        if (showNearConfidentialSetup) void shieldBalances.refreshBalances(true)
+                        if (showNearConfidentialSetup)
+                          void shieldBalances.refreshBalances(true).catch(() => {})
                         else quickShield.onOpen(event.currentTarget)
                       }}
                     >
@@ -1177,6 +1224,31 @@ export function Home({
                   filterDomain={assetDomain}
                   showToolbar={!activityFilterAssetId}
                   showStatusFilter={isShieldView}
+                  toolbarAction={activity =>
+                    !activityFilterAssetId &&
+                    !accountContextChanging &&
+                    storageV2Account?.active &&
+                    storageV2Account.walletId === effectiveWalletId &&
+                    storageV2Account.accountId === effectiveAccountId &&
+                    !isShieldView && (
+                      <EvmActivityRecovery
+                        key={JSON.stringify([modeScopeKey, assetDomain])}
+                        scope={{
+                          keyDomainId: storageV2Account.walletId,
+                          accountId: storageV2Account.accountId
+                        }}
+                        network={currentNetwork}
+                        {...activity}
+                        executionMode={assetDomain === 'private' ? 'private' : 'main'}
+                        accountNetworks={
+                          assetDomain === 'private'
+                            ? incognito.transactionNetworks
+                            : storageV2Account.networks
+                        }
+                        onItemClick={handleMultichainActivityClick}
+                      />
+                    )
+                  }
                   focusTransactionId={focusTransactionId}
                   onItemClick={handleMultichainActivityClick}
                 />
@@ -1190,7 +1262,9 @@ export function Home({
         <ConnectedDAppBar
           dapp={connectedDApp}
           account={effectiveAccount}
-          executionMode={hardwareWallet ? 'main' : (dappExecutionMode.state?.mode ?? null)}
+          executionMode={
+            supportsDAppExecutionMode ? (dappExecutionMode.state?.mode ?? null) : 'main'
+          }
           darkPalette={darkDAppBar}
           modeControl={dappModeControl}
           onManage={handleDAppClick}
@@ -1203,12 +1277,12 @@ export function Home({
           favicon={connectedDApp.favicon}
           accountName={accountDisplayName}
           executionMode={
-            hardwareWallet || !currentDAppUsesEvm || !supportsEvmDAppExecutionMode
+            !currentDAppUsesExecutionMode || !supportsDAppExecutionMode
               ? 'main'
               : (dappExecutionMode.state?.mode ?? null)
           }
           darkPalette={darkDAppBar}
-          modeControl={currentDAppUsesEvm ? dappModeControl : undefined}
+          modeControl={currentDAppUsesExecutionMode ? dappModeControl : undefined}
           onConnect={() => connectCurrentAccount(connectedDApp.origin)}
         />
       )}

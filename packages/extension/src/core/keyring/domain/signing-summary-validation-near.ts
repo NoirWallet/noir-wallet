@@ -1,11 +1,12 @@
 import type {
   NearAccessKeyPermissionSummary,
   NearActionSummary,
+  NearDelegateActionSummary,
   NearNep413MessageSummary,
   NearTransactionSummary,
   SigningSummary
 } from './signing-summary'
-import { parseNearAccountId, parseNearPublicKey } from '@/core/chains/near'
+import { parseNearAccountId, parseNearAnyPublicKey, parseNearPublicKey } from '@/core/chains/near'
 import {
   assertExactKeys,
   assertOpaqueContentReview,
@@ -13,6 +14,7 @@ import {
   readArray,
   readBase58,
   readCanonicalContent,
+  readHex,
   readLiteral,
   readNullableString,
   readPayloadDigest,
@@ -98,7 +100,7 @@ function readNearAction(value: unknown, index: number): NearActionSummary {
       assertExactKeys(record, ['kind', 'publicKey', 'nonce', 'permission'], [], label)
       return Object.freeze({
         kind,
-        publicKey: parseNearPublicKey(record.publicKey, `${label}.publicKey`),
+        publicKey: readNearSigningPublicKey(record.publicKey, `${label}.publicKey`),
         nonce: readUnsignedDecimal(record.nonce, `${label}.nonce`),
         permission: readNearPermission(record.permission, `${label}.permission`)
       })
@@ -106,7 +108,7 @@ function readNearAction(value: unknown, index: number): NearActionSummary {
       assertExactKeys(record, ['kind', 'publicKey'], [], label)
       return Object.freeze({
         kind,
-        publicKey: parseNearPublicKey(record.publicKey, `${label}.publicKey`)
+        publicKey: readNearSigningPublicKey(record.publicKey, `${label}.publicKey`)
       })
     case 'delete-account':
       assertExactKeys(record, ['kind', 'beneficiaryId'], [], label)
@@ -158,7 +160,10 @@ function parseNearTransaction(envelope: ParsedSigningSummaryEnvelope): NearTrans
     review: envelope.review,
     fields: Object.freeze({
       signerId: parseNearAccountId(fields.signerId, 'NearTransactionSummary.fields.signerId'),
-      publicKey: parseNearPublicKey(fields.publicKey, 'NearTransactionSummary.fields.publicKey'),
+      publicKey: readNearSigningPublicKey(
+        fields.publicKey,
+        'NearTransactionSummary.fields.publicKey'
+      ),
       nonce: readUnsignedDecimal(fields.nonce, 'NearTransactionSummary.fields.nonce'),
       receiverId: parseNearAccountId(fields.receiverId, 'NearTransactionSummary.fields.receiverId'),
       blockHash: readBase58(fields.blockHash, 'NearTransactionSummary.fields.blockHash', 32),
@@ -197,7 +202,10 @@ function parseNearNep413Message(envelope: ParsedSigningSummaryEnvelope): NearNep
     review: envelope.review,
     fields: Object.freeze({
       signerId: parseNearAccountId(fields.signerId, 'NearNep413MessageSummary.fields.signerId'),
-      publicKey: parseNearPublicKey(fields.publicKey, 'NearNep413MessageSummary.fields.publicKey'),
+      publicKey: readNearSigningPublicKey(
+        fields.publicKey,
+        'NearNep413MessageSummary.fields.publicKey'
+      ),
       message,
       nonceBase64,
       recipient: readString(fields.recipient, 'NearNep413MessageSummary.fields.recipient'),
@@ -206,8 +214,116 @@ function parseNearNep413Message(envelope: ParsedSigningSummaryEnvelope): NearNep
   })
 }
 
+function parseNearDelegateAction(
+  envelope: ParsedSigningSummaryEnvelope
+): NearDelegateActionSummary {
+  assertReviewIssuesAllowed(envelope.review, ['unrecognized-action'])
+  const fields = envelope.fields
+  assertExactKeys(
+    fields,
+    ['signerId', 'publicKey', 'items'],
+    [],
+    'NearDelegateActionSummary.fields'
+  )
+  const items = readArray(
+    fields.items,
+    'NearDelegateActionSummary.fields.items',
+    (value, itemIndex) => {
+      const label = `NearDelegateActionSummary.fields.items[${itemIndex}]`
+      const record = readRecord(value, label)
+      assertExactKeys(
+        record,
+        ['receiverId', 'nonce', 'maxBlockHeight', 'signingHash', 'totalDepositYocto', 'actions'],
+        [],
+        label
+      )
+      const actions = readArray(record.actions, `${label}.actions`, readNearAction)
+      actions.forEach((action, index) => {
+        if (action.kind === 'unrecognized') {
+          requireBlockedReview(envelope.review, 'unrecognized-action', index)
+        }
+      })
+      const nonce = readUnsignedDecimal(record.nonce, `${label}.nonce`)
+      const maxBlockHeight = readUnsignedDecimal(record.maxBlockHeight, `${label}.maxBlockHeight`)
+      if (nonce === '0' || maxBlockHeight === '0') {
+        throw new Error(`${label} nonce and maxBlockHeight must be positive`)
+      }
+      return Object.freeze({
+        receiverId: parseNearAccountId(record.receiverId, `${label}.receiverId`),
+        nonce,
+        maxBlockHeight,
+        signingHash: readHex(record.signingHash, `${label}.signingHash`, {
+          bytes: 32,
+          prefix: true
+        }),
+        totalDepositYocto: readUnsignedDecimal(
+          record.totalDepositYocto,
+          `${label}.totalDepositYocto`
+        ),
+        actions
+      })
+    },
+    { maximum: 16 }
+  )
+  return Object.freeze({
+    schema: 'near.delegate-action.v1',
+    chainId: envelope.chainId,
+    operation: 'transaction',
+    review: envelope.review,
+    fields: Object.freeze({
+      signerId: parseNearAccountId(fields.signerId, 'NearDelegateActionSummary.fields.signerId'),
+      publicKey: readNearSigningPublicKey(
+        fields.publicKey,
+        'NearDelegateActionSummary.fields.publicKey'
+      ),
+      items
+    })
+  })
+}
+
 export function parseNearSummary(envelope: ParsedSigningSummaryEnvelope): SigningSummary {
   if (envelope.schema === 'near.transaction.v1') return parseNearTransaction(envelope)
   if (envelope.schema === 'near.nep413-message.v1') return parseNearNep413Message(envelope)
+  if (envelope.schema === 'near.delegate-action.v1') return parseNearDelegateAction(envelope)
   throw new Error('Signing summary schema is not valid for NEAR')
+}
+
+function readNearSigningPublicKey(value: unknown, label: string): string {
+  if (typeof value !== 'string') throw new Error(`${label} must be a NEAR public key`)
+  return parseNearAnyPublicKey(value).publicKey
+}
+
+export function assertNearMlDsaSummaryBinding(input: {
+  readonly accountKeyBinding: unknown
+  readonly signingImplicitAccountIdPresent: boolean
+  readonly summaryPublicKey: unknown
+  readonly primaryPublicKey: string
+}): void {
+  const summaryPublicKey = readNearSigningPublicKey(
+    input.summaryPublicKey,
+    'NEAR ML-DSA public key'
+  )
+  const primary = parseNearAnyPublicKey(input.primaryPublicKey)
+  if (
+    input.signingImplicitAccountIdPresent ||
+    input.accountKeyBinding !== 'requires_rpc_validation' ||
+    primary.scheme !== 'ml-dsa-65' ||
+    summaryPublicKey !== primary.publicKey
+  ) {
+    throw new Error('Prepared NEAR ML-DSA key binding is invalid')
+  }
+}
+
+export function assertNearMlDsaFullAccessKey(input: {
+  readonly primaryPublicKey: string
+  readonly accessKeyPublicKey: string
+  readonly permissionKind: string
+}): void {
+  const primary = parseNearAnyPublicKey(input.primaryPublicKey)
+  if (primary.scheme !== 'ml-dsa-65' || input.accessKeyPublicKey !== primary.publicKey) {
+    throw new Error('NEAR ML-DSA access key does not match the primary key')
+  }
+  if (input.permissionKind !== 'full-access') {
+    throw new Error('NEAR ML-DSA signing requires a FullAccess key')
+  }
 }

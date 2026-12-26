@@ -132,8 +132,8 @@ function signer(calls, options = {}) {
         expiresAt: 5_000
       }
     },
-    confirm: async (keyDomainId, commandId) => {
-      calls.push(['confirm', keyDomainId, commandId])
+    confirm: async (keyDomainId, commandId, _signal, _origin, execution, resume) => {
+      calls.push(['confirm', keyDomainId, commandId, execution, resume])
       const signed = makeSignedTransaction(preparedPayload.transaction, options.signatureFill ?? 7)
       if (options.tamperMessage) {
         const different = Buffer.from(signed.transactionBase64, 'base64')
@@ -376,6 +376,40 @@ test('checks the signed transaction account selection when another account is ac
     if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator)
     else Reflect.deleteProperty(globalThis, 'navigator')
   }
+})
+
+test('resumes a Solana review with the full wire transaction, never just the message', async () => {
+  const { orchestrator, pendingStore, calls } = harness()
+  const approval = await prepare(orchestrator)
+  const transactionId = approval.graph.root.id
+  const pending = await pendingStore.get(transactionId)
+  const signingExecution = {
+    kind: 'external',
+    request: { encoding: 'base64', value: pending.prepared.transactionBase64 }
+  }
+  await expect(
+    pendingStore.put({
+      ...pending,
+      signingExecution: {
+        kind: 'external',
+        request: { encoding: 'base64', value: pending.prepared.messageBase64 }
+      }
+    })
+  ).rejects.toThrow(/signing request/)
+  await pendingStore.put({ ...pending, signingExecution })
+  await orchestrator.approve({
+    scope,
+    transactionId,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(calls[1].slice(3)).toEqual([
+    signingExecution,
+    {
+      accountId: scope.accountId,
+      payload: calls[0][2],
+      prepared: { ...approval.signing, execution: signingExecution }
+    }
+  ])
 })
 
 test('fails an expired blockhash before consuming the signing command', async () => {

@@ -159,13 +159,12 @@ export async function saveSwapApprovalContinuation(
   const external = await router.getExternalSigningRequest(parsed.transactionId)
   if (
     !external ||
-    external.vendor !== 'ledger' ||
     external.chainId !== parsed.chainId ||
     external.scope.keyDomainId !== parsed.walletId ||
     external.scope.accountId !== parsed.accountId ||
     external.summary.schema !== 'evm.transaction.v1'
   )
-    throw new Error('Ledger approval is unavailable')
+    throw new Error('Swap approval is unavailable')
   const fields = external.summary.fields
   if (
     fields.to?.toLowerCase() !== parsed.token.toLowerCase() ||

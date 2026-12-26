@@ -27,6 +27,7 @@ const { getRetryableWalletRpcUserMessage } =
   await import('../../../../src/core/zcash/wallet-rpc-errors.ts')
 const { TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE, TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE } =
   await import('../../../../src/lib/fetch/errors.ts')
+const { classifyError } = await import('../../../../src/lib/errors.ts')
 
 const origin = 'https://indexer.example'
 const service = `${origin}/cash.z.wallet.sdk.rpc.CompactTxStreamer/`
@@ -279,17 +280,19 @@ test('tunnel failures preserve unsent versus unknown through WASM wrapping, with
   connect(async () => {
     throw new Error(error)
   })
-  const message = () =>
-    runtime
-      .fetch(send())
-      .catch(failure =>
-        getRetryableWalletRpcUserMessage(
-          `All zero-indexer endpoints failed: error sending request: ${failure}`
-        )
-      )
-  assert.equal(await message(), TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE)
+  const checkFailure = async (expectedMessage, retryable) => {
+    await assert.rejects(runtime.fetch(send()), failure => {
+      const message = `All zero-indexer endpoints failed: error sending request: ${failure}`
+      assert.equal(getRetryableWalletRpcUserMessage(message), expectedMessage)
+      const classified = classifyError(new Error(message))
+      assert.equal(classified.userMessage, expectedMessage)
+      assert.equal(classified.retryable, retryable)
+      return true
+    })
+  }
+  await checkFailure(TRANSPORT_BROADCAST_UNAVAILABLE_MESSAGE, true)
   error = 'tunnel connection interrupted'
-  assert.equal(await message(), TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE)
+  await checkFailure(TRANSPORT_BROADCAST_INCOMPLETE_MESSAGE, false)
   assert.deepEqual(direct, [])
 })
 

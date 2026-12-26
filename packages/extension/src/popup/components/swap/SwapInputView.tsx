@@ -1,6 +1,8 @@
 import { useTranslation } from '@/i18n'
 import { insufficientBalanceLabel } from './swap-copy'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { NearAccessKeyUnavailableNotice } from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Icon } from '@iconify/react'
 import type { AddressType, FundingSource } from '@/types'
 import { isFundingSource } from '@/core/zcash/address'
@@ -24,9 +26,15 @@ import { RouteProviderLabel } from '../transaction/RouteProviderLabel'
 import { SendRecipientInputCard } from '../transaction/SendInputCards'
 import { safeBig } from '@/lib/big'
 import { shouldDeferSwapAmountFocus } from '@/popup/services/swap-page-model'
+import { formatSwapReceiveSymbol } from '@/lib/swap-receive-symbol'
 import { getSwapCatalogChainForAsset } from '@/popup/services/swap-catalog-loading'
 import { TransactionNotice } from '../transaction/TransactionNotice'
-import { getSwapQuoteNotice, NO_SWAP_ROUTE_NOTICE } from '@/popup/services/swap-quote-error-message'
+import {
+  getSwapQuoteNotice,
+  NO_SWAP_ROUTE_NOTICE,
+  presentNearBalanceShortage,
+  readNearBalanceShortage
+} from '@/popup/services/swap-quote-error-message'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '../ui/dialog'
 
 export function SwapProviderCard({
@@ -92,6 +100,8 @@ interface SwapInputViewProps {
   tokenOutAssetId?: string
   tokenInSymbol?: string
   tokenOutSymbol?: string
+  /** Public swap shows the catalog symbol. Cross-chain receive still labels wrap.near as NEAR. */
+  catalogSymbols?: boolean
   isZecSource: boolean
   isZecDestination: boolean
   requiresRecipientAddress: boolean
@@ -169,6 +179,7 @@ interface SwapAssetCardProps {
   token: SwapToken | null
   fallbackAssetId?: string
   fallbackSymbol?: string
+  displaySymbol?: string
   tokenBadgeBlockchain?: string
   tokenNetworkLabel?: string
   zcashFundingSource?: FundingSource
@@ -195,6 +206,7 @@ interface SwapAssetCardProps {
   amountErrorId?: string
   balanceHelp?: boolean
   pendingBalance?: string
+  nativeReceipt?: boolean
 }
 
 interface SwapDestinationPanelProps extends Omit<SwapAssetCardProps, 'direction' | 'isReadOnly'> {
@@ -253,6 +265,7 @@ export function SwapAssetCard({
   token,
   fallbackAssetId,
   fallbackSymbol,
+  displaySymbol,
   tokenBadgeBlockchain,
   tokenNetworkLabel,
   zcashFundingSource,
@@ -278,7 +291,8 @@ export function SwapAssetCard({
   isAmountLoading = false,
   amountErrorId,
   balanceHelp = false,
-  pendingBalance
+  pendingBalance,
+  nativeReceipt = false
 }: SwapAssetCardProps) {
   const { t } = useTranslation()
   const hasAccountDetails = Boolean(accountAddress || accountFallbackLabel || accountBadge)
@@ -317,7 +331,7 @@ export function SwapAssetCard({
   }, [amount, isReadOnly])
   if (tokenSelectDisabled && !fallbackSymbol) return <SwapAssetCardSkeleton direction={direction} />
   const blockchain = token?.blockchain ?? getSwapCatalogChainForAsset(fallbackAssetId)?.blockchain
-  const symbol = formatSymbol(token?.symbol ?? fallbackSymbol)
+  const symbol = formatSymbol(displaySymbol ?? token?.symbol ?? fallbackSymbol)
 
   return (
     <section className="min-h-[126px] py-3">
@@ -403,6 +417,7 @@ export function SwapAssetCard({
               assetId={fallbackAssetId}
               symbol={symbol}
               blockchain={tokenBadgeBlockchain ?? blockchain}
+              nativeReceipt={nativeReceipt}
               size={30}
             />
           </span>
@@ -556,6 +571,7 @@ export function SwapInputView({
   tokenOutAssetId,
   tokenInSymbol,
   tokenOutSymbol,
+  catalogSymbols = false,
   isZecSource,
   isZecDestination,
   requiresRecipientAddress,
@@ -642,6 +658,11 @@ export function SwapInputView({
       : undefined
   const hasQuoteDetails = Boolean(estimatedOut) && rate !== '...' && rate !== '0'
   const quoteNotice = getSwapQuoteNotice(quoteError, t)
+  const outputSymbol = (token: SwapToken | null | undefined, fallbackSymbol?: string) =>
+    catalogSymbols
+      ? formatSymbol(token?.symbol ?? fallbackSymbol)
+      : formatSwapReceiveSymbol(token ?? { symbol: fallbackSymbol, assetId: tokenOutAssetId })
+  const nearBalanceShortage = quoteError ? readNearBalanceShortage(quoteError) : null
   const providerNetworkFeeLabel =
     !networkFeeControl && isZecSource && networkFee !== undefined
       ? `${formatFeeAmount(networkFee)} ZEC`
@@ -709,10 +730,12 @@ export function SwapInputView({
             token={tokenOut}
             fallbackAssetId={tokenOutAssetId}
             fallbackSymbol={tokenOutSymbol}
-            tokenNetworkLabel={destinationIsConfidential ? 'NEAR Confidential' : undefined}
+            displaySymbol={outputSymbol(tokenOut, tokenOutSymbol) || undefined}
+            nativeReceipt={!catalogSymbols}
             zcashFundingSource={
               isZecDestination && !destinationIsConfidential ? addressType : undefined
             }
+            tokenNetworkLabel={destinationIsConfidential ? 'NEAR Confidential' : undefined}
             amount={estimatedOut}
             fiatValue={toFiat}
             accountAddress={hideAccountDetails ? undefined : destinationAddress}
@@ -773,7 +796,7 @@ export function SwapInputView({
             providerName={providerName}
             routerName={routerName}
             outputAmount={estimatedOut}
-            outputSymbol={tokenOut.symbol}
+            outputSymbol={outputSymbol(tokenOut)}
             isBestPrice={providerIsBestPrice}
             action={
               providerAlternatives.length > 0 ? (
@@ -853,10 +876,10 @@ export function SwapInputView({
               <span className="shrink-0 text-muted">{t('swap.rate')}</span>
               <span
                 className="min-w-0 truncate text-right"
-                title={`1 ${formatSymbol(tokenIn?.symbol)} = ${rate} ${formatSymbol(tokenOut?.symbol)}`}
+                title={`1 ${formatSymbol(tokenIn?.symbol)} = ${rate} ${outputSymbol(tokenOut)}`}
               >
                 1 {formatSymbol(tokenIn?.symbol) || '—'} = {formatTokenQuantity(rate)}{' '}
-                {formatSymbol(tokenOut?.symbol) || '—'}
+                {outputSymbol(tokenOut) || '—'}
               </span>
             </div>
             {networkFee && isZecSource && !showProviderCard && !networkFeeControl && (
@@ -914,11 +937,27 @@ export function SwapInputView({
             onRetry={onRetryTokenCatalog}
             className="mt-2"
           />
+        ) : !isQuoting && isNearAccessKeyUnavailableMessage(quoteError) ? (
+          <NearAccessKeyUnavailableNotice message={quoteError} className="mt-2" />
         ) : !isQuoting && quoteError ? (
           <TransactionNotice
-            message={quoteNotice ?? quoteError}
-            tone={quoteNotice ? 'muted' : onRetryQuote ? 'warning' : 'error'}
-            onRetry={quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote}
+            message={
+              nearBalanceShortage
+                ? presentNearBalanceShortage(quoteError, t)
+                : (quoteNotice ?? quoteError)
+            }
+            tone={
+              nearBalanceShortage
+                ? 'warning'
+                : quoteNotice
+                  ? 'muted'
+                  : onRetryQuote
+                    ? 'warning'
+                    : 'error'
+            }
+            onRetry={
+              nearBalanceShortage || quoteError === NO_SWAP_ROUTE_NOTICE ? undefined : onRetryQuote
+            }
             retryLabel={retryQuoteLabel}
             className="mt-2"
           />
@@ -1028,9 +1067,9 @@ export function SwapInputView({
                   )}
                   <span
                     className="ml-auto min-w-0 truncate text-right text-sm font-medium"
-                    title={`${estimatedOut} ${formatSymbol(tokenOut?.symbol)}`}
+                    title={`${estimatedOut} ${outputSymbol(tokenOut)}`}
                   >
-                    {formatTokenQuantity(estimatedOut)} {formatSymbol(tokenOut?.symbol)}
+                    {formatTokenQuantity(estimatedOut)} {outputSymbol(tokenOut)}
                   </span>
                 </div>
                 {providerFees}
@@ -1068,7 +1107,7 @@ export function SwapInputView({
                           formatBaseUnitDecimalAmount(route.estimatedOut, tokenOut.decimals)
                         )
                       : '—'}{' '}
-                    {formatSymbol(tokenOut?.symbol)}
+                    {outputSymbol(tokenOut)}
                   </span>
                 </span>
               </button>

@@ -8,12 +8,16 @@ const styles = {
   muted: { text: 'text-wallet-secondary', background: 'bg-wallet-surface' }
 } as const
 
+const inlineActionClass =
+  'inline cursor-pointer whitespace-nowrap rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50'
+
 export interface TransactionNoticeContent {
   readonly message: ReactNode
   readonly tone?: keyof typeof styles
   readonly onRetry?: () => void
   readonly retryLabel?: string
   readonly retrying?: boolean
+  readonly action?: { readonly label: string; readonly onClick: () => void }
   readonly role?: 'alert' | 'status'
 }
 
@@ -26,6 +30,7 @@ interface TransactionNoticeProps extends TransactionNoticeContent {
 export function TransactionNotice({
   message,
   onRetry,
+  action,
   tone = onRetry ? 'warning' : 'error',
   retryLabel,
   retrying = false,
@@ -58,9 +63,17 @@ export function TransactionNotice({
             onClick={onRetry}
             disabled={retrying}
             aria-busy={retrying || undefined}
-            className="inline cursor-pointer whitespace-nowrap rounded-sm text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50"
+            className={inlineActionClass}
           >
             {retryLabel ?? t('send.tryAgain')}
+          </button>
+        </>
+      )}
+      {action && (
+        <>
+          {' '}
+          <button type="button" onClick={action.onClick} className={inlineActionClass}>
+            {action.label}
           </button>
         </>
       )}

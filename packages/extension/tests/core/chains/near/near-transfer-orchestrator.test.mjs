@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
+import { transactions, utils } from 'near-api-js'
 
 import {
   createAssetRegistry,
@@ -76,8 +77,8 @@ function signer(calls) {
         expiresAt: 5_000
       }
     },
-    confirm: async (keyDomainId, commandId) => {
-      calls.push(['confirm', keyDomainId, commandId])
+    confirm: async (keyDomainId, commandId, _signal, _origin, execution, resume) => {
+      calls.push(['confirm', keyDomainId, commandId, execution, resume])
       return {
         kind: 'signed-payload',
         payload: { encoding: 'base64', value: 'AQ==' },
@@ -89,17 +90,19 @@ function signer(calls) {
 }
 
 function rpc(overrides = {}) {
+  const account = async accountId => ({
+    accountId,
+    amountRaw: '5000000000000000000000000',
+    lockedRaw: '0',
+    storageUsage: 100,
+    codeHash: blockHash,
+    blockHash,
+    blockHeight: 10
+  })
   return {
     assertExpectedChain: async () => {},
-    getAccount: async accountId => ({
-      accountId,
-      amountRaw: '5000000000000000000000000',
-      lockedRaw: '0',
-      storageUsage: 100,
-      codeHash: blockHash,
-      blockHash,
-      blockHeight: 10
-    }),
+    getAccount: account,
+    getTransferRecipientAccount: account,
     getAccessKey: async (accountId, requestedPublicKey) => ({
       accountId,
       publicKey: requestedPublicKey,
@@ -112,6 +115,7 @@ function rpc(overrides = {}) {
     getNativeTransferCostConfig: async () => ({
       chainId,
       minGasPurchasePriceRaw: '1000000000',
+      accountCreationChargeRaw: '0',
       storageAmountPerByteRaw: '10000000000000000000',
       actionReceiptCreation: {
         executionGas: '108059500000',
@@ -122,6 +126,26 @@ function rpc(overrides = {}) {
         executionGas: '115123062500',
         sendNotSirGas: '115123062500',
         sendSirGas: '115123062500'
+      },
+      createAccount: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      addFullAccessKey: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      functionCall: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
+      },
+      functionCallPerByte: {
+        executionGas: '0',
+        sendNotSirGas: '0',
+        sendSirGas: '0'
       }
     }),
     getFinalBlock: async () => ({
@@ -197,6 +221,50 @@ test('prepares, approves, signs and broadcasts a native NEAR transfer', async ()
   await expect(pendingStore.get(approval.graph.root.id)).resolves.toBeNull()
   expect(calls.map(call => call[0])).toEqual(['prepare', 'confirm'])
   expect(monitoringCalls).toBe(1)
+})
+
+test('approves a Gas Station deposit bound as a NEAR Intents swap graph', async () => {
+  const { orchestrator } = harness()
+  const approval = await orchestrator.prepare({
+    chainAccount: account,
+    accountIndex: 0,
+    publicKey,
+    receiverId,
+    depositYocto: '2000000000000000000000000',
+    nearIntentsBinding: {
+      schemaVersion: 1,
+      provider: 'near-intents',
+      kind: 'swap',
+      userAction: 'gas-station-deposit',
+      depositAddress: receiverId,
+      refundAddress: signerId,
+      expiresAt: 10_000,
+      origin: {
+        chainId,
+        assetId: `${chainId}/slip44:397`,
+        protocolAssetId: 'nep141:near'
+      },
+      destination: {
+        chainId: 'eip155:1',
+        assetId: 'eip155:1/slip44:60',
+        protocolAssetId: 'nep141:eth.omft.near',
+        recipient: '0x1111111111111111111111111111111111111111',
+        expectedAmountRaw: '1',
+        minimumAmountRaw: '1'
+      }
+    }
+  })
+  expect(approval.graph.root.kind).toBe('swap')
+  expect(approval.graph.segments).toHaveLength(4)
+
+  const result = await orchestrator.approve({
+    scope,
+    transactionId: approval.graph.root.id,
+    payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+  })
+  expect(result.status).toBe('broadcast')
+  expect(result.graph.root.kind).toBe('swap')
+  expect(result.graph.root.status).toBe('broadcast')
 })
 
 test('persists signed bytes before broadcast and resumes without signing twice', async () => {
@@ -285,6 +353,50 @@ test('keeps signed NEAR recovery pending while its account network is disabled',
   expect(broadcastCalls).toBe(2)
   expect(checkedScopes).toEqual([scope, scope, scope])
   await expect(pendingStore.get(approval.graph.root.id)).resolves.toBeNull()
+})
+
+test('resumes only the exact NEAR transaction bytes bound to the pending review', async () => {
+  for (const nonce of [42n, 43n]) {
+    const { orchestrator, pendingStore, calls } = harness()
+    const approval = await prepare(orchestrator)
+    const transactionId = approval.graph.root.id
+    const pending = await pendingStore.get(transactionId)
+    const unsigned = transactions.createTransaction(
+      signerId,
+      utils.PublicKey.from(publicKey),
+      receiverId,
+      nonce,
+      [transactions.transfer(BigInt(pending.prepared.depositYocto))],
+      utils.serialize.base_decode(blockHash)
+    )
+    const signingExecution = {
+      kind: 'external',
+      request: {
+        encoding: 'base64',
+        value: Buffer.from(transactions.encodeTransaction(unsigned)).toString('base64')
+      }
+    }
+    await pendingStore.put({ ...pending, signingExecution })
+    const result = orchestrator.approve({
+      scope,
+      transactionId,
+      payloadFingerprint: approval.signing.payloadFingerprint.digestHex
+    })
+    if (nonce === 43n) {
+      await expect(result).rejects.toThrow(/integrity check/)
+      expect(calls.map(call => call[0])).toEqual(['prepare', 'cancel'])
+    } else {
+      await expect(result).resolves.toMatchObject({ status: 'broadcast' })
+      expect(calls[1].slice(3)).toEqual([
+        signingExecution,
+        {
+          accountId: scope.accountId,
+          payload: calls[0][2],
+          prepared: { ...approval.signing, execution: signingExecution }
+        }
+      ])
+    }
+  }
 })
 
 test('rejects a tampered persisted approval before consuming the signing command', async () => {

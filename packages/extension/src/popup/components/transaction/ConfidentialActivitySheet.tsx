@@ -5,12 +5,18 @@ import { fullHeightTransactionDialogClassName, TransactionResult } from './Trans
 import { AmountDisplay } from '../common/AmountDisplay'
 import { openModal } from '@/popup/provider/ModalManager'
 import { evmWalletClient } from '@/popup/services/evm-wallet-client'
-import { formatSymbol } from '@/lib/format'
+import { formatShieldSymbol } from '@/lib/format'
+import { displayedTransactionNetworkFee } from '@/core/transactions/domain'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
+import { toast } from '@/store/toast-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
+import { homeActivityPath } from '@/lib/wallet-entry'
+import { needsShieldHardwareTab, openShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { requiresSigningInteraction } from '@/core/wallet/execution-capability'
+import { runWalletConfirm, usesWalletSigning } from '@/popup/services/wallet-signing'
 import { buildActivityPresentationCatalog } from '@/popup/services/activity-presentation-catalog'
 import { selectActivityObservation } from '@/popup/services/activity-observation'
 import {
@@ -57,6 +63,33 @@ export interface ConfidentialActivityDisplay {
   readonly network?: string
 }
 
+const CLOSED_NEAR_DEPOSIT_PHASES = new Set<ConfidentialFundingPlan['phase']>([
+  'ready',
+  'failed',
+  'cancelled',
+  'expired',
+  'refunded'
+])
+
+function isNearShieldDepositObservingPhase(plan: ConfidentialFundingPlan): boolean {
+  return (
+    plan.phase === 'deposit-signed' ||
+    plan.phase === 'deposit-confirming' ||
+    (plan.phase === 'needs-auth' &&
+      (plan.resumePhase === 'deposit-signed' || plan.resumePhase === 'deposit-confirming'))
+  )
+}
+
+function isOpenNearShieldDeposit(plan: ConfidentialFundingPlan): boolean {
+  if (!plan.source.chainId.startsWith('near:') || CLOSED_NEAR_DEPOSIT_PHASES.has(plan.phase)) {
+    return false
+  }
+  if (plan.operation === 'deposit') return true
+  return (
+    plan.operation === 'cluster' && plan.requiresDeposit && isNearShieldDepositObservingPhase(plan)
+  )
+}
+
 export function ConfidentialActivityView({
   plan,
   display,
@@ -78,7 +111,9 @@ export function ConfidentialActivityView({
   const [confidentialPlan, setConfidentialPlan] = useState<ConfidentialFundingPlan | null>(null)
   const activityRef = useRef<ActivityItem | null>(null)
   const targetRef = useRef('')
+  const depositStatusPlanId = useRef<string | null>(null)
   const [stillLoading, setStillLoading] = useState(false)
+  const [resumingPrivateFunding, setResumingPrivateFunding] = useState(false)
   const endpointSettings = useSettingsStore(state => state.chainEndpointSettings)
   const catalog = useMemo(
     () =>
@@ -249,6 +284,16 @@ export function ConfidentialActivityView({
     confidentialPlan.accountId === plan.accountId
       ? confidentialPlan
       : null
+  const displayedFee = displayedTransactionNetworkFee(scopedActivity?.snapshot)
+  const displayedFeeMetadata = displayedFee
+    ? (catalog.assetMetadata.get(displayedFee.assetId)?.metadata ?? displayedFee.metadata)
+    : undefined
+  useEffect(() => {
+    if (!matchesAccount || !scopedPlan || !isOpenNearShieldDeposit(scopedPlan)) return
+    if (depositStatusPlanId.current === scopedPlan.planId) return
+    depositStatusPlanId.current = scopedPlan.planId
+    void confidentialFundingClient.ensureDepositOrderStatus(scopedPlan.planId).catch(() => {})
+  }, [matchesAccount, scopedPlan])
   const refunded = scopedPlan?.phase === 'refunded' || scopedActivity?.failureCode === 'refunded'
   const activityView = scopedActivity
     ? buildActivityTransactionView(
@@ -265,12 +310,12 @@ export function ConfidentialActivityView({
             : {}),
           fallback: display
             ? {
-                source: { value: display.amount, symbol: formatSymbol(display.symbol) },
+                source: { value: display.amount, symbol: formatShieldSymbol(display.symbol) },
                 ...(display.receiveAmount && display.receiveSymbol
                   ? {
                       destination: {
                         value: display.receiveAmount,
-                        symbol: formatSymbol(display.receiveSymbol)
+                        symbol: formatShieldSymbol(display.receiveSymbol)
                       }
                     }
                   : {}),
@@ -299,6 +344,36 @@ export function ConfidentialActivityView({
         : origin?.evidence?.transactionHash
           ? t('activity.sourcePending')
           : t('send.submitting')
+  const needsAuth = scopedPlan?.phase === 'needs-auth' && matchesAccount
+
+  const handleResumePrivateFunding = async () => {
+    if (!scopedPlan || resumingPrivateFunding || !needsAuth) return
+    setResumingPrivateFunding(true)
+    try {
+      const current = await confidentialFundingClient.get(scopedPlan.planId)
+      if (
+        !activeAccount ||
+        current.phase !== 'needs-auth' ||
+        current.network !== currentNetwork ||
+        current.keyDomainId !== activeAccount.walletId ||
+        current.accountId !== activeAccount.accountId ||
+        current.transactionId !== plan.transactionId
+      )
+        return
+      if (needsShieldHardwareTab(requiresSigningInteraction(activeAccount.walletSource))) {
+        await openShieldHardwareTab(homeActivityPath('shield', current.transactionId))
+        return
+      }
+      const resumed = await runWalletConfirm(usesWalletSigning(activeAccount.walletSource), () =>
+        confidentialFundingClient.confirm(current.planId, current.approvalFingerprint)
+      )
+      setConfidentialPlan(resumed)
+    } catch {
+      toast.error(t('activity.resumeFailed'))
+    } finally {
+      setResumingPrivateFunding(false)
+    }
+  }
 
   return (
     <>
@@ -343,18 +418,8 @@ export function ConfidentialActivityView({
                         ?.metadata ?? scopedActivity.snapshot.primaryAmount.metadata)
                     : undefined
                 }
-                feeDecimals={
-                  scopedActivity.snapshot?.feeLimit
-                    ? (catalog.assetMetadata.get(scopedActivity.snapshot.feeLimit.assetId)?.metadata
-                        .decimals ?? scopedActivity.snapshot.feeLimit.metadata?.decimals)
-                    : undefined
-                }
-                feeSymbol={
-                  scopedActivity.snapshot?.feeLimit
-                    ? (catalog.assetMetadata.get(scopedActivity.snapshot.feeLimit.assetId)?.metadata
-                        .symbol ?? scopedActivity.snapshot.feeLimit.metadata?.symbol)
-                    : undefined
-                }
+                feeDecimals={displayedFeeMetadata?.decimals}
+                feeSymbol={displayedFeeMetadata?.symbol}
                 shieldQuoteExpiresAt={Date.parse(
                   (scopedPlan ? scopedPlan.depositQuote : plan.depositQuote)?.quote.deadline ?? ''
                 )}
@@ -370,6 +435,30 @@ export function ConfidentialActivityView({
               <Button onClick={onDone} className="h-[45px] w-full">
                 {t('common.done')}
               </Button>
+            ) : needsAuth ? (
+              <>
+                <Button
+                  className="h-[45px] w-full"
+                  disabled={
+                    activeAccount?.walletId !== scopedPlan?.keyDomainId ||
+                    activeAccount.accountId !== scopedPlan.accountId
+                  }
+                  isLoading={resumingPrivateFunding}
+                  onClick={() => void handleResumePrivateFunding()}
+                >
+                  {t('common.continue')}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="h-[45px] w-full"
+                  onClick={() => {
+                    onDone()
+                    onViewActivity()
+                  }}
+                >
+                  {t('send.viewActivity')}
+                </Button>
+              </>
             ) : stillLoading ? (
               <Button
                 variant="outline"
@@ -398,7 +487,7 @@ export function ConfidentialActivityView({
                 <span className="text-muted">{t('send.amount')}</span>
                 <AmountDisplay
                   value={display.amount}
-                  symbol={formatSymbol(display.symbol)}
+                  symbol={formatShieldSymbol(display.symbol)}
                   prefix={display.operation === 'swap' || display.operation === 'send' ? '−' : ''}
                   className="min-w-0 justify-end text-sm font-medium"
                 />
@@ -413,7 +502,7 @@ export function ConfidentialActivityView({
                 </span>
                 <AmountDisplay
                   value={display.receiveAmount}
-                  symbol={formatSymbol(display.receiveSymbol)}
+                  symbol={formatShieldSymbol(display.receiveSymbol)}
                   className="min-w-0 justify-end text-sm font-medium"
                 />
               </div>
@@ -449,9 +538,8 @@ export function openConfidentialActivity(
   display?: ConfidentialActivityDisplay
 ): Promise<void> {
   return openModal<void>({
-    ...(display?.operation === 'send'
-      ? { className: `${fullHeightTransactionDialogClassName} gap-0 p-0`, scroll: 'body' }
-      : { className: 'max-h-[calc(100dvh-1rem)] grid-rows-[minmax(0,1fr)_auto] gap-0 p-0' }),
+    className: `${fullHeightTransactionDialogClassName} gap-0 p-0`,
+    scroll: 'body',
     body: resolve => (
       <ConfidentialActivityView
         plan={plan}

@@ -8,6 +8,7 @@ import {
   type PreparedSigningCommand,
   type SigningExecution,
   type SigningCommandId,
+  type SigningCommandResume,
   type SigningResult
 } from '@/core/keyring/ports'
 import {
@@ -16,18 +17,11 @@ import {
   parseCanonicalBase64
 } from '@/infrastructure/chains/solana/solana-rpc-codecs'
 import { parseSolanaTransactionEnvelope } from '@/infrastructure/chains/solana/solana-transaction-codec'
-import { parseChainId } from '@/core/chains/registry'
 import { ed25519 } from '@noble/curves/ed25519'
 import { PublicKey, VersionedTransaction } from '@solana/web3.js'
-import type { LedgerSolanaSigningRequest, LedgerSolanaSigningResponse } from '@/lib/ledger/solana'
-import { buildLedgerSolanaSummary } from './ledger-solana-summary'
-import { sha256, decodeBase64 } from './signing-adapter-common'
-import {
-  sameLedgerAccount,
-  type LedgerSigningAccountBinding,
-  type LedgerSigningBridge,
-  type LedgerSigningResume
-} from './ledger-signing-bridge'
+import { buildSolanaTransactionSummary } from './solana-transaction-summary'
+import { sha256, decodeBase64, type SigningInteraction } from './signing-adapter-common'
+import { NativeSigningCommands, type NativeDevice } from './native-signing-commands'
 import {
   SolanaSimulationError,
   type SolanaReadRpc
@@ -80,9 +74,19 @@ export interface SolanaSigningCredentialBindingProvider {
   ) => Promise<Extract<KeyringCommandBinding, { readonly kind: 'credential' }>>
 }
 
+export type SolanaDevice = NativeDevice<
+  Readonly<{ kind: 'solana-transaction'; transactionBase64: string }>,
+  Readonly<{
+    kind: 'solana-transaction'
+    signedTransactionBase64: string
+    publicKey: string
+    signature: string
+  }>
+>
+
 export interface SolanaMultichainSigningClientOptions {
   readonly credentials: SolanaSigningCredentialBindingProvider
-  readonly ledger?: LedgerSigningBridge<LedgerSolanaSigningRequest, LedgerSolanaSigningResponse>
+  readonly device?: SolanaDevice
   readonly rpc?: Pick<
     SolanaReadRpc,
     'assertExpectedChain' | 'getAddressLookupTable' | 'getFeeForMessage' | 'simulateTransaction'
@@ -210,19 +214,99 @@ function parseCancelledSigning(value: unknown): boolean {
 
 export class SolanaMultichainSigningClient {
   private readonly commandClient: MultichainCommandClient
-  private readonly confirming = new Set<SigningCommandId>()
-  private readonly ledgerPending = new Map<
-    SigningCommandId,
-    {
-      readonly keyDomainId: KeyDomainId
-      readonly accountIndex: number
-      readonly account: LedgerSigningAccountBinding
-      readonly request: LedgerSolanaSigningRequest
-      readonly prepared: PreparedSigningCommand
-    }
-  >()
-
+  private readonly commands: NativeSigningCommands<
+    SolanaTransactionSigningPreparePayload,
+    Parameters<SolanaDevice['requestSignature']>[0],
+    Awaited<ReturnType<SolanaDevice['requestSignature']>>
+  >
   constructor(private readonly options: SolanaMultichainSigningClientOptions) {
+    this.commands = new NativeSigningCommands(
+      options,
+      async (payload, account, saved) => {
+        const summary = saved
+          ? parseSigningSummary(saved.summary, {
+              family: 'solana',
+              chainId: payload.chainId,
+              operation: 'transaction'
+            })
+          : await buildSolanaTransactionSummary(
+              payload.chainId,
+              payload.transaction,
+              account.publicKey,
+              payload.reviewContext
+            )
+        if (
+          summary.schema !== 'solana.transaction.v1' ||
+          !summary.fields.requiredSigners.includes(account.publicKey)
+        )
+          throw new Error('Solana recovery binding does not match required signer')
+        return {
+          request: Object.freeze({ kind: payload.kind, transactionBase64: payload.transaction }),
+          bytes: payload.transaction,
+          summary,
+          digestHex: await sha256(decodeBase64(payload.transaction))
+        }
+      },
+      async (pending, response) => {
+        if (
+          response.kind !== 'solana-transaction' ||
+          response.publicKey !== pending.account.publicKey
+        ) {
+          throw new Error('Solana response account does not match')
+        }
+        const unsigned = parseSolanaTransactionEnvelope(pending.request.transactionBase64)
+        const signed = parseSolanaTransactionEnvelope(response.signedTransactionBase64)
+        if (
+          unsigned.messageBase64 !== signed.messageBase64 ||
+          unsigned.messageVersion !== signed.messageVersion
+        ) {
+          throw new Error('Solana response changed the transaction message')
+        }
+        const originalTx = VersionedTransaction.deserialize(
+          decodeBase64(pending.request.transactionBase64)
+        )
+        const signedTx = VersionedTransaction.deserialize(
+          decodeBase64(response.signedTransactionBase64)
+        )
+        const signerIndex = originalTx.message.staticAccountKeys
+          .slice(0, originalTx.message.header.numRequiredSignatures)
+          .findIndex(key => key.toBase58() === pending.account.publicKey)
+        if (signerIndex < 0 || originalTx.signatures.length !== signedTx.signatures.length) {
+          throw new Error('Solana response has an invalid signature layout')
+        }
+        for (let index = 0; index < originalTx.signatures.length; index += 1) {
+          if (
+            index !== signerIndex &&
+            !originalTx.signatures[index].every(
+              (byte, offset) => signedTx.signatures[index][offset] === byte
+            )
+          ) {
+            throw new Error('Solana response changed a co-signer signature')
+          }
+        }
+        const signature = signedTx.signatures[signerIndex]
+        if (
+          !ed25519.verify(
+            signature,
+            decodeBase64(unsigned.messageBase64),
+            new PublicKey(pending.account.publicKey).toBytes(),
+            { zip215: false }
+          )
+        ) {
+          throw new Error('Solana response signature is invalid')
+        }
+        parseBase58Bytes(response.signature, 64, 'Solana signature')
+        const firstSignature = signedTx.signatures[0]
+        if (response.signature !== encodeSolanaBase58(signature)) {
+          throw new Error('Solana reported signature does not match the transaction')
+        }
+        return {
+          kind: 'signed-payload',
+          payload: { encoding: 'base64', value: response.signedTransactionBase64 },
+          transactionId: encodeSolanaBase58(firstSignature)
+        }
+      }
+    )
     this.commandClient = new MultichainCommandClient(
       new BackgroundMultichainTransport(options.forward),
       {
@@ -270,8 +354,8 @@ export class SolanaMultichainSigningClient {
     payload: SolanaSigningPreparePayload,
     signal?: AbortSignal
   ): Promise<PreparedSigningCommand> {
-    if (payload.kind === 'solana-transaction' && this.options.ledger) {
-      const account = await this.options.ledger.resolveAccount(
+    if (payload.kind === 'solana-transaction' && this.options.device) {
+      const account = await this.options.device.resolveAccount(
         keyDomainId,
         payload.chainId,
         payload.accountIndex
@@ -320,46 +404,8 @@ export class SolanaMultichainSigningClient {
             lookupTables
           }
         }
-        const summary = await buildLedgerSolanaSummary(
-          payload.chainId,
-          payload.transaction,
-          account.publicKey,
-          reviewContext
-        )
-        const fingerprint = {
-          algorithm: 'sha256' as const,
-          digestHex: await sha256(decodeBase64(payload.transaction))
-        }
-        const commandId = parseSigningCommandId(
-          this.options.createCommandId?.() ?? crypto.randomUUID()
-        )
-        const request: LedgerSolanaSigningRequest = {
-          kind: 'solana-transaction',
-          chainId: payload.chainId,
-          path: account.path,
-          transactionBase64: payload.transaction,
-          expectedPublicKey: account.publicKey
-        }
-        const prepared: PreparedSigningCommand = Object.freeze({
-          commandId,
-          chainId: payload.chainId,
-          operation: 'transaction',
-          summary,
-          payloadFingerprint: fingerprint,
-          execution: {
-            kind: 'external' as const,
-            request: { encoding: 'base64' as const, value: payload.transaction }
-          },
-          expiresAt: (this.options.now?.() ?? Date.now()) + 120_000
-        })
-        this.ledgerPending.set(commandId, {
-          keyDomainId,
-          accountIndex: payload.accountIndex,
-          account,
-          request,
-          prepared
-        })
-        return prepared
+
+        return this.commands.prepare(keyDomainId, { ...payload, reviewContext }, account)
       }
     }
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
@@ -472,173 +518,30 @@ export class SolanaMultichainSigningClient {
     keyDomainId: KeyDomainId,
     commandId: SigningCommandId,
     signal?: AbortSignal,
-    origin?: string,
+    interaction?: string | SigningInteraction,
     execution?: SigningExecution,
-    resume?: LedgerSigningResume<SolanaTransactionSigningPreparePayload>
+    resume?: SigningCommandResume<SolanaTransactionSigningPreparePayload>
   ): Promise<SigningResult> {
-    if (this.confirming.has(commandId))
-      throw new Error('Solana signing command is already confirming')
-    this.confirming.add(commandId)
-    try {
-      if (
-        !this.ledgerPending.has(commandId) &&
-        execution?.kind === 'external' &&
-        resume &&
-        this.options.ledger
-      ) {
-        const { payload, prepared } = resume
-        const account = await this.options.ledger.resolveAccount(
-          keyDomainId,
-          payload.chainId,
-          payload.accountIndex
-        )
-        if (
-          !account ||
-          account.accountId !== resume.accountId ||
-          prepared.commandId !== commandId ||
-          prepared.chainId !== payload.chainId ||
-          prepared.operation !== 'transaction' ||
-          prepared.execution.kind !== 'external' ||
-          prepared.execution.request.encoding !== 'base64' ||
-          prepared.execution.request.value !== payload.transaction ||
-          execution.request.encoding !== 'base64' ||
-          execution.request.value !== payload.transaction ||
-          (await sha256(decodeBase64(payload.transaction))) !==
-            prepared.payloadFingerprint.digestHex ||
-          (this.options.now?.() ?? Date.now()) >= prepared.expiresAt
-        ) {
-          throw new Error('Ledger Solana recovery binding is invalid or expired')
-        }
-        parseSigningSummary(prepared.summary, {
-          family: 'solana',
-          chainId: payload.chainId,
-          operation: 'transaction'
-        })
-        this.ledgerPending.set(commandId, {
-          keyDomainId,
-          accountIndex: payload.accountIndex,
-          account,
-          prepared,
-          request: {
-            kind: 'solana-transaction',
-            chainId: payload.chainId,
-            path: account.path,
-            expectedPublicKey: account.publicKey,
-            transactionBase64: payload.transaction
-          }
-        })
-      }
-      const pending = this.ledgerPending.get(commandId)
-      if (pending) {
-        this.ledgerPending.delete(commandId)
-        if (pending.keyDomainId !== keyDomainId || !this.options.ledger)
-          throw new Error('Ledger signing scope changed')
-        const validate = async () => {
-          if ((this.options.now?.() ?? Date.now()) >= pending.prepared.expiresAt)
-            throw new Error('Ledger signing request expired')
-          const current =
-            (await this.options.ledger?.resolveAccount(
-              keyDomainId,
-              parseChainId(pending.request.chainId).id,
-              pending.accountIndex
-            )) ?? null
-          if (
-            !sameLedgerAccount(pending.account, current) ||
-            (await sha256(decodeBase64(pending.request.transactionBase64))) !==
-              pending.prepared.payloadFingerprint.digestHex
-          ) {
-            throw new Error('Ledger Solana signing account or payload changed')
-          }
-        }
-        await validate()
-        const response = await this.options.ledger.requestSignature(pending.request, {
-          scope: {
-            keyDomainId,
-            accountId: pending.account.accountId,
-            chainId: pending.prepared.chainId
+    return this.commands.confirm(
+      keyDomainId,
+      commandId,
+      signal,
+      interaction,
+      execution,
+      resume,
+      async () => {
+        const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
+        return this.commandClient.execute(
+          {
+            operation: 'signing.confirm',
+            binding,
+            payload: { signingCommandId: commandId },
+            signal
           },
-          payloadFingerprint: pending.prepared.payloadFingerprint,
-          expiresAt: pending.prepared.expiresAt,
-          summary: pending.prepared.summary,
-          validate,
-          ...(origin === undefined ? {} : { origin }),
-          ...(signal === undefined ? {} : { signal })
-        })
-        await validate()
-        if (
-          response.kind !== 'solana-transaction' ||
-          response.publicKey !== pending.account.publicKey
-        ) {
-          throw new Error('Ledger Solana response account does not match')
-        }
-        const unsigned = parseSolanaTransactionEnvelope(pending.request.transactionBase64)
-        const signed = parseSolanaTransactionEnvelope(response.signedTransactionBase64)
-        if (
-          unsigned.messageBase64 !== signed.messageBase64 ||
-          unsigned.messageVersion !== signed.messageVersion
-        ) {
-          throw new Error('Ledger Solana response changed the transaction message')
-        }
-        const originalTx = VersionedTransaction.deserialize(
-          decodeBase64(pending.request.transactionBase64)
+          parseSignedSolanaResult
         )
-        const signedTx = VersionedTransaction.deserialize(
-          decodeBase64(response.signedTransactionBase64)
-        )
-        const signerIndex = originalTx.message.staticAccountKeys
-          .slice(0, originalTx.message.header.numRequiredSignatures)
-          .findIndex(key => key.toBase58() === pending.account.publicKey)
-        if (signerIndex < 0 || originalTx.signatures.length !== signedTx.signatures.length) {
-          throw new Error('Ledger Solana response has an invalid signature layout')
-        }
-        for (let index = 0; index < originalTx.signatures.length; index += 1) {
-          if (
-            index !== signerIndex &&
-            !originalTx.signatures[index].every(
-              (byte, offset) => signedTx.signatures[index][offset] === byte
-            )
-          ) {
-            throw new Error('Ledger Solana response changed a co-signer signature')
-          }
-        }
-        const signature = signedTx.signatures[signerIndex]
-        if (
-          !ed25519.verify(
-            signature,
-            decodeBase64(unsigned.messageBase64),
-            new PublicKey(pending.account.publicKey).toBytes(),
-            { zip215: false }
-          )
-        ) {
-          throw new Error('Ledger Solana response signature is invalid')
-        }
-        parseBase58Bytes(response.signature, 64, 'Ledger Solana signature')
-        const firstSignature = signedTx.signatures[0]
-        if (response.signature !== encodeSolanaBase58(signature)) {
-          throw new Error('Ledger Solana reported signature does not match the transaction')
-        }
-        return {
-          kind: 'signed-payload',
-          payload: { encoding: 'base64', value: response.signedTransactionBase64 },
-          transactionId: encodeSolanaBase58(firstSignature)
-        }
       }
-      if (execution?.kind === 'external') {
-        throw new Error('Ledger Solana approval session expired; prepare the transfer again')
-      }
-      const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
-      return this.commandClient.execute(
-        {
-          operation: 'signing.confirm',
-          binding,
-          payload: { signingCommandId: commandId },
-          signal
-        },
-        parseSignedSolanaResult
-      )
-    } finally {
-      this.confirming.delete(commandId)
-    }
+    )
   }
 
   async cancel(
@@ -646,7 +549,7 @@ export class SolanaMultichainSigningClient {
     commandId: SigningCommandId,
     signal?: AbortSignal
   ): Promise<void> {
-    if (this.ledgerPending.delete(commandId)) return
+    if (this.commands.cancel(keyDomainId, commandId)) return
     const binding = await this.options.credentials.getCredentialBinding(keyDomainId)
     await this.commandClient.execute(
       {
@@ -660,6 +563,7 @@ export class SolanaMultichainSigningClient {
   }
 
   destroy(): Promise<void> {
+    this.commands.destroy()
     return this.commandClient.destroy()
   }
 }

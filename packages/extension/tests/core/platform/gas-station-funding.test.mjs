@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import {
   calculateGasFunding,
+  calculateNearGasFunding,
   validateGasFundingRange
 } from '../../../src/popup/pages/gas-station/gas-panel/requirement.ts'
 import {
@@ -28,10 +29,16 @@ import {
   referenceTierFreezeUsd
 } from '../../../src/popup/pages/gas-station/gas-panel/fee-display.ts'
 import { resolveGasPayerBalanceNotice } from '../../../src/popup/pages/gas-station/gas-panel/balance-notice.ts'
-import { openEvmGasStationReview, createEvmGasStationPreview } from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
+import {
+  openEvmGasStationReview,
+  createEvmGasStationPreview
+} from '../../../src/popup/pages/gas-station/gas-panel/evm.ts'
 import { confirmWithGasStation } from '../../../src/popup/pages/gas-station/gas-panel/confirm.ts'
 import { gasStationSubmissionCopy } from '../../../src/popup/pages/gas-station/gas-panel/submission.ts'
-import { ensureGasStationAddressBound } from '../../../src/popup/pages/gas-station/ensure-binding.ts'
+import {
+  ensureGasStationAddressBound,
+  ensureGasStationDepositRefundBound
+} from '../../../src/popup/pages/gas-station/ensure-binding.ts'
 import {
   gasStationBalanceScope,
   useGasStationBindingStore,
@@ -63,7 +70,14 @@ const gasStationCatalog = [
   catalogChain('eth', 1, { gas_min_amount: '10', gas_max_amount: '30' }),
   catalogChain('bnb', 56),
   catalogChain('base', 8453),
-  catalogChain('op', 10)
+  catalogChain('op', 10),
+  catalogChain('near', 0, {
+    chain_family: 'near',
+    native_symbol: 'NEAR',
+    native_decimals: 24,
+    gas_min_amount: '1',
+    gas_max_amount: '100000000000000000000000000'
+  })
 ]
 
 test('fee payer balance notices distinguish native gas from Gas Station funding', () => {
@@ -140,7 +154,13 @@ test('Gas Station fee display rounds rates and USD to four decimals without floa
   }
   assert.equal(indicativeFreezeUsd('20000000000000000', '10000000000000000', quote, 18), '0.0458')
   assert.equal(indicativeFreezeUsd('5000000000000000', '10000000000000000', quote, 18), '0.0149')
-  const reference = referenceTierFreezeUsd('10000000000000000', '10000000000000000', null, quote, 18)
+  const reference = referenceTierFreezeUsd(
+    '10000000000000000',
+    '10000000000000000',
+    null,
+    quote,
+    18
+  )
   assert.equal(reference, quote.estimated_freeze_usd)
   assert.equal(
     referenceTierFreezeUsd('20000000000000000', '10000000000000000', null, quote, 18),
@@ -196,6 +216,37 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   assert.throws(
     () =>
       calculateGasFunding({ nativeBalance: '99', nativePrincipal: '100', maximumNetworkFee: '20' }),
+    /principal/
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '1000',
+      nativePrincipal: '0',
+      maximumNetworkFee: '20',
+      storageReserve: '100',
+      attachedDeposits: '1'
+    }),
+    '125'
+  )
+  assert.equal(
+    calculateNearGasFunding({
+      nativeBalance: '2000',
+      nativePrincipal: '500',
+      maximumNetworkFee: '20',
+      storageReserve: '100',
+      attachedDeposits: '1250000000000000000001'
+    }),
+    '1250000000000000000125'
+  )
+  assert.throws(
+    () =>
+      calculateNearGasFunding({
+        nativeBalance: '99',
+        nativePrincipal: '100',
+        maximumNetworkFee: '20',
+        storageReserve: '100',
+        attachedDeposits: '1'
+      }),
     /principal/
   )
   assert.equal(validateGasFundingRange('15', '10', '20'), true)
@@ -276,6 +327,27 @@ test('Gas Station funds the full network fee regardless of native balance and ne
   )
   assert.equal(
     supportsGasStation({ chainId: 'solana:mainnet', family: 'solana' }, gasStationCatalog),
+    false
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'public' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'private' },
+      gasStationCatalog
+    ),
+    true
+  )
+  assert.equal(
+    supportsGasStation(
+      { chainId: 'near:mainnet', family: 'near', sourceDomain: 'shield' },
+      gasStationCatalog
+    ),
     false
   )
   assert.equal(supportsGasStation({}, gasStationCatalog), false)
@@ -363,6 +435,7 @@ const stationActivity = {
   feeAssetId: 'eip155:1/slip44:60',
   feeLimitRaw: '1'
 }
+const signedGasRequest = async () => ({ time: 1, signature: 'sig' })
 
 test('Gas Station confirm continues token payers and funds station payers only when the fee key matches', async () => {
   useGasStationChainStore.getState().setChains('mainnet', gasStationCatalog)
@@ -496,7 +569,13 @@ test('Gas request polling continues only after SETTLED and reuses the supplied k
   }
   const input = {
     api,
-    request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+    request: {
+      chain: 'eth',
+      recipient: '0xabc',
+      amount: '20',
+      time: 1,
+      signature: 'sig'
+    },
     idempotencyKey: 'same-key',
     signal: new AbortController().signal,
     onStatus: () => {},
@@ -524,7 +603,13 @@ test('Gas request terminal failures do not continue the transaction', async () =
             error: status === 'REJECTED' || status === 'FAILED' ? 'Recipient is not bound' : null
           })
         },
-        request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+        request: {
+          chain: 'eth',
+          recipient: '0xabc',
+          amount: '20',
+          time: 1,
+          signature: 'sig'
+        },
         idempotencyKey: 'once',
         signal: new AbortController().signal,
         onStatus: () => {},
@@ -548,7 +633,13 @@ test('An aborted gas request does not continue the transaction', async () => {
         createGasRequest: async () => ({ id: '9', status: 'PENDING' }),
         gasRequest: async () => ({ status: 'SETTLED', error: null })
       },
-      request: { chain: 'eth', recipient: '0xabc', amount: '20' },
+      request: {
+        chain: 'eth',
+        recipient: '0xabc',
+        amount: '20',
+        time: 1,
+        signature: 'sig'
+      },
       idempotencyKey: 'once',
       signal: controller.signal,
       onStatus: () => {},
@@ -663,6 +754,77 @@ test('Gas Station reuses a cached address binding and binds only when the accoun
   }
 })
 
+test('Gas Station deposit binds refund addresses from the signing wallet only', async () => {
+  const scope = gasStationBalanceScope('mainnet', 'wallet-1', 'account-1')
+  const address = '0xAbCd000000000000000000000000000000000001'
+  const normalized = address.toLowerCase()
+  const store = useGasStationBindingStore.getState()
+  try {
+    store.clearVerifiedBindings()
+    let lookups = 0
+    let binds = 0
+    const api = {
+      bindings: async () => {
+        lookups += 1
+        return {
+          supported_families: ['evm'],
+          items: [{ chain_family: 'evm', address: normalized, bound: false }]
+        }
+      }
+    }
+    const bindAddress = async () => {
+      binds += 1
+    }
+
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-other',
+      scope,
+      family: 'evm',
+      address,
+      api,
+      bindAddress
+    })
+    assert.equal(lookups, 0)
+    assert.equal(binds, 0)
+
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      scope,
+      family: 'evm',
+      address,
+      api,
+      bindAddress
+    })
+    assert.equal(lookups, 1)
+    assert.equal(binds, 1)
+
+    store.clearVerifiedBindings()
+    await ensureGasStationDepositRefundBound({
+      mainKeyDomainId: 'wallet-1',
+      keyDomainId: 'wallet-1',
+      scope,
+      family: 'evm',
+      address,
+      api: {
+        bindings: async () => {
+          lookups += 1
+          return {
+            supported_families: ['evm'],
+            items: [{ chain_family: 'evm', address: normalized, bound: true }]
+          }
+        }
+      },
+      bindAddress
+    })
+    assert.equal(lookups, 2)
+    assert.equal(binds, 1)
+  } finally {
+    useGasStationBindingStore.getState().clearVerifiedBindings()
+  }
+})
+
 test('Request gas creates one Activity record and continues after the popup is gone', async () => {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
@@ -694,10 +856,6 @@ test('Request gas creates one Activity record and continues after the popup is g
     isUnlocked: async () => true,
     isUnavailable: () => false,
     apiFor: () => ({
-      bindings: async () => ({
-        supported_families: ['evm'],
-        items: [{ chain_family: 'evm', address: '0xabc', bound: true }]
-      }),
       createGasRequest: async () => ({ id: 'gas-1', status: 'SETTLED' }),
       gasRequest: async () => ({
         id: 'gas-1',
@@ -706,7 +864,7 @@ test('Request gas creates one Activity record and continues after the popup is g
         tx_hash: `0x${'a'.repeat(64)}`
       })
     }),
-    bindAddress: async () => {},
+    signGasRequest: signedGasRequest,
     continuation: {
       now: () => 1_000,
       isUnlocked: async () => true,
@@ -757,6 +915,83 @@ test('Request gas creates one Activity record and continues after the popup is g
   assert.equal(completed.gasTxHash, `0x${'a'.repeat(64)}`)
 })
 
+test('Request gas signs an unbound recipient instead of checking or binding the address', async () => {
+  const { InMemoryTransactionRepository } =
+    await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
+  const { GasStationFundingCoordinator } =
+    await import('../../../src/background/gas-station-funding-coordinator.ts')
+  const stored = new Map()
+  const storage = {
+    async get(key) {
+      return { [key]: stored.get(key) }
+    },
+    async set(value) {
+      for (const [key, entry] of Object.entries(value)) stored.set(key, entry)
+    }
+  }
+  let submitted = 0
+  let submittedRecipient = ''
+  let submittedSignature = ''
+  const scope = { network: 'mainnet', keyDomainId: 'wallet', accountId: 'child' }
+  const coordinator = new GasStationFundingCoordinator({
+    network: 'mainnet',
+    repository: new InMemoryTransactionRepository(),
+    readActiveScope: async () => scope,
+    readUnlockEpoch: async () => 'epoch',
+    isUnlocked: async () => true,
+    isUnavailable: () => false,
+    apiFor: () => ({
+      createGasRequest: async input => {
+        submitted++
+        submittedRecipient = input.recipient
+        submittedSignature = input.signature
+        return { id: 'gas', status: 'SETTLED' }
+      },
+      gasRequest: async () => ({ id: 'gas', status: 'SETTLED', error: null, tx_hash: null })
+    }),
+    signGasRequest: async input => {
+      assert.equal(input.recipient, '0x' + 'ab'.repeat(20))
+      assert.equal(input.amount, '20')
+      assert.equal(input.chain, 'eth')
+      return { time: 1, signature: 'unbound-sig' }
+    },
+    continuation: {
+      now: () => 1_000,
+      isUnlocked: async () => true,
+      readActiveScope: async () => scope,
+      router: () => null,
+      rhea: null,
+      combined: null,
+      confidential: () => null,
+      openHardwareSignTab: async () => {}
+    },
+    now: () => 1_000,
+    createId: () => crypto.randomUUID(),
+    storage,
+    continueTask: async task => ({
+      kind: 'public-send',
+      transactionId: task.transactionId,
+      status: 'broadcast'
+    })
+  })
+  const task = await coordinator.start({
+    chainId: 'eip155:1',
+    chain: 'eth',
+    recipient: '0x' + 'ab'.repeat(20),
+    amount: '20',
+    intentKey: 'child-send',
+    expiresAt: 2_000,
+    continuation: stationContinuation,
+    activity: stationActivity
+  })
+  await coordinator.resume()
+  const failed = await coordinator.get(task.id)
+  assert.equal(failed.status, 'completed')
+  assert.equal(submitted, 1)
+  assert.equal(submittedRecipient, '0x' + 'ab'.repeat(20))
+  assert.equal(submittedSignature, 'unbound-sig')
+})
+
 test('Request gas marks the same Activity record failed when gas is released', async () => {
   const { InMemoryTransactionRepository } =
     await import('../../../src/infrastructure/persistence/repositories/in-memory-transaction-repository.ts')
@@ -783,14 +1018,10 @@ test('Request gas marks the same Activity record failed when gas is released', a
     isUnlocked: async () => true,
     isUnavailable: () => false,
     apiFor: () => ({
-      bindings: async () => ({
-        supported_families: ['evm'],
-        items: [{ chain_family: 'evm', address: '0xabc', bound: true }]
-      }),
       createGasRequest: async () => ({ id: 'gas-2', status: 'RELEASED' }),
       gasRequest: async () => ({ id: 'gas-2', status: 'RELEASED', error: null })
     }),
-    bindAddress: async () => {},
+    signGasRequest: signedGasRequest,
     continuation: {
       now: () => 1_000,
       isUnlocked: async () => true,
@@ -882,8 +1113,7 @@ test('Gas Station combined Swap starts from the pending Incognito approval', asy
         executionMode: 'private',
         feeSelection: { kind: 'tier', tier: 'standard' },
         allowCombinedApproval: true,
-        isHardwareWallet: false,
-        isLedgerWallet: false,
+        approvalMode: 'combined',
         sourceChainId: 'eip155:1',
         sourceAssetId: binding.origin.assetId,
         sourceAddress: owner,

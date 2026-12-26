@@ -7,12 +7,14 @@ import { parseAccountId } from '@/core/accounts/domain'
 import { parseDappSiteKey } from '@/core/dapp/site-scope'
 import { parseKeyDomainId, parseSigningSummary, type SigningSummary } from '@/core/keyring/domain'
 import { validateLedgerEvmDerivationPath } from '@/core/wallet/ledger-derivation-path'
+import { hardwareIncognitoPath, isIncognitoLegacyPath } from '@/core/wallet/hardware-incognito-path'
 import {
   assertExactKeys,
   readBoundedString,
   readRecord,
   readSafeInteger,
-  readString
+  readString,
+  readUnsignedDecimal
 } from '@/core/keyring/domain/signing-summary-validation'
 
 export type LedgerEvmSigningRequest =
@@ -65,8 +67,13 @@ export type LedgerSolanaSigningResponse = Readonly<{
   signature: string
 }>
 
+export type NearDeviceSigningKind =
+  | 'near-transaction'
+  | 'near-nep413-message'
+  | 'near-delegate-action'
+
 export type LedgerNearSigningRequest = Readonly<{
-  kind: 'near-transaction' | 'near-nep413-message'
+  kind: NearDeviceSigningKind
   chainId: 'near:mainnet' | 'near:testnet'
   path: string
   payloadBase64: string
@@ -91,6 +98,42 @@ export type LedgerDeviceSigningResponse =
 
 export type LedgerConfidentialSigningPurpose = 'confidential-session' | 'confidential-order-status'
 
+export interface LedgerClusterTransfer {
+  readonly sequence: number
+  readonly total: number
+  readonly amountRaw: string
+  readonly decimals: number
+  readonly symbol: string
+}
+
+const CLUSTER_TRANSFER_SYMBOL = /^[^\u0000-\u001F\u007F-\u009F]{1,32}$/
+
+export function parseLedgerClusterTransfer(value: unknown): LedgerClusterTransfer {
+  const item = readRecord(value, 'Ledger Cluster transfer')
+  assertExactKeys(
+    item,
+    ['sequence', 'total', 'amountRaw', 'decimals', 'symbol'],
+    [],
+    'Ledger Cluster transfer'
+  )
+  const sequence = readSafeInteger(item.sequence, 'Ledger Cluster transfer sequence')
+  const total = readSafeInteger(item.total, 'Ledger Cluster transfer total')
+  const amountRaw = readUnsignedDecimal(item.amountRaw, 'Ledger Cluster transfer amount')
+  const decimals = readSafeInteger(item.decimals, 'Ledger Cluster transfer decimals', 255)
+  const symbol = item.symbol
+  if (
+    total < 2 ||
+    total > 5 ||
+    sequence < 1 ||
+    sequence > total ||
+    amountRaw === '0' ||
+    typeof symbol !== 'string' ||
+    !CLUSTER_TRANSFER_SYMBOL.test(symbol)
+  )
+    throw new Error('Invalid Ledger Cluster transfer')
+  return Object.freeze({ sequence, total, amountRaw, decimals, symbol })
+}
+
 export interface LedgerPendingSigning {
   readonly requestId: string
   readonly request: LedgerDeviceSigningRequest
@@ -106,14 +149,33 @@ export interface LedgerPendingSigning {
   readonly summary: SigningSummary
   readonly requestDigest: string
   readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
+  readonly clusterTransfer?: LedgerClusterTransfer
   readonly tabId?: number
+  readonly hostDocumentId?: string
 }
 
 function bounded(value: unknown, label: string, maximum = 1_500_000): string {
   return readString(value, label, maximum)
 }
 
-function request(value: unknown, chainId: string): LedgerDeviceSigningRequest {
+export function validateLedgerEvmSigningPath(path: string): string {
+  if (isIncognitoLegacyPath(path)) return path
+  const parts = path.split('/')
+  if (parts.length === 6 && (parts[4] === '1' || parts[4] === '2')) {
+    if (parts[4] === '2') parts.splice(4, 1)
+    else parts[4] = '0'
+    if (hardwareIncognitoPath(parts.join('/'), 'hardware-incognito-v1') !== path) {
+      throw new Error('Invalid Ledger Incognito signing path')
+    }
+    return path
+  }
+  return validateLedgerEvmDerivationPath(path)
+}
+
+export function parseLedgerSigningRequest(
+  value: unknown,
+  chainId: string
+): LedgerDeviceSigningRequest {
   const item = readRecord(value, 'Ledger signing request')
   const commonEvm = ['kind', 'derivationPath', 'expectedAddress']
   if (item.kind === 'transaction' || item.kind === 'personal-sign' || item.kind === 'typed-data') {
@@ -130,7 +192,7 @@ function request(value: unknown, chainId: string): LedgerDeviceSigningRequest {
     const expectedAddress = bounded(item.expectedAddress, 'Ledger address', 42)
     if (!/^0x[0-9a-fA-F]{40}$/.test(expectedAddress))
       throw new Error('Invalid Ledger EVM account binding')
-    validateLedgerEvmDerivationPath(derivationPath)
+    validateLedgerEvmSigningPath(derivationPath)
     if (item.kind === 'typed-data') {
       const typedData = readRecord(item.typedData, 'Ledger typed data')
       if (JSON.stringify(typedData).length > 1_048_576)
@@ -204,7 +266,11 @@ function request(value: unknown, chainId: string): LedgerDeviceSigningRequest {
       expectedPublicKey: bounded(item.expectedPublicKey, 'Ledger Solana key', 128)
     }
   }
-  if (item.kind === 'near-transaction' || item.kind === 'near-nep413-message') {
+  if (
+    item.kind === 'near-transaction' ||
+    item.kind === 'near-nep413-message' ||
+    item.kind === 'near-delegate-action'
+  ) {
     assertExactKeys(
       item,
       ['kind', 'chainId', 'path', 'payloadBase64', 'expectedPublicKey'],
@@ -232,7 +298,8 @@ const summarySchema: Readonly<Record<LedgerDeviceSigningRequest['kind'], string>
   'bip322-simple': 'bitcoin.bip322-message.v1',
   'solana-transaction': 'solana.transaction.v1',
   'near-transaction': 'near.transaction.v1',
-  'near-nep413-message': 'near.nep413-message.v1'
+  'near-nep413-message': 'near.nep413-message.v1',
+  'near-delegate-action': 'near.delegate-action.v1'
 }
 
 export function parseLedgerPendingSigning(value: unknown, now = Date.now()): LedgerPendingSigning {
@@ -248,7 +315,7 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
       'summary',
       'requestDigest'
     ],
-    ['origin', 'purpose', 'tabId', 'displayTokenMetadata'],
+    ['origin', 'purpose', 'tabId', 'hostDocumentId', 'displayTokenMetadata', 'clusterTransfer'],
     'Ledger pending signing'
   )
   const requestId = bounded(item.requestId, 'Ledger request ID', 128)
@@ -257,15 +324,28 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   const scope = readRecord(item.scope, 'Ledger signing scope')
   assertExactKeys(scope, ['keyDomainId', 'accountId', 'chainId'], [], 'Ledger signing scope')
   const chainId = parseChainId(bounded(scope.chainId, 'Ledger chain ID', 64)).id
-  const parsedRequest = request(item.request, chainId)
+  const parsedRequest = parseLedgerSigningRequest(item.request, chainId)
   const purpose = item.purpose
+  const confidentialPurpose =
+    purpose === 'confidential-session' || purpose === 'confidential-order-status'
+      ? purpose
+      : undefined
+  const confidentialMessage =
+    parsedRequest.kind === 'personal-sign' || parsedRequest.kind === 'near-nep413-message'
   if (
     purpose !== undefined &&
-    ((purpose !== 'confidential-session' && purpose !== 'confidential-order-status') ||
-      parsedRequest.kind !== 'personal-sign' ||
-      item.origin !== undefined)
+    (confidentialPurpose === undefined || !confidentialMessage || item.origin !== undefined)
   )
     throw new Error('Invalid Ledger Confidential signing purpose')
+  const clusterTransfer =
+    item.clusterTransfer === undefined
+      ? undefined
+      : parseLedgerClusterTransfer(item.clusterTransfer)
+  if (
+    clusterTransfer !== undefined &&
+    (!confidentialMessage || item.origin !== undefined || purpose !== undefined)
+  )
+    throw new Error('Invalid Ledger Cluster transfer')
   const fingerprint = readRecord(item.payloadFingerprint, 'Ledger payload fingerprint')
   assertExactKeys(fingerprint, ['algorithm', 'digestHex'], [], 'Ledger payload fingerprint')
   if (
@@ -309,6 +389,13 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
   }
   const tabId =
     item.tabId === undefined ? undefined : readSafeInteger(item.tabId, 'Ledger signing tab ID')
+  const hostDocumentId =
+    item.hostDocumentId === undefined
+      ? undefined
+      : bounded(item.hostDocumentId, 'Ledger approval document', 200)
+  if (hostDocumentId !== undefined && hostDocumentId.length === 0) {
+    throw new Error('Invalid Ledger approval document')
+  }
   const evmRequest =
     parsedRequest.kind === 'transaction' ||
     parsedRequest.kind === 'personal-sign' ||
@@ -331,10 +418,12 @@ export function parseLedgerPendingSigning(value: unknown, now = Date.now()): Led
     payloadFingerprint: Object.freeze({ algorithm: 'sha256', digestHex: fingerprint.digestHex }),
     expiresAt,
     ...(origin === undefined ? {} : { origin }),
-    ...(purpose === undefined ? {} : { purpose }),
+    ...(confidentialPurpose === undefined ? {} : { purpose: confidentialPurpose }),
     summary: parsedSummary,
     requestDigest,
     ...(displayTokenMetadata === undefined ? {} : { displayTokenMetadata }),
-    ...(tabId === undefined ? {} : { tabId })
+    ...(clusterTransfer === undefined ? {} : { clusterTransfer }),
+    ...(tabId === undefined ? {} : { tabId }),
+    ...(hostDocumentId === undefined ? {} : { hostDocumentId })
   })
 }

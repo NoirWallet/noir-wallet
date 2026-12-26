@@ -34,10 +34,23 @@ import {
   type LedgerSessionOptions,
   type LedgerTransport
 } from '@/lib/ledger/device'
-import type { LedgerDerivationMode } from '@/core/wallet/ledger-derivation-path'
+import type {
+  LedgerDerivationMode,
+  LedgerEvmDerivationMode
+} from '@/core/wallet/ledger-derivation-path'
+import {
+  evmApplyRow,
+  evmFirstChainSharedIndex,
+  evmFollowerSelection,
+  evmPagerValues,
+  evmSelectionFromPager,
+  type EvmLedgerPaging
+} from '@/core/wallet/evm-ledger-selection'
 import {
   ledgerChooserConstraint,
   ledgerFollowerConstraint,
+  ledgerNewImportAlignedIndex,
+  nearFirstChainSharedIndex,
   readSharedLedgerIndex,
   type LedgerPickerConstraint,
   type LedgerSharedPath
@@ -60,10 +73,12 @@ import {
   loadLedgerAccountCandidates,
   LEDGER_PATH_MODES,
   type LedgerAccountCandidate,
+  type LedgerEvmCandidatePage,
   type LedgerSelectableFamily
 } from '../../services/ledger-account-discovery'
 import {
   readLedgerAccountPreview,
+  resolveLedgerEvmPreviewConfig,
   type LedgerAccountPreview
 } from '../../services/ledger-account-preview'
 import { chainEndpointSettingsClient } from '../../services/chain-endpoint-settings-client'
@@ -95,10 +110,7 @@ import {
 import { LEDGER_DEVICE_BUSY_MESSAGE, ledgerUserErrorMessage } from '@/lib/ledger/user-error'
 import { logger } from '@/lib/logger'
 import {
-  ledgerCatalogWallets,
   ledgerProvisioningCredential,
-  ledgerAccountChoiceLabel,
-  ledgerLogicalAccountIndex,
   ledgerRegisteredFamilies,
   ledgerCanAddZcashAccount,
   ledgerAvailableFamilies,
@@ -117,6 +129,10 @@ function ledgerPage(value: number): LedgerPageNumber {
   return value
 }
 
+function isEvmMode(mode: LedgerDerivationMode): mode is LedgerEvmDerivationMode {
+  return mode === 'ledger-live' || mode === 'standard' || mode === 'legacy'
+}
+
 async function openNearBoundRpc(
   network: Network,
   signal: AbortSignal
@@ -129,7 +145,7 @@ async function openNearBoundRpc(
   return rpc
 }
 
-const EXISTING_LEDGER_WALLET_ERROR = 'Ledger Wallet already exists; select it to add accounts'
+const EXISTING_LEDGER_WALLET_ERROR = 'Ledger Wallet already exists'
 
 function isLedgerChainFamily(family: string): family is LedgerChainFamily {
   return (LEDGER_CHAIN_FAMILIES as readonly string[]).includes(family)
@@ -249,6 +265,12 @@ const CHAIN_NAMES: Record<LedgerChainFamily, string> = {
   solana: 'Solana',
   near: 'NEAR'
 }
+
+function ledgerEvmPreviewChainId(network: Network): string {
+  return resolveLedgerEvmPreviewConfig(network, useSettingsStore.getState().chainEndpointSettings)
+    .chainId
+}
+
 export function LedgerConnect() {
   const { t } = useTranslation()
   const { replace } = useNavigate()
@@ -258,6 +280,15 @@ export function LedgerConnect() {
   const scoped = requestedWalletId !== null || requestedAccountId !== null
   const network = useWalletStore(state => state.currentNetwork)
   const retainedWalletCount = useWalletStore(state => state.wallets.length)
+  const [evmPreviewChainId, setEvmPreviewChainId] = useState(() => ledgerEvmPreviewChainId(network))
+  const evmPreviewChainIdRef = useRef(evmPreviewChainId)
+  const [evmPreviewNetwork, setEvmPreviewNetwork] = useState(network)
+  if (network !== evmPreviewNetwork) {
+    const nextChainId = ledgerEvmPreviewChainId(network)
+    evmPreviewChainIdRef.current = nextChainId
+    setEvmPreviewNetwork(network)
+    setEvmPreviewChainId(nextChainId)
+  }
   const [catalog, setCatalog] = useState<AccountNetworksCatalogView | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [credentialLoading, setCredentialLoading] = useState(false)
@@ -270,8 +301,6 @@ export function LedgerConnect() {
   const [step, setStep] = useState<'connect' | 'waiting' | 'accounts' | 'configure' | 'success'>(
     'connect'
   )
-  const [selectedWalletId, setTargetWalletId] = useState('')
-  const [selectedAccount, setTargetAccount] = useState('0')
   const [existingCredential, setExistingCredential] = useState<
     LedgerHardwareCredential | undefined
   >()
@@ -280,9 +309,7 @@ export function LedgerConnect() {
     credential: LedgerHardwareCredential
     anchorProof?: LedgerPublicAccount
   } | null>(null)
-  const [walletName, setWalletName] = useState('Ledger Wallet 1')
-  const walletNameEdited = useRef(false)
-  const newWalletName = useRef('Ledger Wallet 1')
+  const [newWalletName, setNewWalletName] = useState<string>()
   const [syncStart, setSyncStart] = useState<SyncStart>()
   const birthdayHeight = syncStart?.height
   const [password, setPassword] = useState('')
@@ -308,6 +335,9 @@ export function LedgerConnect() {
   const [pathMode, setPathMode] = useState<LedgerDerivationMode>('ledger-live')
   const [pageNumber, setPageNumber] = useState<LedgerPageNumber>(() => ledgerPage(1))
   const [pagedIndex, setPagedIndex] = useState<LedgerDerivationIndex>(() => ledgerIndex(0))
+  const [evmHeld, setEvmHeld] = useState<LedgerDerivationIndex>(() => ledgerIndex(0))
+  const evmPaging: EvmLedgerPaging =
+    pickerConstraint.kind === 'evm-field-locked' ? 'follower' : 'free'
   const [pathFixed, setPathFixed] = useState<LedgerPathFixed | undefined>(undefined)
   const [candidates, setCandidates] = useState<readonly LedgerAccountCandidate[]>([])
   const [picked, setPicked] = useState<LedgerAccountCandidate | null>(null)
@@ -326,7 +356,6 @@ export function LedgerConnect() {
     device: NonNullable<LedgerSessionOptions['device']>
     transport: LedgerTransport
     families: readonly LedgerChainFamily[]
-    pickers: readonly LedgerSelectableFamily[]
   } | null>(null)
   const connecting = useRef(false)
   const pickerConstraintRef = useRef<LedgerPickerConstraint>({ kind: 'free' })
@@ -339,20 +368,22 @@ export function LedgerConnect() {
   } | null>(null)
   const lastTransport = useRef<LedgerTransport>('usb')
   const provisioning = useRef(false)
-  const wallets = ledgerCatalogWallets(catalog)
   const requestedAccount = scoped
     ? catalog?.accounts.find(
         account =>
           account.walletId === requestedWalletId &&
           account.accountId === requestedAccountId &&
+          isLedgerDerivationIndex(account.accountIndex) &&
           account.walletSource.kind === 'hardware' &&
           account.walletSource.hardware.vendor === 'ledger'
       )
     : undefined
-  const targetWalletId = scoped ? (requestedAccount?.walletId ?? '') : selectedWalletId
-  const targetAccount = scoped ? String(requestedAccount?.accountIndex ?? '') : selectedAccount
-  const target = wallets.find(wallet => wallet.id === targetWalletId)
-  const accountIndex = ledgerLogicalAccountIndex(targetAccount, target?.accounts ?? [])
+  const targetWalletId = requestedAccount?.walletId ?? ''
+  const accountIndex = scoped ? (requestedAccount?.accountIndex ?? null) : 0
+  const walletName =
+    requestedAccount?.walletDisplayName ??
+    newWalletName ??
+    nextHardwareWalletName('ledger', catalog?.accounts ?? [])
   const sharedIndexRead =
     existingCredential && accountIndex !== null
       ? readSharedLedgerIndex({
@@ -363,22 +394,20 @@ export function LedgerConnect() {
       : null
   const pathReuseBlocked = sharedIndexRead?.status === 'unreadable'
   const registeredFamilies = ledgerRegisteredFamilies(existingCredential, accountIndex, network)
-  const canAddZcash =
-    (!targetWalletId || targetAccount !== 'new') &&
-    ledgerCanAddZcashAccount(existingCredential, accountIndex, network)
+  const canAddZcash = ledgerCanAddZcashAccount(existingCredential, accountIndex, network)
   const availableFamilies = ledgerAvailableFamilies(network)
-  const selectedFamilies = families.filter(
+  const selectedFamilies = ledgerPickerFamilies(families, registeredFamilies).filter(
     family => availableFamilies.includes(family) && (family !== 'zcash' || canAddZcash)
   )
   const firstWallet = !loading && !catalog?.accounts.length && retainedWalletCount === 0
   const familyChoices = ledgerFamilyChoices(availableFamilies)
-  useEffect(() => {
-    if (catalog && !targetWalletId && !walletNameEdited.current) {
-      const suggested = nextHardwareWalletName('ledger', catalog.accounts)
-      newWalletName.current = suggested
-      setWalletName(suggested)
-    }
-  }, [catalog, targetWalletId])
+  const canConnect =
+    catalogAvailable &&
+    !loading &&
+    accountIndex !== null &&
+    (!scoped || !!existingCredential) &&
+    !pathReuseBlocked &&
+    selectedFamilies.length > 0
   useEffect(() => {
     let disposed = false
     setCatalogLoading(true)
@@ -536,6 +565,13 @@ export function LedgerConnect() {
     previewAbort.current = controller
     setPreviews({})
     const publicRows = page.flatMap(candidate => (candidate.kind === 'public' ? [candidate] : []))
+    // Resolve the chain when the request starts. readPage may still close over an older selection.
+    const previewNetwork = useWalletStore.getState().currentNetwork
+    const previewChainId = resolveLedgerEvmPreviewConfig(
+      previewNetwork,
+      useSettingsStore.getState().chainEndpointSettings,
+      evmPreviewChainIdRef.current
+    ).chainId
     const inspect = async () => {
       // Read two addresses at a time; device enumeration stays responsive.
       for (let index = 0; index < publicRows.length; index += 2) {
@@ -543,8 +579,9 @@ export function LedgerConnect() {
           publicRows.slice(index, index + 2).map(async candidate => {
             const preview = await readLedgerAccountPreview(
               candidate.account,
-              network,
-              controller.signal
+              previewNetwork,
+              controller.signal,
+              candidate.account.family === 'evm' ? previewChainId : undefined
             )
             if (!controller.signal.aborted)
               setPreviews(current => ({
@@ -559,10 +596,13 @@ export function LedgerConnect() {
     void inspect().catch(() => {})
   }
 
-  // Merge note (reference only, not a required resolution): this branch keeps failureStep
-  // and ledgerUserErrorMessage. prelease-2.1.5 changed the arguments to page, fixed, and
-  // selectIndex and on failure sets step to accounts. A later merge can keep the page
-  // arguments together with this branch's error text and failureStep if both still apply.
+  const selectEvmPreviewChain = (chainId: string) => {
+    if (chainId === evmPreviewChainIdRef.current) return
+    evmPreviewChainIdRef.current = chainId
+    setEvmPreviewChainId(chainId)
+    refreshPreviews(candidates)
+  }
+
   const readPage = async (
     family: LedgerSelectableFamily,
     mode: LedgerDerivationMode,
@@ -570,7 +610,9 @@ export function LedgerConnect() {
     fixed?: LedgerPathFixed,
     selectIndex?: LedgerDerivationIndex,
     showWaiting = false,
-    failureStep: 'accounts' | 'connect' = 'accounts'
+    failureStep: 'accounts' | 'connect' = 'accounts',
+    evmPage?: LedgerEvmCandidatePage,
+    nearHeldIndex?: LedgerDerivationIndex
   ) => {
     const current = connection.current
     const controller = abort.current
@@ -585,8 +627,9 @@ export function LedgerConnect() {
     setPickerFamily(family)
     setPathMode(mode)
     setPageNumber(page)
-    setPathFixed(fixed)
-    setPagedIndex(selectIndex ?? ledgerPageStart(page))
+    setPathFixed(family === 'evm' ? undefined : fixed)
+    setEvmHeld(evmPage?.held ?? ledgerIndex(0))
+    setPagedIndex(nearHeldIndex ?? selectIndex ?? ledgerPageStart(page))
     const app = ledgerAppName(family, network)
     setDevicePrompt({ app })
     if (showWaiting) setStep('waiting')
@@ -603,6 +646,11 @@ export function LedgerConnect() {
         logicalAccountIndex: accountIndex,
         existing: existingCredential,
         fixed,
+        evmPage,
+        nearPage:
+          nearHeldIndex === undefined
+            ? undefined
+            : { heldIndex: nearHeldIndex, paging: 'follower' },
         onInteraction: interaction => {
           if (!controller.signal.aborted) setDevicePrompt({ app, interaction })
         }
@@ -631,6 +679,22 @@ export function LedgerConnect() {
     }
   }
 
+  const importAlignedIndex = (): LedgerDerivationIndex | undefined => {
+    const chosen = sharedLedger.current?.sharedIndex
+    if (chosen !== undefined) return chosen
+    if (!picked) return undefined
+    const derivationPath =
+      picked.kind === 'zcash' ? picked.preview.derivationPath : picked.account.derivationPath
+    return (
+      ledgerNewImportAlignedIndex({
+        family: pickerFamily,
+        derivationPath,
+        network,
+        ...(pickerFamily === 'evm' && isEvmMode(pathMode) ? { evmMode: pathMode } : {})
+      }) ?? undefined
+    )
+  }
+
   const confirmAccounts = async () => {
     const current = connection.current
     const controller = abort.current
@@ -639,9 +703,7 @@ export function LedgerConnect() {
       !controller ||
       accountIndex === null ||
       connecting.current ||
-      (current.families.includes('zcash') &&
-        !registeredFamilies.includes('zcash') &&
-        selectedZcashPath.current === undefined)
+      (current.families.includes('zcash') && selectedZcashPath.current === undefined)
     )
       return
     connecting.current = true
@@ -649,6 +711,12 @@ export function LedgerConnect() {
     setError('')
     previewAbort.current?.abort()
     setStep('waiting')
+    let exportedResult:
+      | {
+          credential: LedgerHardwareCredential
+          anchorProof?: LedgerPublicAccount
+        }
+      | undefined
     try {
       const result = await exportLedgerWalletAccounts({
         transport: current.transport,
@@ -663,6 +731,7 @@ export function LedgerConnect() {
         },
         expectedAccounts: selectedAccounts.current,
         nearAccountIds: nearAccountIds.current,
+        alignedIndex: importAlignedIndex(),
         existing: existingCredential,
         signal: controller.signal,
         onStep: (app, interaction) => {
@@ -671,13 +740,14 @@ export function LedgerConnect() {
       })
       controller.signal.throwIfAborted()
       setExported(result)
-      setStep('configure')
+      exportedResult = result
+      if (!scoped) setStep('configure')
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
         logger.error(`[Hardware connection] Ledger account confirmation failed: ${diagnostic}`)
         setError(ledgerUserErrorMessage(cause) ?? diagnostic)
-        setStep(current.pickers.length ? 'accounts' : 'connect')
+        setStep('accounts')
       }
     } finally {
       if (abort.current === controller) {
@@ -685,6 +755,7 @@ export function LedgerConnect() {
         if (!controller.signal.aborted) setReadingAccounts(false)
       }
     }
+    if (scoped && exportedResult) await create(exportedResult)
   }
 
   const openFollower = async (
@@ -703,6 +774,36 @@ export function LedgerConnect() {
       otherPaths: shared.otherPaths
     })
     assignConstraint(constraint)
+    if (constraint.kind === 'evm-field-locked') {
+      const selection = evmFollowerSelection('ledger-live', constraint.sharedIndex)
+      const pager = evmPagerValues(selection, 'follower')
+      await readPage(
+        family,
+        selection.mode,
+        pager.page,
+        undefined,
+        pager.paged,
+        true,
+        failureStep,
+        { held: pager.held, paging: 'follower' }
+      )
+      return
+    }
+    if (constraint.kind === 'near-field-locked') {
+      const account = ledgerIndex(0)
+      await readPage(
+        family,
+        'standard',
+        ledgerPage(1),
+        { templateId: 'near', account },
+        account,
+        true,
+        failureStep,
+        undefined,
+        constraint.sharedIndex
+      )
+      return
+    }
     await readPage(
       family,
       constraint.mode,
@@ -740,21 +841,39 @@ export function LedgerConnect() {
         picked.account
       ]
     }
-    const next = current.pickers[current.pickers.indexOf(pickerFamily) + 1]
+    const next = current.families[current.families.indexOf(pickerFamily) + 1]
     if (!next) {
       await confirmAccounts()
       return
     }
-    if (pickerConstraintRef.current.kind === 'index-locked') {
+    if (
+      pickerConstraintRef.current.kind === 'index-locked' ||
+      pickerConstraintRef.current.kind === 'evm-field-locked' ||
+      pickerConstraintRef.current.kind === 'near-field-locked'
+    ) {
       if (sharedLedger.current) await openFollower(next, 'accounts')
       return
     }
     if (current.families.length >= 2) {
-      if (!isLedgerDerivationIndex(picked.deviceIndex)) return
       const sourcePath =
         picked.kind === 'zcash' ? picked.preview.derivationPath : picked.account.derivationPath
+      const nearIndex = pickerFamily === 'near' ? nearFirstChainSharedIndex(sourcePath) : null
+      const sharedIndex =
+        pickerFamily === 'evm' && isEvmMode(pathMode)
+          ? evmFirstChainSharedIndex(
+              evmSelectionFromPager({
+                mode: pathMode,
+                paged: pagedIndex,
+                held: evmHeld,
+                paging: 'free'
+              })
+            )
+          : pickerFamily === 'near'
+            ? nearIndex
+            : picked.deviceIndex
+      if (!isLedgerDerivationIndex(sharedIndex)) return
       sharedLedger.current = {
-        sharedIndex: picked.deviceIndex,
+        sharedIndex,
         sourceFamily: pickerFamily,
         sourcePath,
         otherPaths: [],
@@ -774,16 +893,7 @@ export function LedgerConnect() {
     )
   }
   const detect = async (transport: LedgerTransport) => {
-    if (
-      accountIndex === null ||
-      !catalogAvailable ||
-      loading ||
-      connecting.current ||
-      selectedFamilies.length === 0 ||
-      (!!targetWalletId && !existingCredential) ||
-      pathReuseBlocked
-    )
-      return
+    if (!canConnect || connecting.current) return
     sharedLedger.current = null
     assignConstraint({ kind: 'free' })
     if (sharedIndexRead?.status === 'aligned') {
@@ -815,48 +925,40 @@ export function LedgerConnect() {
       if (targetWalletId) {
         useSettingsStore.getState().setLedgerSigningTransport(targetWalletId, transport)
       }
-      const pickers = ledgerPickerFamilies(selectedFamilies, registeredFamilies)
-      connection.current = { device, transport, families: selectedFamilies, pickers }
+      connection.current = { device, transport, families: selectedFamilies }
       if (abort.current === controller) connecting.current = false
-      if (pickers[0]) {
-        // Merge note (reference only, not a required resolution): this branch keeps failureStep
-        // and ledgerUserErrorMessage. prelease-2.1.5 changed the arguments to page, fixed, and
-        // selectIndex and on failure sets step to accounts. A later merge can keep the page
-        // arguments together with this branch's error text and failureStep if both still apply,
-        // so the first-read failure step is not lost when the signature is merged.
-        const family = pickers[0]
-        if (sharedLedger.current) {
-          await openFollower(family, 'connect')
-        } else {
-          const chooser = ledgerChooserConstraint({
+      const family = selectedFamilies[0]
+      if (sharedLedger.current) {
+        await openFollower(family, 'connect')
+      } else {
+        const chooser = ledgerChooserConstraint({
+          family,
+          multiChain: selectedFamilies.length >= 2
+        })
+        if (chooser.kind === 'mode-locked') {
+          assignConstraint(chooser)
+          await readPage(
             family,
-            multiChain: selectedFamilies.length >= 2
-          })
-          if (chooser.kind === 'mode-locked') {
-            assignConstraint(chooser)
-            await readPage(
-              family,
-              chooser.mode,
-              ledgerPage(1),
-              chooser.fixed,
-              ledgerIndex(0),
-              true,
-              'connect'
-            )
-          } else {
-            assignConstraint({ kind: 'free' })
-            await readPage(
-              family,
-              LEDGER_PATH_MODES[family][0].value,
-              ledgerPage(1),
-              undefined,
-              ledgerIndex(0),
-              true,
-              'connect'
-            )
-          }
+            chooser.mode,
+            ledgerPage(1),
+            chooser.fixed,
+            ledgerIndex(0),
+            true,
+            'connect'
+          )
+        } else {
+          assignConstraint({ kind: 'free' })
+          await readPage(
+            family,
+            LEDGER_PATH_MODES[family][0].value,
+            ledgerPage(1),
+            undefined,
+            ledgerIndex(0),
+            true,
+            'connect'
+          )
         }
-      } else await confirmAccounts()
+      }
     } catch (cause) {
       if (!controller.signal.aborted) {
         const diagnostic = formatHardwareSigningError(cause)
@@ -889,22 +991,25 @@ export function LedgerConnect() {
     })
     if (result) setSyncStart(result)
   }
-  const create = async () => {
-    if (!exported || accountIndex === null || provisioning.current) return
+  const create = async (result: {
+    credential: LedgerHardwareCredential
+    anchorProof?: LedgerPublicAccount
+  }) => {
+    if (accountIndex === null || provisioning.current) return
     provisioning.current = true
     setCreating(true)
     setError('')
     try {
       const provisioned = await ledgerHardwareProvisioningClient.provision({
         credential: ledgerProvisioningCredential(
-          exported.credential,
+          result.credential,
           birthdayHeight,
           accountIndex,
           network
         ),
         displayName: walletName.trim(),
         ...(targetWalletId
-          ? { existingKeyDomainId: targetWalletId, anchorProof: exported.anchorProof }
+          ? { existingKeyDomainId: targetWalletId, anchorProof: result.anchorProof }
           : {}),
         ...(firstWallet ? { password } : {})
       })
@@ -912,7 +1017,7 @@ export function LedgerConnect() {
         setError(
           ledgerDuplicateImportMessage(
             t,
-            credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+            credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
           )
         )
         return
@@ -933,7 +1038,7 @@ export function LedgerConnect() {
         existingWallet
           ? ledgerDuplicateImportMessage(
               t,
-              credentialDuplicateWallet(exported.credential, ledgerImportedLookups(catalog))
+              credentialDuplicateWallet(result.credential, ledgerImportedLookups(catalog))
             )
           : (ledgerUserErrorMessage(cause) ?? diagnostic)
       )
@@ -955,13 +1060,7 @@ export function LedgerConnect() {
   return (
     <div className="page-container page-container--tab">
       <PageHeader
-        title={
-          scoped
-            ? t('hardware.addLedgerNetworks')
-            : targetWalletId
-              ? t('hardware.addLedgerAccounts')
-              : t('hardware.connectLedger')
-        }
+        title={scoped ? t('hardware.addLedgerNetworks') : t('hardware.connectLedger')}
         showBack={step === 'connect' || step === 'configure' || step === 'accounts'}
         backDisabled={creating}
         onBack={
@@ -973,89 +1072,31 @@ export function LedgerConnect() {
       {step === 'connect' && (
         <>
           <div className="page-content min-h-0 space-y-4">
-            {wallets.length > 0 && (
-              <div className={cn('grid gap-3', target && 'grid-cols-2')}>
-                <div className="min-w-0">
-                  <label htmlFor="ledger-wallet" className="mb-2 block text-sm text-muted">
-                    {t('onboarding.wallet')}
-                  </label>
-                  <select
-                    id="ledger-wallet"
-                    disabled={scoped}
-                    className="h-[45px] w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                    value={targetWalletId}
-                    onChange={event => {
-                      const wallet = wallets.find(item => item.id === event.target.value)
-                      setTargetWalletId(event.target.value)
-                      setTargetAccount(String(wallet?.accounts[0]?.index ?? 0))
-                      setFamilies([])
-                      setError('')
-                      if (wallet) setWalletName(wallet.name)
-                      else setWalletName(newWalletName.current)
-                    }}
-                  >
-                    <option value="">{t('hardware.newLedgerWallet')}</option>
-                    {wallets.map(wallet => (
-                      <option key={wallet.id} value={wallet.id}>
-                        {wallet.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {target && (
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="ledger-logical-account"
-                      className="mb-2 block text-sm text-muted"
-                    >
-                      {t('portfolio.account')}
-                    </label>
-                    <select
-                      id="ledger-logical-account"
-                      disabled={scoped}
-                      className="h-[45px] w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px]"
-                      value={targetAccount}
-                      onChange={event => {
-                        setTargetAccount(event.target.value)
-                        setError('')
-                      }}
-                    >
-                      {target.accounts.map(account => (
-                        <option key={account.index} value={account.index}>
-                          {ledgerAccountChoiceLabel(target.name, account)}
-                        </option>
-                      ))}
-                      <option value="new">{t('account.addAccountMenu')}</option>
-                    </select>
-                  </div>
-                )}
-              </div>
-            )}
             <fieldset>
               <legend className="mb-3 text-sm font-medium">{t('hardware.chains')}</legend>
-              <div
-                className={cn(
-                  'grid grid-cols-3 gap-2 overflow-y-auto',
-                  wallets.length > 0 ? 'max-h-40' : 'max-h-56'
-                )}
-              >
+              <div className="grid grid-cols-3 gap-2">
                 {familyChoices.map(({ family, enabled }) => {
                   const registered = registeredFamilies.includes(family)
-                  const selected = enabled && (!!registered || selectedFamilies.includes(family))
+                  const selected = registered || selectedFamilies.includes(family)
                   return (
                     <button
                       key={family}
                       type="button"
-                      disabled={!enabled || !!registered || (family === 'zcash' && !canAddZcash)}
+                      disabled={
+                        !enabled ||
+                        registered ||
+                        (family === 'zcash' && !canAddZcash) ||
+                        (scoped && !existingCredential)
+                      }
                       aria-pressed={selected}
                       className={cn(
-                        'flex h-16 w-full flex-col items-center justify-center gap-1 rounded-xl border px-2 text-center text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 disabled:cursor-default',
+                        'relative flex h-16 w-full flex-col items-center justify-center gap-1 rounded-xl border px-2 text-center text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 disabled:cursor-default',
                         selected
                           ? 'border-primary bg-primary/5 text-foreground'
                           : enabled
                             ? 'border-border bg-card text-muted hover:text-foreground'
                             : 'border-border bg-card text-muted',
-                        enabled ? 'disabled:opacity-50' : 'disabled:opacity-100'
+                        enabled && !registered && 'disabled:opacity-50'
                       )}
                       onClick={() =>
                         setFamilies(current =>
@@ -1065,6 +1106,12 @@ export function LedgerConnect() {
                         )
                       }
                     >
+                      {registered && (
+                        <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-background">
+                          <Icon icon="lucide:check" width={12} height={12} aria-hidden="true" />
+                          <span className="sr-only">{t('hardware.added')}</span>
+                        </span>
+                      )}
                       <ChainIcon
                         chain={family}
                         showTooltip={false}
@@ -1073,16 +1120,10 @@ export function LedgerConnect() {
                       />
                       <span className="min-w-0">
                         <span className="block font-medium leading-4">{CHAIN_NAMES[family]}</span>
-                        {!enabled ? (
+                        {!enabled && (
                           <span className="block text-[10px] leading-3 text-muted">
                             {t('common.comingSoon')}
                           </span>
-                        ) : (
-                          registered && (
-                            <span className="block text-[10px] leading-3 text-muted">
-                              {t('hardware.added')}
-                            </span>
-                          )
                         )}
                       </span>
                     </button>
@@ -1123,14 +1164,7 @@ export function LedgerConnect() {
           <div className="page-footer space-y-2">
             <Button
               className="w-full h-[45px]"
-              disabled={
-                !catalogAvailable ||
-                loading ||
-                accountIndex === null ||
-                !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential) ||
-                pathReuseBlocked
-              }
+              disabled={!canConnect}
               onClick={() => void detect('usb')}
             >
               {t('hardware.connectLedger')}
@@ -1138,14 +1172,7 @@ export function LedgerConnect() {
             <button
               type="button"
               className="w-full py-2 text-sm font-medium text-primary hover:text-primary/80 disabled:opacity-50"
-              disabled={
-                !catalogAvailable ||
-                loading ||
-                accountIndex === null ||
-                !selectedFamilies.length ||
-                (!!targetWalletId && !existingCredential) ||
-                pathReuseBlocked
-              }
+              disabled={!canConnect}
               onClick={() => void detect('bluetooth')}
             >
               {t('hardware.useBluetooth')}
@@ -1161,6 +1188,8 @@ export function LedgerConnect() {
             mode={pathMode}
             page={pageNumber}
             pagedIndex={pagedIndex}
+            evmHeld={evmHeld}
+            evmPaging={evmPaging}
             fixed={pathFixed}
             constraint={pickerConstraint}
             candidates={candidates}
@@ -1175,18 +1204,80 @@ export function LedgerConnect() {
             error={error}
             duplicateMessage={duplicateMessage}
             nearBound={nearBound}
+            evmChainId={evmPreviewChainId}
+            onEvmChain={selectEvmPreviewChain}
             onSelect={candidate => {
               if (pickerConstraintRef.current.kind === 'index-locked') return
               setPicked(candidate)
+              const path =
+                candidate.kind === 'zcash'
+                  ? candidate.preview.derivationPath
+                  : candidate.account.derivationPath
+              if (pickerFamily === 'evm' && isEvmMode(pathMode)) {
+                const next = evmApplyRow(
+                  evmSelectionFromPager({
+                    mode: pathMode,
+                    paged: pagedIndex,
+                    held: evmHeld,
+                    paging: evmPaging
+                  }),
+                  path,
+                  evmPaging
+                )
+                if (!next) return
+                const pager = evmPagerValues(next, evmPaging)
+                setPagedIndex(pager.paged)
+                setEvmHeld(pager.held)
+                return
+              }
+              if (pickerConstraintRef.current.kind === 'near-field-locked') {
+                // Rows on this page number the account. The locked index stays put.
+                if (isLedgerDerivationIndex(candidate.deviceIndex)) {
+                  setPathFixed({ templateId: 'near', account: candidate.deviceIndex })
+                }
+                return
+              }
               if (isLedgerDerivationIndex(candidate.deviceIndex))
                 setPagedIndex(candidate.deviceIndex)
             }}
             onMode={mode => {
-              if (pickerConstraintRef.current.kind !== 'free') return
+              const constraint = pickerConstraintRef.current
+              if (constraint.kind === 'evm-field-locked') {
+                if (!isEvmMode(mode)) return
+                const selection = evmFollowerSelection(mode, constraint.sharedIndex)
+                const pager = evmPagerValues(selection, 'follower')
+                void readPage(
+                  pickerFamily,
+                  selection.mode,
+                  pager.page,
+                  undefined,
+                  pager.paged,
+                  false,
+                  'accounts',
+                  { held: pager.held, paging: 'follower' }
+                )
+                return
+              }
+              if (constraint.kind !== 'free') return
               void readPage(pickerFamily, mode, ledgerPage(1))
             }}
             onPage={page => {
               const constraint = pickerConstraintRef.current
+              if (constraint.kind === 'near-field-locked') {
+                const account = ledgerPageStart(page)
+                void readPage(
+                  pickerFamily,
+                  'standard',
+                  page,
+                  { templateId: 'near', account },
+                  undefined,
+                  false,
+                  'accounts',
+                  undefined,
+                  constraint.sharedIndex
+                )
+                return
+              }
               if (constraint.kind === 'index-locked') {
                 void readPage(
                   pickerFamily,
@@ -1197,16 +1288,68 @@ export function LedgerConnect() {
                 )
                 return
               }
-              void readPage(pickerFamily, pathMode, page, pathFixed)
+              void readPage(
+                pickerFamily,
+                pathMode,
+                page,
+                pickerFamily === 'evm' ? undefined : pathFixed,
+                undefined,
+                false,
+                'accounts',
+                pickerFamily === 'evm' && isEvmMode(pathMode)
+                  ? { held: evmHeld, paging: evmPaging }
+                  : undefined
+              )
             }}
             onPathCommit={commit => {
-              if (pickerConstraintRef.current.kind === 'index-locked') return
+              const constraint = pickerConstraintRef.current
+              if (constraint.kind === 'index-locked') return
+              if (constraint.kind === 'near-field-locked') {
+                const account =
+                  commit.fixed?.templateId === 'near' ? commit.fixed.account : undefined
+                if (commit.reread) {
+                  void readPage(
+                    pickerFamily,
+                    'standard',
+                    commit.page,
+                    commit.fixed,
+                    account,
+                    false,
+                    'accounts',
+                    undefined,
+                    constraint.sharedIndex
+                  )
+                  return
+                }
+                setPathFixed(commit.fixed)
+                setPagedIndex(constraint.sharedIndex)
+                setPicked(
+                  account === undefined
+                    ? null
+                    : (candidates.find(candidate => candidate.deviceIndex === account) ?? null)
+                )
+                return
+              }
+              const evmPage =
+                commit.held !== undefined && isLedgerDerivationIndex(commit.held)
+                  ? { held: commit.held, paging: commit.paging ?? evmPaging }
+                  : undefined
               if (commit.reread) {
-                void readPage(pickerFamily, pathMode, commit.page, commit.fixed, commit.paged)
+                void readPage(
+                  pickerFamily,
+                  pathMode,
+                  commit.page,
+                  commit.fixed,
+                  commit.paged,
+                  false,
+                  'accounts',
+                  evmPage
+                )
                 return
               }
               setPathFixed(commit.fixed)
               setPagedIndex(commit.paged)
+              if (evmPage) setEvmHeld(evmPage.held)
               setPicked(
                 candidates.find(candidate => candidate.deviceIndex === commit.paged) ?? null
               )
@@ -1245,15 +1388,33 @@ export function LedgerConnect() {
             role="status"
             aria-live="polite"
           >
-            <Icon
-              icon={deviceStatus.awaitingDevice ? 'lucide:usb' : 'lucide:loader-2'}
-              width={32}
-              className={deviceStatus.awaitingDevice ? 'text-primary' : 'animate-spin text-primary'}
-            />
-            <p>{deviceStatus.message}</p>
+            {creating ? (
+              <>
+                <Icon icon="lucide:loader-2" width={32} className="animate-spin text-primary" />
+                <p>{t('account.adding')}</p>
+              </>
+            ) : error && exported ? (
+              <InlineError message={error} onRetry={() => void create(exported)} />
+            ) : (
+              <>
+                <Icon
+                  icon={deviceStatus.awaitingDevice ? 'lucide:usb' : 'lucide:loader-2'}
+                  width={32}
+                  className={
+                    deviceStatus.awaitingDevice ? 'text-primary' : 'animate-spin text-primary'
+                  }
+                />
+                <p>{deviceStatus.message}</p>
+              </>
+            )}
           </div>
           <div className="page-footer space-y-2">
-            <Button className="w-full" variant="outline" onClick={cancelConnection}>
+            <Button
+              className="w-full"
+              variant="outline"
+              disabled={creating}
+              onClick={cancelConnection}
+            >
               {t('common.cancel')}
             </Button>
           </div>
@@ -1270,19 +1431,11 @@ export function LedgerConnect() {
               <label htmlFor="ledger-wallet-name" className="mb-2 block text-sm">
                 {t('account.walletName')}
               </label>
-              {targetWalletId ? (
-                <Input id="ledger-wallet-name" value={target?.name ?? ''} readOnly />
-              ) : (
-                <Input
-                  id="ledger-wallet-name"
-                  value={walletName}
-                  onChange={event => {
-                    walletNameEdited.current = true
-                    newWalletName.current = event.target.value
-                    setWalletName(event.target.value)
-                  }}
-                />
-              )}
+              <Input
+                id="ledger-wallet-name"
+                value={walletName}
+                onChange={event => setNewWalletName(event.target.value)}
+              />
             </div>
             {selectedFamilies.includes('zcash') && (
               <Button variant="outline" onClick={() => void chooseBirthday()}>
@@ -1330,9 +1483,9 @@ export function LedgerConnect() {
                 !walletName.trim() ||
                 (firstWallet && (!isNewPasswordValid(password) || password !== confirmPassword))
               }
-              onClick={() => void create()}
+              onClick={() => void create(exported)}
             >
-              {targetWalletId ? t('hardware.addAccounts') : t('account.addWalletButton')}
+              {t('account.addWalletButton')}
             </Button>
           </div>
         </>
@@ -1341,7 +1494,7 @@ export function LedgerConnect() {
         <>
           <div className="page-content flex flex-col items-center justify-center gap-4">
             <Icon icon="lucide:check-circle-2" width={40} className="text-primary" />
-            <p>{t('hardware.ledgerAccountsAdded')}</p>
+            <p>{scoped ? t('hardware.ledgerNetworksAdded') : t('hardware.ledgerWalletAdded')}</p>
           </div>
           <div className="page-footer">
             <Button className="h-[45px] w-full" onClick={() => window.close()}>

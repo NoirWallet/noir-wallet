@@ -12,8 +12,7 @@ import {
   type AssetDefinitionInput
 } from '@/core/chains/registry'
 import { EvmPortfolioCoordinator } from '@/infrastructure/chains/evm'
-import { EvmMultichainSigningClient } from '@/infrastructure/keyring/multichain/evm-signing-client'
-import { parseEvmAccountBinding } from '@/infrastructure/chains/evm/evm-account'
+import { createNearSupplementalAssetRegistry } from '@/infrastructure/chains/near/near-supplemental-asset-registry'
 import {
   SingleChainPortfolioCoordinator,
   UnifiedPortfolioCoordinator
@@ -27,7 +26,7 @@ import {
   DEFAULT_CHAIN_ENDPOINT_SETTINGS,
   getChainEndpointRuntimeKey
 } from '@/core/chains/chain-endpoint-settings'
-import { parseAccountId } from '@/core/accounts/domain'
+import { parseAccountId, type ChainAccount } from '@/core/accounts/domain'
 import { parseKeyDomainId } from '@/core/keyring/domain'
 import {
   IndexedDbPortfolioCacheRepository,
@@ -43,7 +42,7 @@ import { useAccountDataStore } from '@/store/account-data-store'
 import { useWalletStore } from '@/store/wallet-store'
 import { notifyBalanceChanged } from '@/store/balance/updates'
 import { createBackgroundBitcoinPortfolioCoordinator } from './bitcoin-transfer'
-import { credentialSession } from './credential-session'
+import { accountIdentityReaders } from './account-networks'
 import { markWalletNeedsCatchUp } from './tx-sync'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
@@ -57,6 +56,10 @@ export function createBackgroundPortfolioCoordinator(
   userEvmAssets: readonly AssetDefinitionInput[] = [],
   protocolAssets: readonly AssetDefinitionInput[] = [],
   endpointSettings?: ChainEndpointSettings,
+  nearPortfolioOptions: Readonly<{
+    detectedAssets?: readonly AssetDefinitionInput[]
+    resolvePrivateExecutionAddress?: (chainAccount: ChainAccount) => Promise<string | null>
+  }> = {},
   enrich: (
     model: PortfolioReadModel,
     refresh: false | 'if-stale' | true
@@ -69,18 +72,21 @@ export function createBackgroundPortfolioCoordinator(
   const chains = createBuildAddressGatedChainRegistry(
     createInitialProductChainRegistry(DEFAULT_NETWORK, customEvmNetworks)
   )
-  const assets = createAssetRegistry(
-    chains,
-    filterAssetDefinitionsForChains(
-      [
-        ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
-        ...userEvmAssets,
-        ...protocolAssets
-      ],
-      chains
-    )
+  const assets = createNearSupplementalAssetRegistry(
+    createAssetRegistry(
+      chains,
+      filterAssetDefinitionsForChains(
+        [
+          ...getBundledInitialProductAssetDefinitions(DEFAULT_NETWORK, customEvmNetworks),
+          ...userEvmAssets,
+          ...protocolAssets,
+          ...(nearPortfolioOptions.detectedAssets ?? [])
+        ],
+        chains
+      )
+    ),
+    chains
   )
-  const peaSigner = new EvmMultichainSigningClient({ credentials: credentialSession })
   const isNetworkEnabled = (
     scope: { readonly keyDomainId: string; readonly accountId: string },
     family: Parameters<typeof isStoredAccountNetworkEnabled>[3],
@@ -107,16 +113,7 @@ export function createBackgroundPortfolioCoordinator(
           chains,
           assets,
           ...createEvmBalanceRpc(DEFAULT_NETWORK, evmNetwork, chainId),
-          resolvePrivateExecutionAddress: async context => {
-            if (!credentialSession.hasUnlockSession()) return null
-            const binding = parseEvmAccountBinding(context.chainAccount, chainId)
-            return (
-              await peaSigner.deriveGlobalPea(
-                context.chainAccount.scope.keyDomainId,
-                binding.addressIndex
-              )
-            ).address
-          }
+          ...accountIdentityReaders
         })
       })
     ]
@@ -137,7 +134,11 @@ export function createBackgroundPortfolioCoordinator(
         isNetworkEnabled
       })
     : undefined
-  const nearSource = createNearBalanceSource(DEFAULT_NETWORK, endpointSettings)
+  const nearSource = createNearBalanceSource(
+    DEFAULT_NETWORK,
+    endpointSettings,
+    nearPortfolioOptions
+  )
   const nearPortfolio = chains.get(parseChainId(nearSource.chainId).id)
     ? new SingleChainPortfolioCoordinator({
         canCommit: () => runtimeActive,

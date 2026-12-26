@@ -1,10 +1,15 @@
 import { formatBaseUnitDecimalAmount, formatDecimalAmount } from '@/lib/number-format'
+import { getEvmNetworkConfigs } from '@/config/networks'
 import type { LedgerPublicAccount } from '@/core/wallet/hardware-wallet-data'
 import {
   setActiveChainEndpointSettings,
   findChainEndpointOverride
 } from '@/core/chains/chain-endpoint-settings'
-import { resolveActiveEvmNetworkConfig } from '@/core/chains/evm-runtime-config'
+import {
+  resolveActiveEvmNetworkConfig,
+  resolveEvmNetworkCatalog,
+  type EvmRuntimeNetworkConfig
+} from '@/core/chains/evm-runtime-config'
 import {
   resolveSolanaRuntimeNetworkConfig,
   resolveNearRuntimeNetworkConfig
@@ -82,16 +87,63 @@ export function ledgerAccountPreviewNetworkName(
   return Object.values(previews).find(preview => preview.status === 'available')?.networkName
 }
 
+export interface LedgerEvmPreviewChain {
+  readonly chainId: `eip155:${string}`
+  readonly displayName: string
+  readonly iconChain: string
+  readonly symbol: string
+  readonly decimals: number
+}
+
+export function listLedgerEvmPreviewChains(network: Network): readonly LedgerEvmPreviewChain[] {
+  return getEvmNetworkConfigs(network).map(config => ({
+    chainId: config.chainId,
+    displayName: config.displayName,
+    iconChain: config.iconChain,
+    symbol: config.nativeCurrency.symbol,
+    decimals: config.nativeCurrency.decimals
+  }))
+}
+
+export function resolveLedgerEvmPreviewConfig(
+  network: Network,
+  settingsValue: unknown,
+  chainId?: string
+): EvmRuntimeNetworkConfig {
+  const builtins = getEvmNetworkConfigs(network)
+  const builtinIds = new Set<string>(builtins.map(config => config.chainId))
+  const catalog = resolveEvmNetworkCatalog(network, settingsValue)
+  const builtinConfig = (id: string | undefined): EvmRuntimeNetworkConfig | undefined => {
+    if (id === undefined || id.length === 0 || !builtinIds.has(id)) return undefined
+    return catalog.find(config => config.chainId === id)
+  }
+
+  const requested = builtinConfig(chainId)
+  if (requested) return requested
+  if (catalog.length === 0) return resolveActiveEvmNetworkConfig(network, settingsValue)
+
+  const active = resolveActiveEvmNetworkConfig(network, settingsValue)
+  if (builtinIds.has(active.chainId)) return active
+
+  const fallback = builtinConfig(builtins[0]?.chainId)
+  if (fallback) return fallback
+  throw new Error('EVM network catalog is empty')
+}
+
 export async function readLedgerAccountPreview(
   account: LedgerPublicAccount,
   network: Network,
-  signal: AbortSignal
+  signal: AbortSignal,
+  evmChainId?: string
 ): Promise<LedgerAccountPreview> {
   try {
     const settings = setActiveChainEndpointSettings(await chainEndpointSettingsClient.read())
     signal.throwIfAborted()
     if (account.family === 'evm') {
-      const config = resolveActiveEvmNetworkConfig(network, settings)
+      const config =
+        typeof evmChainId === 'string' && evmChainId.length > 0
+          ? resolveLedgerEvmPreviewConfig(network, settings, evmChainId)
+          : resolveActiveEvmNetworkConfig(network, settings)
       const rpc = createConfiguredEvmRpcClient(network, config)
       await rpc.assertExpectedChain(signal)
       const [balanceRaw, nonce] = await Promise.all([

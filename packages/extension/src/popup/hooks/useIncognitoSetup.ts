@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { completeIncognitoSetup } from '@/popup/services/incognito-setup'
 import { incognitoSetupScopeKey, useIncognitoSetupStore } from '@/store/incognito-setup-store'
 import type { Network } from '@/types/wallet'
 
@@ -34,7 +35,7 @@ export function useIncognitoSetup(
     },
     complete: async () => {
       if (!scope || activeScope.current !== scope) return false
-      const completed = await useIncognitoSetupStore.getState().complete(scope)
+      const completed = await completeIncognitoSetup(scope)
       return completed && activeScope.current === scope
     }
   } as const

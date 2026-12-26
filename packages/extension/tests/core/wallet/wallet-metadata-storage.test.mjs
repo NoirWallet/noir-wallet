@@ -1,19 +1,22 @@
 import { test } from 'node:test'
 import { expect } from '@playwright/test'
 import {
+  commitAccountMetadataDeletion,
   commitWalletMetadataDeletion,
   completeWalletMetadataDeletion,
   getWalletDeletionRecord,
+  isStoredAccountNetworkEnabled,
   markWalletBackupVerified,
-  migrateRetainedV1NetworkSelections,
   readWalletMetadata,
-  reconcileReimportedNativeWallets,
+  reconcileReimportedWallets,
   renameRetainedAccountMetadata,
   renameRetainedWalletMetadata,
+  selectRetainedReimportAccount,
   setAccountNetworkSelection,
   withUndeletedWalletAccountMetadata,
   writeWalletMetadata
 } from '../../../src/lib/wallet-metadata-storage.ts'
+import { migrateRetainedV1NetworkSelections } from '../../../src/infrastructure/persistence/migrations/legacy-wallet-data-migration.ts'
 import { V1_MIGRATION_FIXTURES } from '../../fixtures/v1-migration-fixtures.mjs'
 
 const wallet = {
@@ -21,7 +24,7 @@ const wallet = {
   name: 'Wallet 1791000000000',
   seedPhraseKey: 'seed_wallet:retained',
   createdAt: 1791000000000,
-  accounts: [{ id: 'account:0' }]
+  accounts: [{ id: 'account:0', derivationIndex: 0 }]
 }
 
 function deferred() {
@@ -85,6 +88,192 @@ function mockStorage(initial = {}) {
 }
 
 test.describe('Wallet metadata persistence', () => {
+  test('reimport selects the stored derivation zero identity without replacing metadata', async () => {
+    const otherAccount = { id: 'account:1', derivationIndex: 1 }
+    const defaultAccount = { id: 'account:0', derivationIndex: 0, birthdayHeight: 3000000 }
+    const snapshot = {
+      state: {
+        wallets: [{ ...wallet, name: 'Latest name', accounts: [otherAccount, defaultAccount] }],
+        currentWalletId: wallet.id,
+        currentAccountId: otherAccount.id,
+        currentNetwork: 'mainnet'
+      }
+    }
+    const storage = mockStorage({ wallet_state: snapshot })
+    try {
+      expect(await selectRetainedReimportAccount(wallet, 'mainnet', () => true)).toBe(
+        defaultAccount.id
+      )
+      expect(storage.values.wallet_state).toEqual({
+        ...snapshot,
+        state: { ...snapshot.state, currentAccountId: defaultAccount.id }
+      })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('commits only the reviewed target even with conflicting historical tombstones', async () => {
+    const target = {
+      ...wallet,
+      accounts: [0, 1].map(derivationIndex => ({ id: `a${derivationIndex}`, derivationIndex }))
+    }
+    const other = { ...target, id: 'other' }
+    const survivor = { ...target, id: 'survivor' }
+    const storage = mockStorage({
+      wallet_state: { state: { wallets: [target, other, survivor] } },
+      wallet_deleted_ids: [other.id],
+      wallet_deleted_account_keys: ['testnet_survivor_a1'],
+      seed_other: { ciphertext: 'keep' }
+    })
+    try {
+      await commitAccountMetadataDeletion(target.id, 'a0', 'mainnet', 0)
+      expect(storage.values.wallet_state.state.wallets).toEqual([
+        { ...target, accounts: [target.accounts[1]] },
+        other,
+        survivor
+      ])
+      await commitWalletMetadataDeletion(target.id, ['a1'], 'generation-1')
+      expect(storage.values.wallet_state.state.wallets).toEqual([other, survivor])
+      expect(storage.values.seed_other).toEqual({ ciphertext: 'keep' })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('reimport preserves an index zero deletion and rejects stale or ambiguous identities', async () => {
+    const otherAccount = { id: 'account:1', derivationIndex: 1 }
+    const defaultAccount = { id: 'account:0', derivationIndex: 0 }
+    const snapshot = {
+      state: {
+        wallets: [{ ...wallet, accounts: [defaultAccount, otherAccount] }],
+        currentWalletId: wallet.id,
+        currentAccountId: defaultAccount.id,
+        currentNetwork: 'mainnet'
+      }
+    }
+    const storage = mockStorage({ wallet_state: snapshot })
+    try {
+      await expect(selectRetainedReimportAccount(wallet, 'mainnet', () => false)).rejects.toThrow()
+      await expect(
+        selectRetainedReimportAccount({ ...wallet, createdAt: 0 }, 'mainnet', () => true)
+      ).rejects.toThrow()
+      expect(storage.values.wallet_state).toEqual(snapshot)
+      storage.values.wallet_state.state.wallets.push(wallet)
+      await expect(selectRetainedReimportAccount(wallet, 'mainnet', () => true)).rejects.toThrow(
+        /changed/
+      )
+      storage.values.wallet_state = snapshot
+      await commitAccountMetadataDeletion(wallet.id, defaultAccount.id, 'testnet', 0)
+      const deleted = structuredClone(storage.values)
+      expect(await selectRetainedReimportAccount(wallet, 'mainnet', () => true)).toBe(
+        otherAccount.id
+      )
+      expect(storage.values).toEqual(deleted)
+      expect(storage.values.wallet_state.state.wallets[0].accounts).toEqual([otherAccount])
+      storage.values.wallet_state = snapshot
+      await expect(selectRetainedReimportAccount(wallet, 'mainnet', () => true)).rejects.toThrow(
+        'Wallet metadata is awaiting cleanup'
+      )
+      expect(storage.values).toEqual({ ...deleted, wallet_state: snapshot })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('rejects a changed removal scope before writing any deletion record', async () => {
+    const accounts = [
+      { id: 'first', derivationIndex: 0 },
+      { id: 'new', derivationIndex: 1 }
+    ]
+    const initial = { wallet_state: { state: { wallets: [{ ...wallet, accounts }] } } }
+    const storage = mockStorage(initial)
+    try {
+      await expect(
+        commitWalletMetadataDeletion(wallet.id, ['first'], 'generation-1')
+      ).rejects.toThrow(/changed/)
+      await expect(commitAccountMetadataDeletion(wallet.id, 'new', 'mainnet', 0)).rejects.toThrow(
+        /changed/
+      )
+      expect(storage.values).toEqual(initial)
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('deletes a retained wallet when frozen inventory covers the store projection', async () => {
+    const projected = {
+      ...wallet,
+      keySource: 'ledger',
+      accounts: [{ id: 'account:0', derivationIndex: 0 }]
+    }
+    const storage = mockStorage({ wallet_state: { state: { wallets: [projected] } } })
+    try {
+      await expect(
+        commitWalletMetadataDeletion(projected.id, ['account:1'], 'generation-1')
+      ).rejects.toThrow(/changed/)
+      await commitWalletMetadataDeletion(projected.id, ['account:0', 'account:1'], 'generation-1')
+      expect(storage.values.wallet_state.state.wallets).toEqual([])
+      expect(await getWalletDeletionRecord(projected.id)).toEqual({
+        accountIds: ['account:0', 'account:1'],
+        credentialGenerationId: 'generation-1'
+      })
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('stale writes cannot drop new wallets or accounts or restore a deleted wallet', async () => {
+    const stale = { state: { wallets: [wallet] } }
+    const storage = mockStorage({ wallet_state: stale })
+    try {
+      const other = { ...wallet, id: 'wallet:other', seedPhraseKey: 'seed_wallet:other' }
+      const expanded = {
+        ...wallet,
+        accounts: [...wallet.accounts, { id: 'account:1', derivationIndex: 1 }]
+      }
+      const latest = { state: { wallets: [expanded, other], currentWalletId: wallet.id } }
+      await writeWalletMetadata(latest)
+      await expect(writeWalletMetadata(stale)).rejects.toThrow(/changed/)
+      await expect(writeWalletMetadata({ state: { wallets: [wallet, other] } })).rejects.toThrow(
+        /changed/
+      )
+      expect(storage.values.wallet_state.state.wallets).toEqual([expanded, other])
+
+      await commitWalletMetadataDeletion(wallet.id, ['account:0', 'account:1'], 'generation-1')
+      await expect(writeWalletMetadata(stale)).rejects.toThrow(/changed/)
+      await writeWalletMetadata(latest)
+      expect(storage.values.wallet_state.state.wallets).toEqual([other])
+      expect(storage.values.wallet_deleted_ids).toContain(wallet.id)
+      expect(await getWalletDeletionRecord(wallet.id)).toEqual({
+        accountIds: ['account:0', 'account:1'],
+        credentialGenerationId: 'generation-1'
+      })
+      storage.values.wallet_deleted_records[wallet.id] = ['account:0', 'account:1']
+      expect(await getWalletDeletionRecord(wallet.id)).toEqual({
+        accountIds: ['account:0', 'account:1']
+      })
+
+      storage.values.wallet_state.state.wallets.push(wallet)
+      expect(await getWalletDeletionRecord(wallet.id)).toBeNull()
+    } finally {
+      storage.restore()
+    }
+  })
+
+  test('saving the visible inventory preserves wallets awaiting hardware reconnection', async () => {
+    const hardware = { ...wallet, id: 'hardware', keySource: 'ledger', needsReconnect: true }
+    const storage = mockStorage({ wallet_state: { state: { wallets: [wallet, hardware] } } })
+    try {
+      const visible = await readWalletMetadata()
+      expect(visible.state.wallets).toEqual([wallet])
+      await writeWalletMetadata(visible)
+      expect(storage.values.wallet_state.state.wallets).toEqual([wallet, hardware])
+    } finally {
+      storage.restore()
+    }
+  })
+
   test('enables only Zcash for retained V1 accounts while preserving explicit selections and V2 defaults', async () => {
     const retained = V1_MIGRATION_FIXTURES.find(fixture => fixture.id === 'software-single-account')
     const retainedState = JSON.parse(retained.local.wallet_state)
@@ -146,6 +335,152 @@ test.describe('Wallet metadata persistence', () => {
     }
   })
 
+  test('does not add NEAR to existing software accounts when chain.near is enabled', async () => {
+    const software = {
+      ...wallet,
+      id: 'wallet:software',
+      accounts: [
+        {
+          id: 'account:closed',
+          networkSelections: { mainnet: ['zcash', 'evm'], testnet: ['zcash'] },
+          networkChainSelections: { mainnet: ['eip155:1'] }
+        },
+        {
+          id: 'account:near',
+          networkSelections: { mainnet: ['zcash', 'near'], testnet: ['zcash', 'near'] },
+          networkChainSelections: { mainnet: ['near:mainnet'] }
+        },
+        { id: 'account:open' }
+      ]
+    }
+    const privateKey = {
+      ...wallet,
+      id: 'wallet:private-key',
+      keySource: 'private-key',
+      accounts: [
+        {
+          id: 'account:private-key',
+          networkSelections: { mainnet: ['evm'], testnet: ['evm'] }
+        }
+      ]
+    }
+    const hardware = {
+      ...wallet,
+      id: 'wallet:ledger',
+      keySource: 'ledger',
+      accounts: [
+        {
+          id: 'account:ledger',
+          networkSelections: { mainnet: ['zcash'], testnet: ['zcash'] }
+        }
+      ]
+    }
+    const storage = mockStorage({
+      wallet_state: { state: { wallets: [software, privateKey, hardware] } }
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      expect(await migrateRetainedV1NetworkSelections()).toBe(false)
+      const nearEnabled = accountId =>
+        isStoredAccountNetworkEnabled(software.id, accountId, 'mainnet', 'near')
+      expect(await nearEnabled('account:closed')).toBe(false)
+      expect(await nearEnabled('account:near')).toBe(true)
+      expect(await nearEnabled('account:open')).toBe(false)
+      expect((await readWalletMetadata()).state.wallets).toEqual([software, privateKey, hardware])
+      expect(storage.values.wallet_near_selection_backfill).toBeUndefined()
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
+      storage.restore()
+    }
+  })
+
+  test('an explicit network save records the NEAR decision without enabling NEAR', async () => {
+    const storage = mockStorage({
+      wallet_state: {
+        state: {
+          wallets: [
+            {
+              ...wallet,
+              accounts: [
+                {
+                  id: 'account:0',
+                  networkSelections: { mainnet: ['zcash', 'evm'], testnet: ['zcash', 'evm'] }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      await setAccountNetworkSelection(wallet.id, 'account:0', 'mainnet', ['zcash', 'evm'])
+      expect(storage.values.wallet_state.state.wallets[0].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash', 'evm'],
+        testnet: ['zcash', 'evm']
+      })
+      expect(storage.values.wallet_near_selection_backfill).toEqual([`${wallet.id}\naccount:0`])
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
+      storage.restore()
+    }
+  })
+
+  test('keeps a retained V1 account on Zcash when chain.near is enabled', async () => {
+    const retained = V1_MIGRATION_FIXTURES.find(fixture => fixture.id === 'software-single-account')
+    const retainedState = JSON.parse(retained.local.wallet_state)
+    const v1Wallet = retainedState.state.wallets[0]
+    const storage = mockStorage({
+      wallet_state: retainedState,
+      [`seed_${v1Wallet.id}`]: retained.local[`seed_${v1Wallet.id}`]
+    })
+    const previousFlag = Object.getOwnPropertyDescriptor(
+      globalThis,
+      '__ENABLED_CHAIN_FEATURE_FLAGS__'
+    )
+    Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', {
+      configurable: true,
+      value: ['chain.zcash', 'chain.evm', 'chain.near']
+    })
+    try {
+      expect(await migrateRetainedV1NetworkSelections()).toBe(true)
+      expect((await readWalletMetadata()).state.wallets[0].accounts[0].networkSelections).toEqual({
+        mainnet: ['zcash'],
+        testnet: ['zcash']
+      })
+      expect(storage.values.wallet_near_selection_backfill).toBeUndefined()
+    } finally {
+      if (previousFlag) {
+        Object.defineProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__', previousFlag)
+      } else {
+        Reflect.deleteProperty(globalThis, '__ENABLED_CHAIN_FEATURE_FLAGS__')
+      }
+      storage.restore()
+    }
+  })
+
   test('propagates storage faults without replacing existing wallet metadata', async () => {
     const initial = { wallet_state: { state: { wallets: [wallet] } } }
     const storage = mockStorage(initial)
@@ -155,28 +490,16 @@ test.describe('Wallet metadata persistence', () => {
       await expect(writeWalletMetadata(initial.wallet_state)).rejects.toThrow('storage read failed')
       storage.failGet(null)
       storage.failSet(new Error('storage write failed'))
-      await expect(commitWalletMetadataDeletion(wallet.id)).rejects.toThrow('storage write failed')
+      await expect(
+        commitWalletMetadataDeletion(wallet.id, ['account:0'], 'generation-1')
+      ).rejects.toThrow('storage write failed')
       expect(storage.values).toEqual(initial)
     } finally {
       storage.restore()
     }
   })
 
-  test('tombstones a wallet before stale contexts can write it back, and retains retry inventory', async () => {
-    const snapshot = { state: { wallets: [wallet], currentWalletId: wallet.id } }
-    const storage = mockStorage({ wallet_state: snapshot })
-    try {
-      await commitWalletMetadataDeletion(wallet.id)
-      await writeWalletMetadata(snapshot)
-      expect((await readWalletMetadata()).state.wallets).toEqual([])
-      expect(storage.values.wallet_deleted_ids).toContain(wallet.id)
-      expect(await getWalletDeletionRecord(wallet.id)).toEqual(['account:0'])
-    } finally {
-      storage.restore()
-    }
-  })
-
-  test('a verified native wallet can save reviews after reimport but never during deletion', async () => {
+  test('only verified reimports can clear completed or superseded wallet deletions', async () => {
     const restoredWalletId = 'wallet:private-key-v2:restored'
     const accountId = 'account:0'
     const storage = mockStorage({ wallet_deleted_ids: [wallet.id] })
@@ -188,16 +511,16 @@ test.describe('Wallet metadata persistence', () => {
         async () => 'saved'
       )
     const recover = () =>
-      reconcileReimportedNativeWallets(async completed =>
+      reconcileReimportedWallets(async completed =>
         completed.has(restoredWalletId) ? [restoredWalletId] : []
       )
     try {
-      await commitWalletMetadataDeletion(restoredWalletId, [accountId])
+      await commitWalletMetadataDeletion(restoredWalletId, [accountId], 'generation-1', true)
       await recover()
       await expect(saveReview()).rejects.toThrow('Wallet Account metadata is unavailable')
 
       await completeWalletMetadataDeletion(restoredWalletId)
-      await reconcileReimportedNativeWallets(async () => [])
+      await reconcileReimportedWallets(async () => [])
       await expect(saveReview()).rejects.toThrow('Wallet Account metadata is unavailable')
 
       await recover()
@@ -206,9 +529,15 @@ test.describe('Wallet metadata persistence', () => {
         withUndeletedWalletAccountMetadata(wallet.id, accountId, 'mainnet', async () => 'saved')
       ).rejects.toThrow('Wallet Account metadata is unavailable')
 
-      await commitWalletMetadataDeletion(restoredWalletId, [accountId])
-      await recover()
-      await expect(saveReview()).rejects.toThrow('Wallet Account metadata is unavailable')
+      await commitWalletMetadataDeletion(restoredWalletId, [accountId], 'generation-2', true)
+      await reconcileReimportedWallets(async (_, pending) =>
+        pending.get(restoredWalletId)?.credentialGenerationId === 'generation-2'
+          ? [restoredWalletId]
+          : []
+      )
+      await expect(saveReview()).resolves.toBe('saved')
+      expect(storage.values.wallet_deleted_records).toEqual({})
+      expect(storage.values.wallet_deleted_ids).toEqual([wallet.id])
     } finally {
       storage.restore()
     }
@@ -338,6 +667,7 @@ test.describe('Wallet metadata persistence', () => {
   test('retains a committed network selection across stale store writes and rejects removed accounts', async () => {
     const otherAccount = {
       id: 'account:1',
+      derivationIndex: 1,
       birthdayHeight: 2_000_000,
       networkBirthdayHeights: { testnet: 2_000_000 },
       networkSelections: { testnet: ['zcash'] }
@@ -372,7 +702,7 @@ test.describe('Wallet metadata persistence', () => {
       expect(storage.values.wallet_state.state.wallets[0].accounts[1]).toMatchObject(otherAccount)
       expect(storage.values.wallet_state.state.zecPrice).toBe(2)
 
-      await commitWalletMetadataDeletion(wallet.id)
+      await commitWalletMetadataDeletion(wallet.id, ['account:0', 'account:1'], 'generation-1')
       await expect(
         setAccountNetworkSelection(wallet.id, 'account:0', 'testnet', ['zcash'])
       ).rejects.toThrow('metadata is unavailable')

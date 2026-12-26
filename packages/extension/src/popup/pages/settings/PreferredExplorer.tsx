@@ -26,9 +26,9 @@ import {
   buildCustomExplorer,
   buildExplorerSelectionSettings,
   getExplorerSelection,
-  isDefaultExplorer,
-  isSameExplorer
+  isDefaultExplorer
 } from '@/popup/services/explorer-settings-model'
+import { isSameExplorer } from '@/lib/block-explorer-preferences'
 
 export function PreferredExplorer({ chainId }: { readonly chainId: string }) {
   const { t } = useTranslation()

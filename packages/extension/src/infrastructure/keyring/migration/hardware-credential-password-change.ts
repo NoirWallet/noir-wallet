@@ -61,6 +61,21 @@ export function ledgerMultichainCredentialEquals(
   )
 }
 
+export function ledgerCredentialMatchesRetained(
+  active: StoredHardwareCredential,
+  retained: StoredHardwareCredential
+): boolean {
+  if (active.schemaVersion !== 3 || retained.schemaVersion !== 3) return false
+  const { incognitoBindings: current = [], ...activeExport } = active
+  const { incognitoBindings: previous = [], ...retainedExport } = retained
+  return (
+    ledgerMultichainCredentialEquals(activeExport, retainedExport) &&
+    previous.every(binding =>
+      current.some(item => JSON.stringify(item) === JSON.stringify(binding))
+    )
+  )
+}
+
 export async function readHardwareCredentialEnvelope(
   envelopeValue: V1EncryptedCredentialEnvelope,
   password: string

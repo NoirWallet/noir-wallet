@@ -1,10 +1,7 @@
 import { ShieldProviderError } from '@/core/dapp/shield-provider'
+import { RHEA_MCA_MANAGER } from '@/config/intents'
+import { resolveNearRpcEndpointOptions } from '@/infrastructure/chains/managed-rpc-endpoints'
 import { request } from '@/lib/fetch'
-import {
-  FOUR_MEME_MCA_RPC_FALLBACKS,
-  fourMemeMcaAccountManager,
-  fourMemeNearRpcUrl
-} from './config'
 
 const MCA_FEE_TOKEN_ID = 'zec.omft.near'
 const MCA_PAYMENT_BUFFER_NUMERATOR = 105n
@@ -16,10 +13,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-function mcaRpcUrls(): readonly string[] {
-  return Object.freeze([...new Set([fourMemeNearRpcUrl(), ...FOUR_MEME_MCA_RPC_FALLBACKS])])
-}
-
 async function mcaView(methodName: string, args: unknown): Promise<unknown> {
   const body = {
     jsonrpc: '2.0',
@@ -28,13 +21,13 @@ async function mcaView(methodName: string, args: unknown): Promise<unknown> {
     params: {
       request_type: 'call_function',
       finality: 'final',
-      account_id: fourMemeMcaAccountManager(),
+      account_id: RHEA_MCA_MANAGER,
       method_name: methodName,
       args_base64: btoa(JSON.stringify(args))
     }
   }
   let lastError: unknown
-  for (const url of mcaRpcUrls()) {
+  for (const { url } of resolveNearRpcEndpointOptions('mainnet')) {
     try {
       const payload = asRecord(await request(url, { json: body, errorDetails: false }))
       const result = asRecord(payload?.result)
@@ -61,7 +54,7 @@ export async function readFourMemeMcaAccountId(identityKey: string): Promise<str
     wallet: { EVM: address.replace(/^0x/i, '') }
   })
   if (result === null || result === '') return null
-  const manager = fourMemeMcaAccountManager()
+  const manager = RHEA_MCA_MANAGER
   if (
     typeof result !== 'string' ||
     !(result === manager || result.endsWith(`.${manager}`)) ||

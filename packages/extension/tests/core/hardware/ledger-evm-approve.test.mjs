@@ -106,7 +106,7 @@ async function fixture() {
     credentialRepository,
     network: 'mainnet',
     credentials: {
-      hasUnlockSession: async () => true,
+      getUnlockEpoch: async () => 'unlocked',
       getProvisioningPassword: async () => 'test-ledger-password'
     }
   })

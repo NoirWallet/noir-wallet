@@ -1,10 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useNavigate, useLocation } from '../provider/Router'
-import {
-  prepareWalletStoreForUse,
-  rehydrateWalletStore,
-  useWalletStore
-} from '@/store/wallet-store'
+import { waitForHydration, rehydrateWalletStore, useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { startWalletRefresh } from '@/store/wallet-activity'
 import { useAccountDataStore } from '@/store/account-data-store'
@@ -17,15 +13,22 @@ import {
   didCredentialSessionEnd,
   didCredentialSessionStart
 } from '@/core/wallet/credential-session-state'
+import { sessionEndDestination } from '@/core/wallet/session-end-destination'
 import { getOwnExtensionSenderContext } from '@/lib/runtime-message-security'
 import { getTransactionToastCopy } from '@/lib/transaction-status-copy'
 import { waitForDelayOrAbort, withTimeout } from '@/lib/async-utils'
 import { resolveWalletEntryRoute } from '@/lib/wallet-entry'
+import { readNearImportAccountPage } from '@/core/chains/near/mnemonic-import'
+import {
+  NEAR_NAMED_ACCOUNT_PATH,
+  namedAccountRecoveryPath,
+  readRecoverableNamedAccount
+} from '@/popup/pages/near/near-named-account-client'
 import {
   isExtensionPromptOpen,
   isExtensionPromptPath
 } from '@/popup/services/extension-prompt-surface'
-import { isShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { isPersistentHardwareWalletSurface } from '@/popup/services/shield-hardware-tab'
 
 /**
  * Custom hook for application routing logic
@@ -42,7 +45,7 @@ export function useAppRouting() {
   const hasAnyWallet = hasProjectedWallet || hasCatalogWallet
   const [initializationFailure, setInitializationFailure] = useState(false)
 
-  const { setCurrentAccount, currentWalletId, currentAccountId } = useWalletStore()
+  const { currentWalletId, currentAccountId } = useWalletStore()
   const { autoLockMs, loadSettings } = useSettingsStore()
   const { getPendingNotifications, markAsNotified } = useAccountDataStore()
 
@@ -57,26 +60,51 @@ export function useAppRouting() {
   // Hardware wallet flows (connect/sign) run in a dedicated full tab and must
   // keep their route across init and unlock redirects
   const isHardwareTab = useRef(window.location.hash.includes('/hardware/'))
-  const keepTabRoute = isHardwareTab.current || isShieldHardwareTab(window.location.search)
+  const keepTabRoute =
+    isHardwareTab.current || isPersistentHardwareWalletSurface(window.location.search)
   const isActivationDApp = useRef(window.location.hash.includes('from=dapp'))
   const walletEntryRoute = useRef(resolveWalletEntryRoute(window.location.hash))
 
   const routeToUnlock = useCallback(() => {
-    // Import/create can complete without remounting the app. Read the current
-    // projection as well as the startup catalog when the session ends.
-    if (
-      (!useWalletStore.getState().wallets.length && !hasCatalogWallet) ||
-      location.pathname === '/unlock'
-    ) {
-      return
-    }
-    if (isDApp.current) {
-      window.close()
-      return
-    }
-    const target = `${location.pathname}${location.search || ''}`
-    replace(`/unlock?redirect=${encodeURIComponent(target)}`)
-  }, [hasCatalogWallet, location.pathname, location.search, replace])
+    void (async () => {
+      try {
+        const destinationFor = (
+          presence: Awaited<ReturnType<typeof accountNetworksClient.readPresence>>
+        ) =>
+          sessionEndDestination({
+            wiping: presence.wiping,
+            hasWallet: presence.hasWallet,
+            isDApp: isDApp.current,
+            pathname: pathnameRef.current
+          })
+        const waitUntilSettled = async () => {
+          let presence = await accountNetworksClient.readPresence()
+          let attempt = 0
+          while (destinationFor(presence) === 'wait') {
+            await waitForDelayOrAbort(Math.min(50 * 2 ** Math.min(attempt++, 3), 200))
+            presence = await accountNetworksClient.readPresence()
+          }
+          return presence
+        }
+        const presence = await waitUntilSettled()
+        await rehydrateWalletStore()
+        const destination = destinationFor(presence)
+        if (destination === 'close') {
+          window.close()
+          return
+        }
+        if (destination === 'onboarding') {
+          replace('/onboarding')
+          return
+        }
+        if (destination === 'stay') return
+        const target = `${pathnameRef.current}${location.search || ''}`
+        replace(`/unlock?redirect=${encodeURIComponent(target)}`)
+      } catch (error) {
+        console.error('[useAppRouting] Session routing failed:', error)
+      }
+    })()
+  }, [location.search, replace])
 
   // Auto-lock handler
   const handleAutoLock = useCallback(
@@ -244,11 +272,12 @@ export function useAppRouting() {
    */
   const checkWalletStatus = async () => {
     try {
-      await prepareWalletStoreForUse()
+      await waitForHydration()
       await loadSettings()
 
       const hasRetainedV1Wallet = useWalletStore.getState().wallets.length > 0
       const hasNativeWallet = hasRetainedV1Wallet ? false : await accountNetworksClient.hasWallet()
+      if (hasNativeWallet) await rehydrateWalletStore()
       setHasCatalogWallet(hasNativeWallet)
       if (!hasRetainedV1Wallet && !hasNativeWallet) {
         // Hardware connect tab handles the first-wallet case itself
@@ -310,13 +339,6 @@ export function useAppRouting() {
       }
       await zcashWalletRuntimeClient.initialize()
 
-      {
-        const { currentWalletId: cwid, currentAccountId: caid } = useWalletStore.getState()
-        if (cwid && caid) {
-          setCurrentAccount(cwid, caid)
-        }
-      }
-
       // Save activity time after successful unlock/init
       // This ensures activity time is updated even if user closes popup immediately
       await SecureStorage.saveLastActivityTime()
@@ -329,7 +351,15 @@ export function useAppRouting() {
         (!isDApp.current || isActivationDApp.current) &&
         !keepTabRoute
       ) {
-        replace(walletEntryRoute.current)
+        const entry = walletEntryRoute.current
+        const recovered = isDApp.current
+          ? null
+          : namedAccountRecoveryPath(await readRecoverableNamedAccount(), entry)
+        const importPage =
+          recovered === null && !isDApp.current && (await readNearImportAccountPage()) !== null
+            ? NEAR_NAMED_ACCOUNT_PATH
+            : null
+        replace(recovered ?? importPage ?? entry)
       }
     } catch (error) {
       console.error('[useAppRouting] Initialization error:', error)

@@ -1,5 +1,6 @@
 import { useTranslation } from '@/i18n'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { isIncognitoSetupHandoff } from '@/popup/services/incognito-setup'
 import incognitoWatermark from '@/images/figma-incognito-watermark.svg'
 import { cn } from '@/lib/utils'
 import { InlineError } from '../common/InlineError'
@@ -12,7 +13,8 @@ export function IncognitoSetupButton({
   complete,
   onAddEvmNetwork,
   onRequestSetup,
-  onCompleted
+  onCompleted,
+  autoOpen
 }: {
   readonly className?: string
   readonly disabled?: boolean
@@ -20,10 +22,14 @@ export function IncognitoSetupButton({
   readonly onAddEvmNetwork?: () => void
   readonly onRequestSetup?: () => void
   readonly onCompleted?: () => void
+  readonly autoOpen?: boolean
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (autoOpen && !disabled && (complete || onRequestSetup) && !onAddEvmNetwork) setOpen(true)
+  }, [autoOpen, complete, disabled, onAddEvmNetwork, onRequestSetup])
 
   return (
     <>
@@ -91,6 +97,10 @@ export function IncognitoSetupDialog({
         onCompleted?.()
       }
     } catch (caught) {
+      if (isIncognitoSetupHandoff(caught)) {
+        if (mounted.current) onClose()
+        return
+      }
       if (mounted.current) {
         setError(caught instanceof Error ? caught.message : t('account.enableFailed'))
       }

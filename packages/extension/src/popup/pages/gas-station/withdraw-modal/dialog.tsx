@@ -2,10 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from '@/i18n'
 import { localizeGasStationMessage } from '../localize'
 import { Dialog, DialogContent, DialogTitle } from '../../../components/ui/dialog'
-import { gasStationBalanceScope, gasStationWalletScope } from '@/store/gas-station-store'
+import { gasStationBalanceScope, gasStationNetworkScope } from '@/store/gas-station-store'
+import { isMainWalletWithdrawalAccount } from '@/lib/gas-station-withdrawal-eligibility'
+import { resolveGasStationPrimaryAccountFromCatalog } from '@/lib/gas-station-primary-account'
+import { selectGasStationWithdrawAddresses } from '@/lib/gas-station-withdrawal-addresses'
 import { useGasStationAccountScope } from '../hooks/use-gas-station-account-scope'
 import type { Binding, GasStationChain } from '../api/endpoints'
 import { gasStationApi } from '../api/popup-client'
+import { ensureGasStationAddressBound } from '../ensure-binding'
 import { useBalance } from '../hooks/use-balance'
 import { useChains } from '../hooks/use-chains'
 import { useWithdraw } from '../hooks/use-withdraw'
@@ -23,9 +27,6 @@ const units = (value: string): bigint => {
     BigInt((fraction + '000000').slice(0, 6))
   return negative ? -magnitude : magnitude
 }
-const normalize = (family: string, address: string) =>
-  family === 'evm' || family === 'near' ? address.toLowerCase() : address
-
 export function GasStationWithdrawDialog({
   open,
   onOpenChange,
@@ -36,20 +37,27 @@ export function GasStationWithdrawDialog({
   onUpdate?: () => void
 }) {
   const { t } = useTranslation()
-  const { activeAccount, contextChanging, walletId, accountId, network } =
+  const { activeAccount, catalog, contextChanging, walletId, accountId, network } =
     useGasStationAccountScope()
+  const canWithdraw =
+    !!activeAccount &&
+    isMainWalletWithdrawalAccount({
+      mainKeyDomainId: resolveGasStationPrimaryAccountFromCatalog(catalog)?.walletId,
+      keyDomainId: activeAccount.walletId
+    })
   const scope =
     !contextChanging &&
+    canWithdraw &&
     activeAccount?.walletId === walletId &&
     activeAccount.accountId === accountId &&
     walletId &&
     accountId
       ? gasStationBalanceScope(network, walletId, accountId)
       : null
-  const balanceScope = walletId ? gasStationWalletScope(network, walletId) : null
+  const balanceScope = walletId ? gasStationNetworkScope(network) : null
   const { chains } = useChains(gasStationApi)
   const { balance, refresh: refreshBalance } = useBalance(open ? gasStationApi : null, balanceScope)
-  const withdrawal = useWithdraw(scope, open, () => {
+  const withdrawal = useWithdraw(scope, open && canWithdraw, () => {
     void refreshBalance()
     onUpdate?.()
   })
@@ -89,9 +97,7 @@ export function GasStationWithdrawDialog({
               activeAccount.networks
                 .filter(item => item.chain.family === chain.chain_family)
                 .flatMap(item =>
-                  item.addresses
-                    .filter(address => address.privacy === 'transparent')
-                    .map(address => normalize(chain.chain_family, address.value))
+                  selectGasStationWithdrawAddresses(chain.chain_family, item.addresses)
                 )
             )
           ],
@@ -104,13 +110,46 @@ export function GasStationWithdrawDialog({
     }
     const controller = new AbortController()
     setBindings(null)
+    setError('')
     void gasStationApi
       .bindings(
         addresses.map(value => `${chain.chain_family}:${value}`),
         controller.signal
       )
-      .then(result => {
-        if (!controller.signal.aborted) setBindings(result.items)
+      .then(async result => {
+        if (controller.signal.aborted) return
+        const unbound = addresses.filter(
+          address =>
+            !result.items.some(
+              item =>
+                item.bound && item.chain_family === chain.chain_family && item.address === address
+            )
+        )
+        if (unbound.length === 0 || !scope) {
+          setBindings(result.items)
+          return
+        }
+        try {
+          for (const address of unbound) {
+            await ensureGasStationAddressBound({
+              scope,
+              family: chain.chain_family as 'evm' | 'solana' | 'near',
+              address,
+              api: gasStationApi,
+              signal: controller.signal
+            })
+          }
+          const verified = await gasStationApi.bindings(
+            addresses.map(value => `${chain.chain_family}:${value}`),
+            controller.signal
+          )
+          if (!controller.signal.aborted) setBindings(verified.items)
+        } catch {
+          if (!controller.signal.aborted) {
+            setBindings(result.items)
+            setError('Unable to bind this address')
+          }
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setError('Unable to verify bound addresses')

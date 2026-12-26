@@ -7,7 +7,6 @@ import type { AssetRegistry } from '@/core/chains/registry'
 import type { ChainId } from '@/core/chains/domain'
 import { parseKeyDomainId, type SigningSummary } from '@/core/keyring/domain'
 import {
-  parseSigningCommandId,
   type PreparedSigningCommand,
   type SigningCommandId,
   type SigningResult
@@ -48,8 +47,6 @@ import {
   buildEvmSpeedUpTransaction,
   buildEvmTransfer,
   computeEvmSigningPayloadFingerprint,
-  createEvmSigningPreparePayload,
-  createEvmSigningSummary,
   EvmTransactionError,
   estimateBuiltEvmTransactionFee,
   estimateEvmContractCallFee,
@@ -82,33 +79,22 @@ import {
 } from './evm-rpc-client'
 import {
   assertSignedEvmTransactionMatchesPrepared,
-  createKeystoneSignedEvmTransaction,
-  serializePreparedEvmUnsignedTransaction
+  createSignedEvmTransaction
 } from './evm-signed-transaction'
 import {
-  createKeystoneEthereumSignRequest,
-  parseKeystoneEthereumSignatureCborBase64
-} from '@/lib/keystone'
-import { bytesToBase64, hexToBytes } from '@/lib/bytes'
-import type { LedgerEvmSigningRequest } from '@/lib/ledger/evm'
+  validateSigningAccount,
+  transactionInteraction,
+  type ResolveTransactionSigner,
+  type ExternalTransactionView,
+  encodeSigningPayload
+} from '@/infrastructure/keyring/evm-transfer-signing'
+import {
+  prepareEvmTransactionCommand,
+  type EvmTransferSigningPort
+} from '@/infrastructure/keyring/evm-transaction-signing'
+import { keccak256, type Hex } from 'viem'
 
-export interface EvmTransferSigningPort {
-  readonly prepare: (
-    keyDomainId: ChainAccount['scope']['keyDomainId'],
-    payload: ReturnType<typeof createEvmSigningPreparePayload>,
-    signal?: AbortSignal
-  ) => Promise<PreparedSigningCommand>
-  readonly confirm: (
-    keyDomainId: ChainAccount['scope']['keyDomainId'],
-    commandId: SigningCommandId,
-    signal?: AbortSignal
-  ) => Promise<SigningResult>
-  readonly cancel: (
-    keyDomainId: ChainAccount['scope']['keyDomainId'],
-    commandId: SigningCommandId,
-    signal?: AbortSignal
-  ) => Promise<void>
-}
+export type { EvmTransferSigningPort } from '@/infrastructure/keyring/evm-transaction-signing'
 
 type EvmTransferRpc = EvmTransactionRpc &
   EvmBroadcastRpc &
@@ -145,7 +131,7 @@ export interface PrepareEvmTransferInput {
   readonly feeTier?: NetworkFeeTier
   readonly stationPaysGas?: boolean
   readonly gasStationBuffer?: boolean
-  readonly signingMode?: 'internal' | 'keystone' | 'ledger'
+  readonly signingMode?: 'internal' | 'external'
   readonly externalSigner?: Omit<EvmExternalSignerBinding, 'requestId'>
   readonly signal?: AbortSignal
   readonly replacementOf?: Readonly<{
@@ -173,11 +159,22 @@ export interface EvmNonceRecoveryState {
   readonly transactionId?: TransactionId
 }
 
+interface LocalNonceQueue {
+  readonly chainId: ChainId
+  readonly sender: string
+  readonly terminal: readonly TransactionGraph[]
+  readonly candidates: readonly {
+    nonce: bigint
+    hash: string | undefined
+    knownNonMined: boolean
+  }[]
+}
+
 export interface PrepareEvmCancelInput {
   readonly chainAccount: ChainAccount
   readonly originalTransactionId: TransactionId
   readonly executionAccount?: PeaEvmExecutionAccount
-  readonly signingMode?: 'internal' | 'keystone' | 'ledger'
+  readonly signingMode?: 'internal' | 'external'
   readonly externalSigner?: Omit<EvmExternalSignerBinding, 'requestId'>
   readonly feeSelection?: EvmFeeSelection
   readonly signal?: AbortSignal
@@ -189,9 +186,12 @@ export interface PreparedEvmTransferApproval {
 }
 
 export interface ContinueEvmTransferInput {
+  readonly authorize?: () => Promise<void>
+  readonly validateProtocol?: (binding: RheaSwapTransactionBinding) => Promise<void>
   readonly scope: TransactionAccountScope
   readonly transactionId: TransactionId
   readonly signal?: AbortSignal
+  readonly resolveExternalSigner?: ResolveTransactionSigner
 }
 
 export interface ApproveEvmTransferInput extends ContinueEvmTransferInput {
@@ -214,9 +214,7 @@ export interface EvmExternalSignatureRequired {
 
 export type EvmTransferApprovalResult = EvmTransferSubmission | EvmExternalSignatureRequired
 
-export interface EvmExternalSigningRequest {
-  readonly vendor?: 'keystone' | 'ledger'
-  readonly ledgerRequest?: LedgerEvmSigningRequest
+export interface EvmExternalSigningRequest extends ExternalTransactionView {
   readonly transactionId: TransactionId
   readonly scope: TransactionAccountScope
   readonly summary: SigningSummary
@@ -233,7 +231,7 @@ export interface SubmitEvmExternalSignatureInput extends ContinueEvmTransferInpu
   readonly signatureCborBase64: string
 }
 
-const KEYSTONE_EVM_SIGNING_TTL_MS = 10 * 60 * 1000
+const EXTERNAL_SIGNING_TTL_MS = 10 * 60 * 1000
 
 function nonceQueueUnavailable(): EvmTransactionError {
   return new EvmTransactionError('nonce-queue-unavailable', 'Unable to verify the EVM send queue')
@@ -408,29 +406,6 @@ export class EvmTransferOrchestrator {
               maxPriorityFeePerGasWei: evm.maxPriorityFeePerGasWei
             }
           })
-    return estimateBuiltEvmTransactionFee(prepared)
-  }
-
-  async estimateNonceRecoveryFee(input: {
-    readonly chainAccount: ChainAccount
-    readonly executionAccount?: PeaEvmExecutionAccount
-    readonly feeSelection?: EvmFeeSelection
-  }): Promise<EvmFeeEstimate> {
-    const state = await this.getNonceRecovery(input)
-    if (state?.action !== 'fill-gap') {
-      throw new EvmTransactionError('stale-nonce', 'No EVM nonce gap remains')
-    }
-    const prepared = await buildEvmNonceRecoveryTransaction({
-      chainId: input.chainAccount.scope.chainId,
-      chainAccount: input.chainAccount,
-      ...(input.executionAccount === undefined ? {} : { executionAccount: input.executionAccount }),
-      assets: this.assets,
-      rpc: this.rpc,
-      nonce: state.pendingNonce,
-      feeSelection: input.feeSelection,
-      estimateOnly: true,
-      now: this.now
-    })
     return estimateBuiltEvmTransactionFee(prepared)
   }
 
@@ -624,11 +599,15 @@ export class EvmTransferOrchestrator {
       input.executionAccount ?? parseEvmAccountBinding(input.chainAccount, chainId)
     ).address.toLowerCase()
     const scope = normalizeScope(input.chainAccount.scope)
-    const queue = await this.readNonceQueue(scope, chainId, sender)
+    const local = await this.loadLocalNonceQueue(scope, chainId, sender)
+    let queue = local.candidates.length ? await this.readNonceQueue(local) : null
     for (const pending of await this.pendingStore.list()) {
       if (pending.phase !== 'signed' || !scopesMatch(pending.scope, scope)) continue
       const graph = await this.pendingStore.getReviewGraph(pending.transactionId)
-      if (!graph || this.graphNonce(graph, chainId, sender) !== queue.nextNonce) continue
+      const nonce = graph && this.graphNonce(graph, chainId, sender)
+      if (nonce === null) continue
+      queue ??= await this.readNonceQueue(local)
+      if (nonce !== queue.nextNonce) continue
       return Object.freeze({
         chainId,
         pendingNonce: queue.nextNonce.toString(),
@@ -637,6 +616,7 @@ export class EvmTransferOrchestrator {
         transactionId: pending.transactionId
       })
     }
+    if (!queue) return null
     if (queue.uncertainHead) throw nonceQueueUnavailable()
     if (queue.gapHighest === null) return null
     return Object.freeze({
@@ -651,7 +631,7 @@ export class EvmTransferOrchestrator {
     readonly chainAccount: ChainAccount
     readonly executionAccount?: PeaEvmExecutionAccount
     readonly feeSelection?: EvmFeeSelection
-    readonly signingMode?: 'internal' | 'keystone' | 'ledger'
+    readonly signingMode?: 'internal' | 'external'
     readonly externalSigner?: Omit<EvmExternalSignerBinding, 'requestId'>
   }): Promise<PreparedEvmTransferApproval> {
     const state = await this.getNonceRecovery(input)
@@ -698,6 +678,15 @@ export class EvmTransferOrchestrator {
     }
     if (input.nearIntentsBinding && input.rheaSwapBinding) {
       throw new Error('EVM transaction cannot bind multiple protocols')
+    }
+    if (
+      input.nearIntentsBinding &&
+      input.nearIntentsBinding.refundAddress.toLowerCase() !== sender.toLowerCase()
+    ) {
+      throw new Error('EVM refund address does not match the selected account')
+    }
+    if ((input.signingMode === 'external') !== Boolean(input.externalSigner)) {
+      throw new Error('Missing or unexpected EVM signer binding')
     }
     if (isContractCall && input.nearIntentsBinding) {
       throw new Error('EVM contract calls cannot bind a Near Intents transfer')
@@ -808,78 +797,35 @@ export class EvmTransferOrchestrator {
                 reviewedFeeBudget: input.reviewedFeeBudget
               })
             : await buildEvmTransfer({ ...sharedBuildInput, intent: input.intent })
-    const expectedFingerprint = await computeEvmSigningPayloadFingerprint(prepared.transaction)
-    let externalSigner: EvmExternalSignerBinding | null = null
-    const signing =
-      input.signingMode === 'keystone' || input.signingMode === 'ledger'
-        ? await (async (): Promise<PreparedSigningCommand> => {
-            if (!input.externalSigner) {
-              throw new Error('Hardware EVM signing requires an authenticated public account')
-            }
-            const requestId = this.createExternalRequestId()
-            externalSigner = Object.freeze({
-              ...input.externalSigner,
-              vendor: input.signingMode === 'ledger' ? 'ledger' : 'keystone',
-              requestId
-            })
-            const unsignedTransactionHex = serializePreparedEvmUnsignedTransaction(prepared)
-            const request =
-              input.signingMode === 'ledger'
-                ? null
-                : createKeystoneEthereumSignRequest({
-                    requestId,
-                    unsignedTransactionHex,
-                    chainId: Number(prepared.transaction.chainId),
-                    derivationPath: input.externalSigner.derivationPath,
-                    masterFingerprintHex: input.externalSigner.masterFingerprintHex!,
-                    address: input.externalSigner.address
-                  })
-            return Object.freeze({
-              commandId: parseSigningCommandId(
-                `signing-command:${input.signingMode}-evm:${requestId}`
-              ),
-              chainId: prepared.chainId,
-              operation: 'transaction' as const,
-              summary: await createEvmSigningSummary(prepared),
-              payloadFingerprint: Object.freeze({
-                algorithm: 'sha256' as const,
-                digestHex: expectedFingerprint
-              }),
-              execution: Object.freeze({
-                kind: 'external' as const,
-                request: Object.freeze({
-                  encoding: 'base64' as const,
-                  value: request?.cborBase64 ?? bytesToBase64(hexToBytes(unsignedTransactionHex))
-                })
-              }),
-              expiresAt: this.timestamp() + KEYSTONE_EVM_SIGNING_TTL_MS
-            })
-          })()
-        : await this.signer.prepare(
-            input.chainAccount.scope.keyDomainId,
-            createEvmSigningPreparePayload(
-              prepared,
-              input.executionAccount === undefined ? 'main' : 'private'
-            ),
-            input.signal
-          )
-    try {
-      await assertEvmSigningSummaryMatchesPrepared(prepared, signing.summary)
-      if (
-        signing.summary.review.level === 'blocked' ||
-        signing.expiresAt <= this.now() ||
-        signing.payloadFingerprint.digestHex !== expectedFingerprint
-      ) {
-        throw new Error('EVM signing request cannot be approved')
-      }
-    } catch {
-      await this.cancelPreparedSigning(
-        input.chainAccount.scope.keyDomainId,
-        signing,
-        input.signal
-      ).catch(() => {})
-      throw new Error('EVM signing request cannot be approved')
+    const mode = input.executionAccount === undefined ? 'main' : 'private'
+    const externalSigner = input.externalSigner
+      ? Object.freeze({ ...input.externalSigner, requestId: this.createExternalRequestId() })
+      : null
+    if (
+      externalSigner &&
+      (externalSigner.address !== prepared.from.toLowerCase() ||
+        (externalSigner.mode ?? 'main') !== mode)
+    ) {
+      throw new Error('Hardware EVM signing requires an authenticated account')
     }
+    const signing = await prepareEvmTransactionCommand({
+      signer: this.signer,
+      keyDomainId: input.chainAccount.scope.keyDomainId,
+      prepared,
+      mode,
+      signal: input.signal,
+      now: this.now,
+      external: externalSigner
+        ? {
+            commandId: 'signing-command:external-evm:' + externalSigner.requestId,
+            expiresAt: this.timestamp() + EXTERNAL_SIGNING_TTL_MS,
+            request: {
+              encoding: 'base64',
+              value: encodeSigningPayload(prepared, externalSigner)
+            }
+          }
+        : undefined
+    })
 
     const id = this.createId()
     const transactionId = input.existingTransactionId ?? parseTransactionId(`transaction:evm:${id}`)
@@ -1040,12 +986,11 @@ export class EvmTransferOrchestrator {
     }
   }
 
-  private async readNonceQueue(
+  private async loadLocalNonceQueue(
     scope: TransactionAccountScope,
     chainId: ChainId,
-    sender: string,
-    signal?: AbortSignal
-  ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
+    sender: string
+  ): Promise<LocalNonceQueue> {
     const [persisted, terminal] = await Promise.all([
       this.repository.list({
         scope,
@@ -1073,6 +1018,13 @@ export class EvmTransferOrchestrator {
         }
       ]
     })
+    return { chainId, sender, terminal, candidates }
+  }
+
+  private async readNonceQueue(
+    { chainId, sender, terminal, candidates }: LocalNonceQueue,
+    signal?: AbortSignal
+  ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
     const observe = async (rpc: EvmNonceQueueRpc) => {
       const queue = await this.observeNonceQueue(rpc, sender, candidates, signal)
       for (const graph of terminal) {
@@ -1115,7 +1067,7 @@ export class EvmTransferOrchestrator {
   private async observeNonceQueue(
     rpc: EvmNonceQueueRpc,
     sender: string,
-    candidates: readonly { nonce: bigint; hash: string | undefined; knownNonMined: boolean }[],
+    candidates: LocalNonceQueue['candidates'],
     signal?: AbortSignal
   ): Promise<{ nextNonce: bigint; gapHighest: bigint | null; uncertainHead: boolean }> {
     const pendingNonce = BigInt(await rpc.getPendingNonce(sender, signal))
@@ -1189,7 +1141,8 @@ export class EvmTransferOrchestrator {
     protectedTransactionId?: TransactionId,
     ignoredTransactionId?: TransactionId
   ): Promise<string> {
-    const queue = await this.readNonceQueue(scope, chainId, sender, signal)
+    const local = await this.loadLocalNonceQueue(scope, chainId, sender)
+    const queue = await this.readNonceQueue(local, signal)
     if (queue.uncertainHead) {
       throw nonceQueueUnavailable()
     }
@@ -1320,6 +1273,14 @@ export class EvmTransferOrchestrator {
     return this.pendingStore.clear()
   }
 
+  async clearActivity(scopeValue: TransactionAccountScope, chainId: ChainId): Promise<number> {
+    const scope = normalizeScope(scopeValue)
+    const protectedTransactionIds = (await this.pendingStore.list())
+      .filter(candidate => scopesMatch(candidate.scope, scope))
+      .map(candidate => candidate.transactionId)
+    return this.repository.pruneEvmActivity(scope, chainId, protectedTransactionIds)
+  }
+
   cancelAllAwaitingApprovals(signal?: AbortSignal): Promise<number> {
     return this.cancelAwaitingApprovals(() => true, signal)
   }
@@ -1335,7 +1296,7 @@ export class EvmTransferOrchestrator {
       throw new Error('EVM transfer is already signed; resume its broadcast instead')
     }
     return this.runSenderApprovalExclusive(
-      `${pending.prepared.chainId}:${pending.prepared.from.toLowerCase()}`,
+      this.senderKey(pending.prepared.chainId, pending.prepared.from),
       () => this.approveExclusive(input)
     )
   }
@@ -1372,10 +1333,10 @@ export class EvmTransferOrchestrator {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('Pending EVM transfer integrity check failed')
     }
-    const rheaBinding = currentGraph.root.intent?.protocol
-    if (rheaBinding?.provider === 'rhea-cross-chain-dex' && rheaBinding.expiresAt <= this.now()) {
+    const protocol = currentGraph.root.intent?.protocol
+    if (protocol && protocol.expiresAt <= this.now()) {
       await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('RHEA Swap quote expired')
+      throw new Error('Swap quote expired')
     }
 
     let graph = this.transitionReviewGraph(pending, currentGraph, 'approved')
@@ -1385,15 +1346,13 @@ export class EvmTransferOrchestrator {
     try {
       await this.assertApprovalNonce(pending, currentGraph, input.signal)
     } catch (error) {
-      if (
-        error instanceof EvmTransactionError &&
-        (error.code === 'stale-nonce' || error.code === 'nonce-recovery-required')
-      ) {
+      if (error instanceof EvmTransactionError && error.code === 'stale-nonce') {
         await this.failAwaitingApproval(pending, input.signal)
       }
       throw error
     }
 
+    await validateSigningAccount(input, pending.externalSigner)
     if (pending.signingExecution.kind === 'external') {
       if (pending.externalSigner === null) {
         await this.failAwaitingApproval(pending, input.signal)
@@ -1402,6 +1361,7 @@ export class EvmTransferOrchestrator {
       const externalPending: AwaitingExternalSignatureEvmTransfer = Object.freeze({
         ...pending,
         phase: 'awaiting-external-signature',
+        ...(input.authorize && { requiresAuthorization: true as const }),
         signingExecution: pending.signingExecution,
         externalSigner: pending.externalSigner
       })
@@ -1458,6 +1418,7 @@ export class EvmTransferOrchestrator {
       throw new Error('Signed EVM transaction failed integrity validation', { cause: error })
     }
 
+    await input.authorize?.()
     const signedPending: SignedPendingEvmTransfer = Object.freeze({
       schemaVersion: 2,
       phase: 'signed',
@@ -1479,7 +1440,7 @@ export class EvmTransferOrchestrator {
       throw new Error('Signed EVM transaction could not be persisted', { cause: error })
     }
     graph = await this.persistSignedGraph(signedPending, graph)
-    return this.broadcast(signedPending, input.signal, graph)
+    return this.broadcast(signedPending, input, graph)
   }
 
   private async assertApprovalNonce(
@@ -1489,12 +1450,8 @@ export class EvmTransferOrchestrator {
   ): Promise<void> {
     const prepared = pending.prepared
     if (prepared.kind === 'nonce-recovery') {
-      const queue = await this.readNonceQueue(
-        pending.scope,
-        prepared.chainId,
-        prepared.from,
-        signal
-      )
+      const local = await this.loadLocalNonceQueue(pending.scope, prepared.chainId, prepared.from)
+      const queue = await this.readNonceQueue(local, signal)
       const currentNonce = queue.nextNonce.toString()
       if (queue.gapHighest === null || currentNonce !== prepared.transaction.nonce) {
         throw new EvmTransactionError('stale-nonce', 'EVM nonce recovery state changed')
@@ -1675,9 +1632,7 @@ export class EvmTransferOrchestrator {
     return graph
   }
 
-  async getExternalSigningRequest(
-    input: ContinueEvmTransferInput
-  ): Promise<EvmExternalSigningRequest | null> {
+  async readExternalSigning(input: ContinueEvmTransferInput) {
     const scope = normalizeScope(input.scope)
     const transactionId = parseTransactionId(input.transactionId)
     const pending = await this.readPending(scope, transactionId)
@@ -1687,6 +1642,9 @@ export class EvmTransferOrchestrator {
       pending.phase !== 'awaiting-external-signature'
     ) {
       return null
+    }
+    if (Boolean(pending.requiresAuthorization) !== Boolean(input.authorize)) {
+      throw new Error('EVM signing authorization does not match the request')
     }
     if (this.timestamp() >= pending.expiresAt) {
       await this.failAwaitingApproval(pending, input.signal)
@@ -1697,22 +1655,27 @@ export class EvmTransferOrchestrator {
       await this.failAwaitingApproval(pending, input.signal)
       throw new Error('Pending EVM transfer integrity check failed')
     }
+    const signer = await validateSigningAccount(input, pending.externalSigner)
+    const protocol = graph.root.intent?.protocol
+    if (protocol?.provider === 'rhea-cross-chain-dex') await input.validateProtocol?.(protocol)
+    if (protocol && protocol.expiresAt <= this.now()) {
+      await this.failAwaitingApproval(pending, input.signal)
+      throw new Error('Swap quote expired')
+    }
+    return { pending, graph, interaction: transactionInteraction(pending, signer) }
+  }
+
+  async getExternalSigningRequest(
+    input: ContinueEvmTransferInput
+  ): Promise<EvmExternalSigningRequest | null> {
+    const current = await this.readExternalSigning(input)
+    if (!current) return null
+    const { pending } = current
     return Object.freeze({
       transactionId: pending.transactionId,
       scope: pending.scope,
       summary: pending.signingSummary,
-      request: pending.signingExecution.request,
-      ...(pending.externalSigner.vendor === 'ledger' ? { vendor: 'ledger' as const } : {}),
-      ...(pending.externalSigner.vendor === 'ledger'
-        ? {
-            ledgerRequest: Object.freeze({
-              kind: 'transaction' as const,
-              derivationPath: pending.externalSigner.derivationPath,
-              expectedAddress: pending.externalSigner.address,
-              unsignedTransactionHex: serializePreparedEvmUnsignedTransaction(pending.prepared)
-            })
-          }
-        : {}),
+      ...current.interaction.view(),
       payloadFingerprint: pending.payloadFingerprint,
       expiresAt: pending.expiresAt
     })
@@ -1721,48 +1684,58 @@ export class EvmTransferOrchestrator {
   async submitExternalSignature(
     input: SubmitEvmExternalSignatureInput
   ): Promise<EvmTransferSubmission> {
-    const scope = normalizeScope(input.scope)
-    const transactionId = parseTransactionId(input.transactionId)
-    const pending = await this.readPending(scope, transactionId)
-    if (
-      !pending ||
-      !scopesMatch(pending.scope, scope) ||
-      pending.phase !== 'awaiting-external-signature'
-    ) {
+    const pending = await this.readPending(
+      normalizeScope(input.scope),
+      parseTransactionId(input.transactionId)
+    )
+    if (pending?.phase !== 'awaiting-external-signature')
       throw new Error('Pending external EVM signing request was not found')
-    }
+    return this.runSenderApprovalExclusive(
+      this.senderKey(pending.prepared.chainId, pending.prepared.from),
+      async () => {
+        const current = await this.readExternalSigning(input)
+        if (!current)
+          throw new Error('Pending external EVM signing request was not found or expired')
+        return this.completeExternalSigning(
+          input,
+          current.pending,
+          current.graph,
+          current.interaction.decode
+        )
+      }
+    )
+  }
+
+  private async completeExternalSigning(
+    input: SubmitEvmExternalSignatureInput,
+    pending: AwaitingExternalSignatureEvmTransfer,
+    currentGraph: TransactionGraph,
+    decode: (response: string) => string
+  ): Promise<EvmTransferSubmission> {
     if (
       !/^[0-9a-f]{64}$/.test(input.payloadFingerprint) ||
       input.payloadFingerprint !== pending.payloadFingerprint
     ) {
       throw new Error('External EVM signature payload fingerprint does not match')
     }
-    if (this.timestamp() >= pending.expiresAt) {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('EVM signing request expired')
-    }
-    const currentGraph = await this.requireReviewGraph(pending)
-    if (!(await this.pendingIntegrityMatchesGraph(pending, currentGraph))) {
-      await this.failAwaitingApproval(pending, input.signal)
-      throw new Error('Pending EVM transfer integrity check failed')
-    }
     await this.assertApprovalNonce(pending, currentGraph, input.signal)
-    let signed: Awaited<ReturnType<typeof createKeystoneSignedEvmTransaction>>
+    let signed: Awaited<ReturnType<typeof createSignedEvmTransaction>>
     try {
-      const signatureHex =
-        pending.externalSigner.vendor === 'ledger'
-          ? input.signatureCborBase64
-          : (() => {
-              const response = parseKeystoneEthereumSignatureCborBase64(input.signatureCborBase64)
-              if (response.requestId !== pending.externalSigner.requestId) {
-                throw new Error('Keystone EVM signature request ID does not match')
-              }
-              return response.signatureHex
-            })()
-      signed = await createKeystoneSignedEvmTransaction(pending.prepared, signatureHex)
+      const signatureHex = pending.requiresAuthorization
+        ? input.signatureCborBase64
+        : decode(input.signatureCborBase64)
+      signed = await createSignedEvmTransaction(pending.prepared, signatureHex)
     } catch (error) {
       await this.failConsumedSigning(pending)
       throw error
+    }
+    await validateSigningAccount(input, pending.externalSigner)
+    if (
+      this.now() >=
+      Math.min(pending.expiresAt, currentGraph.root.intent?.protocol?.expiresAt ?? Infinity)
+    ) {
+      await this.failConsumedSigning(pending)
+      throw new Error('EVM signing request expired')
     }
     const signedPending: SignedPendingEvmTransfer = Object.freeze({
       schemaVersion: 2,
@@ -1770,6 +1743,7 @@ export class EvmTransferOrchestrator {
       transactionId: pending.transactionId,
       segmentId: pending.segmentId,
       scope: pending.scope,
+      externalSigner: pending.externalSigner,
       rawTransaction: signed.rawTransaction,
       transactionHash: signed.transactionHash,
       signedAt: this.timestamp()
@@ -1786,30 +1760,59 @@ export class EvmTransferOrchestrator {
       throw new Error('Signed EVM transaction could not be persisted')
     }
     const graph = await this.persistSignedGraph(signedPending, signedGraph)
-    return this.broadcast(signedPending, input.signal, graph)
+    return this.broadcast(signedPending, input, graph)
   }
 
   async resumeBroadcast(input: ContinueEvmTransferInput): Promise<EvmTransferSubmission> {
     const scope = normalizeScope(input.scope)
     const transactionId = parseTransactionId(input.transactionId)
     const pending = await this.readPending(scope, transactionId)
-    if (!pending || !scopesMatch(pending.scope, scope) || pending.phase !== 'signed') {
-      throw new Error('Signed EVM transfer was not found')
+    if (pending && scopesMatch(pending.scope, scope) && pending.phase === 'signed') {
+      return this.broadcast(pending, input)
     }
-    return this.broadcast(pending, input.signal)
+    if (!pending) {
+      const graph = await this.repository.get(scope, transactionId)
+      const origin = graph?.segments.find(segment => segment.role === 'origin')
+      if (
+        graph &&
+        origin &&
+        origin.status !== 'failed' &&
+        hasReachedTransactionStatus(origin.status, 'broadcast')
+      ) {
+        return Object.freeze({ status: 'broadcast', graph })
+      }
+    }
+    throw new Error('Signed EVM transfer was not found')
   }
 
   private async broadcast(
     pending: SignedPendingEvmTransfer,
-    signal?: AbortSignal,
+    input: ContinueEvmTransferInput,
     currentGraph?: TransactionGraph
   ): Promise<EvmTransferSubmission> {
+    const { signal } = input
     const signedGraph = await this.persistSignedGraph(pending, currentGraph)
     const origin = signedGraph.segments.find(segment => segment.id === pending.segmentId)
     if (origin?.status === 'failed' || origin?.status === 'final') {
       await this.pendingStore.delete(pending.transactionId)
       throw new EvmTransactionError('stale-nonce', 'The signed EVM transaction is already terminal')
     }
+    if (pending.externalSigner) {
+      const sender = signedGraph.root.intent?.sender
+      if (
+        sender?.address.toLowerCase() !== pending.externalSigner.address ||
+        origin?.target.kind !== 'onchain' ||
+        origin.target.chainId !== sender.chainId ||
+        keccak256(pending.rawTransaction as Hex) !== pending.transactionHash
+      ) {
+        throw new Error('Signed EVM transaction does not match the reviewed hardware account')
+      }
+    }
+    await validateSigningAccount(
+      input,
+      pending.externalSigner,
+      signedGraph.root.intent?.sender?.address
+    )
     let accepted = false
     let broadcastError: unknown
     try {
@@ -1966,10 +1969,16 @@ export class EvmTransferOrchestrator {
         : intent?.primaryAmount?.assetId === pending.prepared.assetId &&
           intent.primaryAmount.amountRaw === pending.prepared.amountRaw
     const protocolMatchesPrepared =
-      rheaBinding === undefined ||
-      (rheaBinding.origin.chainId === pending.prepared.chainId &&
-        rheaBinding.sender === pending.prepared.from &&
-        rheaBinding.sourceTarget === pending.prepared.recipient)
+      intent?.protocol?.provider === 'near-intents'
+        ? intent.protocol.refundAddress.toLowerCase() === pending.prepared.from.toLowerCase() &&
+          intent.protocol.depositAddress.toLowerCase() ===
+            pending.prepared.recipient.toLowerCase() &&
+          intent.protocol.origin.chainId === pending.prepared.chainId &&
+          intent.protocol.origin.assetId === pending.prepared.assetId
+        : rheaBinding === undefined ||
+          (rheaBinding.origin.chainId === pending.prepared.chainId &&
+            rheaBinding.sender === pending.prepared.from &&
+            rheaBinding.sourceTarget === pending.prepared.recipient)
     return (
       graph.root.id === pending.transactionId &&
       scopesMatch(graph.root.scope, pending.scope) &&

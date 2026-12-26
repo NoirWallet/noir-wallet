@@ -186,6 +186,7 @@ export const dappMessages = {
     '此網站將能查看所有已選帳戶的地址和餘額，並可將這些帳戶相互關聯。'
   ],
   addNetwork: ['Add network', '네트워크 추가', '新增網路'],
+  addAndSwitch: ['Add & Switch', '추가 및 전환', '新增並切換'],
   switchNetwork: ['Switch network', '네트워크 전환', '切換網路'],
   confirmSwitchNetwork: ['Switch Network', '네트워크 전환', '切換網路'],
   unknownNetwork: ['Unknown network', '알 수 없는 네트워크', '未知網路'],

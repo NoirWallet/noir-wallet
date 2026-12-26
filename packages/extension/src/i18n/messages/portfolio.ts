@@ -47,9 +47,9 @@ export const portfolioMessages = {
   ],
   minimumDeposit: ['Minimum deposit $1', '최소 입금액 $1', '最低存入金額為 1 美元'],
   minimumOnNetwork: [
-    'Minimum deposit $1 (at least {amount} {symbol} on this network)',
-    '최소 입금액 $1(이 네트워크에서는 최소 {amount} {symbol})',
-    '最低存入金額為 1 美元（此網路至少須存入 {amount} {symbol}）'
+    'Minimum deposit {usd} (at least {amount} {symbol} on this network)',
+    '최소 입금액 {usd}(이 네트워크에서는 최소 {amount} {symbol})',
+    '最低存入金額為 {usd}（此網路至少須存入 {amount} {symbol}）'
   ],
   exactDeposit: [
     'Send exactly {amount} {symbol}',
@@ -76,6 +76,10 @@ export const portfolioMessages = {
   ],
   copyMemo: ['Copy memo', '메모 복사', '複製備註'],
   aboutRefund: ['About refund address', '환불 주소 정보', '關於退款地址'],
+  refundPlaceholderNear: ['NEAR account', 'NEAR 계정', 'NEAR 帳戶'],
+  refundPlaceholderEvm: ['EVM address', 'EVM 주소', 'EVM 地址'],
+  refundPlaceholderZcash: ['Transparent Zcash address', '투명 Zcash 주소', '透明 Zcash 地址'],
+  refundPlaceholderSolana: ['Solana address', 'Solana 주소', 'Solana 地址'],
   refundInfo: [
     'If this deposit cannot complete, funds return to this address on the sending network.',
     '입금이 완료되지 않으면 보낸 네트워크의 이 주소로 자금이 반환됩니다.',

@@ -10,7 +10,13 @@ const scope = Object.freeze({
   accountId: 'account:active'
 })
 
-function controller(chainId, calls) {
+function originChainId(graph) {
+  return graph?.segments?.find(
+    segment => segment.role === 'origin' && segment.target?.kind === 'onchain'
+  )?.target.chainId
+}
+
+function controller(chainId, calls, graphsById = new Map(), resumeFailureByChain = new Map()) {
   return {
     estimateTransferFee: async intent => {
       calls.push(['estimate-transfer', chainId, intent.assetId])
@@ -59,6 +65,16 @@ function controller(chainId, calls) {
     },
     resumeBroadcast: async transactionId => {
       calls.push(['resume', chainId, transactionId])
+      const failure = resumeFailureByChain.get(chainId)
+      if (failure) throw failure
+      const graph = graphsById.get(transactionId)
+      if (graph) {
+        const graphChainId = originChainId(graph)
+        if (graphChainId !== chainId) {
+          throw new Error('Signed EVM transfer was not found')
+        }
+        return { status: 'broadcast', graph }
+      }
       return { status: 'broadcast', graph: { root: { id: transactionId } } }
     },
     cancelAwaitingApprovalsForScope: async value => {
@@ -80,13 +96,18 @@ function controller(chainId, calls) {
   }
 }
 
-function createRouter(pendingById, graphsById = new Map(), calls = []) {
+function createRouter(
+  pendingById,
+  graphsById = new Map(),
+  calls = [],
+  resumeFailureByChain = new Map()
+) {
   return {
     calls,
     router: new BackgroundEvmTransferRouter({
       controllers: new Map([
-        [ethereum, controller(ethereum, calls)],
-        [base, controller(base, calls)]
+        [ethereum, controller(ethereum, calls, graphsById, resumeFailureByChain)],
+        [base, controller(base, calls, graphsById, resumeFailureByChain)]
       ]),
       pendingStore: {
         get: async transactionId => pendingById.get(transactionId) ?? null
@@ -202,6 +223,13 @@ test('restores signed-pending broadcast routing from the durable transaction gra
   })
   expect(calls).toEqual([['resume', base, transactionId]])
 
+  const graph = graphsById.get(transactionId)
+  graph.root.kind = 'approve'
+  delete graph.root.intent.primaryAmount
+  await expect(router.resumeBroadcast(transactionId)).resolves.toMatchObject({
+    status: 'broadcast'
+  })
+
   graphsById.set(transactionId, {
     root: {
       intent: {
@@ -213,6 +241,47 @@ test('restores signed-pending broadcast routing from the durable transaction gra
     segments: [{ role: 'origin', target: { kind: 'onchain', chainId: base } }]
   })
   await expect(router.resumeBroadcast(transactionId)).rejects.toThrow(/chain binding is invalid/i)
+})
+
+test('resumes a broadcast transfer after its pending record is gone', async () => {
+  const transactionId = 'transaction:evm:base-broadcast'
+  const graphsById = new Map([
+    [
+      transactionId,
+      {
+        root: {
+          intent: {
+            sender: { chainId: base },
+            primaryAmount: { assetId: `${base}/slip44:60` },
+            feeLimit: { assetId: `${base}/slip44:60` }
+          }
+        },
+        segments: [
+          {
+            role: 'origin',
+            status: 'broadcast',
+            target: { kind: 'onchain', chainId: base }
+          }
+        ]
+      }
+    ]
+  ])
+  const { router, calls } = createRouter(new Map(), graphsById)
+  await expect(router.resumeBroadcast(transactionId)).resolves.toMatchObject({
+    status: 'broadcast'
+  })
+  expect(calls).toEqual([
+    ['resume', ethereum, transactionId],
+    ['resume', base, transactionId]
+  ])
+
+  const { router: failingRouter } = createRouter(
+    new Map(),
+    graphsById,
+    [],
+    new Map([[base, new Error('Wallet is locked')]])
+  )
+  await expect(failingRouter.resumeBroadcast(transactionId)).rejects.toThrow(/Wallet is locked/)
 })
 
 test('returns null for absent review state and uses one shared maintenance controller', async () => {

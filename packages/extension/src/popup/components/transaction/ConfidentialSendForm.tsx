@@ -3,11 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { PortfolioReadModel, PortfolioAssetView } from '@/core/portfolio'
 import { resolveEvmChainIconAlias } from '@/config/icons'
 import type { IntentsManagedAsset } from '@/core/services/intents-managed-assets'
-import type { ConfidentialFundingReview } from '@/core/services/confidential-funding'
+import {
+  CONFIDENTIAL_SESSION_REQUIRED_ERROR,
+  type ConfidentialFundingReview
+} from '@/core/services/confidential-funding'
 import { formatBaseUnitAmount, formatBaseUnitDecimalAmount } from '@/lib/number-format'
 import { classifyError } from '@/lib/errors'
 import { resolveChainIconAlias } from '@/lib/chain-icon'
-import { formatSymbol } from '@/lib/format'
+import { formatShieldSymbol, formatSymbol } from '@/lib/format'
 import { useWalletStore } from '@/store/wallet-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { useActiveAccountNetworks } from '@/popup/hooks/useActiveAccountNetworks'
@@ -19,7 +22,9 @@ import { useShieldBalances } from '@/popup/hooks/useShieldBalances'
 import { resolveEffectiveActiveAccountIdentity } from '@/popup/lib/effective-active-account'
 import { useAssetPrices } from '@/popup/hooks/useAssetPrices'
 import { findAssetPrice } from '@/core/prices'
-import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
+import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
 import { useNavigate } from '@/popup/provider/Router'
 import { useSwapPreferences } from '@/store/swap-store'
 import { SendFormView, SendFormActions } from '@/popup/components/transaction/SendInputCards'
@@ -34,10 +39,12 @@ import { ChainSelector, type ChainSelectorOption } from '@/popup/components/comm
 import { SHIELD_PROVIDERS } from '@/popup/components/portfolio/shield-providers'
 import type { ShieldTokenPickerItem } from '@/popup/services/shield-transfer'
 import { useMaximumSelection } from '@/popup/hooks/useMaximumSelection'
-import { sortSendAssetsByBalanceValue, sortSendNetworks } from '@/popup/services/send-asset-order'
+import { sortTokenSelectorNetworks } from '@/popup/services/token-selector-chain-order'
 import { RecipientSelector } from '@/popup/components/transaction/RecipientSelector'
-import { TransactionReviewView } from '@/popup/components/transaction/TransactionReviewView'
-import { formatSendFiatValue } from '@/popup/services/send-transfer-model'
+import {
+  TransactionReviewExchangeSummary,
+  TransactionReviewView
+} from '@/popup/components/transaction/TransactionReviewView'
 import { TransactionReviewParty } from '@/popup/components/transaction/TransactionReviewParty'
 import { QuoteReviewChanges } from '@/popup/components/transaction/QuoteReviewChanges'
 import { openConfidentialActivity } from '@/popup/components/transaction/ConfidentialActivitySheet'
@@ -47,15 +54,20 @@ import {
 } from '@/popup/components/transaction/TransactionNotice'
 import { ShieldHardwareTabNotice } from '@/popup/components/transaction/ShieldHardwareTabNotice'
 import { needsShieldHardwareTab } from '@/popup/services/shield-hardware-tab'
+import { usesWalletSigning, runWalletConfirm } from '@/popup/services/wallet-signing'
 import { buildShieldActionPath } from '@/popup/services/shield-action-selection'
 import {
   getSwapQuoteNotice,
   getSwapQuoteFailureMessage,
   NO_SWAP_ROUTE_NOTICE
 } from '@/popup/services/swap-quote-error-message'
+import {
+  NearAccessKeyUnavailableNotice,
+  useNearAccessKeyUnavailableNotice
+} from '@/popup/components/transaction/NearAccessKeyUnavailableNotice'
+import { isNearAccessKeyUnavailableMessage } from '@/popup/services/near-access-key-unavailable'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/popup/components/ui/dialog'
 import {
-  CONFIDENTIAL_PREVIEW_CONNECTION_ERROR,
   clusterNetworkFeeDetails,
   confidentialFundingClient,
   previewClusterFeeTier,
@@ -93,13 +105,14 @@ import {
 import { confidentialQuoteTerms } from '@/popup/services/quote-review'
 import {
   createGasStationPreview,
-  GasStationFeeControl,
-  GasStationFeeDisplay,
+  GasStationNetworkFee,
   gasStationSubmissionCopy,
   resolveGasPayerBalanceNotice,
   useGasStationFormFeeBalance,
   useGasStationPayment,
-  useGasStationSupport
+  useGasStationSupport,
+  nearGasStationReviewDraft,
+  nearGasStationPreviewFundingAmount
 } from '@/popup/pages/gas-station/gas-panel'
 import { getTransferDomainBalanceRaw } from '@/popup/services/private-balance-transfer'
 
@@ -170,8 +183,10 @@ export function ConfidentialSendForm({
     currentAccountId,
     nativeAccount: activeAccount
   })
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const canManageNear =
-    providerIsNear && getShieldTransferChainIds(activeAccount, network === 'mainnet').length > 0
+    providerIsNear &&
+    canAuthorizeNearConfidentialShield(activeAccount, network === 'mainnet', nearMessageKey)
   const scopeKey = `${network}:${account?.walletId ?? ''}:${account?.accountId ?? ''}`
   const latestScope = useRef(scopeKey)
   latestScope.current = scopeKey
@@ -240,6 +255,8 @@ export function ConfidentialSendForm({
       gasPriceWei?: string | null
       transactionType?: 'legacy' | 'eip1559'
       l1FeeWei?: string
+      storageReserveRaw?: string
+      attachedDepositsRaw?: string
     }
   }> | null>(null)
   const quoteReview = useQuoteReview()
@@ -267,15 +284,17 @@ export function ConfidentialSendForm({
   const confirmationAttempt = useRef<string | null>(null)
   const cancelledPlanId = useRef<string | null>(null)
   const reviewRequestId = useRef(0)
+  const hardware = activeAccount?.walletSource.kind === 'hardware'
   const {
     spendableBalances,
     loading: loadingBalances,
     connecting,
     errorCode: balanceErrorCode,
     error: balanceErrorMessage,
+    needsHardwareAuthorization,
     refreshBalances: loadBalances
   } = useShieldBalances({
-    hardware: activeAccount?.walletSource.kind === 'hardware',
+    hardware,
     active,
     enabled: canManageNear,
     scope: account ? { network, keyDomainId: account.walletId, accountId: account.accountId } : null
@@ -385,7 +404,8 @@ export function ConfidentialSendForm({
   }, [active, sourceSelectorActive, network, routeAssetId])
 
   const options = useMemo(
-    () => listShieldFundingAssets(model, managedAssets, catalogTokens, network),
+    () =>
+      listShieldFundingAssets(model, managedAssets, catalogTokens, network, { swapCatalog: true }),
     [model, managedAssets, catalogTokens, network]
   )
   const portfolioBalances = useMemo(() => shieldPortfolioBalances(model, 'spendableRaw'), [model])
@@ -401,35 +421,25 @@ export function ConfidentialSendForm({
   }, [fundedSources, options])
   const sourcePickerItems = useMemo(() => {
     if (!sourceSelectorActive) return []
-    return sortSendAssetsByBalanceValue(
-      sources.map(item => ({
-        key: item.asset.asset.id,
-        amount: formatBaseUnitDecimalAmount(
-          shieldFundingAvailableRaw(item, displayBalances),
-          item.asset.metadata.decimals
-        ),
-        priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd ?? null,
-        item
-      }))
-    ).map(row => ({
-      key: row.item.asset.asset.id,
-      assetId: row.item.asset.asset.id,
+    return sources.map(item => ({
+      key: item.asset.asset.id,
+      assetId: item.asset.asset.id,
       contractAddress:
-        row.item.asset.asset.namespace === 'erc20' ? row.item.asset.asset.reference : undefined,
-      symbol: row.item.asset.metadata.symbol,
-      iconUrl: row.item.asset.metadata.iconUrl,
-      chainName: row.item.chain.chain.displayName,
+        item.asset.asset.namespace === 'erc20' ? item.asset.asset.reference : undefined,
+      symbol: item.asset.metadata.symbol,
+      iconUrl: item.asset.metadata.iconUrl,
+      chainName: item.chain.chain.displayName,
       subtitle: SHIELD_PROVIDERS['near-confidential'].name,
-      chainId: row.item.chain.chain.id,
+      chainId: item.chain.chain.id,
       badgeBlockchain: resolveChainIconAlias(
-        row.item.chain.chain.family,
-        row.item.chain.chain.displayName,
-        row.item.chain.chain.id
+        item.chain.chain.family,
+        item.chain.chain.displayName,
+        item.chain.chain.id
       ),
-      nativeIconChain: row.item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
-      availableRaw: shieldFundingAvailableRaw(row.item, displayBalances),
-      decimals: row.item.asset.metadata.decimals,
-      priceUsd: row.priceUsd
+      nativeIconChain: item.asset.metadata.symbol.toUpperCase() === 'ZEC' ? 'zcash' : undefined,
+      availableRaw: shieldFundingAvailableRaw(item, displayBalances),
+      decimals: item.asset.metadata.decimals,
+      priceUsd: findAssetPrice(pickerPrices, item.asset.asset.id)?.priceUsd
     }))
   }, [sourceSelectorActive, displayBalances, pickerPrices, sources])
   const routedPublicAsset = model?.assets.find(item => item.asset.id === sourceId)
@@ -503,17 +513,17 @@ export function ConfidentialSendForm({
   }
   const networkOptions: ChainSelectorOption[] = useMemo(() => {
     if (!networkPickerOpen) return []
-    const supportedIds = new Set(routes.networks.map(chain => chain.id))
     const chains = new Map<string, ShieldFundingAsset['chain']['chain']>()
     for (const item of activeAccount?.networks ?? model?.chains ?? []) {
       chains.set(item.chain.id, item.chain)
     }
     for (const chain of routes.networks) chains.set(chain.id, chain)
-    return sortSendNetworks(
+    return sortTokenSelectorNetworks(
       [...chains.values()].map(chain => {
-        const supported = supportedIds.has(chain.id)
-        const checkingRoute =
-          !supported && !catalogSettled && (chain.family === 'evm' || chain.family === 'zcash')
+        const supported = Boolean(source && routes.getDestination(source, chain.id))
+        const routeFamily =
+          chain.family === 'evm' || chain.family === 'zcash' || chain.family === 'near'
+        const checkingRoute = !supported && !catalogSettled && routeFamily
         return {
           id: chain.id,
           name: chain.displayName,
@@ -523,14 +533,14 @@ export function ConfidentialSendForm({
           note:
             supported || checkingRoute
               ? undefined
-              : chain.family === 'evm' || chain.family === 'zcash'
+              : routeFamily
                 ? t('send.noRoute')
                 : t('send.noShieldSend')
         }
       }),
       option => option
     )
-  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, t])
+  }, [networkPickerOpen, activeAccount, model?.chains, routes, catalogSettled, source, t])
   useEffect(() => {
     if (!catalogSettled || !awaitingCatalog || !source) return
     applyRouteSelection(source.asset.asset.id, destination?.chain.chain.id ?? source.chain.chain.id)
@@ -551,7 +561,6 @@ export function ConfidentialSendForm({
       setAmount(amount)
     }
   })
-  const balanceAuthorizationRequired = balanceErrorCode === 'authorization_required'
   const displayedAsset = source?.asset ?? initialAsset
   const amountState =
     source && displayBalances
@@ -566,13 +575,17 @@ export function ConfidentialSendForm({
     amountState?.amountRaw && source
       ? formatBaseUnitDecimalAmount(amountState.amountRaw, source.asset.metadata.decimals)
       : null
-  const feeCoverageSymbol = displayedAsset ? formatSymbol(displayedAsset.metadata.symbol) : null
+  const feeCoverageSymbol = displayedAsset
+    ? formatShieldSymbol(displayedAsset.metadata.symbol)
+    : null
   const recipientValid = isShieldWithdrawRecipient(recipient.trim(), destination, network)
   const recipientError =
     recipient && destination && !recipientValid
-      ? t('send.validAddress', {
-          network: destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'
-        })
+      ? destinationNetwork?.family === 'near'
+        ? t('transaction.invalidNearAccount')
+        : t('send.validAddress', {
+            network: destinationNetwork?.family === 'zcash' ? 'Zcash' : 'EVM'
+          })
       : null
   useEffect(() => {
     if (handledPublicModeRequest.current === publicModeRequest) return
@@ -606,7 +619,6 @@ export function ConfidentialSendForm({
     if (
       !account ||
       !canManageNear ||
-      !spendableBalances ||
       !source ||
       !destination ||
       !previewAmountRaw ||
@@ -629,7 +641,6 @@ export function ConfidentialSendForm({
     account?.walletId,
     account?.accountId,
     canManageNear,
-    spendableBalances,
     source,
     destination,
     previewAmountRaw,
@@ -647,8 +658,19 @@ export function ConfidentialSendForm({
     active ? previewRequest : null,
     `${scopeKey}:${previewGeneration}`
   )
+  const needsBalanceRefresh = previewError === CONFIDENTIAL_SESSION_REQUIRED_ERROR
+  const connectShieldRequired =
+    hardware &&
+    (needsHardwareAuthorization ||
+      error === CONFIDENTIAL_SESSION_REQUIRED_ERROR ||
+      needsBalanceRefresh)
   const previewNotice = getSwapQuoteNotice(previewError, t)
   const errorNotice = getSwapQuoteNotice(error, t)
+  const actionKeyNotice = useNearAccessKeyUnavailableNotice(error)
+  const previewKeyNotice = useNearAccessKeyUnavailableNotice(previewError)
+  const balanceKeyNotice = useNearAccessKeyUnavailableNotice(
+    balanceErrorCode === 'access_key_unavailable' ? balanceErrorMessage : null
+  )
   const previewInputRaw =
     previewRequest?.swapType === 'EXACT_OUTPUT' && preview?.amountInRaw
       ? preview.amountInRaw
@@ -687,7 +709,6 @@ export function ConfidentialSendForm({
   }
   const openActivity = (transactionId: string) => {
     if (!scopeStillCurrent() || !account) return
-    void loadBalances(false)
     preparedRef.current = null
     setPrepared(null)
     quoteReview.reset()
@@ -715,7 +736,7 @@ export function ConfidentialSendForm({
               shieldProvider: 'near-confidential'
             },
             amount: prepared.amount,
-            symbol: formatSymbol(prepared.source.asset.metadata.symbol),
+            symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
             from: 'Shield · NEAR Confidential',
             recipient: prepared.review.destinationAddress,
             network: prepared.destination.chain.chain.displayName
@@ -723,12 +744,13 @@ export function ConfidentialSendForm({
         : undefined
     )
   }
+  const retryingBalance = connecting || recoveryPending
   const refreshBalances = async () => {
-    if (!account || !canManageNear || connecting || !scopeStillCurrent()) return
+    if (!account || !canManageNear || retryingBalance || !scopeStillCurrent()) return
     const requestedDraftKey = draftKey
     setRecoveryPending(true)
     try {
-      const refreshed = await loadBalances()
+      const refreshed = await loadBalances(connectShieldRequired || !hardware)
       if (!scopeStillCurrent() || latestDraftKey.current !== requestedDraftKey) return
       if (refreshed) {
         setPreviewGeneration(value => value + 1)
@@ -800,11 +822,24 @@ export function ConfidentialSendForm({
     walletId: account?.walletId ?? null,
     networkMode: network,
     chainId: source?.chain.chain.id ?? '',
-    feeAmountRaw: currentFormFee?.raw ?? null,
+    feeAmountRaw:
+      source?.chain.chain.family === 'near' && currentFormFee
+        ? nearGasStationPreviewFundingAmount({
+            nativeBalance: nativeFeeRaw,
+            nativePrincipal:
+              source.asset.asset.kind === 'native'
+                ? (previewRequest?.source.amountRaw ?? '0')
+                : '0',
+            maximumNetworkFee: currentFormFee.raw,
+            storageReserve: currentFormFee.storageReserveRaw,
+            attachedDeposits: currentFormFee.attachedDepositsRaw
+          })
+        : (currentFormFee?.raw ?? null),
     standardFeeAmountRaw: formNetworkFee.value?.tierMaximumFeeWei?.standard ?? null,
     nativeDecimals: nativeFeeAsset?.metadata.decimals,
     feeLoading: formNetworkFee.loading,
-    l1FeeWei: formNetworkFee.value?.l1FeeWei
+    l1FeeWei: formNetworkFee.value?.l1FeeWei,
+    payer: gas.payer
   })
   const gasBalanceNotice =
     source?.asset.asset.kind === 'token' &&
@@ -851,23 +886,46 @@ export function ConfidentialSendForm({
       }
       if (!areEvmFeeSelectionsEqual(feeSelection, evmMoveFee)) setEvmMoveFee(feeSelection)
       const intentKey = JSON.stringify(request)
-      const opened = gas.openReview({
-        intentKey,
-        sourceAddress,
-        nativeBalance: nativeFeeRaw,
-        nativePrincipal: source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
-        maximumNetworkFee: fee.raw,
-        l1FeeWei: fee.l1FeeWei,
-        scope: JSON.stringify([
-          network,
-          account.walletId,
-          account.accountId,
-          source.chain.chain.id,
-          sourceAddress
-        ]),
-        chainId: source.chain.chain.id,
-        feeKey: `${intentKey}:${fee.raw}`
-      })
+      const opened = gas.openReview(
+        source.chain.chain.id.startsWith('near:')
+          ? nearGasStationReviewDraft({
+              intentKey,
+              sourceAddress,
+              nativeBalance: nativeFeeRaw,
+              nativePrincipal:
+                source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
+              maximumNetworkFee: fee.raw,
+              storageReserve: fee.storageReserveRaw,
+              attachedDeposits: fee.attachedDepositsRaw,
+              scope: JSON.stringify([
+                network,
+                account.walletId,
+                account.accountId,
+                source.chain.chain.id,
+                sourceAddress
+              ]),
+              chainId: source.chain.chain.id,
+              feeKey: `${intentKey}:${fee.raw}`
+            })
+          : {
+              intentKey,
+              sourceAddress,
+              nativeBalance: nativeFeeRaw,
+              nativePrincipal:
+                source.asset.asset.kind === 'native' ? request.source.amountRaw : '0',
+              maximumNetworkFee: fee.raw,
+              l1FeeWei: fee.l1FeeWei,
+              scope: JSON.stringify([
+                network,
+                account.walletId,
+                account.accountId,
+                source.chain.chain.id,
+                sourceAddress
+              ]),
+              chainId: source.chain.chain.id,
+              feeKey: `${intentKey}:${fee.raw}`
+            }
+      )
       if (!opened.ok) {
         setError(opened.error)
         return
@@ -893,10 +951,19 @@ export function ConfidentialSendForm({
       if (scopeStillCurrent()) setBusy(false)
     }
   }
+  const preparationBlocked =
+    connectShieldRequired ||
+    coverInputExceedsBalance ||
+    Boolean(gasBalanceNotice) ||
+    recoveryPending ||
+    Boolean(error) ||
+    Boolean(balanceErrorCode) ||
+    busy
   const prepare = async () => {
     if (
       !account ||
       !canManageNear ||
+      !spendableBalances ||
       !source ||
       !destination ||
       !amountState?.amountRaw ||
@@ -904,11 +971,7 @@ export function ConfidentialSendForm({
       !previewRequest ||
       !preview ||
       preview.expiresAt <= Date.now() + 5_000 ||
-      coverInputExceedsBalance ||
-      recoveryPending ||
-      Boolean(error) ||
-      Boolean(balanceErrorCode) ||
-      busy ||
+      preparationBlocked ||
       !scopeStillCurrent()
     )
       return
@@ -968,12 +1031,9 @@ export function ConfidentialSendForm({
     } catch (cause) {
       if (scopeStillCurrent() && latestDraftKey.current === submittedDraftKey) {
         quoteReview.reset()
-        setRecoveryPending(true)
         setError(getSwapQuoteFailureMessage(cause))
         setPreviewGeneration(value => value + 1)
         await loadBalances(false).catch(() => false)
-        if (scopeStillCurrent() && latestDraftKey.current === submittedDraftKey)
-          setRecoveryPending(false)
       }
     } finally {
       if (mounted.current && latestScope.current === scopeKey && latestEntry.current === entryKey)
@@ -1102,7 +1162,7 @@ export function ConfidentialSendForm({
           preparedRef.current = null
           setPrepared(null)
           quoteReview.reset()
-          setPreviewGeneration(value => value + 1)
+          retryPreview()
         }
         setError(getSwapQuoteFailureMessage(cause))
       }
@@ -1166,26 +1226,48 @@ export function ConfidentialSendForm({
       try {
         const funded = await gas.confirm({
           feeKey,
-          draft: {
-            intentKey,
-            sourceAddress,
-            nativeBalance: nativeFeeRaw,
-            nativePrincipal:
-              stationDraft.source.asset.asset.kind === 'native'
-                ? stationDraft.request.source.amountRaw
-                : '0',
-            maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
-            l1FeeWei: stationDraft.sourceNetworkFee.l1FeeWei,
-            scope: JSON.stringify([
-              network,
-              account.walletId,
-              account.accountId,
-              stationDraft.source.chain.chain.id,
-              sourceAddress
-            ]),
-            chainId: stationDraft.source.chain.chain.id,
-            feeKey
-          },
+          draft: stationDraft.source.chain.chain.id.startsWith('near:')
+            ? nearGasStationReviewDraft({
+                intentKey,
+                sourceAddress,
+                nativeBalance: nativeFeeRaw,
+                nativePrincipal:
+                  stationDraft.source.asset.asset.kind === 'native'
+                    ? stationDraft.request.source.amountRaw
+                    : '0',
+                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
+                storageReserve: stationDraft.sourceNetworkFee.storageReserveRaw ?? '0',
+                attachedDeposits: stationDraft.sourceNetworkFee.attachedDepositsRaw ?? '0',
+                scope: JSON.stringify([
+                  network,
+                  account.walletId,
+                  account.accountId,
+                  stationDraft.source.chain.chain.id,
+                  sourceAddress
+                ]),
+                chainId: stationDraft.source.chain.chain.id,
+                feeKey
+              })
+            : {
+                intentKey,
+                sourceAddress,
+                nativeBalance: nativeFeeRaw,
+                nativePrincipal:
+                  stationDraft.source.asset.asset.kind === 'native'
+                    ? stationDraft.request.source.amountRaw
+                    : '0',
+                maximumNetworkFee: stationDraft.sourceNetworkFee.raw,
+                l1FeeWei: stationDraft.sourceNetworkFee.l1FeeWei,
+                scope: JSON.stringify([
+                  network,
+                  account.walletId,
+                  account.accountId,
+                  stationDraft.source.chain.chain.id,
+                  sourceAddress
+                ]),
+                chainId: stationDraft.source.chain.chain.id,
+                feeKey
+              },
           describeError: cause => getSwapQuoteFailureMessage(cause),
           expiresAt: stationDraft.preview.expiresAt,
           continuation: {
@@ -1249,9 +1331,11 @@ export function ConfidentialSendForm({
         return
       }
       confirmationAttempt.current = prepared.review.planId
-      const plan = await confidentialFundingClient.confirm(
-        prepared.review.planId,
-        prepared.review.payloadFingerprint
+      const plan = await runWalletConfirm(usesWalletSigning(activeAccount?.walletSource), () =>
+        confidentialFundingClient.confirm(
+          prepared.review.planId,
+          prepared.review.payloadFingerprint
+        )
       )
       if (canOpenShieldActivity(plan)) openActivity(plan.transactionId)
       else await inspectPlan(plan.planId)
@@ -1437,7 +1521,7 @@ export function ConfidentialSendForm({
           title={t('send.confirmSend')}
           asset={{
             assetId: prepared.source.asset.asset.id,
-            symbol: formatSymbol(prepared.source.asset.metadata.symbol),
+            symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
             icon: prepared.source.asset.metadata.iconUrl,
             blockchain: withdrawChainIconAlias(prepared.source.chain.chain)
           }}
@@ -1445,6 +1529,29 @@ export function ConfidentialSendForm({
           amountPrefix="-"
           fiatValue={formatSendFiatValue(prepared.amount, prepared.sourcePriceUsd)}
           network={prepared.destination.chain.chain.displayName}
+          summary={
+            <TransactionReviewExchangeSummary
+              presentation="single"
+              source={{
+                asset: {
+                  assetId: prepared.source.asset.asset.id,
+                  symbol: formatShieldSymbol(prepared.source.asset.metadata.symbol),
+                  icon: prepared.source.asset.metadata.iconUrl,
+                  blockchain: withdrawChainIconAlias(prepared.source.chain.chain)
+                },
+                amount: prepared.amount
+              }}
+              destination={{
+                asset: {
+                  assetId: prepared.destination.asset.asset.id,
+                  symbol: formatShieldSymbol(prepared.destination.asset.metadata.symbol),
+                  icon: prepared.destination.asset.metadata.iconUrl,
+                  blockchain: withdrawChainIconAlias(prepared.destination.chain.chain)
+                },
+                amount: output
+              }}
+            />
+          }
           rows={[
             {
               label: t('send.from'),
@@ -1474,7 +1581,7 @@ export function ConfidentialSendForm({
               content: (
                 <AmountDisplay
                   value={output}
-                  symbol={formatSymbol(prepared.destination.asset.metadata.symbol)}
+                  symbol={formatShieldSymbol(prepared.destination.asset.metadata.symbol)}
                 />
               )
             },
@@ -1486,7 +1593,7 @@ export function ConfidentialSendForm({
                     content: (
                       <AmountDisplay
                         value={minimum}
-                        symbol={formatSymbol(prepared.destination.asset.metadata.symbol)}
+                        symbol={formatShieldSymbol(prepared.destination.asset.metadata.symbol)}
                       />
                     )
                   }
@@ -1508,7 +1615,7 @@ export function ConfidentialSendForm({
                   {
                     label: t('send.networkFee'),
                     content: gasStationSupported ? (
-                      <GasStationFeeControl
+                      <GasStationNetworkFee
                         preview={createGasStationPreview({
                           walletId: account?.walletId ?? null,
                           accountId: account?.accountId ?? null,
@@ -1517,6 +1624,21 @@ export function ConfidentialSendForm({
                           feeSelection: evmMoveFee,
                           feePreview: {
                             amountRaw: prepared.review.sourceNetworkFee.raw,
+                            fundingAmountRaw:
+                              prepared.source.chain.chain.family === 'near'
+                                ? nearGasStationPreviewFundingAmount({
+                                    nativeBalance: nativeFeeRaw,
+                                    nativePrincipal:
+                                      prepared.source.asset.asset.kind === 'native'
+                                        ? prepared.review.sourceAmountRaw
+                                        : '0',
+                                    maximumNetworkFee: prepared.review.sourceNetworkFee.raw,
+                                    storageReserve:
+                                      prepared.review.sourceNetworkFee.storageReserveRaw ?? '0',
+                                    attachedDeposits:
+                                      prepared.review.sourceNetworkFee.attachedDepositsRaw ?? '0'
+                                  })
+                                : undefined,
                             loading: busy,
                             details: prepared.review.sourceEvmFee
                               ? {
@@ -1537,47 +1659,45 @@ export function ConfidentialSendForm({
                           onSelectSpeed: tier => changeConfidentialFee({ kind: 'tier', tier }),
                           onFeeSelectionChange: changeConfidentialFee
                         })}
-                      >
-                        <GasStationFeeDisplay
-                          amount={formatBaseUnitAmount(
-                            prepared.review.sourceNetworkFee.raw,
-                            prepared.review.sourceNetworkFee.decimals
-                          )}
-                          symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
-                          feeSelection={evmMoveFee}
-                          details={
-                            prepared.review.sourceEvmFee
-                              ? {
-                                  gasLimit: prepared.review.sourceEvmFee.gasLimit,
-                                  maxFeePerGasWei:
-                                    prepared.review.sourceEvmFee.maxFeePerGasWei ?? null,
-                                  maxPriorityFeePerGasWei:
-                                    prepared.review.sourceEvmFee.maxPriorityFeePerGasWei ?? null,
-                                  gasPriceWei: prepared.review.sourceEvmFee.gasPriceWei ?? null,
-                                  transactionType: prepared.review.sourceEvmFee.transactionType
-                                }
-                              : clusterNetworkFeeDetails(stationDraft?.sourceNetworkFee)
-                          }
-                          loading={busy}
-                          onTierChange={tier => changeConfidentialFee({ kind: 'tier', tier })}
-                          onSelectionChange={changeConfidentialFee}
-                          loadTierPreviews={() =>
-                            fundingRequest
-                              ? previewClusterNetworkFeeTiers(
-                                  fundingRequest,
-                                  evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
-                                )
-                              : Promise.resolve({})
-                          }
-                        />
-                      </GasStationFeeControl>
+                        amount={formatBaseUnitAmount(
+                          prepared.review.sourceNetworkFee.raw,
+                          prepared.review.sourceNetworkFee.decimals
+                        )}
+                        symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
+                        usd={stationFee.displayUsd}
+                        feeSelection={evmMoveFee}
+                        details={
+                          prepared.review.sourceEvmFee
+                            ? {
+                                gasLimit: prepared.review.sourceEvmFee.gasLimit,
+                                maxFeePerGasWei:
+                                  prepared.review.sourceEvmFee.maxFeePerGasWei ?? null,
+                                maxPriorityFeePerGasWei:
+                                  prepared.review.sourceEvmFee.maxPriorityFeePerGasWei ?? null,
+                                gasPriceWei: prepared.review.sourceEvmFee.gasPriceWei ?? null,
+                                transactionType: prepared.review.sourceEvmFee.transactionType
+                              }
+                            : clusterNetworkFeeDetails(stationDraft?.sourceNetworkFee)
+                        }
+                        loading={busy}
+                        onTierChange={tier => changeConfidentialFee({ kind: 'tier', tier })}
+                        onSelectionChange={changeConfidentialFee}
+                        loadTierPreviews={() =>
+                          fundingRequest
+                            ? previewClusterNetworkFeeTiers(
+                                fundingRequest,
+                                evmMoveFee.kind === 'tier' ? evmMoveFee.tier : undefined
+                              )
+                            : Promise.resolve({})
+                        }
+                      />
                     ) : (
                       <AmountDisplay
                         value={formatBaseUnitDecimalAmount(
                           prepared.review.sourceNetworkFee.raw,
                           prepared.review.sourceNetworkFee.decimals
                         )}
-                        symbol={formatSymbol(prepared.review.sourceNetworkFee.symbol)}
+                        symbol={formatShieldSymbol(prepared.review.sourceNetworkFee.symbol)}
                         profile="fee"
                       />
                     )
@@ -1613,13 +1733,15 @@ export function ConfidentialSendForm({
                 changes={reviewDescription.changes}
                 output={{
                   decimals: prepared.destination.asset.metadata.decimals,
-                  symbol: formatSymbol(prepared.destination.asset.metadata.symbol)
+                  symbol: formatShieldSymbol(prepared.destination.asset.metadata.symbol)
                 }}
               />
             ) : undefined
           }
           error={
-            error || (needsNewQuote && !refreshingReview) ? (
+            isNearAccessKeyUnavailableMessage(error) ? (
+              <NearAccessKeyUnavailableNotice message={error} className="mt-3" />
+            ) : error || (needsNewQuote && !refreshingReview) ? (
               <TransactionNotice
                 className="mt-3"
                 message={errorNotice ?? error ?? t('swap.quoteExpired')}
@@ -1682,39 +1804,43 @@ export function ConfidentialSendForm({
         source ? (
           <AmountDisplay
             value={formatBaseUnitDecimalAmount(preview.amountInRaw, source.asset.metadata.decimals)}
-            symbol={formatSymbol(source.asset.metadata.symbol)}
+            symbol={formatShieldSymbol(source.asset.metadata.symbol)}
           />
         ) : feeCoverage === 'cover' ? null : undefined
       }
     />
   )
-  const retryingBalance = connecting || recoveryPending
   let globalNotice: TransactionNoticeContent | null = null
-  if (balanceErrorCode) {
+  if (balanceKeyNotice) {
+    globalNotice = balanceKeyNotice
+  } else if (balanceErrorCode && !connectShieldRequired) {
     globalNotice = {
-      message: balanceErrorMessage,
+      message: balanceErrorMessage ?? t('send.shieldLoadFailed'),
       tone: 'warning',
       onRetry: () => void refreshBalances(),
       retrying: retryingBalance,
-      retryLabel: balanceAuthorizationRequired ? t('dapp.connect') : t('swap.refreshBalances')
+      retryLabel: t('swap.refreshBalances')
     }
-  } else if (!recipientError && !amountState?.error) {
+  } else if (!connectShieldRequired && !recipientError && !amountState?.error) {
     if (coverInputExceedsBalance) {
       globalNotice = {
         message: insufficientBalanceLabel(t, feeCoverageSymbol || undefined),
         tone: 'warning'
       }
+    } else if (actionKeyNotice) {
+      globalNotice = actionKeyNotice
     } else if (error) {
       globalNotice = {
         message: errorNotice ?? error,
         tone: error === NO_SWAP_ROUTE_NOTICE ? 'muted' : 'error',
         onRetry: error === NO_SWAP_ROUTE_NOTICE ? undefined : () => void refreshBalances(),
-        retrying: retryingBalance
+        retrying: retryingBalance || busy
       }
     } else if (gasBalanceNotice) {
       globalNotice = { message: gasBalanceNotice, tone: 'warning' }
+    } else if (previewKeyNotice) {
+      globalNotice = previewKeyNotice
     } else if (!previewLoading && previewError) {
-      const needsBalanceRefresh = previewError === CONFIDENTIAL_PREVIEW_CONNECTION_ERROR
       globalNotice = {
         message: needsBalanceRefresh ? t('send.updateShield') : (previewNotice ?? previewError),
         tone: previewNotice ? 'muted' : 'warning',
@@ -1781,7 +1907,7 @@ export function ConfidentialSendForm({
           asset: {
             assetId: displayedAsset?.asset.id,
             symbol: displayedAsset
-              ? formatSymbol(displayedAsset.metadata.symbol)
+              ? formatShieldSymbol(displayedAsset.metadata.symbol)
               : t('portfolio.token'),
             icon: displayedAsset?.metadata.iconUrl,
             networkName: source?.chain.chain.displayName ?? '',
@@ -1789,7 +1915,7 @@ export function ConfidentialSendForm({
             onSelectAsset: onOpenSourcePicker,
             disabled: busy,
             ariaLabel: t('send.selectConfidential', {
-              symbol: formatSymbol(displayedAsset?.metadata.symbol)
+              symbol: formatShieldSymbol(displayedAsset?.metadata.symbol)
             })
           },
           balance: {
@@ -1817,26 +1943,27 @@ export function ConfidentialSendForm({
         globalNotice={globalNotice}
         footer={
           <SendFormActions
-            loading={busy || previewLoading}
+            continueLabel={connectShieldRequired ? t('dapp.connect') : undefined}
+            loading={connectShieldRequired ? retryingBalance : busy || previewLoading}
             disabled={
-              !canManageNear ||
-              !spendableBalances ||
-              !source ||
-              !destination ||
-              !amountState?.amountRaw ||
-              !recipientValid ||
-              !preview ||
-              previewLoading ||
-              coverInputExceedsBalance ||
-              Boolean(gasBalanceNotice) ||
-              recoveryPending ||
-              Boolean(error) ||
-              Boolean(balanceErrorCode)
+              connectShieldRequired
+                ? retryingBalance || busy
+                : !canManageNear ||
+                  !spendableBalances ||
+                  !source ||
+                  !destination ||
+                  !amountState?.amountRaw ||
+                  !recipientValid ||
+                  !preview ||
+                  previewLoading ||
+                  preparationBlocked
             }
             onContinue={() =>
-              void (gasStationSupported && gas.payer === 'station'
-                ? openStationReview()
-                : prepare())
+              void (connectShieldRequired
+                ? refreshBalances()
+                : gasStationSupported && gas.payer === 'station'
+                  ? openStationReview()
+                  : prepare())
             }
           />
         }
@@ -1844,7 +1971,7 @@ export function ConfidentialSendForm({
         {gasStationSupported && nativeFeeAsset ? (
           <div className="mt-3 flex items-center justify-between gap-3 text-xs">
             <span className="text-muted">Network fee</span>
-            <GasStationFeeControl
+            <GasStationNetworkFee
               preview={createGasStationPreview({
                 walletId: account?.walletId ?? null,
                 accountId: account?.accountId ?? null,
@@ -1853,6 +1980,19 @@ export function ConfidentialSendForm({
                 feeSelection: evmMoveFee,
                 feePreview: {
                   amountRaw: currentFormFee?.raw ?? null,
+                  fundingAmountRaw:
+                    source?.chain.chain.family === 'near' && currentFormFee
+                      ? nearGasStationPreviewFundingAmount({
+                          nativeBalance: nativeFeeRaw,
+                          nativePrincipal:
+                            source.asset.asset.kind === 'native'
+                              ? (previewRequest?.source.amountRaw ?? '0')
+                              : '0',
+                          maximumNetworkFee: currentFormFee.raw,
+                          storageReserve: currentFormFee.storageReserveRaw,
+                          attachedDeposits: currentFormFee.attachedDepositsRaw
+                        })
+                      : undefined,
                   loading: previewLoading || formNetworkFee.loading,
                   details: clusterNetworkFeeDetails(formNetworkFee.value)
                 },
@@ -1863,21 +2003,19 @@ export function ConfidentialSendForm({
                 onSelectSpeed: tier => setEvmMoveFee({ kind: 'tier', tier }),
                 onFeeSelectionChange: setEvmMoveFee
               })}
-            >
-              <GasStationFeeDisplay
-                amount={
-                  currentFormFee
-                    ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
-                    : '—'
-                }
-                symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
-                feeSelection={evmMoveFee}
-                details={clusterNetworkFeeDetails(formNetworkFee.value)}
-                loading={previewLoading || formNetworkFee.loading}
-                onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
-                onSelectionChange={setEvmMoveFee}
-              />
-            </GasStationFeeControl>
+              amount={
+                currentFormFee
+                  ? formatBaseUnitAmount(currentFormFee.raw, currentFormFee.decimals)
+                  : '—'
+              }
+              symbol={formatSymbol(nativeFeeAsset.metadata.symbol)}
+              usd={stationFee.displayUsd}
+              feeSelection={evmMoveFee}
+              details={clusterNetworkFeeDetails(formNetworkFee.value)}
+              loading={previewLoading || formNetworkFee.loading}
+              onTierChange={tier => setEvmMoveFee({ kind: 'tier', tier })}
+              onSelectionChange={setEvmMoveFee}
+            />
           </div>
         ) : null}
         <ConfidentialFeeCoverage
@@ -1918,15 +2056,8 @@ export function ConfidentialSendForm({
         enabledFirst
         selectedId={selectedDestinationNetworkId}
         onSelect={id => {
-          const nextSource = routes.getDestination(source, id)
-            ? source
-            : selectDefaultShieldWithdrawSource(
-                routes.getSources(id),
-                displayBalances,
-                pickerPrices,
-                network
-              )
-          if (nextSource) applyRouteSelection(nextSource.asset.asset.id, id)
+          if (!source || !routes.getDestination(source, id)) return
+          applyRouteSelection(source.asset.asset.id, id)
         }}
       />
     </div>

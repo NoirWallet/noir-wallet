@@ -65,8 +65,8 @@ export function ViewPhrase() {
     )
   }
 
-  // Show error if WASM loading failed
-  if (error) {
+  // Generation failed before any phrase existed. A later confirm-page error must not replace words already stored.
+  if (error && seedPhrase.length === 0) {
     return (
       <div className="page-container">
         <PageHeader showBack />

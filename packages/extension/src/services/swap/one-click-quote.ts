@@ -1,6 +1,42 @@
 import type { RequestOptions } from '@/lib/fetch'
-import { RHEA_API_URL, type NoirIntentsReferral } from '@/config/intents'
+import { RHEA_API_URL, type IntentsAppFee, type NoirIntentsReferral } from '@/config/intents'
+import { parseNearAccountId } from '@/core/chains/near/identifiers'
 import type { OneClickViewer } from '@/core/services/near-intents/one-click-order'
+
+export const NOIR_APP_FEE_RECIPIENT = 'noir_swap.near'
+
+export function readOneClickAppFees(value: unknown): readonly IntentsAppFee[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new Error('1Click quote app fees are invalid')
+  const fees = value.map((entry: unknown) => {
+    if (
+      !entry ||
+      typeof entry !== 'object' ||
+      Array.isArray(entry) ||
+      !('recipient' in entry) ||
+      !('fee' in entry) ||
+      typeof entry.fee !== 'number' ||
+      !Number.isInteger(entry.fee) ||
+      entry.fee < 0 ||
+      entry.fee > 10_000
+    ) {
+      throw new Error('1Click quote app fees are invalid')
+    }
+    return {
+      recipient: parseNearAccountId(entry.recipient, '1Click quote app fee recipient'),
+      fee: entry.fee
+    }
+  })
+  if (fees.reduce((sum, fee) => sum + fee.fee, 0) > 10_000) {
+    throw new Error('1Click quote app fee total is invalid')
+  }
+  if (fees.filter(entry => entry.recipient === NOIR_APP_FEE_RECIPIENT).length > 1) {
+    throw new Error('1Click quote has duplicate wallet fees')
+  }
+  return fees.sort(
+    (left, right) => left.recipient.localeCompare(right.recipient) || left.fee - right.fee
+  )
+}
 
 export interface OneClickQuoteRequest {
   readonly dry: boolean
@@ -18,6 +54,7 @@ export interface OneClickQuoteRequest {
   readonly gasDepositsChainFamily?: 'evm' | 'solana' | 'near'
   readonly gasDepositsAddress?: string
   readonly confidentiality?: 'basic'
+  readonly depositMode?: 'SIMPLE'
   readonly deadline: string
   readonly quoteWaitingTimeMs: number
 }

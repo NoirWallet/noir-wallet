@@ -5,7 +5,7 @@ import { formatBaseUnitAmount } from '@/lib/number-format'
 import {
   estimateRheaEvmReview,
   type PendingRheaEvmAfterApproval
-} from '@/popup/services/rhea-evm-review'
+} from '@/popup/services/rhea-review'
 import {
   quoteDepositTransferClient,
   type PreparedQuoteDepositTransfer,
@@ -14,6 +14,7 @@ import {
 } from '@/popup/services/quote-deposit-transfer-client'
 import { getPreparedSwapNetworkFee } from '@/popup/services/swap-page-model'
 import { retrySwapRead, rheaSwapClient } from '@/popup/services/rhea-swap-client'
+import { nearGasStationPreviewFundingAmount } from '@/popup/pages/gas-station/gas-panel/near'
 import {
   getEvmFeeTierPreviews,
   type NetworkFeePreviews
@@ -25,7 +26,8 @@ export function swapFormFeeRequired(
   return (
     executionKind === 'evm-transaction' ||
     executionKind === 'bitcoin-transfer' ||
-    executionKind === 'zcash-transfer'
+    executionKind === 'zcash-transfer' ||
+    executionKind === 'near-transaction-batch'
   )
 }
 
@@ -44,6 +46,16 @@ export interface SwapFormBitcoinFeePreview {
   readonly amount: string
   readonly symbol: string
   readonly prepared: Extract<PreparedQuoteDepositTransfer, { family: 'bitcoin' }>
+}
+
+export interface SwapFormNearFeePreview {
+  readonly amount: string
+  readonly symbol: string
+  readonly amountRaw: string
+  readonly maximumNetworkFee: string
+  readonly storageReserve: string
+  readonly attachedDeposits: string
+  readonly fundingAmountRaw: string | null
 }
 
 interface SwapReviewRequest {
@@ -83,8 +95,7 @@ export async function estimateSwapFormEvmFee(input: {
   readonly review: RheaSwapReviewView
   readonly binding: RheaSwapTransactionBinding
   readonly executionMode: QuoteDepositExecutionMode
-  readonly isHardwareWallet: boolean
-  readonly isLedgerWallet: boolean
+  readonly capabilities: EvmExecutionCapabilities
   readonly feeTier: NetworkFeeTier
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
@@ -105,8 +116,7 @@ export async function estimateSwapFormEvmFee(input: {
     execution,
     binding: input.binding,
     executionMode: input.executionMode,
-    isHardwareWallet: input.isHardwareWallet,
-    isLedgerWallet: input.isLedgerWallet,
+    capabilities: input.capabilities,
     allowCombinedApproval: input.allowCombinedApproval,
     feeTier: input.feeTier,
     feeEdit: undefined,
@@ -135,6 +145,53 @@ export async function estimateSwapFormEvmFee(input: {
       ...preview,
       tierMaximumFeeWei: combinedSwapFormTierFees(preview)
     }
+  }
+}
+
+export async function estimateSwapFormNearFee(input: {
+  readonly source: Extract<WalletOwnedQuoteAsset, { family: 'near' }>
+  readonly review: RheaSwapReviewView
+  readonly binding: RheaSwapTransactionBinding
+  readonly executionMode: QuoteDepositExecutionMode
+  readonly stationPaysGas: boolean
+  readonly isCurrent: () => boolean
+}): Promise<SwapFormNearFeePreview | null> {
+  if (input.review.execution.kind !== 'near-transaction-batch') {
+    throw new Error('The source wallet does not support this swap route.')
+  }
+  const signing = await rheaSwapClient.prepareExecution(
+    input.binding,
+    input.executionMode,
+    input.stationPaysGas ? { stationPaysGas: true } : undefined
+  )
+  try {
+    if (!input.isCurrent()) return null
+    if (signing.kind !== 'batch') {
+      throw new Error('The source wallet does not support this swap route.')
+    }
+    const maximumNetworkFee = signing.review.networkFeeYocto
+    const storageReserve = signing.review.storageReserveYocto
+    const attachedDeposits = signing.review.attachedDepositsYocto
+    return {
+      amount: formatBaseUnitAmount(
+        maximumNetworkFee,
+        input.source.networkFeeAsset.metadata.decimals
+      ),
+      symbol: input.source.networkFeeAsset.metadata.symbol,
+      amountRaw: maximumNetworkFee,
+      maximumNetworkFee,
+      storageReserve,
+      attachedDeposits,
+      fundingAmountRaw: nearGasStationPreviewFundingAmount({
+        nativeBalance: input.source.networkFeeAsset.balance.availableRaw,
+        nativePrincipal: input.source.asset.asset.kind === 'native' ? input.review.amountIn : '0',
+        maximumNetworkFee,
+        storageReserve,
+        attachedDeposits
+      })
+    }
+  } finally {
+    await rheaSwapClient.cancelExecution(input.binding.quoteHandle).catch(() => {})
   }
 }
 
@@ -248,3 +305,4 @@ export function swapFormEvmTierPreviews(
     reviewedTier
   )
 }
+import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'

@@ -88,6 +88,20 @@ export const RPC_DEFAULT_ENDPOINTS = {
   }
 } as const
 
+export const RPC_BUNDLED_ENDPOINT_POOLS = {
+  near: {
+    mainnet: [
+      { id: 'fastnear', label: 'Fastnear', url: 'https://free.rpc.fastnear.com' },
+      { id: 'delta', label: 'Delta', url: 'https://nearinner.deltarpc.com' },
+      { id: 'official', label: 'NEAR', url: 'https://rpc.mainnet.near.org' }
+    ],
+    testnet: [
+      { id: 'official', label: 'NEAR', url: 'https://rpc.testnet.near.org' },
+      { id: 'fastnear', label: 'Fastnear', url: 'https://test.rpc.fastnear.com' }
+    ]
+  }
+} as const
+
 export function getDefaultEvmRpcEndpoint(
   network: 'mainnet' | 'testnet',
   chainId: string

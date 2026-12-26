@@ -1,24 +1,35 @@
 import type { ChainId } from '@/core/chains/domain'
-import { supportsEvmPrivateExecution } from '@/core/chains/evm'
+import type { DisplayedErc20Metadata } from '@/core/chains/evm/displayed-erc20-metadata'
+import { getEvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
+import { DEFAULT_NETWORK } from '@/lib/runtime-network'
+import { isErc20ApproveCalldata } from '@/infrastructure/chains/evm/evm-contract-call-classification'
+import {
+  createEvmTransferSigning,
+  type transactionInteraction,
+  type EvmSigningSources,
+  type EvmTransferExecutionMode
+} from '@/infrastructure/keyring/evm-transfer-signing'
+export type { EvmTransferExecutionMode } from '@/infrastructure/keyring/evm-transfer-signing'
 import type { SigningSummary } from '@/core/keyring/domain'
 import {
   parseTransactionId,
   parseTransactionSegmentId,
-  parseNearIntentsTransactionBinding,
-  parseRheaSwapTransactionBinding,
-  type RheaSwapTransactionBinding,
   type TransactionAccountScope,
+  type TransactionProtocolBinding,
   type TransactionGraph
 } from '@/core/transactions/domain'
 import {
   parseEvmContractCallIntent,
   parseEvmFeeSelection,
   parseEvmTransferIntent,
+  type EvmTransferIntent,
+  type EvmContractCallIntent,
   type EvmFeeSelection,
   type EvmReviewedFeeBudget,
   type EvmFeeEstimate,
   type EvmNonceRecoveryState,
   type ActiveEvmPortfolioContext,
+  type AwaitingExternalSignatureEvmTransfer,
   type EvmExternalSigningRequest,
   type PeaEvmExecutionAccount,
   type EvmTransferOrchestrator,
@@ -28,31 +39,44 @@ import {
   parseEvmAccountBinding
 } from '@/infrastructure/chains/evm'
 import { accountContextTransition } from './account-context-transition'
+import {
+  bindTransfer,
+  parseTransferBinding,
+  validateTransferBinding,
+  type TransferBindingOptions
+} from './protocols/transfer-binding'
 import { traceDebugStage } from '@/lib/logger'
 
-export interface BackgroundEvmTransferControllerOptions {
-  readonly orchestrator: EvmTransferOrchestrator
-  readonly loadActiveContext: () => Promise<ActiveEvmPortfolioContext | null>
-  readonly resolveExternalSigner: (
-    chainAccount: ActiveEvmPortfolioContext['chainAccount']
-  ) => Promise<{
-    readonly derivationPath: string
-    readonly masterFingerprintHex?: string
-    readonly address: string
-  }>
-  readonly resolvePrivateExecutionAccount?: (
-    context: ActiveEvmPortfolioContext
-  ) => Promise<PeaEvmExecutionAccount>
-  readonly readTokenAllowance: (token: string, owner: string, spender: string) => Promise<string>
-  readonly validateRheaSwapQuote?: (
-    quoteHandle: string,
-    executionMode: EvmTransferExecutionMode | undefined,
-    binding: RheaSwapTransactionBinding,
-    executionAccount?: PeaEvmExecutionAccount
-  ) => Promise<RheaSwapTransactionBinding | undefined>
+interface EvmInteractionOptions {
+  readonly origin?: string
+  readonly displayTokenMetadata?: readonly DisplayedErc20Metadata[]
+  readonly signal?: AbortSignal
 }
 
-export type EvmTransferExecutionMode = 'main' | 'private'
+export interface BackgroundEvmTransferControllerOptions
+  extends EvmSigningSources, TransferBindingOptions {
+  readonly requestTransactionSignature?: (
+    pending: AwaitingExternalSignatureEvmTransfer,
+    options: EvmInteractionOptions & { validate: () => Promise<void> },
+    sign: ReturnType<typeof transactionInteraction>['sign']
+  ) => Promise<string>
+  readonly orchestrator: EvmTransferOrchestrator
+  readonly loadActiveContext: () => Promise<ActiveEvmPortfolioContext | null>
+  readonly readTokenAllowance: (token: string, owner: string, spender: string) => Promise<string>
+}
+
+function requireOperation(
+  context: ActiveEvmPortfolioContext,
+  privateAccount: boolean,
+  operation: 'transaction' | 'approval' | 'dapp'
+) {
+  const capabilities = getEvmExecutionCapabilities(context.keyDomainSource, {
+    network: DEFAULT_NETWORK,
+    mode: privateAccount ? 'private' : 'main',
+    bound: privateAccount
+  })
+  if (!capabilities[operation]) throw new Error('Selected EVM operation is unavailable')
+}
 
 export interface BackgroundEvmTransferReview {
   readonly graph: TransactionGraph
@@ -86,47 +110,63 @@ function toBackgroundReview(value: PreparedEvmTransferApproval): BackgroundEvmTr
 }
 
 export class BackgroundEvmTransferController {
+  private readonly requestTransactionSignature?: BackgroundEvmTransferControllerOptions['requestTransactionSignature']
   private readonly orchestrator: EvmTransferOrchestrator
   private readonly loadActiveContext: () => Promise<ActiveEvmPortfolioContext | null>
-  private readonly resolveExternalSigner: BackgroundEvmTransferControllerOptions['resolveExternalSigner']
-  private readonly resolvePrivateExecutionAccount?: BackgroundEvmTransferControllerOptions['resolvePrivateExecutionAccount']
+  private readonly signing: ReturnType<typeof createEvmTransferSigning>
   private readonly readTokenAllowance: BackgroundEvmTransferControllerOptions['readTokenAllowance']
-  private readonly validateRheaSwapQuote?: BackgroundEvmTransferControllerOptions['validateRheaSwapQuote']
+  private readonly bindings: TransferBindingOptions
 
   constructor(options: BackgroundEvmTransferControllerOptions) {
+    this.requestTransactionSignature = options.requestTransactionSignature
     this.orchestrator = options.orchestrator
     this.loadActiveContext = options.loadActiveContext
-    this.resolveExternalSigner = options.resolveExternalSigner
-    this.resolvePrivateExecutionAccount = options.resolvePrivateExecutionAccount
+    this.signing = createEvmTransferSigning(options)
     this.readTokenAllowance = options.readTokenAllowance
-    this.validateRheaSwapQuote = options.validateRheaSwapQuote
+    this.bindings = options
   }
 
-  private async resolveTransactionExternalSigner(
-    chainAccount: ActiveEvmPortfolioContext['chainAccount']
-  ) {
-    const signer = await this.resolveExternalSigner(chainAccount)
+  private signingGuard(context: ActiveEvmPortfolioContext) {
+    const guard = this.signing.guard(context)
+    if (!guard.resolveExternalSigner) return {}
     return {
-      derivationPath: signer.derivationPath,
-      ...(signer.masterFingerprintHex === undefined
-        ? {}
-        : { masterFingerprintHex: signer.masterFingerprintHex }),
-      address: signer.address
+      ...guard,
+      validateProtocol: (binding: TransactionProtocolBinding) =>
+        validateTransferBinding(binding, context.chainAccount.scope, this.bindings)
     }
   }
 
-  async getLedgerSignerBinding(chainAccount: ActiveEvmPortfolioContext['chainAccount']) {
-    return accountContextTransition.runActiveOperation(async () => {
-      const context = await this.requireActiveContext()
-      if (
-        context.keyDomainSource.kind !== 'hardware' ||
-        context.keyDomainSource.vendor !== 'ledger' ||
-        context.chainAccount.id !== chainAccount.id
-      ) {
-        throw new Error('Active EVM account is not an authenticated Ledger account')
-      }
-      return this.resolveExternalSigner(context.chainAccount)
-    })
+  private async selectForReview(
+    context: ActiveEvmPortfolioContext,
+    intent: EvmTransferIntent | EvmContractCallIntent,
+    mode: EvmTransferExecutionMode,
+    account?: PeaEvmExecutionAccount,
+    binding?: TransactionProtocolBinding
+  ) {
+    const selection = await this.signing.select(context, mode, account)
+    if (binding || account || 'calldata' in intent) {
+      const approval = 'calldata' in intent && isErc20ApproveCalldata(intent.calldata)
+      requireOperation(
+        context,
+        Boolean(selection.executionAccount),
+        approval ? 'approval' : 'transaction'
+      )
+    }
+    if (!binding) return selection
+    const { chainAccount } = context
+    const sender = selection.executionAccount?.address ?? chainAccount.identity.value
+    return {
+      ...selection,
+      ...(await bindTransfer(
+        binding,
+        chainAccount.scope,
+        sender,
+        intent,
+        this.bindings,
+        mode,
+        account
+      ))
+    }
   }
 
   async getTokenAllowance(
@@ -145,9 +185,9 @@ export class BackgroundEvmTransferController {
       const context = await this.requireActiveContext()
       const owner =
         executionModeValue === 'private'
-          ? (await this.requirePrivateExecutionAccount(context)).address
+          ? (await this.signing.select(context, 'private')).executionAccount?.address
           : parseEvmAccountBinding(context.chainAccount, context.chainAccount.scope.chainId).address
-      if (owner.toLowerCase() !== expectedOwner.toLowerCase()) {
+      if (!owner || owner.toLowerCase() !== expectedOwner.toLowerCase()) {
         throw new Error('EVM allowance owner does not match the selected wallet address')
       }
       return this.readTokenAllowance(token, owner, spender)
@@ -156,11 +196,11 @@ export class BackgroundEvmTransferController {
 
   async prepare(
     intentValue: unknown,
-    nearIntentsBindingValue?: unknown,
+    depositBinding?: unknown,
     feeSelectionValue?: unknown,
     executionModeValue: unknown = 'main',
     executionAccount?: PeaEvmExecutionAccount,
-    rheaSwapBindingValue?: unknown,
+    executionBinding?: unknown,
     debugRequestId?: string,
     ignoredPendingTransactionIdValue?: string,
     existingTransactionIdValue?: string,
@@ -168,14 +208,7 @@ export class BackgroundEvmTransferController {
     gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmTransferIntent(intentValue)
-    const nearIntentsBinding =
-      nearIntentsBindingValue === undefined
-        ? undefined
-        : parseNearIntentsTransactionBinding(nearIntentsBindingValue)
-    const rheaSwapBinding =
-      rheaSwapBindingValue === undefined
-        ? undefined
-        : parseRheaSwapTransactionBinding(rheaSwapBindingValue)
+    const binding = parseTransferBinding(depositBinding, executionBinding)
     const feeSelection =
       feeSelectionValue === undefined ? undefined : parseEvmFeeSelection(feeSelectionValue)
     const ignoredPendingTransactionId =
@@ -194,47 +227,20 @@ export class BackgroundEvmTransferController {
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
     return accountContextTransition.runActiveOperation(async () => {
-      const scopedRheaSwapBinding = rheaSwapBinding
-        ? ((await this.validateRheaSwapQuote?.(
-            rheaSwapBinding.quoteHandle,
-            executionModeValue,
-            rheaSwapBinding,
-            executionAccount
-          )) ?? rheaSwapBinding)
-        : undefined
       const context = await measure('evm-load-active-context', () => this.requireActiveContext())
       if (!intent.assetId.startsWith(`${context.chainAccount.scope.chainId}/`)) {
         throw new Error('EVM transfer asset does not match the active network')
       }
-      const selectedExecutionAccount =
-        executionAccount ??
-        (executionModeValue === 'private'
-          ? await measure('evm-resolve-confidential-account', () =>
-              this.requirePrivateExecutionAccount(context)
-            )
-          : undefined)
+      const selection = await measure('evm-resolve-confidential-account', () =>
+        this.selectForReview(context, intent, executionModeValue, executionAccount, binding)
+      )
       return toBackgroundReview(
         await measure('evm-orchestrator-prepare', async () =>
           this.orchestrator.prepare({
             chainAccount: context.chainAccount,
             intent,
-            ...(selectedExecutionAccount === undefined
-              ? {}
-              : { executionAccount: selectedExecutionAccount }),
+            ...selection,
             ...(feeSelection === undefined ? {} : { feeSelection }),
-            ...(context.keyDomainSource.kind === 'hardware'
-              ? {
-                  signingMode:
-                    context.keyDomainSource.vendor === 'ledger'
-                      ? ('ledger' as const)
-                      : ('keystone' as const),
-                  externalSigner: await this.resolveTransactionExternalSigner(context.chainAccount)
-                }
-              : { signingMode: 'internal' as const }),
-            ...(nearIntentsBinding === undefined ? {} : { nearIntentsBinding }),
-            ...(scopedRheaSwapBinding === undefined
-              ? {}
-              : { rheaSwapBinding: scopedRheaSwapBinding }),
             ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId }),
             ...(existingTransactionIdValue === undefined
               ? {}
@@ -274,10 +280,10 @@ export class BackgroundEvmTransferController {
         throw new Error('EVM transfer asset does not match the active network')
       }
       const selectedExecutionAccount =
-        executionAccount ??
-        (executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined)
+        executionModeValue === 'private' || executionAccount
+          ? (await this.signing.select(context, executionModeValue, executionAccount))
+              .executionAccount
+          : undefined
       return this.orchestrator.estimateFee({
         chainAccount: context.chainAccount,
         intent,
@@ -316,10 +322,10 @@ export class BackgroundEvmTransferController {
         throw new Error('EVM contract call does not match the active network')
       }
       const selectedExecutionAccount =
-        executionAccount ??
-        (executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined)
+        executionModeValue === 'private' || executionAccount
+          ? (await this.signing.select(context, executionModeValue, executionAccount))
+              .executionAccount
+          : undefined
       return this.orchestrator.estimateFee({
         chainAccount: context.chainAccount,
         intent,
@@ -335,7 +341,7 @@ export class BackgroundEvmTransferController {
   async prepareContractCall(
     intentValue: unknown,
     feeSelectionValue?: unknown,
-    rheaSwapBindingValue?: unknown,
+    executionBinding?: unknown,
     executionAccount?: PeaEvmExecutionAccount,
     executionModeValue: unknown = 'main',
     debugRequestId?: string,
@@ -346,10 +352,7 @@ export class BackgroundEvmTransferController {
     gasStationBufferValue?: unknown
   ): Promise<BackgroundEvmTransferReview> {
     const intent = parseEvmContractCallIntent(intentValue)
-    const rheaSwapBinding =
-      rheaSwapBindingValue === undefined
-        ? undefined
-        : parseRheaSwapTransactionBinding(rheaSwapBindingValue)
+    const binding = parseTransferBinding(undefined, executionBinding)
     const feeSelection = parseEvmFeeSelection(
       feeSelectionValue ?? { kind: 'tier', tier: 'standard' }
     )
@@ -369,25 +372,13 @@ export class BackgroundEvmTransferController {
     const measure = <T>(stage: string, operation: () => Promise<T>): Promise<T> =>
       debugRequestId ? traceDebugStage(debugRequestId, stage, operation) : operation()
     return accountContextTransition.runActiveOperation(async () => {
-      const scopedRheaSwapBinding = rheaSwapBinding
-        ? ((await this.validateRheaSwapQuote?.(
-            rheaSwapBinding.quoteHandle,
-            executionModeValue,
-            rheaSwapBinding,
-            executionAccount
-          )) ?? rheaSwapBinding)
-        : undefined
       const context = await measure('evm-load-active-context', () => this.requireActiveContext())
       if (intent.chainId !== context.chainAccount.scope.chainId) {
         throw new Error('EVM contract call does not match the active network')
       }
-      const selectedExecutionAccount =
-        executionAccount ??
-        (executionModeValue === 'private'
-          ? await measure('evm-resolve-confidential-account', () =>
-              this.requirePrivateExecutionAccount(context)
-            )
-          : undefined)
+      const selection = await measure('evm-resolve-confidential-account', () =>
+        this.selectForReview(context, intent, executionModeValue, executionAccount, binding)
+      )
       return toBackgroundReview(
         await measure('evm-orchestrator-prepare', async () =>
           this.orchestrator.prepare({
@@ -395,12 +386,7 @@ export class BackgroundEvmTransferController {
             intent,
             feeSelection,
             reviewedFeeBudget,
-            ...(scopedRheaSwapBinding === undefined
-              ? {}
-              : { rheaSwapBinding: scopedRheaSwapBinding }),
-            ...(selectedExecutionAccount === undefined
-              ? {}
-              : { executionAccount: selectedExecutionAccount }),
+            ...selection,
             ...(ignoredPendingTransactionId === undefined ? {} : { ignoredPendingTransactionId }),
             ...(existingTransactionIdValue === undefined
               ? {}
@@ -408,16 +394,7 @@ export class BackgroundEvmTransferController {
             ...(existingSegmentIdValue === undefined
               ? {}
               : { existingSegmentId: parseTransactionSegmentId(existingSegmentIdValue) }),
-            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {}),
-            ...(context.keyDomainSource.kind === 'hardware'
-              ? {
-                  signingMode:
-                    context.keyDomainSource.vendor === 'ledger'
-                      ? ('ledger' as const)
-                      : ('keystone' as const),
-                  externalSigner: await this.resolveTransactionExternalSigner(context.chainAccount)
-                }
-              : { signingMode: 'internal' as const })
+            ...(gasStationBufferValue === true ? { gasStationBuffer: true } : {})
           })
         )
       )
@@ -463,37 +440,12 @@ export class BackgroundEvmTransferController {
     }
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
-      const executionAccount =
-        executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined
       return this.orchestrator.estimateReplacementFee({
         action,
         chainAccount: context.chainAccount,
         originalTransactionId,
-        ...(executionAccount === undefined ? {} : { executionAccount }),
-        feeSelection
-      })
-    })
-  }
-
-  async estimateNonceRecoveryFee(
-    executionModeValue: unknown = 'main',
-    feeSelectionValue?: unknown
-  ): Promise<EvmFeeEstimate> {
-    const feeSelection = parseEvmFeeSelection(feeSelectionValue ?? { kind: 'tier', tier: 'fast' })
-    if (executionModeValue !== 'main' && executionModeValue !== 'private') {
-      throw new Error('Invalid EVM nonce recovery execution mode')
-    }
-    return accountContextTransition.runActiveOperation(async () => {
-      const context = await this.requireActiveContext()
-      const executionAccount =
-        executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined
-      return this.orchestrator.estimateNonceRecoveryFee({
-        chainAccount: context.chainAccount,
-        ...(executionAccount === undefined ? {} : { executionAccount }),
+        ...(executionModeValue === 'private' &&
+          (await this.signing.select(context, executionModeValue))),
         feeSelection
       })
     })
@@ -513,25 +465,12 @@ export class BackgroundEvmTransferController {
     }
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
-      const executionAccount =
-        executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined
       return toBackgroundReview(
         await this.orchestrator[action === 'cancel' ? 'prepareCancel' : 'prepareSpeedUp']({
           chainAccount: context.chainAccount,
           originalTransactionId,
-          ...(executionAccount === undefined ? {} : { executionAccount }),
           ...(feeSelection === undefined ? {} : { feeSelection }),
-          ...(context.keyDomainSource.kind === 'hardware'
-            ? {
-                signingMode:
-                  context.keyDomainSource.vendor === 'ledger'
-                    ? ('ledger' as const)
-                    : ('keystone' as const),
-                externalSigner: await this.resolveTransactionExternalSigner(context.chainAccount)
-              }
-            : { signingMode: 'internal' as const })
+          ...(await this.signing.select(context, executionModeValue))
         })
       )
     })
@@ -547,7 +486,7 @@ export class BackgroundEvmTransferController {
       const context = await this.requireActiveContext()
       const executionAccount =
         executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
+          ? (await this.signing.select(context, executionModeValue)).executionAccount
           : undefined
       return this.orchestrator.getNonceRecovery({
         chainAccount: context.chainAccount,
@@ -567,24 +506,11 @@ export class BackgroundEvmTransferController {
       feeSelectionValue === undefined ? undefined : parseEvmFeeSelection(feeSelectionValue)
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
-      const executionAccount =
-        executionModeValue === 'private'
-          ? await this.requirePrivateExecutionAccount(context)
-          : undefined
       return toBackgroundReview(
         await this.orchestrator.prepareNonceRecovery({
           chainAccount: context.chainAccount,
-          ...(executionAccount === undefined ? {} : { executionAccount }),
           ...(feeSelection === undefined ? {} : { feeSelection }),
-          ...(context.keyDomainSource.kind === 'hardware'
-            ? {
-                signingMode:
-                  context.keyDomainSource.vendor === 'ledger'
-                    ? ('ledger' as const)
-                    : ('keystone' as const),
-                externalSigner: await this.resolveTransactionExternalSigner(context.chainAccount)
-              }
-            : { signingMode: 'internal' as const })
+          ...(await this.signing.select(context, executionModeValue))
         })
       )
     })
@@ -600,7 +526,7 @@ export class BackgroundEvmTransferController {
       payloadFingerprint,
       authorizeInternalSigning &&
         (async context => {
-          if (context.keyDomainSource.kind === 'hardware')
+          if (this.signing.guard(context).resolveExternalSigner)
             throw new Error('Hardware signature is required')
           await authorizeInternalSigning()
         })
@@ -610,15 +536,91 @@ export class BackgroundEvmTransferController {
   async approveForDApp(
     transactionIdValue: string,
     payloadFingerprint: string,
-    authorize: (context: ActiveEvmPortfolioContext) => Promise<void>
-  ): Promise<EvmTransferApprovalResult> {
-    return this.approveWithGuard(transactionIdValue, payloadFingerprint, authorize)
+    authorize: (context: ActiveEvmPortfolioContext) => Promise<void>,
+    options: EvmInteractionOptions = {}
+  ): Promise<EvmTransferSubmission> {
+    const transactionId = parseTransactionId(transactionIdValue)
+    const revalidate = async (context: ActiveEvmPortfolioContext) => {
+      options.signal?.throwIfAborted()
+      await authorize(context)
+      options.signal?.throwIfAborted()
+    }
+    const result = await this.approveWithGuard(
+      transactionId,
+      payloadFingerprint,
+      revalidate,
+      options
+    )
+    if (result.status !== 'external-signature-required') return result
+
+    const guardedInput = async () => {
+      const context = await this.requireActiveHardwareContext()
+      const scope = context.chainAccount.scope
+      if (
+        scope.keyDomainId !== result.graph.root.scope.keyDomainId ||
+        scope.accountId !== result.graph.root.scope.accountId ||
+        scope.chainId !== result.graph.root.intent?.sender?.chainId
+      ) {
+        throw new Error('EVM account changed after approval')
+      }
+      return {
+        ...this.signingGuard(context),
+        scope,
+        transactionId,
+        authorize: () => revalidate(context),
+        signal: options.signal
+      }
+    }
+    const current = () =>
+      accountContextTransition.runActiveOperation(async () => {
+        const review = await this.orchestrator.readExternalSigning(await guardedInput())
+        if (
+          !review ||
+          review.pending.payloadFingerprint !== payloadFingerprint ||
+          review.pending.expiresAt !== result.expiresAt
+        ) {
+          throw new Error('EVM transaction changed after approval')
+        }
+        return review
+      })
+    try {
+      if (!this.requestTransactionSignature) throw new Error('EVM signing is unavailable')
+      const { pending, interaction } = await current()
+      const signature = await this.requestTransactionSignature(
+        pending,
+        {
+          ...options,
+          validate: async () => {
+            const { pending: latest } = await current()
+            if (
+              latest.externalSigner.bindingId !== pending.externalSigner.bindingId ||
+              latest.signingCommandId !== pending.signingCommandId ||
+              latest.signingExecution.request.value !== pending.signingExecution.request.value
+            ) {
+              throw new Error('EVM transaction changed before signing')
+            }
+          }
+        },
+        interaction.sign
+      )
+      return await accountContextTransition.runActiveOperation(async () =>
+        this.orchestrator.submitExternalSignature({
+          ...(await guardedInput()),
+          payloadFingerprint,
+          signatureCborBase64: signature
+        })
+      )
+    } catch (error) {
+      await this.rejectForScope(transactionId, result.graph.root.scope).catch(() => {})
+      throw error
+    }
   }
 
   private async approveWithGuard(
     transactionIdValue: string,
     payloadFingerprint: string,
-    authorize?: (context: ActiveEvmPortfolioContext) => Promise<void>
+    authorize?: (context: ActiveEvmPortfolioContext) => Promise<void>,
+    interaction?: EvmInteractionOptions
   ): Promise<EvmTransferApprovalResult> {
     const transactionId = parseTransactionId(transactionIdValue)
     return accountContextTransition.runActiveOperation(async () => {
@@ -629,10 +631,34 @@ export class BackgroundEvmTransferController {
         transactionId
       })
       const protocol = pending?.graph.root.intent?.protocol
-      if (protocol?.provider === 'rhea-cross-chain-dex') {
-        await this.validateRheaSwapQuote?.(protocol.quoteHandle, undefined, protocol)
+      const sender = pending?.graph.root.intent?.sender
+      if (
+        sender &&
+        (interaction ||
+          protocol ||
+          pending.graph.root.kind === 'approve' ||
+          pending.graph.root.kind === 'contract-call')
+      ) {
+        const main = parseEvmAccountBinding(context.chainAccount, sender.chainId)
+        requireOperation(
+          context,
+          sender.address.toLowerCase() !== main.address.toLowerCase(),
+          interaction ? 'dapp' : pending.graph.root.kind === 'approve' ? 'approval' : 'transaction'
+        )
+      }
+      if (protocol) {
+        await validateTransferBinding(
+          protocol,
+          context.chainAccount.scope,
+          this.bindings,
+          pending.graph,
+          interaction ? undefined : context.chainAccount.identity.value
+        )
       }
       return this.orchestrator.approve({
+        ...this.signingGuard(context),
+        ...(interaction &&
+          authorize && { authorize: () => authorize(context), signal: interaction.signal }),
         scope: context.chainAccount.scope,
         transactionId,
         payloadFingerprint
@@ -647,6 +673,7 @@ export class BackgroundEvmTransferController {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveHardwareContext()
       const request = await this.orchestrator.getExternalSigningRequest({
+        ...this.signingGuard(context),
         scope: context.chainAccount.scope,
         transactionId
       })
@@ -665,6 +692,7 @@ export class BackgroundEvmTransferController {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveHardwareContext()
       return this.orchestrator.submitExternalSignature({
+        ...this.signingGuard(context),
         scope: context.chainAccount.scope,
         transactionId,
         payloadFingerprint,
@@ -713,6 +741,7 @@ export class BackgroundEvmTransferController {
     return accountContextTransition.runActiveOperation(async () => {
       const context = await this.requireActiveContext()
       return this.orchestrator.resumeBroadcast({
+        ...this.signingGuard(context),
         scope: context.chainAccount.scope,
         transactionId
       })
@@ -731,6 +760,21 @@ export class BackgroundEvmTransferController {
     return this.orchestrator.clearPendingTransfers()
   }
 
+  async clearActivity(
+    expected: TransactionAccountScope,
+    assertAvailable: () => Promise<void>
+  ): Promise<number> {
+    return accountContextTransition.runActiveOperation(async () => {
+      const { chainAccount } = await this.requireActiveContext()
+      const { keyDomainId, accountId, chainId } = chainAccount.scope
+      if (keyDomainId !== expected.keyDomainId || accountId !== expected.accountId) {
+        throw new Error('The active account changed')
+      }
+      await assertAvailable()
+      return this.orchestrator.clearActivity({ keyDomainId, accountId }, chainId)
+    })
+  }
+
   cancelAllAwaitingApprovals(): Promise<number> {
     return this.orchestrator.cancelAllAwaitingApprovals()
   }
@@ -741,26 +785,9 @@ export class BackgroundEvmTransferController {
     return context
   }
 
-  private async requirePrivateExecutionAccount(
-    context: ActiveEvmPortfolioContext
-  ): Promise<PeaEvmExecutionAccount> {
-    if (
-      !supportsEvmPrivateExecution(context.keyDomainSource) ||
-      !this.resolvePrivateExecutionAccount
-    ) {
-      throw new Error('Confidential address is unavailable for this wallet')
-    }
-    return this.resolvePrivateExecutionAccount(context)
-  }
-
   private async requireActiveHardwareContext(): Promise<ActiveEvmPortfolioContext> {
     const context = await this.requireActiveContext()
-    if (
-      context.keyDomainSource.kind !== 'hardware' ||
-      (context.keyDomainSource.vendor !== 'keystone' &&
-        context.keyDomainSource.vendor !== 'ledger') ||
-      !context.keyDomainSource.capabilities.includes('evm')
-    ) {
+    if (!this.signing.guard(context).resolveExternalSigner) {
       throw new Error('The active Wallet is not an EVM-capable hardware Wallet')
     }
     return context

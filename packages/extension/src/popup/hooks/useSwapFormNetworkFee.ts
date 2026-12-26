@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { EvmExecutionCapabilities } from '@/core/chains/evm/execution-capability'
 import type {
   PrivateQuotePurpose,
   RheaSwapQuoteView,
@@ -18,17 +19,20 @@ import {
 import { getRheaSwapErrorMessage } from '@/popup/services/rhea-swap-client'
 import {
   estimateSwapFormEvmFee,
+  estimateSwapFormNearFee,
   prepareSwapFormBitcoinFee,
   prepareSwapFormReview,
   swapFormFeeRequired,
   type SwapFormBitcoinFeePreview,
-  type SwapFormEvmFeePreview
+  type SwapFormEvmFeePreview,
+  type SwapFormNearFeePreview
 } from '@/popup/services/swap-form-network-fee'
 
 export interface SwapFormNetworkFeeState {
   readonly review: RheaSwapReviewView | null
   readonly evm: SwapFormEvmFeePreview | null
   readonly bitcoin: SwapFormBitcoinFeePreview | null
+  readonly near: SwapFormNearFeePreview | null
   readonly loading: boolean
   readonly required: boolean
   readonly ready: boolean
@@ -39,6 +43,7 @@ const idleState: SwapFormNetworkFeeState = {
   review: null,
   evm: null,
   bitcoin: null,
+  near: null,
   loading: false,
   required: false,
   ready: true,
@@ -62,8 +67,7 @@ export function useSwapFormNetworkFee(input: {
   readonly customFee: Readonly<{ approval: boolean; selection: EvmFeeSelection }> | null
   readonly stationPaysGas: boolean
   readonly gasStationCatalogLoading?: boolean
-  readonly isHardwareWallet: boolean
-  readonly isLedgerWallet: boolean
+  readonly capabilities: EvmExecutionCapabilities
   readonly confidentiality?: 'basic'
   readonly setDepositAddress: (address: string) => void
 }): SwapFormNetworkFeeState {
@@ -126,7 +130,10 @@ export function useSwapFormNetworkFee(input: {
       ready: false
     }))
 
-    if (input.walletOwnedSource?.family === 'evm' && input.gasStationCatalogLoading === true) {
+    if (
+      (input.walletOwnedSource?.family === 'evm' || input.walletOwnedSource?.family === 'near') &&
+      input.gasStationCatalogLoading === true
+    ) {
       return () => {
         sequence.current += 1
       }
@@ -157,6 +164,7 @@ export function useSwapFormNetworkFee(input: {
             review,
             evm: null,
             bitcoin: null,
+            near: null,
             loading: false,
             required: true,
             ready: true,
@@ -190,8 +198,7 @@ export function useSwapFormNetworkFee(input: {
             review,
             binding: createBinding(),
             executionMode: input.executionMode,
-            isHardwareWallet: input.isHardwareWallet,
-            isLedgerWallet: input.isLedgerWallet,
+            capabilities: input.capabilities,
             feeTier: feeTier.current,
             customFee: input.customFee,
             stationPaysGas: input.stationPaysGas,
@@ -205,6 +212,7 @@ export function useSwapFormNetworkFee(input: {
               review,
               evm: null,
               bitcoin: null,
+              near: null,
               loading: false,
               required: false,
               ready: true,
@@ -217,6 +225,7 @@ export function useSwapFormNetworkFee(input: {
               review,
               evm: null,
               bitcoin: null,
+              near: null,
               loading: false,
               required: swapFormFeeRequired(review.execution.kind),
               ready: false,
@@ -228,6 +237,7 @@ export function useSwapFormNetworkFee(input: {
             review,
             evm: estimated.preview,
             bitcoin: null,
+            near: null,
             loading: false,
             required: true,
             ready: true,
@@ -255,6 +265,31 @@ export function useSwapFormNetworkFee(input: {
             review,
             evm: null,
             bitcoin,
+            near: null,
+            loading: false,
+            required: true,
+            ready: true,
+            error: null
+          })
+          return
+        }
+
+        if (source.family === 'near' && review.execution.kind === 'near-transaction-batch') {
+          discardBitcoin()
+          const near = await estimateSwapFormNearFee({
+            source,
+            review,
+            binding: createBinding(),
+            executionMode: input.executionMode,
+            stationPaysGas: input.stationPaysGas,
+            isCurrent
+          })
+          if (!near || !isCurrent()) return
+          setState({
+            review,
+            evm: null,
+            bitcoin: null,
+            near,
             loading: false,
             required: true,
             ready: true,
@@ -268,6 +303,7 @@ export function useSwapFormNetworkFee(input: {
           review,
           evm: null,
           bitcoin: null,
+          near: null,
           loading: false,
           required: false,
           ready: true,
@@ -280,6 +316,7 @@ export function useSwapFormNetworkFee(input: {
           review: reviewCache.current?.review ?? null,
           evm: null,
           bitcoin: null,
+          near: null,
           loading: false,
           required: true,
           ready: false,
@@ -308,8 +345,7 @@ export function useSwapFormNetworkFee(input: {
     input.customFee,
     input.stationPaysGas,
     input.gasStationCatalogLoading,
-    input.isHardwareWallet,
-    input.isLedgerWallet,
+    input.capabilities,
     input.confidentiality,
     setDepositAddress
   ])

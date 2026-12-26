@@ -25,6 +25,8 @@ import {
   summarizeNearConfidentialHoldings
 } from '@/core/portfolio/near-confidential-holdings'
 import { getShieldTransferChainIds } from '@/popup/services/shield-transfer'
+import { canAuthorizeNearConfidentialShield } from '@/popup/services/shield-login'
+import { useNearMessageKeyFacts } from '@/popup/hooks/useNearMessageKeyFacts'
 import { buildShieldProviderGroups, type ShieldProvider } from '@/popup/services/asset-domains'
 import { NearConfidentialHoldingRow } from '@/popup/components/portfolio/NearConfidentialHoldingRow'
 import { ChainIcon } from '@/popup/components/common/ChainIcon'
@@ -48,6 +50,10 @@ import { accountNetworksPath } from '@/lib/wallet-entry'
 import { canSwapNativeShieldZec } from '@/popup/services/shield-swap-zec-sources'
 import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
 import { formatShieldProviderFiat } from '@/popup/services/shield-provider-presentation'
+import {
+  nearAccessKeysPath,
+  readNearAccessKeyScope
+} from '@/popup/pages/near/access-keys/access-key-screen'
 
 export function ShieldProviderDetail() {
   const currentWalletId = useWalletStore(state => state.currentWalletId)
@@ -115,8 +121,13 @@ function ShieldProviderContent() {
     () => resolveManagedIntentsCatalog(directoryTokens ?? []),
     [directoryTokens]
   )
+  const nearMessageKey = useNearMessageKeyFacts(activeAccount)
   const canManageNear =
-    getShieldTransferChainIds(activeAccount, currentNetwork === 'mainnet').length > 0
+    canAuthorizeNearConfidentialShield(
+      activeAccount,
+      currentNetwork === 'mainnet',
+      nearMessageKey
+    ) || getShieldTransferChainIds(activeAccount, currentNetwork === 'mainnet').length > 0
   const {
     connecting,
     loading: loadingShieldBalances,
@@ -128,8 +139,7 @@ function ShieldProviderContent() {
     enabled: canManageNear,
     scope: account
       ? { network: currentNetwork, keyDomainId: account.walletId, accountId: account.accountId }
-      : null,
-    retryInBackground: true
+      : null
   })
   const zcashVaultEntry = resolveShieldZcashVaultEntry({
     network: currentNetwork,
@@ -222,9 +232,22 @@ function ShieldProviderContent() {
   }
 
   if (!provider || !activeAccount || !providerAvailable) {
+    const manageKeysScope =
+      provider === 'near-confidential' && account
+        ? readNearAccessKeyScope(account.walletId, account.accountId)
+        : null
     return (
       <div className="page-container items-center justify-center">
         <p className="text-sm text-muted">{t('portfolio.shieldAccountUnavailable')}</p>
+        {manageKeysScope ? (
+          <button
+            type="button"
+            onClick={() => navigate(nearAccessKeysPath(manageKeysScope))}
+            className="wallet-interactive mt-4 rounded-sm text-sm text-primary hover:bg-primary/10 active:bg-primary/15 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
+          >
+            {t('send.manageKeys')}
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => navigate('/?domain=shield&tab=providers', { replace: true })}

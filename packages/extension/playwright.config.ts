@@ -1,4 +1,9 @@
 import { defineConfig } from '@playwright/test'
+import { SERVICE_ENVIRONMENTS } from './src/config/service-environments'
+
+Object.assign(globalThis, {
+  __SERVICE_CONFIG__: { environment: 'production', ...SERVICE_ENVIRONMENTS.production }
+})
 
 export default defineConfig({
   testDir: './tests',
@@ -21,6 +26,7 @@ export default defineConfig({
         'extension/multichain-wasm.spec.ts',
         'extension/credential-repository.spec.ts',
         'extension/credential-session-resource-budget.spec.ts',
+        'extension/hardware-v1-upgrade.spec.ts',
         'extension/ledger-provisioning.spec.ts',
         'extension/mixed-v1-upgrade.spec.ts',
         'extension/v1-golden-upgrade.spec.ts',

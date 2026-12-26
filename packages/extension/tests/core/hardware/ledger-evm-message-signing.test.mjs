@@ -2,25 +2,26 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { concat, hashTypedData, keccak256, verifyMessage, verifyTypedData } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { mapLedgerMessageSigningError } from '../../../src/background/evm-dapp-handler.ts'
+import { mapEvmMessageSigningError } from '../../../src/background/evm-dapp-handler.ts'
 import { Eip1193ProviderError, toEip1193ErrorShape } from '../../../src/core/dapp/eip1193.ts'
 import {
-  evmPersonalSignatureRecovers,
-  evmTypedDataSignatureRecovers,
   formatLedgerEvmSignature,
   ledgerEip712HashApdu,
   ledgerEip712SigningHashes,
+  LedgerBlindSigningDisabledError,
   recoverLedgerTypedDataSignature,
   resolveLedgerTypedDataSignature
 } from '../../../src/lib/ledger/evm-signature.ts'
+import {
+  evmPersonalSignatureRecovers,
+  evmTypedDataSignatureRecovers
+} from '../../../src/infrastructure/chains/evm/evm-message-signature.ts'
 
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 const SECP256K1_HALF_N = SECP256K1_N >> 1n
 const COW_DIGEST = '0xd779e8727d55052717cdc9c646b34e1559fd2eb0c454de525b95ea7524e0cdbb'
 const COW_DOMAIN_HASH = '0x0cbb18dfca28d2ceac8c72a17289168e03c1ad121338f5573e3b0c3255207fc7'
 const COW_STRUCT_HASH = '0xffc292c49a6b3077f85f26879c21a3df6b39842e616cafb93099fb881e2fe11f'
-const BLIND_SIGNING_MESSAGE =
-  'The Ethereum app did not sign this message. If the device asks for blind signing, enable Blind signing in the Ethereum app settings and try again.'
 
 const cowOrder = {
   domain: {
@@ -253,6 +254,30 @@ test('an Ethereum app 6985 is replaced by one hash signature', async () => {
   }
 })
 
+test('an unreviewed 6985 does not ask for the hash when blind signing is off', async () => {
+  let calls = 0
+  await assert.rejects(
+    () =>
+      resolveLedgerTypedDataSignature({
+        typedData: cowOrder,
+        address: account.address,
+        reviewedPayload: false,
+        guardBlindSigning: async () => {
+          throw new LedgerBlindSigningDisabledError()
+        },
+        signClear: async () => {
+          throw ethAppStatus('6985')
+        },
+        signHashes: async () => {
+          calls += 1
+          throw new Error('hash should not be sent')
+        }
+      }),
+    LedgerBlindSigningDisabledError
+  )
+  assert.equal(calls, 0)
+})
+
 test('a clear-sign cancel does not ask for the hash signature', async () => {
   for (const failure of [
     ethAppStatus('6982'),
@@ -389,18 +414,18 @@ test('Ledger message failures are not the CoW retry code', () => {
       cause: { _tag: 'EthAppCommandError', errorCode: '6985' }
     })
   ]) {
-    const shape = toEip1193ErrorShape(mapLedgerMessageSigningError(failure))
+    const shape = toEip1193ErrorShape(mapEvmMessageSigningError(failure))
     assert.equal(shape.code, -32000)
-    assert.equal(shape.message, BLIND_SIGNING_MESSAGE)
+    assert.equal(shape.message, 'Unable to sign the reviewed message.')
     assert.equal(cowSignsAgain(shape), false)
   }
 })
 
 test('an explicit Ledger rejection stays a user rejection', () => {
   const unavailable = new Eip1193ProviderError(4200, 'Ledger EVM signing is unavailable')
-  assert.equal(mapLedgerMessageSigningError(unavailable), unavailable)
+  assert.equal(mapEvmMessageSigningError(unavailable), unavailable)
   const rejectedInWallet = new Eip1193ProviderError(4001, 'User rejected the signature request.')
-  assert.equal(mapLedgerMessageSigningError(rejectedInWallet), rejectedInWallet)
+  assert.equal(mapEvmMessageSigningError(rejectedInWallet), rejectedInWallet)
   for (const failure of [
     new Error('Ledger operation was cancelled'),
     new Error('Ledger request was cancelled'),
@@ -408,7 +433,7 @@ test('an explicit Ledger rejection stays a user rejection', () => {
     new DOMException('Ledger operation was cancelled', 'AbortError'),
     new Error('Security status not satisfied (Canceled by user) (EthAppCommandError/6982)')
   ]) {
-    const shape = toEip1193ErrorShape(mapLedgerMessageSigningError(failure))
+    const shape = toEip1193ErrorShape(mapEvmMessageSigningError(failure))
     assert.equal(shape.code, 4001)
     assert.equal(shape.message, 'User rejected the signature request.')
     assert.equal(cowSignsAgain(shape), false)

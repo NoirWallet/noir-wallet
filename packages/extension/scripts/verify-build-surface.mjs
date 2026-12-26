@@ -3,6 +3,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { collectLedgerDependencyNotices } from './lib/ledger-dependency-notices.mjs'
 import { hasStrippedConsoleCode } from './lib/build-console.mjs'
+import { SERVICE_ENVIRONMENTS } from '../src/config/service-environments.ts'
+import {
+  resolveBuildChannel,
+  resolveBuildNetwork,
+  resolveE2eProfile,
+  resolveServiceEnvironment
+} from './lib/extension-build-config.ts'
 
 import {
   inspectWasmBindgenPackage,
@@ -10,20 +17,19 @@ import {
 } from '../../../scripts/lib/wasm-package-integrity.mjs'
 
 const isPlaywrightBuild = process.env.PLAYWRIGHT_E2E === '1'
-const isTestnetBuild = process.env.NETWORK_MODE === 'testnet'
-const isProductionChannel = process.env.BUILD_CHANNEL === 'production'
-const isReleaseChannel = isProductionChannel || process.env.BUILD_CHANNEL === 'beta'
-const networkMode = isTestnetBuild ? 'testnet' : 'mainnet'
-const e2eBuildProfile = process.env.E2E_BUILD_PROFILE ?? `${networkMode}-default`
-if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(e2eBuildProfile)) {
-  throw new Error(`Invalid E2E_BUILD_PROFILE: ${e2eBuildProfile}`)
-}
-if (isPlaywrightBuild && !e2eBuildProfile.startsWith(`${networkMode}-`)) {
-  throw new Error(`E2E_BUILD_PROFILE ${e2eBuildProfile} does not match NETWORK_MODE ${networkMode}`)
-}
+const networkMode = resolveBuildNetwork(process.env.NETWORK_MODE)
+const buildChannel = resolveBuildChannel(process.env.BUILD_CHANNEL)
+const isProductionChannel = buildChannel === 'production'
+const isReleaseChannel = buildChannel !== 'development'
+const service = isReleaseChannel
+  ? resolveServiceEnvironment(process.env.SERVICE_ENV, buildChannel)
+  : null
+const otherServices = service
+  ? Object.values(SERVICE_ENVIRONMENTS[service === 'production' ? 'staging' : 'production'])
+  : []
 const expectedOutputDirectoryName = isPlaywrightBuild
-  ? path.posix.join('e2e-dist', e2eBuildProfile)
-  : isTestnetBuild
+  ? path.posix.join('e2e-dist', resolveE2eProfile(networkMode, process.env.E2E_BUILD_PROFILE))
+  : networkMode === 'testnet'
     ? path.posix.join('e2e-dist', 'testnet-build-check')
     : 'dist'
 const outputDirectoryName = process.argv[2] ?? expectedOutputDirectoryName
@@ -85,7 +91,7 @@ await Promise.all([
     moduleName: 'wallet_wasm',
     engine: 'multichain',
     schemaVersion: 2,
-    sourceCommit: 'b399aa5a61ff6a4d60ee50795216f286e2d1c817'
+    sourceCommit: '6fd4a4e95decbe58d9bfe40d122ff052ce00c7a3'
   })
 ])
 
@@ -111,6 +117,9 @@ const productionDiagnosticFiles = []
 for (const relativePath of files) {
   if (!textExtensions.has(path.extname(relativePath))) continue
   const content = await readFile(path.join(outputDirectory, relativePath), 'utf8')
+  if (otherServices.some(value => content.includes(value))) {
+    throw new Error(`Unexpected service configuration in ${relativePath} for ${service}`)
+  }
   if (content.includes(conformanceMarker)) containsConformanceRoute = true
   if (
     isProductionChannel &&
@@ -143,6 +152,9 @@ if (productionDiagnosticFiles.length > 0) {
 }
 if (isReleaseChannel) {
   const manifest = JSON.parse(await readFile(path.join(outputDirectory, 'manifest.json'), 'utf8'))
+  if (String(manifest.name).includes('[Staging]') !== (service === 'staging')) {
+    throw new Error('Extension name does not match the selected service environment')
+  }
   const iconPaths = [
     ...Object.values(manifest.icons ?? {}),
     ...Object.values(manifest.action?.default_icon ?? {})
@@ -165,6 +177,6 @@ console.log(
     ...(isProductionChannel
       ? ['Verified production build excludes console.debug/info/warn/log and debugger statements']
       : []),
-    ...(isReleaseChannel ? ['Verified release build uses the store icon, name and version'] : [])
+    ...(isReleaseChannel ? [`Verified ${service} service isolation and extension identity`] : [])
   ].join('\n')
 )

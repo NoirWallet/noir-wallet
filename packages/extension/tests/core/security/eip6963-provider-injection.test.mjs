@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import assert from 'node:assert/strict'
 import { expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -53,7 +54,6 @@ const executableProviderSource = `${providerBrandSource
     ''
   )}\n${withoutImport(walletStandardSource, './provider-brand').replaceAll('export ', '')}\n${withoutImport(nearConnectWalletSource, './provider-brand').replaceAll('export ', '')}\n${providerBody}`
   .replace('import.meta.env.NOIR_APP_VERSION', '__APP_VERSION__')
-  .replace('import.meta.env.NOIR_NETWORK_MODE', '__NETWORK_MODE__')
   .replace('import.meta.env.NOIR_WALLET_RDNS', JSON.stringify(NOIR_WALLET_RDNS))
   .replace('import.meta.env.NOIR_ENABLED_CHAIN_FEATURE_FLAGS', '__ENABLED_CHAIN_FEATURE_FLAGS__')
 const compiledProvider = ts.transpileModule(executableProviderSource, {
@@ -62,10 +62,6 @@ const compiledProvider = ts.transpileModule(executableProviderSource, {
     target: ts.ScriptTarget.ES2022
   }
 }).outputText
-
-test('does not depend on extension-world globals in the MAIN-world provider', () => {
-  expect(providerSource).not.toContain('__NETWORK_MODE__')
-})
 
 class TestEvent {
   constructor(type) {
@@ -83,7 +79,9 @@ class TestCustomEvent extends TestEvent {
 function createHarness(
   enabledChainFeatureFlags = ['chain.evm'],
   authorizedEvmAccounts = [],
-  includeExistingEthereum = true
+  includeExistingEthereum = true,
+  nearOverride = {},
+  runtimeNetwork = 'mainnet'
 ) {
   const listeners = new Map()
   const announcements = []
@@ -94,6 +92,7 @@ function createHarness(
   let deferredResponse
   let activeEvmChainId = '0x1'
   let activeEvmAccounts = authorizedEvmAccounts
+  let nearAccounts = []
   const existingEthereum = Object.freeze({ name: 'Existing wallet' })
   const windowMock = {
     ...(includeExistingEthereum ? { ethereum: existingEthereum } : {}),
@@ -120,10 +119,19 @@ function createHarness(
     },
     postMessage(message) {
       if (message.target !== 'noir-content-script') return
-      pageRequests.push(message)
-      const method = message.payload.method
+      if (message.type === 'NOIR_REQUEST') pageRequests.push(message)
+      const method = message.payload?.method ?? message.type
+      if (method === 'connect' && message.chainId === 'near') {
+        nearAccounts = ['named-account.near']
+      }
       const response =
-        method === 'wallet_createSession'
+        method === 'NOIR_GET_NETWORK_MODE'
+          ? {
+              target: 'noir-provider',
+              requestId: message.requestId,
+              result: runtimeNetwork
+            }
+          : method === 'wallet_createSession'
           ? {
               target: 'noir-provider',
               requestId: message.requestId,
@@ -141,7 +149,7 @@ function createHarness(
                   requestId: message.requestId,
                   error: { code: 4001, message: 'User rejected the signature request.' }
                 }
-              : method === 'connect'
+                : method === 'connect'
                 ? {
                     target: 'noir-provider',
                     requestId: message.requestId,
@@ -150,30 +158,72 @@ function createHarness(
                         ? { address: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk' }
                         : {
                             address: 'named-account.near',
-                            publicKey: `ed25519:${'1'.repeat(32)}`
+                            publicKey: nearOverride.publicKey ?? `ed25519:${'1'.repeat(32)}`
                           }
                   }
-                : method === 'signAndSendTransaction'
+                : method === 'getAccounts' && message.chainId === 'near'
                   ? {
                       target: 'noir-provider',
                       requestId: message.requestId,
-                      result:
-                        message.chainId === 'near'
-                          ? { transaction: { hash: 'near-hash' }, status: { SuccessValue: '' } }
-                          : '1'.repeat(64)
+                      result: nearAccounts
                     }
-                  : {
+                : method === 'getNetwork' && message.chainId === 'near'
+                  ? {
                       target: 'noir-provider',
                       requestId: message.requestId,
-                      result:
-                        method === 'eth_chainId'
-                          ? activeEvmChainId
-                          : method === 'wallet_switchEthereumChain'
-                            ? null
-                            : method === 'eth_accounts' || method === 'eth_requestAccounts'
-                              ? activeEvmAccounts
-                              : []
+                      result: `near:${runtimeNetwork}`
                     }
+                  : method === 'getDelegateActionSupport' && message.chainId === 'near'
+                    ? {
+                        target: 'noir-provider',
+                        requestId: message.requestId,
+                        result: nearOverride.delegateActionSupport === true
+                      }
+                    : method === 'signDelegateActions' && message.chainId === 'near'
+                      ? {
+                          target: 'noir-provider',
+                          requestId: message.requestId,
+                          result: nearOverride.signDelegateActions ?? {
+                            signedDelegateActions: ['signed-delegate']
+                          }
+                        }
+                      : method === 'getAccounts' && message.chainId === 'near'
+                        ? {
+                            target: 'noir-provider',
+                            requestId: message.requestId,
+                            result: ['named-account.near']
+                          }
+                        : method === 'signMessage' && message.chainId === 'near'
+                          ? {
+                              target: 'noir-provider',
+                              requestId: message.requestId,
+                              result: nearOverride.signMessage
+                            }
+                          : method === 'signAndSendTransaction'
+                            ? {
+                                target: 'noir-provider',
+                                requestId: message.requestId,
+                                result:
+                                  message.chainId === 'near'
+                                    ? {
+                                        transaction: { hash: 'near-hash' },
+                                        status: { SuccessValue: '' }
+                                      }
+                                    : '1'.repeat(64)
+                              }
+                            : {
+                                target: 'noir-provider',
+                                requestId: message.requestId,
+                                result:
+                                  method === 'eth_chainId'
+                                    ? activeEvmChainId
+                                    : method === 'wallet_switchEthereumChain'
+                                      ? null
+                                      : method === 'eth_accounts' ||
+                                          method === 'eth_requestAccounts'
+                                        ? authorizedEvmAccounts
+                                        : []
+                              }
       const sendResponse = () => {
         for (const listener of [...(listeners.get('message') ?? [])]) {
           listener({ source: windowMock, data: response })
@@ -207,7 +257,6 @@ function createHarness(
     clearTimeout,
     console: { log() {}, error() {} },
     __APP_VERSION__: '1.0.30',
-    __NETWORK_MODE__: 'mainnet',
     __ENABLED_CHAIN_FEATURE_FLAGS__: enabledChainFeatureFlags
   })
   windowMock.dispatchEvent(new TestEvent('noirwallet#bridgeReady'))
@@ -504,12 +553,21 @@ test.describe('EIP-6963 provider injection', () => {
     expect(harness.windowMock.noirwallet.near).toMatchObject({
       requestSignIn: expect.any(Function),
       getAccounts: expect.any(Function),
+      getNetwork: expect.any(Function),
       signOut: expect.any(Function),
       signTransaction: expect.any(Function),
       requestSignTransactions: expect.any(Function),
+      signAndSendTransaction: expect.any(Function),
       signMessage: expect.any(Function)
     })
+    expect(await harness.windowMock.noirwallet.near.getNetwork()).toBe('near:mainnet')
+    expect(harness.pageRequests.at(-1)).toMatchObject({
+      chainId: 'near',
+      payload: { method: 'getNetwork', params: [] }
+    })
     expect(harness.windowMock.noirwallet.near.getBalance).toBeUndefined()
+    expect(harness.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+    expect(harness.windowMock.noirwallet.near.getDelegateActionSupport).toBeUndefined()
 
     harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
     expect(harness.nearConnectWallets).toHaveLength(1)
@@ -631,4 +689,191 @@ test.describe('EIP-6963 provider injection', () => {
       payload: { method: 'disconnect', params: [] }
     })
   })
+})
+
+test('registers both wallets on Testnet after the runtime responds, with EVM available immediately', async () => {
+  const harness = createHarness(['chain.evm', 'chain.solana', 'chain.near'], [], false, {}, 'testnet')
+  harness.deferNextResponse('NOIR_GET_NETWORK_MODE')
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  expect(harness.announcements).toHaveLength(1)
+  expect(harness.windowMock.ethereum).toBe(harness.windowMock.noirwallet.ethereum)
+
+  await new Promise(resolve => setImmediate(resolve))
+  expect(harness.standardWallets).toHaveLength(0)
+  expect(harness.nearConnectWallets).toHaveLength(0)
+
+  harness.releaseResponse()
+  await new Promise(resolve => setImmediate(resolve))
+  expect(harness.standardWallets).toHaveLength(1)
+  expect(harness.standardWallets[0].chains).toEqual(['solana:devnet'])
+  expect(harness.nearConnectWallets).toHaveLength(1)
+  const [wallet] = harness.nearConnectWallets
+  expect(wallet.manifest.features).toMatchObject({ mainnet: false, testnet: true })
+  expect(await wallet.getAccounts({ network: 'testnet' })).toEqual([])
+  await assert.rejects(() => wallet.getAccounts({ network: 'mainnet' }), /using NEAR testnet/)
+})
+
+test('leaves both wallet registries empty when the runtime network is unavailable', async () => {
+  const harness = createHarness(['chain.solana', 'chain.near'], [], true, {}, null)
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  expect(harness.standardWallets).toHaveLength(0)
+  expect(harness.nearConnectWallets).toHaveLength(0)
+})
+
+test('NEAR Connect exposes a dynamic signDelegateActions feature without changing the public provider', async () => {
+  const unsupported = createHarness(['chain.near'])
+  unsupported.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  expect(unsupported.nearConnectWallets[0].manifest.features.signDelegateActions).toBe(false)
+  expect(unsupported.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+
+  const supported = createHarness(['chain.near'], [], true, { delegateActionSupport: true })
+  supported.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  await supported.nearConnectWallets[0].signIn()
+  expect(supported.nearConnectWallets[0].manifest.features.signDelegateActions).toBe(true)
+  expect(
+    await supported.nearConnectWallets[0].signDelegateActions({
+      signerId: 'named-account.near',
+      delegateActions: []
+    })
+  ).toEqual({ signedDelegateActions: ['signed-delegate'] })
+  expect(supported.pageRequests.at(-1)).toMatchObject({
+    chainId: 'near',
+    payload: { method: 'signDelegateActions' }
+  })
+  expect(supported.windowMock.noirwallet.near.signDelegateActions).toBeUndefined()
+
+  supported.windowMock.dispatchEvent({
+    type: 'message',
+    source: supported.windowMock,
+    data: {
+      target: 'noir-provider',
+      type: 'NOIR_EVENT',
+      chainId: 'near',
+      eventName: 'accountsChanged',
+      data: ['named-account.near']
+    }
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  expect(
+    supported.pageRequests.some(request => request.payload.method === 'getDelegateActionSupport')
+  ).toBe(true)
+})
+
+test('NEAR sign-in and signMessage accept an ML-DSA-65 public key', async () => {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  const bytes = new Uint8Array(1952).fill(2)
+  let number = 0n
+  for (const byte of bytes) number = (number << 8n) | BigInt(byte)
+  let encoded = ''
+  while (number > 0n) {
+    encoded = alphabet[Number(number % 58n)] + encoded
+    number /= 58n
+  }
+  const publicKey = `ml-dsa-65:${encoded}`
+  const signature = 'A'.repeat(Math.ceil(3309 / 3) * 4)
+  const harness = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature
+    }
+  })
+  const connection = await harness.windowMock.noirwallet.near.requestSignIn()
+  expect(connection.accessKey.publicKey).toBe(publicKey)
+  const signed = await harness.windowMock.noirwallet.near.signMessage({
+    message: 'hello',
+    recipient: 'app.near',
+    nonce: new Uint8Array(32)
+  })
+  expect(signed).toMatchObject({ accountId: 'named-account.near', publicKey, signature })
+
+  const shortKey = createHarness(['chain.near'], [], true, {
+    publicKey: `ml-dsa-65:${'1'.repeat(32)}`
+  })
+  await assert.rejects(
+    () => shortKey.windowMock.noirwallet.near.requestSignIn(),
+    /invalid NEAR access key/
+  )
+
+  const longSignature = createHarness(['chain.near'], [], true, {
+    publicKey,
+    signMessage: {
+      accountId: 'named-account.near',
+      publicKey,
+      signature: `${signature}A`
+    }
+  })
+  await assert.rejects(
+    () =>
+      longSignature.windowMock.noirwallet.near.signMessage({
+        message: 'hello',
+        recipient: 'app.near',
+        nonce: new Uint8Array(32)
+      }),
+    /invalid NEAR message signature/
+  )
+})
+
+test('NEAR batch signing accepts Wallet Selector extras and posts the internal schema', async () => {
+  const harness = createHarness(['chain.near'])
+  harness.windowMock.dispatchEvent(new TestEvent('near-selector-ready'))
+  await new Promise(resolve => setImmediate(resolve))
+  await harness.nearConnectWallets[0].signIn()
+
+  const transactions = [
+    {
+      receiverId: 'wrap.near',
+      actions: [
+        {
+          type: 'FunctionCall',
+          params: {
+            methodName: 'near_deposit',
+            args: {},
+            gas: '50000000000000',
+            deposit: '1'
+          }
+        }
+      ]
+    }
+  ]
+
+  await harness.nearConnectWallets[0].signAndSendTransactions({
+    network: 'mainnet',
+    signerId: 'named-account.near',
+    callbackUrl: undefined,
+    transactions
+  })
+  expect(harness.pageRequests.at(-1)).toMatchObject({
+    chainId: 'near',
+    payload: {
+      method: 'signAndSendTransactions',
+      params: [{ transactions }]
+    }
+  })
+  expect(harness.pageRequests.at(-1).payload.params[0]).toEqual({ transactions })
+
+  await harness.windowMock.noirwallet.near.signAndSendTransactions({
+    signerId: 'named-account.near',
+    callbackUrl: undefined,
+    transactions
+  })
+  expect(harness.pageRequests.at(-1).payload.params[0]).toEqual({ transactions })
+
+  const signedBatchRequests = () =>
+    harness.pageRequests.filter(request => request.payload.method === 'signAndSendTransactions')
+  const batchesBeforeMismatch = signedBatchRequests().length
+  await assert.rejects(
+    () =>
+      harness.nearConnectWallets[0].signAndSendTransactions({
+        network: 'mainnet',
+        signerId: 'other.near',
+        transactions
+      }),
+    /signer/
+  )
+  expect(signedBatchRequests()).toHaveLength(batchesBeforeMismatch)
 })

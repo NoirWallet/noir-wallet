@@ -102,7 +102,11 @@ export function GasStationHistory({
                   ? t('gasStation.historyGas')
                   : item.type === 'withdraw'
                     ? t('portfolio.withdraw')
-                    : t('portfolio.deposit')
+                    : item.type === 'merge_in'
+                      ? t('gasStation.historyMergeIn')
+                      : item.type === 'merge_out'
+                        ? t('gasStation.historyMergeOut')
+                        : t('portfolio.deposit')
               return (
                 <GasStationHistoryItem
                   key={item.id}

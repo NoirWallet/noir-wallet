@@ -25,6 +25,7 @@ import {
   reportExtensionPromptRoute
 } from './services/extension-prompt-surface'
 import { resolveLegacyShieldFundsPath } from './services/home-navigation'
+import { LedgerSigningHost } from './components/hardware/LedgerSigningHost'
 
 // Pages
 import { Home } from './pages/Home'
@@ -36,6 +37,7 @@ import { SecureWallet } from './pages/onboarding/SecureWallet'
 import { ViewPhrase } from './pages/onboarding/ViewPhrase'
 import { ConfirmPhrase } from './pages/onboarding/ConfirmPhrase'
 import { Congratulations } from './pages/onboarding/Congratulations'
+import { NearNamedAccountPage } from './pages/near/NearNamedAccountPage'
 import { ImportWordCount } from './pages/onboarding/ImportWordCount'
 import { CreateWordCount } from './pages/onboarding/CreateWordCount'
 import { ImportWallet } from './pages/onboarding/ImportWallet'
@@ -52,6 +54,10 @@ import { ZcashSettings } from './pages/account/ZcashSettings'
 import { ImportPrivateKey } from './pages/account/ImportPrivateKey'
 import { ExportPrivateKey } from './pages/account/ExportPrivateKey'
 import { ExportViewingKey } from './pages/account/ExportViewingKey'
+import { NearAccessKeysPage } from './pages/near/access-keys/NearAccessKeysPage'
+import { NearAccessKeyAddPage } from './pages/near/access-keys/NearAccessKeyAddPage'
+import { NearAccessKeyImportPage } from './pages/near/access-keys/NearAccessKeyImportPage'
+import { NearAccessKeyExportPage } from './pages/near/access-keys/NearAccessKeyExportPage'
 
 // Transaction Pages
 import { Send } from './pages/transactions/Send'
@@ -70,6 +76,7 @@ import { GasStation } from './pages/gas-station/page'
 // Hardware Wallet Pages (full-tab flows)
 import { KeystoneConnect } from './pages/hardware/KeystoneConnect'
 import { HardwareConnect } from './pages/hardware/HardwareConnect'
+import { INCOGNITO_DEVICE_ROUTE } from '@/lib/hardware-incognito-device'
 import { KeystoneSign } from './pages/hardware/KeystoneSign'
 import { KeystoneTransferSign } from './pages/hardware/KeystoneTransferSign'
 
@@ -111,6 +118,7 @@ import {
   resolveSolanaFeatureRuntimePolicy
 } from '@/core/chains/feature-runtime-policy'
 
+const HardwareIncognito = lazy(() => import('./pages/hardware/HardwareIncognito'))
 const LedgerConnect = lazy(() =>
   import('./pages/hardware/LedgerConnect').then(module => ({
     default: module.LedgerConnect
@@ -118,6 +126,14 @@ const LedgerConnect = lazy(() =>
 )
 const LedgerSign = lazy(() =>
   import('./pages/hardware/LedgerSign').then(module => ({ default: module.LedgerSign }))
+)
+const LedgerIncognito = lazy(() =>
+  import('./pages/hardware/LedgerIncognito').then(module => ({ default: module.LedgerIncognito }))
+)
+const NearLedgerAccessKey = lazy(() =>
+  import('./pages/hardware/NearLedgerAccessKey').then(module => ({
+    default: module.NearLedgerAccessKey
+  }))
 )
 import { useActiveAccountNetworks } from './hooks/useActiveAccountNetworks'
 
@@ -197,6 +213,7 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         <Route path="create-word-count" element={<CreateWordCount />} />
         <Route path="view-phrase" element={<ViewPhrase />} />
         <Route path="confirm-phrase" element={<ConfirmPhrase />} />
+        <Route path="near-named-account" element={<NearNamedAccountPage />} />
         <Route path="congratulations" element={<Congratulations />} />
         <Route path="import-word-count" element={<ImportWordCount />} />
         <Route path="import" element={<ImportWallet />} />
@@ -216,6 +233,10 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
         element={<AccountList onSwitchAccount={accountSwitch.onSwitchAccount} />}
       />
       <Route path="/account-detail" element={<AccountDetail />} />
+      <Route path="/near-access-keys" element={<NearAccessKeysPage />} />
+      <Route path="/near-access-keys/add" element={<NearAccessKeyAddPage />} />
+      <Route path="/near-access-keys/import" element={<NearAccessKeyImportPage />} />
+      <Route path="/near-access-keys/export" element={<NearAccessKeyExportPage />} />
       <Route path="/account-networks" element={<ManageAccountNetworks />} />
       <Route path="/add-wallet" element={<AddWalletEntry />} />
       <Route path="/import-wallet" element={<ImportWalletEntry />} />
@@ -243,6 +264,16 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
 
       {/* Hardware Wallet Routes (opened in a full browser tab) */}
       <Route path="/hardware/connect" element={<HardwareConnect />} />
+      <Route
+        path={INCOGNITO_DEVICE_ROUTE}
+        element={
+          <Suspense
+            fallback={<RouteLoadingSkeleton title={t('account.enableIncognito')} variant="form" />}
+          >
+            <HardwareIncognito />
+          </Suspense>
+        }
+      />
       <Route path="/hardware/keystone-connect" element={<KeystoneConnect />} />
       <Route
         path="/hardware/ledger-connect"
@@ -261,6 +292,24 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
             fallback={<RouteLoadingSkeleton title={t('hardware.ledgerSigning')} variant="form" />}
           >
             <LedgerSign />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hardware/ledger-incognito"
+        element={
+          <Suspense
+            fallback={<RouteLoadingSkeleton title={t('account.enableIncognito')} variant="form" />}
+          >
+            <LedgerIncognito />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hardware/near-ledger-key"
+        element={
+          <Suspense fallback={<RouteLoadingSkeleton title="Connect Ledger" variant="form" />}>
+            <NearLedgerAccessKey />
           </Suspense>
         }
       />
@@ -315,7 +364,8 @@ function AppRoutes({ location }: { location: ReturnType<typeof useLocation> }) {
 }
 
 function AppContent() {
-  const { isLoading, initializationFailure } = useAppRouting()
+  const routing = useAppRouting()
+  const { isLoading, initializationFailure } = routing
   const location = useLocation()
   useWalletSurfaceNavigation(!isLoading && !initializationFailure)
   usePersistedExtensionContextSync()
@@ -410,6 +460,7 @@ function App() {
             ) : (
               <>
                 <AppContent />
+                <LedgerSigningHost />
                 <ToastContainer />
               </>
             )}

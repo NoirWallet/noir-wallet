@@ -1,0 +1,33 @@
+import { test } from 'node:test'
+import { expect } from '@playwright/test'
+
+import { mapNearWalletRuntimeError } from '../../../../src/background/near-wallet-runtime-error.ts'
+import { NearTransferError } from '../../../../src/infrastructure/chains/near/index.ts'
+
+const FULL_ACCESS_KEY = {
+  code: 'access-key-unavailable',
+  message: 'The active Account has no usable full-access NEAR key'
+}
+const ACCOUNT = {
+  code: 'account-unavailable',
+  message: 'The active Account has no usable NEAR account'
+}
+
+test('missing full-access keys become an actionable runtime error', () => {
+  expect(
+    mapNearWalletRuntimeError(new NearTransferError('access-key-not-found', 'raw key detail'))
+  ).toEqual(FULL_ACCESS_KEY)
+  expect(
+    mapNearWalletRuntimeError(
+      new NearTransferError('access-key-not-full-access', 'raw permission detail')
+    )
+  ).toEqual(FULL_ACCESS_KEY)
+})
+
+test('a missing NEAR account stays account-unavailable', () => {
+  expect(
+    mapNearWalletRuntimeError(new NearTransferError('sender-not-found', 'raw sender detail'))
+  ).toEqual(ACCOUNT)
+  expect(mapNearWalletRuntimeError(new Error('no NEAR ChainAccount'))).toEqual(ACCOUNT)
+  expect(mapNearWalletRuntimeError(new Error('no usable NEAR ChainAccount'))).toEqual(ACCOUNT)
+})

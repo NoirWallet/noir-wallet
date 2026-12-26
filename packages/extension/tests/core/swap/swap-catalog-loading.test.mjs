@@ -344,4 +344,43 @@ test('display seeds cover configured native and USDC assets and resolve only to 
       baseUsdc
     )
   ).toBeUndefined()
+
+  const nearSeed = getSwapCatalogDisplaySeeds([900001]).find(
+    token => token.isNative && token.symbol === 'NEAR'
+  )
+  const catalogNative = {
+    ...nearSeed,
+    name: 'NEAR',
+    price: 5,
+    isDisplaySeed: undefined,
+    sources: ['nearintents']
+  }
+  const wrappedNear = {
+    ...catalogNative,
+    symbol: 'wNEAR',
+    name: 'Wrapped NEAR',
+    contractAddress: 'wrap.near',
+    rheaAddress: 'wrap.near',
+    isNative: false,
+    price: 4
+  }
+  const merged = mergeTokenCatalogs([catalogNative, wrappedNear], getSwapCatalogDisplaySeeds([900001]))
+  const nearRows = merged.filter(token => token.assetId === 'nep141:wrap.near')
+  expect(nearRows.map(token => [token.symbol, token.isNative, token.price, token.isDisplaySeed])).toEqual([
+    ['NEAR', true, 5, undefined],
+    ['wNEAR', false, 4, undefined]
+  ])
+  const presentedNative = { ...catalogNative, rheaAddress: 'wrap.near' }
+  const presented = mergeTokenCatalogs(
+    [presentedNative, wrappedNear],
+    getSwapCatalogDisplaySeeds([900001])
+  )
+  expect(presented.filter(token => token.assetId === 'nep141:wrap.near')).toHaveLength(2)
+  expect(presented.find(token => token.isNative && token.symbol === 'NEAR')).toMatchObject({
+    price: 5,
+    rheaAddress: 'wrap.near'
+  })
+  expect(presented.some(token => token.isDisplaySeed && token.assetId === 'nep141:wrap.near')).toBe(
+    false
+  )
 })

@@ -241,6 +241,7 @@ export function externalShieldDepositFailureMessage(error: unknown): string {
     message === 'External Shield deposit Account has no EVM identity'
   )
     return 'Select a software account with Ethereum enabled, then try again.'
+  if (message === 'NEAR refund account was not found') return 'Enter a NEAR account'
   if (
     message === 'External Shield deposit refund address is invalid' ||
     message === 'External Shield deposit requires a transparent Zcash refund address'

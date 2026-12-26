@@ -1,4 +1,6 @@
 import { isZcashHardwareKeySource } from '@/core/wallet/hardware-wallet-data'
+import { getFundingSourceUnavailableReason } from '@/core/wallet/funding-source'
+import { reportInlineSigningFailure } from '@/lib/inline-signing'
 import { backgroundZcashWalletRuntime } from './zcash-wallet-runtime'
 import {
   connectionHasEvmAuthorization,
@@ -157,6 +159,22 @@ interface DAppApprovalDecision {
   selectedIds?: string[]
   selectedScopes?: Readonly<Record<string, readonly string[]>>
   transferPrivacyRevision?: number
+  signingHostTabId?: number
+  signingHostDocumentId?: string
+  finishInlinePrompt?: () => void
+}
+
+type InlineSigningHost = {
+  readonly hostTabId?: number
+  readonly hostDocumentId?: string
+}
+
+let cancelDismissedInlineSigning: ((host: InlineSigningHost) => void) | undefined
+
+export function setDismissedInlineSigningCanceller(
+  cancel: ((host: InlineSigningHost) => void) | undefined
+): void {
+  cancelDismissedInlineSigning = cancel
 }
 
 const CONNECT_APPROVAL_ACTIONS = new Set([
@@ -181,7 +199,7 @@ const APPROVAL_ACTION_PREFIXES = Object.freeze({
   ]),
   bitcoin: Object.freeze(['bitcoinConnect', 'bitcoinTransaction', 'bitcoinMessage']),
   solana: Object.freeze(['solanaConnect', 'solanaTransaction', 'solanaMessage']),
-  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage']),
+  near: Object.freeze(['nearConnect', 'nearTransaction', 'nearMessage', 'nearDelegateAction']),
   multichain: Object.freeze([
     'multichainConnect',
     'taskAuthorization',
@@ -1330,9 +1348,8 @@ export class DAppHandler {
     // Hardware wallets sign in a dedicated tab; the tab
     // records the transaction and reports the result back
     const wallet = useWalletStore.getState().getWallet(walletId)
-    if (wallet?.keySource === 'keystone' && fundingSource === 'transparent') {
-      throw new Error('Transparent funding is not supported by Keystone hardware wallets.')
-    }
+    const unavailable = getFundingSourceUnavailableReason(wallet?.keySource, fundingSource)
+    if (unavailable) throw new Error(unavailable)
     if (isZcashHardwareKeySource(wallet?.keySource)) {
       if (review || !approvedFee)
         throw new Error('NU8 payments require a supported software wallet.')
@@ -2197,8 +2214,12 @@ export class DAppHandler {
     readonly selectedIds?: readonly string[]
     readonly selectedScopes?: Readonly<Record<string, readonly string[]>>
     readonly transferPrivacyRevision?: number
+    readonly signingHost?: { readonly hostTabId?: number; readonly hostDocumentId?: string }
+    readonly reportSigningFailure?: (error: unknown) => Promise<void>
+    readonly finishInlinePrompt?: () => void
   }> {
     const result = await this.requestUserApprovalWithId(origin, action, data, options)
+    const { signingHostTabId: hostTabId, signingHostDocumentId: hostDocumentId } = result
     return Object.freeze({
       approved: result.approved,
       requestId: result.requestId,
@@ -2210,7 +2231,19 @@ export class DAppHandler {
         : { selectedScopes: Object.freeze({ ...result.selectedScopes }) }),
       ...(result.transferPrivacyRevision === undefined
         ? {}
-        : { transferPrivacyRevision: result.transferPrivacyRevision })
+        : { transferPrivacyRevision: result.transferPrivacyRevision }),
+      ...(hostTabId === undefined && hostDocumentId === undefined
+        ? {}
+        : {
+            signingHost: Object.freeze(
+              hostTabId === undefined ? { hostDocumentId } : { hostTabId }
+            ),
+            reportSigningFailure: (error: unknown) =>
+              reportInlineSigningFailure(hostTabId, error, hostDocumentId)
+          }),
+      ...(result.finishInlinePrompt === undefined
+        ? {}
+        : { finishInlinePrompt: result.finishInlinePrompt })
     })
   }
 
@@ -2234,7 +2267,7 @@ export class DAppHandler {
   countPendingApprovalsForContext(
     walletId: string,
     accountId: string,
-    chainId: 'zcash' | 'evm' | 'bitcoin'
+    chainId: 'zcash' | 'evm' | 'bitcoin' | 'near'
   ): number {
     const actions = APPROVAL_ACTION_PREFIXES[chainId]
     return pendingRequestsManager.countContext(walletId, accountId, action =>
@@ -2245,7 +2278,7 @@ export class DAppHandler {
   cancelPendingApprovalsForContext(
     walletId: string,
     accountId: string,
-    chainId: 'zcash' | 'evm' | 'bitcoin'
+    chainId: 'zcash' | 'evm' | 'bitcoin' | 'near'
   ): number {
     const actions = APPROVAL_ACTION_PREFIXES[chainId]
     return pendingRequestsManager.cancelContextMatching(walletId, accountId, action =>
@@ -2394,6 +2427,7 @@ export class DAppHandler {
             let submitInFlight = false
             let timeoutId: ReturnType<typeof setTimeout>
             let removeCancellationListener = () => {}
+            let keptInlineHost: InlineSigningHost | undefined
 
             const onSourceLeft = () => finish(false)
             const shieldDeposit = options?.shieldDeposit
@@ -2414,6 +2448,8 @@ export class DAppHandler {
                 selectedIds?: string[]
                 selectedScopes?: Readonly<Record<string, readonly string[]>>
                 transferPrivacyRevision?: number
+                signingHostTabId?: number
+                signingHostDocumentId?: string
               },
               failure?: Error
             ) => {
@@ -2430,6 +2466,27 @@ export class DAppHandler {
                 reject(failure)
                 return
               }
+              const keptInline =
+                approved &&
+                (extras?.signingHostTabId !== undefined ||
+                  extras?.signingHostDocumentId !== undefined)
+              let finishInlinePrompt: (() => void) | undefined
+              if (keptInline) {
+                keptInlineHost = {
+                  ...(extras?.signingHostTabId === undefined
+                    ? {}
+                    : { hostTabId: extras.signingHostTabId }),
+                  ...(extras?.signingHostDocumentId === undefined
+                    ? {}
+                    : { hostDocumentId: extras.signingHostDocumentId })
+                }
+                let inlinePromptFinished = false
+                finishInlinePrompt = () => {
+                  if (inlinePromptFinished) return
+                  inlinePromptFinished = true
+                  session.finish()
+                }
+              }
               resolve({
                 approved,
                 requestId,
@@ -2443,7 +2500,10 @@ export class DAppHandler {
                 feeZats: extras?.feeZats,
                 selectedIds: extras?.selectedIds,
                 selectedScopes: extras?.selectedScopes,
-                transferPrivacyRevision: extras?.transferPrivacyRevision
+                transferPrivacyRevision: extras?.transferPrivacyRevision,
+                signingHostTabId: extras?.signingHostTabId,
+                signingHostDocumentId: extras?.signingHostDocumentId,
+                finishInlinePrompt
               })
             }
 
@@ -2712,6 +2772,20 @@ export class DAppHandler {
                 sendResponse({ success: true })
                 return false
               }
+              const signingHostTabId =
+                result.inlineSigning && session.surface === 'popup' ? sender.tab?.id : undefined
+              const signingHostDocumentId =
+                result.inlineSigning && session.surface === 'side-panel'
+                  ? session.documentId
+                  : undefined
+              if (
+                result.inlineSigning &&
+                signingHostTabId === undefined &&
+                signingHostDocumentId === undefined
+              ) {
+                sendResponse({ error: 'Signing approval tab is unavailable' })
+                return false
+              }
               if (shieldDeposit && result.feeZats === undefined) {
                 sendResponse({ error: 'Missing reviewed network fee' })
                 return false
@@ -2742,7 +2816,9 @@ export class DAppHandler {
                     feeZats: result.feeZats,
                     selectedIds: result.selectedIds ? [...result.selectedIds] : undefined,
                     selectedScopes: result.selectedScopes,
-                    transferPrivacyRevision: result.transferPrivacyRevision
+                    transferPrivacyRevision: result.transferPrivacyRevision,
+                    ...(signingHostTabId === undefined ? {} : { signingHostTabId }),
+                    ...(signingHostDocumentId === undefined ? {} : { signingHostDocumentId })
                   })
                   sendResponse({ success: true })
                 })
@@ -2768,7 +2844,14 @@ export class DAppHandler {
             }
 
             chrome.runtime.onMessage.addListener(messageListener)
-            void session.dismissed.then(() => finish(false))
+            void session.dismissed.then(() => {
+              if (!finished) {
+                finish(false)
+                return
+              }
+              if (!keptInlineHost) return
+              cancelDismissedInlineSigning?.(keptInlineHost)
+            })
 
             timeoutId = setTimeout(
               () => {

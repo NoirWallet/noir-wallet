@@ -10,6 +10,7 @@ export type TransactionAction =
   | 'unshield'
 
 export interface AddressCapabilities {
+  readonly privateIdentity?: ChainFamily
   readonly status: CapabilityStatus
   readonly addressSchemes: readonly string[]
   readonly derivationSchemes: readonly string[]

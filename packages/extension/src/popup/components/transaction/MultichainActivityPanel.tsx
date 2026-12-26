@@ -21,10 +21,8 @@ import {
   type AccountNetworksCatalogView,
   type AccountNetworkView
 } from '@/popup/services/account-networks-client'
-import {
-  formatChainAddressExplorerUrl,
-  resolveChainExplorerTarget
-} from '@/popup/services/chain-explorer'
+import { resolveZcashExplorer } from '@/lib/block-explorer-preferences'
+import { formatExplorerUrl } from '@/lib/format'
 import { ListSkeleton, Skeleton } from '../ui/skeleton'
 import { NetworkFilter, NetworkFilterToolbar } from '../common/NetworkFilter'
 import { InlineError } from '../common/InlineError'
@@ -74,6 +72,11 @@ interface MultichainActivityPanelProps {
   readonly shieldProvider?: 'near-confidential' | 'zcash-shield'
   readonly showToolbar?: boolean
   readonly showStatusFilter?: boolean
+  readonly toolbarAction?: (context: {
+    selectedChainIds: readonly string[]
+    pendingEvmChainKey: string
+    items: readonly ActivityItem[]
+  }) => ReactNode
   readonly pageSize?: number
   readonly localPagination?: boolean
   readonly historyFooter?: ReactNode
@@ -137,6 +140,7 @@ export function MultichainActivityPanel({
   shieldProvider,
   showToolbar = true,
   showStatusFilter = false,
+  toolbarAction,
   pageSize = ACTIVITY_DISPLAY_PAGE_SIZE,
   localPagination = false,
   historyFooter,
@@ -442,7 +446,7 @@ export function MultichainActivityPanel({
   const historyLinks = useMemo(() => {
     if (historyFooter !== undefined) return []
     if (shieldProvider === 'zcash-shield') {
-      const url = resolveChainExplorerTarget(getZcashChainId(network), network)?.baseUrl
+      const url = resolveZcashExplorer(network).baseUrl
       return url ? [{ id: getZcashChainId(network), name: 'Zcash', url }] : []
     }
     if (shieldProvider || filterDomain === 'shield') return []
@@ -454,7 +458,7 @@ export function MultichainActivityPanel({
         : entry.addresses.find(
             candidate => candidate.preferredForReceive && candidate.privacy === 'transparent'
           )?.value
-      const url = address && formatChainAddressExplorerUrl(entry.chain.id, address, network)
+      const url = address && formatExplorerUrl(entry.chain.id, address, 'account', network)
       return url ? [{ id: entry.chain.id, name: entry.chain.displayName, url }] : []
     })
   }, [
@@ -719,6 +723,7 @@ export function MultichainActivityPanel({
     <NetworkFilterToolbar>
       <NetworkFilter
         ariaLabelPrefix={t('activity.filterNetwork')}
+        showManageNetworks
         options={selectableAccountNetworks.map(entry => entry.chain)}
         selectedIds={selectedChainIds}
         onSelectionChange={chainIds =>
@@ -729,6 +734,7 @@ export function MultichainActivityPanel({
         }
       />
       {statusControl}
+      {toolbarAction?.({ selectedChainIds, pendingEvmChainKey, items: visibleModel?.items ?? [] })}
     </NetworkFilterToolbar>
   ) : statusControl ? (
     <div className="shrink-0 px-4 py-3">{statusControl}</div>

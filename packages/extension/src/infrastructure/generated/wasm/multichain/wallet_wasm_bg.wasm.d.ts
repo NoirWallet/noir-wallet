@@ -9,6 +9,7 @@ export const walletengine_confirmDashPsbt: (a: number, b: number, c: number, d: 
 export const walletengine_confirmEvmPersonalMessage: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmEvmTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmEvmTypedData: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_confirmNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmNearMessage: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmNearTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmSolanaMessage: (a: number, b: number, c: number, d: number) => void;
@@ -16,6 +17,7 @@ export const walletengine_confirmSolanaTransaction: (a: number, b: number, c: nu
 export const walletengine_confirmTronMessage: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_confirmTronTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_coreInfo: (a: number, b: number) => void;
+export const walletengine_createNearMlDsa65Key: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const walletengine_createWallet: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const walletengine_deriveBitcoinAccount: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number) => void;
 export const walletengine_deriveBitcoinAccounts: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
@@ -23,6 +25,7 @@ export const walletengine_deriveDashAccount: (a: number, b: number, c: number, d
 export const walletengine_deriveDashAccounts: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const walletengine_deriveEvmAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const walletengine_deriveNearAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const walletengine_deriveNearMlDsa65Key: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const walletengine_derivePeaAccount: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_deriveSolanaAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const walletengine_deriveTronAccount: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
@@ -39,7 +42,11 @@ export const walletengine_prepareDashPsbt: (a: number, b: number, c: number, d: 
 export const walletengine_prepareEvmPersonalMessage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const walletengine_prepareEvmTransaction: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
 export const walletengine_prepareEvmTypedData: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const walletengine_prepareNearDelegateAction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearMessage: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_prepareNearMlDsa65DelegateAction: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_prepareNearMlDsa65Message: (a: number, b: number, c: number, d: number) => void;
+export const walletengine_prepareNearMlDsa65Transaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_prepareNearTransaction: (a: number, b: number, c: number, d: number) => void;
 export const walletengine_preparePeaBitcoinMessage: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const walletengine_preparePeaBitcoinPsbt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;

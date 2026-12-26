@@ -4,6 +4,9 @@ import * as transactions from 'near-api-js/lib/transaction.js'
 import * as utils from 'near-api-js/lib/utils/index.js'
 
 import { NEAR_NETWORKS } from '../../../../src/config/networks.ts'
+import { classifyTransportRequest } from '../../../../src/core/transport/route-policy.ts'
+import { createConfiguredNearRpcClient } from '../../../../src/infrastructure/chains/near/near-configured-rpc-client.ts'
+import { setActiveRpcRegistryDocument } from '../../../../src/infrastructure/chains/rpc-registry-client.ts'
 import { createJsonRpcFailoverFetch } from '../../../../src/infrastructure/chains/json-rpc-failover-fetch.ts'
 import {
   createNearRpcClient,
@@ -281,6 +284,72 @@ test.describe('NEAR JSON-RPC client', () => {
     })
   })
 
+  test('routes transfer recipient lookups separately from account reads', async () => {
+    const state = harness(body => {
+      if (body.params.request_type === 'view_account') {
+        return jsonResult(body, {
+          amount: '1',
+          block_hash: blockHash,
+          block_height: 42,
+          code_hash: blockHash,
+          locked: '0',
+          storage_usage: 100,
+          storage_paid_at: 0
+        })
+      }
+      return jsonResult(body, {
+        block_hash: blockHash,
+        block_height: 100,
+        logs: [],
+        result: [
+          ...Buffer.from(JSON.stringify({ total: '1250000000000000000000', available: '0' }))
+        ]
+      })
+    })
+
+    await expect(state.client.getTransferRecipientAccount('bob.testnet')).resolves.toMatchObject({
+      accountId: 'bob.testnet',
+      blockHeight: 42
+    })
+    await expect(
+      state.client.isTransferRecipientRegistered('wrap.testnet', 'bob.testnet')
+    ).resolves.toBe(true)
+    await state.client.getAccount('alice.testnet')
+    await state.client.isFungibleTokenAccountRegistered('wrap.testnet', 'alice.testnet')
+
+    const argsBase64 = accountId =>
+      Buffer.from(JSON.stringify({ account_id: accountId })).toString('base64')
+    expect(state.calls.map(call => call.body.params)).toEqual([
+      { request_type: 'view_account', finality: 'optimistic', account_id: 'bob.testnet' },
+      {
+        request_type: 'call_function',
+        finality: 'optimistic',
+        account_id: 'wrap.testnet',
+        method_name: 'storage_balance_of',
+        args_base64: argsBase64('bob.testnet')
+      },
+      { request_type: 'view_account', finality: 'final', account_id: 'alice.testnet' },
+      {
+        request_type: 'call_function',
+        finality: 'final',
+        account_id: 'wrap.testnet',
+        method_name: 'storage_balance_of',
+        args_base64: argsBase64('alice.testnet')
+      }
+    ])
+    // The policy reads the same bytes the node receives: only the recipient reads are routed.
+    expect(
+      state.calls.map(call => {
+        const decision = classifyTransportRequest({
+          url: 'https://near.example',
+          method: 'POST',
+          bodyText: call.init.body
+        })
+        return decision.route === 'private' ? decision.kind : decision.route
+      })
+    ).toEqual(['nearEstimate', 'nearEstimate', 'direct', 'direct'])
+  })
+
   test('reads the final protocol costs required for a native transfer fee quote', async () => {
     const state = harness(body =>
       jsonResult(body, {
@@ -288,6 +357,7 @@ test.describe('NEAR JSON-RPC client', () => {
         protocol_version: 85,
         runtime_config: {
           min_gas_purchase_price: '1000000000',
+          account_creation_charge: '7000000000000000000000',
           storage_amount_per_byte: '10000000000000000000',
           transaction_costs: {
             action_receipt_creation_config: {
@@ -296,10 +366,37 @@ test.describe('NEAR JSON-RPC client', () => {
               send_sir: 108059500000
             },
             action_creation_config: {
+              create_account_cost: {
+                execution: 385000000000,
+                send_not_sir: 99606000000,
+                send_sir: 99606000001
+              },
               transfer_cost: {
                 execution: 115123062500,
                 send_not_sir: 115123062500,
                 send_sir: 115123062500
+              },
+              add_key_cost: {
+                full_access_cost: {
+                  execution: 101765125000,
+                  send_not_sir: 101765125001,
+                  send_sir: 101765125002
+                },
+                function_call_cost: {
+                  execution: 102217625000,
+                  send_not_sir: 102217625000,
+                  send_sir: 102217625000
+                }
+              },
+              function_call_cost: {
+                execution: 780000000000,
+                send_not_sir: 200000000000,
+                send_sir: 200000000000
+              },
+              function_call_cost_per_byte: {
+                execution: 2235934,
+                send_not_sir: 47683715,
+                send_sir: 2235934
               }
             }
           }
@@ -310,6 +407,7 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(state.client.getNativeTransferCostConfig()).resolves.toEqual({
       chainId: 'testnet',
       minGasPurchasePriceRaw: '1000000000',
+      accountCreationChargeRaw: '7000000000000000000000',
       storageAmountPerByteRaw: '10000000000000000000',
       actionReceiptCreation: {
         executionGas: '108059500000',
@@ -320,6 +418,26 @@ test.describe('NEAR JSON-RPC client', () => {
         executionGas: '115123062500',
         sendNotSirGas: '115123062500',
         sendSirGas: '115123062500'
+      },
+      createAccount: {
+        executionGas: '385000000000',
+        sendNotSirGas: '99606000000',
+        sendSirGas: '99606000001'
+      },
+      addFullAccessKey: {
+        executionGas: '101765125000',
+        sendNotSirGas: '101765125001',
+        sendSirGas: '101765125002'
+      },
+      functionCall: {
+        executionGas: '780000000000',
+        sendNotSirGas: '200000000000',
+        sendSirGas: '200000000000'
+      },
+      functionCallPerByte: {
+        executionGas: '2235934',
+        sendNotSirGas: '47683715',
+        sendSirGas: '2235934'
       }
     })
     expect(state.calls[0].body).toEqual({
@@ -351,6 +469,45 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(mismatch.client.getNativeTransferCostConfig()).rejects.toMatchObject({
       code: 'chain-mismatch'
     })
+
+    const fee = () => ({ execution: 1, send_not_sir: 1, send_sir: 1 })
+    const implicitGasConfig = () => ({
+      chain_id: 'testnet',
+      runtime_config: {
+        min_gas_purchase_price: '1',
+        account_creation_charge: '0',
+        storage_amount_per_byte: '1',
+        transaction_costs: {
+          action_receipt_creation_config: fee(),
+          action_creation_config: {
+            create_account_cost: fee(),
+            transfer_cost: fee(),
+            function_call_cost: fee(),
+            function_call_cost_per_byte: fee(),
+            add_key_cost: { full_access_cost: fee(), function_call_cost: fee() }
+          }
+        }
+      }
+    })
+    const actionCreation = config => config.runtime_config.transaction_costs.action_creation_config
+    for (const mutate of [
+      config => {
+        delete actionCreation(config).create_account_cost
+      },
+      config => {
+        delete actionCreation(config).add_key_cost.full_access_cost
+      },
+      config => {
+        actionCreation(config).add_key_cost.full_access_cost = { execution: 1, send_not_sir: 1 }
+      }
+    ]) {
+      const config = implicitGasConfig()
+      mutate(config)
+      const invalid = harness(body => jsonResult(body, config))
+      await expect(invalid.client.getNativeTransferCostConfig()).rejects.toMatchObject({
+        code: 'invalid-response'
+      })
+    }
   })
 
   test('broadcasts only a bounded canonical signed transaction', async () => {
@@ -406,6 +563,23 @@ test.describe('NEAR JSON-RPC client', () => {
     await expect(
       state.client.broadcastSignedTransaction(Buffer.alloc(4 * 1024 * 1024 + 1).toString('base64'))
     ).rejects.toThrow(/signed transaction/)
+
+    const unsigned = Buffer.from(signed.encode()).subarray(0, -65)
+    const mldsaPayload = Buffer.concat([
+      unsigned,
+      Buffer.from([2]),
+      Buffer.alloc(3309, 7)
+    ]).toString('base64')
+    const mldsaState = harness(body => jsonResult(body, transactionHash))
+    await expect(mldsaState.client.broadcastSignedTransaction(mldsaPayload)).resolves.toBe(
+      transactionHash
+    )
+    expect(mldsaState.calls[0].body.method).toBe('broadcast_tx_async')
+    await expect(
+      state.client.broadcastSignedTransaction(
+        Buffer.concat([unsigned, Buffer.from([1]), Buffer.alloc(64, 7)]).toString('base64')
+      )
+    ).rejects.toThrow(/signed transaction/)
   })
 
   test('returns a committed NEAR outcome for dApp sign-and-send requests', async () => {
@@ -426,17 +600,17 @@ test.describe('NEAR JSON-RPC client', () => {
   })
 
   test('tracks NEAR transaction finality and execution failure by hash and signer', async () => {
-    const confirming = harness(body =>
+    const executed = harness(body =>
       jsonResult(body, {
         final_execution_status: 'EXECUTED_OPTIMISTIC',
         transaction: { hash: blockHash },
         status: { SuccessValue: '' }
       })
     )
-    await expect(
-      confirming.client.getTransactionStatus(blockHash, 'alice.testnet')
-    ).resolves.toEqual({ status: 'confirming' })
-    expect(confirming.calls[0].body).toEqual({
+    await expect(executed.client.getTransactionStatus(blockHash, 'alice.testnet')).resolves.toEqual(
+      { status: 'executed' }
+    )
+    expect(executed.calls[0].body).toEqual({
       jsonrpc: '2.0',
       id: 1,
       method: 'tx',
@@ -446,6 +620,28 @@ test.describe('NEAR JSON-RPC client', () => {
         wait_until: 'NONE'
       }
     })
+
+    const confirming = harness(body =>
+      jsonResult(body, {
+        final_execution_status: 'INCLUDED',
+        transaction: { hash: blockHash },
+        status: { Unknown: '' }
+      })
+    )
+    await expect(
+      confirming.client.getTransactionStatus(blockHash, 'alice.testnet')
+    ).resolves.toEqual({ status: 'confirming' })
+
+    const failedBeforeFinal = harness(body =>
+      jsonResult(body, {
+        final_execution_status: 'EXECUTED',
+        transaction: { hash: blockHash },
+        status: { Failure: { ActionError: { index: 0, kind: { AccountDoesNotExist: {} } } } }
+      })
+    )
+    await expect(
+      failedBeforeFinal.client.getTransactionStatus(blockHash, 'alice.testnet')
+    ).resolves.toEqual({ status: 'failed' })
 
     for (const [status, execution] of [
       ['final', { SuccessValue: '' }],
@@ -480,6 +676,37 @@ test.describe('NEAR JSON-RPC client', () => {
     )
     await expect(unknown.client.getTransactionStatus(blockHash, 'alice.testnet')).resolves.toEqual({
       status: 'unknown'
+    })
+
+    const rejected = harness(
+      () =>
+        new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            error: {
+              name: 'HANDLER_ERROR',
+              cause: { name: 'INVALID_TRANSACTION' },
+              code: -32000,
+              message: 'Server error',
+              data: {
+                TxExecutionError: {
+                  InvalidTxError: {
+                    NotEnoughBalance: {
+                      signer_id: 'alice.testnet',
+                      balance: '110041690122572998999988',
+                      cost: '1129706865694300000000001'
+                    }
+                  }
+                }
+              }
+            }
+          })
+        )
+    )
+    await expect(rejected.client.broadcastSignedTransactionAndWait('AQ==')).rejects.toMatchObject({
+      code: 'rpc-error',
+      message: 'Not enough NEAR. Available 0.110042 NEAR. Required 1.129707 NEAR.'
     })
 
     const malformed = harness(body =>
@@ -561,4 +788,77 @@ test.describe('NEAR JSON-RPC client', () => {
       new NearRpcError('invalid-response', 'Invalid NEAR RPC error response')
     )
   })
+})
+
+test('NEAR public send fails over a FastNEAR 429 to a bundled backup', async () => {
+  setActiveRpcRegistryDocument(null)
+  const calls = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = String(input)
+    const body = JSON.parse(init.body)
+    calls.push({
+      host: new URL(url).host,
+      method: body.method,
+      requestType: body.params?.request_type
+    })
+    if (
+      url.includes('free.rpc.fastnear.com') &&
+      body.params?.request_type === 'view_access_key_list'
+    ) {
+      return new Response('', { status: 429, headers: { 'retry-after': '60' } })
+    }
+    if (body.method === 'status') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          sync_info: { latest_block_hash: blockHash }
+        }
+      })
+    }
+    if (body.method === 'genesis_config') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          chain_id: 'mainnet',
+          genesis_height: NEAR_NETWORKS.mainnet.genesisHeight,
+          genesis_time: NEAR_NETWORKS.mainnet.genesisTime
+        }
+      })
+    }
+    if (body.method === 'block') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: {
+          header: {
+            height: NEAR_NETWORKS.mainnet.genesisHeight,
+            hash: NEAR_NETWORKS.mainnet.genesisHash
+          }
+        }
+      })
+    }
+    if (body.params?.request_type === 'view_access_key_list') {
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: { block_hash: blockHash, block_height: 1, keys: [] }
+      })
+    }
+    return Response.json({ jsonrpc: '2.0', id: body.id, result: {} })
+  }
+
+  try {
+    const client = createConfiguredNearRpcClient({
+      chainId: NEAR_NETWORKS.mainnet.chainId,
+      rpcUrl: NEAR_NETWORKS.mainnet.rpcUrl
+    })
+    await expect(client.listAccessKeys('jimmygu1.near')).resolves.toMatchObject({ keys: [] })
+    expect(calls.some(call => call.host === 'nearinner.deltarpc.com')).toBe(true)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

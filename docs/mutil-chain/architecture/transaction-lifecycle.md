@@ -110,7 +110,7 @@ The Popup reads only the current account through trusted `GET_ACTIVITY`. Content
 | Enabled EVM chains         | Worker if listed by `GET /v1/history/capabilities`, otherwise Blockscout where configured      |
 | Bitcoin Mainnet / Testnet3 | Configured Esplora directly, with custom RPC, network checks, and managed endpoint failover    |
 | Solana Mainnet / Devnet    | Configured Solana RPC directly, with custom RPC, network checks, and managed endpoint failover |
-| NEAR Mainnet               | FastNear transfers indexer directly                                                            |
+| NEAR Mainnet               | FastNear transfers plus bounded NearBlocks add-key and delete-key actions                      |
 
 EVM chains without an approved source and NEAR Testnet use cache and local records. Adapters provide bounded recent history, not complete account history. For client verification, see the [History proxy release procedure](../../release-workflow.md#history-proxy-deployment).
 

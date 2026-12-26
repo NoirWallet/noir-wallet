@@ -3,15 +3,14 @@ import { NearRpcError, NearTransferError } from '@/infrastructure/chains/near'
 
 export function mapNearWalletRuntimeError(error: unknown): NearWalletRuntimeError {
   if (error instanceof NearTransferError) {
-    if (error.code === 'insufficient-funds') {
-      return createNearWalletRuntimeError('insufficient-funds')
+    if (error.code === 'insufficient-funds' || error.code === 'insufficient-fee-reserve') {
+      return createNearWalletRuntimeError(error.code)
     }
-    if (
-      error.code === 'sender-not-found' ||
-      error.code === 'access-key-not-found' ||
-      error.code === 'access-key-not-full-access'
-    ) {
+    if (error.code === 'sender-not-found') {
       return createNearWalletRuntimeError('account-unavailable')
+    }
+    if (error.code === 'access-key-not-found' || error.code === 'access-key-not-full-access') {
+      return createNearWalletRuntimeError('access-key-unavailable')
     }
     if (error.code === 'recipient-not-found') {
       return createNearWalletRuntimeError('invalid-request')

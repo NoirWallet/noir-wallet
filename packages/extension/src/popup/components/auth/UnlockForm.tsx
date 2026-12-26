@@ -12,14 +12,16 @@ import { SecureStorage } from '@/core/wallet/secure-storage'
 import { hasAttestedCredentialSession } from '@/core/wallet/credential-session-client'
 import { CREDENTIAL_SESSION_DESCRIPTOR_KEY } from '@/core/wallet/credential-session-state'
 import { zcashWalletRuntimeClient } from '@/popup/services/zcash-wallet-runtime-client'
+import { startUnlockTiming, type UnlockTiming } from '@/popup/services/unlock-timing'
 import {
   getUnlockFailureFeedback,
   type UnlockFeedback
 } from '@/popup/services/unlock-failure-message'
 import { useTranslation } from '@/i18n'
+import { BlockingWalletFailure } from '../shell/BlockingWalletFailure'
 
 interface UnlockFormProps {
-  onUnlockSuccess?: () => void | Promise<void>
+  onUnlockSuccess?: (timing: UnlockTiming) => void | Promise<void>
   onSessionRestored?: () => void
   onCancel?: () => void
   showCancelButton?: boolean
@@ -45,6 +47,7 @@ export function UnlockForm({
   const { replace } = useNavigate()
   const [password, setPassword] = useState('')
   const [feedback, setFeedback] = useState<UnlockFeedback | null>(null)
+  const [walletUpgradeFailed, setWalletUpgradeFailed] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [lockRemainingSeconds, setLockRemainingSeconds] = useState(0)
   const [isAccountLocked, setIsAccountLocked] = useState(false)
@@ -118,23 +121,31 @@ export function UnlockForm({
       return
     }
 
+    const timing = startUnlockTiming()
     setIsLoading(true)
     setFeedback(null)
 
     try {
-      const result = await zcashWalletRuntimeClient.unlock(password)
-      if (result.needsWalletImport) {
-        await rehydrateWalletStore()
-        setPassword('')
-        replace('/onboarding')
+      const result = await zcashWalletRuntimeClient.unlock(password, timing?.id)
+      timing?.mark(result.success ? 'background-roundtrip' : 'background-rejected')
+      if (result.needsHardwareReconnect) {
+        window.location.reload()
+        return
+      }
+      if (
+        'upgradeFailed' in result &&
+        (result as { readonly upgradeFailed?: unknown }).upgradeFailed === true
+      ) {
+        setWalletUpgradeFailed(true)
         return
       }
       if (result.success) {
         await rehydrateWalletStore()
+        timing?.mark('page-store')
         setPassword('')
 
         if (onUnlockSuccess) {
-          await onUnlockSuccess()
+          await onUnlockSuccess(timing)
         }
       } else if (result.isLocked) {
         setIsAccountLocked(true)
@@ -143,6 +154,7 @@ export function UnlockForm({
         setFeedback(getUnlockFailureFeedback(result))
       }
     } catch (err) {
+      timing?.mark('failed')
       setFeedback({ kind: 'form', message: classifyError(err).userMessage })
     } finally {
       setIsLoading(false)
@@ -198,6 +210,18 @@ export function UnlockForm({
     }
   }
 
+  if (walletUpgradeFailed) {
+    return (
+      <BlockingWalletFailure
+        title={t('onboarding.upgradeFailed')}
+        description={t('onboarding.upgradeLocked')}
+        assurance={t('onboarding.upgradeAssurance')}
+        isRetrying={isLoading}
+        retryLabel={t('common.retry')}
+        onRetry={handleUnlock}
+      />
+    )
+  }
   const feedbackText =
     feedback && 'key' in feedback ? t(feedback.key, feedback.values) : feedback?.message
 

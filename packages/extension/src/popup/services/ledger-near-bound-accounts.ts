@@ -1,4 +1,5 @@
-import { lookupFastNearAccountIds } from '@/infrastructure/chains/near/near-account-discovery'
+import { parseNearPublicKey } from '@/core/chains/near'
+import { lookupFastNearAccounts } from '@/infrastructure/chains/near/discovery'
 import type { NearReadRpc } from '@/infrastructure/chains/near/near-rpc-types'
 import type { Network } from '@/types'
 
@@ -253,15 +254,15 @@ export async function loadLedgerNearBoundAccounts(input: {
 }): Promise<LedgerNearBoundResult> {
   if (input.signal.aborted) return { status: 'aborted', generation: input.generation }
   try {
-    const discovered = await lookupFastNearAccountIds({
+    const lookup = await lookupFastNearAccounts({
       network: input.selection.network,
-      publicKey: input.selection.publicKey,
+      publicKey: parseNearPublicKey(input.selection.publicKey),
       fetchImpl: input.fetch,
       signal: input.signal
     })
     if (input.signal.aborted) return { status: 'aborted', generation: input.generation }
     const gate = createRpcGate(LEDGER_NEAR_BOUND_RPC_CONCURRENCY)
-    const namedIds = discovered.filter(
+    const namedIds = lookup.accountIds.filter(
       accountId =>
         accountId !== input.selection.implicitAccountId && isNamedNearAccountId(accountId)
     )

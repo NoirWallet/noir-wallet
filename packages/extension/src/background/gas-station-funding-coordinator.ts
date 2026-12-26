@@ -12,7 +12,7 @@ import {
   GasRequestStopped
 } from '@/popup/pages/gas-station/gas-panel/request-gas'
 import { NoirApiError } from '@/services/noir-api-client'
-import type { GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
+import type { CreateGasRequest, GasStationApi } from '@/popup/pages/gas-station/api/endpoints'
 import {
   createGasStationFundingActivity,
   failGasStationFundingActivity
@@ -56,10 +56,13 @@ export interface GasStationFundingCoordinatorOptions {
   readonly readUnlockEpoch: (keyDomainId: string) => Promise<string>
   readonly isUnlocked: () => Promise<boolean>
   readonly isUnavailable: () => boolean
-  readonly apiFor: (
-    scope: Scope
-  ) => Pick<GasStationApi, 'createGasRequest' | 'gasRequest' | 'bindings'>
-  readonly bindAddress: (family: 'evm', address: string) => Promise<void>
+  readonly apiFor: (scope: Scope) => Pick<GasStationApi, 'createGasRequest' | 'gasRequest'>
+  readonly signGasRequest: (input: {
+    readonly chain: string
+    readonly recipient: string
+    readonly amount: string
+    readonly idempotency_key: string
+  }) => Promise<Pick<CreateGasRequest, 'time' | 'signature' | 'signer_family' | 'signer_address'>>
   readonly continuation: GasStationFundingContinuationDeps
   readonly continueTask?: (
     task: GasStationFundingTask
@@ -71,6 +74,20 @@ export interface GasStationFundingCoordinatorOptions {
 }
 
 const running = new DedupPromise<void>()
+
+/** Distinguish submission errors without exposing request data. */
+class GasStationFundingStageError extends Error {
+  constructor(cause: unknown) {
+    const detail =
+      cause instanceof NoirApiError && cause.message === 'Noir API authentication unavailable'
+        ? 'Gas Station sign-in is unavailable. Unlock the main wallet and try again.'
+        : cause instanceof NoirApiError
+          ? gasStationErrorMessage(cause)
+          : null
+    super(detail ?? 'The gas request could not be submitted. Try again.')
+    this.name = 'GasStationFundingStageError'
+  }
+}
 
 export class GasStationFundingCoordinator {
   private readonly now: () => number
@@ -237,19 +254,30 @@ export class GasStationFundingCoordinator {
     }
     const api = this.options.apiFor(scope)
     const address = task.recipient.toLowerCase()
-    const bindings = await api.bindings([`evm:${address}`])
-    if (!bindings.items.some(item => item.address === address && item.bound)) {
-      await this.options.bindAddress('evm', address)
-    }
     let gasRequestId = task.gasRequestId
     let status = task.gasStatus ?? 'PENDING'
     if (!gasRequestId) {
-      const created = await api.createGasRequest({
-        chain: task.chain,
-        recipient: address,
-        amount: task.amount,
-        idempotency_key: task.idempotencyKey
-      })
+      const signed = await this.options
+        .signGasRequest({
+          chain: task.chain,
+          recipient: address,
+          amount: task.amount,
+          idempotency_key: task.idempotencyKey
+        })
+        .catch(cause => {
+          throw new GasStationFundingStageError(cause)
+        })
+      const created = await api
+        .createGasRequest({
+          chain: task.chain,
+          recipient: address,
+          amount: task.amount,
+          idempotency_key: task.idempotencyKey,
+          ...signed
+        })
+        .catch(cause => {
+          throw new GasStationFundingStageError(cause)
+        })
       gasRequestId = created.id
       status = created.status
       task = await this.updateTask(task.id, {
@@ -303,11 +331,13 @@ export class GasStationFundingCoordinator {
 
   private async failTask(task: GasStationFundingTask, cause: unknown): Promise<void> {
     const error =
-      cause instanceof GasRequestStopped || cause instanceof NoirApiError
-        ? gasStationErrorMessage(cause)
-        : cause instanceof Error
-          ? cause.message
-          : 'The gas request could not be submitted. Try again.'
+      cause instanceof GasStationFundingStageError
+        ? cause.message
+        : cause instanceof GasRequestStopped || cause instanceof NoirApiError
+          ? gasStationErrorMessage(cause)
+          : cause instanceof Error
+            ? cause.message
+            : 'The gas request could not be submitted. Try again.'
     const code = cause instanceof Error && /expired/i.test(cause.message) ? 'expired' : 'unknown'
     await failGasStationFundingActivity(this.options.repository, task, this.now(), code)
     await this.updateTask(task.id, {
